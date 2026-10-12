@@ -32,6 +32,7 @@ Points, boxes and polygons are drawn on the images: pick the label, then draw. A
 - **Holes:** select a polygon, press **Cut a hole** and draw the hole inside it.
 - A shape in progress is saved like any other work: it is still there after a reload.
 - **Undo and redo** cover drawing, editing and deleting.
+- **Whole-slide images** (pathology slides: SVS, OME-TIFF, pyramidal TIFF) open in the slide viewer: drag to pan, scroll or pinch to zoom, `=` and `-` to zoom and the arrow keys to pan from the keyboard, **R** to see the whole slide. Only the tiles on screen are read and decrypted. Shapes are drawn and kept at the slide's full resolution, and measured in millimetres when the scanner recorded the slide's scale. NDPI and MIRAX slides, and slides with JPEG 2000 tiles, must be converted to a pyramidal TIFF or OME-TIFF first.
 
 ## Masks (labelmaps)
 

@@ -80,6 +80,11 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
     defaultMessage:
       "Videos can show faces, and endoscopy towers often burn names and dates into the frames. Sound is removed.",
   },
+  slide: {
+    id: "upload.review.flag.slide",
+    defaultMessage:
+      "The slide's label and macro pictures are removed, but handwriting or a label inside the scanned area stays in the tiles.",
+  },
 });
 
 const unknownFlagMessage = defineMessage<{ flag: string }>({

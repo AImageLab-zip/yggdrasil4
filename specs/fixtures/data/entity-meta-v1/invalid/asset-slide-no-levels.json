@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "tiff",
+  "mediaType": "image/tiff",
+  "slide": { "width": 4600, "height": 3291, "levels": [] }
+}

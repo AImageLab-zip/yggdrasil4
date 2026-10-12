@@ -11,7 +11,7 @@ export type Uuid = string;
 /**
  * Where inside its target an annotation sits (spec §6). Coordinates are continuous and integer values are pixel or voxel centres; specs/geometry/volume-v1.md defines the spaces. Selectors travel in the encrypted payload.
  */
-export type Selector = PixelSelector | VoxelSelector | PatientLpsSelector;
+export type Selector = PixelSelector | VoxelSelector | PatientLpsSelector | SlideSelector;
 export type Geometry2D =
   Point2D | Box2D | Polygon2D | LineString2D | MultiLineString2D | Ellipse2D | OrientedBox2D;
 /**
@@ -383,6 +383,13 @@ export interface PatientLpsSelector {
   geometry: Geometry3D;
 }
 /**
+ * 2D level-0 pixel coordinates `[x, y]` of a whole-slide image (since 1.13.0): x is the column and y the row of the slide's full-resolution level, and `[0, 0]` is the centre of its top-left pixel. Lower-resolution levels are views of the same coordinates. Without geometry the selector designates the whole slide.
+ */
+export interface SlideSelector {
+  space: "slide";
+  geometry?: Geometry2D;
+}
+/**
  * Manifest text encrypted by a member: a YGG1 small object under the key derived from the epoch secret and `id` (key mode `derived`). See specs/README.md.
  */
 export interface EncryptedText {
@@ -671,6 +678,7 @@ export interface AssetMeta {
   dicom?: DicomAssetStructure;
   image?: ImageAssetStructure;
   video?: VideoAssetStructure;
+  slide?: SlideAssetStructure;
 }
 /**
  * What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).
@@ -779,6 +787,47 @@ export interface VideoAssetStructure {
    * Average frames per second (`frames` / `duration`).
    */
   frameRate?: number;
+}
+/**
+ * Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range.
+ */
+export interface SlideAssetStructure {
+  /**
+   * Columns of level 0.
+   */
+  width: number;
+  /**
+   * Rows of level 0.
+   */
+  height: number;
+  /**
+   * The pyramid's levels, level 0 (`width` × `height`) first, each smaller than the one before.
+   *
+   * @minItems 1
+   * @maxItems 32
+   */
+  levels: [SlideLevel, ...SlideLevel[]];
+  /**
+   * Micrometres per level-0 pixel, along rows and columns (square pixels), as the scanner recorded it.
+   */
+  mpp?: number;
+  /**
+   * The objective's magnification the slide was scanned at (20, 40), as the scanner recorded it.
+   */
+  magnification?: number;
+  /**
+   * How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained) or `tiff` (a tiled pyramidal TIFF).
+   */
+  container?: "svs" | "ome-tiff" | "tiff";
+}
+export interface SlideLevel {
+  width: number;
+  height: number;
+  /**
+   * Columns of a tile (of a strip, for a level stored in strips: the level's width).
+   */
+  tileWidth: number;
+  tileHeight: number;
 }
 /**
  * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
@@ -1741,7 +1790,7 @@ export interface ExportManifestFile {
   size: number;
   sha256: Sha256;
   /**
-   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`; `table`: a table of answers or shapes (native-v1 §7); `labelmap`: a NIfTI labelmap restricted to the selected labels, or its sidecar (§8).
+   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`; `table`: a table of answers or shapes (native-v1 §7); `labelmap`: a NIfTI labelmap restricted to the selected labels, or its sidecar (§8), and a video frame's mask as a PNG (§9); `geojson`: a reader's shapes on a whole-slide image (§10, since 1.13.0).
    */
   role:
     | "original"
@@ -1751,7 +1800,8 @@ export interface ExportManifestFile {
     | "project-manifest"
     | "dataset-card"
     | "table"
-    | "labelmap";
+    | "labelmap"
+    | "geojson";
 }
 /**
  * Plaintext of an export's `bound-export-parameters` small object (specs/ygg1 §4.3; `export-parameters` before YGG1 1.2), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).

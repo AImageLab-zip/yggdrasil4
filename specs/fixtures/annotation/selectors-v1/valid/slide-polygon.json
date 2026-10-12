@@ -1,0 +1,7 @@
+{
+  "space": "slide",
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [[[1200, 800], [5400.5, 820], [5100, 4300], [1200, 800]]]
+  }
+}

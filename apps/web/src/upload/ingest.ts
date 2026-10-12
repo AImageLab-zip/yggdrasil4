@@ -103,6 +103,13 @@ export function isAvi(name: string, head: Uint8Array): boolean {
   return name.toLowerCase().endsWith(".avi");
 }
 
+/**
+ * Whether a file is a whole-slide image of a form ingest does not read (WP-88): Hamamatsu NDPI
+ * or MIRAX (`.mrxs`, whose pixels lie in a folder of `.dat` files beside it). Like AVI, it is not
+ * converted in the browser: readers convert it to a pyramidal TIFF or OME-TIFF first.
+ */
+export const isUnreadSlide = (name: string) => /\.(?:ndpi|mrxs)$/i.test(name);
+
 export class IngestHost {
   private readonly pools = new Map<string, Pool>();
   private readonly plugins: { ref: string; plugin: ModalityPlugin; rules: AcceptRule[] }[];
@@ -132,11 +139,12 @@ export class IngestHost {
   /**
    * The plugin, of those the manifest uses, whose accept rules match the file; else whether it is
    * DICOM of a Modality none takes (`modality`), an AVI video where the project takes videos
-   * (`avi`), or not of an accepted format at all.
+   * (`avi`), an NDPI or MIRAX slide where it takes slides (`slide-format`), or not of an accepted
+   * format at all.
    */
   private async route(
     file: File,
-  ): Promise<string | { readonly unrouted: "format" | "modality" | "avi" }> {
+  ): Promise<string | { readonly unrouted: "format" | "modality" | "avi" | "slide-format" }> {
     const wanted = Math.min(
       MAX_HEAD,
       Math.max(
@@ -146,6 +154,8 @@ export class IngestHost {
     );
     const head = new Uint8Array(await file.slice(0, wanted).arrayBuffer());
     const probe = { name: file.name, size: file.size, head };
+    const slides = this.plugins.some(({ rules }) => rules.some((rule) => rule.format === "tiff"));
+    if (slides && isUnreadSlide(file.name)) return { unrouted: "slide-format" };
     const ref = this.plugins.find(({ rules }) => rules.some((rule) => rule.matches(probe)))?.ref;
     if (ref !== undefined) return ref;
     const dicom = this.plugins.some(({ rules }) => rules.some((rule) => rule.format === "dicom"));

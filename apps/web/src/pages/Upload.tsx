@@ -231,7 +231,8 @@ type RejectReason =
   | "duplicate"
   | "partner"
   | "bzip2"
-  | "avi";
+  | "avi"
+  | "slide";
 
 /** The reason of each ingest reject code (`RejectCode`); other codes read as unreadable. */
 const REASONS: Readonly<Record<string, RejectReason>> = {
@@ -246,6 +247,7 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   "nifti-pair": "partner",
   "nrrd-bzip2": "bzip2",
   avi: "avi",
+  "slide-format": "slide",
 };
 
 const rejectMessages = {
@@ -292,6 +294,11 @@ const rejectMessages = {
     id: "upload.rejectedAvi",
     defaultMessage:
       "{count, plural, one {# file is an AVI video} other {# files are AVI videos}}, which this app does not take. Convert to MP4 or WebM first (for example with FFmpeg), then upload: {names}",
+  }),
+  slide: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedSlide",
+    defaultMessage:
+      "{count, plural, one {# slide is} other {# slides are}} of a form this app does not read (NDPI, MIRAX, tiles in JPEG 2000, or stacks of full-size planes). Convert to a pyramidal TIFF or OME-TIFF with JPEG tiles first (for example with vips or bfconvert), then upload: {names}",
   }),
 } satisfies Record<RejectReason, unknown>;
 

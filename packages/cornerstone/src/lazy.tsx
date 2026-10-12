@@ -58,3 +58,17 @@ export function VolumeViewer(props: ViewerProps) {
 export function purgeViewers(): void {
   void engine?.then(({ purge }) => purge());
 }
+
+const LazySlideViewer = lazy(() => {
+  engine ??= import("./engine.ts");
+  return import("./SlideViewer.tsx");
+});
+
+/** The slide viewer for whole-slide images (WP-88): tiles read by range, shapes in level-0 pixels. */
+export function SlideViewer(props: ViewerProps) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <LazySlideViewer {...props} />
+    </Suspense>
+  );
+}

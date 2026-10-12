@@ -70,7 +70,7 @@ from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
 from ..trust import TrustError, check_manifest
-from . import native, tables
+from . import geojson, native, tables
 from .api import ExportApi
 from .labelmaps import frame_png, restrict
 from .native import LABELMAPS, NATIVE, Names, Parameters, dumps
@@ -233,6 +233,8 @@ class _Plan:
     for a mask of a video frame, its `frame` and `reader`)."""
     pixel_grids: dict[str, Geometry] = field(default_factory=dict)
     """The pixel grids of the videos annotations target (their frames' masks lie on them)."""
+    slide_shapes: dict[tuple[str, str, str], Spool] = field(default_factory=dict)
+    """Shapes on whole-slide images per task, target and reader, for their GeoJSON (§10)."""
 
 
 class _Export:
@@ -658,28 +660,33 @@ class _Export:
                     use["reader"] = self.reader(envelope)
                 plan.labelmaps.setdefault(mask["asset"], []).append(use)
             return
+        actor = envelope["provenance"]["actor"]
+        record = {
+            "id": str(envelope["id"]),
+            "task": str(envelope["task"]),
+            "type": type_ref,
+            "target": [str(envelope["target"]["kind"]), str(envelope["target"]["id"])],
+            "actor": [str(actor.get("kind")), str(actor.get("id"))],
+            "consensus": envelope.get("consensus"),
+            "derived_from": envelope["provenance"].get("derivedFrom"),
+            "status": envelope["status"],
+            "revision": envelope["revision"],
+            "created": envelope.get("created"),
+            "modified": envelope.get("modified"),
+            "body": body,
+            "selector": payload.get("selector"),
+        }
+        selector = payload.get("selector")
+        slide = isinstance(selector, dict) and selector.get("space") == "slide"
+        if family.startswith("ygg.geometry.") and slide:
+            # Shapes on slides are also written as GeoJSON, in every export (§10).
+            key = (task_id, str(envelope["target"]["id"]), self.reader(envelope))
+            plan.slide_shapes.setdefault(key, Spool()).add(record)
         if not plan.table_formats:
             return
         if family == "ygg.classification.multi" and isinstance(body.get("choices"), list):
             plan.seen_options.setdefault(task_id, set()).update(str(c) for c in body["choices"])
-        actor = envelope["provenance"]["actor"]
-        plan.tables.setdefault(task_id, Spool()).add(
-            {
-                "id": str(envelope["id"]),
-                "task": str(envelope["task"]),
-                "type": type_ref,
-                "target": [str(envelope["target"]["kind"]), str(envelope["target"]["id"])],
-                "actor": [str(actor.get("kind")), str(actor.get("id"))],
-                "consensus": envelope.get("consensus"),
-                "derived_from": envelope["provenance"].get("derivedFrom"),
-                "status": envelope["status"],
-                "revision": envelope["revision"],
-                "created": envelope.get("created"),
-                "modified": envelope.get("modified"),
-                "body": body,
-                "selector": payload.get("selector"),
-            }
-        )
+        plan.tables.setdefault(task_id, Spool()).add(record)
 
     async def load_manifests(self, plan: _Plan) -> None:
         """The current manifest and every version an exported annotation names, each checked
@@ -1453,6 +1460,13 @@ class _Export:
                 size, digest = entry.close()
                 records.add(path, 1, size, digest, "table")
                 await sink.pump()
+        for (task_id, target_id, reader), spool in sorted(plan.slide_shapes.items()):
+            names = self.option_names(plan, task_id, "labels")
+            features = [found for record in spool if (found := geojson.feature(record, names))]
+            path = f"geojson/{task_id}/{target_id}/{reader}.geojson"
+            size, digest = stream.add(path, dumps(geojson.collection(features)))
+            records.add(path, 1, size, digest, "geojson")
+            await sink.pump()
         card = self.card(plan)
         for path, data in (
             ("dataset-card.md", native.card_markdown(card)),

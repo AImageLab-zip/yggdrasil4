@@ -29,6 +29,7 @@
     "@yggdrasil/ingest": "workspace:*",
     "@yggdrasil/modality-forms": "workspace:*",
     "@yggdrasil/modality-image2d": "workspace:*",
+    "@yggdrasil/modality-slide": "workspace:*",
     "@yggdrasil/modality-video": "workspace:*",
     "@yggdrasil/modality-volume": "workspace:*",
     "@yggdrasil/plugin-api": "workspace:*",

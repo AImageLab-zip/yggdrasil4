@@ -7,7 +7,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./video": "./src/video/index.ts"
+    "./video": "./src/video/index.ts",
+    "./slide": "./src/slide/index.ts"
   },
   "scripts": {
     "gen": "node scripts/gen-rules.ts",

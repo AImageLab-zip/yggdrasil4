@@ -28,6 +28,7 @@ describe("built-in plugins", () => {
       "ygg.volume",
       "ygg.image2d",
       "ygg.video",
+      "ygg.slide",
       "ygg.forms",
     ]);
     // WP-83 added nine geometry types (measurements and the remaining shapes), WP-84 ontology

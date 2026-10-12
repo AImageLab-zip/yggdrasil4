@@ -1,0 +1,4 @@
+{
+  "body": { "label": "x" },
+  "selector": { "space": "slide", "geometry": { "type": "Point", "coordinates": [1, 2] } }
+}

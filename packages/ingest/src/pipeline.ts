@@ -23,6 +23,7 @@ import {
   deidentifyNrrd,
   deidentifyPart10,
   deidentifyPng,
+  deidentifySlide,
   deidentifyWebm,
   dicomHeaderLength,
   dicomReceipt,
@@ -32,7 +33,9 @@ import {
   nrrdEncoding,
   readPart10,
   remapUid,
+  UnsupportedSlide,
 } from "@yggdrasil/deid";
+import { readSlide } from "@yggdrasil/deid/slide";
 import type {
   AssetChange,
   AssetReview,
@@ -86,7 +89,13 @@ export type RejectCode =
    * An AVI video where the project takes videos (WP-87): not converted in the browser, so the
    * reader converts it to MP4 or WebM first.
    */
-  | "avi";
+  | "avi"
+  /**
+   * A whole-slide image in a form this app does not read (WP-88): Hamamatsu NDPI, MIRAX
+   * (`.mrxs`), or tiles in JPEG 2000 or another compression viewers do not decode. Not converted
+   * in the browser either: the reader converts it to a pyramidal TIFF or OME-TIFF first.
+   */
+  | "slide-format";
 
 const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   dicom: "application/dicom",
@@ -96,6 +105,7 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   jpeg: "image/jpeg",
   mp4: "video/mp4",
   webm: "video/webm",
+  tiff: "image/tiff",
 };
 
 /**
@@ -107,6 +117,7 @@ const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
   jpeg: ["photo"],
   mp4: ["video"],
   webm: ["video"],
+  tiff: ["slide"],
 };
 
 /**
@@ -175,6 +186,20 @@ function splitAttributes(
       keywords.map((keyword) => [keyword, values.map((value) => value[keyword] ?? "")]),
     ),
   };
+}
+
+/** Why a TIFF file is not ingested as a slide, if it is not: unreadable, or of a form not read. */
+async function slideProblem(file: File): Promise<RejectCode | undefined> {
+  if (/\.ndpi$/i.test(file.name)) return "slide-format";
+  try {
+    await readSlide({
+      size: file.size,
+      read: async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+    });
+    return undefined;
+  } catch (error) {
+    return error instanceof UnsupportedSlide ? "slide-format" : "unreadable";
+  }
 }
 
 export function createIngest(config: IngestConfig): IngestPipeline {
@@ -292,6 +317,14 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         };
         return { bytes: result.bytes, changes: result.changes, meta: { ...meta, image } };
       }
+      case "tiff": {
+        const result = await deidentifySlide(input);
+        return {
+          bytes: result.bytes,
+          changes: result.changes,
+          meta: { ...meta, slide: result.slide },
+        };
+      }
       case "mp4":
       case "webm": {
         const result = format === "mp4" ? await deidentifyMp4(input) : await deidentifyWebm(input);
@@ -356,6 +389,15 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           }
           if (kind === "image") {
             niftiImages.set(paths[index] ?? file.name, index);
+            return;
+          }
+        }
+        if (format === "tiff") {
+          // A slide's pyramid is read now (its directories, by range), so slides no viewer
+          // shows are refused before the review (WP-88).
+          const code = await slideProblem(file);
+          if (code) {
+            rejected.push({ file: index, code });
             return;
           }
         }

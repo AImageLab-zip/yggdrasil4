@@ -47,6 +47,7 @@ _FORMAT_SUFFIXES = {
     "jpeg": ".jpg",
     "mp4": ".mp4",
     "webm": ".webm",
+    "tiff": ".tif",
 }
 
 

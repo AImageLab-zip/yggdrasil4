@@ -1,0 +1,40 @@
+{
+  "id": "ygg.slide",
+  "version": "1.0.0",
+  "name": "Whole-slide image",
+  "description": "Pathology slides from tiled pyramidal TIFF files (Aperio SVS, OME-TIFF), viewed by tiles and annotated at full resolution.",
+  "icon": "microscope",
+  "category": "digital-pathology",
+  "keywords": ["pathology", "histology", "WSI", "SVS", "OME-TIFF", "microscopy"],
+  "coordinateSpaces": ["slide"],
+  "formats": [
+    {
+      "id": "tiff",
+      "name": "Pyramidal TIFF (SVS, OME-TIFF)",
+      "mediaTypes": ["image/tiff"],
+      "extensions": ["svs", "tif", "tiff"]
+    }
+  ],
+  "deid": { "profiles": ["strip-metadata"] },
+  "layouts": ["slide"],
+  "annotationTypes": [
+    "ygg.classification.single@1",
+    "ygg.classification.multi@1",
+    "ygg.classification.boolean@1",
+    "ygg.classification.ordinal@1",
+    "ygg.value.number@1",
+    "ygg.value.text@1",
+    "ygg.geometry.point@1",
+    "ygg.geometry.box@1",
+    "ygg.geometry.polygon@1",
+    "ygg.geometry.line@1",
+    "ygg.geometry.polyline@1",
+    "ygg.geometry.angle@1",
+    "ygg.geometry.ellipse@1",
+    "ygg.geometry.freehand@1",
+    "ygg.geometry.oriented-box@1",
+    "ygg.geometry.bidirectional@1",
+    "ygg.ontology.term@1",
+    "ygg.attachment.file@1"
+  ]
+}

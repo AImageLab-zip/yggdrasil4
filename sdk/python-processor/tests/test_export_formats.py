@@ -963,3 +963,138 @@ def test_frame_png_refuses_masks_off_the_frame() -> None:
     result = frame_png(words, {257})
     assert result.datatype == "uint16" and result.values == {257}
     assert read_png(result.data) == (2, 1, 16, b"\x01\x01\x00\x00")
+
+
+SLIDE_MANIFEST: dict[str, Any] = {
+    "manifestVersion": 3,
+    "tasks": [
+        {
+            "id": "tumour",
+            "name": "Tumour",
+            "type": "ygg.geometry.polygon@1",
+            "level": "series",
+            "modality": "slides",
+            "config": {"labels": [label("tumour", "Tumour"), label("stroma", "Stroma")]},
+        },
+        {
+            "id": "regions",
+            "name": "Regions",
+            "type": "ygg.geometry.ellipse@1",
+            "level": "series",
+            "modality": "slides",
+            "config": {"labels": [label("region", "Region")]},
+        },
+    ],
+}
+
+
+def test_slide_shapes_are_geojson(tmp_path: Path) -> None:
+    from yggdrasil_processor.export import geojson
+
+    fake = FakeExportApi()
+    fake.current_manifest = SLIDE_MANIFEST
+    patient = fake.entity("patient", None, {"pseudonym": "P-1"})
+    study = fake.entity("study", patient["id"], {"label": "biopsy"})
+    series = fake.entity("series", study["id"], {"description": "H&E"}, modality="ygg.slide@1")
+    slide = fake.asset(
+        series["id"],
+        b"II*\x00 tiles",
+        {
+            "kind": "asset",
+            "format": "tiff",
+            "mediaType": "image/tiff",
+            "slide": {
+                "width": 4000,
+                "height": 3000,
+                "levels": [{"width": 4000, "height": 3000, "tileWidth": 256, "tileHeight": 256}],
+                "mpp": 0.5,
+            },
+        },
+    )
+    target = {"kind": "series", "id": series["id"]}
+    ring = [[100, 100], [900, 120], [500, 700], [100, 100]]
+    polygon = fake.annotation(
+        "tumour@3",
+        target,
+        {
+            "body": {"label": "tumour", "measurements": {"scale": "spacing"}},
+            "selector": {"space": "slide", "geometry": {"type": "Polygon", "coordinates": [ring]}},
+        },
+        type_="ygg.geometry.polygon@1",
+    )
+    ellipse = fake.annotation(
+        "regions@3",
+        target,
+        {
+            "body": {"label": "region"},
+            "selector": {
+                "space": "slide",
+                "geometry": {
+                    "type": "Ellipse",
+                    "center": [2000, 1500],
+                    "axes": [[300, 0], [0, 100]],
+                },
+            },
+        },
+        type_="ygg.geometry.ellipse@1",
+    )
+    export = fake.add_export(
+        [patient, study, series, slide, polygon, ellipse],
+        {
+            "formats": ["ygg-native", "tables-csv"],
+            "tasks": [{"task": "tumour"}, {"task": "regions"}],
+            "licence": {"name": "Creative Commons Zero", "spdx": "CC0-1.0"},
+            "card": {"title": "Slides"},
+        },
+    )
+    run_one(fake, tmp_path)
+    state = fake.exports[export]
+    assert state["status"] == "ready", state
+    (data,) = fake.parts[export].values()
+    files = files_of(data)
+    assert [n for n in files if n.endswith(".tif")], "the slide is written as .tif"
+    reader = f"user-{polygon['envelope']['provenance']['actor']['id']}"
+    collection = json.loads(files[f"geojson/tumour/{series['id']}/{reader}.geojson"])
+    assert collection["type"] == "FeatureCollection"
+    (feature,) = collection["features"]
+    # Corner-origin coordinates: the selector's plus ½.
+    assert feature["geometry"] == {
+        "type": "Polygon",
+        "coordinates": [[[x + 0.5, y + 0.5] for x, y in ring]],
+    }
+    assert feature["id"] == polygon["envelope"]["id"]
+    assert feature["properties"]["classification"] == {"name": "Tumour"}
+    assert feature["properties"]["selector"]["space"] == "slide"
+    assert feature["properties"]["measurements"] == {"scale": "spacing"}
+    other = f"user-{ellipse['envelope']['provenance']['actor']['id']}"
+    ellipses = json.loads(files[f"geojson/regions/{series['id']}/{other}.geojson"])
+    outline = ellipses["features"][0]["geometry"]
+    assert outline["type"] == "Polygon"
+    assert len(outline["coordinates"][0]) == geojson.ELLIPSE_POINTS + 1
+    assert outline["coordinates"][0][0] == [2300.5, 1500.5]
+    manifest = json.loads(files["manifest.json"])
+    roles = {entry["path"]: entry["role"] for entry in manifest["files"]}
+    assert roles[f"geojson/tumour/{series['id']}/{reader}.geojson"] == "geojson"
+    schema("urn:ygg:schema:export:manifest:1").validate(manifest)
+    table = files["tables/tasks/tumour.csv"].decode()
+    assert ",slide," in table
+
+
+def test_geojson_geometries() -> None:
+    from yggdrasil_processor.export.geojson import geometry
+
+    assert geometry({"type": "Point", "coordinates": [0, 0]}) == {
+        "type": "Point",
+        "coordinates": [0.5, 0.5],
+    }
+    box = geometry({"type": "Box", "min": [0, 0], "max": [9, 4]})
+    assert box == {
+        "type": "Polygon",
+        "coordinates": [[[0.5, 0.5], [9.5, 0.5], [9.5, 4.5], [0.5, 4.5], [0.5, 0.5]]],
+    }
+    rotated = geometry({"type": "OrientedBox", "center": [10, 10], "axes": [[2, 2], [-1, 1]]})
+    assert rotated is not None and rotated["coordinates"][0][0] == [11.5, 13.5]
+    lines = geometry(
+        {"type": "MultiLineString", "coordinates": [[[0, 0], [1, 1]], [[2, 2], [3, 3]]]}
+    )
+    assert lines is not None and lines["coordinates"][1][1] == [3.5, 3.5]

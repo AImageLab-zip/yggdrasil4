@@ -45,16 +45,17 @@ labelmaps/{task id}/{annotation id}.nii.gz     a labelmap restricted to the sele
 labelmaps/{task id}/{annotation id}.json       its sidecar
 frames/{task id}/{target id}/{reader}/{frame}.png    a video frame's mask, as an image sequence (§9)
 frames/{task id}/{target id}/{reader}/{frame}.json   its sidecar
+geojson/{task id}/{target id}/{reader}.geojson       a reader's shapes on a whole-slide image (§10), part 1
 ```
 
 - **Folders.** With `names: "ids"` every folder under `data/` is the entity's ID. With `pseudonyms`, a patient's folder is its pseudonym code, a study's its label, timepoint or date, a series' its sequence or description, each the ID when the metadata has none. Names keep letters, digits, `.`, `_`, `-` and spaces (anything else becomes `_`), at most 64 characters, and never end in `.json`; siblings that would share a name all get `_{id}` appended. An entity whose parent is not exported sits under `data/_unlisted/{parent id}/`.
-- **Files.** An asset's suffix follows its metadata (`.dcm`, `.nii`, `.nii.gz`, `.nrrd`, `.png`, `.jpg`, and for videos `.mp4` and `.webm`; `.bin` otherwise); an asset an annotation body references with an `encoding` and no metadata of its own (a processor's labelmap) takes it from the encoding (`nifti+gzip` is `.nii.gz`). An asset is a derived file when an exported annotation's body references it (an `asset` member of any object of the body).
+- **Files.** An asset's suffix follows its metadata (`.dcm`, `.nii`, `.nii.gz`, `.nrrd`, `.png`, `.jpg`, for videos `.mp4` and `.webm`, and for whole-slide images `.tif`; `.bin` otherwise); an asset an annotation body references with an `encoding` and no metadata of its own (a processor's labelmap) takes it from the encoding (`nifti+gzip` is `.nii.gz`). An asset is a derived file when an exported annotation's body references it (an `asset` member of any object of the body).
 - **Metadata documents** are `{ "id", "kind", "parent"?, "modality"?, "deidReceipt"?, "meta" }` for patients, studies and series and `{ "id", "kind": "asset", "series", "meta" }` for assets, `meta` being the decrypted `entity-meta` (`urn:ygg:schema:data:entity-meta:1`). An attachment (`ygg.attachment.file`, format `attachment`) filed under a study or a patient names `study` or `patient` in place of `series` when that row is exported. A series' `meta` carries its pictures' display transforms (`transforms`: crop, mirror and rotation, WP-85) as stored; originals are written unchanged and shapes stay in their pixels, so a consumer applies a transform itself when it wants the view readers saw.
 - **Attachments** are derived files like masks: `annotations/assets/{asset id}` with a suffix from their media type (`application/pdf` `.pdf`, `application/zip` `.zip`, `text/plain` `.txt`, `image/png` `.png`, … from a fixed table; `.bin` otherwise). Their names stay in the annotation's body and the task table.
 
 ## 4. The export manifest
 
-`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
+`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`, `geojson`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
 
 ## 5. Annotations
 
@@ -161,3 +162,14 @@ Masks of video frames (labelmap annotations whose envelope has `frame`, since 1.
 - `frames/{task id}/{target id}/{reader}/{frame}.json`, its sidecar: `annotation`, `task`, `target` (`kind`, `id` and, when exported, `source`), `frame`, `mask` (the native copy's path), `datatype`, `width`, `height` and `labels` as §8 lists them.
 
 They are written right after the mask, in the same part, and count two entries each (§2). A mask of a video frame that does not lie on the video's pixel grid fails the export.
+
+## 10. Shapes on whole-slide images as GeoJSON
+
+Shapes whose payload selector is in the `slide` space (whole-slide images, since 1.13.0) are also written, in every export (`ygg-native`), as GeoJSON (RFC 7946 objects, in pixel coordinates rather than longitude and latitude), so pathology tools such as QuPath import a reader's annotations of a slide as they are.
+
+- `geojson/{task id}/{target id}/{reader}.geojson`: a FeatureCollection of the reader's shapes of the task on the target (the slide's series, or its asset for asset-level tasks), in part 1 with the tables. `{reader}` is as §9 names it.
+- **Coordinates** are level-0 pixels with the origin at the top-left corner of the slide and `y` downwards: a `slide` selector's integer coordinates are pixel centres, so every coordinate is the selector's plus ½.
+- **Geometries:** a point is a `Point`, a line or polyline a `LineString`, a Cobb angle or bidirectional measurement a `MultiLineString`, a polygon or freehand outline a `Polygon` (its holes kept); a box, an oriented box (its four corners) and an ellipse (its outline of 64 points) become `Polygon`s.
+- **Each Feature** has the annotation's ID as `id` and `properties`: `objectType` (`annotation`), `annotation`, `task` (the task ref), `type`, `status`, `label` and `classification` (`{"name": the label's name}`), `measurements` when the body has them, and `selector`, the payload's selector unchanged.
+
+The task tables (§7) list the same shapes with `space` `slide` and their coordinates as stored.

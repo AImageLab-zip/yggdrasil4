@@ -1,0 +1,17 @@
+{
+  "kind": "asset",
+  "format": "tiff",
+  "mediaType": "image/tiff",
+  "slide": {
+    "width": 46000,
+    "height": 32914,
+    "levels": [
+      { "width": 46000, "height": 32914, "tileWidth": 256, "tileHeight": 256 },
+      { "width": 11500, "height": 8228, "tileWidth": 256, "tileHeight": 256 },
+      { "width": 2875, "height": 2057, "tileWidth": 256, "tileHeight": 256 }
+    ],
+    "mpp": 0.499,
+    "magnification": 20,
+    "container": "svs"
+  }
+}

@@ -125,7 +125,8 @@
         },
         "dicom": { "$ref": "#/$defs/dicomStructure" },
         "image": { "$ref": "#/$defs/imageStructure" },
-        "video": { "$ref": "#/$defs/videoStructure" }
+        "video": { "$ref": "#/$defs/videoStructure" },
+        "slide": { "$ref": "#/$defs/slideStructure" }
       },
       "additionalProperties": false
     },
@@ -262,6 +263,54 @@
           "type": "number",
           "exclusiveMinimum": 0
         }
+      },
+      "additionalProperties": false
+    },
+    "slideStructure": {
+      "title": "SlideAssetStructure",
+      "description": "Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range.",
+      "type": "object",
+      "required": ["width", "height", "levels"],
+      "properties": {
+        "width": { "description": "Columns of level 0.", "type": "integer", "minimum": 1 },
+        "height": { "description": "Rows of level 0.", "type": "integer", "minimum": 1 },
+        "levels": {
+          "description": "The pyramid's levels, level 0 (`width` × `height`) first, each smaller than the one before.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/slideLevel" }
+        },
+        "mpp": {
+          "description": "Micrometres per level-0 pixel, along rows and columns (square pixels), as the scanner recorded it.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "magnification": {
+          "description": "The objective's magnification the slide was scanned at (20, 40), as the scanner recorded it.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "container": {
+          "description": "How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained) or `tiff` (a tiled pyramidal TIFF).",
+          "enum": ["svs", "ome-tiff", "tiff"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "slideLevel": {
+      "title": "SlideLevel",
+      "type": "object",
+      "required": ["width", "height", "tileWidth", "tileHeight"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "tileWidth": {
+          "description": "Columns of a tile (of a strip, for a level stored in strips: the level's width).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "tileHeight": { "type": "integer", "minimum": 1 }
       },
       "additionalProperties": false
     },

@@ -6,7 +6,8 @@
   "oneOf": [
     { "$ref": "#/$defs/pixel" },
     { "$ref": "#/$defs/voxel" },
-    { "$ref": "#/$defs/patientLps" }
+    { "$ref": "#/$defs/patientLps" },
+    { "$ref": "#/$defs/slide" }
   ],
   "$defs": {
     "pixel": {
@@ -53,6 +54,17 @@
           ]
         },
         "geometry": { "$ref": "#/$defs/geometry3d" }
+      },
+      "additionalProperties": false
+    },
+    "slide": {
+      "title": "SlideSelector",
+      "description": "2D level-0 pixel coordinates `[x, y]` of a whole-slide image (since 1.13.0): x is the column and y the row of the slide's full-resolution level, and `[0, 0]` is the centre of its top-left pixel. Lower-resolution levels are views of the same coordinates. Without geometry the selector designates the whole slide.",
+      "type": "object",
+      "required": ["space"],
+      "properties": {
+        "space": { "const": "slide" },
+        "geometry": { "$ref": "#/$defs/geometry2d" }
       },
       "additionalProperties": false
     },

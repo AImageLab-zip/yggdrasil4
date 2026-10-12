@@ -1,0 +1,10 @@
+{
+  "profiles": [
+    {
+      "id": "strip-metadata",
+      "name": "Strip metadata",
+      "description": "Removes the slide's label and macro pictures (which show the glass slide's label), its thumbnail, image descriptions, dates, scanner and software names and every private field. The tissue's tiles are kept as scanned."
+    }
+  ],
+  "options": []
+}

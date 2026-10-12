@@ -841,6 +841,11 @@ const generated = defineMessages({
     defaultMessage:
       "The video player: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
   },
+  "guide.workspace.slide": {
+    id: "guide.workspace.slide",
+    defaultMessage:
+      "The slide viewer: drag to pan, scroll or pinch to zoom (= and − zoom, the arrow keys pan, R shows the whole slide). Only the tiles on screen are read and decrypted, on this device.",
+  },
   "guide.workspace.tasks": {
     id: "guide.workspace.tasks",
     defaultMessage:
