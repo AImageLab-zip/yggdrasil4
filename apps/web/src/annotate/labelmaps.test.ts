@@ -12,8 +12,8 @@ import {
   PIXEL_SELECTOR,
   VOXEL_SELECTOR,
 } from "./labelmaps.ts";
-import { AnnotationSession, type Backend, slotKey } from "./session.ts";
-import { slotsOf } from "./tasks.ts";
+import { AnnotationSession, type Backend, frameKey, slotKey } from "./session.ts";
+import { frameSlotsOf, slotsOf } from "./tasks.ts";
 
 const registry = new PluginRegistry();
 for (const type of segmentationTypes) registry.registerAnnotationType(type);
@@ -56,7 +56,15 @@ const geometry: VolumeGeometry = {
 /** Drafts on "the device", shared by the stores of one test (a reload makes a new store). */
 type Drafts = Map<string, { assetId: string; plaintext: Uint8Array }>;
 
-async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0, image = false } = {}) {
+async function setUp(
+  drafts: Drafts = new Map(),
+  {
+    load = true,
+    saveMs = 0,
+    image = false,
+    frame,
+  }: { load?: boolean; saveMs?: number; image?: boolean; frame?: number | null } = {},
+) {
   const stamp = () => new Date().toISOString();
   const backend = {
     create: vi.fn<Backend["create"]>(async (_info, id, body, status) => ({
@@ -85,6 +93,8 @@ async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0, imag
         level: "asset" as const,
         target: { kind: "asset" as const, id: imageId },
         tasks: imageTasks,
+        // A video's frames' masks (WP-87): the player is on annotated frame `frame`.
+        ...(frame !== undefined && { frames: new Map([["tumour", frame]]) }),
       }
     : { level: "series" as const, target: { kind: "series" as const, id: seriesId }, tasks };
   const used = image
@@ -125,7 +135,14 @@ async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0, imag
   await store.ready;
   const entry = store.tasks.get("tumour");
   if (!entry) throw new Error("no labelmap task");
-  return { backend, session, io, store, entry, assets, slots };
+  const frameSlots = (frames: readonly number[]) =>
+    frameSlotsOf(
+      used,
+      [section],
+      frames.map((n) => ({ taskId: "tumour", targetId: imageId, frame: n })),
+      labelmapSelector,
+    );
+  return { backend, session, io, store, entry, assets, slots, frameSlots };
 }
 
 describe("LabelmapStore", () => {
@@ -474,5 +491,62 @@ describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
     expect(info?.target).toEqual({ kind: "asset", id: imageId });
     expect(info?.selector).toEqual(PIXEL_SELECTOR);
     expect(derivedFrom).toEqual([proposal]);
+  });
+});
+
+describe("LabelmapStore, masks of video frames (WP-87)", () => {
+  it("keeps one mask per annotated frame, each with its own slot, draft and upload", async () => {
+    const drafts: Drafts = new Map();
+    const first = await setUp(drafts, { image: true, frame: 3, saveMs: 60_000 });
+    const three = frameKey("tumour", imageId, 3);
+    expect(first.session.get(slotKey("tumour", imageId))).toBeUndefined();
+    expect(first.session.get(three)?.info).toMatchObject({
+      frame: 3,
+      selector: { space: "pixel", frame: 3 },
+    });
+    // Frame 0 too, as when the player stepped back to it.
+    first.session.load(first.frameSlots([0]), new Map(), []);
+    const zero = frameKey("tumour", imageId, 0);
+    for (const [key, pixel] of [
+      [three, 1],
+      [zero, 2],
+    ] as const) {
+      first.store.create(key, seriesId, first.entry, grid);
+      const labelmap = first.store.labelmap(key);
+      if (!labelmap) throw new Error("no working copy");
+      labelmap.voxels[pixel] = 1;
+      first.store.edited(key);
+    }
+    expect(await first.store.keepLocal()).toBe(true);
+    expect(drafts.size).toBe(2);
+    first.store.clear();
+
+    // Reopened on another frame: the kept frames get their slots back and are uploaded.
+    const second = await setUp(drafts, { image: true, frame: null });
+    expect(second.session.getSnapshot().size).toBe(0);
+    const kept = second.store.keptFrames().map(({ frame }) => frame);
+    expect(kept.sort()).toEqual([0, 3]);
+    second.session.load(second.frameSlots(kept), new Map(), []);
+    for (const key of [three, zero]) {
+      const state = second.session.get(key);
+      if (!state) throw new Error("no slot");
+      expect(second.store.workingFor(key, state, second.entry, grid, seriesId)).toBeNull();
+    }
+    await vi.waitFor(() => expect(second.io.write).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(second.session.get(three)?.value).toBeDefined());
+    await vi.waitFor(() => expect(second.session.get(zero)?.value).toBeDefined());
+    await second.session.flush();
+    const frames = second.backend.create.mock.calls.map(([info]) => info.frame).sort();
+    expect(frames).toEqual([0, 3]);
+    const selectors = second.backend.create.mock.calls.map(([info]) => info.selector);
+    expect(selectors).toContainEqual({ space: "pixel", frame: 3 });
+    await vi.waitFor(() => expect(drafts.size).toBe(0));
+  });
+
+  it("names frames in the selector only for frames' masks", () => {
+    const [task] = imageTasks;
+    if (!task) throw new Error("no task");
+    expect(labelmapSelector(task)).toEqual(PIXEL_SELECTOR);
+    expect(labelmapSelector(task, 0)).toEqual({ space: "pixel", frame: 0 });
   });
 });

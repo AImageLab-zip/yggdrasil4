@@ -130,8 +130,15 @@ export function taskSteps(
       .concat(geometry === "polygon" ? assist : []);
   }
   if (type?.labelmap) {
-    // Masks of asset-level tasks lie on one image each (WP-57) and are painted on it (WP-58).
+    // Masks of asset-level tasks lie on one image each (WP-57) and are painted on it (WP-58);
+    // on videos, one mask per annotated frame (WP-87).
     const image = task.level === "asset";
+    const entry = manifest.modalities.find(({ id }) => id === task.modality);
+    const video =
+      image &&
+      entry !== undefined &&
+      (registry.modality(entry.plugin)?.descriptor.coordinateSpaces.includes("media-time") ??
+        false);
     const tool = type.labelmap;
     const labels = attempt(() => tool.labels(task.config), []);
     return [
@@ -149,6 +156,9 @@ export function taskSteps(
           { within, title },
         ),
       ),
+      ...(video
+        ? step("labelmap-frames", [message("task.frameMasks"), ...frames], { within })
+        : []),
       ...step(
         "labelmap-mode",
         [

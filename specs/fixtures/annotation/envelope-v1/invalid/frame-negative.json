@@ -1,0 +1,20 @@
+{
+  "id": "0192f0c4-000a-7a51-9b3e-5c2a1f0e000a",
+  "task": "instruments@4",
+  "type": "ygg.segmentation.labelmap@1",
+  "target": {
+    "kind": "asset",
+    "id": "0192f0c4-0005-7a51-9b3e-5c2a1f0e0005"
+  },
+  "provenance": {
+    "actor": {
+      "kind": "user",
+      "id": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+    },
+    "method": "manual"
+  },
+  "status": "draft",
+  "revision": 2,
+  "created": "2026-10-12T10:12:00Z",
+  "frame": -1
+}

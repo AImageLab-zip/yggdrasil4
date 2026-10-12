@@ -190,16 +190,25 @@ async def _close(websocket: WebSocket, code: int, reason: str) -> None:
 
 
 async def _end(
-    db: AsyncSession, job_id: uuid.UUID, *, actor: uuid.UUID | None, cancel: bool
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    actor: uuid.UUID | None,
+    cancel: bool,
+    tell: Callable[[], Awaitable[None]] | None = None,
 ) -> bool:
     """Marks the session ended; ``cancel`` cancels its job if it has not ended. Returns whether
-    this call ended it (it had not ended before)."""
+    this call ended it (it had not ended before). When it does, ``tell`` relays why to the other
+    side before the end is committed, so that side's next check cannot see the end first and
+    report it without the reason."""
     job = await db.scalar(select(Job).where(Job.id == job_id).with_for_update())
     if job is None:
         return False
     first = job.session_ended_at is None
     if first:
         job.session_ended_at = datetime.now(UTC)
+        if tell is not None:
+            await tell()
     if cancel and job.status not in FINAL:
         job.status = JobStatus.CANCELLED
         await audit.append(
@@ -400,12 +409,15 @@ async def member_session(websocket: WebSocket, project_id: uuid.UUID, job_id: uu
     finally:
         hub.close(job_id, "member")
     reason = relay.reason or ""
+
+    async def tell_processor() -> None:
+        if reason:
+            await hub.send(job_id, "processor", {"event": "ended", "reason": reason})
+
     async with sessionmaker() as db:
         # A session its processor never reached is cancelled; one it reached ends, and the
         # processor completes its job.
-        first = await _end(db, job_id, actor=user_id, cancel=not relay.peer)
-    if reason and first:
-        await hub.send(job_id, "processor", {"event": "ended", "reason": reason})
+        await _end(db, job_id, actor=user_id, cancel=not relay.peer, tell=tell_processor)
     if reason:
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await websocket.send_json({"event": "ended", "reason": reason})
@@ -509,10 +521,13 @@ async def processor_session(
     finally:
         hub.close(job_id, "processor")
     reason = relay.reason or ""
+
+    async def tell_member() -> None:
+        if reason:
+            await hub.send(job_id, "member", {"event": "ended", "reason": reason})
+
     async with sessionmaker() as db:
-        first = await _end(db, job_id, actor=None, cancel=False)
-    if reason and first:
-        await hub.send(job_id, "member", {"event": "ended", "reason": reason})
+        await _end(db, job_id, actor=None, cancel=False, tell=tell_member)
     if reason:
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await websocket.send_json({"event": "ended", "reason": reason})

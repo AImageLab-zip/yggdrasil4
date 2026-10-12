@@ -108,6 +108,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             assets: assetsOf(info, payload),
             derivedFrom,
             keepalive: options?.keepalive,
+            ...(info.frame !== undefined && { frame: info.frame }),
           }),
           info.shape !== undefined,
         );
@@ -150,7 +151,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             ? serverAnnotation(shape, true)
             : null;
         }
-        const mine = await fetchMine(projectId, userId, info.taskId, info.target);
+        const mine = await fetchMine(projectId, userId, info.taskId, info.target, info.frame);
         return mine ? serverAnnotation(mine) : null;
       }),
     saveLocal: (id, text) => worker.saveAnnotationDraft(projectId, id, text),

@@ -85,7 +85,7 @@ Voxel value 0 is background. Each other value present stands for the label given
 **2D targets** (pixel space) use the geometry `{ dimensions: [W, H, 1], spacing: [1, 1, 1], origin: [0, 0, 0], direction: identity }`, so voxel `[x, y, 0]` is pixel `[x, y]` (`selectors-v1`'s `pixel` space: x the column, y the row, `[0, 0]` the top-left pixel). This is the **pixel grid** of the image:
 
 - the target is an asset (an asset-level labelmap, selector `{ "space": "pixel" }`), and the mask covers one frame of it: frame 0, or the selector's `frame` for a multi-frame asset;
-- `W` and `H` are the stored image's width and height in pixels: the DICOM instance's Columns and Rows, or the PNG or JPEG file's width and height before its EXIF orientation is applied (viewers turn the camera, never the pixels; `docs/architecture.md` §11);
+- `W` and `H` are the stored image's width and height in pixels: the DICOM instance's Columns and Rows, the PNG or JPEG file's width and height before its EXIF orientation is applied, or a video's frame width and height (its metadata's `video.width` and `video.height`; since 1.12.0 a video holds one mask per annotated frame, each naming its frame in the selector and in the envelope's `frame`) (viewers turn the camera, never the pixels; `docs/architecture.md` §11);
 - the header follows the rules above with that geometry: `pixdim[1..3] = [1, 1, 1]`, and the sform and qform are the RAS affine `diag(−1, −1, 1)` with a zero offset (qfac 1). Pixel spacing in millimetres, when the image has one, is not part of the mask.
 
 Readers MUST reject a 2D mask whose `W` or `H` differ from the image's, or whose `K` is not 1, as they reject a volume mask off its geometry.

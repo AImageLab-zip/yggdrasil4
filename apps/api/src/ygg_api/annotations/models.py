@@ -14,12 +14,14 @@ body and the selector.
 
 One live annotation per task, target and reader (user or processor): partial unique indexes.
 Geometry types are the exception: each of their annotations is one shape, and a reader draws as
-many as the target needs (`tasks.SEVERAL`).
+many as the target needs (`tasks.SEVERAL`). Masks of video frames (WP-87) carry their `frame`,
+which the indexes include (nulls not distinct): one per task, target, reader and frame.
 
 A **consensus** (WP-81, `consensus` set to its rule) is an annotation a reviewer derives from
 several readers' annotations of one task and target, which its revisions name in
 `derived_from`. It is no reader's: the reader indexes leave it out, and a task and target have
-at most one live consensus (geometry types again excepted: one per picked shape).
+at most one live consensus (geometry types again excepted: one per picked shape; a video's masks:
+one per frame).
 """
 
 import uuid
@@ -107,6 +109,7 @@ class Annotation(ScopedRow, Base):
             "consensus IS NULL OR author_user_id IS NOT NULL", name="consensus_by_member"
         ),
         one_of("consensus", ConsensusRule),
+        CheckConstraint("frame IS NULL OR frame >= 0", name="frame"),
         _hierarchy_link("patient_id", "patients"),
         _hierarchy_link("study_id", "studies"),
         _hierarchy_link("series_id", "series"),
@@ -116,6 +119,8 @@ class Annotation(ScopedRow, Base):
             "task_id",
             "target_id",
             "author_user_id",
+            "frame",
+            postgresql_nulls_not_distinct=True,
             unique=True,
             postgresql_where=text(
                 "deleted_at IS NULL AND author_user_id IS NOT NULL AND consensus IS NULL"
@@ -127,6 +132,8 @@ class Annotation(ScopedRow, Base):
             "task_id",
             "target_id",
             "author_processor",
+            "frame",
+            postgresql_nulls_not_distinct=True,
             unique=True,
             postgresql_where=text(
                 f"deleted_at IS NULL AND author_processor IS NOT NULL AND {SINGLE_PREDICATE}"
@@ -136,6 +143,8 @@ class Annotation(ScopedRow, Base):
             "uq_annotations_consensus",
             "task_id",
             "target_id",
+            "frame",
+            postgresql_nulls_not_distinct=True,
             unique=True,
             postgresql_where=text(
                 f"deleted_at IS NULL AND consensus IS NOT NULL AND {SINGLE_PREDICATE}"
@@ -171,6 +180,9 @@ class Annotation(ScopedRow, Base):
     consensus: Mapped[str | None] = mapped_column(String(32))
     """For a consensus (WP-81): the rule it was derived with (`ConsensusRule`); null for a
     reader's annotation."""
+    frame: Mapped[int | None]
+    """For a mask of one video frame (WP-87, envelope `frame`): the zero-based frame its
+    payload's `pixel` selector names; null otherwise. Fixed for the annotation's life."""
 
 
 class AnnotationRevision(Base):

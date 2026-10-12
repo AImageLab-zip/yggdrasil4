@@ -20,7 +20,7 @@ import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
-import type { OpenedAnnotation } from "./api.ts";
+import { type OpenedAnnotation, taskIdOf } from "./api.ts";
 import { ConsensusCard, OpinionPick } from "./ConsensusCard.tsx";
 import {
   consensusOf,
@@ -285,8 +285,27 @@ export function ReviewSection({
   const consensusTasks = section.tasks.filter(
     (task) =>
       !registry.annotationType(task.type)?.shape &&
-      (multiReader(task) || consensusOf(annotations, task.id, section.target.id)),
+      (multiReader(task) ||
+        annotations.some(
+          ({ row }) =>
+            row.consensus &&
+            row.deletedAt === null &&
+            row.target.id === section.target.id &&
+            taskIdOf(row.task) === task.id,
+        )),
   );
+  /**
+   * The frames a task's consensus is computed on, for masks of video frames (WP-87): those with
+   * opinions or a consensus; one consensus for other tasks.
+   */
+  const consensusFrames = (task: Task): (number | undefined)[] => {
+    const frames = new Set<number>();
+    for (const { row } of annotations) {
+      if (row.target.id !== section.target.id || taskIdOf(row.task) !== task.id) continue;
+      if (row.deletedAt === null && typeof row.frame === "number") frames.add(row.frame);
+    }
+    return frames.size === 0 ? [undefined] : [...frames].sort((a, b) => a - b);
+  };
 
   const proposer = useProposerName();
   const author = (item: OpenedAnnotation): string => {
@@ -389,7 +408,12 @@ export function ReviewSection({
             task={task}
             taskRef={`${task.id}@${manifestVersion}`}
             item={item}
-            consensus={consensusOf(annotations, task.id, section.target.id)}
+            consensus={consensusOf(
+              annotations,
+              task.id,
+              section.target.id,
+              item.row.frame ?? undefined,
+            )}
             labelmaps={labelmaps}
             onRecorded={onRecorded}
           />
@@ -426,16 +450,17 @@ export function ReviewSection({
       )}
       {section.tasks.map((task) => [
         ...items.filter((entry) => entry.task === task).map(({ item }) => article(item, task)),
-        consensusTasks.includes(task) ? (
+        ...(consensusTasks.includes(task) ? consensusFrames(task) : []).map((frame) => (
           <ConsensusCard
-            key={`consensus-${task.id}`}
+            key={`consensus-${task.id}-${frame ?? ""}`}
             projectId={projectId}
             task={task}
             taskRef={`${task.id}@${manifestVersion}`}
             target={section.target}
             rule={ruleOf(task, registry.annotationType(task.type))}
-            opinions={opinionsOf(annotations, task.id, section.target.id)}
-            consensus={consensusOf(annotations, task.id, section.target.id)}
+            opinions={opinionsOf(annotations, task.id, section.target.id, frame)}
+            consensus={consensusOf(annotations, task.id, section.target.id, frame)}
+            {...(frame !== undefined && { frame })}
             registry={registry}
             canReview={canReview}
             authorOf={authorOf}
@@ -443,7 +468,7 @@ export function ReviewSection({
             review={(item) => verdicts(item, task)}
             onRecorded={onRecorded}
           />
-        ) : null,
+        )),
       ])}
       {pending && (
         <VerdictDialog

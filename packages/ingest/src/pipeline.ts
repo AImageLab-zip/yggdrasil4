@@ -81,7 +81,12 @@ export type RejectCode =
   /** An NRRD whose data is bzip2-compressed, which no vetted decoder reads (WP-42), or its data file. */
   | "nrrd-bzip2"
   /** A NIfTI `.hdr` without its `.img` in the same folder, or an `.img` without its `.hdr`. */
-  | "nifti-pair";
+  | "nifti-pair"
+  /**
+   * An AVI video where the project takes videos (WP-87): not converted in the browser, so the
+   * reader converts it to MP4 or WebM first.
+   */
+  | "avi";
 
 const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   dicom: "application/dicom",

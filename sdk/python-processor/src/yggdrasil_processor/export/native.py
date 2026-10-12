@@ -384,6 +384,8 @@ def annotation_document(
     )
     if consensus := envelope.get("consensus"):
         document["consensus"] = consensus
+    if (frame := envelope.get("frame")) is not None:
+        document["frame"] = frame
     if assets:
         document["assets"] = [{"id": key, "path": assets[key]} for key in sorted(assets)]
     return document

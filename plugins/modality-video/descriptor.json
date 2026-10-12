@@ -41,6 +41,7 @@
     "ygg.geometry.ellipse@1",
     "ygg.geometry.freehand@1",
     "ygg.geometry.oriented-box@1",
+    "ygg.segmentation.labelmap@1",
     "ygg.ontology.term@1",
     "ygg.attachment.file@1"
   ]

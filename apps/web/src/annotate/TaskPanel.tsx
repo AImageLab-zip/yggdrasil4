@@ -50,6 +50,7 @@ import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import { annotatedFrame } from "./player.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
 import { attachFile, downloadFile, linkableAnnotations } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
@@ -58,6 +59,7 @@ import {
   type AnnotationSession,
   decodeEntry,
   editable,
+  frameKey,
   keyOfSlot,
   type LocalDraft,
   type ServerAnnotation,
@@ -68,6 +70,8 @@ import {
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
 import {
+  type FrameRef,
+  frameSlotsOf,
   hasAssetTasks,
   keyOf,
   type OpenItem,
@@ -383,10 +387,33 @@ export function TaskPanel({
     () => parents.filter((parent) => parent.key === selectedShape || maskTasks.has(parent.taskId)),
     [parents, selectedShape, maskTasks],
   );
-  const sections = useMemo(
-    () => (manifest ? sectionsOf(manifest, item, shown) : []),
-    [manifest, item, shown],
+  // A video's frames' masks (WP-87): each such task's slot on screen is the annotated frame the
+  // player is on. Read as text, so playing a video re-renders the panel only when it changes.
+  const framedTasks = useMemo(
+    () => [...maskTasks.values()].filter((entry) => entry.framed).map((entry) => entry.task),
+    [maskTasks],
   );
+  const subscribeMedia = useMemo(
+    () => (listener: () => void) => media?.subscribe(listener) ?? (() => {}),
+    [media],
+  );
+  const framesText = useSyncExternalStore(subscribeMedia, () => {
+    const position = media?.position() ?? null;
+    return framedTasks
+      .map((task) => `${task.id}=${annotatedFrame(position, task.frameRate) ?? ""}`)
+      .join(";");
+  });
+  const sections = useMemo((): Section[] => {
+    if (!manifest) return [];
+    const frames = new Map<string, number | null>();
+    for (const pair of framesText ? framesText.split(";") : []) {
+      const [taskId = "", frame = ""] = pair.split("=");
+      frames.set(taskId, frame === "" ? null : Number(frame));
+    }
+    return sectionsOf(manifest, item, shown).map((section) =>
+      section.level === "asset" && frames.size > 0 ? { ...section, frames } : section,
+    );
+  }, [manifest, item, shown, framesText]);
   const regionTasksFor = useMemo(
     () =>
       (taskId: string): readonly Task[] =>
@@ -407,11 +434,13 @@ export function TaskPanel({
     enabled: mode === "review" && permissions.includes("usage.read"),
   });
 
-  // The reader's own annotations, by slot and by ID; shapes have a slot each.
+  // The reader's own annotations, by slot and by ID; shapes and a video's frames' masks have a
+  // slot each.
   const mine = useMemo(() => {
     const bySlot = new Map<string, ServerAnnotation>();
     const byId = new Map<string, OpenedAnnotation>();
     const shapeRefs: ShapeRef[] = [];
+    const frameRefs: FrameRef[] = [];
     for (const opened of annotations.data ?? []) {
       const actor = opened.row.provenance.actor;
       // A consensus a reviewer wrote is no reading of theirs (WP-81).
@@ -421,24 +450,39 @@ export function TaskPanel({
       if (shapeTasks.has(taskId)) {
         bySlot.set(shapeKey(taskId, targetId, opened.row.id), serverAnnotation(opened, true));
         shapeRefs.push({ taskId, targetId, id: opened.row.id });
+      } else if (typeof opened.row.frame === "number") {
+        const frame = opened.row.frame;
+        bySlot.set(frameKey(taskId, targetId, frame), serverAnnotation(opened));
+        frameRefs.push({ taskId, targetId, frame });
       } else {
         bySlot.set(slotKey(taskId, targetId), serverAnnotation(opened));
       }
       byId.set(opened.row.id, opened);
     }
-    return { bySlot, byId, shapeRefs };
+    return { bySlot, byId, shapeRefs, frameRefs };
   }, [annotations.data, userId, shapeTasks]);
+  // Masks of video frames kept on this device only (strokes, or an answer not on the server yet).
+  const maskVersion = useSyncExternalStore(labelmaps.store.subscribe, labelmaps.store.getVersion);
+  const keptFrames = useMemo((): FrameRef[] => {
+    const answers = (drafts.data?.answers ?? []).flatMap((draft) =>
+      draft.frame === undefined
+        ? []
+        : [{ taskId: draft.taskId, targetId: draft.target.id, frame: draft.frame }],
+    );
+    return [...answers, ...labelmaps.store.keptFrames()];
+  }, [drafts.data, labelmaps.store, maskVersion]);
   const slotInfos = useMemo(() => {
     if (!manifest) return [];
     const isShape = (task: Task) => shapeTasks.has(task.id);
-    const selectorOf = (task: Task) =>
-      maskTasks.has(task.id) ? labelmapSelector(task) : undefined;
+    const selectorOf = (task: Task, frame?: number) =>
+      maskTasks.has(task.id) ? labelmapSelector(task, frame) : undefined;
     return [
       ...slotsOf(manifest, sections, isShape, selectorOf),
+      ...frameSlotsOf(manifest, sections, [...mine.frameRefs, ...keptFrames], selectorOf),
       ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data?.answers ?? []),
       ...regionSlotsOf(manifest, parents, (task) => isRegionField(task, registry)),
     ];
-  }, [manifest, sections, shapeTasks, maskTasks, mine, drafts.data, parents, registry]);
+  }, [manifest, sections, shapeTasks, maskTasks, mine, keptFrames, drafts.data, parents, registry]);
 
   const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
   useEffect(() => {

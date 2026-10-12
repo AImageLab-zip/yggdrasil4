@@ -488,6 +488,10 @@ it("encodes drafts and compares values structurally", () => {
     savedAt: "2026-10-04T10:00:00.000Z",
   };
   expect(decodeDraft(draft.id, encodeDraft(draft))).toEqual(draft);
+  // A video frame's mask's draft names its frame (WP-87).
+  const framed = { ...draft, frame: 12 };
+  expect(decodeDraft(draft.id, encodeDraft(framed))).toEqual(framed);
+  expect(decodeDraft(draft.id, encodeDraft({ ...draft, frame: -1 }))).toEqual(draft);
   expect(decodeDraft(draft.id, "not json")).toBeNull();
   expect(decodeDraft(draft.id, JSON.stringify({ v: 2 }))).toBeNull();
   expect(sameValue({ a: [1, 2], b: undefined }, { a: [1, 2] })).toBe(true);

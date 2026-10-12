@@ -12,7 +12,7 @@ import type { TargetPath } from "@yggdrasil/plugin-api";
 import type { Manifest, Selector, Task } from "@yggdrasil/specs";
 import type { Located } from "../workspace/worklist.ts";
 import type { Target } from "./api.ts";
-import { type LocalDraft, type SlotInfo, shapeKey, slotKey } from "./session.ts";
+import { frameKey, type LocalDraft, type SlotInfo, shapeKey, slotKey } from "./session.ts";
 
 export type SectionLevel = "patient" | "study" | "series" | "asset";
 
@@ -42,6 +42,11 @@ export interface Section {
   readonly tasks: readonly Task[];
   /** The region-level tasks of the shapes and masks shown on this target. */
   readonly regions?: readonly RegionSection[];
+  /**
+   * Tasks whose masks are masks of single video frames (WP-87), with the annotated frame the
+   * player is on (null: none). Their slot on screen is that frame's.
+   */
+  readonly frames?: ReadonlyMap<string, number | null>;
 }
 
 /** The open item's path, with the image chosen in its series. */
@@ -115,8 +120,8 @@ export function hasAssetTasks(manifest: Manifest, modality: string | undefined):
 /** Whether a task's annotations are shapes (its type has a `shape`). */
 export type IsShape = (task: Task) => boolean;
 
-/** The whole-target selector a task's payloads carry (labelmaps), if any. */
-export type SelectorOf = (task: Task) => Selector | undefined;
+/** The whole-target selector a task's payloads carry (labelmaps; of video frame `frame`), if any. */
+export type SelectorOf = (task: Task, frame?: number) => Selector | undefined;
 
 const infoOf = (
   manifest: Manifest,
@@ -124,6 +129,7 @@ const infoOf = (
   target: Target,
   shape?: string,
   selector?: Selector,
+  frame?: number,
 ): SlotInfo => ({
   taskId: task.id,
   taskRef: `${task.id}@${manifest.manifestVersion}`,
@@ -131,6 +137,7 @@ const infoOf = (
   target,
   ...(shape !== undefined && { shape }),
   ...(selector && { selector }),
+  ...(frame !== undefined && { frame }),
 });
 
 /** The slots of the sections' tasks other than geometry tasks: one per task and target. */
@@ -143,8 +150,53 @@ export function slotsOf(
   return sections.flatMap((section) =>
     section.tasks
       .filter((task) => !isShape(task))
-      .map((task) => infoOf(manifest, task, section.target, undefined, selectorOf(task))),
+      .flatMap((task) => {
+        if (!section.frames?.has(task.id)) {
+          return [infoOf(manifest, task, section.target, undefined, selectorOf(task))];
+        }
+        // A video's frames' masks: the slot of the annotated frame on screen.
+        const frame = section.frames.get(task.id);
+        return frame === null || frame === undefined
+          ? []
+          : [infoOf(manifest, task, section.target, undefined, selectorOf(task, frame), frame)];
+      }),
   );
+}
+
+/** A video frame's mask of the reader's: its task, target and frame (WP-87). */
+export interface FrameRef {
+  readonly taskId: string;
+  readonly targetId: string;
+  readonly frame: number;
+}
+
+/**
+ * The slots of the sections' video frame mask tasks (WP-87): one per frame the reader has a mask
+ * of, on the server or kept on this device (`frames`).
+ */
+export function frameSlotsOf(
+  manifest: Manifest,
+  sections: readonly Section[],
+  frames: readonly FrameRef[],
+  selectorOf: SelectorOf,
+): SlotInfo[] {
+  const infos: SlotInfo[] = [];
+  const seen = new Set<string>();
+  for (const section of sections) {
+    for (const task of section.tasks) {
+      if (!section.frames?.has(task.id)) continue;
+      for (const ref of frames) {
+        if (ref.taskId !== task.id || ref.targetId !== section.target.id) continue;
+        const key = frameKey(task.id, section.target.id, ref.frame);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        infos.push(
+          infoOf(manifest, task, section.target, undefined, selectorOf(task, ref.frame), ref.frame),
+        );
+      }
+    }
+  }
+  return infos;
 }
 
 /**
@@ -210,4 +262,16 @@ export const newShapeInfo = (
   id: string,
 ): SlotInfo & { readonly shape: string } => ({ ...infoOf(manifest, task, target), shape: id });
 
-export const keyOf = (section: Section, task: Task) => slotKey(task.id, section.target.id);
+/**
+ * A task's slot key on a section's target; for a video's frames' masks, the key of the annotated
+ * frame on screen (one that names no slot when the player is on none).
+ */
+export function keyOf(section: Section, task: Task): string {
+  if (section.frames?.has(task.id)) {
+    const frame = section.frames.get(task.id);
+    return frame === null || frame === undefined
+      ? `${slotKey(task.id, section.target.id)}#none`
+      : frameKey(task.id, section.target.id, frame);
+  }
+  return slotKey(task.id, section.target.id);
+}

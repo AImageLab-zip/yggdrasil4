@@ -15,6 +15,8 @@ export interface LabelmapDraftHeader {
   readonly bases: readonly (string | null)[];
   readonly savedAt: string;
   readonly derivedFrom?: readonly string[];
+  /** The video frame of a frame's mask (WP-87). */
+  readonly frame?: number;
 }
 
 const VERSION = 1;
@@ -61,6 +63,8 @@ export function decodeLabelmapDraft(
         target: { kind: target.kind, id: target.id },
         bases: bases as (string | null)[],
         savedAt: value.savedAt,
+        ...(Number.isSafeInteger(value.frame) &&
+          (value.frame as number) >= 0 && { frame: value.frame as number }),
         ...(Array.isArray(derivedFrom) &&
           derivedFrom.every((item) => typeof item === "string") && {
             derivedFrom: derivedFrom as string[],

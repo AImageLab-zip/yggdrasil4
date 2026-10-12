@@ -689,7 +689,12 @@ const generated = defineMessages({
   "guide.task.frameRate": {
     id: "guide.task.frameRate",
     defaultMessage:
-      "This task annotates {rate} {rate, plural, one {frame} other {frames}} per second: ← and → step between those frames, and shapes go only on them.",
+      "This task annotates {rate} {rate, plural, one {frame} other {frames}} per second: ← and → step between those frames, and shapes and masks go only on them.",
+  },
+  "guide.task.frameMasks": {
+    id: "guide.task.frameMasks",
+    defaultMessage:
+      "Each annotated frame of the video has its own mask: paint on the frame on screen. The frames you masked are listed here; pick one to go back to it.",
   },
   "guide.task.required": {
     id: "guide.task.required",

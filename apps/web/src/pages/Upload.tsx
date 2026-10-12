@@ -230,7 +230,8 @@ type RejectReason =
   | "unreadable"
   | "duplicate"
   | "partner"
-  | "bzip2";
+  | "bzip2"
+  | "avi";
 
 /** The reason of each ingest reject code (`RejectCode`); other codes read as unreadable. */
 const REASONS: Readonly<Record<string, RejectReason>> = {
@@ -244,6 +245,7 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   "nrrd-data": "partner",
   "nifti-pair": "partner",
   "nrrd-bzip2": "bzip2",
+  avi: "avi",
 };
 
 const rejectMessages = {
@@ -285,6 +287,11 @@ const rejectMessages = {
     id: "upload.rejectedBzip2",
     defaultMessage:
       "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2 compression, which this app cannot read. Save the volume with raw or gzip encoding: {names}",
+  }),
+  avi: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedAvi",
+    defaultMessage:
+      "{count, plural, one {# file is an AVI video} other {# files are AVI videos}}, which this app does not take. Convert to MP4 or WebM first (for example with FFmpeg), then upload: {names}",
   }),
 } satisfies Record<RejectReason, unknown>;
 

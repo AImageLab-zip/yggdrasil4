@@ -90,6 +90,10 @@ const missingRegion = defineMessage<{ task: string; shape: string }>({
   id: "annotate.missingRegion",
   defaultMessage: "Answer {task} for {shape} first.",
 });
+const frameMaskName = defineMessage<{ task: string; frame: number }>({
+  id: "annotate.frameMask",
+  defaultMessage: "{task}, frame {frame}",
+});
 const regionHeading = defineMessage<{ name: string }>({
   id: "annotate.regionHeading",
   defaultMessage: "{name}: region tasks",
@@ -284,9 +288,20 @@ export function AnnotateSection({
   // Masks not saved yet: their strokes are saved before the section is submitted.
   const { store } = labelmaps;
   useSyncExternalStore(store.subscribe, store.getVersion);
+  /** A video's frames' masks of a task here (WP-87): one slot per frame. */
+  const framesOf = (task: Task) =>
+    [...slots].filter(
+      ([, state]) =>
+        state.info.frame !== undefined &&
+        state.info.taskId === task.id &&
+        state.info.target.id === section.target.id,
+    );
+  const isFramed = (task: Task) => section.frames?.has(task.id) === true;
   const maskKeys = section.tasks
     .filter((task) => labelmaps.tasks.has(task.id))
-    .map((task) => keyOf(section, task));
+    .flatMap((task) =>
+      isFramed(task) ? framesOf(task).map(([key]) => key) : [keyOf(section, task)],
+    );
   const maskStates = maskKeys.map((key) => store.state(key));
   const masks = maskStates.some((m) => m?.saving)
     ? "saving"
@@ -310,6 +325,7 @@ export function AnnotateSection({
   /** Every slot of a task here: its answer, or its shapes. */
   const slotsOfTask = (task: Task): (readonly [string, SlotState])[] => {
     if (isShape(task)) return shapesOf(task);
+    if (isFramed(task)) return framesOf(task);
     const key = keyOf(section, task);
     const state = slots.get(key);
     return state ? [[key, state]] : [];
@@ -345,7 +361,9 @@ export function AnnotateSection({
       task.id,
       isShape(task)
         ? (shapesOf(task)[0]?.[1].value as { body?: unknown } | undefined)?.body
-        : slots.get(keyOf(section, task))?.value,
+        : isFramed(task)
+          ? framesOf(task).find(([, state]) => state.value !== undefined)?.[1].value
+          : slots.get(keyOf(section, task))?.value,
     ]),
   );
   const resolved = resolveFields(section.tasks, values, registry, context);
@@ -378,6 +396,10 @@ export function AnnotateSection({
     visible.length > 0 &&
     visible.every(({ field }) => {
       const task = field as Task;
+      if (isFramed(task)) {
+        const answered = framesOf(task).filter(([, state]) => state.value !== undefined);
+        return answered.length > 0 && answered.every(([, state]) => done(state));
+      }
       if (!isShape(task)) return done(slots.get(keyOf(section, task)));
       return shapesOf(task).every(([, state]) => done(state));
     }) &&
@@ -392,6 +414,16 @@ export function AnnotateSection({
     if (entry) {
       for (const [key, name] of shapeNames(intl, entry, shapesOf(task), shown)) {
         parentNames.set(key, name);
+      }
+    } else if (isFramed(task)) {
+      for (const [key, state] of framesOf(task)) {
+        parentNames.set(
+          key,
+          intl.formatMessage(frameMaskName, {
+            task: taskName(task),
+            frame: (state.info.frame ?? 0) + 1,
+          }),
+        );
       }
     } else if (labelmaps.tasks.has(task.id)) {
       parentNames.set(keyOf(section, task), taskName(task));
@@ -657,6 +689,20 @@ export function AnnotateSection({
                   active={active === key}
                   proposals={processorProposals(annotations, task.id, section.target.id)}
                   text={(name) => (typeof name === "string" ? name : "…")}
+                  {...(isFramed(task) && {
+                    frame: section.frames?.get(task.id) ?? null,
+                    // Frames with a mask: saved, or strokes not saved yet.
+                    frames: framesOf(task)
+                      .filter(
+                        ([frameSlot, state]) =>
+                          state.value !== undefined || labelmaps.store.state(frameSlot)?.dirty,
+                      )
+                      .map(([frameSlot, state]) => ({
+                        frame: state.info.frame ?? 0,
+                        key: frameSlot,
+                      }))
+                      .sort((a, b) => a.frame - b.frame),
+                  })}
                 />
                 <AssistPanel
                   task={task}

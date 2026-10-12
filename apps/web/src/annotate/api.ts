@@ -94,6 +94,14 @@ export async function openAnnotations(
   return rows.map((row, i) => {
     const result = opened[i];
     if (!result || "error" in result) return { row, error: result?.error ?? "missing" };
+    // A video frame's mask (WP-87): the frame the server lists is the one its payload names
+    // (the column is not bound into the ciphertext).
+    if (row.frame !== undefined && row.frame !== null) {
+      const selector = result.payload.selector;
+      if (selector?.space !== "pixel" || (selector.frame ?? 0) !== row.frame) {
+        return { row, error: "frame-mismatch" };
+      }
+    }
     return {
       row,
       body: result.payload.body,
@@ -125,9 +133,16 @@ export function taskIdOf(task: string): string {
  * opens is that slot's: the server cannot hand over the caller's annotation of another target or
  * task (review finding G2-L2).
  */
-export function isMine(row: Annotation, userId: string, taskId: string, target: Target): boolean {
+export function isMine(
+  row: Annotation,
+  userId: string,
+  taskId: string,
+  target: Target,
+  frame?: number,
+): boolean {
   return (
     row.deletedAt === null &&
+    (row.frame ?? undefined) === frame &&
     !row.consensus &&
     row.provenance.actor.kind === "user" &&
     row.provenance.actor.id === userId &&
@@ -143,9 +158,10 @@ export async function fetchMine(
   userId: string,
   task: string,
   target: Target,
+  frame?: number,
 ): Promise<OpenedAnnotation | null> {
   const rows = await listAnnotations(projectId, { targetId: target.id, task });
-  const mine = rows.find((row) => isMine(row, userId, task, target));
+  const mine = rows.find((row) => isMine(row, userId, task, target, frame));
   if (!mine) return null;
   const [opened] = await openAnnotations(projectId, [mine]);
   return opened ?? null;
@@ -268,6 +284,8 @@ export interface WriteInput {
   readonly method?: "manual" | "automatic";
   /** Writes a consensus with this rule (reviewers, WP-81); `derivedFrom` names its inputs. */
   readonly consensus?: ConsensusRule;
+  /** The video frame of a frame's mask (WP-87), which its selector names too. */
+  readonly frame?: number;
   /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
   readonly keepalive?: boolean;
 }
@@ -295,6 +313,7 @@ export async function createAnnotation(
           payload: await sealPayload(projectId, input, 1),
           assets: [...(input.assets ?? [])],
           ...(input.consensus && { consensus: input.consensus }),
+          ...(input.frame !== undefined && { frame: input.frame }),
         },
       }),
     ),

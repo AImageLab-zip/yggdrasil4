@@ -56,6 +56,11 @@ export interface SlotInfo {
    * volume): payloads carry it beside the body.
    */
   readonly selector?: Selector;
+  /**
+   * A mask of one video frame (WP-87): the frame, which the selector and the envelope name. A
+   * target has one slot per frame of such a task.
+   */
+  readonly frame?: number;
 }
 
 export type ConflictReason =
@@ -160,6 +165,8 @@ export interface LocalDraft {
   readonly savedAt: string;
   /** The annotations the value was made from, when it was (an edited proposal). */
   readonly derivedFrom?: readonly string[];
+  /** The video frame of a frame's mask (WP-87). */
+  readonly frame?: number;
 }
 
 const DRAFT_VERSION = 1;
@@ -174,6 +181,7 @@ export function encodeDraft(draft: LocalDraft): string {
     body: draft.body ?? null,
     savedAt: draft.savedAt,
     ...(draft.derivedFrom && { derivedFrom: draft.derivedFrom }),
+    ...(draft.frame !== undefined && { frame: draft.frame }),
   });
 }
 
@@ -200,6 +208,8 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
       base: value.base,
       body: value.body === null ? undefined : value.body,
       savedAt: value.savedAt,
+      ...(Number.isSafeInteger(value.frame) &&
+        (value.frame as number) >= 0 && { frame: value.frame as number }),
       ...(Array.isArray(derivedFrom) &&
         derivedFrom.every((item) => typeof item === "string") && {
           derivedFrom: derivedFrom as string[],
@@ -308,13 +318,18 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 export const slotKey = (taskId: string, targetId: string) => `${taskId}|${targetId}`;
+/** A video frame's mask's slot key (WP-87): its task, target and frame. */
+export const frameKey = (taskId: string, targetId: string, frame: number) =>
+  `${taskId}|${targetId}#${frame}`;
 /** A shape's slot key: its task, target and first annotation ID. */
 export const shapeKey = (taskId: string, targetId: string, id: string) =>
   `${taskId}|${targetId}|${id}`;
 export const keyOfSlot = (info: SlotInfo) =>
-  info.shape === undefined
-    ? slotKey(info.taskId, info.target.id)
-    : shapeKey(info.taskId, info.target.id, info.shape);
+  info.shape !== undefined
+    ? shapeKey(info.taskId, info.target.id, info.shape)
+    : info.frame !== undefined
+      ? frameKey(info.taskId, info.target.id, info.frame)
+      : slotKey(info.taskId, info.target.id);
 
 export interface SessionTiming {
   /** Delay before a change is kept on the device. */
@@ -517,7 +532,7 @@ export class AnnotationSession {
       }
       const own = drafts.filter((d) =>
         info.shape === undefined
-          ? d.taskId === info.taskId && d.target.id === info.target.id
+          ? d.taskId === info.taskId && d.target.id === info.target.id && d.frame === info.frame
           : d.id === info.shape,
       );
       const draft = newest(own);
@@ -698,6 +713,7 @@ export class AnnotationSession {
         body: state.value,
         savedAt: new Date().toISOString(),
         ...(state.derivedFrom && { derivedFrom: state.derivedFrom }),
+        ...(state.info.frame !== undefined && { frame: state.info.frame }),
       };
       await this.local(state.id, () => this.backend.saveLocal(state.id, encodeDraft(draft)));
       this.device.report(true);

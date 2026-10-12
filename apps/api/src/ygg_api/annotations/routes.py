@@ -105,6 +105,9 @@ class AnnotationIn(ApiModel):
     consensus: ConsensusRule | None = None
     """Creates a consensus with this rule (reviewers): `provenance.derivedFrom` names the
     readers' annotations of the same task and target it combines."""
+    frame: Annotated[int | None, Field(ge=0, le=2**31 - 1)] = None
+    """For a mask of a video (WP-87), required there: the zero-based frame its payload's `pixel`
+    selector names. A reader keeps one such mask per task, target and frame."""
 
 
 class RevisionIn(ApiModel):
@@ -203,6 +206,8 @@ class AnnotationOut(RevisionOut):
     """When revision 1 was written."""
     consensus: Annotated[ConsensusRule | None, Field(exclude_if=_is_none)] = None
     """The rule of a consensus (WP-81); absent on readers' annotations."""
+    frame: Annotated[int | None, Field(exclude_if=_is_none)] = None
+    """The video frame of a mask of one (WP-87); absent otherwise."""
     review: Review | None
     """The latest acceptance or rejection of the current revision."""
     updated_at: datetime
@@ -275,6 +280,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "asset_id": row.asset_id,
             "created": _utc(row.created_at),
             "consensus": ConsensusRule(row.consensus) if row.consensus else None,
+            "frame": row.frame,
             "review": review,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
@@ -415,6 +421,7 @@ async def create_annotation(
             or first is None
             or first.payload != body.payload.enc
             or found.consensus != body.consensus
+            or found.frame != body.frame
         ):
             # One answer whatever project or site holds the ID (as `rows.existing`).
             raise ProblemError(409, "id-taken", "Another object uses this ID.")
@@ -433,6 +440,7 @@ async def create_annotation(
         author=Author(user_id=auth.user.id),
         content=_content(body, version),
         consensus=body.consensus,
+        frame=body.frame,
     )
     await _record(db, audit.AuditAction.ANNOTATION_CREATE, auth, row)
     await db.commit()

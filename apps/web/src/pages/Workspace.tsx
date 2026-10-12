@@ -580,6 +580,21 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         },
       }),
   });
+  // Videos (WP-87): the player's position for temporal fields, the frames it steps between.
+  const [player] = useState(() => new PlayerPosition());
+  const [seek, setSeek] = useState<VideoLayer["seek"]>();
+  const seriesId = series?.id;
+  useEffect(() => {
+    player.set(null);
+    setSeek(undefined);
+  }, [player, seriesId]);
+  const media = useMemo(
+    () =>
+      player.services(seriesId, (frame) => {
+        if (seriesId) setSeek({ seriesId, frame, nonce: Date.now() });
+      }),
+    [player, seriesId],
+  );
   // Labelmaps: the reader's masks on the open series (painted in the volume viewer) and its images.
   const labelmaps = useWorkspaceLabelmaps({
     projectId: project.id,
@@ -593,6 +608,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     seriesId: series?.id,
     image: series ? asset : undefined,
     undo,
+    media,
   });
   // AI assist (WP-86): an interactive processor's proposals on the open series' tasks.
   const assist = useAiAssist({
@@ -609,15 +625,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const shapeLayer = assist.shownShape
     ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
     : shapes.layer;
-  // Videos (WP-87): the player's position for temporal fields, the frames it steps between.
-  const [player] = useState(() => new PlayerPosition());
-  const [seek, setSeek] = useState<VideoLayer["seek"]>();
-  const seriesId = series?.id;
-  useEffect(() => {
-    player.set(null);
-    setSeek(undefined);
-  }, [player, seriesId]);
-  const frameRate = annotationFrameRate(manifest, series?.modality, shapes.tool?.taskId);
+  const frameRate = annotationFrameRate(
+    manifest,
+    series?.modality,
+    shapes.tool?.taskId ?? labelmaps.tool?.taskId,
+  );
   const videoLayer = useMemo(
     (): VideoLayer => ({
       ...(frameRate !== undefined && { frameRate }),
@@ -625,13 +637,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       onFrame: (position) => player.set(position),
     }),
     [frameRate, seek, player],
-  );
-  const media = useMemo(
-    () =>
-      player.services(seriesId, (frame) => {
-        if (seriesId) setSeek({ seriesId, frame, nonce: Date.now() });
-      }),
-    [player, seriesId],
   );
   // Background sync: every device draft of the project reaches the server, after unlocking (the
   // workspace mounts with the keys) and when the connection comes back.
@@ -641,7 +646,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       .run({
         manifest,
         isShape: (task) => shapes.tasks.has(task.id),
-        selectorOf: (task) => (labelmaps.tasks.has(task.id) ? labelmapSelector(task) : undefined),
+        selectorOf: (task, frame) =>
+          labelmaps.tasks.has(task.id) ? labelmapSelector(task, frame) : undefined,
       })
       .then(() => queryClient.invalidateQueries({ queryKey: progressQuery(project.id).queryKey }));
   };

@@ -153,6 +153,10 @@ export interface AnnotationEnvelope {
    * Present on a consensus: an annotation a reviewer derived from several readers' annotations of the same task and target (named in `provenance.derivedFrom`) with this rule. It never replaces them, and it counts as no reader.
    */
   consensus?: ConsensusRule;
+  /**
+   * Present on a mask of one video frame (a labelmap task on a modality entry whose viewers place annotations in media time, since 1.12.0): the zero-based frame its `pixel` selector names. A reader keeps one live annotation of such a task per target and frame, and a task, target and frame have at most one live consensus. Fixed for the annotation's life.
+   */
+  frame?: number;
 }
 /**
  * What an annotation or a job is about. Region-level annotations target another annotation.

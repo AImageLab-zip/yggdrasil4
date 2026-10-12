@@ -89,6 +89,20 @@ function rulesFor(plugin: ModalityPlugin, entries: readonly ManifestModality[]):
   );
 }
 
+/** Bytes an AVI file is known by: `RIFF`, its size, then the form type `AVI `. */
+const AVI_HEAD = 12;
+
+/**
+ * Whether a file is an AVI video (RIFF form type `AVI `, or named `.avi`), which ingest refuses
+ * with a message to convert it first: a transcode in the browser would make `prepare`
+ * non-deterministic, which resumed uploads rely on (WP-87, owner's decision).
+ */
+export function isAvi(name: string, head: Uint8Array): boolean {
+  const text = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to));
+  if (head.length >= AVI_HEAD && text(0, 4) === "RIFF" && text(8, 12) === "AVI ") return true;
+  return name.toLowerCase().endsWith(".avi");
+}
+
 export class IngestHost {
   private readonly pools = new Map<string, Pool>();
   private readonly plugins: { ref: string; plugin: ModalityPlugin; rules: AcceptRule[] }[];
@@ -117,19 +131,31 @@ export class IngestHost {
 
   /**
    * The plugin, of those the manifest uses, whose accept rules match the file; else whether it is
-   * DICOM of a Modality none takes (`modality`), or not of an accepted format at all.
+   * DICOM of a Modality none takes (`modality`), an AVI video where the project takes videos
+   * (`avi`), or not of an accepted format at all.
    */
-  private async route(file: File): Promise<string | { readonly unrouted: "format" | "modality" }> {
+  private async route(
+    file: File,
+  ): Promise<string | { readonly unrouted: "format" | "modality" | "avi" }> {
     const wanted = Math.min(
       MAX_HEAD,
-      Math.max(0, ...this.plugins.flatMap(({ rules }) => rules.map((rule) => rule.headBytes))),
+      Math.max(
+        AVI_HEAD,
+        ...this.plugins.flatMap(({ rules }) => rules.map((rule) => rule.headBytes)),
+      ),
     );
     const head = new Uint8Array(await file.slice(0, wanted).arrayBuffer());
     const probe = { name: file.name, size: file.size, head };
     const ref = this.plugins.find(({ rules }) => rules.some((rule) => rule.matches(probe)))?.ref;
     if (ref !== undefined) return ref;
     const dicom = this.plugins.some(({ rules }) => rules.some((rule) => rule.format === "dicom"));
-    return { unrouted: dicom && dicomModality(head, file.size) ? "modality" : "format" };
+    if (dicom && dicomModality(head, file.size)) return { unrouted: "modality" };
+    // AVI is not converted here (WP-87): readers are told to convert it to MP4 or WebM first.
+    const videos = this.plugins.some(({ rules }) =>
+      rules.some((rule) => rule.format === "mp4" || rule.format === "webm"),
+    );
+    if (videos && isAvi(file.name, head)) return { unrouted: "avi" };
+    return { unrouted: "format" };
   }
 
   /**
@@ -151,8 +177,8 @@ export class IngestHost {
       const ref = await this.route(upload.file);
       if (typeof ref === "string") routed.set(ref, [...(routed.get(ref) ?? []), upload]);
       else {
-        if (ref.unrouted === "modality") rejected.push({ file: upload.file, code: "modality" });
-        else unrecognized.push(upload.file);
+        if (ref.unrouted === "format") unrecognized.push(upload.file);
+        else rejected.push({ file: upload.file, code: ref.unrouted });
         unrouted++;
         report();
       }

@@ -10,8 +10,10 @@
  *   frame per second, forwards and back past key frames;
  * - a box drawn on an annotated frame (refused on the others) and an interval marked at two frames
  *   autosave, and after a reload sit on the same frames;
- * - the export holds the video without its metadata, and the task tables the box's frame and the
- *   interval.
+ * - masks painted on two annotated frames are two annotations, each shown on its own frame only,
+ *   and come back after a reload;
+ * - the export holds the video without its metadata, the task tables the box's frame and the
+ *   interval, and the masks as an image sequence (one PNG per frame).
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -60,6 +62,15 @@ const MANIFEST = JSON.stringify({
       level: "series",
       modality: "lap",
       config: { labels: [{ id: "dissection", name: "Dissection", color: "#E5484D" }] },
+    },
+    {
+      id: "tissue",
+      name: "Tissue",
+      type: "ygg.segmentation.labelmap@1",
+      level: "asset",
+      modality: "lap",
+      frameRate: 1,
+      config: { labels: [{ id: "liver", name: "Liver", color: "#0091FF" }] },
     },
   ],
 });
@@ -115,6 +126,19 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.up();
 }
 
+/** Presses the primary button at pixel `at` of the frame on screen: one brush dab. */
+async function dab(page: Page, at: [number, number]) {
+  const [x, y] = await viewerHook(page, series).clientPointOfImage(at);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 1, y, { steps: 2 });
+  await page.mouse.up();
+}
+
+/** The mask layer's opacity at pixel `at` of the frame on screen. */
+const maskAlpha = async (page: Page, at: [number, number]) =>
+  (await viewerHook(page, series).labelmapImage(at))[3];
+
 async function openSeries(page: Page): Promise<void> {
   await page.goto(`/projects/${project.id}/workspace?item=${series}`);
   await unlockHere(page);
@@ -138,6 +162,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   const root = testInfo.outputPath("video");
   mkdirSync(`${root}/LAP-001`, { recursive: true });
   writeFileSync(`${root}/LAP-001/clip.mp4`, VIDEO);
+  // An AVI beside it: refused with a message to convert it first, never transcoded (owner).
+  const avi = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI LIST")]);
+  writeFileSync(`${root}/LAP-001/old.avi`, avi);
 
   await test.step("upload through the real ingest: flagged, then confirmed", async () => {
     await signInWithOtp(page, project.admin.email);
@@ -147,8 +174,14 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-guide="upload-choose-folder"]').click();
     await (await chooser).setFiles(root);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("1 file");
-    await expect(page.locator('[data-guide="upload-rejected"]')).toHaveCount(0);
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("2 files: 1 series");
+    const refused = page.locator('[data-guide="upload-rejected-reason"]');
+    await expect(refused).toHaveCount(1);
+    await expect(refused).toHaveAttribute("data-reason", "avi");
+    await expect(refused).toContainText(
+      "1 file is an AVI video, which this app does not take. Convert to MP4 or WebM first",
+    );
+    await expect(refused).toContainText("old.avi");
     await page.getByRole("textbox", { name: "Pseudonym" }).fill("LAP-001");
     const status = page.locator('[data-guide="upload-status"]');
     await page.locator('[data-guide="upload-review"]').click();
@@ -293,6 +326,56 @@ test("upload a video, step through its frames, draw at one frame per second, mar
       ]);
   });
 
+  await test.step("masks on two annotated frames, each on its own frame only", async () => {
+    const tissue = page.locator('[data-guide="task-tissue"]');
+    // The interval step ended on frame 20, an annotated frame.
+    await expectFrame(page, 20);
+    await expect(tissue.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 21");
+    await tissue.locator('[data-guide="labelmap-label-liver"]').click();
+    await dab(page, [16, 16]);
+    await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
+    await viewerHook(page, series).setIndex(10);
+    await expectFrame(page, 10);
+    await expect(tissue.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 11");
+    await expect.poll(() => maskAlpha(page, [16, 16])).toBe(0);
+    await dab(page, [48, 32]);
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBeGreaterThan(50);
+    // Between annotated frames: no mask, and none to paint.
+    await viewerHook(page, series).setIndex(11);
+    await expectFrame(page, 11);
+    await expect(tissue.locator('[data-guide="labelmap-unavailable"]')).toHaveText(
+      "Masks go on annotated frames only: step to one with ← or →.",
+    );
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
+    await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
+      "Frame 11",
+      "Frame 21",
+    ]);
+    await tissue.locator('[data-guide="labelmap-frame-seek"]').first().click();
+    await expectFrame(page, 10);
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBeGreaterThan(50);
+    await expect(
+      page.locator('[data-guide="task-section-asset"] [data-guide="save-state"]'),
+    ).toHaveText("All changes saved.", { timeout: 30_000 });
+    await expect
+      .poll(
+        async () =>
+          (await project.annotations(series))
+            .filter(({ row }) => row.task === "tissue@1")
+            .map(({ row, payload }) => [
+              row.frame,
+              (payload as { selector?: { frame?: number } }).selector?.frame,
+            ])
+            .sort(),
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        [10, 10],
+        [20, 20],
+      ]);
+    await expectNoViolations(page);
+  });
+
   await test.step("after a reload, the box and the interval sit on the same frames", async () => {
     await page.reload();
     await unlockHere(page);
@@ -315,10 +398,27 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expectFrame(page, 11);
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
     await expectNoViolations(page);
-    // Submitted, so the export (which leaves drafts out) takes them.
-    const submit = page.locator('[data-guide="submit-tasks"]').first();
-    await submit.click();
-    await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
+    // The masks came back on their frames.
+    const tissue = page.locator('[data-guide="task-tissue"]');
+    await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
+      "Frame 11",
+      "Frame 21",
+    ]);
+    await tissue.locator('[data-guide="labelmap-frame-seek"]').last().click();
+    await expectFrame(page, 20);
+    await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
+    // Submitted, so the export (which leaves drafts out) takes them: both masks at once.
+    for (const section of ["series", "asset"]) {
+      const submit = page.locator(
+        `[data-guide="task-section-${section}"] [data-guide="submit-tasks"]`,
+      );
+      await submit.click();
+      await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
+    }
+    expect(
+      (await project.annotations(series)).filter(({ row }) => row.status !== "submitted"),
+    ).toEqual([]);
   });
 
   expect(await leaks(page)).toEqual([]);
@@ -344,13 +444,13 @@ test("the export holds the video without its metadata, and the frames in its tab
   });
   await page.getByRole("button", { name: "Choose every patient shown" }).click();
   const tasks: Locator = page.locator('[data-guide="export-task"]');
-  for (const name of ["Instruments", "Phases"]) {
+  for (const name of ["Instruments", "Phases", "Tissue"]) {
     await tasks.getByText(name, { exact: true }).click();
     await expect(tasks.getByRole("checkbox", { name, exact: true })).toBeChecked();
   }
   await page.locator('[data-guide="export-card"]').getByLabel("Title").fill("Video");
   await page.locator('[data-guide="export-licence"]').getByRole("textbox").fill("CC BY 4.0");
-  await page.getByRole("button", { name: /^Export 1 patient, .* and 2 annotations$/ }).click();
+  await page.getByRole("button", { name: /^Export 1 patient, .* and 4 annotations$/ }).click();
   await expect(page.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
   const exports = ok(
     await project.admin.session.api.GET("/v1/projects/{project_id}/exports", {
@@ -375,12 +475,25 @@ test("the export holds the video without its metadata, and the frames in its tab
     "import csv, io, json, sys, zipfile\n" +
     "z = zipfile.ZipFile(sys.argv[1])\n" +
     "videos = [n for n in z.namelist() if n.endswith('.mp4')]\n" +
+    "frames = sorted(n for n in z.namelist() if n.startswith('frames/') and n.endswith('.png'))\n" +
     "print(json.dumps({'videos': {n: z.read(n).decode('latin1') for n in videos},\n" +
+    "  'frames': [[n, z.read(n)[:8].hex(), json.loads(z.read(n[:-4] + '.json'))] for n in frames],\n" +
     "  'tables': {n: list(csv.DictReader(io.StringIO(z.read(n).decode())))\n" +
     "  for n in z.namelist() if n.startswith('tables/tasks/') and n.endswith('.csv')}}))\n";
-  const { videos, tables } = JSON.parse(
+  const { videos, tables, frames } = JSON.parse(
     execFileSync("python3", ["-c", script, path], { encoding: "utf8", maxBuffer: 1 << 26 }),
-  ) as { videos: Record<string, string>; tables: Record<string, Record<string, string>[]> };
+  ) as {
+    videos: Record<string, string>;
+    tables: Record<string, Record<string, string>[]>;
+    frames: [string, string, { frame: number; width: number; height: number }][];
+  };
+  // The masks as an image sequence: one PNG per annotated frame, in frame order.
+  expect(frames.map(([name]) => name.split("/").pop())).toEqual(["000010.png", "000020.png"]);
+  for (const [, signature, sidecar] of frames) {
+    expect(signature).toBe("89504e470d0a1a0a");
+    expect(sidecar).toMatchObject({ width: 64, height: 48 });
+  }
+  expect(frames.map(([, , sidecar]) => sidecar.frame)).toEqual([10, 20]);
   const [video] = Object.values(videos);
   expect(video?.length).toBe(VIDEO.length);
   expect(IDENTIFYING.filter((word) => video?.includes(word))).toEqual([]);

@@ -32,6 +32,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import type {
   AnnotationTypePlugin,
   LabelmapSegmentRef,
+  MediaServices,
   PluginRegistry,
   ShapeLabel,
 } from "@yggdrasil/plugin-api";
@@ -67,6 +68,7 @@ import {
   encodeLabelmapDraft,
   type LabelmapDraftHeader,
 } from "./labelmapDraft.ts";
+import { annotatedFrame } from "./player.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
@@ -90,11 +92,31 @@ export const VOXEL_SELECTOR: Selector = { space: "voxel", frameOfReference: "ser
 /** The selector of a 2D labelmap of a whole image (its first frame; `selectors-v1`). */
 export const PIXEL_SELECTOR: Selector = { space: "pixel" };
 
-/** The selector a labelmap task's payloads carry: by its level, voxel or pixel. */
-export function labelmapSelector(task: Task): Selector | undefined {
+/**
+ * The selector a labelmap task's payloads carry: by its level, voxel or pixel; for a mask of video
+ * frame `frame` (WP-87), the pixels of that frame.
+ */
+export function labelmapSelector(task: Task, frame?: number): Selector | undefined {
+  if (frame !== undefined) return { space: "pixel", frame };
   if (task.level === "series") return VOXEL_SELECTOR;
   if (task.level === "asset") return PIXEL_SELECTOR;
   return undefined;
+}
+
+/**
+ * Whether a labelmap task's masks are masks of single video frames (WP-87): an asset-level task
+ * on a modality entry whose plugin places annotations in media time. Its readers keep one mask per
+ * annotated frame, which the envelope's `frame` names.
+ */
+export function framedTask(
+  manifest: Manifest | undefined,
+  registry: PluginRegistry,
+  task: Task,
+): boolean {
+  if (task.level !== "asset") return false;
+  const entry = manifest?.modalities.find(({ id }) => id === task.modality);
+  const plugin = entry && registry.modality(entry.plugin);
+  return plugin?.descriptor.coordinateSpaces.includes("media-time") ?? false;
 }
 
 /** Brush diameters the panel offers, in millimetres. */
@@ -115,6 +137,8 @@ export interface LabelmapTask {
     readonly labelmap: NonNullable<AnnotationTypePlugin["labelmap"]>;
   };
   readonly labels: readonly ShapeLabel[];
+  /** Masks of single video frames, one per annotated frame (WP-87, `framedTask`). */
+  readonly framed: boolean;
 }
 
 /** The labelmap tasks of a manifest, by ID, with their labels. */
@@ -131,6 +155,7 @@ export function labelmapTasks(
       task,
       type: type as LabelmapTask["type"],
       labels: config.ok ? type.labelmap.labels(config.value) : [],
+      framed: framedTask(manifest, registry, task),
     });
   }
   return tasks;
@@ -377,10 +402,30 @@ export class LabelmapStore {
   private draftFor(state: SlotState): Draft | null | undefined {
     if (!this.drafts) return null;
     for (const draft of this.drafts.values()) {
-      const { task, target } = draft.header;
-      if (task === state.info.taskId && target.id === state.info.target.id) return draft;
+      const { task, target, frame } = draft.header;
+      if (task === state.info.taskId && target.id === state.info.target.id) {
+        if (frame === state.info.frame) return draft;
+      }
     }
     return undefined;
+  }
+
+  /** Whether a draft kept on this device waits to become slot `state`'s working copy. */
+  keeps(state: SlotState): boolean {
+    const draft = this.draftFor(state);
+    return draft !== undefined && draft !== null;
+  }
+
+  /**
+   * The video frames whose masks are kept on this device and not restored yet (WP-87), so the
+   * panel gives them their slots.
+   */
+  keptFrames(): { readonly taskId: string; readonly targetId: string; readonly frame: number }[] {
+    return [...(this.drafts?.values() ?? [])].flatMap(({ header }) =>
+      header.frame === undefined
+        ? []
+        : [{ taskId: header.task, targetId: header.target.id, frame: header.frame }],
+    );
   }
 
   /**
@@ -660,6 +705,7 @@ export class LabelmapStore {
         bases: [held.saved ?? null, ...(held.uploading ? [held.uploading] : [])],
         savedAt: new Date().toISOString(),
         ...(held.derivedFrom && { derivedFrom: held.derivedFrom }),
+        ...(state.info.frame !== undefined && { frame: state.info.frame }),
       };
       try {
         await this.io.saveDraft(held.draftId, assetId, encodeLabelmapDraft(header, await written));
@@ -946,6 +992,8 @@ export interface LabelmapsOptions {
    */
   readonly image?: string | undefined;
   readonly undo: UndoStack;
+  /** The open video's player (WP-87): masks of video frames are painted on its annotated frame. */
+  readonly media?: MediaServices;
 }
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
@@ -1033,6 +1081,7 @@ export function useWorkspaceLabelmaps({
   seriesId,
   image,
   undo,
+  media,
 }: LabelmapsOptions): WorkspaceLabelmaps {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -1116,8 +1165,24 @@ export function useWorkspaceLabelmaps({
       label: nameOf(label.name),
     }));
 
+  const subscribeMedia = useMemo(
+    () => (listener: () => void) => media?.subscribe(listener) ?? (() => {}),
+    [media],
+  );
+  // A video's frames' masks (WP-87) are read when their frame is the annotated frame on screen
+  // (or they hold strokes, or a draft kept on the device): a long video has many, and only one
+  // frame is drawn at a time. Read as text, so playback re-renders only when it changes.
+  const framesOnScreen = useSyncExternalStore(subscribeMedia, () => {
+    if (!media) return "";
+    const position = media.position();
+    return [...tasks.values()]
+      .filter((entry) => entry.framed)
+      .map((entry) => `${entry.task.id}=${annotatedFrame(position, entry.task.frameRate) ?? ""}`)
+      .join(";");
+  });
   const labelmaps = useMemo((): ShownLabelmap[] => {
     if (!seriesId) return [];
+    const onScreen = new Set(framesOnScreen.split(";"));
     const list: ShownLabelmap[] = [];
     const held = new Set<string>();
     for (const [key, { state, entry }] of ownSlots) {
@@ -1125,6 +1190,15 @@ export function useWorkspaceLabelmaps({
       const target = state.info.target;
       const on = geometryOf(target);
       if (!on) continue;
+      const { frame } = state.info;
+      if (
+        frame !== undefined &&
+        !onScreen.has(`${state.info.taskId}=${frame}`) &&
+        !store.labelmap(key) &&
+        !store.keeps(state)
+      ) {
+        continue;
+      }
       const labelmap = store.workingFor(key, state, entry, on, seriesId);
       if (labelmap === null && state.value === undefined && !store.labelmap(key)) continue;
       if (hidden.has(key)) continue;
@@ -1132,6 +1206,7 @@ export function useWorkspaceLabelmaps({
         key,
         seriesId,
         ...placeOf(target),
+        ...(state.info.frame !== undefined && { frame: state.info.frame }),
         labelmap: labelmap instanceof Labelmap ? labelmap : null,
         segments: segmentsOf(entry),
         // 2D masks are painted on the image the panel answers.
@@ -1190,6 +1265,7 @@ export function useWorkspaceLabelmaps({
     userId,
     store,
     version,
+    framesOnScreen,
   ]);
 
   /** Whether the reader paints slot `target`'s mask now: the open series, or the panel's image. */
@@ -1199,9 +1275,17 @@ export function useWorkspaceLabelmaps({
   // The armed task's slot on the open series or the panel's image, and its working copy (an
   // empty one to start).
   const armed = tool && tasks.get(tool.taskId);
+  // A video's frames' masks (WP-87): the brush paints the one of the annotated frame on screen.
+  const frameRate = armed?.framed ? armed.task.frameRate : undefined;
+  const armedFrame = useSyncExternalStore(subscribeMedia, () =>
+    armed?.framed && media ? annotatedFrame(media.position(), frameRate) : null,
+  );
   const armedKey = armed
     ? [...ownSlots].find(
-        ([, { entry, state }]) => entry.task.id === armed.task.id && paintedOn(state.info.target),
+        ([, { entry, state }]) =>
+          entry.task.id === armed.task.id &&
+          paintedOn(state.info.target) &&
+          (armed.framed ? state.info.frame === armedFrame : state.info.frame === undefined),
       )?.[0]
     : undefined;
   const armedState = armedKey ? ownSlots.get(armedKey)?.state : undefined;
@@ -1297,7 +1381,7 @@ export function useWorkspaceLabelmaps({
       if (!entry || !label) return;
       setTool({ taskId, labelId: label });
       if (mode) setBrushState((previous) => ({ ...previous, mode }));
-      // The mask painted on is shown.
+      // The mask painted on is shown (a video's: every frame's).
       for (const [key, { entry: own, state }] of ownSlots) {
         if (own.task.id === taskId && paintedOn(state.info.target)) setVisible(key, true);
       }
@@ -1352,7 +1436,7 @@ export function useWorkspaceLabelmaps({
     millimetres: (target) => target.kind !== "asset" || spacings.get(target.id) === true,
     paint: (taskId, labelId, indices, label) => {
       const entry = tasks.get(taskId);
-      if (!entry || !painting || !seriesId) return false;
+      if (!entry || entry.framed || !painting || !seriesId) return false;
       const found = [...ownSlots].find(
         ([, { entry: own, state }]) =>
           own.task.id === taskId &&

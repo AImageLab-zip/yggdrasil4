@@ -67,7 +67,8 @@ export interface SyncIo {
 export interface SyncTasks {
   readonly manifest: Manifest;
   readonly isShape: (task: Task) => boolean;
-  readonly selectorOf: (task: Task) => Selector | undefined;
+  /** The selector of a labelmap task's payloads (of video frame `frame` for a frame's mask). */
+  readonly selectorOf: (task: Task, frame?: number) => Selector | undefined;
 }
 
 export interface SyncSnapshot {
@@ -79,7 +80,7 @@ export interface SyncSnapshot {
 export function slotOfDraft(tasks: SyncTasks, draft: LocalDraft): SlotInfo | null {
   const task = tasks.manifest.tasks.find(({ id }) => id === draft.taskId);
   if (!task) return null;
-  const selector = tasks.selectorOf(task);
+  const selector = tasks.selectorOf(task, draft.frame);
   return {
     taskId: task.id,
     taskRef: `${task.id}@${tasks.manifest.manifestVersion}`,
@@ -87,6 +88,7 @@ export function slotOfDraft(tasks: SyncTasks, draft: LocalDraft): SlotInfo | nul
     target: draft.target,
     ...(tasks.isShape(task) && { shape: draft.id }),
     ...(selector && { selector }),
+    ...(draft.frame !== undefined && { frame: draft.frame }),
   };
 }
 

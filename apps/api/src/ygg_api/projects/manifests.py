@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit, contracts
 from ygg_api.annotations import tasks
 from ygg_api.annotations.models import Annotation
+from ygg_api.annotations.tasks import MASK_PREFIX, TIMED_SPACE
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
@@ -252,6 +253,18 @@ def _plugin_ids(
             descriptor = by_entry.get(entry_id)
             if descriptor is not None and ref not in descriptor["annotationTypes"]:
                 yield _problem(path, f"{descriptor['id']} viewers cannot use {ref}.", "plugin-id")
+            elif (
+                descriptor is not None
+                and level == "series"
+                and ref.startswith(MASK_PREFIX)
+                and TIMED_SPACE in descriptor.get("coordinateSpaces", [])
+            ):
+                # Masks of videos lie on one frame of the video asset (WP-87).
+                yield _problem(
+                    [*list_path, index, "level"],
+                    "Masks of videos are painted on their frames: use the asset level.",
+                    "video-mask-level",
+                )
 
 
 def _encrypted_epochs(value: Json, path: list[str | int]) -> Iterator[tuple[int, list[str | int]]]:

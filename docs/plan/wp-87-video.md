@@ -1,6 +1,6 @@
 # WP-87 · Video: frame-accurate annotation
 
-- **Status:** partial
+- **Status:** done-with-followups
 - **Phase:** 2 (item 8, [later-phases.md](later-phases.md))
 - **Depends on:** WP-83
 - **Spec:** the sections this topic touches (read [later-phases.md](later-phases.md) item 8 and the owner's decisions there first)
@@ -11,14 +11,19 @@ Endoscopy and laparoscopy videos are uploaded, viewed frame-accurately and annot
 
 ## Scope
 
-- Ingest MP4, WebM and AVI (transcode AVI in the browser if needed), de-identify container metadata, encrypt in chunks with range reads.
+- Ingest MP4 and WebM, de-identify container metadata, encrypt in chunks with range reads. AVI is refused with a message to convert it first (owner, 12 October 2026, below).
 - Player with WebCodecs: frame-accurate seek, step, playback rate; the task's annotation frame rate (for example 1 frame per second) defines which frames are annotated, and the player steps between them.
 - Temporal annotations: intervals and frame tags; per-frame shapes and masks with overlapping typed region layers.
 - Export: video originals and per-frame annotations (native layout, tables, masks as image sequences).
 
 ## Out of scope
 
-NPZ export (dropped); SAM video prompts.
+NPZ export (dropped); SAM video prompts; AVI (refused at ingest, not transcoded).
+
+## Owner's decisions (12 October 2026, second session)
+
+1. **Per-frame masks now:** labelmaps on video frames, exported as image sequences. This changes the rule "one labelmap annotation per reader, task and target, enforced by the server": a video's mask task holds one mask per annotated frame, designed with the labelmap autosave, consensus (WP-81) and export (architecture §24).
+2. **AVI is not supported:** no in-browser transcoding (the platform converts no other format at ingest, and `prepare` must stay deterministic). Ingest refuses `.avi` with a clear, translatable message to convert to MP4 or WebM first.
 
 ## Acceptance
 
@@ -28,10 +33,42 @@ NPZ export (dropped); SAM video prompts.
 
 ## Handoff notes
 
-**Status: partial.** Upload, de-identification, the frame-accurate player, the annotation frame rate, shapes on frames, intervals and frame tags, reload and export are done and pass the acceptance E2E. **Remaining** (a next session, same WP number):
+**Status: done-with-followups** (second session, 12 October 2026). The first session built upload, de-identification, the frame-accurate player, the annotation frame rate, shapes on frames, intervals and frame tags, reload and export; the second session built the two items it left, as the owner decided (above): **per-frame masks** with their export as image sequences, and **AVI refused at ingest**. It also fixed the WP-86 race in `test_sessions.py::test_how_sessions_end`.
 
-1. **Per-frame masks**: labelmap tasks on video frames (a 2D mask per annotated frame on the frame's pixel grid; today 2D masks are one per asset, frame 0, and the labelmap store keys one working copy per slot), listed in the video descriptor's `annotationTypes` only then, with device drafts, uploads and conflicts as for 2D masks, and **their export as image sequences** (one PNG per frame under the native layout; the export worker is standard library only, so a PNG writer of its own or masks as NIfTI slabs).
-2. **AVI at ingest**: a decision is needed first (owner). A transcode in the browser (ImageDecoder for MJPEG frames, VideoEncoder, a WebM writer) would make `IngestPipeline.prepare` non-deterministic across runs, which resumed uploads rely on (WP-71 matches re-uploads by the hash of prepared bytes); the alternative is refusing AVI with a message to convert it first.
+### Second session: masks of video frames, AVI
+
+**What exists now** (architecture §24, "Per-frame masks" and "AVI is refused at ingest"; contracts 1.12.0)
+
+- **Contracts 1.12.0** (additive): envelope `frame` (integer ≥ 0); `ygg.video@1` lists `ygg.segmentation.labelmap@1`; `volume-v1.md` §6 (a video's pixel grid is `video.width` × `video.height`); `native-v1.md` §5 (`frame` in annotation documents), §2 (entries) and new **§9** (PNG image sequences); fixtures `envelope-v1/valid/video-frame-mask.json`, `invalid/frame-negative.json`; changelog in `specs/README.md`.
+- **Server:** column `annotations.frame` (spec §4), migration `0033_video_frame_masks.py` (the three reader/consensus unique indexes include `frame`, `NULLS NOT DISTINCT`). `tasks.framed(document, task)` (labelmap, asset level, entry plugin with the `media-time` space, from the built-in descriptors), `service.check_frame` (`frame-required`, `frame-unexpected`), `check_reader_free` and `check_consensus_inputs` per frame; `AnnotationIn.frame`, `AnnotationOut.frame`, the processor/export `Envelope.frame`; a retried create must name the same frame (`id-taken`). Manifest rule `video-mask-level` (rule 3, `_plugin_ids`): a labelmap task on a video entry must be asset-level. Tests `apps/api/tests/test_video_masks.py`.
+- **SDK export:** `export/labelmaps.py` `png()` (greyscale 8/16-bit PNG writer, zlib only, deterministic) and `frame_png()`; the worker notes each frame mask's `frame` (checked against the selector) and `reader`, takes the video's pixel grid from its metadata (`_Plan.pixel_grids`), writes `frames/{task}/{target}/{reader}/{frame:06d}.png` and `.json` in every export (role `labelmap`), and annotation documents carry `frame`. Tests `test_video_frames_masks_are_image_sequences`, `test_frame_png_refuses_masks_off_the_frame` in `sdk/python-processor/tests/test_export_formats.py`.
+- **Web:** `SlotInfo.frame`, `frameKey`, `LocalDraft.frame`, `LabelmapDraftHeader.frame` (`annotate/session.ts`, `labelmapDraft.ts`); `labelmapSelector(task, frame)`, `framedTask`, `LabelmapTask.framed`, `LabelmapStore.keptFrames()`/`keeps()`, the hook's `media` option (the brush paints the armed task's annotated frame on screen; frames' masks are read only near the frame on screen, or when they hold strokes or a kept draft) in `annotate/labelmaps.ts`; `annotatedFrame` in `annotate/player.ts`; `Section.frames`, `keyOf` (frame key, `…#none` off an annotated frame), `frameSlotsOf`, `FrameRef` in `annotate/tasks.ts`; the panel's frame slots (server rows' `frame`, answer and mask drafts) in `TaskPanel.tsx`; frame tasks as several slots in `AnnotateSection.tsx` (submit, required, save state, region parents "Tissue, frame 3"); `LabelmapTaskField` (`frame`, `frames`: "Mask of frame N", "Masks go on annotated frames only…", a button per masked frame that seeks there, anchors `labelmap-frames`, `labelmap-frame`, `labelmap-frame-seek`); `isMine`/`fetchMine` and `opinionsOf`/`consensusOf`/`recordConsensus` by frame; a consensus card per frame (`ConsensusCard` `frame`, anchor `consensus-frame`); mask statistics per frame; `openAnnotations` refuses a row whose `frame` is not its selector's (`frame-mismatch`); `assetPixelGeometry` reads `video` metadata; the wizard moves video masks to the asset level (`videoMaskLevel`); guide step `labelmap-frames` (`guide.task.frameMasks`) and the frame rate text now says masks too.
+- **AVI:** `IngestHost.route` returns `avi` for a RIFF `AVI ` file or a `.avi` name where the project takes MP4/WebM (`isAvi` in `upload/ingest.ts`), reject code `avi` (`@yggdrasil/ingest` `RejectCode`), message `upload.rejectedAvi`. Elsewhere an AVI stays "not of a format this project accepts".
+- **Sessions race (WP-86):** `processors/sessions.py` `_end(…, tell=…)` relays the end reason to the other side before committing `session_ended_at`, so that side's next check cannot see the end first and report it as `ended` without the reason.
+
+**Verification (second session)**
+
+- `make check`: green (lint, typecheck, every Vitest suite: web 575 passed, 1 skipped; pytest 1718 passed, 8 skipped).
+- New tests: `apps/api/tests/test_video_masks.py` (frame required and refused, one per reader and frame, retries, lists, consensus per frame, the asset-level manifest rule); SDK tests above; web `labelmaps.test.ts` ("masks of video frames": two frames' strokes kept on the device, restored by a new store and uploaded with their frames and selectors), `tasks.test.ts`, `session.test.ts`, `player.test.ts`, `upload/avi.test.ts`. `test_sessions.py` passed three runs in a row.
+- `e2e/video.spec.ts` (acceptance, extended): an AVI beside the MP4 is refused with its message; liver masks painted on frames 21 and 11 (1-based), each drawn on its own frame only, none between annotated frames, the frame buttons seek, two server annotations with `frame` 10 and 20 matching their selectors, axe; after a reload the masks come back on their frames; submitted; the export holds `frames/…/000010.png` and `000020.png` (PNG signature, 64 × 48 sidecars). 3 passed.
+- `CI=1 make e2e`: 171 passed, 3 skipped (opt-in).
+
+**Deviations and decisions (second session)**
+
+- **The frame is a plaintext column** (`annotations.frame`, spec §4): the server cannot read the selector, and uniqueness per frame needs it. It reveals which frames a reader masked, as `task_id` reveals which tasks they answered. It is not bound into the ciphertext; clients check it against the selector.
+- **Video masks are asset-level only** (manifest rule `video-mask-level`): a series-level labelmap is a volume mask; a video series has one asset, whose frames the masks lie on.
+- **Frames are absolute** (the zero-based frame index), not indexes among annotated frames, so a change of the task's `frameRate` keeps existing masks where they are; the server does not check that a frame is an annotated one (it cannot read the video's frame times).
+- **PNGs are written in every export** (the native layout, beside the NIfTI copies), not as a separate format: no descriptor change, so bundled workers stay registered.
+- **AVI is refused, not transcoded** (owner).
+
+**Follow-ups (second session)**
+
+- Processors cannot write masks of video frames: the results API (`specs/processor/api`) carries no `frame`, so such outputs are refused (`frame-required`). Interactive assist stays series-level (volumes).
+- No slice interpolation between annotated frames (2D masks have none); a "copy the previous frame's mask" action would help readers.
+- The export worker descriptor's version was not bumped for §9 (as for earlier additive layout changes).
+- Italian texts of the new messages (WP-80).
+
+### First session
 
 **What exists now** (architecture §24 is the design record; §15 deviation 11)
 

@@ -24,7 +24,7 @@ The **inputs** are what the admin's client selected and granted: patients, studi
 
 An export is one or more **archive parts** `part-0001.zip` … `part-NNNN.zip`, each a complete zip. Entries use ZIP64 fields and data descriptors and UTF-8 names; originals, masks, NIfTI labelmaps and Parquet tables are stored, generated JSON, Markdown, CSV and JSON Lines deflated. Every entry carries the same modification time, the export's creation time (the time its UUIDv7 ID carries), so the same inputs give the same bytes.
 
-Objects are assigned to parts by a pure function of the ordered inputs and the lease's limits (`partMaxBytes` of asset ciphertext, `partMaxEntries` zip entries): the inputs are taken by kind (patients, studies, series, annotations, assets), each kind in object ID order, and a part ends before the object that would take it past either limit. A patient, study, series or annotation is one entry; an asset is one, plus one for its metadata, plus two for each NIfTI labelmap made from it (§8). **Part 1** also holds `project/`, the tables (§7), the dataset card and `manifest.json` (not counted), which lists every file of every part: a worker writes parts 2 to n first and part 1 last. A worker that resumes an export under a new lease keeps the parts the lease lists, writes each of them again without uploading it to recover its files' digests for the manifest, and MUST fail the export if one does not come out byte for byte the same.
+Objects are assigned to parts by a pure function of the ordered inputs and the lease's limits (`partMaxBytes` of asset ciphertext, `partMaxEntries` zip entries): the inputs are taken by kind (patients, studies, series, annotations, assets), each kind in object ID order, and a part ends before the object that would take it past either limit. A patient, study, series or annotation is one entry; an asset is one, plus one for its metadata, plus two for each NIfTI labelmap (§8) and each frame's PNG (§9) made from it. **Part 1** also holds `project/`, the tables (§7), the dataset card and `manifest.json` (not counted), which lists every file of every part: a worker writes parts 2 to n first and part 1 last. A worker that resumes an export under a new lease keeps the parts the lease lists, writes each of them again without uploading it to recover its files' digests for the manifest, and MUST fail the export if one does not come out byte for byte the same.
 
 ## 3. Layout
 
@@ -43,6 +43,8 @@ tables/tasks/{task id}.{csv,jsonl,parquet}     a task's answers or shapes (§7),
 tables/clinical-form.{csv,jsonl,parquet}       the exported patients' clinical form answers (§7), part 1
 labelmaps/{task id}/{annotation id}.nii.gz     a labelmap restricted to the selected labels (§8)
 labelmaps/{task id}/{annotation id}.json       its sidecar
+frames/{task id}/{target id}/{reader}/{frame}.png    a video frame's mask, as an image sequence (§9)
+frames/{task id}/{target id}/{reader}/{frame}.json   its sidecar
 ```
 
 - **Folders.** With `names: "ids"` every folder under `data/` is the entity's ID. With `pseudonyms`, a patient's folder is its pseudonym code, a study's its label, timepoint or date, a series' its sequence or description, each the ID when the metadata has none. Names keep letters, digits, `.`, `_`, `-` and spaces (anything else becomes `_`), at most 64 characters, and never end in `.json`; siblings that would share a name all get `_{id}` appended. An entity whose parent is not exported sits under `data/_unlisted/{parent id}/`.
@@ -93,6 +95,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 - `target.source` is the archive path of the target (an entity's folder, an asset's file, or another exported annotation's document), absent when the target is not in the export.
 - `task`, `status`, `revision` and `provenance` are the envelope's; `assets` maps the files the body references to their archive paths.
 - **Several readers** (spec §6): each reader's annotation is its own document. A consensus has `consensus`, the envelope's rule (`majority-vote`, `median`, `mean`, `staple` or `adjudicator`), and `provenance.derivedFrom` names the readers' annotations it combines; it is exported beside them, never in their place.
+- **Video frames' masks** have `frame`, the envelope's (the selector's `frame` too), and are also written as image sequences (§9).
 - **Labels left out.** When the parameters select some of a labelmap task's labels, its documents list only the segments of those labels, and the native copy of its mask (`annotations/assets/`) has every other voxel value set to 0 (written as §8 writes labelmaps). A mask whose labels are all selected is copied as stored, byte for byte. Geometry annotations of labels left out are not inputs at all: the admin's client does not select them.
 
 ## 6. The dataset card
@@ -149,3 +152,12 @@ With `nifti-labelmaps`, each exported `ygg.segmentation.labelmap` annotation als
 - `labelmaps/{task id}/{annotation id}.json`, its sidecar: `annotation`, `task` (the task ref), `target` (`kind`, `id` and, when exported, `source`), `mask` (the native copy's path), `datatype`, `geometry` (the canonical geometry) and `labels`, the values left with their label IDs and names (`[{"value": 2, "label": "tumour", "name": "Tumour"}]`).
 
 A labelmap is written right after its mask, in the same part; a worker maps it in windows, so memory holds the compressed mask and its compressed result, never the inflated volume.
+
+## 9. Video masks as image sequences
+
+Masks of video frames (labelmap annotations whose envelope has `frame`, since 1.12.0) are also written, in every export (`ygg-native`), as image sequences: one PNG per annotated frame, per reader, so a consumer reads a reader's masks of a video in frame order without parsing NIfTI.
+
+- `frames/{task id}/{target id}/{reader}/{frame}.png`: the mask on the video's pixel grid (`specs/geometry/volume-v1.md` §6, 2D targets) as a greyscale PNG (8 bits per pixel for `uint8` masks, 16 for `uint16`, no interlace, no ancillary chunks, compression level 6), each pixel the voxel value of the frame's mask with the values of labels left out set to 0 (as §8). `{reader}` is `user-{user id}`, `processor-{processor id}` or `consensus`; `{frame}` is the zero-based frame number in six digits (`000125`), more when it needs them. The frame is the payload selector's `frame`.
+- `frames/{task id}/{target id}/{reader}/{frame}.json`, its sidecar: `annotation`, `task`, `target` (`kind`, `id` and, when exported, `source`), `frame`, `mask` (the native copy's path), `datatype`, `width`, `height` and `labels` as §8 lists them.
+
+They are written right after the mask, in the same part, and count two entries each (§2). A mask of a video frame that does not lie on the video's pixel grid fails the export.

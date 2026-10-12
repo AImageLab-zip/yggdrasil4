@@ -1,7 +1,15 @@
 import type { Manifest, Task } from "@yggdrasil/specs";
 import { expect, it } from "vitest";
 import type { PatientEntry, SeriesEntry, StudyEntry } from "../data/projectIndex.ts";
-import { hasAssetTasks, pathOf, regionSlotsOf, sectionsOf, slotsOf } from "./tasks.ts";
+import {
+  frameSlotsOf,
+  hasAssetTasks,
+  keyOf,
+  pathOf,
+  regionSlotsOf,
+  sectionsOf,
+  slotsOf,
+} from "./tasks.ts";
 
 const task = (id: string, level: Task["level"], modality?: string): Task => ({
   id,
@@ -108,4 +116,37 @@ it("gives every shape of the reader's a slot per region task", () => {
     ["margin@3", "annotation", "b2"],
   ]);
   expect(regionSlotsOf(manifest, parents, (t) => t.id !== "kind")).toHaveLength(2);
+});
+
+it("gives a video's frames' masks one slot per frame, the one on screen first (WP-87)", () => {
+  const mask = { ...task("tools", "asset", "scope"), type: "ygg.segmentation.labelmap@1" };
+  const video = { manifestVersion: 3, modalities: [], tasks: [mask] } as unknown as Manifest;
+  const section = (frame: number | null) => ({
+    level: "asset" as const,
+    target: { kind: "asset" as const, id: "v" },
+    tasks: [mask],
+    frames: new Map([["tools", frame]]),
+  });
+  const selectorOf = (_: Task, frame?: number) =>
+    frame === undefined ? undefined : { space: "pixel" as const, frame };
+  expect(keyOf(section(4), mask)).toBe("tools|v#4");
+  expect(keyOf(section(null), mask)).toBe("tools|v#none");
+  expect(slotsOf(video, [section(null)], () => false, selectorOf)).toEqual([]);
+  expect(slotsOf(video, [section(4)], () => false, selectorOf)).toEqual([
+    {
+      taskId: "tools",
+      taskRef: "tools@3",
+      type: "ygg.segmentation.labelmap@1",
+      target: { kind: "asset", id: "v" },
+      selector: { space: "pixel", frame: 4 },
+      frame: 4,
+    },
+  ]);
+  const refs = [0, 4, 0].map((frame) => ({ taskId: "tools", targetId: "v", frame }));
+  const infos = frameSlotsOf(video, [section(null)], refs, selectorOf);
+  expect(infos.map((info) => info.frame)).toEqual([0, 4]);
+  // Other targets' and other tasks' frames are not this section's.
+  expect(
+    frameSlotsOf(video, [section(1)], [{ taskId: "tools", targetId: "w", frame: 2 }], selectorOf),
+  ).toEqual([]);
 });

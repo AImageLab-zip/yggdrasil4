@@ -192,6 +192,20 @@ function isVideoEntry(draft: Draft, id: string | undefined): boolean {
   return plugin?.descriptor.coordinateSpaces.includes("media-time") ?? false;
 }
 
+/**
+ * Masks of videos lie on single frames of the video asset (WP-87): a labelmap task on a video
+ * entry is asset-level (the server refuses the series level, `video-mask-level`).
+ */
+function videoMaskLevel(draft: Draft, task: DraftTask): void {
+  if (
+    task.level === "series" &&
+    registry.annotationType(task.type)?.labelmap &&
+    isVideoEntry(draft, task.modality)
+  ) {
+    task.level = "asset";
+  }
+}
+
 /** Moves `task` to `level`, keeping its binding when it still fits and picking one otherwise. */
 function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
   task.level = level;
@@ -216,6 +230,7 @@ function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
     delete task.regionOf;
   }
   if (!isVideoEntry(draft, task.modality)) delete task.frameRate;
+  videoMaskLevel(draft, task);
 }
 
 /** A new task's level: series with a fitting modality entry if it can, else patient, else any. */
@@ -399,6 +414,7 @@ function TaskFields({
               update((t, d) => {
                 t.modality = String(key);
                 if (!isVideoEntry(d, t.modality)) delete t.frameRate;
+                videoMaskLevel(d, t);
               })
             }
             isRequired

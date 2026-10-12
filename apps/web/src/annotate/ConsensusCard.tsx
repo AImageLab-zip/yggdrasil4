@@ -80,6 +80,10 @@ const fromMessage = defineMessage<{ readers: string }>({
   id: "consensus.from",
   defaultMessage: "From {readers}",
 });
+const frameLine = defineMessage<{ frame: number }>({
+  id: "consensus.frame",
+  defaultMessage: "Frame {frame}",
+});
 const ruleLine = defineMessage<{ rule: string }>({
   id: "consensus.ruleLine",
   defaultMessage: "Rule: {rule}",
@@ -102,6 +106,8 @@ export interface ConsensusCardProps {
   /** The consensus's own review (status, reason, verdict buttons). */
   review: (item: OpenedAnnotation) => ReactNode;
   onRecorded: () => void;
+  /** For masks of video frames (WP-87): the frame this consensus combines. */
+  frame?: number;
 }
 
 /** Writes a consensus, replacing one recorded by another rule (a rule cannot change). */
@@ -132,6 +138,7 @@ export function ConsensusCard({
   labelmaps,
   review,
   onRecorded,
+  frame,
 }: ConsensusCardProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -170,10 +177,11 @@ export function ConsensusCard({
           target,
           rule,
           body: mask.type.labelmap.body(stored, segments) as object,
-          selector: labelmapSelector(task),
+          selector: labelmapSelector(task, frame),
           inputs,
           assets: [stored],
           existing: consensus,
+          ...(frame !== undefined && { frame }),
         });
       } else if (computed) {
         await write(queryClient, {
@@ -219,11 +227,17 @@ export function ConsensusCard({
       aria-label={intl.formatMessage(messages.title)}
       data-guide="consensus"
       data-task={task.id}
+      data-frame={frame}
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <h4 className="font-medium">
           <FormattedMessage {...messages.title} />
         </h4>
+        {frame !== undefined && (
+          <span className="text-xs" data-guide="consensus-frame">
+            {intl.formatMessage(frameLine, { frame: frame + 1 })}
+          </span>
+        )}
         <span className="text-xs text-fg-muted">
           {intl.formatMessage(ruleLine, { rule: intl.formatMessage(ruleMessages[rule]) })}
         </span>
@@ -358,6 +372,7 @@ export function OpinionPick({
         inputs: [item.row.id],
         assets,
         existing: consensus,
+        ...(typeof item.row.frame === "number" && { frame: item.row.frame }),
       });
       onRecorded();
     } catch (failure) {

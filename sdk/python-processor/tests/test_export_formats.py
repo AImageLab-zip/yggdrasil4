@@ -817,3 +817,149 @@ def test_temporal_types_columns() -> None:
     assert native.asset_suffix({"kind": "asset", "format": "webm", "mediaType": "video/webm"}) == (
         ".webm"
     )
+
+
+# --- Masks of video frames as image sequences (§9, WP-87) ---------------------------------------
+
+VIDEO_MANIFEST: dict[str, Any] = {
+    "manifestVersion": 3,
+    "tasks": [
+        {
+            "id": "tools",
+            "name": "Instruments",
+            "type": "ygg.segmentation.labelmap@1",
+            "level": "asset",
+            "modality": "endoscopy",
+            "frameRate": 1,
+            "config": {"labels": [label("grasper", "Grasper"), label("hook", "Hook")]},
+        }
+    ],
+}
+
+
+def read_png(data: bytes) -> tuple[int, int, int, bytes]:
+    """Width, height, bit depth and the samples of a greyscale PNG the worker wrote."""
+    import struct
+    import zlib
+
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at, idat, header = 8, b"", b""
+    kinds = []
+    while at < len(data):
+        (length,) = struct.unpack(">I", data[at : at + 4])
+        kind = data[at + 4 : at + 8]
+        body = data[at + 8 : at + 8 + length]
+        assert struct.unpack(">I", data[at + 8 + length : at + 12 + length])[0] == (
+            zlib.crc32(kind + body) & 0xFFFFFFFF
+        )
+        kinds.append(kind)
+        if kind == b"IHDR":
+            header = body
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    assert kinds == [b"IHDR", b"IDAT", b"IEND"]
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", header)
+    assert (colour, interlace) == (0, 0)
+    raw = zlib.decompress(idat)
+    stride = width * depth // 8
+    rows = b""
+    for row in range(height):
+        line = raw[row * (stride + 1) : (row + 1) * (stride + 1)]
+        assert line[0] == 0
+        rows += line[1:]
+    return width, height, depth, rows
+
+
+def test_video_frames_masks_are_image_sequences(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    fake.current_manifest = VIDEO_MANIFEST
+    patient = fake.entity("patient", None, {"pseudonym": "P-1"})
+    study = fake.entity("study", patient["id"], {"label": "baseline"})
+    series = fake.entity("series", study["id"], {"description": "Scope"}, modality="ygg.video@1")
+    video = fake.asset(
+        series["id"],
+        b"mp4 bytes",
+        {
+            "kind": "asset",
+            "format": "mp4",
+            "mediaType": "video/mp4",
+            "video": {
+                "width": 6,
+                "height": 4,
+                "codec": "avc1.64001f",
+                "frames": 10,
+                "duration": 10,
+                "frameRate": 1,
+            },
+        },
+    )
+    grid = Geometry.pixel(6, 4)
+    pixels = bytes([0, 1, 2, 0, 1, 2] * 4)
+    objects = [patient, study, series, video]
+    target = {"kind": "asset", "id": video["id"]}
+    segments = [{"value": 1, "label": "grasper"}, {"value": 2, "label": "hook"}]
+    masks = []
+    for frame in (0, 3):
+        mask = fake.asset(series["id"], write_labelmap(grid, pixels))
+        annotation = fake.annotation(
+            "tools@3",
+            target,
+            {
+                "body": {
+                    "mask": {"asset": mask["id"], "encoding": "nifti+gzip"},
+                    "segments": segments,
+                },
+                "selector": {"space": "pixel", "frame": frame},
+            },
+        )
+        annotation["envelope"]["frame"] = frame
+        masks.append(annotation)
+        objects += [mask, annotation]
+    export = fake.add_export(
+        objects,
+        {
+            "formats": ["ygg-native"],
+            "tasks": [{"task": "tools", "labels": ["hook"]}],
+            "licence": {"name": "Creative Commons Zero", "spdx": "CC0-1.0"},
+            "card": {"title": "Video frames"},
+        },
+    )
+    run_one(fake, tmp_path)
+    state = fake.exports[export]
+    assert state["status"] == "ready", state
+    (data,) = fake.parts[export].values()
+    files = files_of(data)
+    reader = f"user-{masks[0]['envelope']['provenance']['actor']['id']}"
+    base = f"frames/tools/{video['id']}/{reader}/000000"
+    width, height, depth, samples = read_png(files[f"{base}.png"])
+    # Only the selected label stays (hook, 2); the grasper's pixels are 0.
+    assert (width, height, depth) == (6, 4, 8)
+    assert samples == bytes([0, 0, 2, 0, 0, 2] * 4)
+    sidecar = json.loads(files[f"{base}.json"])
+    assert sidecar["frame"] == 0 and sidecar["width"] == 6 and sidecar["height"] == 4
+    assert sidecar["labels"] == [{"value": 2, "label": "hook", "name": "Hook"}]
+    assert sidecar["target"]["source"].endswith(".mp4")
+    other_reader = f"user-{masks[1]['envelope']['provenance']['actor']['id']}"
+    assert f"frames/tools/{video['id']}/{other_reader}/000003.png" in files
+    manifest = json.loads(files["manifest.json"])
+    roles = {entry["path"]: entry["role"] for entry in manifest["files"]}
+    assert roles[f"{base}.png"] == roles[f"{base}.json"] == "labelmap"
+    document = json.loads(files[f"annotations/tools/{masks[0]['envelope']['id']}.json"])
+    assert document["frame"] == 0 and document["target"]["selector"]["frame"] == 0
+    schema("urn:ygg:schema:export:manifest:1").validate(manifest)
+
+
+def test_frame_png_refuses_masks_off_the_frame() -> None:
+    from yggdrasil_processor.export.labelmaps import frame_png
+
+    data = write_labelmap(Geometry.pixel(6, 4), bytes(24))
+    with pytest.raises(LabelmapError):
+        frame_png(data, {1}, Geometry.pixel(5, 4))
+    deep = Geometry.from_json({**Geometry.pixel(2, 2).to_json(), "dimensions": [2, 2, 2]})
+    with pytest.raises(LabelmapError):
+        frame_png(write_labelmap(deep, bytes(8)), {1})
+    words = write_labelmap(Geometry.pixel(2, 1), b"\x01\x01\x02\x00", "uint16")
+    result = frame_png(words, {257})
+    assert result.datatype == "uint16" and result.values == {257}
+    assert read_png(result.data) == (2, 1, 16, b"\x01\x01\x00\x00")

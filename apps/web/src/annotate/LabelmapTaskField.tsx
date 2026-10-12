@@ -9,6 +9,7 @@
  * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
  * and sets how opaque masks are drawn.
  */
+import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
 import {
   Badge,
@@ -89,6 +90,17 @@ const messages = defineMessages({
     defaultMessage: "Open this image's series to show its masks.",
   },
   showMine: { id: "labelmap.showMine", defaultMessage: "Show my mask" },
+  hintFrame: {
+    id: "labelmap.hintFrame",
+    defaultMessage:
+      "Pick a label, then paint on this frame. Each annotated frame has its own mask. Pick the label again to put the brush down.",
+  },
+  offFrame: {
+    id: "labelmap.offFrame",
+    defaultMessage: "Masks go on annotated frames only: step to one with ← or →.",
+  },
+  frames: { id: "labelmap.frames", defaultMessage: "Frames with a mask" },
+  noFrames: { id: "labelmap.noFrames", defaultMessage: "No frame has a mask yet." },
   opacity: { id: "labelmap.opacity", defaultMessage: "Mask opacity" },
   noSegments: { id: "labelmap.noSegments", defaultMessage: "Nothing segmented." },
   unknownLabel: { id: "labelmap.unknownLabel", defaultMessage: "Unknown label" },
@@ -127,6 +139,14 @@ const unverifiable = defineMessage({
   id: "labelmap.proposalUnverifiable",
   defaultMessage: "This proposal cannot be decrypted or verified as its processor's.",
 });
+const onFrame = defineMessage<{ frame: number }>({
+  id: "labelmap.onFrame",
+  defaultMessage: "Mask of frame {frame}",
+});
+const frameButton = defineMessage<{ frame: number }>({
+  id: "labelmap.frameButton",
+  defaultMessage: "Frame {frame}",
+});
 const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
   defaultMessage: "Show the proposal of {name}",
@@ -154,6 +174,13 @@ export interface LabelmapTaskFieldProps {
   /** Processor proposals of the task on the target. */
   proposals: readonly OpenedAnnotation[];
   text: (name: Name) => string;
+  /**
+   * A video's frames' masks (WP-87): the annotated frame on screen, whose mask `slotKey` is, or
+   * null when the player is on no annotated frame. Undefined for other tasks.
+   */
+  frame?: number | null;
+  /** With `frame`: the frames the reader has masks of, with their slot keys, in order. */
+  frames?: readonly { readonly frame: number; readonly key: string }[];
 }
 
 export function LabelmapTaskField({
@@ -170,8 +197,12 @@ export function LabelmapTaskField({
   active,
   proposals,
   text,
+  frame,
+  frames = [],
 }: LabelmapTaskFieldProps) {
   const intl = useIntl();
+  const { media } = useAnnotationServices();
+  const framed = frame !== undefined;
   const proposer = useProposerName();
   const [note, setNote] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -186,13 +217,14 @@ export function LabelmapTaskField({
   const canPaint =
     canWrite &&
     (onSeries ? geometry !== undefined && geometry !== null : on !== undefined && on !== null);
-  const writable = canPaint && state !== undefined && editable(state);
+  const writable = canPaint && frame !== null && state !== undefined && editable(state);
   const millimetres = labelmaps.millimetres(target);
 
   let place: string | null = null;
   if (!onSeries) {
     if (on === null) place = intl.formatMessage(messages.sizeUnknown);
     else if (on === undefined) place = intl.formatMessage(messages.openImage);
+    else if (frame === null && canWrite) place = intl.formatMessage(messages.offFrame);
   } else if (geometry === undefined) place = intl.formatMessage(messages.openVolume);
   else if (geometry === null) place = intl.formatMessage(messages.notVolume);
   const hasMask = state?.value !== undefined || working !== undefined;
@@ -264,7 +296,11 @@ export function LabelmapTaskField({
         label={text(task.name)}
         isRequired={required}
         description={
-          writable ? intl.formatMessage(onSeries ? messages.hint : messages.hintImage) : undefined
+          writable
+            ? intl.formatMessage(
+                onSeries ? messages.hint : framed ? messages.hintFrame : messages.hintImage,
+              )
+            : undefined
         }
         errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
         selectionMode="single"
@@ -302,6 +338,35 @@ export function LabelmapTaskField({
         <p className="text-xs text-fg-muted" data-guide="labelmap-unavailable">
           {place}
         </p>
+      )}
+      {framed && (
+        <div className="flex flex-col gap-1" data-guide="labelmap-frames">
+          {frame !== null && (
+            <p className="text-xs font-medium" data-guide="labelmap-frame">
+              {intl.formatMessage(onFrame, { frame: frame + 1 })}
+            </p>
+          )}
+          {frames.length === 0 ? (
+            <p className="text-xs text-fg-muted">{intl.formatMessage(messages.noFrames)}</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1" aria-label={intl.formatMessage(messages.frames)}>
+              {frames.map((item) => (
+                <li key={item.key}>
+                  <Button
+                    className="px-2 text-xs"
+                    isDisabled={!media}
+                    aria-current={item.frame === frame || undefined}
+                    onPress={() => media?.seek(item.frame)}
+                    data-guide="labelmap-frame-seek"
+                    data-frame={item.frame}
+                  >
+                    {intl.formatMessage(frameButton, { frame: item.frame + 1 })}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {writable && (
         <div className="flex flex-col gap-2 rounded-control border border-line p-2">
@@ -436,7 +501,13 @@ export function LabelmapTaskField({
           {hasMask && (
             <ToggleButton
               isSelected={labelmaps.visible(slotKey)}
-              onChange={(visible) => labelmaps.setVisible(slotKey, visible)}
+              onChange={(visible) => {
+                // A video's: every frame's mask.
+                for (const key of framed ? frames.map((item) => item.key) : []) {
+                  labelmaps.setVisible(key, visible);
+                }
+                labelmaps.setVisible(slotKey, visible);
+              }}
               className="px-2 text-xs"
               data-guide="labelmap-visible"
             >

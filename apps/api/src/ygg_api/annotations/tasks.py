@@ -4,6 +4,7 @@ Annotations name their task as `task@version` (specs/README.md): the task as tha
 version defines it. Published versions never change, so their parsed documents are cached.
 """
 
+import functools
 import json
 import uuid
 from collections import OrderedDict
@@ -12,6 +13,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ygg_api import contracts
 from ygg_api.annotations.models import TargetKind
 from ygg_api.projects.models import ManifestVersion
 
@@ -38,6 +40,42 @@ annotations of such a task on one target. Every other type has one per task, tar
 def several(type_ref: str) -> bool:
     """Whether a reader may keep several live annotations of a task of this type on one target."""
     return type_ref.startswith(SEVERAL_PREFIX)
+
+
+MASK_PREFIX = "ygg.segmentation."
+"""Labelmap types: masks, which on videos are one per frame (`framed`)."""
+
+TIMED_SPACE = "media-time"
+"""The selector space of modality plugins whose series are videos (`ygg.video`): their frames are
+annotated one by one."""
+
+
+@functools.cache
+def _timed_plugins() -> frozenset[str]:
+    return frozenset(
+        ref
+        for ref, descriptor in contracts.modality_descriptors().items()
+        if TIMED_SPACE in descriptor.get("coordinateSpaces", [])
+    )
+
+
+def timed_entry(document: Json | None, entry_id: str | None) -> bool:
+    """Whether modality entry ``entry_id`` of a manifest shows videos (its built-in plugin places
+    annotations in media time)."""
+    for entry in (document or {}).get("modalities", []):
+        if entry.get("id") == entry_id:
+            return entry.get("plugin") in _timed_plugins()
+    return False
+
+
+def framed(document: Json | None, task: Json) -> bool:
+    """Whether the annotations of ``task`` (of manifest ``document``) are masks of single video
+    frames (WP-87): a labelmap task on a video entry, each annotation naming its `frame`."""
+    return (
+        str(task.get("type", "")).startswith(MASK_PREFIX)
+        and task.get("level") == "asset"
+        and timed_entry(document, task.get("modality"))
+    )
 
 
 def answerable_region(type_ref: str) -> bool:

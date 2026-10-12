@@ -4,7 +4,7 @@
  */
 import type { MediaPosition, MediaServices } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
-import type { VideoPosition } from "@yggdrasil/viewer-shell";
+import { annotationFrames, type VideoPosition } from "@yggdrasil/viewer-shell";
 
 export class PlayerPosition {
   private current: (MediaPosition & { readonly seriesId: string }) | null = null;
@@ -76,4 +76,30 @@ export function annotationFrameRate(
       task.modality === modality &&
       task.frameRate !== undefined,
   )?.frameRate;
+}
+
+const annotated = new WeakMap<readonly number[], Map<number, ReadonlySet<number>>>();
+
+/**
+ * The annotated frame the player is on at the annotation frame rate `rate` (every frame without
+ * one), or null: not on such a frame, or no video open. Masks of video frames (WP-87) are
+ * painted there.
+ */
+export function annotatedFrame(
+  position: MediaPosition | null,
+  rate: number | undefined,
+): number | null {
+  if (!position) return null;
+  if (rate === undefined) return position.frame;
+  let byRate = annotated.get(position.times);
+  if (!byRate) {
+    byRate = new Map();
+    annotated.set(position.times, byRate);
+  }
+  let frames = byRate.get(rate);
+  if (!frames) {
+    frames = new Set(annotationFrames(position.times, rate));
+    byRate.set(rate, frames);
+  }
+  return frames.has(position.frame) ? position.frame : null;
 }

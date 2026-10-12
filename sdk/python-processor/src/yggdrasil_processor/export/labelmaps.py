@@ -27,9 +27,10 @@ from ..labelmap import (
     header_limit,
     nifti_header,
     read_header,
+    read_labelmap,
 )
 
-__all__ = ["WINDOW", "Restricted", "restrict"]
+__all__ = ["WINDOW", "FramePng", "Restricted", "frame_png", "png", "restrict"]
 
 WINDOW = 4 << 20
 """Inflated bytes mapped at once."""
@@ -177,3 +178,79 @@ def restrict(data: bytes, keep: Iterable[int], geometry: Geometry | None = None)
     pieces.append(struct.pack("<II", crc, size & 0xFFFFFFFF))
     present.discard(0)
     return Restricted(b"".join(pieces), target, header.datatype, frozenset(present))
+
+
+# --- Video frames as PNG (§9) ------------------------------------------------------------------
+
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    )
+
+
+def png(width: int, height: int, depth: int, rows: bytes) -> bytes:
+    """A greyscale PNG of ``depth`` bits (8 or 16) from ``rows``, ``height`` rows of ``width``
+    samples (big-endian for 16 bits): no interlace, no ancillary chunks, filter 0 on every row,
+    compression level 6, so the same samples always give the same bytes."""
+    if depth not in (8, 16):
+        raise ValueError("8 or 16 bits per sample")
+    stride = width * depth // 8
+    if len(rows) != stride * height:
+        raise ValueError("the samples do not fill the image")
+    raw = bytearray()
+    for row in range(height):
+        raw.append(0)
+        raw += rows[row * stride : (row + 1) * stride]
+    header = struct.pack(">IIBBBBB", width, height, depth, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", header)
+        + _chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+        + _chunk(b"IEND", b"")
+    )
+
+
+@dataclass(frozen=True)
+class FramePng:
+    data: bytes
+    """The PNG file."""
+    datatype: Datatype
+    width: int
+    height: int
+    values: frozenset[int]
+    """The non-zero values left in the pixels."""
+
+
+def frame_png(data: bytes, keep: Iterable[int], geometry: Geometry | None = None) -> FramePng:
+    """A mask of one video frame (``nifti+gzip`` on the video's pixel grid ``geometry``, or on
+    its own ``W x H x 1`` geometry without one) as a greyscale PNG of the same values, keeping
+    only those in ``keep`` (``native-v1.md`` §9). The frame is small (one image), so it is read
+    whole."""
+    labelmap = read_labelmap(data, geometry)
+    width, height, depth = labelmap.geometry.dimensions
+    if depth != 1:
+        raise LabelmapError("geometry", "a video frame's mask is one image deep")
+    kept = frozenset(v for v in keep if v > 0)
+    if labelmap.datatype == "uint8":
+        table = bytes(v if v in kept else 0 for v in range(256))
+        samples = labelmap.voxels.translate(table)
+        present = set(samples)
+        bits = 8
+    else:
+        words = array("H", labelmap.voxels)
+        if _BIG_HOST:
+            words.byteswap()
+        mapped = array("H", (v if v in kept else 0 for v in words))
+        present = set(mapped)
+        if not _BIG_HOST:
+            mapped.byteswap()
+        samples = mapped.tobytes()
+        bits = 16
+    present.discard(0)
+    return FramePng(
+        png(width, height, bits, samples), labelmap.datatype, width, height, frozenset(present)
+    )

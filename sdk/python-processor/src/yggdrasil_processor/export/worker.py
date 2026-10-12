@@ -72,7 +72,7 @@ from ..runner import Runner
 from ..trust import TrustError, check_manifest
 from . import native, tables
 from .api import ExportApi
-from .labelmaps import restrict
+from .labelmaps import frame_png, restrict
 from .native import LABELMAPS, NATIVE, Names, Parameters, dumps
 from .sinks import DirectorySink, HashSink, HostSink, Sink
 from .tables import Column, Spool, Table
@@ -229,7 +229,10 @@ class _Plan:
     """The series of each asset an annotation targets."""
     annotation_targets: dict[str, tuple[str, str]] = field(default_factory=dict)
     labelmaps: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    """Per mask asset, the labelmap annotations that reference it (task, target, segments)."""
+    """Per mask asset, the labelmap annotations that reference it (task, target, segments; and
+    for a mask of a video frame, its `frame` and `reader`)."""
+    pixel_grids: dict[str, Geometry] = field(default_factory=dict)
+    """The pixel grids of the videos annotations target (their frames' masks lie on them)."""
 
 
 class _Export:
@@ -570,9 +573,22 @@ class _Export:
                 plan.asset_paths[asset_id] = self.asset_path(plan, obj, meta)
             if asset_id in plan.targeted_assets:
                 plan.asset_series[asset_id] = str(obj["parent"])
+            if asset_id in plan.targeted_assets and meta is not None:
+                video = meta.get("video")
+                if isinstance(video, dict):
+                    try:
+                        plan.pixel_grids[asset_id] = Geometry.pixel(
+                            int(video["width"]), int(video["height"])
+                        )
+                    except (KeyError, TypeError, ValueError):
+                        log.warning("asset %s: its video size does not parse", asset_id)
             entries = 1 + (1 if meta is not None else 0)
-            if LABELMAPS in plan.params.formats and asset_id in plan.derived:
-                entries += 2 * len(plan.labelmaps.get(asset_id, ()))
+            if asset_id in plan.derived:
+                uses = plan.labelmaps.get(asset_id, ())
+                if LABELMAPS in plan.params.formats:
+                    entries += 2 * len(uses)
+                # Masks of video frames are also written as PNG (§9), in every export.
+                entries += 2 * sum(1 for use in uses if "frame" in use)
             return entries, int(obj["size"])
         if meta is None:
             raise TrustError(f"{kind} {obj['id']} has no metadata")
@@ -630,14 +646,17 @@ class _Export:
                     for s in body.get("segments") or []
                     if isinstance(s, dict) and isinstance(s.get("value"), int) and "label" in s
                 ]
-                plan.labelmaps.setdefault(mask["asset"], []).append(
-                    {
-                        "annotation": str(envelope["id"]),
-                        "task": str(envelope["task"]),
-                        "target": dict(envelope["target"]),
-                        "segments": segments,
-                    }
-                )
+                use: dict[str, Any] = {
+                    "annotation": str(envelope["id"]),
+                    "task": str(envelope["task"]),
+                    "target": dict(envelope["target"]),
+                    "segments": segments,
+                }
+                frame = self.video_frame(envelope, payload)
+                if frame is not None:
+                    use["frame"] = frame
+                    use["reader"] = self.reader(envelope)
+                plan.labelmaps.setdefault(mask["asset"], []).append(use)
             return
         if not plan.table_formats:
             return
@@ -861,7 +880,35 @@ class _Export:
     def labelmap_work(self, plan: _Plan, asset_id: str) -> bool:
         if asset_id not in plan.labelmaps:
             return False
-        return LABELMAPS in plan.params.formats or self.native_filter(plan, asset_id) is not None
+        return (
+            LABELMAPS in plan.params.formats
+            or self.native_filter(plan, asset_id) is not None
+            or any("frame" in use for use in plan.labelmaps[asset_id])
+        )
+
+    @staticmethod
+    def video_frame(envelope: dict[str, Any], payload: dict[str, Any]) -> int | None:
+        """The frame of a mask of one video frame (the envelope's `frame`, which its payload's
+        `pixel` selector names too; §9), else None."""
+        frame = envelope.get("frame")
+        if not isinstance(frame, int) or isinstance(frame, bool) or frame < 0:
+            return None
+        selector = payload.get("selector")
+        if not isinstance(selector, dict) or selector.get("space") != "pixel":
+            raise TrustError(f"annotation {envelope['id']}: a frame's mask has no pixel selector")
+        if selector.get("frame", 0) != frame:
+            raise TrustError(f"annotation {envelope['id']}: its frame is not its selector's")
+        return frame
+
+    @staticmethod
+    def reader(envelope: dict[str, Any]) -> str:
+        """A folder name for whose masks a sequence holds (§9)."""
+        if envelope.get("consensus"):
+            return "consensus"
+        actor = envelope["provenance"]["actor"]
+        if actor.get("kind") == "processor":
+            return native.safe_segment(f"processor-{actor['id']}") or "processor"
+        return f"user-{actor['id']}"
 
     def selected_segments(
         self, plan: _Plan, envelope: dict[str, Any], payload: dict[str, Any]
@@ -882,6 +929,9 @@ class _Export:
     def labelmap_geometry(self, plan: _Plan, target: dict[str, Any]) -> Geometry | None:
         if target.get("kind") == "series":
             return plan.geometries.get(str(target.get("id")))
+        if target.get("kind") == "asset":
+            # A video's frames' masks lie on its pixel grid (§9).
+            return plan.pixel_grids.get(str(target.get("id")))
         return None
 
     def label_names(self, plan: _Plan, task_id: str) -> dict[str, str]:
@@ -995,6 +1045,11 @@ class _Export:
                 size, digest = stream.add(f"{base}.json", dumps(sidecar))
                 records.add(f"{base}.json", number, size, digest, "labelmap")
                 await sink.pump()
+        for use in uses:
+            if "frame" in use:
+                await self.write_frame_png(
+                    plan, number, stream, sink, records, path, plaintext, use
+                )
         if obj.get("meta"):
             meta = self.meta(key, obj)
             meta_path = path.rsplit("/", 1)[0] + f"/{obj['id']}.json"
@@ -1002,6 +1057,64 @@ class _Export:
             size, digest = stream.add(meta_path, dumps(described))
             records.add(meta_path, number, size, digest, "metadata")
             await sink.pump()
+
+    async def write_frame_png(
+        self,
+        plan: _Plan,
+        number: int,
+        stream: ZipStream,
+        sink: Sink,
+        records: _Records,
+        mask_path: str,
+        plaintext: bytes,
+        use: dict[str, Any],
+    ) -> None:
+        """A mask of one video frame as a PNG of an image sequence, with its sidecar (§9)."""
+        task_ref = str(use["task"])
+        task_id = task_ref.partition("@")[0]
+        target = use["target"]
+        geometry = self.labelmap_geometry(plan, target)
+        values = self.kept_values(plan, use)
+        try:
+            result = await asyncio.to_thread(frame_png, plaintext, values, geometry)
+        except LabelmapError as error:
+            raise ExportFailure(
+                f"the mask of annotation {use['annotation']} is not a video frame's: {error}"
+            ) from None
+        frame = int(use["frame"])
+        base = f"frames/{task_id}/{target['id']}/{use['reader']}/{frame:06d}"
+        size, digest = stream.add(f"{base}.png", result.data, compress=False)
+        records.add(f"{base}.png", number, size, digest, "labelmap")
+        names = self.label_names(plan, task_id)
+        sidecar: dict[str, Any] = {
+            "annotation": use["annotation"],
+            "task": task_ref,
+            "target": {"kind": target["kind"], "id": target["id"]},
+            "frame": frame,
+        }
+        source = self.target_path(plan, {"target": target})
+        if source is not None:
+            sidecar["target"]["source"] = source
+        sidecar.update(
+            {
+                "mask": mask_path,
+                "datatype": result.datatype,
+                "width": result.width,
+                "height": result.height,
+                "labels": [
+                    {
+                        "value": s["value"],
+                        "label": s["label"],
+                        "name": names.get(s["label"], s["label"]),
+                    }
+                    for s in sorted(use["segments"], key=lambda s: int(s["value"]))
+                    if s["value"] in values
+                ],
+            }
+        )
+        size, digest = stream.add(f"{base}.json", dumps(sidecar))
+        records.add(f"{base}.json", number, size, digest, "labelmap")
+        await sink.pump()
 
     def filed(self, plan: _Plan, obj: dict[str, Any]) -> dict[str, Any]:
         """Where an asset is filed: ``series``, or for an attachment of a study or a patient

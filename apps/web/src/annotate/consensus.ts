@@ -71,10 +71,13 @@ export function opinionsOf(
   annotations: readonly OpenedAnnotation[],
   taskId: string,
   targetId: string,
+  /** A video frame, for masks of video frames (WP-87): opinions of that frame only. */
+  frame?: number,
 ): OpenedAnnotation[] {
   return annotations.filter(
     ({ row, body }) =>
       row.deletedAt === null &&
+      (row.frame ?? undefined) === frame &&
       !isConsensus(row) &&
       row.target.id === targetId &&
       taskIdOf(row.task) === taskId &&
@@ -88,10 +91,12 @@ export function consensusOf(
   annotations: readonly OpenedAnnotation[],
   taskId: string,
   targetId: string,
+  frame?: number,
 ): OpenedAnnotation | undefined {
   return annotations.find(
     ({ row }) =>
       row.deletedAt === null &&
+      (row.frame ?? undefined) === frame &&
       isConsensus(row) &&
       row.target.id === targetId &&
       taskIdOf(row.task) === taskId,
@@ -186,6 +191,8 @@ export interface RecordConsensus {
   readonly assets?: readonly string[];
   /** The consensus there already, which gets a new revision. */
   readonly existing?: OpenedAnnotation;
+  /** The video frame of a consensus of a frame's masks (WP-87). */
+  readonly frame?: number;
 }
 
 /**
@@ -221,5 +228,6 @@ export async function recordConsensus(
     id: uuidv7(),
     type: input.type,
     consensus: input.rule,
+    ...(input.frame !== undefined && { frame: input.frame }),
   });
 }

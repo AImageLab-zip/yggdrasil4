@@ -376,15 +376,21 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     const entry = labelmapTasks(manifest, registry).get(taskId);
     const all = annotations.data ?? [];
     if (!entry || !worker.current) return;
-    const targets = new Map<string, OpenedAnnotation["row"]["target"]>();
+    // Masks of video frames (WP-87) are compared frame by frame.
+    const targets = new Map<
+      string,
+      { target: OpenedAnnotation["row"]["target"]; frame: number | undefined }
+    >();
     for (const { row } of all) {
-      if (taskIdOf(row.task) === taskId && row.deletedAt === null)
-        targets.set(row.target.id, row.target);
+      if (taskIdOf(row.task) === taskId && row.deletedAt === null) {
+        const frame = row.frame ?? undefined;
+        targets.set(`${row.target.id}#${frame ?? ""}`, { target: row.target, frame });
+      }
     }
     const groups: MaskGroup[] = [];
-    for (const target of targets.values()) {
-      const opinions = opinionsOf(all, taskId, target.id);
-      const consensus = consensusOf(all, taskId, target.id);
+    for (const { target, frame } of targets.values()) {
+      const opinions = opinionsOf(all, taskId, target.id, frame);
+      const consensus = consensusOf(all, taskId, target.id, frame);
       if (opinions.length + (consensus ? 1 : 0) < 2) continue;
       groups.push({ target, opinions, ...(consensus && { consensus }) });
     }

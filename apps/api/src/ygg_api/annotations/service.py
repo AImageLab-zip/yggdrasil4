@@ -271,6 +271,19 @@ async def check_task(
     return named
 
 
+async def check_frame(
+    db: AsyncSession, project: Project, task_ref: str, task: tasks.Json, frame: int | None
+) -> None:
+    """A mask of a video names the frame it lies on (WP-87), and nothing else names one."""
+    _, version = tasks.parse_ref(task_ref)
+    document = await tasks.manifest(db, project.id, version)
+    if tasks.framed(document, task):
+        if frame is None:
+            raise _bad("/body/frame", "frame-required", "A mask of a video names its frame.")
+    elif frame is not None:
+        raise _bad("/body/frame", "frame-unexpected", "Only masks of video frames name a frame.")
+
+
 async def check_assets(
     db: AsyncSession, scope: Scope, placement: Placement, ids: Sequence[uuid.UUID]
 ) -> None:
@@ -335,10 +348,16 @@ class Author:
 
 
 async def check_consensus_inputs(
-    db: AsyncSession, scope: Scope, task_id: str, target: Target, ids: Sequence[uuid.UUID]
+    db: AsyncSession,
+    scope: Scope,
+    task_id: str,
+    target: Target,
+    ids: Sequence[uuid.UUID],
+    frame: int | None = None,
 ) -> None:
     """A consensus names the readers' annotations it was derived from (WP-81): at least one, each
-    a live annotation of the same task and target that is neither a draft nor a consensus."""
+    a live annotation of the same task, target (and video frame) that is neither a draft nor a
+    consensus."""
     pointer = "/body/provenance/derivedFrom"
     if not ids:
         raise _bad(pointer, "consensus-inputs", "A consensus names the annotations it combines.")
@@ -347,6 +366,7 @@ async def check_consensus_inputs(
         Annotation.id.in_(ids),
         Annotation.task_id == task_id,
         Annotation.target_id == target.id,
+        Annotation.frame.is_not_distinct_from(frame),
         Annotation.deleted_at.is_(None),
         Annotation.consensus.is_(None),
         Annotation.status != AnnotationStatus.DRAFT,
@@ -368,14 +388,17 @@ async def check_reader_free(
     target: Target,
     author: Author,
     consensus: ConsensusRule | None = None,
+    frame: int | None = None,
 ) -> None:
     """One live annotation per task, target and reader, except for shapes (`tasks.several`); and
-    one live consensus per task and target, which belongs to no reader."""
+    one live consensus per task and target, which belongs to no reader. A video's masks: one per
+    frame of each."""
     if tasks.several(type_):
         return
     query = select(func.count()).where(
         Annotation.task_id == task_id,
         Annotation.target_id == target.id,
+        Annotation.frame.is_not_distinct_from(frame),
         Annotation.deleted_at.is_(None),
     )
     if consensus is not None:
@@ -444,20 +467,23 @@ async def insert(
     author: Author,
     content: Content,
     consensus: ConsensusRule | None = None,
+    frame: int | None = None,
 ) -> tuple[Annotation, tasks.Json]:
     """Check and add a new annotation with its first revision (flushed, not committed); with
-    ``consensus``, a consensus of the readers' annotations ``content`` derives it from.
+    ``consensus``, a consensus of the readers' annotations ``content`` derives it from; with
+    ``frame``, a mask of that video frame.
 
     Returns the row and its task. The caller has checked that the ID is new.
     """
     check_current(scope.project, content.payload.epoch)
     placement = await locate(db, scope, target)
     task = await check_task(db, scope.project, task_ref, type_, target, placement)
+    await check_frame(db, scope.project, task_ref, task, frame)
     await check_assets(db, scope, placement, content.assets)
     await check_derived_from(db, scope, content.derived_from)
     if consensus is not None:
-        await check_consensus_inputs(db, scope, task["id"], target, content.derived_from)
-    await check_reader_free(db, task["id"], type_, target, author, consensus)
+        await check_consensus_inputs(db, scope, task["id"], target, content.derived_from, frame)
+    await check_reader_free(db, task["id"], type_, target, author, consensus, frame)
     row = Annotation(
         id=annotation_id,
         project_id=scope.project.id,
@@ -475,6 +501,7 @@ async def insert(
         status=content.status,
         revision=1,
         consensus=consensus,
+        frame=frame,
     )
     db.add(row)
     await db.flush()
