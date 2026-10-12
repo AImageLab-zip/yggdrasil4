@@ -1,6 +1,6 @@
 # Processor HTTP API v1
 
-Status: v1, frozen at gate G1 (`specs-v1.0.0`). Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server in WP-29 and WP-29b and by the Python SDK in WP-30.
+Status: v1, frozen at gate G1 (`specs-v1.0.0`); interactive sessions (§6) since 1.10.0. Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server in WP-29 and WP-29b and by the Python SDK in WP-30.
 
 A processor is an annotator that runs outside the platform (spec §10). It pulls work over HTTPS, so it needs no inbound ports. It never sees plaintext it was not granted, and it encrypts everything it writes. The key words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -115,3 +115,48 @@ These endpoints are called from a member's browser session, not with a processor
   - Triggers (`manual`, `on-upload`) run in clients, because only clients can re-seal keys.
 
 Job and log listings for members, and the audit entries for every job and key grant, belong to the project API (WP-29, WP-31). They are not part of this contract.
+
+## 6. Interactive sessions (since 1.10.0)
+
+An interactive processor (descriptor trigger `interactive`, with `interaction`; WP-86) answers a member while they work: the member's client sends prompts, the processor answers each one, and the server relays what both send without being able to read it. A **session** is a job like any other, kept open while the member works.
+
+### 6.1 Creating and claiming
+
+- The member's client creates the job with `session: true` (`job-create-request`) on one series target, with parameters (an empty object when the descriptor has none: the session key derives from their key, specs/ygg1 §4.4), the statement and the per-job grants of the series' inputs, as for any per-job job. The server refuses a session for a processor whose descriptor has no `interaction` (422 `not-interactive`) and one without parameters (422 `parameters-required`).
+- A processor that serves sessions claims with `session: true`; one that runs batch jobs claims without it, and never receives a session. The lease says `session: true`. The processor verifies the statement, opens the parameters and the inputs as for any job, reports the job `running` (a heartbeat), and connects (below). It keeps sending heartbeats while the session lasts.
+- **A session never runs twice.** A session whose lease expires is cancelled, not requeued; a queued session whose member has not been connected for the server's idle time (`YGG_SESSION_IDLE_SECONDS`, 300 s by default) is cancelled.
+
+### 6.2 The WebSockets
+
+| Who | URL | Authentication |
+| --- | --- | --- |
+| The member who created the job | `GET /v1/projects/{projectId}/jobs/{jobId}/session` | the session cookie, and the web app's `Origin` |
+| The processor | `GET /v1/processors/{processorId}/jobs/{jobId}/session?lease={leaseId}` | `Authorization: Bearer <token>`, and the job's current lease |
+
+Each side has at most one connection per session; a second one is refused. The server accepts the upgrade and closes refused connections with a code: 4401 not authenticated, 4403 not allowed (another member's session, a missing or foreign `Origin`), 4404 no such job, 4409 not a session, not open, the lease is not current, or already connected.
+
+- **Binary frames** carry the session's messages, each the exact bytes of one sealed `session-message` (specs/ygg1 §4.4), at most 1 MiB (1,048,576 bytes). The server relays each to the other side, in order, as it is; it stores none. A frame over the limit ends the session.
+- **Text frames** come from the server only: JSON objects with an `event`. `waiting`: the processor is not connected yet (to the member, on connecting). `connected`: the processor connected (to the member). `ended`, with a `reason`: the session is over and the server closes the socket (`member-left`, `processor-left`, `idle`, `cancelled`, `lease-lost`, `signed-out`, `too-large`, `protocol`, `ended` (it had already ended), `relay-lost` (the server lost frames between its processes)). A side sends no text frames.
+- **The member sends nothing before the processor's first message** (`ready` below): a binary frame from the member while the processor is not connected ends the session (`protocol`).
+- **The end.** The session ends when the member's socket closes, when the processor's closes, when the member's sign-in session ends or is revoked, after the idle time without a message from the member, or when the job is cancelled or its lease is lost. The server sends `ended` to both sides and closes both sockets; a processor whose session ended completes the job (`:complete`), which then holds no outputs. Members' clients also end the session on Lock and on sign-out (closing the socket and cancelling the job).
+
+### 6.3 Messages
+
+Each side numbers what it sends from 0 (`seq`, specs/ygg1 §4.4) and opens what it receives in the order received: a message that does not open ends the session on that side. The plaintext of a message is
+
+```
+u32be(h) ‖ header ‖ body
+```
+
+where `header` is `h` bytes of UTF-8 JSON, an object with a string `type`, and `body` the remaining bytes (possibly none). The types depend on the descriptor's `interaction.mode`; a side ignores a type it does not know, and answers what it cannot do with `error`.
+
+**`segment` mode.** Positions are in the target series' canonical volume geometry (`specs/geometry/volume-v1.md`): index axes 0 (i), 1 (j) and 2 (k). A slice is the plane of index `slice` along axis `axis`; on it, `x` and `y` are the indices along the other two axes in increasing axis order (for axis 2: `x` = i, `y` = j), integers from 0.
+
+| Type | From | Header | Body |
+| --- | --- | --- | --- |
+| `ready` | processor | `{"type": "ready"}`: the inputs are open; its first message | none |
+| `prompt` | member | `id` (a positive integer, increasing), `axis` (0, 1 or 2), `slice`, `points`: an array of `{"x", "y", "positive"}` (`positive` false: a point outside the object, the descriptor's `negative-point`), and optionally `box`: `{"min": [x, y], "max": [x, y]}`. Each prompt is complete: it holds every point placed on the slice so far | none |
+| `mask` | processor | `id` (the prompt's), `axis`, `slice`, `width` and `height` (the slice's extents along `x` and `y`), optionally `score` (0 to 1) | the mask as run lengths: `u32be` counts alternating background and object, starting with background (possibly 0), over the pixels `x + width·y`, summing to `width·height` |
+| `error` | processor | `id` (the prompt's, if any) and `message` | none |
+
+The member's client shows a mask as a proposal, which the member keeps (on a labelmap task, painted on that slice of the mask with the chosen label; on a polygon task, its outline as a new polygon), edits or discards. A processor's results are not signed (specs/ygg1 §4.4): once kept, they are the member's own work.

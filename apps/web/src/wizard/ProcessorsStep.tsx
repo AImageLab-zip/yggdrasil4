@@ -74,6 +74,10 @@ const messages = defineMessages({
     id: "wizard.processors.onUpload",
     defaultMessage: "On upload: the uploader's app runs it on new series",
   },
+  interactive: {
+    id: "wizard.processors.interactive",
+    defaultMessage: "Interactive: AI assist on the tasks its outputs are bound to",
+  },
   access: { id: "wizard.processors.access", defaultMessage: "Access" },
   perJob: {
     id: "wizard.processors.perJob",
@@ -219,6 +223,7 @@ function EntryCard({
       >
         <Radio value="manual">{intl.formatMessage(messages.manual)}</Radio>
         <Radio value="on-upload">{intl.formatMessage(messages.onUpload)}</Radio>
+        <Radio value="interactive">{intl.formatMessage(messages.interactive)}</Radio>
       </RadioGroup>
       <RadioGroup
         label={intl.formatMessage(messages.access)}

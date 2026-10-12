@@ -59,6 +59,12 @@
       "trigger": "on-upload",
       "access": "per-job",
       "outputs": [{ "output": "segmentation", "task": "tumor-seg" }]
+    },
+    {
+      "id": "sam-click",
+      "trigger": "interactive",
+      "access": "per-job",
+      "outputs": [{ "output": "mask", "task": "tumor-seg" }]
     }
   ]
 }

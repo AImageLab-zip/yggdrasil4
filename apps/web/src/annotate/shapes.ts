@@ -145,6 +145,12 @@ export interface WorkspaceShapes {
   adopt(proposal: OpenedAnnotation): void;
   /** Proposals the reader's shapes were taken from: listed as such, no longer drawn. */
   readonly taken: ReadonlySet<string>;
+  /**
+   * Adds a shape of the reader's with label `labelId` of task `taskId` on `target` at
+   * `selector`, on the undo stack, selected: a kept AI assist proposal (WP-86). False when the
+   * reader cannot draw now.
+   */
+  addShape(taskId: string, labelId: string, target: Target, selector: Selector): boolean;
 }
 
 export interface ShapesOptions {
@@ -566,6 +572,27 @@ export function useWorkspaceShapes({
       setTool({ taskId: entry.task.id, labelId: labelOf(entry, state.value) ?? "", hole: key });
     },
     place: () => placers.place(),
+    addShape: (taskId, labelId, target, selector) => {
+      const entry = tasks.get(taskId);
+      if (!manifest || !entry || !drawing) return false;
+      if (!entry.labels.some(({ id }) => id === labelId)) return false;
+      const value = { body: bodyWith(entry, labelId, undefined), selector };
+      const key = session.add(newShapeInfo(manifest, entry.task, target, uuidv7()), value);
+      const handle = handleOf(key);
+      setSelected(key);
+      let regions: ReturnType<AnnotationSession["regionsOf"]> = [];
+      undo.push({
+        label: intl.formatMessage(addMessage, { label: labelInfo(entry, labelId).name }),
+        undo: () => {
+          const now = stateOf(handle);
+          if (!now) return;
+          regions = session.regionsOf(now.id);
+          session.change(handle.key, undefined);
+        },
+        redo: () => redraw(handle, newShapeInfo(manifest, entry.task, target, key), value, regions),
+      });
+      return true;
+    },
     pending,
     taken,
     adopt: (proposal) => {

@@ -33,6 +33,7 @@ const messages = defineMessages({
   triggers: { id: "catalog.triggers", defaultMessage: "Triggers" },
   manual: { id: "catalog.trigger.manual", defaultMessage: "manual" },
   onUpload: { id: "catalog.trigger.onUpload", defaultMessage: "on upload" },
+  interactive: { id: "catalog.trigger.interactive", defaultMessage: "interactive (AI assist)" },
   image: { id: "catalog.image", defaultMessage: "Container image" },
   note: { id: "catalog.note", defaultMessage: "Note" },
   sha256: { id: "catalog.sha256", defaultMessage: "Descriptor SHA-256" },
@@ -107,7 +108,13 @@ export function DescriptorDetails({
   const list = (items: readonly string[]) => intl.formatList(items, { type: "conjunction" });
   const { inputs } = descriptor;
   const triggers = descriptor.triggers.map((trigger) =>
-    intl.formatMessage(trigger === "manual" ? messages.manual : messages.onUpload),
+    intl.formatMessage(
+      trigger === "manual"
+        ? messages.manual
+        : trigger === "on-upload"
+          ? messages.onUpload
+          : messages.interactive,
+    ),
   );
   return (
     <div className="flex flex-col gap-2" data-guide="catalog-details">

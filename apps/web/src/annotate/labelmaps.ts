@@ -43,6 +43,7 @@ import {
   interpolateSlices,
   Labelmap,
   type LabelmapDiff,
+  LabelmapEdit,
   type LabelmapLayer,
   type LabelmapSegment,
   type SegmentationTool,
@@ -916,6 +917,12 @@ export interface WorkspaceLabelmaps {
   /** Starts the reader's mask of slot `key` from annotation `from` (an edited proposal). */
   start(key: string, from: OpenedAnnotation): Promise<void>;
   /**
+   * Paints voxels `indices` of the open series with label `labelId` on the reader's mask of task
+   * `taskId` there, as one undoable stroke named `label`: a kept AI assist proposal (WP-86).
+   * False when the reader cannot paint that mask now (not theirs to edit, not loaded yet).
+   */
+  paint(taskId: string, labelId: string, indices: Iterable<number>, label: string): boolean;
+  /**
    * Whether the brush's size on masks of `target` is in millimetres: volumes and images with a
    * pixel spacing; on other images (pictures) it is in pixels.
    */
@@ -1343,5 +1350,32 @@ export function useWorkspaceLabelmaps({
       await store.start(key, seriesId, entry, from, on);
     },
     millimetres: (target) => target.kind !== "asset" || spacings.get(target.id) === true,
+    paint: (taskId, labelId, indices, label) => {
+      const entry = tasks.get(taskId);
+      if (!entry || !painting || !seriesId) return false;
+      const found = [...ownSlots].find(
+        ([, { entry: own, state }]) =>
+          own.task.id === taskId &&
+          state.info.target.kind === "series" &&
+          state.info.target.id === seriesId,
+      );
+      if (!found) return false;
+      const [key, { state }] = found;
+      const on = geometryOf(state.info.target);
+      if (!editable(state) || !on) return false;
+      // A mask not answered yet starts empty; a saved one must be loaded first.
+      if (!store.labelmap(key) && state.value === undefined) store.create(key, seriesId, entry, on);
+      const labelmap = store.labelmap(key);
+      if (!labelmap) return false;
+      const edit = new LabelmapEdit(labelmap);
+      const value = valueOfLabel(entry, labelId);
+      for (const index of indices) edit.set(index, value);
+      const diff = edit.finish();
+      if (!diff) return false;
+      labelmap.changed();
+      record(key, label, diff);
+      setVisible(key, true);
+      return true;
+    },
   };
 }

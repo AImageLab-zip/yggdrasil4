@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.4 (WP-108, contracts release 1.5.0), on version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.5 (WP-86, contracts release 1.10.0), on version 1.4 (WP-108, contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
@@ -35,6 +35,8 @@ Jobs and exports get client-chosen IDs (§7) for this. The 1.1 types and purpose
 
 - **recovery codes are withdrawn** (§11.2, §11.3): the `recovery` slot kind, its slot key and the small-object type `key-slot-recovery` are gone, and an encoder of §11.5 MUST reject the kind. Keys unlock on trusted devices (`device` slots) and with passkeys; a person who lost both starts over with a new identity (§10), which project admins accept only after comparing a safety code (§14.3). This is the one change of 1.4 that is not additive: there is no compatibility path (no installation held real data; development databases are reset);
 - **device approval** (§11.6): a trusted device hands the bundle key to a new device of the same account through the server, after the person compares a 6-digit code on both, with the HPKE purpose `device-approval` (§6.1); the new device then adds its own device slot as a signed bundle update (§11.5).
+
+**Version 1.5** (WP-86) adds, without changing any layout of 1.0 to 1.4, the messages of an **interactive session** (§4.4): a processor job kept open while a member works, whose messages both ways (a member's prompts, the processor's masks) are context-bound small objects of the new type `session-message`, under a key derived from the job's parameters' key, bound to the job, the sender and each message's place in the sender's order.
 
 What was written before 1.4 stays readable, except bundles with recovery slots. What was written before 1.3 stays readable too: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
 
@@ -200,8 +202,9 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `annotation-draft` | a client's local draft of an annotation, under the annotation's object key (§10.4) | the annotation ID |
 | `labelmap-draft` | a client's local draft of a labelmap mask, under the object key of the mask asset it will be uploaded as (§10.5) | that asset ID |
 | `review-draft` | a reviewer's local draft of a verdict on an annotation (its reason, and a verdict waiting to be sent), under that annotation's object key (§10.6) | the reviewed annotation's ID |
+| `session-message` | a message of an interactive session (1.5, §4.4), under the job's session key | the job ID |
 
-Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1), as do the export types `export-parameters` and `export-link` (WP-54b) and the 1.2 types `bound-job-parameters` and `bound-export-parameters`; the others stay at version 1.
+Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1), as do the export types `export-parameters` and `export-link` (WP-54b) and the 1.2 types `bound-job-parameters` and `bound-export-parameters`, and the 1.5 type `session-message`; the others stay at version 1.
 
 ### 4.1 Context-bound small objects, version 2 (1.1)
 
@@ -226,6 +229,7 @@ A₂ = "YGG1" ‖ u8(2) ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revisi
 | `bound-job-parameters` (1.2) | `projectId ‖ jobId`: the job the parameters are for (§4.2). |
 | `bound-export-parameters` (1.2) | `projectId ‖ exportId ‖ u8(len(destination)) ‖ destination`: the export the parameters are for and where its archive goes, `host` or `worker` in ASCII (`specs/export/api-v1.md` §3), 1 to 32 bytes of `[a-z0-9-]` (§4.3). |
 | `manifest-text`, `audit-reason`, `project-secret`, `project-text`, `export-parameters`, `export-link` | `projectId`. |
+| `session-message` (1.5) | `projectId ‖ jobId ‖ u8(len(sender)) ‖ sender ‖ u32be(seq)`: the session's job, who sent the message, `member` or `processor` in ASCII, and its place in that sender's messages, from 0 (§4.4). |
 
 IDs are 16 bytes each and labels carry their length, so every context is unambiguous.
 
@@ -259,6 +263,21 @@ An export's parameters (`specs/export/parameters-v1.schema.json`) are sealed by 
 - **What binding does not prevent (1.3, R1-H1).** The parameters' key reaches the worker through `export-key-grant`, HPKE base mode, which anyone can seal to the worker's public key. A server can therefore seal parameters of its own, for the real export ID and the destination `host`, under a key of its own, grant that key, and requeue the export: the worker opens them and every real grant (bound to the export ID, not to the destination), and uploads the archive to the host. Version 1.2 claimed the destination was protected; it was not. Since 1.3 the admin signs an export statement (§6.3) naming the destination and the exact parameters, and the worker refuses an export whose statement does not verify.
 - **Readers.** An export worker MUST verify the export's statement (§6.3) against its replayed log and the lease, then open the parameters as `bound-export-parameters` with the export ID and destination of its lease, and MUST refuse the export when either fails. It MUST refuse `export-parameters` (the 1.1 type, bound to the project only): an export queued before 1.2 fails and is created again, and so does one created before 1.3, which has no statement. An admin's client that shows an export's parameters opens them with the export's ID and destination.
 - `export-parameters` remains defined so that 1.1 objects can be read.
+
+### 4.4 Interactive sessions (1.5)
+
+An interactive session (`specs/processor/api-v1.md` §6; WP-86) is a processor job its member keeps open while they work: they send prompts (points on a slice, for example), and the processor answers each with a result (a mask) while they wait. The server relays the messages and cannot read them.
+
+- **The session key.** A session is a job with parameters (§4.2) and a statement (§6.3), like any other. Its messages are under the **session key**
+
+  ```
+  K_s = HKDF-SHA256(ikm = K, salt = empty, info = "YGG1 session-key" ‖ jobId)
+  ```
+
+  where `K` is the key of the job's `bound-job-parameters` object, the one its statement names. A member's client derives `K` from the epoch secret (§4.2), and the processor opens it from its grant (`bound-object-key-grant`, §6.1), after it verified the statement that names the parameters; nobody else holds it, the server included. An implementation MUST reject a `K` that is not 32 bytes (`invalid-argument`). The derivation keeps the parameters' key to the parameters, as G2-I1 recommends for new uses of a key.
+- **Messages.** Each message is a context-bound small object (§4.1) of type `session-message` under `K_s`, whose object ID is the job's ID, revision 0, and whose context is `projectId ‖ jobId ‖ u8(len(sender)) ‖ sender ‖ u32be(seq)`: `sender` is `member` for what the member's client sends and `processor` for what the processor sends, and `seq` is the message's place among that sender's messages in the session, 0 for the first and one more for each later one (at most 2³²−1). An encoder MUST reject another sender or a `seq` out of range (`invalid-argument`).
+- **Reading.** A reader opens the n-th message it receives from the other side with `seq` n − 1, and MUST end the session when one fails (`authentication-failed`): a message the server dropped, repeated, reordered, took from another job or sent back to its sender does not open, so the messages a reader accepts are exactly the other side's, in their order, with none missing before the last.
+- **What it does not give.** Every member of the project can derive `K_s` (as they can open the job's parameters), so the server, helped by another member, could insert messages into a member's session; a processor's results are not signed (§6.2), so the member's client treats them as proposals only, which the member keeps, edits or discards and which become the member's own work once kept. The server learns how many messages flow each way, their sizes and their timing. A session's messages are not stored: the server relays them and keeps none.
 
 ## 5. Errors and versioning
 
@@ -428,6 +447,12 @@ Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the part 2 vecto
 - **`statements.json` (1.3):** export and job statements (§6.3) signed by members of `keys-log.json`, verified against the state it replays to. `positive[]` with the `fields`, the signer's `seed`, the `statement` and `signature`, and for jobs the `grants` and their `grantsDigest`; `negative[]` verifies a base with other expected fields (export, worker, processor, destination, days, parameters, targets, grants), another root, a signer who is not an admin (exports), was removed, never joined or signs with replaced keys, a flipped signature, a statement changed after signing, and malformed bytes (another domain or version, trailing bytes, zero days or epochs, a bad destination, targets out of order, repeated or of an unknown kind, a bad flag); `invalid[]` lists fields an encoder refuses.
 - **`parameters-hash.json`:** the `epochSecret`, `noParameters` (the hash of a job without parameters) and `positive[]` with `parametersId`, the derived `key`, `plaintext`, `parametersHash` and `sha256`, the plain hash of version 1, which a reader MUST NOT accept (§4.2).
 - **`log-anchors.json`:** replays from `seq` 1 of `keys-log.json`'s first `prefix` entries, or of `forgedEntries` (the operator's own history of the same project, which makes the real admin's keys an admin and registers the real processor's keys), against a `root` anchor and/or an `anchorSigner`; `positive[]` expects the replayed root, `negative[]` the `error`.
+
+### 9.2 Version 1.5 vectors
+
+Generated by `packages/crypto/scripts/gen-session-vectors.ts`; both reference implementations check them.
+
+- **`session-messages.json`:** the `projectId`, `jobId`, `parametersId`, the epoch secret's seed label `epochSecretLabel` (the secret is SHA-256(`"YGG1 test vector "` ‖ label ‖ `" 0"`)), and the SHA-256 of the derived parameters' key and of the session key (§4.4), so the file holds no key bytes; `positive[]` with the `sender`, `seq`, `contextBytes`, `aad`, `nonce`, `plaintext` and `sealed`; `negative[]` opens a base as the other sender, at another `seq`, for another job, or under the parameters' key itself, and expects `error`; `invalid[]` lists a sender and `seq` values an encoder refuses.
 
 # Part 2: key management
 

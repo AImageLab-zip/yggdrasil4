@@ -59,7 +59,7 @@ export interface DraftTask extends DraftField {
 export interface DraftProcessor {
   id: string;
   name?: Name;
-  trigger: "manual" | "on-upload";
+  trigger: "manual" | "on-upload" | "interactive";
   access: "per-job" | "full-project";
   outputs?: { output: string; task: string }[];
 }

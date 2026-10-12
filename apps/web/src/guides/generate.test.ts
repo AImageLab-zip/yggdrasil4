@@ -193,6 +193,47 @@ describe("generated tours", () => {
     expect(taskSteps(task as never, { ...options, manifest: brain })).toEqual([]);
   });
 
+  it("say how AI assist works on tasks bound to an interactive processor (WP-86)", () => {
+    const tasks = [
+      {
+        id: "seg",
+        name: "Seg",
+        type: "ygg.segmentation.labelmap@1",
+        level: "series" as const,
+        config: { labels: [{ id: "a", name: "A", color: "#E5484D" }] },
+      },
+      {
+        id: "outline",
+        name: "Outline",
+        type: "ygg.geometry.polygon@1",
+        level: "series" as const,
+        config: { labels: [{ id: "a", name: "A", color: "#E5484D" }] },
+      },
+    ];
+    const manifest = {
+      ...brain,
+      tasks: [...brain.tasks, ...tasks],
+      processors: [
+        {
+          id: "sam",
+          trigger: "interactive",
+          access: "per-job",
+          outputs: [
+            { output: "mask", task: "seg" },
+            { output: "outline", task: "outline" },
+          ],
+        },
+      ],
+    } as Manifest;
+    for (const task of tasks) {
+      const steps = taskSteps(task as never, { ...options, manifest });
+      expect(steps.at(-1)?.anchor).toBe("assist");
+      expect(steps.at(-1)?.within).toBe(`task-${task.id}`);
+      const unbound = taskSteps(task as never, { ...options, manifest: brain });
+      expect(unbound.some((step) => step.anchor === "assist")).toBe(false);
+    }
+  });
+
   it("start the project page with the reader's role", () => {
     expect(tourText(intl, projectRoleStep("annotator").body[0])).toBe(
       "As an annotator you answer the project's tasks in the workspace.",

@@ -82,6 +82,12 @@ export function taskSteps(
     ]),
   );
   const key = (value: string | undefined) => (value ? keyText(value) : "none");
+  // AI assist (WP-86): an interactive processor bound to the task offers it in the panel.
+  const assisted = (manifest.processors ?? []).some(
+    (entry) =>
+      entry.trigger === "interactive" && (entry.outputs ?? []).some((o) => o.task === task.id),
+  );
+  const assist = assisted ? step("assist", [message("task.assist")], { within }) : [];
 
   if (type?.shape) {
     const geometry = type.shape.geometry.toLowerCase();
@@ -117,7 +123,8 @@ export function taskSteps(
               ],
               { within, title },
             ),
-      );
+      )
+      .concat(geometry === "polygon" ? assist : []);
   }
   if (type?.labelmap) {
     // Masks of asset-level tasks lie on one image each (WP-57) and are painted on it (WP-58).
@@ -161,6 +168,7 @@ export function taskSteps(
             [message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() })],
             { within },
           )),
+      ...(image ? [] : assist),
     ];
   }
   // Coded terms, links and files (WP-84) say how their control works.

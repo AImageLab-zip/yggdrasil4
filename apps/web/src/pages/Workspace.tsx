@@ -10,6 +10,7 @@ import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { EmptyState, ProgressBar } from "@yggdrasil/ui";
 import {
+  AssistLayerContext,
   type HangingSeries,
   HangingView,
   LabelmapLayerContext,
@@ -23,6 +24,7 @@ import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type NextItem, patientAnnotationsQuery, progressQuery } from "../annotate/api.ts";
+import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
@@ -576,6 +578,21 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     image: series ? asset : undefined,
     undo,
   });
+  // AI assist (WP-86): an interactive processor's proposals on the open series' tasks.
+  const assist = useAiAssist({
+    project,
+    manifest,
+    series: series && { id: series.id, plugin: series.plugin },
+    labelmaps,
+    shapes,
+    canWrite: canWrite && mode === "annotate",
+  });
+  const labelmapLayer = assist.shownLabelmap
+    ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, assist.shownLabelmap] }
+    : labelmaps.layer;
+  const shapeLayer = assist.shownShape
+    ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
+    : shapes.layer;
   // Background sync: every device draft of the project reaches the server, after unlocking (the
   // workspace mounts with the keys) and when the connection comes back.
   const runSync = () => {
@@ -654,53 +671,62 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   }
 
   return (
-    <ShapeLayerContext.Provider value={shapes.layer}>
-      <LabelmapLayerContext.Provider value={labelmaps.layer}>
-        <WorkspaceShell
-          header={
-            <TopBar project={project} manifest={manifest} index={index.data} located={located} />
-          }
-          worklist={worklist}
-          taskPanel={
-            <TaskPanel
-              project={project}
-              userId={userId}
-              manifest={manifest}
-              registry={registry}
-              item={open}
-              summary={<ItemSummary located={located} />}
-              session={session}
-              sync={sync}
-              reviews={reviews}
-              mode={mode}
-              onModeChange={setMode}
-              onOpen={openQueued}
-              onOpenItem={(id) => void navigate({ search: { item: id } })}
-              queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-              onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
-              shapes={shapes}
-              labelmaps={labelmaps}
-            />
-          }
-          // Undo follows annotations by key, so it stays across the images of an item.
-          undoScope={item ?? ""}
-          undo={undo}
-          onGuide={() => startGuide()}
-        >
-          <ViewerArea
-            projectId={project.id}
-            index={index.data}
-            located={located}
-            entries={entries}
-            volume={volume}
-            onVolume={(next) =>
-              void navigate({
-                search: { item, asset, ...(next > 0 && { volume: next }) },
-                replace: true,
-              })
-            }
-          />
-        </WorkspaceShell>
+    <ShapeLayerContext.Provider value={shapeLayer}>
+      <LabelmapLayerContext.Provider value={labelmapLayer}>
+        <AssistLayerContext.Provider value={assist.layer}>
+          <AssistContext.Provider value={assist}>
+            <WorkspaceShell
+              header={
+                <TopBar
+                  project={project}
+                  manifest={manifest}
+                  index={index.data}
+                  located={located}
+                />
+              }
+              worklist={worklist}
+              taskPanel={
+                <TaskPanel
+                  project={project}
+                  userId={userId}
+                  manifest={manifest}
+                  registry={registry}
+                  item={open}
+                  summary={<ItemSummary located={located} />}
+                  session={session}
+                  sync={sync}
+                  reviews={reviews}
+                  mode={mode}
+                  onModeChange={setMode}
+                  onOpen={openQueued}
+                  onOpenItem={(id) => void navigate({ search: { item: id } })}
+                  queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+                  onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
+                  shapes={shapes}
+                  labelmaps={labelmaps}
+                />
+              }
+              // Undo follows annotations by key, so it stays across the images of an item.
+              undoScope={item ?? ""}
+              undo={undo}
+              onGuide={() => startGuide()}
+            >
+              <ViewerArea
+                projectId={project.id}
+                index={index.data}
+                located={located}
+                entries={entries}
+                volume={volume}
+                onVolume={(next) =>
+                  void navigate({
+                    search: { item, asset, ...(next > 0 && { volume: next }) },
+                    replace: true,
+                  })
+                }
+              />
+            </WorkspaceShell>
+          </AssistContext.Provider>
+        </AssistLayerContext.Provider>
       </LabelmapLayerContext.Provider>
     </ShapeLayerContext.Provider>
   );

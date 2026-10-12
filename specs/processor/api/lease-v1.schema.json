@@ -16,6 +16,11 @@
     "objects"
   ],
   "properties": {
+    "session": {
+      "description": "Whether the job is an interactive session (since 1.10.0): the processor connects to `…/jobs/{jobId}/session` once its inputs are ready (`api-v1.md` §6).",
+      "type": "boolean",
+      "default": false
+    },
     "job": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
     "lease": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
     "expires": {

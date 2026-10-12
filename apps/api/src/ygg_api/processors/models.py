@@ -190,6 +190,20 @@ class Job(IdMixin, TimestampMixin, Base):
     signed log. Null for jobs created before 1.3, which processors refuse."""
     statement_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The member's Ed25519 signature over `statement`."""
+    session: Mapped[bool] = mapped_column(default=False, server_default="false")
+    """An interactive session (WP-86, `specs/processor/api-v1.md` §6): a job its creator keeps
+    open while the processor answers their prompts over the relayed WebSockets. It never
+    requeues: an expired lease cancels it."""
+    session_member_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the member's socket connected (sessions only): once, since messages do not resume."""
+    session_processor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the processor's socket connected (sessions only): once."""
+    session_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the member's socket last recorded itself (every few seconds while connected): a
+    queued session whose member has been away for the idle time is cancelled, and the processor's
+    socket ends a session whose member's socket stopped recording itself."""
+    session_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the session ended (either socket closed, idle, signed out, cancelled)."""
 
     @property
     def statement_hash(self) -> bytes | None:

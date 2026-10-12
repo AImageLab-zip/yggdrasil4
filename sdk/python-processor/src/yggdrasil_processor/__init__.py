@@ -1,7 +1,9 @@
 """Yggdrasil 4 processor SDK.
 
 A processor is one function that takes a :class:`Job`; ``ygg-processor run module:function``
-claims jobs, decrypts their inputs, calls it, and seals, uploads and posts what it adds.
+claims jobs, decrypts their inputs, calls it, and seals, uploads and posts what it adds. An
+interactive processor is a handler of :class:`Session` messages instead;
+``ygg-processor serve module:handler`` answers each session's messages with it (WP-86).
 """
 
 from importlib.metadata import PackageNotFoundError, version
@@ -10,6 +12,7 @@ from .job import Annotation, Asset, Entity, Job, JobCancelled
 from .labelmap import Geometry, read_labelmap, write_labelmap
 from .payloads import PayloadError, validate_payload
 from .runner import Runner
+from .session import Message, Prompt, Session
 
 try:
     # The release workflow sets it from the `sdk-v*` tag (.github/workflows/sdk-release.yml).
@@ -24,8 +27,11 @@ __all__ = [
     "Geometry",
     "Job",
     "JobCancelled",
+    "Message",
     "PayloadError",
+    "Prompt",
     "Runner",
+    "Session",
     "__version__",
     "read_labelmap",
     "validate_payload",

@@ -153,12 +153,27 @@ class ProcessorApi:
                 return entries
             after = following
 
-    async def claim(self, wait: int) -> dict[str, Any] | None:
+    def session_url(self, job: str, lease: str) -> str:
+        """The WebSocket URL of job ``job``'s interactive session (`api-v1.md` §6.2)."""
+        base = self.http.base_url
+        path = base.path.rstrip("/") + f"{self.base}/jobs/{job}/session"
+        scheme = "wss" if base.scheme == "https" else "ws"
+        return str(base.copy_with(scheme=scheme, path=path, query=f"lease={lease}".encode()))
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return dict(self._headers)
+
+    async def claim(self, wait: int, *, session: bool = False) -> dict[str, Any] | None:
+        """A lease, or None; ``session``: interactive sessions only (WP-86), else no session."""
+        body: dict[str, Any] = {"wait": wait}
+        if session:
+            body["session"] = True
         response = await self._call(
             "POST",
             "/jobs:claim",
             "claiming a job",
-            json={"wait": wait},
+            json=body,
             timeout=wait + 30.0,
             ok=(200, 204),
         )

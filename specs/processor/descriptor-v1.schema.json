@@ -20,19 +20,57 @@
       "properties": { "type": { "const": "object" } }
     },
     "triggers": {
-      "description": "Triggers the processor supports.",
+      "description": "Triggers the processor supports. `interactive` (since 1.10.0): it runs interactive sessions (`specs/processor/api-v1.md` §6), as `interaction` describes.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "enum": ["manual", "on-upload"] }
+      "items": { "enum": ["manual", "on-upload", "interactive"] }
     },
+    "interaction": { "$ref": "#/$defs/interaction" },
     "access": {
       "description": "Access the processor needs. `per-job` is the default and receives only the keys of each job's inputs.",
       "enum": ["per-job", "full-project"]
     }
   },
   "additionalProperties": false,
+  "allOf": [
+    {
+      "description": "An interactive processor (trigger `interactive`) describes its sessions in `interaction`, runs on one series at a time and has per-job access; other processors have no `interaction`.",
+      "if": {
+        "required": ["triggers"],
+        "properties": { "triggers": { "contains": { "const": "interactive" } } }
+      },
+      "then": {
+        "required": ["interaction"],
+        "properties": {
+          "access": { "const": "per-job" },
+          "inputs": { "properties": { "level": { "const": "series" } } }
+        }
+      },
+      "else": { "not": { "required": ["interaction"] } }
+    }
+  ],
   "$defs": {
+    "interaction": {
+      "title": "ProcessorInteraction",
+      "description": "How a member works with an interactive processor (since 1.10.0, WP-86): a session is a job kept open on one series while the member sends prompts and the processor answers each with a result (`specs/processor/api-v1.md` §6).",
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "description": "`segment`: the member prompts on one slice of the series (points inside, points outside, a box) and the processor answers with a mask of that slice, which the member keeps on a labelmap or polygon task bound to one of its outputs.",
+          "enum": ["segment"]
+        },
+        "prompts": {
+          "description": "The prompts the processor takes; `point` alone when omitted.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["point", "negative-point", "box"] }
+        }
+      },
+      "additionalProperties": false
+    },
     "inputs": {
       "title": "ProcessorInputs",
       "type": "object",

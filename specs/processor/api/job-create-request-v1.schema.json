@@ -6,6 +6,11 @@
   "type": "object",
   "required": ["processor", "targets"],
   "properties": {
+    "session": {
+      "description": "An interactive session (since 1.10.0, `api-v1.md` §6): a job the member keeps open and works with through `…/jobs/{jobId}/session`. The processor's descriptor must have `interaction`, and the job must have parameters, whose key the session key derives from (specs/ygg1 §4.4).",
+      "type": "boolean",
+      "default": false
+    },
     "id": {
       "description": "The job's ID, chosen by the triggering client (since 1.3.0, YGG1 1.2): the job's `bound-job-parameters` are bound to it (specs/ygg1 §4.2). The server assigns a new UUIDv7 when it is absent and answers `id-taken` (409) for an ID in use.",
       "$ref": "urn:ygg:schema:common:1#/$defs/uuid"

@@ -102,6 +102,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   setVisible: () => {},
   start: async () => {},
   unreadable: () => undefined,
+  paint: () => false,
 });
 
 function backend() {
@@ -157,6 +158,7 @@ const noShapes: WorkspaceShapes = {
   pending: new Set(),
   taken: new Set(),
   adopt: () => {},
+  addShape: () => false,
 };
 
 function renderSection(

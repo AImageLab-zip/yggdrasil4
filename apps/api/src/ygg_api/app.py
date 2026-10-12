@@ -34,6 +34,7 @@ from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.processors import api as processor_api
 from ygg_api.processors import catalog, job_routes, registration
 from ygg_api.processors import outputs as processor_outputs
+from ygg_api.processors import sessions as session_relay
 from ygg_api.projects import epochs, log, manifests, members, secrets
 from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
@@ -62,9 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine = db.create_engine(pool)
             app.state.sessionmaker = db.create_sessionmaker(engine)
             app.state.storage = Storage.from_settings(settings)
+            app.state.sessions = session_relay.SessionHub(settings.database_dsn, pool)
             try:
                 yield
             finally:
+                await app.state.sessions.aclose()
                 await engine.dispose()
 
     app = FastAPI(
@@ -104,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job_routes.router,
         processor_api.router,
         processor_outputs.router,
+        session_relay.router,
         export_workers.router,
         export_routes.router,
         export_links.member_router,

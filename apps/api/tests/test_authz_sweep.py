@@ -17,11 +17,14 @@ able to break them (review findings M7 and M10).
 
 A last sweep sends every unsafe operation from a foreign origin and without one: only the
 processor API (bearer tokens, no cookies) is exempt from the ``Origin`` check.
+
+WebSocket routes (interactive sessions, WP-86) are not in the OpenAPI document: they have their
+own table, ``WEBSOCKET_GATES``, checked against the app's routes and swept by every actor.
 """
 
 import os
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from enum import Enum
@@ -29,8 +32,10 @@ from typing import Any
 
 import httpx2
 import pytest
+from asgi_ws import Socket, member_headers
 from conftest import ClientFactory, CodeReader, NewProject, create_user
 from fastapi import FastAPI
+from fastapi.routing import APIWebSocketRoute
 from signing import b64
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -557,6 +562,53 @@ async def bench(
         bearer.headers["Authorization"] = "Bearer yggp_" + "A" * 43
         bench.actors.append(Actor("bearer-token", bearer, session=False))
         yield bench
+
+
+WEBSOCKET_GATES: dict[str, GateSpec] = {
+    # Interactive sessions (WP-86, `specs/processor/api-v1.md` §6): the job's creator only, which
+    # the route checks once past the gate (another member's session is 4403, tested in
+    # test_sessions.py).
+    "/v1/projects/{project_id}/jobs/{job_id}/session": P.JOBS_RUN,
+    "/v1/processors/{processor_id}/jobs/{job_id}/session": Gate.PROCESSOR,
+}
+"""The WebSocket routes, which the OpenAPI document does not list, and their reviewed gates. A
+refused socket is accepted, then closed with 4000 plus the HTTP status the gate refuses with."""
+
+
+def websocket_paths(app: FastAPI) -> set[str]:
+    """Every WebSocket route's full path, through the included routers (which FastAPI keeps as
+    wrappers holding the original router and the include's prefix)."""
+
+    def walk(routes: Any, prefix: str) -> Iterator[str]:
+        for route in routes:
+            if isinstance(route, APIWebSocketRoute):
+                yield prefix + route.path
+            elif (inner := getattr(route, "original_router", None)) is not None:
+                context = getattr(route, "include_context", None)
+                yield from walk(inner.routes, prefix + (getattr(context, "prefix", "") or ""))
+
+    return set(walk(app.routes, ""))
+
+
+def test_every_websocket_has_a_gate(app: FastAPI) -> None:
+    assert websocket_paths(app) == set(WEBSOCKET_GATES)
+
+
+async def test_every_websocket_by_every_actor(app: FastAPI, bench: Bench) -> None:
+    problems: list[str] = []
+    for path, gate in WEBSOCKET_GATES.items():
+        op = Operation(path, "get", path, False)
+        url = url_of(op, bench)
+        for actor in bench.actors:
+            headers = {**member_headers(actor.client), **dict(actor.client.headers)}
+            async with Socket(app, url, headers) as socket:
+                closed = await socket.closing()
+            expected = refusal(op, gate, actor)
+            # Past the gate, the random job ID is not found.
+            wanted = 4404 if expected is None else 4000 + expected
+            if closed["code"] != wanted:
+                problems.append(f"{path} as {actor.name}: {closed} instead of {wanted}")
+    assert problems == [], "\n".join(problems)
 
 
 def test_every_operation_has_a_gate(app: FastAPI) -> None:

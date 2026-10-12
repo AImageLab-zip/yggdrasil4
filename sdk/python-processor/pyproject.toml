@@ -28,6 +28,8 @@ dependencies = [
     "jsonschema>=4.23",
     "referencing>=0.36",
     "pynacl>=1.6",
+    # `ygg-processor serve`: interactive sessions over a WebSocket (WP-86).
+    "websockets>=13",
 ]
 
 [project.optional-dependencies]

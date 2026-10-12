@@ -1,0 +1,36 @@
+{
+  "id": "it.unimore.aimagelab.sam-click",
+  "version": "0.1.0",
+  "name": "SAM click-to-segment",
+  "description": "AImageLab's SAM-based interactive segmentation: click inside an object on a slice (and outside it to correct), get its mask back while you work. Runs on a GPU machine with the SDK's interactive mode (ygg-processor serve).",
+  "homepage": "https://aimagelab.unimore.it",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "mask",
+      "type": "ygg.segmentation.labelmap@1",
+      "description": "The mask of the prompted object, kept on a labelmap task."
+    },
+    {
+      "id": "outline",
+      "type": "ygg.geometry.polygon@1",
+      "description": "The outline of the prompted object, kept on a polygon task."
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "multimask": {
+        "type": "boolean",
+        "title": "Best of several masks",
+        "description": "Ask the model for three masks and return the one it scores highest.",
+        "default": true
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["interactive"],
+  "interaction": { "mode": "segment", "prompts": ["point", "negative-point", "box"] },
+  "access": "per-job"
+}

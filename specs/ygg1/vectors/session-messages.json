@@ -1,0 +1,110 @@
+{
+  "description": "YGG1 1.5 interactive session messages (specs/ygg1 §4.4, §9.2). The epoch secret is SHA-256(\"YGG1 test vector \" ‖ `epochSecretLabel` ‖ \" 0\"); the parameters' key is the job's `bound-job-parameters` key derived from it and `parametersId` (SHA-256 `parametersKeySha256`); the session key is HKDF-SHA256(ikm = parameters key, salt = empty, info = \"YGG1 session-key\" ‖ jobId) (SHA-256 `sessionKeySha256`). Each positive vector is a `session-message` small object (version 2) under the session key with object ID `jobId`, revision 0 and the context `projectId ‖ jobId ‖ u8(len(sender)) ‖ sender ‖ u32be(seq)`. A negative vector opens `sealed` of `base` with overrides of `sender`, `seq`, `jobId` or `key` (\"parameters\": the parameters' key itself) and expects `error`; `invalid[]` lists contexts an encoder refuses.",
+  "projectId": "0190f8a5-3000-7000-8000-000000000001",
+  "jobId": "0190f8a6-6000-7000-8000-000000000001",
+  "parametersId": "0190f8a6-6000-7000-8000-000000000002",
+  "epochSecretLabel": "v1.5 epoch secret",
+  "parametersKeySha256": "07a5b966d7f45efbce654d6e37e4ec93a479c3a57fcda7a0277f11ed0e6da362",
+  "sessionKeySha256": "b0ba4367495c0a0eb299a650ef63ff26adb39418c8de7035349da8e35f71bc6a",
+  "positive": [
+    {
+      "name": "member-0",
+      "sender": "member",
+      "seq": 0,
+      "contextBytes": "0190f8a53000700080000000000000010190f8a6600070008000000000000001066d656d62657200000000",
+      "aad": "59474731020f73657373696f6e2d6d6573736167650190f8a660007000800000000000000100000000704d53b68af7935bf13e8b607554c1feabfb214a76945ee02862f89d489b01ca",
+      "nonce": "ba30e541b548609683b6d509d3162b372815ef1765977e2a",
+      "plaintext": "7b2274797065223a2270726f6d7074222c226964223a317d",
+      "sealed": "02ba30e541b548609683b6d509d3162b372815ef1765977e2a1f89b4265e37281cc100c2aa6d0ff7becabc83359c50051fe347c9d7a17029ba85fb9c2da98501c4"
+    },
+    {
+      "name": "member-1",
+      "sender": "member",
+      "seq": 1,
+      "contextBytes": "0190f8a53000700080000000000000010190f8a6600070008000000000000001066d656d62657200000001",
+      "aad": "59474731020f73657373696f6e2d6d6573736167650190f8a6600070008000000000000001000000009bfb6679809eb434f043e1d3a7d3100b9cd691bfba09a4d1ba1f3d030ce4f4d8",
+      "nonce": "caa94d9a94b38a3a27ec4aff476a5cae5bf75e2b39440fcd",
+      "plaintext": "7b2274797065223a2270726f6d7074222c226964223a327d",
+      "sealed": "02caa94d9a94b38a3a27ec4aff476a5cae5bf75e2b39440fcde4e4def7bf2b645560c0b35dd03b75d9b0f1469631935dbdeb9bce0a3189b6b57ae987e8f103d876"
+    },
+    {
+      "name": "processor-0",
+      "sender": "processor",
+      "seq": 0,
+      "contextBytes": "0190f8a53000700080000000000000010190f8a66000700080000000000000010970726f636573736f7200000000",
+      "aad": "59474731020f73657373696f6e2d6d6573736167650190f8a6600070008000000000000001000000008e25679f5d906cf8516178f95c5d67194e25c2a75798d10fdc9f9933f889f0e9",
+      "nonce": "91788d0312de3f4b2a2a193aafef4230ebe6eef9a5e07c6d",
+      "plaintext": "7b2274797065223a227265616479227d",
+      "sealed": "0291788d0312de3f4b2a2a193aafef4230ebe6eef9a5e07c6deda997030ae47d0b9de484edc616328291a3668cdd78d8486e272e95ac90fc7c"
+    },
+    {
+      "name": "processor-1",
+      "sender": "processor",
+      "seq": 1,
+      "contextBytes": "0190f8a53000700080000000000000010190f8a66000700080000000000000010970726f636573736f7200000001",
+      "aad": "59474731020f73657373696f6e2d6d6573736167650190f8a660007000800000000000000100000000b6107812b90b72667c9b897f5f72789e4e9180f1da10e0ba90ad06d00066ae8e",
+      "nonce": "30431bfbb8a6701600dfc174c489177aab07c4c230b6f133",
+      "plaintext": "7b2274797065223a226d61736b222c226964223a317d",
+      "sealed": "0230431bfbb8a6701600dfc174c489177aab07c4c230b6f13376a3fd81fe69af39a51c6f60a287446b017e451acf911448472b6d292e64e851caa00dc2635e"
+    },
+    {
+      "name": "member-large-seq",
+      "sender": "member",
+      "seq": 4294967295,
+      "contextBytes": "0190f8a53000700080000000000000010190f8a6600070008000000000000001066d656d626572ffffffff",
+      "aad": "59474731020f73657373696f6e2d6d6573736167650190f8a660007000800000000000000100000000b33c81a1158dbf134a9b95b5c1b4f00c82b0097c3a1ba9bdbd992bc77e7fa331",
+      "nonce": "30ac508ae6682c268c401c3902eef8ded9e58d7eedada2af",
+      "plaintext": "7b2274797065223a22656e64227d",
+      "sealed": "0230ac508ae6682c268c401c3902eef8ded9e58d7eedada2af8a9bc58b751612ef735b7fd7e46b18f3103a148b494ae0629433f2adddb2"
+    }
+  ],
+  "negative": [
+    {
+      "name": "reflected-to-its-sender",
+      "base": "member-0",
+      "sender": "processor",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "out-of-order",
+      "base": "member-1",
+      "seq": 0,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "repeated",
+      "base": "processor-0",
+      "seq": 1,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-job",
+      "base": "processor-1",
+      "jobId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "parameters-key",
+      "base": "member-0",
+      "key": "parameters",
+      "error": "authentication-failed"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-sender",
+      "sender": "server",
+      "seq": 0
+    },
+    {
+      "name": "seq-negative",
+      "sender": "member",
+      "seq": -1
+    },
+    {
+      "name": "seq-too-large",
+      "sender": "member",
+      "seq": 4294967296
+    }
+  ]
+}

@@ -4122,6 +4122,12 @@ export interface components {
         /** ClaimRequest */
         ClaimRequest: {
             /**
+             * Session
+             * @description Claim interactive sessions only (WP-86); otherwise only other jobs.
+             * @default false
+             */
+            session: boolean;
+            /**
              * Wait
              * @description Seconds to hold the request open when no job is queued.
              * @default 30
@@ -5420,6 +5426,12 @@ export interface components {
              */
             processor: string;
             /**
+             * Session
+             * @description An interactive session (WP-86, `api-v1.md` §6): the processor must be interactive and
+             *     the job have parameters, from whose key the session key derives (YGG1 1.5 §4.4).
+             */
+            session?: boolean | null;
+            /**
              * @description The job statement the triggering member signed (YGG1 1.3 §6.3; review finding R1-M3):
              *     this ID, processor, targets, parameters and grants. The processor verifies it against the
              *     signed log and refuses the job otherwise; the server checks that it is the caller's, a
@@ -5468,6 +5480,12 @@ export interface components {
              * Format: uuid
              */
             processor: string;
+            /**
+             * Session
+             * @description An interactive session (WP-86, `api-v1.md` §6).
+             * @default false
+             */
+            session: boolean;
             /**
              * Siteid
              * Format: uuid
@@ -5619,6 +5637,12 @@ export interface components {
              * Format: uuid
              */
             processor: string;
+            /**
+             * Session
+             * @description An interactive session (WP-86, `api-v1.md` §6).
+             * @default false
+             */
+            session: boolean;
             status: components["schemas"]["JobStatus"];
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
@@ -5739,6 +5763,13 @@ export interface components {
             /** Outputs */
             outputs: components["schemas"]["OutputTask"][];
             parameters?: components["schemas"]["GrantedPayload"] | null;
+            /**
+             * Session
+             * @description An interactive session (WP-86): connect to `…/jobs/{jobId}/session` once the inputs are
+             *     ready (`api-v1.md` §6).
+             * @default false
+             */
+            session: boolean;
             /**
              * @description The triggering member's signed job statement (YGG1 1.3 §6.3), which the processor verifies
              *     before it opens any key; absent for jobs created before 1.3, which processors refuse.
@@ -6671,6 +6702,12 @@ export interface components {
              * Format: uuid
              */
             processor: string;
+            /**
+             * Session
+             * @description An interactive session (WP-86, `api-v1.md` §6).
+             * @default false
+             */
+            session: boolean;
             /**
              * Siteid
              * Format: uuid

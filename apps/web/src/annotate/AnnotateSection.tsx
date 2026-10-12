@@ -18,6 +18,7 @@ import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
+import { AssistPanel } from "./AssistPanel.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
@@ -596,6 +597,15 @@ export function AnnotateSection({
                   text={(name) => (typeof name === "string" ? name : "…")}
                   region={regionBlock(regionOfTask(task))}
                 />
+                {entry.type.shape.geometry === "Polygon" && (
+                  <AssistPanel
+                    task={task}
+                    target={section.target}
+                    labels={entry.labels}
+                    canWrite={canWrite}
+                    text={(name) => (typeof name === "string" ? name : "…")}
+                  />
+                )}
                 <GuidelineCards
                   task={task}
                   registry={registry}
@@ -646,6 +656,13 @@ export function AnnotateSection({
                   missing={showMissing && problem?.code === "required"}
                   active={active === key}
                   proposals={processorProposals(annotations, task.id, section.target.id)}
+                  text={(name) => (typeof name === "string" ? name : "…")}
+                />
+                <AssistPanel
+                  task={task}
+                  target={section.target}
+                  labels={mask.labels}
+                  canWrite={canWrite}
                   text={(name) => (typeof name === "string" ? name : "…")}
                 />
                 <GuidelineCards

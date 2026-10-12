@@ -8,6 +8,10 @@ listings.
     ygg-processor public-keys --keys processor-keys.json
     ygg-processor check --url https://ygg.example.org --processor <id> --root <root> …
     ygg-processor run threshold:process --url … --processor <id> --root <root> …
+    ygg-processor serve region_grow:handle --url … --processor <id> --root <root> …
+
+``serve`` answers interactive sessions (WP-86) with a handler (``yggdrasil_processor.session``)
+instead of running jobs with a function.
 
 ``--root`` is the project's root (``YGG_PROCESSOR_ROOT``), the trust anchor the registration
 dialog shows; ``--tofu`` instead trusts the log on first use, which a server could exploit.
@@ -26,7 +30,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 
@@ -34,6 +38,7 @@ from . import __version__
 from .client import ApiError
 from .keys import KeyFileError, ProcessorKeys
 from .runner import MAX_JOBS, MAX_TRANSFERS, ProcessorFunction, Runner
+from .session import SessionHandler
 from .trust import TrustError, parse_root
 
 __all__ = ["Config", "load_function", "main"]
@@ -166,7 +171,12 @@ def load_function(spec: str) -> ProcessorFunction:
     return result
 
 
-def _runner(config: Config, function: ProcessorFunction, http: httpx2.AsyncClient) -> Runner:
+def _runner(
+    config: Config,
+    function: ProcessorFunction | None,
+    http: httpx2.AsyncClient,
+    handler: SessionHandler | None = None,
+) -> Runner:
     try:
         keys = ProcessorKeys.load(config.keys)
         descriptor = config.descriptor.read_bytes()
@@ -190,6 +200,7 @@ def _runner(config: Config, function: ProcessorFunction, http: httpx2.AsyncClien
         wait=config.wait,
         jobs=config.jobs,
         transfers=config.transfers,
+        session_handler=handler,
     )
 
 
@@ -226,10 +237,15 @@ def _never(job: Any) -> None:
     raise RuntimeError("check does not run jobs")
 
 
-async def _run(config: Config, function: ProcessorFunction, once: bool) -> int:
+async def _run(
+    config: Config, function: ProcessorFunction, once: bool, *, serve: bool = False
+) -> int:
     loop = asyncio.get_running_loop()
     async with _client(config) as http:
-        runner = _runner(config, function, http)
+        if serve:
+            runner = _runner(config, None, http, handler=cast("SessionHandler", function))
+        else:
+            runner = _runner(config, function, http)
         task = asyncio.ensure_future(runner.run(max_jobs=1 if once else None))
         signals = 0
 
@@ -334,6 +350,32 @@ def build_parser() -> argparse.ArgumentParser:
         f"1-{MAX_TRANSFERS}, 4)",
     )
     run.add_argument("--once", action="store_true", help="exit after one job")
+
+    serve = commands.add_parser(
+        "serve", help="answer interactive sessions with module:handler (WP-86)"
+    )
+    serve.add_argument(
+        "function",
+        nargs="?",
+        help="the session handler, module:function (YGG_PROCESSOR_FUNCTION)",
+    )
+    _connection(serve)
+    serve.add_argument(
+        "--work-dir", help="where sessions decrypt their inputs (YGG_PROCESSOR_WORK_DIR)"
+    )
+    serve.add_argument("--wait", type=int, help="seconds a claim waits for a session (0-60; 30)")
+    serve.add_argument(
+        "--jobs",
+        type=int,
+        help=f"sessions served at once in this process (YGG_PROCESSOR_JOBS; 1-{MAX_JOBS}, 1)",
+    )
+    serve.add_argument(
+        "--transfers",
+        type=int,
+        help=f"input downloads at once within a session (YGG_PROCESSOR_TRANSFERS; "
+        f"1-{MAX_TRANSFERS}, 4)",
+    )
+    serve.add_argument("--once", action="store_true", help="exit after one session")
     return parser
 
 
@@ -355,7 +397,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         spec = args.function or os.environ.get(_ENV + "FUNCTION")
         if not spec:
             raise ConfigError("the function is missing (module:function or YGG_PROCESSOR_FUNCTION)")
-        return asyncio.run(_run(config, load_function(spec), args.once))
+        return asyncio.run(
+            _run(config, load_function(spec), args.once, serve=args.command == "serve")
+        )
     except (ConfigError, KeyFileError) as error:
         print(f"ygg-processor: {error}", file=sys.stderr)
         return 2

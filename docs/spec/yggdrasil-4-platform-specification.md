@@ -357,6 +357,8 @@ There are no passwords and nothing else to remember. **Signing in takes an email
 5. It posts results as annotations (status `proposal` by default) with provenance: processor ID, version, job ID, parameters hash.
 6. It completes or fails the job. States: `queued`, `claimed`, `running`, `uploading`, `succeeded`, `failed`, `expired`, `cancelled`.
 
+**Interactive processors** (WP-86): a processor with the trigger `interactive` answers a member while they work ("AI assist", for example click-to-segment). A **session** is a job like any other (the series' keys granted, a signed statement, as narrow as a per-job job) that the member keeps open: their prompts go to the processor and its results come back over WebSockets, sealed under the job's keys (YGG1 1.5), with the server relaying ciphertext only. Each result is a proposal the member keeps, edits or discards; a kept one is their own work and autosaves. Sessions end on Lock, sign-out, idle, or when either side leaves; the latency of each result is shown. Interactive processors need per-job access.
+
 **Authorization**
 
 - Only project admins register processors. Registration is signed in the admin's browser, so the server cannot silently attach a processor.

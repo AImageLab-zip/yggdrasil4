@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import Field
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +28,7 @@ from ygg_api.annotations.models import AnnotationRevision
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.processors import inputs
+from ygg_api.processors import inputs, sessions
 from ygg_api.processors.models import (
     FINAL,
     InputKind,
@@ -49,6 +49,7 @@ from ygg_api.processors.schema import (
     JobOut,
     JobTarget,
     SealedPayload,
+    is_none,
     outputs_of,
     utc,
 )
@@ -88,6 +89,9 @@ class JobCreateRequest(ApiModel):
     grants: Annotated[list[KeyGrant], Field(max_length=inputs.MAX_INPUTS)] | None = None
     """One per input object for per-job access; absent for full-project access."""
     parameters: GrantedPayload | None = None
+    session: Annotated[bool | None, Field(exclude_if=is_none)] = None
+    """An interactive session (WP-86, `api-v1.md` §6): the processor must be interactive and
+    the job have parameters, from whose key the session key derives (YGG1 1.5 §4.4)."""
     statement: SignedStatement
     """The job statement the triggering member signed (YGG1 1.3 §6.3; review finding R1-M3):
     this ID, processor, targets, parameters and grants. The processor verifies it against the
@@ -233,6 +237,7 @@ async def create_job(
         )
     if len({(t.kind, t.id) for t in body.targets}) != len(body.targets):
         raise ProblemError(422, "duplicate-target", "Name each target once.")
+    _check_session(processor, body)
     full = processor.access is ProcessorAccess.FULL_PROJECT
     if full and body.grants is not None:
         raise ProblemError(
@@ -267,6 +272,7 @@ async def create_job(
         else None,
         statement=body.statement.statement,
         statement_signature=body.statement.signature,
+        session=bool(body.session),
     )
     db.add(job)
     await db.flush()
@@ -305,6 +311,44 @@ async def create_job(
     await db.commit()
     await db.refresh(job)
     return await JobOut.load(db, job)
+
+
+def _check_session(processor: Processor, body: JobCreateRequest) -> None:
+    """A session needs an interactive processor (descriptor `interaction`), one series and
+    parameters; a processor that only runs sessions takes no other job (WP-86)."""
+    descriptor = processor.descriptor
+    triggers = set(descriptor.get("triggers") or [])
+    interactive = "interactive" in triggers and isinstance(descriptor.get("interaction"), dict)
+    if not body.session:
+        if not triggers - {"interactive"}:
+            raise ProblemError(
+                422,
+                "interactive-only",
+                "This processor only runs interactive sessions.",
+                errors=[InvalidParam(pointer="/body/session", detail="must be true", code="value")],
+            )
+        return
+    if not interactive or processor.access is not ProcessorAccess.PER_JOB:
+        raise ProblemError(
+            422,
+            "not-interactive",
+            "This processor does not run interactive sessions.",
+            errors=[InvalidParam(pointer="/body/session", detail="not interactive", code="value")],
+        )
+    if len(body.targets) != 1 or body.targets[0].kind != "series":
+        raise ProblemError(
+            422,
+            "session-target",
+            "A session runs on one series.",
+            errors=[InvalidParam(pointer="/body/targets", detail="one series", code="value")],
+        )
+    if body.parameters is None:
+        raise ProblemError(
+            422,
+            "parameters-required",
+            "A session needs parameters: its key derives from theirs.",
+            errors=[InvalidParam(pointer="/body/parameters", detail="required", code="required")],
+        )
 
 
 async def _check_statement(
@@ -374,6 +418,7 @@ async def cancel_job(
     access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
     auth: CurrentAuth,
     db: Session,
+    request: Request,
 ) -> JobOut:
     """Cancel a job that has not ended; its creator or an admin may. A processor holding its
     lease learns it from its next heartbeat and must stop."""
@@ -393,6 +438,9 @@ async def cancel_job(
         site_id=job.site_id,
     )
     await db.commit()
+    if job.session:
+        # Both sockets close now rather than at their next check.
+        await sessions.notify_ended(request.app.state.sessions, job.id, "cancelled")
     await db.refresh(job)
     return await JobOut.load(db, job)
 

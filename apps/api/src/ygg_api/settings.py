@@ -217,6 +217,13 @@ class Settings(BaseSettings):
         description="How long a job's lease lasts without a heartbeat; processors are asked to "
         "send one every quarter of it.",
     )
+    session_idle_seconds: int = Field(
+        300,
+        ge=5,
+        le=86_400,
+        description="How long an interactive session (WP-86) stays open without a message from "
+        "its member; a queued session whose member has been away that long is cancelled.",
+    )
     processor_download_url_ttl_seconds: int = Field(
         3600,
         ge=60,

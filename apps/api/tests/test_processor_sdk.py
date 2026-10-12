@@ -18,7 +18,7 @@ import sys
 import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ import httpx2
 import nibabel
 import numpy as np
 import pytest
+from asgi_ws import Socket, member_headers
 from conftest import ClientFactory
 from fastapi import FastAPI
 from signing import b64, job_statement
@@ -37,7 +38,7 @@ from test_processors import valid
 
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.settings import Settings
-from yggdrasil_processor import Job, Runner, read_labelmap
+from yggdrasil_processor import Job, Message, Runner, read_labelmap
 from yggdrasil_processor.client import ApiError
 from yggdrasil_processor.crypto import (
     HEADER_BYTES,
@@ -51,14 +52,18 @@ from yggdrasil_processor.crypto import (
     epoch_secret,
     open_bound_object,
     open_key,
+    open_session_message,
     parameters_hash,
     record_hash,
     seal_bound_object,
     seal_key,
+    seal_session_message,
+    session_key,
     verify_output_signature,
 )
 from yggdrasil_processor.keys import ProcessorKeys
 from yggdrasil_processor.labelmap import Geometry
+from yggdrasil_processor.session import decode_mask
 from yggdrasil_processor.trust import TrustError
 
 nib: Any = nibabel
@@ -249,24 +254,25 @@ class Member:
         return series, asset
 
     async def register(
-        self, keys: ProcessorKeys, descriptor: bytes = DESCRIPTOR
+        self, keys: ProcessorKeys, descriptor: bytes = DESCRIPTOR, entry: str = "threshold"
     ) -> tuple[str, str]:
-        """Signs and posts the threshold processor's registration; returns its ID and token."""
+        """Signs and posts the threshold processor's registration (or another ``entry``'s);
+        returns its ID and token."""
         processor_id = str(uuid.uuid7())
         ring = self.lab.data.ring
         body = {
-            "processor": "threshold",
+            "processor": entry,
             "descriptor": json.loads(descriptor),
             "publicKeys": keys.public_keys(),
             "access": "per-job",
             "signed": ring.sign(
                 "processor",
                 processorId=processor_id,
-                entryId="threshold",
                 descriptorSha256=hashlib.sha256(descriptor).digest(),
                 x25519=keys.x25519,
                 ed25519=keys.ed25519,
                 access="per-job",
+                entryId=entry,
             ),
         }
         valid("registration-request", body)
@@ -283,9 +289,11 @@ class Member:
         series: str,
         inputs: list[str],
         parameters: bytes,
+        *,
+        session: bool = False,
     ) -> str:
-        """A manual run on ``series``: each input's key re-sealed to the processor, bound to the
-        project's root (YGG1 1.1)."""
+        """A manual run on ``series`` (or an interactive ``session``): each input's key re-sealed
+        to the processor, bound to the project's root (YGG1 1.1)."""
         root = await self.root()
         grants = [
             {
@@ -311,7 +319,7 @@ class Member:
         parameters_id = str(uuid.uuid7())
         parameters_key = self.key(parameters_id)
         self.parameters_keys[parameters_id] = parameters_key
-        body = {
+        body: dict[str, Any] = {
             "id": job_id,
             "processor": processor_id,
             "targets": [{"kind": "series", "id": series}],
@@ -339,6 +347,8 @@ class Member:
                 ),
             },
         }
+        if session:
+            body["session"] = True
         setup = self.lab.data.ring.setup
         statement = job_statement(setup.identity, setup.admin_id, root, body)
         body["statement"] = statement
@@ -872,3 +882,129 @@ async def test_two_jobs_run_at_once_in_one_process(setup: Setup, quick_leases: S
         detail = await member.job_detail(job_id)
         assert detail["status"] == "succeeded", detail
         assert len(detail["outputs"]) == 2
+
+
+# --- Interactive sessions (WP-86) -------------------------------------------------------------
+
+GROW_EXAMPLE = REPOSITORY / "sdk/python-processor/examples/region-grow"
+sys.path.insert(0, str(GROW_EXAMPLE))
+region_grow: Any = importlib.import_module("region_grow")
+GROW_DESCRIPTOR = (GROW_EXAMPLE / "descriptor.json").read_bytes()
+REGION = {"id": "region", "name": "Region", "color": "#3E63DD"}
+
+
+class _AsgiSocket:
+    """The SDK's view of a session WebSocket (``send``, ``recv``) over the in-process app."""
+
+    def __init__(self, socket: Socket) -> None:
+        self.socket = socket
+
+    async def send(self, message: bytes) -> None:
+        await self.socket.send(message)
+
+    async def recv(self) -> bytes | str:
+        item = await self.socket.receive(60)
+        if isinstance(item, bytes):
+            return item
+        if item.get("type") == "websocket.close":
+            raise ConnectionError("closed")
+        return json.dumps(item)
+
+
+async def test_region_grow_session_end_to_end(app: FastAPI, setup: Setup) -> None:
+    """A member opens a session of the region-grow example, clicks inside the phantom's block on
+    one slice and gets back the block's outline on that slice, sealed both ways; leaving ends the
+    session and the processor completes the job."""
+    member = setup.member
+    tasks = [
+        {**task, "config": {"labels": [LABEL, FOREGROUND, REGION]}}
+        if task["id"] == "mask"
+        else task
+        for task in TASKS
+    ]
+    document = json.loads(manifest_text(VERSION + 1, tasks))
+    document["processors"] = [
+        *PROCESSORS,
+        {
+            "id": "grow",
+            "trigger": "interactive",
+            "access": "per-job",
+            "outputs": [{"output": "mask", "task": "mask"}],
+        },
+    ]
+    published = await member.http.post(
+        f"{member.url}/manifests",
+        json=publication(member.lab.data.ring.setup, json.dumps(document)),
+    )
+    assert published.status_code == 201, published.text
+    keys = ProcessorKeys.generate()
+    processor_id, token = await member.register(keys, GROW_DESCRIPTOR, entry="grow")
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(keys, processor_id, series, [series, asset], b"{}", session=True)
+    project = str(member.lab.data.ring.setup.id)
+    (parameters_key,) = member.parameters_keys.values()
+    key = session_key(parameters_key, job_id)
+
+    @asynccontextmanager
+    async def connect(url: str, headers: dict[str, str]) -> AsyncIterator[_AsgiSocket]:
+        async with Socket(app, url.replace("ws://test", ""), headers) as socket:
+            yield _AsgiSocket(socket)
+
+    api = await setup.stack.enter_async_context(setup.make_client(origin=None))
+    storage = await setup.stack.enter_async_context(httpx2.AsyncClient())
+    runner = Runner(
+        None,
+        storage=storage,
+        session_handler=region_grow.handle,
+        connect=connect,
+        processor_id=processor_id,
+        token=token,
+        keys=keys,
+        descriptor=GROW_DESCRIPTOR,
+        state_path=setup.tmp / "grow-trust.json",
+        api=api,
+        root=await member.root(),
+        work_dir=setup.tmp,
+        wait=1,
+    )
+    url = f"{member.url}/jobs/{job_id}/session"
+    async with Socket(app, url, member_headers(member.http)) as client:
+        assert await client.event() == {"event": "waiting"}
+        serving = asyncio.ensure_future(runner.run(max_jobs=1))
+        assert await client.event(60) == {"event": "connected"}
+
+        def opened(sealed: bytes, seq: int) -> Message:
+            return Message.decode(
+                open_session_message(
+                    key, sealed, project_id=project, job_id=job_id, sender="processor", seq=seq
+                )
+            )
+
+        assert opened(await client.frame(60), 0).type == "ready"
+        prompt = Message.of(
+            "prompt", id=1, axis=2, slice=5, points=[{"x": 8, "y": 6, "positive": True}]
+        )
+        await client.send(
+            seal_session_message(
+                key, prompt.encode(), project_id=project, job_id=job_id, sender="member", seq=0
+            )
+        )
+        answer = opened(await client.frame(60), 1)
+        assert answer.header == {
+            "type": "mask",
+            "id": 1,
+            "axis": 2,
+            "slice": 5,
+            "width": 20,
+            "height": 16,
+            "score": 1.0,
+        }
+        mask = np.frombuffer(bytes(decode_mask(answer.body, 20, 16)), dtype=np.uint8)
+        expected = np.zeros((20, 16), dtype=np.uint8)
+        expected[6:14, 4:10] = 1
+        assert np.array_equal(mask.reshape(16, 20).T, expected)
+        await client.close()
+        await asyncio.wait_for(serving, 30)
+    detail = await member.job_detail(job_id)
+    assert (detail["status"], detail["session"], detail["outputs"]) == ("succeeded", True, [])

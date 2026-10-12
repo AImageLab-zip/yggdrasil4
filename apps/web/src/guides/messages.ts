@@ -779,6 +779,11 @@ const generated = defineMessages({
     defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
   },
   "guide.task.other": { id: "guide.task.other", defaultMessage: "Answer it in the task panel." },
+  "guide.task.assist": {
+    id: "guide.task.assist",
+    defaultMessage:
+      "AI assist opens a session with an interactive processor: click inside the object on a slice (Shift-click outside it), then keep or discard each mask it proposes. Kept masks are yours and save as you go.",
+  },
   "guide.task.regionTitle": {
     id: "guide.task.regionTitle",
     defaultMessage: "{task}: region tasks",

@@ -6,6 +6,11 @@
   "type": "object",
   "required": ["id", "processor", "status", "targets", "outputs", "created", "updated"],
   "properties": {
+    "session": {
+      "description": "Whether the job is an interactive session (since 1.10.0, `api-v1.md` §6).",
+      "type": "boolean",
+      "default": false
+    },
     "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
     "processor": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
     "status": {

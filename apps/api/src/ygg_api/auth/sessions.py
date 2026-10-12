@@ -180,7 +180,12 @@ class Auth:
 
 
 async def _signed_in(request: Request, db: Session) -> Auth:
-    token = request.cookies.get(ACCESS_COOKIE)
+    return await authenticate(db, request.cookies.get(ACCESS_COOKIE))
+
+
+async def authenticate(db: AsyncSession, token: str | None) -> Auth:
+    """The session of access token ``token`` (the access cookie's value), as routes see it; for
+    connections that are not requests, such as an interactive session's WebSocket (WP-86)."""
     if not token:
         raise ProblemError(401, "unauthenticated", "Sign in first.")
     timestamp = now()

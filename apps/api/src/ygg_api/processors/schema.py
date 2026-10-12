@@ -137,6 +137,8 @@ class JobOut(ApiModel):
     """Annotations and assets the job wrote, in the order it requested or posted them."""
     created: datetime
     updated: datetime
+    session: bool = False
+    """An interactive session (WP-86, `api-v1.md` §6)."""
 
     @classmethod
     def fields_of(cls, row: Job, outputs: Sequence[uuid.UUID] = ()) -> dict[str, Any]:
@@ -148,6 +150,7 @@ class JobOut(ApiModel):
             "outputs": list(outputs),
             "created": utc(row.created_at),
             "updated": utc(row.updated_at),
+            "session": row.session,
         }
 
     @classmethod

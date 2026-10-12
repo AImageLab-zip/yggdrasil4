@@ -139,18 +139,28 @@ async def _caller(
     db: Session,
     settings: AppSettings,
 ) -> Caller:
-    if credentials is None:
+    return await authenticate(
+        db, settings, processor_id, None if credentials is None else credentials.credentials
+    )
+
+
+async def authenticate(
+    db: AsyncSession, settings: Settings, processor_id: uuid.UUID, token: str | None
+) -> Caller:
+    """The processor (or export worker) whose bearer token is ``token``, on the routes of
+    ``processor_id``; also for an interactive session's WebSocket (WP-86)."""
+    if token is None:
         raise _invalid_token()
     row = (
         await db.execute(
             select(Processor, Project)
             .join(Project, Project.id == Processor.project_id)
-            .where(Processor.token_hash == token_hash(credentials.credentials))
+            .where(Processor.token_hash == token_hash(token))
         )
     ).one_or_none()
     if row is not None:
         processor, project = row
-    elif instance.token_matches(settings, credentials.credentials):
+    elif instance.token_matches(settings, token):
         processor, project = await _bundled(db, processor_id)
     else:
         raise _invalid_token()
@@ -224,6 +234,8 @@ class SignedLogPage(ApiModel):
 class ClaimRequest(ApiModel):
     wait: Annotated[int, Field(ge=0, le=60)] = 30
     """Seconds to hold the request open when no job is queued."""
+    session: bool = False
+    """Claim interactive sessions only (WP-86); otherwise only other jobs."""
 
 
 class GrantedKey(ApiModel):
@@ -365,6 +377,9 @@ class LeaseOut(ApiModel):
     """The triggering member's signed job statement (YGG1 1.3 §6.3), which the processor verifies
     before it opens any key; absent for jobs created before 1.3, which processors refuse."""
     objects: list[InputObject]
+    session: bool = False
+    """An interactive session (WP-86): connect to `…/jobs/{jobId}/session` once the inputs are
+    ready (`api-v1.md` §6)."""
 
 
 class HeartbeatRequest(ApiModel):
@@ -652,6 +667,8 @@ async def _try_claim(
     project_id: uuid.UUID,
     storage: Storage,
     settings: Settings,
+    *,
+    session: bool = False,
 ) -> LeaseOut | object | None:
     """Lease the processor's oldest queued job; None when there is none, ``_RETRY`` when the
     job taken had nothing left to read (it is cancelled)."""
@@ -669,7 +686,11 @@ async def _try_claim(
         raise _invalid_token()
     job = await db.scalar(
         select(Job)
-        .where(Job.processor_id == processor_id, Job.status == JobStatus.QUEUED)
+        .where(
+            Job.processor_id == processor_id,
+            Job.status == JobStatus.QUEUED,
+            Job.session.is_(session),
+        )
         .order_by(Job.id)
         .limit(1)
         .with_for_update(skip_locked=True)
@@ -724,6 +745,7 @@ async def _try_claim(
         if job.statement is None or job.statement_signature is None
         else SignedStatement(statement=job.statement, signature=job.statement_signature),
         objects=objects,
+        session=job.session,
     )
 
 
@@ -748,9 +770,12 @@ async def claim(
             403, "not-a-processor", "An export worker claims exports (`exports:claim`), not jobs."
         )
     processor_id, project_id = caller.processor.id, caller.project.id
-    deadline = time.monotonic() + (body or ClaimRequest()).wait
+    request = body or ClaimRequest()
+    deadline = time.monotonic() + request.wait
     while True:
-        found = await _try_claim(db, processor_id, project_id, storage, settings)
+        found = await _try_claim(
+            db, processor_id, project_id, storage, settings, session=request.session
+        )
         if isinstance(found, LeaseOut):
             return found
         if found is _RETRY:

@@ -60,6 +60,7 @@ import {
   openBundle,
   openEpochChain,
   openKey,
+  openSessionMessage,
   openSmallObject,
   openUnderDeviceKey,
   type ProcessorAccess,
@@ -77,7 +78,9 @@ import {
   type StoredKeys,
   sealApproval,
   sealBoundObject,
+  sealSessionMessage,
   sealUnderDeviceKey,
+  sessionKey,
   signBundleUpdate,
   signExportStatement,
   signJobStatement,
@@ -168,6 +171,13 @@ export type {
   StoredParameters,
 } from "./processors.ts";
 export type { KeyChange, LogAlert, TrustReset } from "./trust.ts";
+
+/** An interactive session (WP-86): its job, and the parameters its key derives from. */
+export interface SessionRef {
+  readonly jobId: string;
+  readonly parametersId: string;
+  readonly epoch: number;
+}
 
 export interface BundleSlot {
   readonly kind: SlotKind;
@@ -861,8 +871,30 @@ export function createKeyService() {
     }
   }
 
+  /** The keys of open interactive sessions (WP-86), by project and job. */
+  const sessionKeys = new Map<string, Uint8Array>();
+
+  async function sessionKeyOf(projectId: string, session: SessionRef): Promise<Uint8Array> {
+    const id = `${projectId}|${session.jobId}`;
+    let key = sessionKeys.get(id);
+    if (!key) {
+      const project = requireProject(projectId);
+      const parametersKey = await objectKey(projectId, project, {
+        id: session.parametersId,
+        epoch: session.epoch,
+        keyMode: "derived",
+      });
+      key = await sessionKey(parametersKey, session.jobId);
+      parametersKey.fill(0);
+      sessionKeys.set(id, key);
+    }
+    return key;
+  }
+
   /** Drops the trust store key and every project's keys: on lock, or for another identity. */
   function forgetProjects(): void {
+    for (const key of sessionKeys.values()) key.fill(0);
+    sessionKeys.clear();
     for (const project of projects.values()) wipeProject(project);
     projects.clear();
     syncing.clear();
@@ -2443,6 +2475,54 @@ export function createKeyService() {
       return openParameters(projectId, jobId, parameters, (ref) =>
         objectKey(projectId, project, ref),
       );
+    },
+
+    /**
+     * Seals message `seq` (from 0) the member sends in the interactive session of
+     * `session.jobId` (WP-86, YGG1 1.5 §4.4): a `session-message` under the session key, which
+     * derives from the key of the job's parameters (this client derives that from the epoch
+     * secret, as it did to seal them).
+     */
+    async sealSessionMessage(
+      projectId: string,
+      session: SessionRef,
+      seq: number,
+      plaintext: Uint8Array,
+    ): Promise<Uint8Array> {
+      const key = await sessionKeyOf(projectId, session);
+      return sealSessionMessage(key, plaintext, {
+        projectId,
+        jobId: session.jobId,
+        sender: "member",
+        seq,
+      });
+    },
+
+    /**
+     * Opens message `seq` (from 0) the processor sent in the interactive session of
+     * `session.jobId` (YGG1 1.5 §4.4): one the server dropped, repeated, reordered or took from
+     * another job fails authentication.
+     */
+    async openSessionMessage(
+      projectId: string,
+      session: SessionRef,
+      seq: number,
+      sealed: Uint8Array,
+    ): Promise<Uint8Array> {
+      const key = await sessionKeyOf(projectId, session);
+      return openSessionMessage(key, sealed, {
+        projectId,
+        jobId: session.jobId,
+        sender: "processor",
+        seq,
+      });
+    },
+
+    /** Forgets an interactive session's key once the session is over. */
+    endSession(projectId: string, jobId: string): void {
+      const id = `${projectId}|${jobId}`;
+      sessionKeys.get(id)?.fill(0);
+      sessionKeys.delete(id);
     },
 
     /**

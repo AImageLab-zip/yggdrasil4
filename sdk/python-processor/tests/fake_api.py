@@ -571,9 +571,13 @@ class FakeApi:
             after = int(request.url.params.get("after", "0"))
             return httpx2.Response(200, json={"entries": self.log[after:]})
         if route == "/jobs:claim":
-            if not self.queue:
+            # Sessions go to a claim for sessions only, other jobs to the others (WP-86).
+            wanted = bool(body.get("session"))
+            found = [lease for lease in self.queue if bool(lease.get("session")) == wanted]
+            if not found:
                 return httpx2.Response(204)
-            lease = self.queue.pop(0)
+            lease = found[0]
+            self.queue.remove(lease)
             self.status[lease["job"]] = "claimed"
             return httpx2.Response(200, json=lease)
         job = route.split("/")[2].split(":")[0]

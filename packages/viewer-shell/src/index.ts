@@ -1,3 +1,9 @@
+export {
+  type AssistLayer,
+  AssistLayerContext,
+  type AssistPoint,
+  useAssistLayer,
+} from "./assist.ts";
 export { CheatSheet, keyLabels } from "./CheatSheet.tsx";
 export {
   ShellContext,

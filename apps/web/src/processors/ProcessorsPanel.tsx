@@ -119,6 +119,7 @@ const entryMessage = defineMessage<{ id: string }>({
 const triggerMessages = defineMessages({
   manual: { id: "processors.trigger.manual", defaultMessage: "Run manually" },
   "on-upload": { id: "processors.trigger.onUpload", defaultMessage: "Runs on upload" },
+  interactive: { id: "processors.trigger.interactive", defaultMessage: "AI assist in tasks" },
 });
 const titleMessage = defineMessage<{ action: string; name: string }>({
   id: "processors.panel.actionTitle",

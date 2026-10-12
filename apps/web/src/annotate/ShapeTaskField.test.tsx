@@ -90,6 +90,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   setVisible: () => {},
   start: async () => {},
   unreadable: () => undefined,
+  paint: () => false,
 });
 
 function backend() {

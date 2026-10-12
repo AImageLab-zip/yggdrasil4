@@ -35,6 +35,7 @@ export {
   type OpenBoundOptions,
   openBoundObject,
   type ProjectTextType,
+  type SessionSender,
   sealBoundObject,
   type TargetKind,
 } from "./bound.ts";
@@ -131,6 +132,12 @@ export {
   signRecord,
   verifyRecord,
 } from "./record.ts";
+export {
+  openSessionMessage,
+  type SessionMessageRef,
+  sealSessionMessage,
+  sessionKey,
+} from "./session.ts";
 export { openSmallObject, type SmallObjectContext, sealSmallObject } from "./small.ts";
 export { ready } from "./sodium.ts";
 export {

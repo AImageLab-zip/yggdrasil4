@@ -328,7 +328,10 @@
       "properties": {
         "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
         "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" },
-        "trigger": { "enum": ["manual", "on-upload"] },
+        "trigger": {
+          "description": "When jobs start: `manual` (a member runs it), `on-upload` (after an upload) or, since 1.10.0, `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).",
+          "enum": ["manual", "on-upload", "interactive"]
+        },
         "access": {
           "description": "`per-job`: only the inputs of each job are re-sealed to the processor. `full-project`: it receives epoch keys like a member; every member sees a badge.",
           "enum": ["per-job", "full-project"]

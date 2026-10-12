@@ -33,6 +33,8 @@ const storageOrigin = new URL(
  */
 const toApi: ProxyOptions = {
   target: apiUrl,
+  // Interactive sessions' WebSockets (WP-86).
+  ws: true,
   configure: (proxy) => {
     proxy.on("proxyReq", (proxyReq, req) => {
       proxyReq.removeHeader("forwarded");

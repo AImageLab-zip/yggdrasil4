@@ -96,6 +96,7 @@ __all__ = [
     "open_bound_object",
     "open_epoch_chain",
     "open_key",
+    "open_session_message",
     "open_small_object",
     "output_message",
     "parameters_hash",
@@ -106,7 +107,9 @@ __all__ = [
     "replay_log",
     "seal_bound_object",
     "seal_key",
+    "seal_session_message",
     "seal_small_object",
+    "session_key",
     "sign_export_statement",
     "sign_job_statement",
     "sign_output",
@@ -623,6 +626,7 @@ BOUND_TYPES = frozenset(
         "export-link",
         "bound-job-parameters",
         "bound-export-parameters",
+        "session-message",
     }
 )
 """The small-object types whose layout is version 2; readers reject version 1 for them."""
@@ -640,6 +644,7 @@ _ENTITY_KINDS = frozenset({"patient", "study", "series", "asset"})
 _TARGET_KINDS = _ENTITY_KINDS | {"annotation"}
 _TASK_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,9}")
 _DESTINATION = re.compile(r"[a-z0-9-]{1,32}")
+_SESSION_SENDERS = frozenset({"member", "processor"})
 
 
 @dataclass(frozen=True)
@@ -659,6 +664,8 @@ class BoundContext:
     job_id: str | None = None
     export_id: str | None = None
     destination: str | None = None
+    sender: str | None = None
+    seq: int | None = None
 
     @classmethod
     def entity_meta(cls, project_id: str, kind: str, parent_id: str | None) -> BoundContext:
@@ -696,6 +703,12 @@ class BoundContext:
         return cls(
             "bound-export-parameters", project_id, export_id=export_id, destination=destination
         )
+
+    @classmethod
+    def session_message(cls, project_id: str, job_id: str, sender: str, seq: int) -> BoundContext:
+        """Message ``seq`` (from 0) of ``sender`` (``member`` or ``processor``) in the interactive
+        session of job ``job_id`` (``session-message``, YGG1 1.5 §4.4)."""
+        return cls("session-message", project_id, job_id=job_id, sender=sender, seq=seq)
 
     @classmethod
     def project_text(cls, object_type: str, project_id: str) -> BoundContext:
@@ -743,6 +756,15 @@ def encode_bound_context(context: BoundContext) -> bytes:
         if not isinstance(destination, str) or not _DESTINATION.fullmatch(destination):
             raise _invalid("bad export destination")
         return project + _id_bytes(context.export_id) + _label_bytes(destination)
+    if context.type == "session-message":
+        if context.job_id is None:
+            raise _invalid("a session message names its job")
+        sender, seq = context.sender, context.seq
+        if sender is None or sender not in _SESSION_SENDERS:
+            raise _invalid("bad session sender")
+        if not isinstance(seq, int) or not _is_uint(seq, MAX_EPOCH):
+            raise _invalid("session seq out of range")
+        return project + _id_bytes(context.job_id) + _label_bytes(sender) + seq.to_bytes(4, "big")
     if context.type in _PROJECT_TEXT:
         return project
     raise _invalid("not a context-bound type")
@@ -814,6 +836,43 @@ def open_bound_object(
     if min_revision is not None and revision < min_revision:
         raise _rejected(f"revision {revision} is older than {min_revision}")
     return plaintext
+
+
+# Interactive session messages (§4.4, YGG1 1.5; WP-86).
+
+_SESSION_KEY_LABEL = b"YGG1 session-key"
+
+
+def session_key(parameters_key: bytes, job_id: str | uuid.UUID) -> bytes:
+    """The session key of job ``job_id``: HKDF-SHA256 of the key of the job's parameters, with an
+    empty salt and the info ``"YGG1 session-key" ‖ jobId``."""
+    key = _require_bytes(parameters_key, KEY_BYTES, "parameters key")
+    return _hkdf(key, None, _SESSION_KEY_LABEL + _id_bytes(job_id))
+
+
+def seal_session_message(
+    key: bytes,
+    plaintext: bytes,
+    *,
+    project_id: str,
+    job_id: str,
+    sender: str,
+    seq: int,
+    _nonce: bytes | None = None,
+) -> bytes:
+    """Seals message ``seq`` of ``sender`` in the session of ``job_id``: a ``session-message``
+    small object (version 2) under the session key, object ID the job's, revision 0."""
+    context = BoundContext.session_message(project_id, job_id, sender, seq)
+    return seal_bound_object(key, plaintext, context, object_id=job_id, _nonce=_nonce)
+
+
+def open_session_message(
+    key: bytes, sealed: bytes, *, project_id: str, job_id: str, sender: str, seq: int
+) -> bytes:
+    """Opens message ``seq`` of ``sender``: one the server dropped, repeated, reordered, moved to
+    another job or reflected to its sender fails authentication."""
+    context = BoundContext.session_message(project_id, job_id, sender, seq)
+    return open_bound_object(key, sealed, context, object_id=job_id)
 
 
 # HPKE key sealing (§6).

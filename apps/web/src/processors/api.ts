@@ -517,6 +517,31 @@ export async function runJob(
   parameters: Readonly<Record<string, unknown>>,
   scope?: JobScope,
 ): Promise<Schemas["JobOut"]> {
+  const { job } = await createJob(queryClient, projectId, processor, targets, parameters, scope);
+  return job;
+}
+
+/** A job created, with the parameters' object (an interactive session's key derives from it). */
+export interface CreatedJob {
+  readonly job: Schemas["JobOut"];
+  readonly parameters: { readonly id: string; readonly epoch: number };
+}
+
+/**
+ * Creates a job as `runJob` does, or (`session`) an interactive session (WP-86,
+ * `specs/processor/api-v1.md` §6): a job of an interactive processor on one series that the
+ * member works with through `InteractiveSession`.
+ */
+export async function createJob(
+  queryClient: QueryClient,
+  projectId: string,
+  processor: Processor,
+  targets: readonly JobTarget[],
+  parameters: Readonly<Record<string, unknown>>,
+  scope?: JobScope,
+  { session = false }: { session?: boolean } = {},
+): Promise<CreatedJob> {
+  let sealedRef: { id: string; epoch: number } | undefined;
   const text = new TextEncoder().encode(JSON.stringify(parameters));
   // Also checks the served descriptor: an unverified processor cannot run (WP-48).
   const { inputs } = scope ?? (await jobScope(queryClient, projectId, processor, targets));
@@ -535,6 +560,7 @@ export async function runJob(
     // cannot attach them to another job (review finding G2-L3).
     const jobId = uuidv7();
     const sealed = await worker.sealJobParameters(projectId, processor.id, jobId, text);
+    sealedRef = { id: sealed.id, epoch: sealed.epoch };
     // The member's statement of the job (YGG1 1.3 §6.3): the processor refuses a job no member
     // signed as its lease states it (review finding R1-M3).
     const statement = await worker.signJobStatement(projectId, {
@@ -562,12 +588,14 @@ export async function runJob(
             statement: toBase64(statement.statement),
             signature: toBase64(statement.signature),
           },
+          ...(session && { session: true }),
         },
       }),
     );
   });
   await queryClient.invalidateQueries({ queryKey: ["projects", projectId, "jobs"] });
-  return created;
+  if (!sealedRef) throw new Error("the parameters were not sealed");
+  return { job: created, parameters: sealedRef };
 }
 
 export async function cancelJob(

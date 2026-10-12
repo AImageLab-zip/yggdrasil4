@@ -23,7 +23,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,10 +56,13 @@ from .crypto import (
     open_bound_object,
     open_epoch_chain,
     open_key,
+    open_session_message,
     parameters_hash,
     random_object_key,
     seal_bound_object,
     seal_key,
+    seal_session_message,
+    session_key,
     sign_output,
     statement_hash,
     statement_parameters,
@@ -69,13 +72,38 @@ from .crypto import (
 )
 from .job import Annotation, Asset, Entity, Job, JobCancelled, OutputAsset, input_suffix
 from .keys import ProcessorKeys
+from .session import (
+    MAX_MESSAGE_BYTES,
+    Message,
+    MessageError,
+    Session,
+    SessionHandler,
+    SessionSocket,
+    error_message,
+)
 from .trust import Pin, TrustError, Verified, check_context, sync_log
 
-__all__ = ["ProcessorFunction", "Runner", "StopJob"]
+__all__ = ["Connector", "ProcessorFunction", "Runner", "StopJob", "websocket_connect"]
 
 log = logging.getLogger("yggdrasil_processor")
 
 ProcessorFunction = Callable[[Job], None] | Callable[[Job], Awaitable[None]]
+Connector = Callable[[str, dict[str, str]], contextlib.AbstractAsyncContextManager[SessionSocket]]
+"""Opens a session's WebSocket: the URL and the headers (the token)."""
+_SEALED_OVERHEAD = 1 + 24 + 16
+"""What sealing adds to a session message (YGG1 §4.1)."""
+
+
+@contextlib.asynccontextmanager
+async def websocket_connect(url: str, headers: dict[str, str]) -> AsyncIterator[SessionSocket]:
+    """The session's WebSocket, with ``websockets``."""
+    from websockets.asyncio.client import connect
+
+    async with connect(
+        url, additional_headers=headers, max_size=MAX_MESSAGE_BYTES, open_timeout=30
+    ) as socket:
+        yield socket
+
 
 _PARENT_KIND = {"study": "patient", "series": "study"}
 _ENTITY_KINDS = frozenset({"patient", "study", "series"})
@@ -243,6 +271,9 @@ class _Run:
     statement: bytes | None = None
     """The hash of the job's statement once it verified (YGG1 1.3 §6.3): every output's
     signature binds it (§6.2, version 2)."""
+    parameters_key: bytes | None = None
+    """The key of the job's parameters once opened: an interactive session's key derives from
+    it (YGG1 1.5 §4.4)."""
 
     @property
     def job_id(self) -> str:
@@ -514,6 +545,7 @@ class _Run:
         hashed = NO_PARAMETERS_HASH
         if granted is not None:
             key = self.open_grant(granted["id"], _unb64(granted["key"]), int(granted["epoch"]))
+            self.parameters_key = key
             # Bound to this job (YGG1 1.2 §4.2, review finding G2-L3): parameters the server
             # took from another job, or a version 1 `job-parameters` object, do not open.
             try:
@@ -946,7 +978,7 @@ class Runner:
 
     def __init__(
         self,
-        function: ProcessorFunction,
+        function: ProcessorFunction | None,
         *,
         processor_id: str,
         token: str,
@@ -962,6 +994,8 @@ class Runner:
         jobs: int = 1,
         transfers: int = 4,
         download_retries: int = 5,
+        session_handler: SessionHandler | None = None,
+        connect: Connector | None = None,
     ) -> None:
         if not 1 <= jobs <= MAX_JOBS:
             raise ValueError(f"jobs is 1 to {MAX_JOBS}")
@@ -969,7 +1003,12 @@ class Runner:
             raise ValueError(f"transfers is 1 to {MAX_TRANSFERS}")
         if download_retries < 0:
             raise ValueError("download_retries is not negative")
+        if (function is None) == (session_handler is None):
+            raise ValueError("give a processor function (run) or a session handler (serve)")
         self.function = function
+        self.session_handler = session_handler
+        """Serve interactive sessions (WP-86) with this handler instead of running jobs."""
+        self.connect: Connector = connect or websocket_connect
         self.processor_id = processor_id
         self.keys = keys
         self.descriptor_bytes = descriptor
@@ -1139,7 +1178,9 @@ class Runner:
         self.jobs_done += 1
 
     async def _claim(self) -> dict[str, Any] | None:
-        claim = asyncio.ensure_future(self.api.claim(self.wait))
+        claim = asyncio.ensure_future(
+            self.api.claim(self.wait, session=self.session_handler is not None)
+        )
         stopping = asyncio.ensure_future(self._stopping.wait())
         done, _ = await asyncio.wait({claim, stopping}, return_when=asyncio.FIRST_COMPLETED)
         stopping.cancel()
@@ -1177,7 +1218,10 @@ class Runner:
     async def _work(self, run: _Run) -> None:
         try:
             job = await run.prepare()
-            await self._call(job)
+            if self.session_handler is not None:
+                await self._serve(run, job, self.session_handler)
+            else:
+                await self._call(job)
             run.check()
             # The server cannot read payloads: nothing is uploaded unless every one is valid.
             job.check_outputs()
@@ -1220,9 +1264,138 @@ class Runner:
             await run.flush()
 
     async def _call(self, job: Job) -> None:
-        if inspect.iscoroutinefunction(self.function):
-            await self.function(job)
+        function = self.function
+        if function is None:
+            raise RuntimeError("no processor function")
+        if inspect.iscoroutinefunction(function):
+            await function(job)
             return
-        result = await asyncio.to_thread(self.function, job)
+        result = await asyncio.to_thread(function, job)
         if inspect.isawaitable(result):
             await result
+
+    # --- Interactive sessions (WP-86) ---------------------------------------------------------
+
+    async def _serve(self, run: _Run, job: Job, handler: SessionHandler) -> None:
+        """Serves the session of ``run``'s job until it ends (`api-v1.md` §6): connects, says
+        ``ready``, and answers each member message with what the handler returns, every message
+        sealed under the session key (YGG1 1.5 §4.4). Any message that does not open ends it."""
+        if not run.lease.get("session"):
+            raise TrustError(f"job {run.job_id} is not an interactive session")
+        if run.parameters_key is None:
+            raise TrustError(f"session {run.job_id} has no parameters to derive its key from")
+        key = session_key(run.parameters_key, run.job_id)
+        project = self.project
+        session = Session(job)
+        url = self.api.session_url(run.job_id, run.lease_id)
+        async with self.connect(url, self.api.headers) as socket:
+            sent = 0
+
+            async def send(message: Message) -> None:
+                nonlocal sent
+                plaintext = message.encode()
+                if len(plaintext) + _SEALED_OVERHEAD > MAX_MESSAGE_BYTES:
+                    plaintext = error_message(
+                        "the answer is larger than a session message may be",
+                        message.header.get("id")
+                        if isinstance(message.header.get("id"), int)
+                        else None,
+                    ).encode()
+                sealed = seal_session_message(
+                    key,
+                    plaintext,
+                    project_id=project,
+                    job_id=run.job_id,
+                    sender="processor",
+                    seq=sent,
+                )
+                sent += 1
+                await socket.send(sealed)
+
+            await send(Message.of("ready"))
+            log.info("session %s ready", run.job_id)
+            received = 0
+            while True:
+                frame = await self._receive(socket, run)
+                if frame is None:
+                    return
+                if isinstance(frame, str):
+                    try:
+                        event = json.loads(frame)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict) and event.get("event") == "ended":
+                        log.info("session %s ended: %s", run.job_id, event.get("reason"))
+                        return
+                    continue
+                try:
+                    plaintext = open_session_message(
+                        key,
+                        frame,
+                        project_id=project,
+                        job_id=run.job_id,
+                        sender="member",
+                        seq=received,
+                    )
+                except Ygg1Error as error:
+                    log.warning(
+                        "session %s: message %d does not open (%s); ending the session",
+                        run.job_id,
+                        received,
+                        error.code,
+                    )
+                    return
+                received += 1
+                try:
+                    message = Message.decode(plaintext)
+                except MessageError as error:
+                    await send(error_message(str(error)))
+                    continue
+                request = message.header.get("id")
+                request = request if isinstance(request, int) else None
+                try:
+                    replies = await self._answer(handler, session, message)
+                except Exception as error:  # the handler's failure answers this message only
+                    log.exception("session %s: the handler failed", run.job_id)
+                    await send(error_message(f"{type(error).__name__}: {error}", request))
+                    continue
+                for reply in replies:
+                    await send(reply)
+
+    async def _receive(self, socket: SessionSocket, run: _Run) -> bytes | str | None:
+        """The next frame, or None once the socket closed or the job stopped (cancelled, lease
+        lost)."""
+        receiving = asyncio.ensure_future(socket.recv())
+        try:
+            while not receiving.done():
+                if run.stopped.is_set():
+                    return None
+                await asyncio.wait({receiving}, timeout=0.5)
+            return receiving.result()
+        except Exception as error:  # the connection closed
+            log.info("session %s: the connection closed (%s)", run.job_id, error)
+            return None
+        finally:
+            if not receiving.done():
+                receiving.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await receiving
+
+    async def _answer(
+        self, handler: SessionHandler, session: Session, message: Message
+    ) -> list[Message]:
+        if inspect.iscoroutinefunction(handler):
+            result = await handler(session, message)
+        else:
+            result = await asyncio.to_thread(handler, session, message)
+            if inspect.isawaitable(result):
+                result = await result
+        if result is None:
+            return []
+        if isinstance(result, Message):
+            return [result]
+        if isinstance(result, Iterable):
+            replies = list(result)
+            if all(isinstance(reply, Message) for reply in replies):
+                return replies
+        raise TypeError("a session handler returns a Message, messages or None")

@@ -88,6 +88,28 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 - **Progress and cancellation.** `job.log(message, level, progress)` sends encrypted log lines. `job.cancelled` (or `job.check()`, which raises) tells a long function to stop: the job was cancelled or its lease lost, and outputs are discarded.
 - **Failures.** An exception fails the job with its type and message, sealed for the project's members.
 
+## Interactive processors (`serve`)
+
+An interactive processor (descriptor trigger `interactive` with `interaction`, per-job access, `series` level; `specs/processor/api-v1.md` §6) answers a member while they work: the web app's AI assist sends prompts and shows each result as a proposal. Each **session** is a job: `ygg-processor serve module:handler` claims sessions only, verifies their statement and opens their inputs as for any job, then connects to the session's WebSocket, sends `ready`, and calls the handler once per member message:
+
+```python
+from yggdrasil_processor import Message, Prompt, Session
+from yggdrasil_processor.session import mask_message
+
+
+def handle(session: Session, message: Message) -> Message | None:
+    if message.type != "prompt":
+        return None
+    prompt = Prompt.of(message)  # points on slice `prompt.slice` across index axis `prompt.axis`
+    ...  # session.job: the opened inputs; session.state: kept for the session
+    return mask_message(prompt, mask_bytes, width, height)  # one byte per pixel x + width·y
+```
+
+- Messages both ways are sealed under the session key (YGG1 1.5 §4.4), derived from the job's parameters' key; the server relays them and cannot read them. A message that does not open ends the session.
+- The handler runs in a worker thread (or on the loop when it is a coroutine function), one message at a time; an exception answers that prompt with `error` and the session goes on. Load models and embeddings lazily into `session.state`.
+- The session ends when the member leaves, locks, signs out, idles (the server's `YGG_SESSION_IDLE_SECONDS`) or the job is cancelled; the runner then completes the job, which has no outputs. `--jobs` serves several sessions at once.
+- `examples/region-grow` is the CPU test processor of the end-to-end tests; `processors/sam-click/` describes the SAM-based one.
+
 ## The export worker
 
 `ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies), and the `parquet` extra (pyarrow) for Parquet tables. Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked; what it wrote of an export that fails or is cancelled it deletes at once, and the server lists such exports among its purges too (for a worker that stopped mid-export).
@@ -181,6 +203,7 @@ docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --ca
 ## Examples
 
 - `examples/threshold`: labels every voxel above a threshold. It is the CPU processor that `apps/api/tests/test_processor_sdk.py` drives end to end.
+- `examples/region-grow`: an interactive processor (`serve`) that grows a region from the clicked points on one slice; the CPU stand-in that `apps/api/tests/test_processor_sdk.py` and `apps/web/e2e/interactive.spec.ts` drive.
 - `examples/totalsegmentator`: the reference processor (descriptors for `total` and `craniofacial_structures`). Its README has the manual test and the check on a real CT.
 
 ## Development

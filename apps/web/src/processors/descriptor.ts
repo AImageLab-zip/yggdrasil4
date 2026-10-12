@@ -144,7 +144,12 @@ export function newEntry(
     const [only, ...others] = bindable(output, tasks);
     if (only && others.length === 0) outputs.push({ output: output.id, task: only.id });
   }
-  const trigger = descriptor.triggers.includes("manual") ? "manual" : "on-upload";
+  // An interactive processor (WP-86) is used from its tasks: its entry says so.
+  const trigger = descriptor.triggers.includes("manual")
+    ? "manual"
+    : descriptor.triggers.includes("on-upload")
+      ? "on-upload"
+      : "interactive";
   const [first, ...rest] = outputs;
   return { id, trigger, access: descriptor.access, ...(first && { outputs: [first, ...rest] }) };
 }

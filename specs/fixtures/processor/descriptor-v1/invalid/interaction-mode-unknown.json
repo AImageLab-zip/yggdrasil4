@@ -1,0 +1,38 @@
+{
+  "id": "ygg.region-grow",
+  "version": "1.0.0",
+  "name": "Region grow (interactive)",
+  "description": "Grows a region from the clicked points on one slice. The interactive test processor.",
+  "inputs": {
+    "level": "series",
+    "modalities": ["ygg.volume@1"]
+  },
+  "outputs": [
+    {
+      "id": "mask",
+      "type": "ygg.segmentation.labelmap@1",
+      "labels": ["region"]
+    },
+    {
+      "id": "outline",
+      "type": "ygg.geometry.polygon@1",
+      "labels": ["region"]
+    }
+  ],
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "default": 100
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["interactive"],
+  "interaction": {
+    "mode": "transcribe"
+  },
+  "access": "per-job"
+}

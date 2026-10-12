@@ -27,7 +27,11 @@ export type BoundType =
   | "job-log"
   | "bound-job-parameters"
   | "bound-export-parameters"
+  | "session-message"
   | ProjectTextType;
+
+/** Who sent a session message (§4.4, YGG1 1.5): the member's client or the processor. */
+export type SessionSender = "member" | "processor";
 
 /** What a context-bound small object is bound to, besides its ID and revision (§4.1). */
 export type BoundContext =
@@ -60,6 +64,18 @@ export type BoundContext =
       /** Where the archive goes: `host` or `worker` (specs/export/api-v1.md). */
       readonly destination: string;
     }
+  | {
+      /**
+       * A message of an interactive session (1.5, §4.4): bound to its job, its sender and its
+       * place in that sender's sequence.
+       */
+      readonly type: "session-message";
+      readonly projectId: string;
+      readonly jobId: string;
+      readonly sender: SessionSender;
+      /** 0 for the sender's first message, one more for each later one. */
+      readonly seq: number;
+    }
   | { readonly type: ProjectTextType; readonly projectId: string };
 
 export interface BoundRef {
@@ -81,6 +97,7 @@ export const BOUND_TYPES: readonly BoundType[] = [
   "export-link",
   "bound-job-parameters",
   "bound-export-parameters",
+  "session-message",
 ];
 const PROJECT_TEXT: readonly string[] = [
   "manifest-text",
@@ -95,6 +112,7 @@ const TARGET_KINDS: readonly string[] = [...ENTITY_KINDS, "annotation"];
 const TASK_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,9}$/;
 const MAX_U32 = 0xffff_ffff;
 const DESTINATION = /^[a-z0-9-]{1,32}$/;
+const SENDERS: readonly string[] = ["member", "processor"];
 
 function label(text: string): Uint8Array {
   return concat(u8(text.length), ascii(text));
@@ -131,6 +149,11 @@ export function encodeBoundContext(context: BoundContext): Uint8Array<ArrayBuffe
         throw invalidArgument("bad export destination");
       }
       return concat(project, uuidToBytes(context.exportId), label(destination));
+    }
+    case "session-message": {
+      if (!SENDERS.includes(context.sender)) throw invalidArgument("bad session sender");
+      if (!isUint(context.seq, MAX_U32)) throw invalidArgument("session seq out of range");
+      return concat(project, uuidToBytes(context.jobId), label(context.sender), u32be(context.seq));
     }
     default:
       if (!PROJECT_TEXT.includes(context.type)) throw invalidArgument("not a context-bound type");

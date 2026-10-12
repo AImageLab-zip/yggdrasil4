@@ -60,6 +60,7 @@ import {
   ToggleButtonGroup,
 } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { AssistOverlay } from "./AssistOverlay.tsx";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import {
   add,
@@ -1175,6 +1176,7 @@ function VolumeViews({
             assets={assets}
             drafts={drafts}
           />
+          <AssistOverlay view={shapeViews.get(key) ?? null} seriesId={target.id} />
           {ready && overlays[key] && <Overlays overlay={overlays[key]} />}
         </section>
       ))}
