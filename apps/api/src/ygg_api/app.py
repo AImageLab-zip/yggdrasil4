@@ -38,6 +38,7 @@ from ygg_api.processors import sessions as session_relay
 from ygg_api.projects import epochs, log, manifests, members, secrets
 from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
+from ygg_api.snapshots import routes as snapshots
 from ygg_api.storage import Storage
 
 _PROBLEM_REF = {"$ref": "#/components/schemas/Problem"}
@@ -115,6 +116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         export_api.router,
         export_bundled.member_router,
         export_bundled.router,
+        snapshots.router,
         projects.admin_router,
         usage.router,
         actions.router,

@@ -53,6 +53,7 @@ from ygg_api.processors.schema import GrantedPayload, SignedJobError, is_none, u
 from ygg_api.projects.models import Project, ProjectStatus, Site
 from ygg_api.schema import UUID7, ApiModel, SignedStatement
 from ygg_api.settings import Settings
+from ygg_api.snapshots.models import SnapshotEntry
 from ygg_api.storage import AppStorage
 
 INPUT_PAGE = 1000
@@ -366,7 +367,23 @@ async def list_export_inputs(
     rows = list(await db.scalars(query.order_by(ExportInput.object_id).limit(limit + 1)))
     more = len(rows) > limit
     rows = rows[:limit]
-    objects = await input_objects(db, caller.project, rows, storage, settings)
+    statuses = None
+    if export.snapshot_id is not None:
+        # An export of a snapshot reads what the snapshot froze (WP-96).
+        annotations = [row.object_id for row in rows if row.kind is ExportInputKind.ANNOTATION]
+        statuses = {
+            object_id: status
+            for object_id, status in (
+                await db.execute(
+                    select(SnapshotEntry.object_id, SnapshotEntry.status).where(
+                        SnapshotEntry.snapshot_id == export.snapshot_id,
+                        SnapshotEntry.object_id.in_(annotations),
+                    )
+                )
+            ).all()
+            if status is not None
+        }
+    objects = await input_objects(db, caller.project, rows, storage, settings, statuses=statuses)
     return ExportInputsPage(objects=objects, next=rows[-1].object_id if more else None)
 
 

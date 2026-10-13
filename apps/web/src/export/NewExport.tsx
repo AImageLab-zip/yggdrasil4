@@ -44,6 +44,17 @@ import {
   sitesQuery,
 } from "../projects/data.ts";
 import { verifiedTaskTypes } from "../projects/published.ts";
+import {
+  type CheckedSnapshot,
+  checkedSnapshotQuery,
+  countsOf,
+  exportSnapshotOf,
+  notesQuery,
+  type SnapshotRow,
+  snapshotScope,
+  snapshotsQuery,
+  tasksOf,
+} from "../snapshots/api.ts";
 import { manifestQuery } from "../wizard/setup.ts";
 import { exportTexts } from "../wizard/text.ts";
 import {
@@ -63,6 +74,7 @@ import {
   DraftMismatch,
   type Progress,
   resumeExport,
+  type SnapshotSource,
 } from "./create.ts";
 import {
   choiceOf,
@@ -95,6 +107,24 @@ const STATUSES: readonly AnnotationStatus[] = [
 
 const messages = defineMessages({
   title: { id: "export.new.title", defaultMessage: "New export" },
+  source: { id: "export.new.source", defaultMessage: "What to export" },
+  sourceSelection: {
+    id: "export.new.sourceSelection",
+    defaultMessage: "Patients, studies and series chosen below",
+  },
+  snapshotChecking: {
+    id: "export.new.snapshotChecking",
+    defaultMessage: "Checking the snapshot's signature…",
+  },
+  snapshotUnverified: {
+    id: "export.new.snapshotUnverified",
+    defaultMessage: "The snapshot's signature does not verify: it cannot be exported.",
+  },
+  snapshotHelp: {
+    id: "export.new.snapshotHelp",
+    defaultMessage:
+      "The snapshot's objects, and its annotations at the revisions it froze. What was deleted since is left out.",
+  },
   noWorker: {
     id: "export.new.noWorker",
     defaultMessage: "Register an export worker first: it decrypts and packages the export.",
@@ -290,6 +320,10 @@ const phaseMessages = defineMessages({
   link: { id: "export.phase.link", defaultMessage: "Making the link" },
   start: { id: "export.phase.start", defaultMessage: "Starting the export" },
 });
+const snapshotOption = defineMessage<{ name: string; when: string }>({
+  id: "export.new.snapshotOption",
+  defaultMessage: "Snapshot {name} ({when})",
+});
 const studyName = defineMessage<{ ordinal: number }>({
   id: "export.new.studyOrdinal",
   defaultMessage: "Study {ordinal}",
@@ -329,7 +363,13 @@ interface TaskInfo {
   readonly labels: readonly { id: string; name: string }[];
 }
 
-function tasksOf(manifest: Manifest | undefined): TaskInfo[] {
+/** A placeholder for queries that wait for a snapshot to be chosen (never fetched). */
+const NO_SNAPSHOT = {
+  id: "00000000-0000-7000-8000-000000000000",
+  notes: { id: "00000000-0000-7000-8000-000000000000", epoch: 0, enc: "" },
+} as SnapshotRow;
+
+function taskInfoOf(manifest: Manifest | undefined): TaskInfo[] {
   return (manifest?.tasks ?? []).map((task) => {
     const config = (task as { config?: { labels?: { id: string; name: unknown }[] } }).config;
     return {
@@ -749,12 +789,28 @@ function ProgressLine({ progress }: { progress: Progress }) {
   );
 }
 
+function SnapshotOption({ project, row }: { project: Project; row: SnapshotRow }) {
+  const intl = useIntl();
+  const notes = useQuery(notesQuery(project.id, row));
+  return (
+    <>
+      {intl.formatMessage(snapshotOption, {
+        name: notes.data?.name ?? row.id.slice(0, 8),
+        when: intl.formatDate(row.sealed ?? row.created, { dateStyle: "medium" }),
+      })}
+    </>
+  );
+}
+
 export function NewExport({
   project,
   manifest,
+  snapshot: asked,
 }: {
   project: Project;
   manifest: Manifest | undefined;
+  /** A snapshot to export, as the Snapshots page asks (WP-96). */
+  snapshot?: string | undefined;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -776,14 +832,15 @@ export function NewExport({
       .then(() => loadForm(project.id))
       .then((stored) => {
         if (!live) return;
-        if (stored) setForm(stored);
+        const restored = stored ?? EMPTY_FORM;
+        setForm(asked ? { ...restored, snapshot: asked } : restored);
         setLoaded(true);
       })
       .catch(() => live && setLoaded(true));
     return () => {
       live = false;
     };
-  }, [project.id, queryClient]);
+  }, [project.id, queryClient, asked]);
 
   const update = (change: Partial<ExportForm>) => setForm((current) => ({ ...current, ...change }));
   const usable = usableWorkers(workers.data ?? []);
@@ -817,7 +874,30 @@ export function NewExport({
     ? descriptor.formats.filter((f) => f === NATIVE || form.formats.includes(f))
     : form.formats;
 
-  const tasks = useMemo(() => tasksOf(manifest), [manifest]);
+  const tasks = useMemo(() => taskInfoOf(manifest), [manifest]);
+  const snapshots = useQuery(snapshotsQuery(project.id));
+  const sealedSnapshots = (snapshots.data ?? []).filter((row) => row.sealed !== null);
+  const snapshotRow = form.snapshot
+    ? sealedSnapshots.find((row) => row.id === form.snapshot)
+    : undefined;
+  const checked = useQuery({
+    queryKey: [...KEYED, project.id, "export", "snapshot", snapshotRow?.id ?? null],
+    queryFn: ({ client }): Promise<CheckedSnapshot> => {
+      if (!snapshotRow) throw new Error("no snapshot");
+      return client.fetchQuery(checkedSnapshotQuery(project.id, snapshotRow));
+    },
+    enabled: snapshotRow !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const snapshotNotes = useQuery({
+    ...notesQuery(project.id, snapshotRow ?? sealedSnapshots[0] ?? NO_SNAPSHOT),
+    enabled: snapshotRow !== undefined,
+  });
+  const snapshotTasks = useMemo(
+    () => (checked.data ? tasksOf(checked.data.entries) : []),
+    [checked.data],
+  );
+  const snapshotVerified = checked.data?.verification.status === "verified";
   const chosen = useMemo(
     () => (index.data ? keptIds(index.data, form.chosen) : new Set<string>()),
     [index.data, form.chosen],
@@ -867,37 +947,62 @@ export function NewExport({
         ? exportTexts(
             published.data.manifest,
             manifest,
-            new Set(Object.keys(form.tasks)),
+            new Set(snapshotRow ? snapshotTasks : Object.keys(form.tasks)),
             form.includeProtocol,
           )
         : {},
-    [published.data, manifest, form.tasks, form.includeProtocol],
+    [published.data, manifest, form.tasks, form.includeProtocol, snapshotRow, snapshotTasks],
   );
 
   const pendingRow: ExportRow | undefined = form.pending
     ? exports.data?.items.find((row) => row.id === form.pending?.id && row.status === "draft")
     : undefined;
 
+  const snapshotSource = (): SnapshotSource | undefined => {
+    if (!snapshotRow) return undefined;
+    const verified = checked.data;
+    const index_ = index.data;
+    if (!verified || !index_) throw new Error("the snapshot is not checked");
+    return {
+      id: snapshotRow.id,
+      collect: (progress) => snapshotScope(queryClient, project.id, verified, index_, progress),
+    };
+  };
   const options = () => {
     if (!worker) throw new Error("no export worker");
+    const protocolText = protocol.data ? asText(protocol.data) : null;
+    const parameters =
+      snapshotRow && checked.data
+        ? {
+            ...parametersOf(
+              {
+                ...form,
+                formats,
+                tasks: Object.fromEntries(snapshotTasks.map((task) => [task, null])),
+                statuses: null,
+              },
+              protocolText,
+              texts,
+            ),
+            snapshot: exportSnapshotOf(checked.data, snapshotNotes.data?.name ?? ""),
+          }
+        : parametersOf({ ...form, formats }, protocolText, texts);
     return {
       worker: worker.id,
       destination,
       days: form.days,
       protectLink: destination === "host" && form.protectLink,
-      parameters: parametersOf(
-        { ...form, formats },
-        protocol.data ? asText(protocol.data) : null,
-        texts,
-      ),
+      parameters,
     };
   };
   const start = useMutation({
     mutationFn: () => {
       const chosen = options();
+      const snapshot = snapshotSource();
       return createExport(queryClient, project.id, {
         resolved,
         choice,
+        ...(snapshot && { snapshot }),
         options: chosen,
         progress: setProgress,
         // Kept with what the admin confirmed: a resume uses these, never the server's row.
@@ -929,6 +1034,7 @@ export function NewExport({
         resolved,
         choice,
         setProgress,
+        snapshotSource(),
       );
     },
     onSuccess: (result) => {
@@ -949,9 +1055,27 @@ export function NewExport({
     worker !== undefined &&
     descriptor !== undefined &&
     formats.length > 0 &&
-    chosen.size > 0 &&
-    (choice.tasks.length === 0 || matched.data !== undefined) &&
+    (snapshotRow
+      ? snapshotVerified && index.data !== undefined && snapshotNotes.data !== undefined
+      : chosen.size > 0 && (choice.tasks.length === 0 || matched.data !== undefined)) &&
     (!form.includeProtocol || project.protocol === null || protocol.data !== undefined);
+  const snapshotCounts = checked.data ? countsOf(checked.data.entries) : null;
+  const shown =
+    snapshotRow && snapshotCounts
+      ? {
+          patients: snapshotCounts.patient,
+          studies: snapshotCounts.study,
+          series: snapshotCounts.series,
+          images: snapshotCounts.asset,
+        }
+      : snapshotRow
+        ? { patients: 0, studies: 0, series: 0, images: 0 }
+        : {
+            patients: counts.patients,
+            studies: counts.studies,
+            series: counts.series,
+            images: counts.images,
+          };
 
   // Nothing to edit before the device draft is read: it would overwrite the edits.
   if (workers.isPending || !loaded) return null;
@@ -1021,63 +1145,108 @@ export function NewExport({
         </p>
       )}
 
-      <div className="flex flex-col gap-2" data-guide="export-selection">
-        <h4 className="text-sm font-semibold">
-          <FormattedMessage {...messages.selection} />
-        </h4>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.selectionHelp} />
-        </p>
-        {!index.data ? (
-          <p role="status" className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.loadingIndex} />
+      <div className="flex flex-col gap-2" data-guide="export-source">
+        <Select
+          label={intl.formatMessage(messages.source)}
+          selectedKey={snapshotRow?.id ?? ""}
+          onSelectionChange={(key) =>
+            update({ snapshot: typeof key === "string" && key !== "" ? key : null })
+          }
+        >
+          {[
+            <SelectItem key="" id="" textValue={intl.formatMessage(messages.sourceSelection)}>
+              {intl.formatMessage(messages.sourceSelection)}
+            </SelectItem>,
+            ...sealedSnapshots.map((row) => (
+              <SelectItem key={row.id} id={row.id} textValue={row.id}>
+                <SnapshotOption project={project} row={row} />
+              </SelectItem>
+            )),
+          ]}
+        </Select>
+        {snapshotRow && (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.snapshotHelp} />
           </p>
-        ) : (
-          <>
-            <FilterFields
-              filters={form.filters}
-              onChange={(filters) => update({ filters })}
-              sites={sites.data ?? []}
-              manifest={manifest}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                onPress={() =>
-                  update({
-                    chosen: [
-                      ...choose(
-                        index.data,
-                        tree,
-                        chosen,
-                        tree.map((node) => node.id),
-                      ),
-                    ],
-                  })
-                }
-                data-guide="export-choose-shown"
-              >
-                <FormattedMessage {...messages.chooseShown} />
-              </Button>
-              <Button variant="ghost" onPress={() => update({ chosen: [] })}>
-                <FormattedMessage {...messages.clear} />
-              </Button>
-            </div>
-            <SelectionTree
-              index={index.data}
-              tree={tree}
-              chosen={chosen}
-              onChange={(next) => update({ chosen: [...next] })}
-            />
-          </>
+        )}
+        {snapshotRow && !checked.data && !checked.error && (
+          <p role="status" className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.snapshotChecking} />
+          </p>
+        )}
+        {checked.error && (
+          <p role="alert" className="text-sm text-error-fg">
+            {errorMessage(intl, checked.error)}
+          </p>
+        )}
+        {snapshotRow && checked.data && !snapshotVerified && (
+          <p role="alert" className="text-sm text-error-fg" data-guide="export-snapshot-unverified">
+            <FormattedMessage {...messages.snapshotUnverified} />
+          </p>
         )}
       </div>
 
-      <div className="flex flex-col gap-2" data-guide="export-annotations">
-        <h4 className="text-sm font-semibold">
-          <FormattedMessage {...messages.annotations} />
-        </h4>
-        <AnnotationChoices tasks={tasks} form={form} update={update} />
-      </div>
+      {!snapshotRow && (
+        <div className="flex flex-col gap-2" data-guide="export-selection">
+          <h4 className="text-sm font-semibold">
+            <FormattedMessage {...messages.selection} />
+          </h4>
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.selectionHelp} />
+          </p>
+          {!index.data ? (
+            <p role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.loadingIndex} />
+            </p>
+          ) : (
+            <>
+              <FilterFields
+                filters={form.filters}
+                onChange={(filters) => update({ filters })}
+                sites={sites.data ?? []}
+                manifest={manifest}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onPress={() =>
+                    update({
+                      chosen: [
+                        ...choose(
+                          index.data,
+                          tree,
+                          chosen,
+                          tree.map((node) => node.id),
+                        ),
+                      ],
+                    })
+                  }
+                  data-guide="export-choose-shown"
+                >
+                  <FormattedMessage {...messages.chooseShown} />
+                </Button>
+                <Button variant="ghost" onPress={() => update({ chosen: [] })}>
+                  <FormattedMessage {...messages.clear} />
+                </Button>
+              </div>
+              <SelectionTree
+                index={index.data}
+                tree={tree}
+                chosen={chosen}
+                onChange={(next) => update({ chosen: [...next] })}
+              />
+            </>
+          )}
+        </div>
+      )}
+
+      {!snapshotRow && (
+        <div className="flex flex-col gap-2" data-guide="export-annotations">
+          <h4 className="text-sm font-semibold">
+            <FormattedMessage {...messages.annotations} />
+          </h4>
+          <AnnotationChoices tasks={tasks} form={form} update={update} />
+        </div>
+      )}
 
       <div className="flex flex-col gap-3" data-guide="export-options">
         <h4 className="text-sm font-semibold">
@@ -1206,13 +1375,14 @@ export function NewExport({
           <FormattedMessage {...messages.summary} />
         </h4>
         <p data-guide="export-counts">
-          {intl.formatMessage(countsMessage, {
-            patients: counts.patients,
-            studies: counts.studies,
-            series: counts.series,
-            images: counts.images,
-          })}
-          {choice.tasks.length > 0 && (
+          {intl.formatMessage(countsMessage, shown)}
+          {snapshotRow && snapshotCounts && (
+            <>
+              {" · "}
+              {intl.formatMessage(annotationCount, { count: snapshotCounts.annotation })}
+            </>
+          )}
+          {!snapshotRow && choice.tasks.length > 0 && (
             <>
               {" · "}
               {annotations === undefined
@@ -1221,9 +1391,11 @@ export function NewExport({
             </>
           )}
         </p>
-        <p className="text-fg-muted" data-guide="export-size">
-          {intl.formatMessage(sizeMessage, { size: formatBytes(intl, counts.bytes) })}
-        </p>
+        {!snapshotRow && (
+          <p className="text-fg-muted" data-guide="export-size">
+            {intl.formatMessage(sizeMessage, { size: formatBytes(intl, counts.bytes) })}
+          </p>
+        )}
         {destination === "host" && (
           <p className="text-fg-muted">
             <FormattedMessage {...messages.quota} />
@@ -1241,7 +1413,7 @@ export function NewExport({
         />
       )}
 
-      {chosen.size === 0 && (
+      {!snapshotRow && chosen.size === 0 && (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.nothingChosen} />
         </p>
@@ -1263,11 +1435,8 @@ export function NewExport({
         data-guide="export-confirm"
       >
         {intl.formatMessage(confirmMessage, {
-          patients: counts.patients,
-          studies: counts.studies,
-          series: counts.series,
-          images: counts.images,
-          annotations: annotations ?? 0,
+          ...shown,
+          annotations: snapshotRow ? (snapshotCounts?.annotation ?? 0) : (annotations ?? 0),
         })}
       </Button>
       {busy && (

@@ -125,11 +125,20 @@ const processorsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
 });
 
-/** A project's exports, for admins (spec §14). */
+/** A project's exports, for admins (spec §14); `snapshot` opens a new export of one (WP-96). */
 const exportRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/export",
+  validateSearch: (search: Record<string, unknown>): { snapshot?: string } =>
+    typeof search.snapshot === "string" ? { snapshot: search.snapshot } : {},
   component: lazyRouteComponent(() => import("./pages/Export.tsx"), "ExportPage"),
+});
+
+/** A project's dataset snapshots, for admins (WP-96). */
+const snapshotsRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/snapshots",
+  component: lazyRouteComponent(() => import("./pages/Snapshots.tsx"), "SnapshotsPage"),
 });
 
 /** A project's statistics, computed in the browser (WP-82). */
@@ -295,6 +304,7 @@ const routeTree = rootRoute.addChildren([
       membersRoute,
       processorsRoute,
       exportRoute,
+      snapshotsRoute,
       statisticsRoute,
       archiveRoute,
       workspaceRoute,

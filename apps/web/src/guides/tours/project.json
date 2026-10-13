@@ -90,6 +90,14 @@
       ]
     },
     {
+      "anchor": "project-snapshots",
+      "body": [
+        {
+          "message": "guide.project.snapshots"
+        }
+      ]
+    },
+    {
       "anchor": "tab-overview",
       "body": [
         {

@@ -1,0 +1,12 @@
+{
+  "formats": ["ygg-native", "tables-csv"],
+  "snapshot": {
+    "id": "0192f0c4-0060-7a51-9b3e-5c2a1f0e0060",
+    "name": "v1.0",
+    "created": "2026-10-13T09:30:00Z",
+    "signer": "0192f0c4-0061-7a51-9b3e-5c2a1f0e0061",
+    "manifestVersion": 3,
+    "consensus": true,
+    "statementSha256": "5f0c8a1e9b3d4c2a7e6f1b0d9c8a7e6f5d4c3b2a1908f7e6d5c4b3a291807f6e"
+  }
+}

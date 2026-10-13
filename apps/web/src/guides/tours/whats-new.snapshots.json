@@ -1,0 +1,13 @@
+{
+  "id": "whats-new.snapshots",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.snapshots"
+        }
+      ]
+    }
+  ]
+}

@@ -19,6 +19,7 @@ from ygg_api import audit, jobs
 from ygg_api.exports.models import LEASED, Export, ExportStatus
 from ygg_api.exports.sweep import schedule_purge
 from ygg_api.settings import Settings, get_settings
+from ygg_api.snapshots.models import Snapshot
 
 MAX_EXPIRIES = 3
 
@@ -59,7 +60,8 @@ async def expire_leases(db: AsyncSession, now: datetime | None = None) -> tuple[
 async def delete_stale_drafts(
     db: AsyncSession, settings: Settings, now: datetime | None = None
 ) -> int:
-    """Delete the drafts older than the draft TTL; the caller commits. Returns how many."""
+    """Delete the export drafts and the snapshot drafts (WP-96) older than the draft TTL; the
+    caller commits. Returns how many."""
     cutoff = (now or datetime.now(UTC)) - timedelta(hours=settings.export_draft_ttl_hours)
     rows = (
         await db.execute(
@@ -76,7 +78,23 @@ async def delete_stale_drafts(
             object_id=export_id,
             project_id=project_id,
         )
-    return len(rows)
+    # Snapshot drafts (WP-96) not sealed within the same time.
+    snapshots = (
+        await db.execute(
+            delete(Snapshot)
+            .where(Snapshot.sealed_at.is_(None), Snapshot.created_at < cutoff)
+            .returning(Snapshot.id, Snapshot.project_id)
+        )
+    ).all()
+    for snapshot_id, project_id in sorted(snapshots):
+        await audit.append(
+            db,
+            audit.AuditAction.SNAPSHOT_DELETE,
+            actor_id=None,
+            object_id=snapshot_id,
+            project_id=project_id,
+        )
+    return len(rows) + len(snapshots)
 
 
 @jobs.app.periodic(cron="*/15 * * * *")

@@ -48,6 +48,7 @@ __all__ = [
     "BoundContext",
     "BytesLike",
     "ChainEntry",
+    "EntriesDigest",
     "EpochEntry",
     "EpochKey",
     "EpochWrap",
@@ -65,6 +66,8 @@ __all__ = [
     "OutputType",
     "ProcessorEntry",
     "Record",
+    "SnapshotEntry",
+    "SnapshotStatement",
     "StatementGrant",
     "StatementParameters",
     "StatementTarget",
@@ -79,6 +82,7 @@ __all__ = [
     "decode_export_statement",
     "decode_job_statement",
     "decode_record",
+    "decode_snapshot_statement",
     "decrypt_asset",
     "decrypt_asset_stream",
     "decrypt_chunk",
@@ -88,7 +92,9 @@ __all__ = [
     "encode_job_statement",
     "encode_keys",
     "encode_record",
+    "encode_snapshot_statement",
     "encrypt_asset",
+    "entries_digest",
     "epoch_secret",
     "grants_digest",
     "key_id",
@@ -113,6 +119,7 @@ __all__ = [
     "sign_export_statement",
     "sign_job_statement",
     "sign_output",
+    "sign_snapshot_statement",
     "statement_hash",
     "statement_parameters",
     "uuid7",
@@ -123,6 +130,7 @@ __all__ = [
     "verify_output",
     "verify_output_signature",
     "verify_record",
+    "verify_snapshot_statement",
 ]
 
 KeyMode = Literal["derived", "sealed"]
@@ -2194,4 +2202,151 @@ def verify_job_statement(
     ):
         raise _rejected("the job statement does not match the job")
     _check_statement_signer(state, data, signature, s.signer, admin=False)
+    return s
+
+
+# Signed snapshot statements (§6.4, YGG1 1.6; WP-96): the admin who freezes a dataset release
+# signs what it holds, so a server cannot add, drop or swap an object or a revision.
+
+_SNAPSHOT_DOMAIN = b"YGG1-SNAPSHOT"
+
+
+@dataclass(frozen=True)
+class SnapshotEntry:
+    """One object a snapshot holds: an annotation at a revision (from 1), anything else at 0."""
+
+    kind: str
+    id: str
+    revision: int
+
+
+@dataclass(frozen=True)
+class EntriesDigest:
+    """A snapshot's entries as its statement names them: their count and digest."""
+
+    count: int
+    sha256: bytes
+
+
+@dataclass(frozen=True)
+class SnapshotStatement:
+    """What an admin signs when freezing a snapshot (§6.4)."""
+
+    root: bytes
+    snapshot_id: str
+    signer: str
+    """The signing admin's user ID."""
+    manifest_version: int
+    consensus: bool
+    """Whether a recorded consensus replaced the readers' opinions it combines."""
+    entries: EntriesDigest
+    notes: bytes
+    """The SHA-256 of the exact sealed notes (the snapshot's ``project-text`` small object)."""
+
+
+def _entry_bytes(entry: SnapshotEntry) -> tuple[bytes, bytes]:
+    if entry.kind not in _TARGET_KINDS:
+        raise _invalid("unknown entry kind")
+    annotation = entry.kind == "annotation"
+    if not _is_uint(entry.revision, MAX_EPOCH) or (
+        entry.revision < 1 if annotation else entry.revision != 0
+    ):
+        raise _invalid("annotations name a revision from 1, other objects revision 0")
+    raw = _id_bytes(entry.id)
+    return raw, _label_bytes(entry.kind) + raw + entry.revision.to_bytes(4, "big")
+
+
+def entries_digest(entries: Iterable[SnapshotEntry]) -> EntriesDigest:
+    """The count and digest of a snapshot's entries (§6.4): each ``u8(len(kind)) ‖ kind ‖
+    objectId ‖ u32be(revision)``, in object ID order; IDs must be distinct and one at least."""
+    encoded = sorted((_entry_bytes(entry) for entry in entries), key=lambda item: item[0])
+    for before, after in itertools.pairwise(encoded):
+        if before[0] == after[0]:
+            raise _invalid("an object is listed twice")
+    if not 1 <= len(encoded) <= MAX_EPOCH:
+        raise _invalid("1 to 4294967295 entries")
+    digest = hashlib.sha256()
+    for _, data in encoded:
+        digest.update(data)
+    return EntriesDigest(len(encoded), digest.digest())
+
+
+def encode_snapshot_statement(statement: SnapshotStatement) -> bytes:
+    """The bytes of a snapshot statement (§6.4)."""
+    root = _require_bytes(statement.root, ROOT_BYTES, "log root")
+    if not isinstance(statement.consensus, bool):
+        raise _invalid("consensus is a flag")
+    entries = statement.entries
+    if not _is_uint(entries.count, MAX_EPOCH) or entries.count < 1:
+        raise _invalid("entry count out of range")
+    return (
+        _SNAPSHOT_DOMAIN
+        + bytes([_STATEMENT_VERSION])
+        + root
+        + _id_bytes(statement.snapshot_id)
+        + _id_bytes(statement.signer)
+        + _check_epoch(statement.manifest_version).to_bytes(4, "big")
+        + bytes([1 if statement.consensus else 0])
+        + entries.count.to_bytes(4, "big")
+        + _require_bytes(entries.sha256, 32, "entries digest")
+        + _require_bytes(statement.notes, 32, "notes hash")
+    )
+
+
+def decode_snapshot_statement(data: BytesLike) -> SnapshotStatement:
+    """Decodes a snapshot statement (§6.4); anything off the canonical encoding is
+    ``malformed``."""
+    r = _StatementReader(data)
+    r.head(_SNAPSHOT_DOMAIN)
+    root = r.take(ROOT_BYTES)
+    snapshot_id, signer = r.id(), r.id()
+    manifest_version = r.u32()
+    if manifest_version < 1:
+        raise _malformed("manifest version 0")
+    consensus = r.flag()
+    count = r.u32()
+    if count < 1:
+        raise _malformed("a snapshot without entries")
+    entries = EntriesDigest(count, r.take(32))
+    notes = r.take(32)
+    r.end()
+    return SnapshotStatement(root, snapshot_id, signer, manifest_version, consensus, entries, notes)
+
+
+def sign_snapshot_statement(seed: bytes, statement: SnapshotStatement) -> tuple[bytes, bytes]:
+    """Encodes and signs a snapshot statement with the admin's identity Ed25519 seed; returns the
+    statement's bytes and the signature."""
+    data = encode_snapshot_statement(statement)
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return data, bytes(signing_key.sign(data).signature)
+
+
+def verify_snapshot_statement(
+    state: LogState,
+    statement: BytesLike,
+    signature: BytesLike,
+    *,
+    snapshot_id: str,
+    manifest_version: int,
+    consensus: bool,
+    entries: EntriesDigest,
+    notes: bytes,
+) -> SnapshotStatement:
+    """Verifies a snapshot statement (§6.4) against a replayed log and what the server holds: the
+    root is the log's and every field the expected one (``rejected`` otherwise), the signer is an
+    admin of the log (``rejected``), and the signature verifies under their current key
+    (``authentication-failed``). Returns the decoded statement."""
+    data = bytes(statement)
+    s = decode_snapshot_statement(data)
+    if s.root != state.root:
+        raise _rejected("a statement of another project history")
+    if (
+        s.snapshot_id != str(snapshot_id)
+        or s.manifest_version != manifest_version
+        or s.consensus != consensus
+        or s.entries != entries
+        or s.notes != bytes(notes)
+    ):
+        raise _rejected("the snapshot statement does not match the snapshot")
+    _check_statement_signer(state, data, signature, s.signer, admin=True)
     return s

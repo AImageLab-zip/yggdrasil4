@@ -82,7 +82,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 3. **`ygg` CLI** (TypeScript compiled with Deno): **bulk upload only**, reusing `@yggdrasil/deid` and `packages/crypto`. `ygg export` is dropped: the export worker replaces it, and an export downloads with any HTTP client that resumes (`curl -L -C - -O <link>`). A small download helper for multi-part exports (fetch every part, resume, check the SHA-256s) may be added if users need one.
 4. **Standard exports, as exporter plugins running in the export worker:** DICOM SEG (including Label Map Segmentation, Sup 243) and DICOM SR (TID 1500); dataset layouts for nnU-Net, BIDS, MONAI, COCO and Hugging Face. They read the same granted objects as the native export and stream into the same archive parts.
 5. **Multiple annotators per item** (owner, 11 October 2026: different annotators' opinions are worth more than a single review): a task can ask for several annotators per item; each annotator's answer is kept as their own opinion, side by side, never overwritten by another's; review stays optional. Consensus (majority vote, STAPLE for masks, an adjudicator's choice) is a derived view over the opinions, never a replacement for them.
-6. **Dataset snapshots:** frozen releases with consensus applied, reproducible from revisions.
+6. **Dataset snapshots:** frozen releases with consensus applied, reproducible from revisions. **Built in WP-96** (13 October 2026): signed snapshots (YGG1 1.6 §6.4), exports of a snapshot at its revisions, comparison of two (architecture §33).
 7. **Whole-slide images:**
    - formats: DICOM-WSI, pyramidal TIFF, OME-TIFF, SVS (converted in the browser with wasm-vips);
    - viewer: OpenSeadragon or OpenLayers + geotiff.js;

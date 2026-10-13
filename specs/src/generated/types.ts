@@ -1827,6 +1827,10 @@ export interface DatasetCard {
    */
   formats: LocalId[];
   /**
+   * The dataset snapshot the export packages (WP-96), as the parameters state it; absent for an export of a selection.
+   */
+  snapshot?: ExportSnapshot;
+  /**
    * How folders under `data/` are named.
    */
   names: "ids" | "pseudonyms";
@@ -1997,6 +2001,10 @@ export interface ExportManifest {
    * The project manifest versions in `project/manifest-v{n}.json`: the current one and every version an exported annotation names.
    */
   manifestVersions: ManifestVersion[];
+  /**
+   * The dataset snapshot the export packages (WP-96), as the parameters state it; absent for an export of a selection.
+   */
+  snapshot?: ExportSnapshot;
   selection: ExportSelection;
   /**
    * Number of archive parts (`part-0001.zip` to `part-NNNN.zip`), each a complete zip.
@@ -2073,6 +2081,7 @@ export interface ExportParameters {
   statuses?: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
   licence?: ExportLicence;
   card?: ExportCardText;
+  snapshot?: ExportSnapshot;
   /**
    * Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines (WP-54g). The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.
    */
@@ -2091,6 +2100,36 @@ export interface ExportCardText {
    */
   protocol?: string;
   notes?: string;
+}
+/**
+ * When the export packages a dataset snapshot (WP-96, specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.
+ */
+export interface ExportSnapshot {
+  id: Uuid;
+  /**
+   * The snapshot's name as its admin gave it (for example `v1.0`).
+   */
+  name: string;
+  /**
+   * When the snapshot was sealed.
+   */
+  created: Timestamp;
+  /**
+   * The user ID of the admin who signed the snapshot's statement.
+   */
+  signer: Uuid;
+  /**
+   * The manifest version the snapshot was made under.
+   */
+  manifestVersion: number;
+  /**
+   * Whether a recorded consensus replaced the readers' annotations it combines.
+   */
+  consensus: boolean;
+  /**
+   * The SHA-256 of the snapshot's signed statement, lowercase hexadecimal.
+   */
+  statementSha256: string;
 }
 /**
  * Canonical geometry of a volume, in LPS (specs/geometry/volume-v1.md). Index `[i, j, k]` maps to `origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]`, in millimetres.

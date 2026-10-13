@@ -403,3 +403,156 @@ export function verifyJobStatement(
   checkSigner(state, signed, s.signer, false);
   return s;
 }
+
+// Signed snapshot statements (specs/ygg1 §6.4, YGG1 1.6; WP-96): the admin who freezes a dataset
+// release signs what it holds, so a server cannot add, drop or swap an object or a revision.
+
+const SNAPSHOT_DOMAIN = ascii("YGG1-SNAPSHOT");
+const ENTRY_KINDS = TARGET_KINDS;
+
+export type SnapshotEntryKind = StatementTargetKind;
+
+/** One object a snapshot holds: annotations at a revision (≥ 1), anything else at revision 0. */
+export interface SnapshotEntry {
+  readonly kind: SnapshotEntryKind;
+  readonly id: string;
+  readonly revision: number;
+}
+
+/** A snapshot's entries as its statement names them: their count and digest. */
+export interface EntriesDigest {
+  readonly count: number;
+  readonly sha256: Uint8Array;
+}
+
+/** What an admin signs when freezing a snapshot (§6.4). */
+export interface SnapshotStatement {
+  readonly root: Uint8Array;
+  readonly snapshotId: string;
+  /** The signing admin's user ID. */
+  readonly signer: string;
+  /** The manifest version the snapshot was made under. */
+  readonly manifestVersion: number;
+  /** Whether a recorded consensus replaced the readers' opinions it combines. */
+  readonly consensus: boolean;
+  readonly entries: EntriesDigest;
+  /** SHA-256 of the exact sealed notes (the snapshot's `project-text` small object). */
+  readonly notes: Uint8Array;
+}
+
+function checkEntry(entry: SnapshotEntry): void {
+  if (!(ENTRY_KINDS as readonly string[]).includes(entry.kind)) {
+    throw invalidArgument("unknown entry kind");
+  }
+  const annotation = entry.kind === "annotation";
+  if (
+    !isUint(entry.revision, 0xffff_ffff) ||
+    (annotation ? entry.revision < 1 : entry.revision !== 0)
+  ) {
+    throw invalidArgument("annotations name a revision from 1, other objects revision 0");
+  }
+}
+
+/**
+ * The count and digest of a snapshot's entries (§6.4): each `u8(len(kind)) ‖ kind ‖ objectId ‖
+ * u32be(revision)`, in object ID order; IDs must be distinct and at least one listed.
+ */
+export function entriesDigest(entries: readonly SnapshotEntry[]): EntriesDigest {
+  const encoded = entries.map((entry) => {
+    checkEntry(entry);
+    return { id: uuidToBytes(entry.id), entry };
+  });
+  encoded.sort((a, b) => compareBytes(a.id, b.id));
+  for (let i = 1; i < encoded.length; i++) {
+    if (equalBytes(encoded[i - 1]?.id ?? new Uint8Array(), encoded[i]?.id ?? new Uint8Array())) {
+      throw invalidArgument("an object is listed twice");
+    }
+  }
+  if (encoded.length < 1 || !isUint(encoded.length, 0xffff_ffff)) {
+    throw invalidArgument("1 to 4294967295 entries");
+  }
+  const hash = sha256.create();
+  for (const { id, entry } of encoded) {
+    hash.update(concat(u8(entry.kind.length), ascii(entry.kind), id, u32be(entry.revision)));
+  }
+  return { count: encoded.length, sha256: hash.digest() };
+}
+
+/** The bytes of a snapshot statement (§6.4). */
+export function encodeSnapshotStatement(statement: SnapshotStatement): Uint8Array<ArrayBuffer> {
+  const { root, snapshotId, signer, manifestVersion, consensus, entries, notes } = statement;
+  requireLength(root, 32, "log root");
+  checkEpoch(manifestVersion, "manifest version");
+  if (typeof consensus !== "boolean") throw invalidArgument("consensus is a flag");
+  if (!isUint(entries.count, 0xffff_ffff) || entries.count < 1) {
+    throw invalidArgument("entry count out of range");
+  }
+  requireLength(entries.sha256, 32, "entries digest");
+  requireLength(notes, 32, "notes hash");
+  return concat(
+    SNAPSHOT_DOMAIN,
+    u8(VERSION),
+    root,
+    uuidToBytes(snapshotId),
+    uuidToBytes(signer),
+    u32be(manifestVersion),
+    u8(consensus ? 1 : 0),
+    u32be(entries.count),
+    entries.sha256,
+    notes,
+  );
+}
+
+/** Decodes a snapshot statement (§6.4); anything off the canonical encoding is `malformed`. */
+export function decodeSnapshotStatement(bytes: Uint8Array): SnapshotStatement {
+  const r = new Reader(bytes);
+  r.head(SNAPSHOT_DOMAIN);
+  const root = r.take(32);
+  const snapshotId = r.id();
+  const signer = r.id();
+  const manifestVersion = r.u32();
+  if (manifestVersion < 1) throw malformed("manifest version 0");
+  const consensus = r.flag();
+  const count = r.u32();
+  if (count < 1) throw malformed("a snapshot without entries");
+  const entries = { count, sha256: r.take(32) };
+  const notes = r.take(32);
+  r.end();
+  return { root, snapshotId, signer, manifestVersion, consensus, entries, notes };
+}
+
+/** Encodes and signs a snapshot statement with the admin's identity Ed25519 seed. */
+export function signSnapshotStatement(
+  seed: Uint8Array,
+  statement: SnapshotStatement,
+): SignedStatement {
+  const bytes = encodeSnapshotStatement(statement);
+  return { statement: bytes, signature: sign(seed, bytes) };
+}
+
+/**
+ * Verifies a snapshot statement (§6.4) against a replayed log and what the server lists: the root
+ * is the log's and every field the expected one (`rejected` otherwise), the signer an admin of the
+ * log (`rejected`), and the signature verifies under their current key (`authentication-failed`).
+ * Returns the decoded statement.
+ */
+export function verifySnapshotStatement(
+  state: LogState,
+  signed: SignedStatement,
+  expected: Omit<SnapshotStatement, "root" | "signer">,
+): SnapshotStatement {
+  const s = decodeSnapshotStatement(signed.statement);
+  if (!equalBytes(s.root, state.root)) throw rejected("a statement of another project history");
+  if (
+    s.snapshotId !== expected.snapshotId ||
+    s.manifestVersion !== expected.manifestVersion ||
+    s.consensus !== expected.consensus ||
+    s.entries.count !== expected.entries.count ||
+    !equalBytes(s.entries.sha256, expected.entries.sha256) ||
+    !equalBytes(s.notes, expected.notes)
+  ) {
+    throw rejected("the snapshot statement does not match the snapshot");
+  }
+  checkSigner(state, signed, s.signer, true);
+  return s;
+}

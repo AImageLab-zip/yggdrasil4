@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.5 (WP-86, contracts release 1.10.0), on version 1.4 (WP-108, contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.6 (WP-96, contracts release 1.22.0), on version 1.5 (WP-86, contracts release 1.10.0), version 1.4 (WP-108, contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
@@ -37,6 +37,8 @@ Jobs and exports get client-chosen IDs (§7) for this. The 1.1 types and purpose
 - **device approval** (§11.6): a trusted device hands the bundle key to a new device of the same account through the server, after the person compares a 6-digit code on both, with the HPKE purpose `device-approval` (§6.1); the new device then adds its own device slot as a signed bundle update (§11.5).
 
 **Version 1.5** (WP-86) adds, without changing any layout of 1.0 to 1.4, the messages of an **interactive session** (§4.4): a processor job kept open while a member works, whose messages both ways (a member's prompts, the processor's masks) are context-bound small objects of the new type `session-message`, under a key derived from the job's parameters' key, bound to the job, the sender and each message's place in the sender's order.
+
+**Version 1.6** (WP-96) adds, without changing any layout of 1.0 to 1.5, **signed snapshot statements** (§6.4): the admin who freezes a dataset release signs the objects and annotation revisions it holds, its manifest version, whether consensus was applied and its sealed notes, with the new domain string `"YGG1-SNAPSHOT"`, so a server can neither add, drop nor swap anything a snapshot names without the readers noticing.
 
 What was written before 1.4 stays readable, except bundles with recovery slots. What was written before 1.3 stays readable too: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
 
@@ -186,7 +188,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `manifest-text` | an encrypted manifest `Name` or `Text` field (specs/README.md) | the field's `id` |
 | `audit-reason` | the free-text reason of an audit event | the `id` of its `EncryptedText` |
 | `project-secret` | a project secret's value, such as the key of the de-identification UID mapping | the `id` of its `EncryptedText` |
-| `project-text` | a project's encrypted `protocol` or `notes` | the `id` of its `EncryptedText` |
+| `project-text` | a project's encrypted `protocol` or `notes`; since 1.6 a snapshot's name and notes (§6.4, JSON `{"name", "notes"}`) | the `id` of its `EncryptedText`; for a snapshot's, the snapshot's ID |
 | `job-parameters` | a processor job's parameters, UTF-8 JSON (`specs/processor/api-v1.md` §2), as written before 1.2 (§4.2) | the `id` of its `GrantedPayload` |
 | `bound-job-parameters` | a processor job's parameters since 1.2, bound to the job (§4.2) | the `id` of its `GrantedPayload` |
 | `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`); also an export's failure details and an export worker's note of where it stored an archive (`specs/export/api-v1.md`) | the line's or the failure's `id` |
@@ -412,6 +414,29 @@ A statement whose signer the log has since removed, demoted (an export's) or giv
 
 What a statement does not cover. An export's inputs (up to millions of objects, granted in batches after the statement is signed) are not listed: a server can still leave objects out of an export, or add objects of its own making under keys of its own, which never reveals an object it was not granted (threat model, limit 19). A job's inputs are covered for per-job access through the grants; with full-project access, the processor reads what the server lists under the targets, only under keys of the epoch (never a grant, step 2), checked by key mode and writer (§2.3) and with member-written metadata bound to its parent (§4.1). A server can withhold or delay any export or job, and requeue one, which runs it again under the same statement.
 
+### 6.4 Signed snapshot statements (1.6)
+
+A **snapshot** is a frozen dataset release (WP-96): the exact objects of a project and the revision of each annotation it holds, so that the release can be exported again, identically, after the annotations changed. The server keeps the list as plaintext metadata (object IDs and revisions; spec §4). So that a server cannot add, drop or swap an object or a revision, the admin who makes the snapshot signs a statement of it with their identity's Ed25519 key (§10):
+
+```
+snapshotStatement = "YGG1-SNAPSHOT" ‖ u8(1) ‖ root ‖ snapshotId ‖ signer ‖ u32be(manifestVersion) ‖ u8(consensus)
+                    ‖ u32be(n) ‖ H(entry_1 ‖ … ‖ entry_n) ‖ H(notes)
+entry           = u8(len(kind)) ‖ kind ‖ objectId ‖ u32be(revision)
+σ               = SIG.sign(signer's identity Ed25519 key, snapshotStatement)
+```
+
+- `root`: the project's log root (§14.1) as the signer's client replayed it; `snapshotId`: the ID the client chose (§7); `signer`: the signing admin's user ID.
+- `manifestVersion`: the manifest version the snapshot was made under, 1 to 2³²−1.
+- `consensus`: `1` when a recorded consensus replaced, on its task and target, the readers' annotations it combines (spec §14: "applying the consensus rules"), `0` when the snapshot keeps every reader's annotation.
+- entries: every object the snapshot holds, `kind` one of `patient`, `study`, `series`, `asset` and `annotation` in ASCII, `revision` the annotation's revision (from 1) and 0 for any other kind; 1 to 2³²−1 of them, ordered by `objectId` bytes, ascending, with distinct IDs. `n` is their count.
+- `H(notes)`: the SHA-256 of the exact sealed small object holding the snapshot's name and notes (a `project-text` object whose ID is the snapshot's, §4).
+
+A snapshot statement is 151 bytes. An encoder MUST reject anything else (`invalid-argument`), and a decoder MUST reject as `malformed` a wrong domain string or version, a manifest version or count of 0, a flag other than 0 or 1, and missing or trailing bytes. The domain string differs from `"YGG1-REC"`, `"YGG1-BUNDLE"`, `"YGG1-OUT"`, `"YGG1-EXPORT"` and `"YGG1-JOB"` at its sixth byte.
+
+**Verifying.** A reader (the server when the snapshot is sealed, an admin's client before it shows, compares or exports one) lists the snapshot's entries, computes `n` and the digest from them, decodes the statement (`malformed`), compares the root with its replayed root and the snapshot ID, manifest version, consensus flag, count, digest and notes hash with what it holds (`rejected` on any difference), checks that the signer is a member of the replayed log whose role is `admin` (`rejected`), and verifies `σ` under the signer's current `ed25519` key (`authentication-failed`).
+
+What it does not cover. As for §6.3, a statement verifies only while its signer is an admin with the same keys: a snapshot whose signer was removed, demoted or given new keys reads as not verified, and an admin who trusts it makes a new snapshot (a reader MAY say why). The statement binds identities and revisions, not contents: an annotation's revision is its own context-bound, authenticated object (§4.1), so the pair names exactly one payload. A server can still withhold an object a snapshot names (an export then lacks it, and the client says so) or delete it (spec: deleting a patient's data removes it from every snapshot).
+
 ## 7. Object IDs
 
 Clients and processors generate the IDs of the objects they encrypt, because the IDs are bound into the ciphertext. Since version 1.2 this includes the IDs of jobs and exports, which their parameters and an export's grants bind (§4.2, §4.3, §6.1). They MUST be UUIDv7 (RFC 9562 §5.7): a 48-bit Unix millisecond timestamp, version 7, 74 random bits and variant `10`. The server validates their format and uniqueness. Both reference implementations include a generator that does not depend on a standard-library UUIDv7.
@@ -454,6 +479,12 @@ Generated by `packages/crypto/scripts/gen-session-vectors.ts`; both reference im
 
 - **`session-messages.json`:** the `projectId`, `jobId`, `parametersId`, the epoch secret's seed label `epochSecretLabel` (the secret is SHA-256(`"YGG1 test vector "` ‖ label ‖ `" 0"`)), and the SHA-256 of the derived parameters' key and of the session key (§4.4), so the file holds no key bytes; `positive[]` with the `sender`, `seq`, `contextBytes`, `aad`, `nonce`, `plaintext` and `sealed`; `negative[]` opens a base as the other sender, at another `seq`, for another job, or under the parameters' key itself, and expects `error`; `invalid[]` lists a sender and `seq` values an encoder refuses.
 
+### 9.3 Version 1.6 vectors
+
+Generated by `packages/crypto/scripts/gen-v11-vectors.ts` with the 1.3 statements, whose signers and signed log (`keys-log.json`) they reuse; both reference implementations check them.
+
+- **`snapshot-statements.json`:** snapshot statements (§6.4) signed by members of `keys-log.json`, verified against the state it replays to; `entries` (in any order) with their `entriesDigest`, and `notesCiphertext` whose SHA-256 the statements name. `positive[]` with the `fields`, the signer's `seed`, the `statement` and `signature`; `negative[]` verifies a base with other expected fields (snapshot, manifest version, consensus, an entry missing, another revision, notes), another root, a signer who is not an admin, was removed, never joined or signs with replaced keys, a flipped signature, a statement changed after signing, and malformed bytes (trailing or missing bytes, another domain or version, an export statement, manifest version or count 0, a bad flag); `invalid.statement` lists fields an encoder refuses and `invalid.entries` entry lists the digest refuses (none, an object twice, an annotation at revision 0, a series at a revision, an unknown kind).
+
 # Part 2: key management
 
 ## 10. Identity keys
@@ -462,7 +493,7 @@ Every user has an **identity**: an X25519 key pair for receiving keys (HPKE reci
 
 - **Public identity:** the two 32-byte public keys, written `x25519` and `ed25519`.
 - **Identity secret:** `x25519 private key (32) ‖ ed25519 seed (32)`, 64 bytes. The Ed25519 key pair is derived from its seed as RFC 8032 specifies.
-- The Ed25519 key signs log records (§13), bundle updates (§11.5) and, since 1.3, export and job statements (§6.3, `"YGG1-EXPORT"` and `"YGG1-JOB"`), and nothing else. A processor's Ed25519 key signs its outputs (§6.2, `"YGG1-OUT"`) and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"`, `"YGG1-BUNDLE"`, `"YGG1-OUT"`, `"YGG1-EXPORT"` and `"YGG1-JOB"`, and none of them a prefix of another.
+- The Ed25519 key signs log records (§13), bundle updates (§11.5), since 1.3 export and job statements (§6.3, `"YGG1-EXPORT"` and `"YGG1-JOB"`) and since 1.6 snapshot statements (§6.4, `"YGG1-SNAPSHOT"`), and nothing else. A processor's Ed25519 key signs its outputs (§6.2, `"YGG1-OUT"`) and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"`, `"YGG1-BUNDLE"`, `"YGG1-OUT"`, `"YGG1-EXPORT"`, `"YGG1-JOB"` and `"YGG1-SNAPSHOT"`, and none of them a prefix of another.
 
 A user who loses every way to unlock gets a new identity: since 1.4 they start over themselves, signed in with an email code, or an operator resets the identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3), in which an admin compares a safety code with the person: with the email code the only factor of sign-in, that comparison is what stops someone who took over the mailbox (§14.4).
 

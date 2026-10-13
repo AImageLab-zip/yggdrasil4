@@ -1,0 +1,11 @@
+{
+  "formats": ["ygg-native"],
+  "snapshot": {
+    "id": "0192f0c4-0060-7a51-9b3e-5c2a1f0e0060",
+    "name": "v1.0",
+    "created": "2026-10-13T09:30:00Z",
+    "signer": "0192f0c4-0061-7a51-9b3e-5c2a1f0e0061",
+    "manifestVersion": 3,
+    "consensus": true
+  }
+}

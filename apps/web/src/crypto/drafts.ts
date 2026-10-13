@@ -24,10 +24,28 @@ const TYPE = "draft-store";
  * - `upload`: an upload kept to resume, with its ID mapping (`upload/resume.ts`);
  * - `export-form`: the export form (`export/form.ts`);
  * - `descriptors`: processor descriptor files kept for registration
- *   (`processors/keptDescriptors.ts`).
+ *   (`processors/keptDescriptors.ts`);
+ * - `snapshot-form`: the New snapshot form (`snapshots/form.ts`, WP-96).
  */
-export const DRAFT_KINDS = ["manifest", "basics", "upload", "export-form", "descriptors"] as const;
+export const DRAFT_KINDS = [
+  "manifest",
+  "basics",
+  "upload",
+  "export-form",
+  "descriptors",
+  "snapshot-form",
+] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
+
+/** The kinds the layout before R1-L11 stored (`migrate`). */
+export const LEGACY_DRAFT_KINDS = [
+  "manifest",
+  "basics",
+  "upload",
+  "export-form",
+  "descriptors",
+] as const satisfies readonly DraftKind[];
+type LegacyKind = (typeof LEGACY_DRAFT_KINDS)[number];
 
 interface StoredEntry {
   readonly userId: string;
@@ -53,7 +71,7 @@ function checkKind(kind: unknown): asserts kind is DraftKind {
  * The layout before review finding R1-L11 stored each kind under the project ID with its last
  * byte XORed with a mask; the manifest draft under the project ID itself.
  */
-const LEGACY_MASKS: Readonly<Record<DraftKind, number>> = {
+const LEGACY_MASKS: Readonly<Record<LegacyKind, number>> = {
   manifest: 0x00,
   basics: 0xb5,
   upload: 0x71,
@@ -62,7 +80,7 @@ const LEGACY_MASKS: Readonly<Record<DraftKind, number>> = {
 };
 
 /** The project ID a draft of the earlier layout belonged to, from its storage ID and kind. */
-function legacyProjectId(id: string, kind: DraftKind): string {
+function legacyProjectId(id: string, kind: LegacyKind): string {
   const last = (Number.parseInt(id.slice(-2), 16) ^ LEGACY_MASKS[kind])
     .toString(16)
     .padStart(2, "0");
@@ -74,7 +92,7 @@ function legacyProjectId(id: string, kind: DraftKind): string {
  * undefined. The storage ID did not say which kind it was (two kinds' IDs could collide), so the
  * text does; each page's own reader checks the format again.
  */
-export function legacyKindOf(text: string): DraftKind | undefined {
+export function legacyKindOf(text: string): LegacyKind | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);

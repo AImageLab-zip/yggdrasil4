@@ -1560,6 +1560,7 @@ class _Export:
                 "project": {"slug": project["slug"], "title": project["title"]},
                 "formats": list(params.formats),
                 "names": params.names,
+                **({"snapshot": params.snapshot} if params.snapshot else {}),
                 "counts": self.counts(plan),
                 "sites": [{"name": name, "patients": sites[name]} for name in sorted(sites)],
                 "modalities": native.modalities(plan.modalities),
@@ -1630,6 +1631,7 @@ class _Export:
                 "statuses": params.statuses,
                 "counts": self.counts(plan),
             },
+            **({"snapshot": params.snapshot} if params.snapshot else {}),
             "parts": len(plan.parts),
         }
         text = json.dumps(head, indent=2, ensure_ascii=False)

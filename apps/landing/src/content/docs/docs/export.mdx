@@ -31,6 +31,14 @@ An export takes a chosen subset, never necessarily everything:
 
 The page counts what the export takes as you choose, and estimates its size. The archive counts against the project's storage quota until it is deleted.
 
+### Or export a snapshot
+
+A **snapshot** freezes a release of the dataset ("v1.0") so that it can be exported again, identically, later. Make one on the project's **Snapshots** page: give it a name and notes (both encrypted), choose whether to **apply the consensus** (where reviewers recorded a consensus, it replaces the readers' answers it combines) and whether to take accepted annotations only (otherwise submitted and accepted ones). The snapshot lists every patient, study, series and file of the project and each annotation at its current revision, and your browser signs that list. Later edits do not change it: a revised answer stays at the revision the snapshot froze.
+
+To export it, choose **Export** on its row (or the snapshot under **What to export** on the Export page): the archive holds the snapshot's objects and its annotations as they were, and names the snapshot in `manifest.json` and the dataset card. The page checks the snapshot's signature against the project's signed log before it shows, compares or exports it; a snapshot signed by an admin who has since left or changed keys no longer verifies, and an admin makes a new one. Deleting data still removes it, from snapshots too.
+
+The Snapshots page also **compares two snapshots**: what the later one added, removed or holds at another revision or status, per kind of object and per task.
+
 ## 3. Options
 
 - **Formats.** Every export holds the native layout (below). Add tables (CSV, JSON Lines, Parquet) and NIfTI labelmaps as you need them.

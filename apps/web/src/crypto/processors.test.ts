@@ -6,6 +6,7 @@ import {
   deriveObjectKey,
   type EpochKey,
   encryptAsset,
+  entriesDigest,
   epochSecret,
   generateIdentity,
   grantsDigest,
@@ -24,6 +25,7 @@ import {
   uuidv7,
   verifyExportStatement,
   verifyJobStatement,
+  verifySnapshotStatement,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
@@ -599,5 +601,66 @@ describe("job statements", () => {
         grants: null,
       }).signer,
     ).toBe(bundle.userId);
+  });
+});
+
+describe("snapshot statements (WP-96)", () => {
+  it("signs a snapshot as an admin, and verifies what the server lists against it", async () => {
+    const admin = await adminWorker();
+    const { keys, log, bundle } = admin;
+    const state = await replayLog(log.projectId, log.entries);
+    const listed = [
+      { kind: "patient" as const, id: uuidv7(), revision: 0 },
+      { kind: "annotation" as const, id: uuidv7(), revision: 2 },
+    ];
+    const notes = new Uint8Array(70).fill(3);
+    const fields = {
+      snapshotId: uuidv7(),
+      manifestVersion: 2,
+      consensus: true,
+      entries: listed,
+      notes,
+    };
+    const signed = await keys.signSnapshotStatement(log.projectId, fields);
+    const hash = new Uint8Array(createHash("sha256").update(notes).digest());
+    const expected = { ...fields, entries: entriesDigest(listed), notes: hash };
+    expect(verifySnapshotStatement(state, signed, expected).signer).toBe(bundle.userId);
+    expect(await keys.verifySnapshotStatement(log.projectId, signed, fields)).toEqual({
+      signer: bundle.userId,
+    });
+    // An entry the server added, another revision or consensus flag, does not verify.
+    const added = [...listed, { kind: "asset" as const, id: uuidv7(), revision: 0 }];
+    const revised = listed.map((e) => (e.revision ? { ...e, revision: 1 } : e));
+    for (const changed of [
+      { ...fields, entries: added },
+      { ...fields, entries: revised },
+      { ...fields, consensus: false },
+    ]) {
+      expect(await keys.verifySnapshotStatement(log.projectId, signed, changed)).toEqual({
+        error: "rejected",
+      });
+    }
+    // An entry list no statement can name (an object twice) is refused, not verified.
+    expect(
+      await keys.verifySnapshotStatement(log.projectId, signed, {
+        ...fields,
+        entries: [...listed, ...listed],
+      }),
+    ).toEqual({ error: "invalid-argument" });
+  });
+
+  it("refuses to sign for a member who is not an admin", async () => {
+    const { keys, bundle } = await member();
+    const log = await ProjectLog.create(person());
+    await log.admit(bundle, "annotator");
+    await sync(keys, log);
+    const call = keys.signSnapshotStatement(log.projectId, {
+      snapshotId: uuidv7(),
+      manifestVersion: 1,
+      consensus: false,
+      entries: [{ kind: "patient", id: uuidv7(), revision: 0 }],
+      notes: new Uint8Array(10),
+    });
+    expect((await rejection(call)).code).toBe("record-refused");
   });
 });

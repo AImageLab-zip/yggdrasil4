@@ -16,9 +16,10 @@ An export's parameters are the plaintext of its `bound-export-parameters` small 
 | `statuses` | The annotation statuses selected (all when empty). |
 | `licence` | `name`, optionally `spdx` and `url`: the licence the dataset card states. |
 | `card` | Optional texts for the dataset card: `title`, `summary`, `protocol` (the annotation protocol, when the admin includes it), `notes`. |
+| `snapshot` | Since contracts 1.22.0 (WP-96): the dataset snapshot the export packages, as the admin's client verified its signed statement (specs/ygg1 §6.4): `id`, `name`, `created`, `signer`, `manifestVersion`, `consensus` and `statementSha256`. Absent for an export of a selection. |
 | `texts` | Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and their guidelines when the admin includes the protocol. A worker cannot open manifest text itself (it holds no epoch secret); a name it is not given appears as its ID. |
 
-The **inputs** are what the admin's client selected and granted: patients, studies, series and assets, and annotations by task, label and status with the derived assets they reference (labels live inside encrypted bodies, so the client filters them). The worker exports exactly the inputs; `tasks` and `statuses` describe the selection in the manifest and the card.
+The **inputs** are what the admin's client selected and granted: patients, studies, series and assets, and annotations by task, label and status with the derived assets they reference (labels live inside encrypted bodies, so the client filters them). The worker exports exactly the inputs; `tasks` and `statuses` describe the selection in the manifest and the card. An export of a snapshot takes the snapshot's objects, and its annotations at the revisions the snapshot names, which may be older than their current ones: the annotation documents (§5) are those revisions'.
 
 ## 2. Archive parts
 
@@ -55,7 +56,7 @@ geojson/{task id}/{target id}/{reader}.geojson       a reader's shapes on a whol
 
 ## 4. The export manifest
 
-`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`, `geojson`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
+`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files), for an export of a dataset snapshot the parameters' `snapshot` (since 1.22.0) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`, `geojson`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
 
 ## 5. Annotations
 
@@ -105,7 +106,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 `dataset-card.json` (`dataset-card-v1`) and `dataset-card.md`, the same facts for people, in part 1:
 
 - the title (the parameters' `card.title`, else the project's title) and summary; the export, its creation time and the project;
-- the `formats` and how folders are named (`names`);
+- the `formats` and how folders are named (`names`); for an export of a dataset snapshot, the parameters' `snapshot` (since 1.22.0: its name, when it was sealed, by whom, its manifest version, whether consensus was applied and its statement's SHA-256);
 - the `counts` per level (patients, studies, series, originals, annotations, derived files), the `sites` (exported patients per site, by the site's display name, which the lease names) and the `modalities` (series by modality plugin);
 - the `deidentification` profiles, one per distinct receipt of the exported series (profile, options, tool and its version, standard edition); their risk flags are counted apart in `riskFlags`;
 - the `annotationProtocol`: each exported task with its name, type, level, readers per item, review rule, unit, options or levels, manifest versions, labels (restricted to those selected) and annotation count, the labels and options with their names, ontology codes and, when the worker was given them, guidelines; the statuses exported; the protocol text when the parameters include it;

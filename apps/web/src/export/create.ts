@@ -182,6 +182,12 @@ async function finish(
   return { row, link };
 }
 
+/** An export of a dataset snapshot (WP-96): its ID, and how its objects are worked out. */
+export interface SnapshotSource {
+  readonly id: string;
+  readonly collect: (progress: (done: number) => void) => Promise<ExportScope>;
+}
+
 export interface Creation {
   readonly resolved: Resolved;
   readonly choice: AnnotationChoice;
@@ -194,6 +200,8 @@ export interface Creation {
   readonly onDraft: (exportId: string) => void;
   /** The scope the admin was shown; worked out again when absent. */
   readonly scope?: ExportScope;
+  /** Export this snapshot instead of `resolved` and `choice`. */
+  readonly snapshot?: SnapshotSource;
 }
 
 export interface Created {
@@ -207,16 +215,19 @@ export interface Created {
 export async function createExport(
   queryClient: QueryClient,
   projectId: string,
-  { resolved, choice, options, progress, onDraft, scope: shown }: Creation,
+  { resolved, choice, options, progress, onDraft, scope: shown, snapshot }: Creation,
 ): Promise<Created> {
   const plaintext = checkedParameters(options.parameters);
   progress({ phase: "collect", done: 0, total: 0 });
+  const collected = (done: number) => progress({ phase: "collect", done, total: 0 });
   const scope =
     shown ??
-    (await collectInputs(projectId, resolved, choice, {
-      types: await verifiedTaskTypes(queryClient, projectId),
-      progress: (done) => progress({ phase: "collect", done, total: 0 }),
-    }));
+    (snapshot
+      ? await snapshot.collect(collected)
+      : await collectInputs(projectId, resolved, choice, {
+          types: await verifiedTaskTypes(queryClient, projectId),
+          progress: collected,
+        }));
   progress({ phase: "draft", done: 0, total: 1 });
   // The ID comes first: the parameters and every grant are bound to it (YGG1 1.2).
   const exportId = uuidv7();
@@ -248,6 +259,7 @@ export async function createExport(
             statement: toBase64(sealed.statement.statement),
             signature: toBase64(sealed.statement.signature),
           },
+          ...(snapshot && { snapshot: snapshot.id }),
         },
       }),
     );
@@ -287,19 +299,24 @@ export async function resumeExport(
   resolved: Resolved,
   choice: AnnotationChoice,
   progress: (p: Progress) => void,
+  snapshot?: SnapshotSource,
 ): Promise<Created> {
   if (
     draft.id !== started.id ||
     draft.worker !== started.worker ||
-    draft.destination !== started.destination
+    draft.destination !== started.destination ||
+    (draft.snapshot ?? null) !== (snapshot?.id ?? null)
   ) {
     throw new DraftMismatch();
   }
   progress({ phase: "collect", done: 0, total: 0 });
-  const scope = await collectInputs(projectId, resolved, choice, {
-    types: await verifiedTaskTypes(queryClient, projectId),
-    progress: (done) => progress({ phase: "collect", done, total: 0 }),
-  });
+  const collected = (done: number) => progress({ phase: "collect", done, total: 0 });
+  const scope = snapshot
+    ? await snapshot.collect(collected)
+    : await collectInputs(projectId, resolved, choice, {
+        types: await verifiedTaskTypes(queryClient, projectId),
+        progress: collected,
+      });
   const held = await heldInputs(projectId, draft.id);
   const missing = scope.inputs.filter((input) => !held.has(input.ref.id));
   await postInputs(projectId, started.worker, started.id, missing, progress);

@@ -212,6 +212,41 @@ const pageTours = defineMessages({
     defaultMessage:
       "Archive: annotations and clinical form answers that manifest edits archived, still readable.",
   },
+  "guide.project.snapshots": {
+    id: "guide.project.snapshots",
+    defaultMessage:
+      "Snapshots: freeze a release of the dataset, with consensus applied, to export again unchanged later.",
+  },
+  "guide.export.source": {
+    id: "guide.export.source",
+    defaultMessage:
+      "Export a selection you choose here, or a snapshot: its objects and annotations as they were when it was sealed.",
+  },
+  "guide.snapshots.page": {
+    id: "guide.snapshots.page",
+    defaultMessage:
+      "A snapshot lists every object of the project and each annotation's revision, signed by the admin who made it. Exporting it later gives the same data.",
+  },
+  "guide.snapshots.new": {
+    id: "guide.snapshots.new",
+    defaultMessage:
+      "Name the release and make it. The name and notes are encrypted; the form autosaves on this device.",
+  },
+  "guide.snapshots.options": {
+    id: "guide.snapshots.options",
+    defaultMessage:
+      "With the consensus applied, a recorded consensus replaces the readers' answers it combines. Choose whether submitted annotations count, or accepted ones only.",
+  },
+  "guide.snapshots.list": {
+    id: "guide.snapshots.list",
+    defaultMessage:
+      "Each snapshot's signature is checked here against the project's signed log. Export one, or delete it.",
+  },
+  "guide.snapshots.compare": {
+    id: "guide.snapshots.compare",
+    defaultMessage:
+      "Choose two snapshots: what the later one added, removed or holds at another revision, by kind and by task.",
+  },
   "guide.archive.page": {
     id: "guide.archive.page",
     defaultMessage:
@@ -678,6 +713,11 @@ const pageTours = defineMessages({
     id: "guide.whatsNew.migration",
     defaultMessage:
       "New: a manifest edit can remove options, labels, tasks and form fields in use. Their annotations and answers are mapped to what stays or archived, and a project's Archive page shows the archived ones.",
+  },
+  "guide.whatsNew.snapshots": {
+    id: "guide.whatsNew.snapshots",
+    defaultMessage:
+      "New: admins freeze dataset releases as snapshots, with consensus applied, and export or compare them later on the project's Snapshots page.",
   },
   "guide.whatsNew.statistics": {
     id: "guide.whatsNew.statistics",

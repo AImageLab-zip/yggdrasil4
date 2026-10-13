@@ -31,6 +31,7 @@ from ygg_api.annotations.models import Annotation, AnnotationRevision
 from ygg_api.data.models import Asset, Patient, Series, Study
 from ygg_api.instance.models import ProjectRequest, RequestStatus
 from ygg_api.settings import Settings, get_settings
+from ygg_api.snapshots.service import pinned
 
 FINAL = (RequestStatus.APPROVED, RequestStatus.DECLINED)
 
@@ -62,6 +63,8 @@ async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
                 Annotation.deleted_at < cutoff,
                 # Archived annotations (WP-95) are kept, readable and exportable.
                 Annotation.archived_at.is_(None),
+                # So are those a snapshot names while their data lives (WP-96).
+                ~pinned(),
             )
         )
     )

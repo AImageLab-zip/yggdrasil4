@@ -56,6 +56,8 @@ export interface ExportForm {
   readonly filters: Filters;
   /** A draft export whose creation was interrupted. */
   readonly pending: PendingExport | null;
+  /** A dataset snapshot to export instead of the selection (WP-96); absent in older forms. */
+  readonly snapshot?: string | null;
 }
 
 export const EMPTY_FORM: ExportForm = {
@@ -78,6 +80,7 @@ export const EMPTY_FORM: ExportForm = {
   chosen: [],
   filters: NO_FILTERS,
   pending: null,
+  snapshot: null,
 };
 
 /** A stored draft, read leniently: unknown or broken fields fall back to the empty form's. */
@@ -91,6 +94,7 @@ export function decodeForm(text: string | null): ExportForm | null {
       ...stored,
       filters: { ...NO_FILTERS, ...(stored.filters ?? {}) },
       pending: pendingOf(stored.pending),
+      snapshot: typeof stored.snapshot === "string" ? stored.snapshot : null,
     };
   } catch {
     return null;

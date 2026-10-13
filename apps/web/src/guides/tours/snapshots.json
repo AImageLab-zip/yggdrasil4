@@ -1,0 +1,45 @@
+{
+  "id": "snapshots",
+  "steps": [
+    {
+      "anchor": "snapshots-page",
+      "body": [
+        {
+          "message": "guide.snapshots.page"
+        }
+      ]
+    },
+    {
+      "anchor": "snapshots-new",
+      "body": [
+        {
+          "message": "guide.snapshots.new"
+        }
+      ]
+    },
+    {
+      "anchor": "snapshots-options",
+      "body": [
+        {
+          "message": "guide.snapshots.options"
+        }
+      ]
+    },
+    {
+      "anchor": "snapshots-list",
+      "body": [
+        {
+          "message": "guide.snapshots.list"
+        }
+      ]
+    },
+    {
+      "anchor": "snapshots-compare",
+      "body": [
+        {
+          "message": "guide.snapshots.compare"
+        }
+      ]
+    }
+  ]
+}

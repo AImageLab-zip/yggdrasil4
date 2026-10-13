@@ -43,6 +43,10 @@
       "type": "array",
       "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
     },
+    "snapshot": {
+      "description": "The dataset snapshot the export packages (WP-96), as the parameters state it; absent for an export of a selection.",
+      "$ref": "urn:ygg:schema:export:parameters:1#/properties/snapshot"
+    },
     "names": {
       "description": "How folders under `data/` are named.",
       "enum": ["ids", "pseudonyms"]

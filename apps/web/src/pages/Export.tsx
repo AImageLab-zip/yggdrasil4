@@ -33,7 +33,7 @@ const messages = defineMessages({
   loading: { id: "exportPage.loading", defaultMessage: "Loading the project…" },
 });
 
-function Page({ projectId }: { projectId: string }) {
+function Page({ projectId, snapshot }: { projectId: string; snapshot: string | undefined }) {
   const project = useQuery(projectQuery(projectId));
   const intl = useIntl();
   const manifest = usePublishedManifest(project.data);
@@ -81,7 +81,7 @@ function Page({ projectId }: { projectId: string }) {
         </p>
       </header>
       <WorkersPanel project={project.data} />
-      <NewExport project={project.data} manifest={manifest} />
+      <NewExport project={project.data} manifest={manifest} snapshot={snapshot} />
       <ExportsList project={project.data} />
     </>
   );
@@ -90,9 +90,10 @@ function Page({ projectId }: { projectId: string }) {
 export function ExportPage() {
   usePageGuide(TOURS.export);
   const { projectId } = route.useParams();
+  const { snapshot } = route.useSearch();
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <Page projectId={projectId} />
+      <Page projectId={projectId} snapshot={snapshot} />
     </div>
   );
 }

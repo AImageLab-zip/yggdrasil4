@@ -31,7 +31,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 from pydantic import Field
-from sqlalchemy import func, insert, select, text, tuple_
+from sqlalchemy import func, insert, select, text, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -58,6 +58,7 @@ from ygg_api.processors.schema import Epoch, GrantedPayload, JobError, utc
 from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.schema import UUID7, ApiModel, EncryptedText, SignedStatement
+from ygg_api.snapshots.models import Snapshot, SnapshotEntry
 from yggdrasil_processor.crypto import Ygg1Error, statement_parameters, verify_export_statement
 
 MAX_INPUTS_PER_REQUEST = 10_000
@@ -81,6 +82,10 @@ class ExportCreateRequest(ApiModel):
     """The parameters (formats, selected tasks, labels and statuses, licence, card text): a
     `bound-export-parameters` small object sealed at the current epoch, bound to the export ID
     and the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."""
+    snapshot: uuid.UUID | None = None
+    """A sealed dataset snapshot of the project (WP-96) the export packages: its inputs must then
+    be the snapshot's entries, annotations at the snapshot's revisions (which may be older than
+    their current ones, and tombstones the retention purge kept)."""
     statement: SignedStatement
     """The export statement the admin signed (YGG1 1.3 §6.3; review finding R1-H1): this ID,
     worker, destination, days and parameters. The export worker verifies it against the signed
@@ -93,7 +98,7 @@ class ExportInputIn(ApiModel):
     id: uuid.UUID
     revision: Annotated[int, Field(ge=1)] | None = None
     """For annotations (required): the current revision, whose payload the admin's client
-    verified."""
+    verified; for an export of a snapshot, the revision the snapshot names."""
     epoch: Epoch
     """The epoch of the object's key, which the grant binds."""
     grant: epochs.SealedKey
@@ -158,6 +163,8 @@ class ExportOut(ApiModel):
     set; the server cannot open it."""
     link_protected: bool
     """Whether downloads through the link need its code (`X-Ygg-Link-Code`)."""
+    snapshot: uuid.UUID | None
+    """The dataset snapshot it packages (WP-96), while that snapshot exists."""
 
     @classmethod
     def of(cls, row: Export, parts: list[ExportPart] | None = None) -> ExportOut:
@@ -193,6 +200,7 @@ class ExportOut(ApiModel):
             parts=done,
             link=EncryptedText.model_validate(row.link) if row.link is not None else None,
             link_protected=row.link_code_hash is not None,
+            snapshot=row.snapshot_id,
         )
 
 
@@ -309,6 +317,17 @@ async def create_export(
         )
     epochs.check_current(project, body.parameters.epoch)
     await _check_statement(db, project.id, auth.user.id, worker.id, body)
+    if body.snapshot is not None:
+        snapshot = await db.scalar(
+            select(Snapshot).where(Snapshot.id == body.snapshot, Snapshot.project_id == project.id)
+        )
+        if snapshot is None or snapshot.sealed_at is None:
+            raise _problem(
+                422,
+                "unknown-snapshot",
+                "The project has no such sealed snapshot.",
+                ["/body/snapshot"],
+            )
     if await db.get(Export, body.id) is not None:
         raise ProblemError(409, "id-taken", "Another export uses this ID.")
     row = Export(
@@ -323,6 +342,7 @@ async def create_export(
         parameters=body.parameters.model_dump(mode="json", by_alias=True),
         statement=body.statement.statement,
         statement_signature=body.statement.signature,
+        snapshot_id=body.snapshot,
     )
     db.add(row)
     await db.flush()
@@ -394,10 +414,15 @@ type Located = tuple[int, int, int | None]
 otherwise) and, for annotations, its current revision."""
 
 
-async def _locate(
-    db: AsyncSession, project_id: uuid.UUID, kind: ExportInputKind, ids: list[uuid.UUID]
+async def locate(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    kind: ExportInputKind,
+    ids: list[uuid.UUID],
+    at_revisions: dict[uuid.UUID, int] | None = None,
 ) -> dict[uuid.UUID, Located]:
-    """The live objects of this kind among ``ids`` in the project."""
+    """The live objects of this kind among ``ids`` in the project. With ``at_revisions`` (an export
+    of a snapshot, WP-96), annotations are found at those revisions, tombstones included."""
     found: dict[uuid.UUID, Located] = {}
     if kind is ExportInputKind.ASSET:
         rows = await db.execute(
@@ -414,11 +439,15 @@ async def _locate(
             select(Annotation.id, Annotation.revision).where(
                 Annotation.project_id == project_id,
                 Annotation.id.in_(ids),
-                # Archived annotations stay exportable (WP-95).
-                annotation_service.kept(),
+                # Archived annotations stay exportable (WP-95); a snapshot's, while kept (WP-96).
+                annotation_service.kept() if at_revisions is None else true(),
             )
         )
-        current = {row_id: revision for row_id, revision in annotations}
+        current = {
+            row_id: revision if at_revisions is None else at_revisions[row_id]
+            for row_id, revision in annotations
+            if at_revisions is None or row_id in at_revisions
+        }
         if current:
             revisions = await db.execute(
                 select(AnnotationRevision.annotation_id, AnnotationRevision.epoch).where(
@@ -479,12 +508,15 @@ async def add_inputs(
             revisions,
         )
 
+    snapshot_revisions: dict[uuid.UUID, int] | None = None
+    if export.snapshot_id is not None:
+        snapshot_revisions = await _snapshot_entries(db, export.snapshot_id, inputs)
     by_kind: dict[ExportInputKind, list[uuid.UUID]] = defaultdict(list)
     for item in inputs:
         by_kind[item.kind].append(item.id)
     located: dict[uuid.UUID, Located] = {}
     for kind, ids in by_kind.items():
-        found = await _locate(db, access.project.id, kind, ids)
+        found = await locate(db, access.project.id, kind, ids, snapshot_revisions)
         located.update({object_id: found[object_id] for object_id in ids if object_id in found})
     if unknown := [
         f"/body/inputs/{index}/id" for index, item in enumerate(inputs) if item.id not in located
@@ -561,6 +593,38 @@ async def add_inputs(
     total = export.objects_total
     await db.commit()
     return ExportInputsResponse(added=len(new), total=total)
+
+
+async def _snapshot_entries(
+    db: AsyncSession, snapshot_id: uuid.UUID, inputs: list[ExportInputIn]
+) -> dict[uuid.UUID, int]:
+    """For an export of a snapshot: each input must be one of the snapshot's entries, of its
+    kind and, for an annotation, at its revision (422 `outside-snapshot`). Returns the
+    annotations' revisions."""
+    entries = {
+        entry.object_id: entry
+        for entry in await db.scalars(
+            select(SnapshotEntry).where(
+                SnapshotEntry.snapshot_id == snapshot_id,
+                SnapshotEntry.object_id.in_([item.id for item in inputs]),
+            )
+        )
+    }
+    if outside := [
+        f"/body/inputs/{index}/id"
+        for index, item in enumerate(inputs)
+        if (entry := entries.get(item.id)) is None
+        or (entry.kind, entry.revision) != (item.kind, item.revision)
+    ]:
+        raise _problem(
+            422,
+            "outside-snapshot",
+            "An export of a snapshot takes the snapshot's objects, annotations at its revisions.",
+            outside,
+        )
+    return {
+        entry.object_id: entry.revision for entry in entries.values() if entry.revision is not None
+    }
 
 
 async def _missing_derived_assets(db: AsyncSession, export_id: uuid.UUID) -> list[uuid.UUID]:

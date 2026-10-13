@@ -1001,6 +1001,47 @@ export class FreshProject {
     return assetId;
   }
 
+  /**
+   * Revises annotation `annotationId` of `task` on `target` to `revision` (the current one plus
+   * one) with `payload`, submitted, as `by`.
+   */
+  async revise(
+    annotationId: string,
+    task: string,
+    target: { kind: "patient" | "study" | "series" | "asset"; id: string },
+    payload: unknown,
+    revision: number,
+    by: Account = this.admin,
+  ): Promise<void> {
+    ok(
+      await by.session.api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/revisions", {
+        params: { path: { project_id: this.id, annotation_id: annotationId } },
+        body: {
+          revision,
+          task,
+          status: "submitted",
+          payload: {
+            enc: await this.seal(
+              {
+                type: "annotation-payload",
+                projectId: this.id,
+                targetKind: target.kind,
+                targetId: target.id,
+                task,
+              },
+              annotationId,
+              payload,
+              revision,
+            ),
+            epoch: 1,
+            keyMode: "derived",
+          },
+        },
+      }),
+      `revising annotation ${annotationId}`,
+    );
+  }
+
   /** Accepts or rejects annotation `annotationId` (at revision 1) as the admin. */
   async review(annotationId: string, status: "accepted" | "rejected"): Promise<void> {
     ok(

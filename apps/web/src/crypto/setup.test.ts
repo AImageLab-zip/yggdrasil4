@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { ready, replayLog, sealSmallObject, uuidv7 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { DRAFT_KINDS, draftStore, legacyKindOf } from "./drafts.ts";
+import { DRAFT_KINDS, draftStore, LEGACY_DRAFT_KINDS, legacyKindOf } from "./drafts.ts";
 import { member, ProjectLog, person, rejection, sync, worker } from "./testing.ts";
 
 // Setting a project up from its creator's worker: the genesis record, epoch 1 and the manifest
@@ -145,7 +145,7 @@ describe("drafts", () => {
       "export-form": masked(0x5e),
       descriptors: masked(0x3c),
     };
-    for (const kind of DRAFT_KINDS) {
+    for (const kind of LEGACY_DRAFT_KINDS) {
       const enc = sealSmallObject(key, new TextEncoder().encode(texts[kind]), {
         type: "draft-store",
         objectId: legacy[kind],
@@ -160,8 +160,12 @@ describe("drafts", () => {
     await putRawDraft({ userId, id: masked(0x01), enc: foreign });
 
     const store = draftStore(key, userId);
-    for (const kind of DRAFT_KINDS) expect(await store.read(kind, projectId)).toBe(texts[kind]);
-    for (const kind of DRAFT_KINDS) expect(await rawDraft(userId, legacy[kind])).toBeUndefined();
+    for (const kind of LEGACY_DRAFT_KINDS) {
+      expect(await store.read(kind, projectId)).toBe(texts[kind]);
+    }
+    for (const kind of LEGACY_DRAFT_KINDS) {
+      expect(await rawDraft(userId, legacy[kind])).toBeUndefined();
+    }
     expect(await rawDraft(userId, masked(0x01))).toBeDefined();
     expect(legacyKindOf("not json")).toBeUndefined();
   });

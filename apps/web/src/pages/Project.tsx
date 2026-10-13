@@ -19,6 +19,7 @@ import {
   Archive,
   ArrowLeft,
   BarChart3,
+  Camera,
   Cpu,
   PackageOpen,
   PanelsTopLeft,
@@ -75,6 +76,7 @@ const messages = defineMessages({
   members: { id: "project.members", defaultMessage: "Members" },
   processors: { id: "project.processors", defaultMessage: "Processors" },
   export: { id: "project.export", defaultMessage: "Export" },
+  snapshots: { id: "project.snapshots", defaultMessage: "Snapshots" },
   statistics: { id: "project.statistics", defaultMessage: "Statistics" },
   archive: { id: "project.archive", defaultMessage: "Archive" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
@@ -520,6 +522,18 @@ export function ProjectPage() {
             <FormattedMessage {...messages.export} />
           </Link>
         )}
+        {data.membership?.permissions.includes("data.export") &&
+          (data.manifestVersion ?? 0) > 0 && (
+            <Link
+              to="/projects/$projectId/snapshots"
+              params={{ projectId }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-snapshots"
+            >
+              <Camera aria-hidden />
+              <FormattedMessage {...messages.snapshots} />
+            </Link>
+          )}
         {hasData && (
           <Link
             to="/projects/$projectId/workspace"

@@ -48,6 +48,25 @@ export interface AnnotationChoice {
   readonly statuses: readonly AnnotationStatus[] | null;
   /** Whether archived annotations of the tasks are taken too (WP-95). */
   readonly archived?: boolean;
+  /**
+   * Apply the consensus (a snapshot's, WP-96): where a task and target (and video frame) has a
+   * consensus among the annotations taken, the readers' annotations there are left out.
+   */
+  readonly consensus?: boolean;
+}
+
+/** The task, target and frame an annotation answers, as a consensus replaces opinions. */
+function placeOf(row: Annotation): string {
+  return `${taskIdOf(row.task)}|${row.target.kind}:${row.target.id}|${row.frame ?? ""}`;
+}
+
+/**
+ * `rows` with the consensus applied: on each place a consensus among them covers, only the
+ * consensus (or, for shapes, the consensus shapes) stays.
+ */
+export function applyConsensus(rows: readonly Annotation[]): Annotation[] {
+  const decided = new Set(rows.filter((row) => row.consensus).map(placeOf));
+  return rows.filter((row) => row.consensus || !decided.has(placeOf(row)));
 }
 
 /** An object to grant: its key reference, kind and, for annotations, the revision. */
@@ -178,7 +197,7 @@ export async function matchAnnotations(
   const matched: Matched[] = [];
   const leftOut: LeftOut[] = [];
   for (const { task, labels } of choice.tasks) {
-    const rows = (await listed(task)).filter((row) => {
+    const filtered = (await listed(task)).filter((row) => {
       if (taskIdOf(row.task) !== task) return false;
       if (statuses && !statuses.has(row.status)) return false;
       if (!patients.has(row.patientId)) return false;
@@ -194,6 +213,7 @@ export async function matchAnnotations(
       if (kind === "asset") return row.seriesId !== null && series.has(row.seriesId);
       return false;
     });
+    const rows = choice.consensus ? applyConsensus(filtered) : filtered;
     const wanted = labels && new Set(labels);
     for (let at = 0; at < rows.length; at += OPEN_BATCH) {
       const batch = rows.slice(at, at + OPEN_BATCH);
@@ -238,6 +258,10 @@ export async function collectInputs(
     /** Reads a container's header (the asset loader by default). */
     readonly headerOf?: HeaderOf;
     readonly progress?: (done: number) => void;
+    /** Only these assets (a snapshot's, WP-96): source assets and derived ones alike. */
+    readonly onlyAssets?: ReadonlySet<string>;
+    /** The annotations taken, opened, instead of those `choice` matches (a snapshot's). */
+    readonly matched?: () => Promise<{ matched: Matched[]; leftOut: LeftOut[] }>;
   },
 ): Promise<ExportScope> {
   const worker = options.worker ?? keyWorker();
@@ -340,7 +364,12 @@ export async function collectInputs(
           })
           .then(unwrap),
       ),
-    ).filter((asset) => asset.state === "complete" && asset.role === "source");
+    ).filter(
+      (asset) =>
+        asset.state === "complete" &&
+        asset.role === "source" &&
+        (!options.onlyAssets || options.onlyAssets.has(asset.id)),
+    );
     for (const asset of await verified("asset", assets, () => one.id)) {
       inputs.set(asset.id, { kind: "asset", ref: refOf(asset.id, asset.encMeta) });
       assetsBySeries.add(asset.id);
@@ -349,15 +378,10 @@ export async function collectInputs(
   }
 
   // Annotations: chosen by task, status and label; targets among the verified objects.
-  if (choice.tasks.length > 0) {
-    const { matched, leftOut: unopened } = await matchAnnotations(
-      projectId,
-      resolved,
-      choice,
-      options.types,
-      listed,
-      worker,
-    );
+  if (options.matched || choice.tasks.length > 0) {
+    const { matched, leftOut: unopened } = options.matched
+      ? await options.matched()
+      : await matchAnnotations(projectId, resolved, choice, options.types, listed, worker);
     leftOut.push(...unopened);
     for (const { row, payload } of matched) {
       const target = row.target;
@@ -375,7 +399,7 @@ export async function collectInputs(
       for (const assetId of row.assets) {
         if (inputs.has(assetId)) continue;
         // Only an asset the verified payload itself names: the list is a plaintext column.
-        if (!names(payload, assetId)) {
+        if (!names(payload, assetId) || (options.onlyAssets && !options.onlyAssets.has(assetId))) {
           leftOut.push({ kind: "asset", id: assetId, reason: "outside-selection" });
           continue;
         }

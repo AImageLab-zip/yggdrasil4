@@ -17,7 +17,8 @@ import ygg_api.data.models
 import ygg_api.exports.models
 import ygg_api.instance.models
 import ygg_api.processors.models
-import ygg_api.projects.models  # noqa: F401
+import ygg_api.projects.models
+import ygg_api.snapshots.models  # noqa: F401
 from ygg_api.db import Base
 from ygg_api.settings import get_settings
 

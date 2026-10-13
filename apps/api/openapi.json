@@ -2126,6 +2126,8 @@
           "export.expire",
           "export.purge",
           "export-worker.keys",
+          "snapshot.create",
+          "snapshot.delete",
           "user.identity-reset",
           "user.keys-restore",
           "user.suspend",
@@ -3659,6 +3661,19 @@
             "$ref": "#/components/schemas/GrantedPayload",
             "description": "The parameters (formats, selected tasks, labels and statuses, licence, card text): a\n`bound-export-parameters` small object sealed at the current epoch, bound to the export ID\nand the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."
           },
+          "snapshot": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sealed dataset snapshot of the project (WP-96) the export packages: its inputs must then\nbe the snapshot's entries, annotations at the snapshot's revisions (which may be older than\ntheir current ones, and tombstones the retention purge kept).",
+            "title": "Snapshot"
+          },
           "statement": {
             "$ref": "#/components/schemas/SignedStatement",
             "description": "The export statement the admin signed (YGG1 1.3 \u00a76.3; review finding R1-H1): this ID,\nworker, destination, days and parameters. The export worker verifies it against the signed\nlog and refuses the export otherwise; the server checks that it is the caller's, an admin's\nof the log, and names this export."
@@ -3846,6 +3861,19 @@
             "title": "Size",
             "type": "integer"
           },
+          "snapshot": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dataset snapshot it packages (WP-96), while that snapshot exists.",
+            "title": "Snapshot"
+          },
           "started": {
             "anyOf": [
               {
@@ -3910,6 +3938,7 @@
           "parts",
           "link",
           "linkProtected",
+          "snapshot",
           "parameters",
           "error",
           "location",
@@ -4041,7 +4070,7 @@
                 "type": "null"
               }
             ],
-            "description": "For annotations (required): the current revision, whose payload the admin's client\nverified.",
+            "description": "For annotations (required): the current revision, whose payload the admin's client\nverified; for an export of a snapshot, the revision the snapshot names.",
             "title": "Revision"
           }
         },
@@ -4388,6 +4417,19 @@
             "title": "Size",
             "type": "integer"
           },
+          "snapshot": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dataset snapshot it packages (WP-96), while that snapshot exists.",
+            "title": "Snapshot"
+          },
           "started": {
             "anyOf": [
               {
@@ -4440,7 +4482,8 @@
           "size",
           "parts",
           "link",
-          "linkProtected"
+          "linkProtected",
+          "snapshot"
         ],
         "title": "ExportOut",
         "type": "object"
@@ -9937,6 +9980,382 @@
           "slots"
         ],
         "title": "Slots",
+        "type": "object"
+      },
+      "SnapshotAnnotationPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The snapshot's annotations at its revisions, with the status each had then. Tombstones\n(deleted since) are included while they are kept; purged ones are left out.",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "SnapshotAnnotationPage",
+        "type": "object"
+      },
+      "SnapshotCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "annotation": {
+            "default": 0,
+            "title": "Annotation",
+            "type": "integer"
+          },
+          "asset": {
+            "default": 0,
+            "title": "Asset",
+            "type": "integer"
+          },
+          "patient": {
+            "default": 0,
+            "title": "Patient",
+            "type": "integer"
+          },
+          "series": {
+            "default": 0,
+            "title": "Series",
+            "type": "integer"
+          },
+          "study": {
+            "default": 0,
+            "title": "Study",
+            "type": "integer"
+          }
+        },
+        "title": "SnapshotCounts",
+        "type": "object"
+      },
+      "SnapshotCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consensus": {
+            "description": "Whether a recorded consensus replaced, on its task and target, the readers' annotations it\ncombines.",
+            "title": "Consensus",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The snapshot's ID, chosen by the admin's client: its statement and notes are bound to it.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifestVersion": {
+            "description": "The manifest version the snapshot is made under: the project's current one.",
+            "minimum": 1.0,
+            "title": "Manifestversion",
+            "type": "integer"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/EncryptedText",
+            "description": "The name and notes (JSON `{\"name\", \"notes\"}`) as a `project-text` small object whose `id` is\nthe snapshot's, at the current epoch."
+          }
+        },
+        "required": [
+          "id",
+          "manifestVersion",
+          "consensus",
+          "notes"
+        ],
+        "title": "SnapshotCreateRequest",
+        "type": "object"
+      },
+      "SnapshotEntriesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotEntryIn"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "SnapshotEntriesRequest",
+        "type": "object"
+      },
+      "SnapshotEntriesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "Objects this request added (those already held are not counted again).",
+            "title": "Added",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Objects in the snapshot now.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "total"
+        ],
+        "title": "SnapshotEntriesResponse",
+        "type": "object"
+      },
+      "SnapshotEntryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExportInputKind"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For annotations (required): the current revision.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "SnapshotEntryIn",
+        "type": "object"
+      },
+      "SnapshotEntryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExportInputKind"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The annotation's revision (annotations only).",
+            "title": "Revision"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnnotationStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The annotation's status when the snapshot was made (annotations only)."
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The annotation's task ID, while the annotation is not purged (annotations only).",
+            "title": "Task"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "revision",
+          "status",
+          "task"
+        ],
+        "title": "SnapshotEntryOut",
+        "type": "object"
+      },
+      "SnapshotEntryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotEntryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "SnapshotEntryPage",
+        "type": "object"
+      },
+      "SnapshotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "consensus": {
+            "title": "Consensus",
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SnapshotCounts",
+            "description": "Entries per kind (fixed once sealed)."
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "createdBy": {
+            "format": "uuid",
+            "title": "Createdby",
+            "type": "string"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifestVersion": {
+            "title": "Manifestversion",
+            "type": "integer"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/EncryptedText"
+          },
+          "sealed": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was sealed; null for a draft.",
+            "title": "Sealed"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement its admin signed; null for a draft."
+          }
+        },
+        "required": [
+          "id",
+          "createdBy",
+          "created",
+          "sealed",
+          "manifestVersion",
+          "consensus",
+          "notes",
+          "entries",
+          "counts",
+          "statement"
+        ],
+        "title": "SnapshotOut",
+        "type": "object"
+      },
+      "SnapshotPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page (older snapshots); null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "SnapshotPage",
+        "type": "object"
+      },
+      "SnapshotSealRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "statement": {
+            "$ref": "#/components/schemas/SignedStatement",
+            "description": "The snapshot statement the caller signed (YGG1 1.6 \u00a76.4) over the entries the draft holds,\nits manifest version, consensus flag and notes."
+          }
+        },
+        "required": [
+          "statement"
+        ],
+        "title": "SnapshotSealRequest",
         "type": "object"
       },
       "StartOver": {
@@ -21823,6 +22242,625 @@
         "summary": "Update Site",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/snapshots": {
+      "get": {
+        "description": "The project's snapshots, drafts included, newest first.",
+        "operationId": "snapshots_list_snapshots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Snapshots",
+        "tags": [
+          "snapshots"
+        ]
+      },
+      "post": {
+        "description": "Make a draft snapshot, to be filled with entries and sealed.",
+        "operationId": "snapshots_create_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Snapshot",
+        "tags": [
+          "snapshots"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}": {
+      "delete": {
+        "description": "Delete a snapshot (or a draft). Exports made of it keep their archives and inputs.",
+        "operationId": "snapshots_delete_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Snapshot",
+        "tags": [
+          "snapshots"
+        ]
+      },
+      "get": {
+        "operationId": "snapshots_get_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Snapshot",
+        "tags": [
+          "snapshots"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}/annotations": {
+      "get": {
+        "description": "A page of the snapshot's annotations at the revisions it names, in ID order, each with the\nstatus it had when the snapshot was made: what an export of the snapshot reads.",
+        "operationId": "snapshots_list_snapshot_annotations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotAnnotationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Snapshot Annotations",
+        "tags": [
+          "snapshots"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}/entries": {
+      "get": {
+        "description": "A page of the snapshot's entries in object ID order: what its statement signs.",
+        "operationId": "snapshots_list_entries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "description": "Only entries of this kind.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExportInputKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only entries of this kind.",
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotEntryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Entries",
+        "tags": [
+          "snapshots"
+        ]
+      },
+      "post": {
+        "description": "Add objects to a draft snapshot (at most 10,000 per request).",
+        "operationId": "snapshots_add_entries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotEntriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotEntriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Add Entries",
+        "tags": [
+          "snapshots"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}:seal": {
+      "post": {
+        "description": "Seal a draft with the statement its admin signed; it is fixed from then on.",
+        "operationId": "snapshots_seal_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotSealRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Seal Snapshot",
+        "tags": [
+          "snapshots"
         ]
       }
     },

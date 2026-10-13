@@ -32,11 +32,16 @@ import {
   type ExportStatement,
   encodeExportStatement,
   encodeJobStatement,
+  encodeSnapshotStatement,
+  entriesDigest,
   grantsDigest,
   type JobStatement,
+  type SnapshotEntry,
+  type SnapshotStatement,
   type StatementGrant,
   signExportStatement,
   signJobStatement,
+  signSnapshotStatement,
   statementHash,
   statementParameters,
 } from "../src/statement.ts";
@@ -1149,6 +1154,244 @@ function pick(vector: { statement: string; signature: string }) {
   return { statement: vector.statement, signature: vector.signature };
 }
 if (encodeJobStatement(jobFields()).length !== jobBytes.length) throw new Error("job encoding");
+
+// Signed snapshot statements (§6.4, YGG1 1.6; WP-96).
+
+const snapshotIds = {
+  snapshot: "0190f8a6-8000-7000-8000-000000000001",
+  annotation: "0190f8a6-8000-7000-8000-000000000002",
+};
+const snapshotEntries: SnapshotEntry[] = [
+  { kind: "series", id: ids.series, revision: 0 },
+  { kind: "patient", id: ids.patient, revision: 0 },
+  { kind: "annotation", id: snapshotIds.annotation, revision: 3 },
+  { kind: "asset", id: ids.asset, revision: 0 },
+];
+const snapshotDigest = entriesDigest(snapshotEntries);
+const notesCiphertext = seeded("v1.6 snapshot notes", 83);
+const snapshotFields = (over: Partial<SnapshotStatement> = {}): SnapshotStatement => ({
+  root,
+  snapshotId: snapshotIds.snapshot,
+  signer: signers.bob.userId,
+  manifestVersion: 4,
+  consensus: true,
+  entries: snapshotDigest,
+  notes: sha256(notesCiphertext),
+  ...over,
+});
+const hexDigest = (d: { count: number; sha256: Uint8Array }) => ({
+  count: d.count,
+  sha256: toHex(d.sha256),
+});
+function snapshotVector(name: string, signer: Signer, over: Partial<SnapshotStatement> = {}) {
+  const fields = snapshotFields({ signer: signers[signer].userId, ...over });
+  const signed = signSnapshotStatement(signers[signer].keys.ed25519.privateKey, fields);
+  return {
+    name,
+    seed: toHex(signers[signer].keys.ed25519.privateKey),
+    fields: {
+      snapshotId: fields.snapshotId,
+      signer: fields.signer,
+      manifestVersion: fields.manifestVersion,
+      consensus: fields.consensus,
+      entries: hexDigest(fields.entries),
+      notes: toHex(fields.notes),
+    },
+    statement: toHex(signed.statement),
+    signature: toHex(signed.signature),
+  };
+}
+const snapshotApplied = snapshotVector("consensus-applied", "bob");
+const snapshotOpinions = snapshotVector("opinions", "bob", {
+  consensus: false,
+  manifestVersion: 1,
+});
+const snapshotBytes = fromHex(snapshotApplied.statement);
+// Offsets: domain 13, version 1, root 32, snapshot 16, signer 16 = 78; version 4; flag; count 4.
+const SNAPSHOT_FLAG_AT = 78 + 4;
+const SNAPSHOT_COUNT_AT = SNAPSHOT_FLAG_AT + 1;
+if (snapshotBytes.length !== 151) throw new Error("snapshot encoding");
+write("snapshot-statements.json", {
+  description:
+    "YGG1 1.6 signed snapshot statements (specs/ygg1 §6.4, §9.3). Statements are verified against the state keys-log.json's entries replay to (`root` that state's root; bob, with his keys after the reset, is its only admin; alice is a member; carol was removed; dave never joined). `entries` lists a snapshot's objects in any order; `entriesDigest` is their count and the SHA-256 of their encodings `u8(len(kind)) ‖ kind ‖ objectId ‖ u32be(revision)` in object ID order. `notes` is the SHA-256 of `notesCiphertext`. A positive vector's `fields` encode to `statement` and its signer's `seed` signs it to `signature`. A negative vector verifies `base` with `expected` fields merged over the base's (or `root` replacing the state's root), or with `statement` and/or `signature` replaced, and expects `error`. `invalid.statement` lists fields an encoder MUST refuse and `invalid.entries` entry lists a digest MUST refuse (`invalid-argument`).",
+  root: toHex(root),
+  notesCiphertext: toHex(notesCiphertext),
+  entries: snapshotEntries,
+  entriesDigest: hexDigest(snapshotDigest),
+  positive: [snapshotApplied, snapshotOpinions],
+  negative: [
+    {
+      name: "another-snapshot",
+      base: "consensus-applied",
+      expected: { snapshotId: ids.other },
+      error: "rejected",
+    },
+    {
+      name: "another-manifest-version",
+      base: "consensus-applied",
+      expected: { manifestVersion: 5 },
+      error: "rejected",
+    },
+    {
+      name: "another-consensus",
+      base: "consensus-applied",
+      expected: { consensus: false },
+      error: "rejected",
+    },
+    {
+      name: "an-entry-missing",
+      base: "consensus-applied",
+      expected: { entries: hexDigest(entriesDigest(snapshotEntries.slice(1))) },
+      error: "rejected",
+    },
+    {
+      name: "another-revision",
+      base: "consensus-applied",
+      expected: {
+        entries: hexDigest(
+          entriesDigest(
+            snapshotEntries.map((e) => (e.kind === "annotation" ? { ...e, revision: 2 } : e)),
+          ),
+        ),
+      },
+      error: "rejected",
+    },
+    {
+      name: "another-notes",
+      base: "consensus-applied",
+      expected: { notes: toHex(sha256(exportCiphertext)) },
+      error: "rejected",
+    },
+    { name: "another-root", base: "consensus-applied", root: toHex(otherRoot), error: "rejected" },
+    {
+      name: "signer-not-admin",
+      base: "consensus-applied",
+      ...pick(snapshotVector("x", "alice")),
+      error: "rejected",
+    },
+    {
+      name: "signer-removed",
+      base: "consensus-applied",
+      ...pick(snapshotVector("x", "carol")),
+      error: "rejected",
+    },
+    {
+      name: "signer-never-a-member",
+      base: "consensus-applied",
+      ...pick(snapshotVector("x", "dave")),
+      error: "rejected",
+    },
+    {
+      name: "signer-old-key",
+      base: "consensus-applied",
+      ...pick(snapshotVector("x", "bobOldKey")),
+      error: "authentication-failed",
+    },
+    {
+      name: "flipped-signature",
+      base: "consensus-applied",
+      signature: flipHex(snapshotApplied.signature, 9),
+      error: "authentication-failed",
+    },
+    {
+      name: "consensus-changed-after-signing",
+      base: "consensus-applied",
+      statement: toHex(encodeSnapshotStatement(snapshotFields({ consensus: false }))),
+      expected: { consensus: false },
+      error: "authentication-failed",
+    },
+    {
+      name: "trailing-byte",
+      base: "consensus-applied",
+      statement: `${snapshotApplied.statement}00`,
+      error: "malformed",
+    },
+    {
+      name: "short",
+      base: "consensus-applied",
+      statement: snapshotApplied.statement.slice(0, -2),
+      error: "malformed",
+    },
+    {
+      name: "another-domain",
+      base: "consensus-applied",
+      statement: flipHex(snapshotApplied.statement, 6),
+      error: "malformed",
+    },
+    {
+      name: "another-version",
+      base: "consensus-applied",
+      statement: withByte(snapshotApplied.statement, 13, 2),
+      error: "malformed",
+    },
+    {
+      name: "export-statement",
+      base: "consensus-applied",
+      statement: exportHost.statement,
+      error: "malformed",
+    },
+    {
+      name: "manifest-version-zero",
+      base: "consensus-applied",
+      statement: toHex(
+        new Uint8Array([...snapshotBytes.slice(0, 78), 0, 0, 0, 0, ...snapshotBytes.slice(82)]),
+      ),
+      error: "malformed",
+    },
+    {
+      name: "bad-consensus-flag",
+      base: "consensus-applied",
+      statement: withByte(snapshotApplied.statement, SNAPSHOT_FLAG_AT, 2),
+      error: "malformed",
+    },
+    {
+      name: "no-entries",
+      base: "consensus-applied",
+      statement: toHex(
+        new Uint8Array([
+          ...snapshotBytes.slice(0, SNAPSHOT_COUNT_AT),
+          0,
+          0,
+          0,
+          0,
+          ...snapshotBytes.slice(SNAPSHOT_COUNT_AT + 4),
+        ]),
+      ),
+      error: "malformed",
+    },
+  ],
+  invalid: {
+    statement: [
+      { name: "manifest-version-zero", fields: { manifestVersion: 0 } },
+      {
+        name: "no-entries",
+        fields: { entries: { count: 0, sha256: toHex(snapshotDigest.sha256) } },
+      },
+      {
+        name: "short-entries-digest",
+        fields: { entries: { count: 4, sha256: toHex(snapshotDigest.sha256.subarray(0, 31)) } },
+      },
+      {
+        name: "short-notes-hash",
+        fields: { notes: toHex(sha256(notesCiphertext).subarray(0, 31)) },
+      },
+      {
+        name: "snapshot-id-not-v7",
+        fields: { snapshotId: "0190f8a6-1000-4000-8000-000000000001" },
+      },
+    ],
+    entries: [
+      { name: "none", entries: [] },
+      { name: "listed-twice", entries: [snapshotEntries[0], snapshotEntries[0]] },
+      {
+        name: "annotation-at-revision-zero",
+        entries: [{ kind: "annotation", id: snapshotIds.annotation, revision: 0 }],
+      },
+      { name: "series-at-a-revision", entries: [{ kind: "series", id: ids.series, revision: 1 }] },
+      { name: "unknown-kind", entries: [{ kind: "region", id: ids.series, revision: 0 }] },
+    ],
+  },
+});
 
 // Processor output signatures (§6.2): version 1 (1.1) and version 2 (1.3), sealed to epoch 2, at
 // which keys-log.json removes its processor (§6.2: an output of a later epoch is rejected).

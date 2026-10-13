@@ -154,6 +154,11 @@ class Export(IdMixin, TimestampMixin, Base):
     location: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """`worker` destination: where the worker stored the archive, a signed `job-log` small
     object bound to the project and the export (`JobError`'s shape); opaque to the server."""
+    snapshot_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("snapshots.id", ondelete="SET NULL")
+    )
+    """The dataset snapshot it packages (WP-96): its inputs are the snapshot's entries, annotations
+    at the snapshot's revisions (which may be older than their current ones)."""
 
 
 class ExportPart(Base):
@@ -265,3 +270,7 @@ class BundledWorker(Base):
     """When it first announced these keys."""
     announced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     """Its latest announcement (each start)."""
+
+
+# An export may name a dataset snapshot (WP-96): its table must be mapped wherever exports are.
+import ygg_api.snapshots.models  # noqa: E402, F401

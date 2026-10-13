@@ -2827,6 +2827,116 @@ export interface paths {
         patch: operations["projects_update_site"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Snapshots
+         * @description The project's snapshots, drafts included, newest first.
+         */
+        get: operations["snapshots_list_snapshots"];
+        put?: never;
+        /**
+         * Create Snapshot
+         * @description Make a draft snapshot, to be filled with entries and sealed.
+         */
+        post: operations["snapshots_create_snapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Snapshot */
+        get: operations["snapshots_get_snapshot"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Snapshot
+         * @description Delete a snapshot (or a draft). Exports made of it keep their archives and inputs.
+         */
+        delete: operations["snapshots_delete_snapshot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Snapshot Annotations
+         * @description A page of the snapshot's annotations at the revisions it names, in ID order, each with the
+         *     status it had when the snapshot was made: what an export of the snapshot reads.
+         */
+        get: operations["snapshots_list_snapshot_annotations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Entries
+         * @description A page of the snapshot's entries in object ID order: what its statement signs.
+         */
+        get: operations["snapshots_list_entries"];
+        put?: never;
+        /**
+         * Add Entries
+         * @description Add objects to a draft snapshot (at most 10,000 per request).
+         */
+        post: operations["snapshots_add_entries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/snapshots/{snapshot_id}:seal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seal Snapshot
+         * @description Seal a draft with the statement its admin signed; it is fixed from then on.
+         */
+        post: operations["snapshots_seal_snapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/studies": {
         parameters: {
             query?: never;
@@ -3945,7 +4055,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -4708,6 +4818,13 @@ export interface components {
              */
             parameters: components["schemas"]["GrantedPayload"];
             /**
+             * Snapshot
+             * @description A sealed dataset snapshot of the project (WP-96) the export packages: its inputs must then
+             *     be the snapshot's entries, annotations at the snapshot's revisions (which may be older than
+             *     their current ones, and tombstones the retention purge kept).
+             */
+            snapshot?: string | null;
+            /**
              * @description The export statement the admin signed (YGG1 1.3 §6.3; review finding R1-H1): this ID,
              *     worker, destination, days and parameters. The export worker verifies it against the signed
              *     log and refuses the export otherwise; the server checks that it is the caller's, an admin's
@@ -4799,6 +4916,11 @@ export interface components {
              * @description Bytes of the completed archive parts.
              */
             size: number;
+            /**
+             * Snapshot
+             * @description The dataset snapshot it packages (WP-96), while that snapshot exists.
+             */
+            snapshot: string | null;
             /** Started */
             started: string | null;
             /**
@@ -4875,7 +4997,7 @@ export interface components {
             /**
              * Revision
              * @description For annotations (required): the current revision, whose payload the admin's client
-             *     verified.
+             *     verified; for an export of a snapshot, the revision the snapshot names.
              */
             revision?: number | null;
         };
@@ -5038,6 +5160,11 @@ export interface components {
              * @description Bytes of the completed archive parts.
              */
             size: number;
+            /**
+             * Snapshot
+             * @description The dataset snapshot it packages (WP-96), while that snapshot exists.
+             */
+            snapshot: string | null;
             /** Started */
             started: string | null;
             status: components["schemas"]["ExportStatus"];
@@ -7843,6 +7970,185 @@ export interface components {
             expiresAt: string;
             /** Slots */
             slots: components["schemas"]["ygg_api__data__assets__Slot"][];
+        };
+        /** SnapshotAnnotationPage */
+        SnapshotAnnotationPage: {
+            /**
+             * Items
+             * @description The snapshot's annotations at its revisions, with the status each had then. Tombstones
+             *     (deleted since) are included while they are kept; purged ones are left out.
+             */
+            items: components["schemas"]["AnnotationOut"][];
+            /** Next */
+            next: string | null;
+        };
+        /** SnapshotCounts */
+        SnapshotCounts: {
+            /**
+             * Annotation
+             * @default 0
+             */
+            annotation: number;
+            /**
+             * Asset
+             * @default 0
+             */
+            asset: number;
+            /**
+             * Patient
+             * @default 0
+             */
+            patient: number;
+            /**
+             * Series
+             * @default 0
+             */
+            series: number;
+            /**
+             * Study
+             * @default 0
+             */
+            study: number;
+        };
+        /** SnapshotCreateRequest */
+        SnapshotCreateRequest: {
+            /**
+             * Consensus
+             * @description Whether a recorded consensus replaced, on its task and target, the readers' annotations it
+             *     combines.
+             */
+            consensus: boolean;
+            /**
+             * Id
+             * Format: uuid
+             * @description The snapshot's ID, chosen by the admin's client: its statement and notes are bound to it.
+             */
+            id: string;
+            /**
+             * Manifestversion
+             * @description The manifest version the snapshot is made under: the project's current one.
+             */
+            manifestVersion: number;
+            /**
+             * @description The name and notes (JSON `{"name", "notes"}`) as a `project-text` small object whose `id` is
+             *     the snapshot's, at the current epoch.
+             */
+            notes: components["schemas"]["EncryptedText"];
+        };
+        /** SnapshotEntriesRequest */
+        SnapshotEntriesRequest: {
+            /** Entries */
+            entries: components["schemas"]["SnapshotEntryIn"][];
+        };
+        /** SnapshotEntriesResponse */
+        SnapshotEntriesResponse: {
+            /**
+             * Added
+             * @description Objects this request added (those already held are not counted again).
+             */
+            added: number;
+            /**
+             * Total
+             * @description Objects in the snapshot now.
+             */
+            total: number;
+        };
+        /** SnapshotEntryIn */
+        SnapshotEntryIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ExportInputKind"];
+            /**
+             * Revision
+             * @description For annotations (required): the current revision.
+             */
+            revision?: number | null;
+        };
+        /** SnapshotEntryOut */
+        SnapshotEntryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ExportInputKind"];
+            /**
+             * Revision
+             * @description The annotation's revision (annotations only).
+             */
+            revision: number | null;
+            /** @description The annotation's status when the snapshot was made (annotations only). */
+            status: components["schemas"]["AnnotationStatus"] | null;
+            /**
+             * Task
+             * @description The annotation's task ID, while the annotation is not purged (annotations only).
+             */
+            task: string | null;
+        };
+        /** SnapshotEntryPage */
+        SnapshotEntryPage: {
+            /** Items */
+            items: components["schemas"]["SnapshotEntryOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page; null on the last.
+             */
+            next: string | null;
+        };
+        /** SnapshotOut */
+        SnapshotOut: {
+            /** Consensus */
+            consensus: boolean;
+            /** @description Entries per kind (fixed once sealed). */
+            counts: components["schemas"]["SnapshotCounts"];
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Createdby
+             * Format: uuid
+             */
+            createdBy: string;
+            /** Entries */
+            entries: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Manifestversion */
+            manifestVersion: number;
+            notes: components["schemas"]["EncryptedText"];
+            /**
+             * Sealed
+             * @description When it was sealed; null for a draft.
+             */
+            sealed: string | null;
+            /** @description The statement its admin signed; null for a draft. */
+            statement: components["schemas"]["SignedStatement"] | null;
+        };
+        /** SnapshotPage */
+        SnapshotPage: {
+            /** Items */
+            items: components["schemas"]["SnapshotOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page (older snapshots); null on the last.
+             */
+            next: string | null;
+        };
+        /** SnapshotSealRequest */
+        SnapshotSealRequest: {
+            /**
+             * @description The snapshot statement the caller signed (YGG1 1.6 §6.4) over the entries the draft holds,
+             *     its manifest version, consensus flag and notes.
+             */
+            statement: components["schemas"]["SignedStatement"];
         };
         /**
          * StartOver
@@ -15199,6 +15505,356 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_list_snapshots: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_create_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_get_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                snapshot_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_delete_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                snapshot_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_list_snapshot_annotations: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                snapshot_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotAnnotationPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_list_entries: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                /** @description Only entries of this kind. */
+                kind?: components["schemas"]["ExportInputKind"] | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                snapshot_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotEntryPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_add_entries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                snapshot_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotEntriesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotEntriesResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshots_seal_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                snapshot_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotSealRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"];
                 };
             };
             /** @description Client error */

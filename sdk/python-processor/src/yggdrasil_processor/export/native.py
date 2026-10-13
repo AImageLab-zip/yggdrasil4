@@ -105,6 +105,8 @@ class Parameters:
     card: dict[str, str] = field(default_factory=dict)
     texts: dict[str, str] = field(default_factory=dict)
     """Encrypted manifest texts the admin's client opened, by ``EncryptedText`` ID."""
+    snapshot: dict[str, Any] | None = None
+    """The dataset snapshot the export packages (WP-96), as the admin's client verified it."""
 
     def labels_of(self, task: str) -> set[str] | None:
         """The labels selected for ``task``; None when every label is."""
@@ -126,7 +128,7 @@ class Parameters:
     def parse(cls, raw: Any) -> Parameters:
         if not isinstance(raw, dict):
             raise ParameterError("the parameters are a JSON object")
-        known = {"formats", "names", "tasks", "statuses", "licence", "card", "texts"}
+        known = {"formats", "names", "tasks", "statuses", "licence", "card", "texts", "snapshot"}
         if unknown := sorted(set(raw) - known):
             raise ParameterError(f"unknown parameters: {', '.join(unknown)}")
         formats = _local_ids(raw.get("formats"), "formats")
@@ -170,7 +172,41 @@ class Parameters:
             if not isinstance(key, str) or not _UUID.match(key):
                 raise ParameterError("texts are keyed by EncryptedText IDs")
             _text(value, "a text", 20_000)
-        return cls(formats, names, tasks, list(statuses), licence, card, dict(texts))
+        snapshot = _snapshot(raw.get("snapshot"))
+        return cls(formats, names, tasks, list(statuses), licence, card, dict(texts), snapshot)
+
+
+_SNAPSHOT_KEYS = (
+    "id",
+    "name",
+    "created",
+    "signer",
+    "manifestVersion",
+    "consensus",
+    "statementSha256",
+)
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def _snapshot(raw: Any) -> dict[str, Any] | None:
+    """The parameters' ``snapshot`` (``ExportSnapshot``), in the schema's key order."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != set(_SNAPSHOT_KEYS):
+        raise ParameterError(f"snapshot holds {', '.join(_SNAPSHOT_KEYS)}")
+    for key in ("id", "signer"):
+        if not isinstance(raw[key], str) or not _UUID.match(raw[key]):
+            raise ParameterError(f"snapshot.{key} is a UUID")
+    _text(raw["name"], "snapshot.name", 200)
+    _text(raw["created"], "snapshot.created", 64)
+    version = raw["manifestVersion"]
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise ParameterError("snapshot.manifestVersion is a positive integer")
+    if not isinstance(raw["consensus"], bool):
+        raise ParameterError("snapshot.consensus is a boolean")
+    if not isinstance(raw["statementSha256"], str) or not _SHA256.match(raw["statementSha256"]):
+        raise ParameterError("snapshot.statementSha256 is 64 lowercase hexadecimal digits")
+    return {key: raw[key] for key in _SNAPSHOT_KEYS}
 
 
 def safe_segment(text: Any) -> str | None:
@@ -453,6 +489,21 @@ def card_markdown(card: Mapping[str, Any]) -> bytes:
     lines += [f"- `{f}`: {_FORMAT_NAMES.get(f, f)}" for f in card["formats"]]
     names = "pseudonym codes and labels" if card["names"] == "pseudonyms" else "IDs"
     lines += ["", f"Folders under `data/` are named by {names}."]
+    if snapshot := card.get("snapshot"):
+        applied = (
+            "consensus applied: a recorded consensus replaces the readers' annotations it combines"
+            if snapshot["consensus"]
+            else "every reader's annotation kept"
+        )
+        lines += [
+            "",
+            "## Snapshot",
+            "",
+            f"Dataset snapshot **{snapshot['name']}** (`{snapshot['id']}`), sealed "
+            f"{snapshot['created']} by `{snapshot['signer']}` under manifest version "
+            f"{snapshot['manifestVersion']}, {applied}. Its annotations are at the revisions the "
+            f"snapshot names. Signed statement SHA-256: `{snapshot['statementSha256']}`.",
+        ]
     lines += ["", "## Sites", ""]
     lines += [f"- {site['name']}: {site['patients']} patients" for site in card["sites"]] or [
         "- None"

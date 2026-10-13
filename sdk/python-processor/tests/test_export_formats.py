@@ -1266,3 +1266,41 @@ def test_dictated_text_columns() -> None:
     }
     meta = {"kind": "asset", "format": "attachment", "mediaType": "audio/wav"}
     assert native.asset_suffix(meta) == ".wav"
+
+
+SNAPSHOT = {
+    "id": "0192f0c4-0060-7a51-9b3e-5c2a1f0e0060",
+    "name": "v1.0",
+    "created": "2026-10-13T09:30:00Z",
+    "signer": "0192f0c4-0061-7a51-9b3e-5c2a1f0e0061",
+    "manifestVersion": 3,
+    "consensus": True,
+    "statementSha256": "ab" * 32,
+}
+
+
+def test_a_snapshot_export_names_its_snapshot(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    built = build(fake)
+    export = fake.add_export(built["objects"], {"formats": ["ygg-native"], "snapshot": SNAPSHOT})
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "ready"
+    (data,) = fake.parts[export].values()
+    files = files_of(data)
+    manifest = json.loads(files["manifest.json"])
+    card = json.loads(files["dataset-card.json"])
+    schema("urn:ygg:schema:export:manifest:1").validate(manifest)
+    schema("urn:ygg:schema:export:dataset-card:1").validate(card)
+    assert manifest["snapshot"] == SNAPSHOT
+    assert card["snapshot"] == SNAPSHOT
+    assert "Dataset snapshot **v1.0**" in files["dataset-card.md"].decode()
+    assert "consensus applied" in files["dataset-card.md"].decode()
+
+
+def test_a_bad_snapshot_fails_the_export(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    built = build(fake)
+    bad = {**SNAPSHOT, "statementSha256": "AB" * 32}
+    export = fake.add_export(built["objects"], {"formats": ["ygg-native"], "snapshot": bad})
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "failed"

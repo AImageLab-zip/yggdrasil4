@@ -45,6 +45,7 @@ import {
   draftStoreKey,
   type EpochKey,
   type EpochWrap,
+  entriesDigest,
   epochSecret,
   generateIdentity,
   grantsDigest,
@@ -74,6 +75,7 @@ import {
   type SignedStatement,
   type SlotKind,
   type SlotSecret,
+  type SnapshotEntry,
   type StatementTarget,
   type StoredKeys,
   sealApproval,
@@ -85,10 +87,12 @@ import {
   signExportStatement,
   signJobStatement,
   signRecord,
+  signSnapshotStatement,
   statementParameters,
   trustStoreKey,
   unlockBundle,
   uuidv7,
+  verifySnapshotStatement,
   wrapEpochKeyFor,
   wrapEpochKeyForProcessor,
   Ygg1Error,
@@ -2413,6 +2417,77 @@ export function createKeyService() {
             fields.grants.map(({ object, epoch, key }) => ({ objectId: object, epoch, key })),
           ),
       });
+    },
+
+    /**
+     * The snapshot statement this admin signs when freezing a dataset release (YGG1 1.6 §6.4;
+     * WP-96): the snapshot's ID, the manifest version, whether consensus was applied, the count
+     * and digest of its entries (`entriesDigest`, computed by the page from the objects it lists)
+     * and the SHA-256 of its sealed notes, under the root of the verified log. The server checks
+     * it against the entries it holds; readers verify it again before they trust the list.
+     */
+    async signSnapshotStatement(
+      projectId: string,
+      fields: {
+        readonly snapshotId: string;
+        readonly manifestVersion: number;
+        readonly consensus: boolean;
+        /** Every object the snapshot holds (annotations at their revision, others at 0). */
+        readonly entries: readonly SnapshotEntry[];
+        /** The sealed notes (the `project-text` small object's bytes). */
+        readonly notes: Uint8Array<ArrayBuffer>;
+      },
+    ): Promise<SignedStatement> {
+      const { identity, userId } = requireUnlocked();
+      const { state } = requireProject(projectId).trust;
+      if (state.members.get(userId)?.role !== "admin") {
+        throw keyError("record-refused", "only an admin of the verified log makes a snapshot");
+      }
+      const notes = new Uint8Array(await crypto.subtle.digest("SHA-256", fields.notes));
+      return signSnapshotStatement(identity.ed25519.privateKey, {
+        root: state.root,
+        snapshotId: fields.snapshotId,
+        signer: userId,
+        manifestVersion: fields.manifestVersion,
+        consensus: fields.consensus,
+        entries: entriesDigest(fields.entries),
+        notes,
+      });
+    },
+
+    /**
+     * Checks a snapshot's statement (YGG1 1.6 §6.4) against the verified log and what the server
+     * lists: the entries' count and digest, the manifest version, the consensus flag and the
+     * sealed notes. Returns the signer, or why it does not verify (a signer removed, demoted or
+     * given new keys since no longer verifies: §6.4).
+     */
+    async verifySnapshotStatement(
+      projectId: string,
+      signed: SignedStatement,
+      expected: {
+        readonly snapshotId: string;
+        readonly manifestVersion: number;
+        readonly consensus: boolean;
+        /** The entries the server lists. */
+        readonly entries: readonly SnapshotEntry[];
+        readonly notes: Uint8Array<ArrayBuffer>;
+      },
+    ): Promise<{ readonly signer: string } | { readonly error: string }> {
+      const { state } = requireProject(projectId).trust;
+      const notes = new Uint8Array(await crypto.subtle.digest("SHA-256", expected.notes));
+      try {
+        const verified = verifySnapshotStatement(state, signed, {
+          snapshotId: expected.snapshotId,
+          manifestVersion: expected.manifestVersion,
+          consensus: expected.consensus,
+          entries: entriesDigest(expected.entries),
+          notes,
+        });
+        return { signer: verified.signer };
+      } catch (error) {
+        if (error instanceof Ygg1Error) return { error: error.code };
+        throw error;
+      }
     },
 
     /**

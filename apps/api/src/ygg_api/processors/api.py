@@ -18,7 +18,7 @@ import asyncio
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Protocol
@@ -521,9 +521,14 @@ async def input_objects(
     inputs: Sequence[GivenInput],
     storage: Storage,
     settings: Settings,
+    *,
+    statuses: Mapping[uuid.UUID, AnnotationStatus] | None = None,
 ) -> list[InputObject]:
     """Those of ``inputs`` that still exist, with their ciphertext, key access and, for assets,
-    a presigned GET; grouped by kind, each kind in ID order. Jobs and exports share it."""
+    a presigned GET; grouped by kind, each kind in ID order. Jobs and exports share it.
+
+    With ``statuses`` (an export of a snapshot, WP-96), the annotations it names are read even
+    as tombstones, each with that status in its envelope: what the snapshot froze."""
     given = {item.object_id: item for item in inputs}
     by_kind: dict[InputKind, list[uuid.UUID]] = defaultdict(list)
     for item in given.values():
@@ -617,8 +622,11 @@ async def input_objects(
                 select(Annotation).where(
                     Annotation.project_id == project.id,
                     Annotation.id.in_(by_kind[InputKind.ANNOTATION]),
-                    # Exports may include archived annotations (WP-95).
-                    annotation_service.kept(),
+                    # Exports may include archived annotations (WP-95), and a snapshot's
+                    # tombstones while the retention purge keeps them (WP-96).
+                    annotation_service.kept()
+                    if statuses is None
+                    else Annotation.id.in_(list(statuses)),
                 )
             )
         }
@@ -646,9 +654,12 @@ async def input_objects(
         for revision in revisions:
             annotation = annotations[revision.annotation_id]
             writer = writers.get(revision.job_id) if revision.job_id is not None else None
+            shown = envelope(annotation, revision)
+            if statuses is not None:
+                shown = shown.model_copy(update={"status": statuses[annotation.id]})
             objects.append(
                 AnnotationObject(
-                    envelope=envelope(annotation, revision),
+                    envelope=shown,
                     payload=revision.payload,
                     key=_key(
                         revision.epoch, revision.key_mode, revision.sealed_key, given[annotation.id]

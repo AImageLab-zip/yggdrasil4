@@ -77,6 +77,52 @@
       },
       "additionalProperties": false
     },
+    "snapshot": {
+      "title": "ExportSnapshot",
+      "description": "When the export packages a dataset snapshot (WP-96, specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "created",
+        "signer",
+        "manifestVersion",
+        "consensus",
+        "statementSha256"
+      ],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "name": {
+          "description": "The snapshot's name as its admin gave it (for example `v1.0`).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "created": {
+          "description": "When the snapshot was sealed.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+        },
+        "signer": {
+          "description": "The user ID of the admin who signed the snapshot's statement.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "manifestVersion": {
+          "description": "The manifest version the snapshot was made under.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "consensus": {
+          "description": "Whether a recorded consensus replaced the readers' annotations it combines.",
+          "type": "boolean"
+        },
+        "statementSha256": {
+          "description": "The SHA-256 of the snapshot's signed statement, lowercase hexadecimal.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
     "texts": {
       "description": "Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines (WP-54g). The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.",
       "type": "object",

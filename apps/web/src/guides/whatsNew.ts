@@ -24,4 +24,6 @@ export const WHATS_NEW: readonly WhatsNew[] = [
   { id: "statistics", tour: TOURS["whats-new.statistics"] },
   // WP-95: manifest edits migrate or archive what annotations use; the Archive page.
   { id: "migration", tour: TOURS["whats-new.migration"] },
+  // WP-96: dataset snapshots.
+  { id: "snapshots", tour: TOURS["whats-new.snapshots"] },
 ];
