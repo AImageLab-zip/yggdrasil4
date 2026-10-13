@@ -151,7 +151,8 @@
         "id": { "$ref": "#/$defs/localId" },
         "name": { "$ref": "#/$defs/name" },
         "code": { "$ref": "#/$defs/ontologyCode" },
-        "guideline": { "$ref": "#/$defs/text" }
+        "guideline": { "$ref": "#/$defs/text" },
+        "examples": { "$ref": "#/$defs/exampleImages" }
       },
       "additionalProperties": false
     },
@@ -165,7 +166,25 @@
         "name": { "$ref": "#/$defs/name" },
         "color": { "$ref": "#/$defs/color" },
         "code": { "$ref": "#/$defs/ontologyCode" },
-        "guideline": { "$ref": "#/$defs/text" }
+        "guideline": { "$ref": "#/$defs/text" },
+        "examples": { "$ref": "#/$defs/exampleImages" }
+      },
+      "additionalProperties": false
+    },
+    "exampleImages": {
+      "title": "ExampleImages",
+      "description": "Example images of an option, level or label, shown on its guideline card (spec §12; since 1.20.0, WP-94). Each is an encrypted asset of role `example`, which belongs to the project rather than to a patient's series: a PNG or JPEG picture a project admin added.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/exampleImage" }
+    },
+    "exampleImage": {
+      "title": "ExampleImage",
+      "type": "object",
+      "required": ["asset"],
+      "properties": {
+        "asset": { "description": "The example asset's ID.", "$ref": "#/$defs/uuid" }
       },
       "additionalProperties": false
     },

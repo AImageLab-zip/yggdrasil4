@@ -69,6 +69,8 @@ const messages = defineMessages({
   noTasks: { id: "admin.project.noTasks", defaultMessage: "No published tasks." },
   derived: { id: "admin.project.derived", defaultMessage: "derived" },
   source: { id: "admin.project.source", defaultMessage: "source" },
+  thumbnail: { id: "admin.project.thumbnail", defaultMessage: "thumbnails" },
+  example: { id: "admin.project.example", defaultMessage: "example images" },
   email: { id: "admin.project.email", defaultMessage: "Email" },
   role: { id: "admin.project.role", defaultMessage: "Role" },
   state: { id: "admin.project.state", defaultMessage: "State" },
@@ -196,8 +198,7 @@ function Usage({
       <span>
         <span className="font-mono">{share.modality}</span>{" "}
         <span className="text-fg-muted">
-          {share.plugin} ·{" "}
-          {intl.formatMessage(share.role === "derived" ? messages.derived : messages.source)}
+          {share.plugin} · {intl.formatMessage(messages[share.role])}
         </span>
       </span>
     ),

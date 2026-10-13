@@ -275,6 +275,15 @@ describe("Worklist", () => {
     await userEvent.click(screen.getByRole("button", { name: "Refresh the worklist" }));
     expect(onRefresh).toHaveBeenCalledOnce();
   });
+
+  test("draws each series' thumbnail before its name (WP-94)", () => {
+    const { tree } = renderWorklist({
+      selected: "se1",
+      thumbnail: (seriesId) => <span data-testid={`thumbnail-${seriesId}`} />,
+    });
+    const row = within(tree).getByRole("row", { name: /CT chest/ });
+    expect(within(row).getByTestId("thumbnail-se1")).toBeTruthy();
+  });
 });
 
 describe("clinical form filters", () => {

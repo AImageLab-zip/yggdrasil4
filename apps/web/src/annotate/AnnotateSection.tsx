@@ -533,6 +533,7 @@ export function AnnotateSection({
           registry={registry}
           guideline={guidelines?.[task.id]}
           text={shown}
+          projectId={projectId}
         />
         {status && (
           <div className="flex items-center gap-2">
@@ -658,6 +659,7 @@ export function AnnotateSection({
                   registry={registry}
                   guideline={guidelines?.[task.id]}
                   text={shown}
+                  projectId={projectId}
                 />
                 <Proposals
                   task={task}
@@ -731,6 +733,7 @@ export function AnnotateSection({
                   registry={registry}
                   guideline={guidelines?.[task.id]}
                   text={shown}
+                  projectId={projectId}
                 />
                 <Proposals
                   task={task}

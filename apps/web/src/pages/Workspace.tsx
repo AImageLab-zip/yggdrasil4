@@ -59,6 +59,7 @@ import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
+import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate, progress } from "../workspace/worklist.ts";
 
@@ -721,6 +722,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         onViewChange={setView}
         syncing={index.isFetching}
         onRefresh={() => void index.refetch()}
+        thumbnail={(seriesId) => <SeriesThumbnail projectId={project.id} seriesId={seriesId} />}
         form={{
           controls: formControls,
           types: formTypes,

@@ -37,4 +37,14 @@ describe("itemGuidelines", () => {
     expect(removed.labels[0]).toEqual({ id: "core", name: "Core", color: "#E5484D" });
     expect(config.labels[0]?.guideline).toBe("Necrosis.");
   });
+
+  it("sets and removes one item's example images (WP-94)", () => {
+    const example = { asset: "01a135a8-f194-718d-a801-c51a8162bd5f" };
+    const set = guidelines.withExamples(config, "core", [example]);
+    expect(guidelines.items(set)[0]?.examples).toEqual([example]);
+    expect(set.labels[1]).toEqual(config.labels[1]);
+    const removed = guidelines.withExamples(set, "core", []);
+    expect(removed.labels[0]).toEqual(config.labels[0]);
+    expect(guidelines.items(removed)[0]).not.toHaveProperty("examples");
+  });
 });

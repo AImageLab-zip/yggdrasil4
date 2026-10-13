@@ -6,6 +6,7 @@ export type {
   ConditionValue,
   ConfigEditorProps,
   GeometryType,
+  GuidelineExample,
   GuidelineItem,
   Guidelines,
   InputProps,

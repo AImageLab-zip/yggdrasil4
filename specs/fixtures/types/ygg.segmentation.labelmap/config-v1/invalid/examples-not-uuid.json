@@ -1,0 +1,10 @@
+{
+  "labels": [
+    {
+      "id": "core",
+      "name": "Necrotic core",
+      "color": "#E5484D",
+      "examples": [{ "asset": "core.png" }]
+    }
+  ]
+}

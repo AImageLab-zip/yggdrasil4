@@ -6,7 +6,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./accept": "./src/accept.ts"
+    "./accept": "./src/accept.ts",
+    "./thumbnail": "./src/thumbnail.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

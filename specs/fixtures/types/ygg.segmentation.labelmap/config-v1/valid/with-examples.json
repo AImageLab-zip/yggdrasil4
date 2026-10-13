@@ -1,0 +1,13 @@
+{
+  "labels": [
+    {
+      "id": "core",
+      "name": "Necrotic core",
+      "color": "#E5484D",
+      "examples": [
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd5f" },
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd60" }
+      ]
+    }
+  ]
+}

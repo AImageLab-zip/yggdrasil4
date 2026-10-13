@@ -16,6 +16,7 @@ import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
 import { readVolumeLayout } from "@yggdrasil/cornerstone/volume-file";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
+import { encodePng, thumbnailOf } from "@yggdrasil/ingest/thumbnail";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
   AssetMeta,
@@ -714,6 +715,12 @@ export async function runUpload(
       }
       run.written.add(geometryKey);
     }
+    const thumbnailKey = `thumbnail:${series.key}`;
+    if (!run.written.has(thumbnailKey)) {
+      await uploadThumbnail(series, seriesId);
+      run.written.add(thumbnailKey);
+      deps.changed?.();
+    }
     run.finished.add(series.key);
     run.uploaded.set(series.key, {
       patientId: owner.id,
@@ -723,6 +730,34 @@ export async function runUpload(
     });
     deps.changed?.();
     report("done");
+  }
+
+  /**
+   * The series' thumbnail (WP-94): its middle image's pixel preview with the series' masks, a
+   * small PNG sealed and uploaded as an asset of role `thumbnail`. Series without previews
+   * (volume files, videos, slides, meshes, signals, compressed DICOM) get none; a thumbnail that
+   * fails is left out, never failing the upload.
+   */
+  async function uploadThumbnail(series: PlanSeries, seriesId: string): Promise<void> {
+    const total = series.scanned.assets.length;
+    if (!series.scanned.pixels || total === 0) return;
+    try {
+      const preview = await host.preview(series, Math.floor(total / 2));
+      const thumbnail = thumbnailOf(preview, series.masks ?? []);
+      const png = await encodePng(thumbnail);
+      const source = await sealAssetSource(projectId, seriesId, png, {
+        kind: "asset",
+        format: "thumbnail",
+        mediaType: "image/png",
+        image: { width: thumbnail.width, height: thumbnail.height },
+      });
+      await uploadAssets(projectId, [{ ...source, slot: { ...source.slot, role: "thumbnail" } }], {
+        signal,
+      });
+    } catch (error) {
+      if (isAbort(error) || signal.aborted) throw error;
+      console.warn("No thumbnail for this series", error);
+    }
   }
 
   /** Whether the server holds asset `id` complete (and live). */

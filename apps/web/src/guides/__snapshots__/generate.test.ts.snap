@@ -18,7 +18,7 @@ exports[`the brain-tumour-mri template > generates the upload tour > upload brai
 
 exports[`the brain-tumour-mri template > generates the workspace tour > workspace brain-tumour-mri 1`] = `
 [
-  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-worklist | Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it.",
   "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
   "stack-picture | Crop, mirror or rotate this picture for every reader. The stored image is unchanged and shapes keep their place on it.",
   "video-bar | The player of videos and cine loops: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
@@ -60,7 +60,7 @@ exports[`the dental-cbct template > generates the upload tour > upload dental-cb
 
 exports[`the dental-cbct template > generates the workspace tour > workspace dental-cbct 1`] = `
 [
-  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-worklist | Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it.",
   "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
   "stack-picture | Crop, mirror or rotate this picture for every reader. The stored image is unchanged and shapes keep their place on it.",
   "video-bar | The player of videos and cine loops: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
@@ -102,7 +102,7 @@ exports[`the dermatology-photo template > generates the upload tour > upload der
 
 exports[`the dermatology-photo template > generates the workspace tour > workspace dermatology-photo 1`] = `
 [
-  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-worklist | Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it.",
   "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
   "stack-picture | Crop, mirror or rotate this picture for every reader. The stored image is unchanged and shapes keep their place on it.",
   "video-bar | The player of videos and cine loops: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
@@ -138,7 +138,7 @@ exports[`the forms-only template > generates the upload tour > upload forms-only
 
 exports[`the forms-only template > generates the workspace tour > workspace forms-only 1`] = `
 [
-  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-worklist | Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it.",
   "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
   "stack-picture | Crop, mirror or rotate this picture for every reader. The stored image is unchanged and shapes keep their place on it.",
   "video-bar | The player of videos and cine loops: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",

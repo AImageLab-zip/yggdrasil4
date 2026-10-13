@@ -54,6 +54,12 @@ class AssetRole(StrEnum):
     DERIVED = "derived"
     """Referenced by an annotation body (a labelmap, a processor output): filed under the
     annotation's target series but left out of its counts and listings (architecture §8)."""
+    THUMBNAIL = "thumbnail"
+    """A small picture of its series made by the uploader's client at ingest (WP-94): filed under
+    the series, left out of its counts and of the source listing (`role=thumbnail` lists them)."""
+    EXAMPLE = "example"
+    """An example image of a label guideline (WP-94): the project's, under no patient, series
+    or site; the manifest names it. Every member of any site may read it."""
 
 
 class ScopedRow(TimestampMixin):
@@ -183,9 +189,21 @@ class Asset(EncryptedRow, Base):
             ["patients.project_id", "patients.site_id", "patients.id"],
             name="fk_assets_patient",
         ),
-        CheckConstraint("num_nonnulls(series_id, study_id, patient_id) = 1", name="one_parent"),
-        CheckConstraint("role = 'derived' OR series_id IS NOT NULL", name="source_in_series"),
+        # An example image (WP-94) is the project's: no parent and no site.
+        CheckConstraint(
+            "num_nonnulls(series_id, study_id, patient_id) = (CASE role WHEN 'example' THEN 0"
+            " ELSE 1 END)",
+            name="one_parent",
+        ),
+        CheckConstraint(
+            "role IN ('derived', 'example') OR series_id IS NOT NULL", name="source_in_series"
+        ),
+        CheckConstraint("(role = 'example') = (site_id IS NULL)", name="example_no_site"),
     )
+
+    site_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)  # type: ignore[assignment]
+    """The site of the asset's parent; null only for an example image (WP-94), which belongs to
+    the project."""
 
     series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     """The series the asset is filed under; null only for a derived asset filed under a study or
@@ -206,7 +224,8 @@ class Asset(EncryptedRow, Base):
     role: Mapped[AssetRole] = mapped_column(
         enum_column(AssetRole), default=AssetRole.SOURCE, server_default=AssetRole.SOURCE.value
     )
-    """`source` (uploaded data) or `derived` (referenced by annotations); plaintext."""
+    """`source` (uploaded data), `derived` (referenced by annotations), `thumbnail` or `example`
+    (WP-94); plaintext."""
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When the purge deleted the object of this tombstoned asset (and aborted its upload)."""
     creator_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
@@ -228,6 +247,8 @@ class Asset(EncryptedRow, Base):
         """The row the asset is filed under, which its `enc_meta` is bound to (specs/ygg1 §4.1):
         its series, or an attachment's study or patient."""
         parent = self.series_id or self.study_id or self.patient_id
+        if parent is None and self.role is AssetRole.EXAMPLE:
+            return self.project_id  # The project's own (WP-94).
         if parent is None:  # The `one_parent` check rules it out.
             raise ValueError(f"Asset {self.id} has no parent.")
         return parent

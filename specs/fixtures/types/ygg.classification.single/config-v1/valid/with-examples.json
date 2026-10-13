@@ -1,0 +1,11 @@
+{
+  "options": [
+    {
+      "id": "benign",
+      "name": "Benign",
+      "guideline": "Smooth margins.",
+      "examples": [{ "asset": "01a135a8-f194-718d-a801-c51a8162bd5f" }]
+    },
+    { "id": "malignant", "name": "Malignant" }
+  ]
+}

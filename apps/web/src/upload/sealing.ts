@@ -87,15 +87,23 @@ export function containerReader(
 
 /**
  * Where an asset is filed: a series, or (an attachment, WP-84) a study or a patient. Its
- * `enc_meta` is bound to that row.
+ * `enc_meta` is bound to that row. An example image of a label guideline (WP-94) is the
+ * project's (`example`): filed under no row, its `enc_meta` is bound to the project's ID.
  */
 export type AssetParent =
   | { readonly seriesId: string }
   | { readonly studyId: string }
-  | { readonly patientId: string };
+  | { readonly patientId: string }
+  | { readonly example: true };
 
-const parentIdOf = (parent: AssetParent): string =>
-  "seriesId" in parent ? parent.seriesId : "studyId" in parent ? parent.studyId : parent.patientId;
+const parentIdOf = (projectId: string, parent: AssetParent): string =>
+  "seriesId" in parent
+    ? parent.seriesId
+    : "studyId" in parent
+      ? parent.studyId
+      : "patientId" in parent
+        ? parent.patientId
+        : projectId;
 
 /**
  * Seals a new asset of series `seriesId` (`id`: a fresh UUIDv7 unless given) under the current
@@ -113,13 +121,13 @@ export async function sealAssetSource(
   const filed = typeof parent === "string" ? { seriesId: parent } : parent;
   const worker = keyWorker();
   const sealed = await worker.sealAsset(projectId, id, transfer(plaintext, [plaintext.buffer]));
-  const encMeta = await sealMeta(projectId, id, meta, parentIdOf(filed));
+  const encMeta = await sealMeta(projectId, id, meta, parentIdOf(projectId, filed));
   if (encMeta.epoch !== sealed.epoch) throw staleEpoch();
   const header = await parseAssetHeader(sealed.header);
   return {
     slot: {
       id,
-      ...filed,
+      ...("example" in filed ? { role: "example" as const } : filed),
       size: sealed.size,
       sha256: toBase64(sealed.sha256),
       chunkSize: CHUNK_SIZE,

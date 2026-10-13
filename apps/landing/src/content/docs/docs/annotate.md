@@ -3,7 +3,7 @@ title: Annotating
 description: How work saves itself, how tasks, shapes, masks and region tasks are answered, and how reviewers accept or reject them.
 ---
 
-Annotators answer a project's **tasks** in the workspace: the worklist on the left, the images in the middle, and the task panel on the right. The project's manifest decides which tasks there are, at which level (patient, study, series or image) and with which labels. The workspace's guide (the **?** button, or the offer on a first visit) walks through the tasks of the item on screen, with their labels and keys.
+Annotators answer a project's **tasks** in the workspace: the worklist on the left, the images in the middle, and the task panel on the right. The project's manifest decides which tasks there are, at which level (patient, study, series or image) and with which labels. The workspace's guide (the **?** button, or the offer on a first visit) walks through the tasks of the item on screen, with their labels and keys. Series show a small thumbnail in the worklist when their pictures could be previewed at upload, and a task's **Guideline** cards show the admins' written guidance with example images of each option or label.
 
 ## Work saves itself
 

@@ -221,7 +221,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [91](wp-91-signals.md) | Signals: ECG and EEG (item 11) | 83 | M | done-with-followups |
 | [92](wp-92-voice-captions.md) | Voice captions: live speech-to-text (item 1) | 84, 86 | L | done-with-followups |
 | [93](wp-93-privacy-tools.md) | Pixel privacy tools (item 12) | 79 | M | done-with-followups |
-| [94](wp-94-thumbnails.md) | Thumbnails and label example images (item 18) | 79 | S | todo |
+| [94](wp-94-thumbnails.md) | Thumbnails and label example images (item 18) | 79 | S | done-with-followups |
 | [95](wp-95-annotation-migration.md) | Annotation migration on manifest edits (item 19) | 81 | M | todo |
 | [96](wp-96-snapshots.md) | Dataset snapshots (item 6) | 81 | M | todo |
 | [97](wp-97-standard-exports.md) | Exporter plugin API and standard exports (item 2, item 4) | 81 | L | todo |

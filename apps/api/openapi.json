@@ -1615,7 +1615,7 @@
           },
           "role": {
             "$ref": "#/components/schemas/AssetRole",
-            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient)."
+            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient); `thumbnail` for\na series' thumbnail, filed under it; `example` for an example image of a label guideline,\nfiled under no row (WP-94)."
           },
           "seriesId": {
             "anyOf": [
@@ -1840,9 +1840,17 @@
             "title": "Signature"
           },
           "siteId": {
-            "format": "uuid",
-            "title": "Siteid",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The site of the asset's parent; null for an example image (WP-94).",
+            "title": "Siteid"
           },
           "size": {
             "title": "Size",
@@ -1936,7 +1944,9 @@
       "AssetRole": {
         "enum": [
           "source",
-          "derived"
+          "derived",
+          "thumbnail",
+          "example"
         ],
         "title": "AssetRole",
         "type": "string"
@@ -2044,6 +2054,8 @@
           "series.delete",
           "asset.upload",
           "asset.delete",
+          "example.upload",
+          "example.delete",
           "annotation.create",
           "annotation.revise",
           "annotation.submit",
@@ -17081,7 +17093,7 @@
     },
     "/v1/projects/{project_id}/assets": {
       "get": {
-        "description": "The source assets the caller may see (of one series with `seriesId`), pending ones\nincluded. Derived assets are reached through the annotations that reference them.",
+        "description": "The source assets the caller may see (of one series with `seriesId`), pending ones\nincluded; with `role`, the series' thumbnails or the project's example images (WP-94)\ninstead. Derived assets are reached through the annotations that reference them.",
         "operationId": "data_list_assets",
         "parameters": [
           {
@@ -17109,6 +17121,21 @@
                 }
               ],
               "title": "Seriesid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "default": "source",
+              "enum": [
+                "source",
+                "thumbnail",
+                "example"
+              ],
+              "title": "Role",
+              "type": "string"
             }
           },
           {

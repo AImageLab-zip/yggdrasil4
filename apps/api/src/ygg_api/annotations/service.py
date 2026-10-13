@@ -183,7 +183,7 @@ async def _place(db: AsyncSession, scope: Scope, target: Target) -> Placement | 
                 return None
             asset, parent, patient_id = asset_row
             return Placement(
-                asset.site_id,
+                parent.site_id,
                 patient_id,
                 parent.study_id,
                 parent.id,

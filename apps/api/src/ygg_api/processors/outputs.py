@@ -286,7 +286,7 @@ async def _job_for_writing(
 
 
 async def _audit(
-    db: AsyncSession, action: str, caller: Caller, object_id: uuid.UUID, site_id: uuid.UUID
+    db: AsyncSession, action: str, caller: Caller, object_id: uuid.UUID, site_id: uuid.UUID | None
 ) -> None:
     await audit.append(
         db,

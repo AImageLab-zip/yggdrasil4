@@ -4,11 +4,27 @@
  * and uploaders will see them, and a live preview of the upload form and the task panel. Task
  * guidelines are written in the tasks step.
  */
+import { useQueryClient } from "@tanstack/react-query";
+import type { GuidelineExample } from "@yggdrasil/plugin-api";
 import type { Manifest, Text } from "@yggdrasil/specs";
-import { Tab, TabList, TabPanel, Tabs, TextArea, TextField } from "@yggdrasil/ui";
-import { useMemo, useState } from "react";
+import {
+  Button,
+  IconButton,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  TextArea,
+  TextField,
+} from "@yggdrasil/ui";
+import { ImagePlus, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import { ExampleImage } from "../guides/ExampleImage.tsx";
+import { ExampleRefused, MAX_EXAMPLES, storeExample } from "../guides/examples.ts";
 import { uploadTour, workspaceTour } from "../guides/generate.ts";
 import { resolveTour } from "../guides/resolve.ts";
 import { registry } from "../plugins.ts";
@@ -36,7 +52,7 @@ const messages = defineMessages({
   guidelinesText: {
     id: "wizard.guides.guidelinesText",
     defaultMessage:
-      "A guideline per option, level or label, shown as a card with the task. Task guidelines are written in the tasks step.",
+      "A guideline and example images per option, level or label, shown as a card with the task. Task guidelines are written in the tasks step.",
   },
   noGuidelines: {
     id: "wizard.guides.noGuidelines",
@@ -88,7 +104,132 @@ const guidelineLabel = defineMessage<{ name: string }>({
   defaultMessage: "Guideline for {name}",
 });
 
+const exampleMessages = defineMessages({
+  add: { id: "wizard.guides.addExample", defaultMessage: "Add an example image" },
+  adding: {
+    id: "wizard.guides.addingExample",
+    defaultMessage: "Encrypting and uploading the example…",
+  },
+  tooLarge: {
+    id: "wizard.guides.exampleTooLarge",
+    defaultMessage: "Example images are at most 10 MiB.",
+  },
+  format: {
+    id: "wizard.guides.exampleFormat",
+    defaultMessage: "Example images are PNG or JPEG pictures.",
+  },
+  hint: {
+    id: "wizard.guides.exampleHint",
+    defaultMessage:
+      "PNG or JPEG, up to four per item. Metadata is removed and the picture is encrypted on this device.",
+  },
+});
+const exampleLabel = defineMessage<{ name: string; number: number }>({
+  id: "wizard.guides.exampleLabel",
+  defaultMessage: "Example {number} of {name}",
+});
+const removeExampleLabel = defineMessage<{ name: string; number: number }>({
+  id: "wizard.guides.removeExample",
+  defaultMessage: "Remove example {number} of {name}",
+});
+
 const encrypted = (text: Text | undefined) => text !== undefined && typeof text !== "string";
+
+/**
+ * The example images of one option, level or label (WP-94): each is stored encrypted as the
+ * project's asset when it is picked, and the draft names it at once (it autosaves with the
+ * draft). Removing one takes it out of the draft; the asset stays, as earlier versions may name it.
+ */
+function ItemExamples({
+  projectId,
+  name,
+  examples,
+  disabled,
+  onChange,
+}: {
+  projectId: string;
+  name: string;
+  examples: readonly GuidelineExample[];
+  disabled: boolean;
+  onChange: (change: (examples: readonly GuidelineExample[]) => GuidelineExample[]) => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const add = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const asset = await storeExample(queryClient, projectId, file);
+      onChange((current) => [...current, { asset }].slice(0, MAX_EXAMPLES));
+    } catch (caught) {
+      setError(
+        caught instanceof ExampleRefused
+          ? intl.formatMessage(
+              caught.code === "too-large" ? exampleMessages.tooLarge : exampleMessages.format,
+            )
+          : errorMessage(intl, caught),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1" data-guide="guides-examples">
+      {examples.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {examples.map((example, index) => (
+            <li key={example.asset} className="flex items-start gap-1">
+              <ExampleImage
+                projectId={projectId}
+                assetId={example.asset}
+                label={intl.formatMessage(exampleLabel, { name, number: index + 1 })}
+              />
+              <IconButton
+                icon={Trash2}
+                label={intl.formatMessage(removeExampleLabel, { name, number: index + 1 })}
+                isDisabled={disabled}
+                onPress={() =>
+                  onChange((current) => current.filter((item) => item.asset !== example.asset))
+                }
+                data-guide="guides-example-remove"
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <FileTrigger
+          acceptedFileTypes={["image/png", "image/jpeg", ".png", ".jpg", ".jpeg"]}
+          onSelect={(files) => void add(files)}
+        >
+          <Button
+            variant="secondary"
+            isDisabled={disabled || busy || examples.length >= MAX_EXAMPLES}
+            data-guide="guides-example-add"
+          >
+            <ImagePlus aria-hidden />
+            {intl.formatMessage(exampleMessages.add)}
+          </Button>
+        </FileTrigger>
+        <span className="text-xs text-fg-muted">{intl.formatMessage(exampleMessages.hint)}</span>
+      </div>
+      {busy && (
+        <p role="status" className="text-xs text-fg-muted">
+          <FormattedMessage {...exampleMessages.adding} />
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-error-fg">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function Intro({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
@@ -119,6 +260,9 @@ function TaskGuidelines({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const text = useText();
   const { draft, edit } = useDraft(wizard);
+  // An example finishes uploading after later edits: it edits the draft as it is then.
+  const latestEdit = useRef(edit);
+  latestEdit.current = edit;
   const tasks = draft.tasks.flatMap((task) => {
     const guidelines = registry.annotationType(task.type)?.guidelines;
     if (!guidelines) return [];
@@ -153,31 +297,52 @@ function TaskGuidelines({ wizard }: { wizard: WizardState }) {
           {items.map((item) => {
             const name = text(item.name) || item.id;
             return (
-              <div key={item.id} className="flex items-start gap-2">
-                {item.color && (
-                  <span
-                    aria-hidden
-                    className="mt-6 size-3 shrink-0 rounded-full border border-line-strong"
-                    style={{ backgroundColor: item.color }}
+              <div key={item.id} className="flex flex-col gap-1" data-guide="guides-item">
+                <div className="flex items-start gap-2">
+                  {item.color && (
+                    <span
+                      aria-hidden
+                      className="mt-6 size-3 shrink-0 rounded-full border border-line-strong"
+                      style={{ backgroundColor: item.color }}
+                    />
+                  )}
+                  <TextArea
+                    className="flex-1"
+                    label={intl.formatMessage(guidelineLabel, { name })}
+                    description={
+                      encrypted(item.guideline) ? intl.formatMessage(messages.encrypted) : undefined
+                    }
+                    value={item.guideline === undefined ? "" : text(item.guideline)}
+                    isDisabled={encrypted(item.guideline)}
+                    maxLength={20000}
+                    onChange={(value) =>
+                      edit((d) => {
+                        const target = d.tasks.find((candidate) => candidate.id === task.id);
+                        if (!target) return;
+                        target.config = guidelines.withGuideline(
+                          target.config,
+                          item.id,
+                          value || undefined,
+                        ) as Record<string, unknown>;
+                      })
+                    }
                   />
-                )}
-                <TextArea
-                  className="flex-1"
-                  label={intl.formatMessage(guidelineLabel, { name })}
-                  description={
-                    encrypted(item.guideline) ? intl.formatMessage(messages.encrypted) : undefined
-                  }
-                  value={item.guideline === undefined ? "" : text(item.guideline)}
-                  isDisabled={encrypted(item.guideline)}
-                  maxLength={20000}
-                  onChange={(value) =>
-                    edit((d) => {
+                </div>
+                <ItemExamples
+                  projectId={wizard.project.id}
+                  name={name}
+                  examples={item.examples ?? []}
+                  disabled={wizard.readOnly}
+                  onChange={(change) =>
+                    latestEdit.current((d) => {
                       const target = d.tasks.find((candidate) => candidate.id === task.id);
-                      if (!target) return;
-                      target.config = guidelines.withGuideline(
+                      const now =
+                        target && guidelines.items(target.config).find((i) => i.id === item.id);
+                      if (!target || !now) return;
+                      target.config = guidelines.withExamples(
                         target.config,
                         item.id,
-                        value || undefined,
+                        change(now.examples ?? []),
                       ) as Record<string, unknown>;
                     })
                   }
@@ -323,7 +488,7 @@ function UploadPreview({ draft }: { draft: Draft }) {
   );
 }
 
-function Preview({ draft }: { draft: Draft }) {
+function Preview({ draft, projectId }: { draft: Draft; projectId: string }) {
   const intl = useIntl();
   return (
     <Section title={intl.formatMessage(messages.previewTitle)} guide="guides-preview">
@@ -343,7 +508,7 @@ function Preview({ draft }: { draft: Draft }) {
           <UploadPreview draft={draft} />
         </TabPanel>
         <TabPanel id="tasks">
-          <TaskPanelPreview draft={draft} />
+          <TaskPanelPreview draft={draft} projectId={projectId} />
         </TabPanel>
       </Tabs>
     </Section>
@@ -359,7 +524,7 @@ export function GuidesStep({ wizard }: { wizard: WizardState }) {
         <TaskGuidelines wizard={wizard} />
       </ReadOnly>
       <Walkthroughs manifest={draft as unknown as Manifest} />
-      <Preview draft={draft} />
+      <Preview draft={draft} projectId={wizard.project.id} />
     </div>
   );
 }

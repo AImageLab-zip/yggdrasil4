@@ -144,10 +144,13 @@ export function TaskPanelPreview({
   draft,
   entry,
   guide = "guides-preview-tasks",
+  projectId,
 }: {
   draft: Draft;
   entry?: string;
   guide?: string;
+  /** The project, whose example images the guideline cards show (WP-94). */
+  projectId?: string;
 }) {
   const intl = useIntl();
   const text = useText();
@@ -203,6 +206,7 @@ export function TaskPanelPreview({
                   guideline={guidelines?.[task.id]}
                   text={text}
                   defaultOpen={guidelineItems(task as unknown as Task, registry).length > 0}
+                  {...(projectId && { projectId })}
                 />
               </div>
             );

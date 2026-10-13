@@ -1,0 +1,16 @@
+{
+  "options": [
+    {
+      "id": "benign",
+      "name": "Benign",
+      "examples": [
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd5f" },
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd60" },
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd61" },
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd62" },
+        { "asset": "01a135a8-f194-718d-a801-c51a8162bd63" }
+      ]
+    },
+    { "id": "malignant", "name": "Malignant" }
+  ]
+}

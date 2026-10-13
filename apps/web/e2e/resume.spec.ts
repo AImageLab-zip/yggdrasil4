@@ -154,14 +154,26 @@ for (const how of ["reload", "crash"] as const) {
     ).filter((asset) => asset.state === "complete" && !asset.deletedAt).length;
     expect(completeBefore).toBeGreaterThan(0);
     expect(completeBefore).toBeLessThan(TOTAL);
+    // Each series also gets a thumbnail (WP-94), one PUT of its own once the series is done.
+    const thumbnails = async () =>
+      (
+        (
+          await api.GET("/v1/projects/{project_id}/assets", {
+            params: { path: { project_id: project.id }, query: { role: "thumbnail", limit: 1000 } },
+          })
+        ).data?.items ?? []
+      ).filter((asset) => asset.state === "complete" && !asset.deletedAt);
+    const thumbnailsBefore = (await thumbnails()).length;
 
     await choose(next, paths);
     await expect(resume).toBeEnabled();
     await resume.click();
     await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
 
-    // Only the missing assets were uploaded, into the same series rows.
-    expect(after).toBe(TOTAL - completeBefore);
+    // Only the missing assets were uploaded (and the thumbnails), into the same series rows.
+    const thumbnailsAfter = await thumbnails();
+    expect(new Set(thumbnailsAfter.map((asset) => asset.seriesId)).size).toBe(3);
+    expect(after).toBe(TOTAL - completeBefore + thumbnailsAfter.length - thumbnailsBefore);
     const seriesAfter = await seriesIds();
     expect(seriesAfter).toHaveLength(3);
     for (const id of seriesBefore) expect(seriesAfter).toContain(id);

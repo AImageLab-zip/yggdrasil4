@@ -167,11 +167,19 @@ export interface Agreement<Body, Config> {
   readonly categories?: (config: Config) => readonly AgreementCategory[];
 }
 
+/** An example image of an option, level or label (WP-94): an asset of role `example`. */
+export interface GuidelineExample {
+  /** The example asset's ID. */
+  readonly asset: string;
+}
+
 /** An option, level or label of a task config, with its written guideline. */
 export interface GuidelineItem {
   readonly id: string;
   readonly name: Name;
   readonly guideline?: Text;
+  /** Its example images, in order (1–4); none when it has none. */
+  readonly examples?: readonly GuidelineExample[];
   /** A label's colour (`#RRGGBB`); options and levels have none. */
   readonly color?: string;
 }
@@ -182,6 +190,12 @@ export interface Guidelines<Config> {
   readonly items: (config: Config) => readonly GuidelineItem[];
   /** `config` with item `id`'s guideline replaced, or removed when `guideline` is undefined. */
   readonly withGuideline: (config: Config, id: string, guideline: Text | undefined) => Config;
+  /** `config` with item `id`'s example images replaced, or removed when `examples` is empty. */
+  readonly withExamples: (
+    config: Config,
+    id: string,
+    examples: readonly GuidelineExample[],
+  ) => Config;
 }
 
 /**
@@ -189,7 +203,13 @@ export interface Guidelines<Config> {
  * each item an `Option` or a `Label` of the common schema.
  */
 export function itemGuidelines<Config>(key: string): Guidelines<Config> {
-  type Item = { id: string; name: Name; guideline?: Text; color?: string };
+  type Item = {
+    id: string;
+    name: Name;
+    guideline?: Text;
+    examples?: readonly GuidelineExample[];
+    color?: string;
+  };
   const list = (config: Config): readonly Item[] => {
     const items: unknown =
       typeof config === "object" && config !== null ? (config as Record<string, unknown>)[key] : [];
@@ -197,10 +217,11 @@ export function itemGuidelines<Config>(key: string): Guidelines<Config> {
   };
   return {
     items: (config) =>
-      list(config).map(({ id, name, guideline, color }) => ({
+      list(config).map(({ id, name, guideline, examples, color }) => ({
         id,
         name,
         ...(guideline !== undefined && { guideline }),
+        ...(examples !== undefined && examples.length > 0 && { examples }),
         ...(color !== undefined && { color }),
       })),
     withGuideline: (config, id, guideline) =>
@@ -211,6 +232,17 @@ export function itemGuidelines<Config>(key: string): Guidelines<Config> {
           const next: Item = { ...item };
           if (guideline === undefined) delete next.guideline;
           else next.guideline = guideline;
+          return next;
+        }),
+      }) as Config,
+    withExamples: (config, id, examples) =>
+      ({
+        ...(config as object),
+        [key]: list(config).map((item) => {
+          if (item.id !== id) return item;
+          const next: Item = { ...item };
+          if (examples.length === 0) delete next.examples;
+          else next.examples = examples.map((example) => ({ ...example }));
           return next;
         }),
       }) as Config,

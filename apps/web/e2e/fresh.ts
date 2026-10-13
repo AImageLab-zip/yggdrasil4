@@ -1045,18 +1045,22 @@ export class FreshProject {
       .map(({ id, modality }) => ({ id, modality }));
   }
 
-  /** The complete source assets of series `seriesId`: opened metadata and plaintext. */
+  /**
+   * The complete source assets of series `seriesId` (or its thumbnails, WP-94): opened metadata
+   * and plaintext.
+   */
   async assetsOf(
     seriesId: string,
+    role: "source" | "thumbnail" = "source",
   ): Promise<{ id: string; meta: Record<string, unknown>; bytes: Uint8Array }[]> {
     const listed = ok(
       await this.admin.session.api.GET("/v1/projects/{project_id}/assets", {
-        params: { path: { project_id: this.id }, query: { seriesId, limit: 1000 } },
+        params: { path: { project_id: this.id }, query: { seriesId, role, limit: 1000 } },
       }),
       "listing the series' assets",
     );
     const rows = listed.items.filter(
-      (row) => row.role === "source" && row.state === "complete" && row.deletedAt === null,
+      (row) => row.role === role && row.state === "complete" && row.deletedAt === null,
     );
     return Promise.all(
       rows.map(async (row) => {

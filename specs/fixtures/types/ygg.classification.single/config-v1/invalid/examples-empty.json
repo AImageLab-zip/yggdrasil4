@@ -1,0 +1,6 @@
+{
+  "options": [
+    { "id": "benign", "name": "Benign", "examples": [] },
+    { "id": "malignant", "name": "Malignant" }
+  ]
+}

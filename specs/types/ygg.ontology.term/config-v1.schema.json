@@ -33,7 +33,8 @@
           "$ref": "urn:ygg:schema:common:1#/$defs/name"
         },
         "code": { "$ref": "urn:ygg:schema:common:1#/$defs/ontologyCode" },
-        "guideline": { "$ref": "urn:ygg:schema:common:1#/$defs/text" }
+        "guideline": { "$ref": "urn:ygg:schema:common:1#/$defs/text" },
+        "examples": { "$ref": "urn:ygg:schema:common:1#/$defs/exampleImages" }
       },
       "additionalProperties": false
     }

@@ -139,6 +139,8 @@ export interface WorklistProps {
   onRefresh: () => void;
   /** Clinical form filters; none when the manifest has no form. */
   form?: WorklistForm;
+  /** A series' thumbnail (WP-94), drawn before its name; nothing when it has none. */
+  thumbnail?: (seriesId: string) => ReactNode;
 }
 
 /** The worklist zone: search and site filter over the decrypted index, as a virtualized tree. */
@@ -153,6 +155,7 @@ export function Worklist({
   syncing,
   onRefresh,
   form,
+  thumbnail,
 }: WorklistProps) {
   const intl = useIntl();
   const { dismissPanels } = useShell();
@@ -238,6 +241,7 @@ export function Worklist({
         data-guide="worklist-series"
         content={
           <span className="flex min-w-0 flex-1 items-center gap-2">
+            {thumbnail?.(node.id)}
             <span className="truncate">{name}</span>
             <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
               {entry.modality}

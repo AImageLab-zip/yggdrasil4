@@ -1850,7 +1850,8 @@ export interface paths {
         /**
          * List Assets
          * @description The source assets the caller may see (of one series with `seriesId`), pending ones
-         *     included. Derived assets are reached through the annotations that reference them.
+         *     included; with `role`, the series' thumbnails or the project's example images (WP-94)
+         *     instead. Derived assets are reached through the annotations that reference them.
          */
         get: operations["data_list_assets"];
         put?: never;
@@ -3735,7 +3736,9 @@ export interface components {
             patientId?: string | null;
             /**
              * @description `source` (the default) for uploaded data; `derived` for data an annotation body will
-             *     reference, filed under its target series (or its target study or patient).
+             *     reference, filed under its target series (or its target study or patient); `thumbnail` for
+             *     a series' thumbnail, filed under it; `example` for an example image of a label guideline,
+             *     filed under no row (WP-94).
              */
             role?: components["schemas"]["AssetRole"];
             /**
@@ -3849,9 +3852,9 @@ export interface components {
             signature: string | null;
             /**
              * Siteid
-             * Format: uuid
+             * @description The site of the asset's parent; null for an example image (WP-94).
              */
-            siteId: string;
+            siteId: string | null;
             /** Size */
             size: number;
             state: components["schemas"]["AssetState"];
@@ -3883,7 +3886,7 @@ export interface components {
          * AssetRole
          * @enum {string}
          */
-        AssetRole: "source" | "derived";
+        AssetRole: "source" | "derived" | "thumbnail" | "example";
         /**
          * AssetState
          * @enum {string}
@@ -3919,7 +3922,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -12384,6 +12387,7 @@ export interface operations {
         parameters: {
             query?: {
                 seriesId?: string | null;
+                role?: "source" | "thumbnail" | "example";
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;

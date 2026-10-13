@@ -1,6 +1,7 @@
 /**
  * A task's written guidance (spec §12): the task's guideline and a card per option, level or label
- * that has one, with the label's colour. Text only; example images come in Phase 2.
+ * that has a guideline or example images (WP-94), with the label's colour. Example images are
+ * encrypted assets of the project, decrypted and drawn in page memory.
  */
 import type { GuidelineItem, PluginRegistry, TextLookup } from "@yggdrasil/plugin-api";
 import type { Task, Text } from "@yggdrasil/specs";
@@ -8,6 +9,7 @@ import { Button } from "@yggdrasil/ui";
 import { BookOpen, ChevronDown, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { defineMessage, FormattedMessage, useIntl } from "react-intl";
+import { ExampleImage } from "./ExampleImage.tsx";
 
 const toggleMessage = defineMessage<{ count: number }>({
   id: "guidelines.toggle",
@@ -16,11 +18,16 @@ const toggleMessage = defineMessage<{ count: number }>({
 
 const taskMessage = defineMessage({ id: "guidelines.task", defaultMessage: "This task" });
 
-/** The items of a task's config that carry a guideline, with the text to show. */
+const exampleMessage = defineMessage<{ name: string; number: number }>({
+  id: "guidelines.example",
+  defaultMessage: "Example {number} of {name}",
+});
+
+/** The items of a task's config that carry a guideline or example images. */
 export function guidelineItems(
   task: Pick<Task, "type" | "config">,
   registry: PluginRegistry,
-): readonly (GuidelineItem & { guideline: Text })[] {
+): readonly GuidelineItem[] {
   const type = registry.annotationType(task.type);
   let items: readonly GuidelineItem[] = [];
   try {
@@ -28,7 +35,7 @@ export function guidelineItems(
   } catch {
     // A config the type cannot read (a draft in the wizard) has no cards yet.
   }
-  return items.filter((item): item is GuidelineItem & { guideline: Text } => !!item.guideline);
+  return items.filter((item) => !!item.guideline || (item.examples?.length ?? 0) > 0);
 }
 
 export interface GuidelineCardsProps {
@@ -39,6 +46,8 @@ export interface GuidelineCardsProps {
   text: TextLookup;
   /** Shown from the start, as in the wizard's preview; collapsed by default. */
   defaultOpen?: boolean;
+  /** The project, whose example images the cards show; none, none are shown. */
+  projectId?: string;
 }
 
 export function GuidelineCards({
@@ -47,6 +56,7 @@ export function GuidelineCards({
   guideline,
   text,
   defaultOpen = false,
+  projectId,
 }: GuidelineCardsProps) {
   const intl = useIntl();
   const id = useId();
@@ -98,7 +108,23 @@ export function GuidelineCards({
                 )}
                 {text(item.name) || item.id}
               </p>
-              <p className="whitespace-pre-line">{text(item.guideline)}</p>
+              {item.guideline && <p className="whitespace-pre-line">{text(item.guideline)}</p>}
+              {projectId && item.examples && item.examples.length > 0 && (
+                <ul className="mt-1 flex flex-wrap gap-2" data-guide="guideline-examples">
+                  {item.examples.map((example, index) => (
+                    <li key={example.asset}>
+                      <ExampleImage
+                        projectId={projectId}
+                        assetId={example.asset}
+                        label={intl.formatMessage(exampleMessage, {
+                          name: text(item.name) || item.id,
+                          number: index + 1,
+                        })}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>

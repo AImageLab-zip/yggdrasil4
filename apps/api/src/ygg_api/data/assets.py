@@ -32,6 +32,12 @@ filed under the series of the annotation that will reference them, and are left 
 series' `assetCount`, `totalBytes` and asset lists: clients reach them through the annotation.
 They share the upload, completion, quota, download and deletion paths.
 
+**Thumbnails and example images** (WP-94). A `thumbnail` is a series' small picture, made by the
+uploader's client at ingest (`data.upload`): filed under the series, left out of its counts and
+of the default listing (`role=thumbnail` lists them). An `example` is an example image of a
+label guideline (`manifest.edit`): it belongs to the project, with no parent row and no site, so
+every member of any site reads it (`role=example` lists them); the manifest names it.
+
 **Deleting a derived asset** (WP-40, review finding M7): one that a revision of a live
 annotation names is in use (409 `asset-in-use`), whoever asks; otherwise only the member who
 reserved it, or an admin (`members.manage`, or `processors.manage` for a processor's output),
@@ -46,7 +52,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, Self
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, Query, Response
 from pydantic import Field, model_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -62,7 +68,6 @@ from ygg_api.data.rows import (
     RowOut,
     UpdatedSince,
     existing,
-    get_visible,
     page,
     scoped,
 )
@@ -86,6 +91,8 @@ MAX_BATCH = 1000
 ROLE_PERMISSIONS = {
     AssetRole.SOURCE: Permission.DATA_UPLOAD,
     AssetRole.DERIVED: Permission.ANNOTATIONS_WRITE,
+    AssetRole.THUMBNAIL: Permission.DATA_UPLOAD,
+    AssetRole.EXAMPLE: Permission.MANIFEST_EDIT,
 }
 """What writing an asset of each role takes."""
 
@@ -124,15 +131,23 @@ class AssetIn(ApiModel):
     """MIME type and original structure."""
     role: AssetRole = Field(default_factory=lambda: AssetRole.SOURCE)
     """`source` (the default) for uploaded data; `derived` for data an annotation body will
-    reference, filed under its target series (or its target study or patient)."""
+    reference, filed under its target series (or its target study or patient); `thumbnail` for
+    a series' thumbnail, filed under it; `example` for an example image of a label guideline,
+    filed under no row (WP-94)."""
 
     @model_validator(mode="after")
     def _one_parent(self) -> Self:
-        parents = [self.series_id, self.study_id, self.patient_id]
-        if sum(parent is not None for parent in parents) != 1:
+        parents = sum(
+            parent is not None for parent in (self.series_id, self.study_id, self.patient_id)
+        )
+        if self.role is AssetRole.EXAMPLE:
+            if parents != 0:
+                raise ValueError("Example images belong to the project: name no parent.")
+            return self
+        if parents != 1:
             raise ValueError("Name exactly one of seriesId, studyId and patientId.")
         if self.series_id is None and self.role is not AssetRole.DERIVED:
-            raise ValueError("Source assets belong to a series.")
+            raise ValueError("Source assets and thumbnails belong to a series.")
         return self
 
 
@@ -182,6 +197,8 @@ class StoredAssetMeta(EncMeta):
 
 
 class AssetOut(RowOut):
+    site_id: uuid.UUID | None  # type: ignore[assignment]
+    """The site of the asset's parent; null for an example image (WP-94)."""
     enc_meta: StoredAssetMeta
     series_id: uuid.UUID | None
     """The series the asset is filed under; null for an attachment of a study or a patient."""
@@ -217,6 +234,10 @@ class AssetOut(RowOut):
             signature=row.signature,
             statement_hash=row.statement_hash,
         )
+
+
+ListedRole = Literal["source", "thumbnail", "example"]
+"""The roles `GET …/assets` lists; derived assets are reached through annotations."""
 
 
 class AssetPage(ApiModel):
@@ -400,6 +421,17 @@ async def _count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
     )
 
 
+def readable(access: ProjectAccess) -> Select[Asset]:
+    """Assets of the project the caller may read: its site scope's, and the project's example
+    images (WP-94), which belong to no site."""
+    query = select(Asset).where(Asset.project_id == access.project.id)
+    if access.site_scope is not None:
+        query = query.where(
+            or_(Asset.site_id == access.site_scope, Asset.role == AssetRole.EXAMPLE)
+        )
+    return query
+
+
 async def _writing(
     db: AsyncSession, auth: CurrentAuth, project_id: uuid.UUID, asset_id: uuid.UUID
 ) -> tuple[ProjectAccess, Asset]:
@@ -407,9 +439,16 @@ async def _writing(
     access = await require(db, auth.user, Permission.DATA_READ, project_id, lock=True)
     if not access.permissions & set(ROLE_PERMISSIONS.values()):
         raise ProblemError(403, "forbidden", "Your role does not allow writing assets.")
-    row = await get_visible(db, Asset, access, asset_id, what="asset")
+    row = await _readable_row(db, access, asset_id)
     access.demand(ROLE_PERMISSIONS[row.role])
     return access, row
+
+
+async def _readable_row(db: AsyncSession, access: ProjectAccess, asset_id: uuid.UUID) -> Asset:
+    row = await db.scalar(readable(access).where(Asset.id == asset_id, Asset.deleted_at.is_(None)))
+    if row is None:
+        raise ProblemError(404, "not-found", "No such asset.")
+    return row
 
 
 router = APIRouter(prefix="/projects/{project_id}/assets", tags=["data"])
@@ -473,17 +512,20 @@ async def request_slots(
     rows: list[Asset] = []
     adding = 0
     for index, asset in enumerate(body.assets):
-        member, kind, parent_id = (
-            ("seriesId", Series, asset.series_id)
-            if asset.series_id is not None
-            else ("studyId", Study, asset.study_id)
-            if asset.study_id is not None
-            else ("patientId", Patient, asset.patient_id)
-        )
-        parent = parents.get(parent_id) if parent_id is not None else None
-        if parent is None or not isinstance(parent, kind):
-            what = {"seriesId": "series", "studyId": "study", "patientId": "patient"}[member]
-            raise _bad(index, member, f"unknown-{what}", f"No such {what} in this project.")
+        site_id: uuid.UUID | None = None
+        if asset.role is not AssetRole.EXAMPLE:  # An example image has no parent (WP-94).
+            member, kind, parent_id = (
+                ("seriesId", Series, asset.series_id)
+                if asset.series_id is not None
+                else ("studyId", Study, asset.study_id)
+                if asset.study_id is not None
+                else ("patientId", Patient, asset.patient_id)
+            )
+            parent = parents.get(parent_id) if parent_id is not None else None
+            if parent is None or not isinstance(parent, kind):
+                what = {"seriesId": "series", "studyId": "study", "patientId": "patient"}[member]
+                raise _bad(index, member, f"unknown-{what}", f"No such {what} in this project.")
+            site_id = parent.site_id
         found = await existing(
             db,
             Asset,
@@ -509,7 +551,7 @@ async def request_slots(
         row = Asset(
             id=asset.id,
             project_id=project.id,
-            site_id=parent.site_id,
+            site_id=site_id,
             series_id=asset.series_id,
             study_id=asset.study_id,
             patient_id=asset.patient_id,
@@ -564,7 +606,9 @@ async def complete_asset(
     await _count_in_series(db, row, +1)
     await audit.append(
         db,
-        audit.AuditAction.ASSET_UPLOAD,
+        audit.AuditAction.EXAMPLE_UPLOAD
+        if row.role is AssetRole.EXAMPLE
+        else audit.AuditAction.ASSET_UPLOAD,
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,
@@ -584,12 +628,14 @@ async def list_assets(
     db: Session,
     updated_since: UpdatedSince,
     series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
+    role: Annotated[ListedRole, Query()] = "source",
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> AssetPage:
     """The source assets the caller may see (of one series with `seriesId`), pending ones
-    included. Derived assets are reached through the annotations that reference them."""
-    query = scoped(Asset, access).where(Asset.role == AssetRole.SOURCE)
+    included; with `role`, the series' thumbnails or the project's example images (WP-94)
+    instead. Derived assets are reached through the annotations that reference them."""
+    query = readable(access).where(Asset.role == AssetRole(role))
     if series_id is not None:
         query = query.where(Asset.series_id == series_id)
     rows, next_ = await page(db, query, Asset, updated_since, cursor, limit)
@@ -608,7 +654,7 @@ async def download_assets(
     rows = {
         row.id: row
         for row in await db.scalars(
-            scoped(Asset, access).where(
+            readable(access).where(
                 Asset.id.in_(body.ids),
                 Asset.deleted_at.is_(None),
                 Asset.state == AssetState.COMPLETE,
@@ -636,7 +682,7 @@ async def download_assets(
 
 @router.get("/{asset_id}")
 async def get_asset(asset_id: uuid.UUID, access: Reader, db: Session) -> AssetOut:
-    return AssetOut.of(await get_visible(db, Asset, access, asset_id, what="asset"))
+    return AssetOut.of(await _readable_row(db, access, asset_id))
 
 
 @router.delete("/{asset_id}", status_code=204)
@@ -668,7 +714,9 @@ async def delete_asset(
     await annotations.tombstone(db, Annotation.asset_id == row.id, at=row.deleted_at)
     await audit.append(
         db,
-        audit.AuditAction.ASSET_DELETE,
+        audit.AuditAction.EXAMPLE_DELETE
+        if row.role is AssetRole.EXAMPLE
+        else audit.AuditAction.ASSET_DELETE,
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,

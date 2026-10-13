@@ -84,6 +84,17 @@ export type Name = string | EncryptedText;
  */
 export type Text = string | EncryptedText;
 /**
+ * Example images of an option, level or label, shown on its guideline card (spec §12; since 1.20.0, WP-94). Each is an encrypted asset of role `example`, which belongs to the project rather than to a patient's series: a PNG or JPEG picture a project admin added.
+ *
+ * @minItems 1
+ * @maxItems 4
+ */
+export type ExampleImages =
+  | [ExampleImage]
+  | [ExampleImage, ExampleImage]
+  | [ExampleImage, ExampleImage, ExampleImage]
+  | [ExampleImage, ExampleImage, ExampleImage, ExampleImage];
+/**
  * @minItems 1
  */
 export type Labels = [Label, ...Label[]];
@@ -447,6 +458,13 @@ export interface Option {
   name: Name;
   code?: OntologyCode;
   guideline?: Text;
+  examples?: ExampleImages;
+}
+export interface ExampleImage {
+  /**
+   * The example asset's ID.
+   */
+  asset: Uuid;
 }
 /**
  * One label of a geometry or segmentation task. Default colours come from the label palette (spec §17).
@@ -457,6 +475,7 @@ export interface Label {
   color: Color;
   code?: OntologyCode;
   guideline?: Text;
+  examples?: ExampleImages;
 }
 /**
  * A measured value with its unit: `mm`, `mm2` and `mm3` (lengths, areas and volumes in millimetres), `px` and `px2` (in pixels, on images without a scale), `deg` (angles), `HU` (CT values) or `1` (other image values, without a unit).
@@ -712,7 +731,7 @@ export interface PixelMask {
 export interface AssetMeta {
   kind: "asset";
   /**
-   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`.
+   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0 (WP-94), `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.
    */
   format: LocalId;
   /**
@@ -3166,6 +3185,7 @@ export interface OntologyTerm {
   name: Name;
   code: OntologyCode;
   guideline?: Text;
+  examples?: ExampleImages;
 }
 /**
  * Annotation body of `ygg.relation.link@1`, carried in the encrypted payload: the reader's links between annotations, each typed by one of the task's relations. One annotation per reader and target holds all their links of the task.
@@ -3217,6 +3237,7 @@ export interface RelationType {
    */
   symmetric?: boolean;
   guideline?: Text;
+  examples?: ExampleImages;
 }
 /**
  * Annotation body of `ygg.segmentation.labelmap@1`, carried in the encrypted payload. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).

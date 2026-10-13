@@ -561,7 +561,13 @@ const pageTours = defineMessages({
   },
   "guide.setup.guides.guidelines": {
     id: "guide.setup.guides.guidelines",
-    defaultMessage: "A guideline per option or label, shown as a card in the task panel.",
+    defaultMessage:
+      "A guideline and up to four example images per option or label, shown as a card in the task panel.",
+  },
+  "guide.setup.guides.examples": {
+    id: "guide.setup.guides.examples",
+    defaultMessage:
+      "Add an example image: its metadata is removed, it is encrypted on this device, and the draft names it.",
   },
   "guide.setup.guides.walkthroughs": {
     id: "guide.setup.guides.walkthroughs",
@@ -854,7 +860,8 @@ const generated = defineMessages({
   },
   "guide.workspace.worklist": {
     id: "guide.workspace.worklist",
-    defaultMessage: "Patients, studies and series. Search by pseudonym and pick one to open it.",
+    defaultMessage:
+      "Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it.",
   },
   "guide.workspace.viewer": {
     id: "guide.workspace.viewer",

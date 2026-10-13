@@ -26,6 +26,14 @@
       ]
     },
     {
+      "anchor": "guides-example-add",
+      "body": [
+        {
+          "message": "guide.setup.guides.examples"
+        }
+      ]
+    },
+    {
       "anchor": "guides-walkthroughs",
       "body": [
         {

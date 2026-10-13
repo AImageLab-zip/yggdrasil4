@@ -292,12 +292,15 @@ async def tombstone_abandoned(
 
 
 async def _audit_deletions(
-    db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID, uuid.UUID]]
+    db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID, uuid.UUID | None]]
 ) -> None:
     for asset_id, project_id, site_id in sorted(rows, key=lambda row: (row[1], row[0])):
         await audit.append(
             db,
-            audit.AuditAction.ASSET_DELETE,
+            # An example image (WP-94) is the project's, not a site's.
+            audit.AuditAction.ASSET_DELETE
+            if site_id is not None
+            else audit.AuditAction.EXAMPLE_DELETE,
             actor_id=None,
             object_id=asset_id,
             project_id=project_id,

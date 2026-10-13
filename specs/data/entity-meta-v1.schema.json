@@ -121,7 +121,7 @@
       "properties": {
         "kind": { "const": "asset" },
         "format": {
-          "description": "A format ID of the series' modality descriptor, for example `dicom` or `nifti`.",
+          "description": "A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0 (WP-94), `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.",
           "$ref": "urn:ygg:schema:common:1#/$defs/localId"
         },
         "mediaType": {
