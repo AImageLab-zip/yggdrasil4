@@ -10,6 +10,8 @@ import {
   majoritySubset,
   majorityVote,
   type PayloadProblem,
+  renamed,
+  renamedSet,
   specsSchema,
 } from "@yggdrasil/plugin-api";
 import type {
@@ -50,6 +52,7 @@ export const ontologyTerm: AnnotationTypePlugin<OntologyTermBody, OntologyTermCo
   references: {
     defined: (config) => config.terms.map((term) => term.id),
     used: (body) => body.terms,
+    rename: (body, map) => ({ ...body, terms: renamedSet(body.terms, map) as typeof body.terms }),
   },
   guidelines: itemGuidelines("terms"),
   aggregation: "majority-vote",
@@ -104,6 +107,13 @@ export const relationLink: AnnotationTypePlugin<RelationLinkBody, RelationLinkCo
   references: {
     defined: (config) => config.relations.map((relation) => relation.id),
     used: (body) => [...new Set(body.links.map((link) => link.relation))],
+    rename: (body, map) => ({
+      ...body,
+      links: body.links.map((link) => ({
+        ...link,
+        relation: renamed(link.relation, map),
+      })) as typeof body.links,
+    }),
   },
   guidelines: itemGuidelines("relations"),
   aggregation: "none",

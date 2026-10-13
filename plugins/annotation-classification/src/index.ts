@@ -4,6 +4,8 @@ import {
   majoritySubset,
   majorityVote,
   type PayloadProblem,
+  renamed,
+  renamedSet,
   specsSchema,
 } from "@yggdrasil/plugin-api";
 import type {
@@ -54,7 +56,11 @@ export const singleChoice: AnnotationTypePlugin<
   selector,
   validate: (body, config) => unknown(config.options, body.choice, "/choice", "unknown-option"),
   conditionValue: (body) => body.choice,
-  references: { defined: (config) => ids(config.options), used: (body) => [body.choice] },
+  references: {
+    defined: (config) => ids(config.options),
+    used: (body) => [body.choice],
+    rename: (body, map) => ({ ...body, choice: renamed(body.choice, map) }),
+  },
   guidelines: itemGuidelines("options"),
   aggregation: "majority-vote",
   consensus: (bodies, rule) => {
@@ -96,7 +102,11 @@ export const multipleChoice: AnnotationTypePlugin<
     return problems;
   },
   conditionValue: (body) => body.choices,
-  references: { defined: (config) => ids(config.options), used: (body) => body.choices },
+  references: {
+    defined: (config) => ids(config.options),
+    used: (body) => body.choices,
+    rename: (body, map) => ({ ...body, choices: renamedSet(body.choices, map) }),
+  },
   guidelines: itemGuidelines("options"),
   aggregation: "majority-vote",
   // Each option chosen by more than half of the readers.
@@ -156,7 +166,11 @@ export const ordinalScale: AnnotationTypePlugin<
   selector,
   validate: (body, config) => unknown(config.scale, body.level, "/level", "unknown-level"),
   conditionValue: (body) => body.level,
-  references: { defined: (config) => ids(config.scale), used: (body) => [body.level] },
+  references: {
+    defined: (config) => ids(config.scale),
+    used: (body) => [body.level],
+    rename: (body, map) => ({ ...body, level: renamed(body.level, map) }),
+  },
   guidelines: itemGuidelines("scale"),
   aggregation: "median",
   // The median level by rank; an even count whose middle levels differ has none.

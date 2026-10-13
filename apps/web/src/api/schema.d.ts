@@ -1718,6 +1718,7 @@ export interface paths {
          * @description The annotations the caller may see at their current revision, in `(updatedAt, id)`
          *     order, optionally of one target, patient, series or task. An annotator sees the others'
          *     annotations of an independent task on a target once they have submitted their own there.
+         *     With `archived`, the annotations manifest edits archived, which stay readable.
          */
         get: operations["annotations_list_annotations"];
         put?: never;
@@ -3560,6 +3561,11 @@ export interface components {
          *     (`urn:ygg:schema:annotation:envelope:1`).
          */
         AnnotationOut: {
+            /**
+             * @description Set on an annotation a manifest edit archived (WP-95), which lists return with
+             *     `archived=true` (and, as a tombstone, with `updatedSince`).
+             */
+            archived?: components["schemas"]["Archive"] | null;
             /** Assetid */
             assetId: string | null;
             /** Assets */
@@ -3574,7 +3580,8 @@ export interface components {
             created: string;
             /**
              * Deletedat
-             * @description Set on tombstones, which only lists with `updatedSince` return.
+             * @description Set on tombstones, which only lists with `updatedSince` return; archived annotations are
+             *     tombstones too.
              */
             deletedAt: string | null;
             /**
@@ -3698,6 +3705,22 @@ export interface components {
              * @description The project's title; the requested one when absent.
              */
             title?: string | null;
+        };
+        /**
+         * Archive
+         * @description The envelope's `archived` (WP-95).
+         */
+        Archive: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Manifestversion
+             * @description The manifest version whose publication archived the annotation.
+             */
+            manifestVersion: number;
         };
         /** ArchivePart */
         ArchivePart: {
@@ -3922,7 +3945,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -4552,6 +4575,8 @@ export interface components {
          * @description `urn:ygg:schema:annotation:envelope:1` of the revision the job reads.
          */
         Envelope: {
+            /** @description Set on an archived annotation (WP-95), which an export may include. */
+            archived?: components["schemas"]["Archive"] | null;
             /** @description The rule of a consensus (WP-81); absent on readers' annotations. */
             consensus?: components["schemas"]["ConsensusRule"] | null;
             /**
@@ -6108,6 +6133,61 @@ export interface components {
          * @enum {string}
          */
         Method: "manual" | "semi-automatic" | "automatic";
+        /** MigratedPatient */
+        MigratedPatient: {
+            /** @description The patient's metadata with its answers mapped or archived, at the next revision. */
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** MigratedRevision */
+        MigratedRevision: {
+            /**
+             * Assets
+             * @description Derived assets the new body references (a labelmap's mask, unchanged).
+             */
+            assets?: string[];
+            /**
+             * Id
+             * Format: uuid
+             * @description The annotation.
+             */
+            id: string;
+            /**
+             * @description Sealed by the admin's client for the annotation, this revision and the task ref
+             *     `task@<the new manifest version>`.
+             */
+            payload: components["schemas"]["Payload"];
+            /**
+             * Revision
+             * @description The new revision's number: the current one plus one.
+             */
+            revision: number;
+        };
+        /**
+         * Migration
+         * @description What a manifest version's publication migrates (WP-95).
+         */
+        Migration: {
+            /**
+             * Archive
+             * @description Annotations to archive, with the region-level annotations on them.
+             */
+            archive?: string[];
+            /**
+             * Patients
+             * @description Patients whose clinical form answers are mapped or archived.
+             */
+            patients?: components["schemas"]["MigratedPatient"][];
+            /**
+             * Revisions
+             * @description Members' annotations to migrate.
+             */
+            revisions?: components["schemas"]["MigratedRevision"][];
+        };
         /** MigrationState */
         MigrationState: {
             /**
@@ -7016,6 +7096,12 @@ export interface components {
             job?: string | null;
             method: components["schemas"]["Method"];
             /**
+             * Migratedby
+             * @description The admin whose client wrote this revision while publishing a manifest version that
+             *     renamed or merged IDs its body names (WP-95); the actor stays the author.
+             */
+            migratedBy?: string | null;
+            /**
              * Parametershash
              * @description The job parameters' hash (processors): an HMAC under the parameters' key since YGG1 1.1.
              */
@@ -7061,6 +7147,11 @@ export interface components {
              *     `record` hashes.
              */
             manifest: string;
+            /**
+             * @description Annotations and patients' answers this version archives or migrates (WP-95), applied in
+             *     the same transaction: what it removes or redefines may then be in use before.
+             */
+            migration?: components["schemas"]["Migration"] | null;
             /** @description The admin's `manifest` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
@@ -11988,6 +12079,8 @@ export interface operations {
                 seriesId?: string | null;
                 /** @description A task ID. */
                 task?: string | null;
+                /** @description List the archived annotations (WP-95) instead of live ones. */
+                archived?: boolean;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;

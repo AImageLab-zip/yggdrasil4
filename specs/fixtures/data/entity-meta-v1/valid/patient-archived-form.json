@@ -1,0 +1,6 @@
+{
+  "kind": "patient",
+  "pseudonym": "BO-0043",
+  "form": { "age": { "value": 61 } },
+  "archivedForm": [{ "field": "sex", "value": { "choice": "other" }, "manifestVersion": 3 }]
+}

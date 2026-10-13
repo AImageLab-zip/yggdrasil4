@@ -1,0 +1,5 @@
+{
+  "kind": "patient",
+  "pseudonym": "BO-0043",
+  "archivedForm": [{ "value": { "choice": "other" }, "manifestVersion": 3 }]
+}

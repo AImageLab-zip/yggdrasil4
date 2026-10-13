@@ -42,10 +42,31 @@
       "description": "Present on a mask of one video frame (a labelmap task on a modality entry whose viewers place annotations in media time, since 1.12.0): the zero-based frame its `pixel` selector names. A reader keeps one live annotation of such a task per target and frame, and a task, target and frame have at most one live consensus. Fixed for the annotation's life.",
       "type": "integer",
       "minimum": 0
+    },
+    "archived": {
+      "description": "Present on an archived annotation (since 1.21.0, WP-95): a manifest edit removed or redefined its task, or an option, level or label its body names, and the admin chose to archive it rather than migrate it. It is frozen at its last revision, which the manifest version its task ref names still describes; it counts as no reader, blocks no new annotation and stays readable and exportable.",
+      "$ref": "#/$defs/archive"
     }
   },
   "additionalProperties": false,
   "$defs": {
+    "archive": {
+      "title": "Archive",
+      "type": "object",
+      "required": ["at", "manifestVersion"],
+      "properties": {
+        "at": {
+          "description": "When it was archived.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+        },
+        "manifestVersion": {
+          "description": "The manifest version whose publication archived it.",
+          "type": "integer",
+          "minimum": 2
+        }
+      },
+      "additionalProperties": false
+    },
     "provenance": {
       "title": "Provenance",
       "type": "object",
@@ -68,6 +89,10 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" }
+        },
+        "migratedBy": {
+          "description": "Present on a revision an admin's client wrote when a manifest edit renamed or merged options, levels or labels its body names (since 1.21.0, WP-95): the admin's user ID. The body is the previous revision's with those IDs mapped; the actor stays the annotation's author, and the task ref names the new manifest version.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
         }
       },
       "additionalProperties": false,

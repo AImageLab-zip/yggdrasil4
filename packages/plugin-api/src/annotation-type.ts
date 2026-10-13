@@ -308,6 +308,26 @@ export interface References<Body, Config> {
   readonly defined: (config: Config) => readonly string[];
   /** The IDs of the config that `body` names. */
   readonly used: (body: Body) => readonly string[];
+  /**
+   * `body` with the IDs `map` names replaced by their new IDs (WP-95: a manifest edit renamed or
+   * merged options, levels or labels); IDs it does not name stay. Merged IDs collapse where the
+   * body keeps a set. The host validates the result against the new config: a body it cannot
+   * map (two segments of a mask on one label) is archived instead.
+   */
+  readonly rename: (body: Body, map: ReadonlyMap<string, string>) => Body;
+}
+
+/** `id` renamed by `map`, or as it is. */
+export function renamed(id: string, map: ReadonlyMap<string, string>): string {
+  return map.get(id) ?? id;
+}
+
+/** `ids` renamed by `map`, merged ones once, in their first order. */
+export function renamedSet<T extends string>(
+  ids: readonly T[],
+  map: ReadonlyMap<string, string>,
+): T[] {
+  return [...new Set(ids.map((id) => renamed(id, map) as T))];
 }
 
 /** What the number keys of a type do: option `index` is the key `(index + 1) % 10`. */

@@ -58,7 +58,10 @@ async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
     annotations = _count(
         await db.execute(
             delete(Annotation).where(
-                Annotation.deleted_at.is_not(None), Annotation.deleted_at < cutoff
+                Annotation.deleted_at.is_not(None),
+                Annotation.deleted_at < cutoff,
+                # Archived annotations (WP-95) are kept, readable and exportable.
+                Annotation.archived_at.is_(None),
             )
         )
     )

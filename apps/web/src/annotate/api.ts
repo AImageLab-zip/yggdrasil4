@@ -214,7 +214,7 @@ export async function nextItem(projectId: string, after?: string): Promise<NextI
  * The payload of revision `revision` of annotation `id`, sealed under the current epoch and bound
  * to its target and task ref (YGG1 1.1), so the server cannot re-target it.
  */
-async function sealPayload(
+export async function sealPayload(
   projectId: string,
   input: Pick<WriteInput, "id" | "task" | "target" | "payload">,
   revision: number,

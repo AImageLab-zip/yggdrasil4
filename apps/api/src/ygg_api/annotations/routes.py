@@ -163,6 +163,23 @@ class Provenance(ApiModel):
     parameters_hash: Annotated[str | None, Field(exclude_if=_is_none)] = None
     """The job parameters' hash (processors): an HMAC under the parameters' key since YGG1 1.1."""
     derived_from: Annotated[list[uuid.UUID] | None, Field(exclude_if=_is_none)] = None
+    migrated_by: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
+    """The admin whose client wrote this revision while publishing a manifest version that
+    renamed or merged IDs its body names (WP-95); the actor stays the author."""
+
+
+class Archive(ApiModel):
+    """The envelope's `archived` (WP-95)."""
+
+    at: datetime
+    manifest_version: int
+    """The manifest version whose publication archived the annotation."""
+
+
+def archive_of(row: Annotation) -> Archive | None:
+    if row.archived_at is None or row.archived_version is None:
+        return None
+    return Archive(at=row.archived_at.astimezone(UTC), manifest_version=row.archived_version)
 
 
 class Review(ApiModel):
@@ -208,11 +225,15 @@ class AnnotationOut(RevisionOut):
     """The rule of a consensus (WP-81); absent on readers' annotations."""
     frame: Annotated[int | None, Field(exclude_if=_is_none)] = None
     """The video frame of a mask of one (WP-87); absent otherwise."""
+    archived: Annotated[Archive | None, Field(exclude_if=_is_none)] = None
+    """Set on an annotation a manifest edit archived (WP-95), which lists return with
+    `archived=true` (and, as a tombstone, with `updatedSince`)."""
     review: Review | None
     """The latest acceptance or rejection of the current revision."""
     updated_at: datetime
     deleted_at: datetime | None
-    """Set on tombstones, which only lists with `updatedSince` return."""
+    """Set on tombstones, which only lists with `updatedSince` return; archived annotations are
+    tombstones too."""
 
 
 class AnnotationPage(ApiModel):
@@ -242,6 +263,7 @@ def provenance(row: Annotation, revision: AnnotationRevision) -> Provenance:
         job=revision.job_id,
         parameters_hash=revision.parameters_hash.hex() if revision.parameters_hash else None,
         derived_from=list(revision.derived_from) or None,
+        migrated_by=revision.migrated_by,
     )
 
 
@@ -281,6 +303,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "created": _utc(row.created_at),
             "consensus": ConsensusRule(row.consensus) if row.consensus else None,
             "frame": row.frame,
+            "archived": archive_of(row),
             "review": review,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
@@ -579,13 +602,21 @@ async def list_annotations(
     patient_id: Annotated[uuid.UUID | None, Query(alias="patientId")] = None,
     series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
     task: Annotated[str | None, Query(description="A task ID.", max_length=64)] = None,
+    archived: Annotated[
+        bool, Query(description="List the archived annotations (WP-95) instead of live ones.")
+    ] = False,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> AnnotationPage:
     """The annotations the caller may see at their current revision, in `(updatedAt, id)`
     order, optionally of one target, patient, series or task. An annotator sees the others'
-    annotations of an independent task on a target once they have submitted their own there."""
+    annotations of an independent task on a target once they have submitted their own there.
+    With `archived`, the annotations manifest edits archived, which stay readable."""
     query = scoped(Annotation, access)
+    if archived:
+        query = query.where(Annotation.archived_at.is_not(None))
+        # Archived annotations are tombstones: from the epoch, `page` keeps them.
+        updated_since = updated_since or datetime(1970, 1, 1, tzinfo=UTC)
     if (condition := await independence.visible_to(db, access, auth.user.id)) is not None:
         query = query.where(condition)
     if target_id is not None:

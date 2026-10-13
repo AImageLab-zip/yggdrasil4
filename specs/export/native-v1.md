@@ -96,6 +96,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 - `target.source` is the archive path of the target (an entity's folder, an asset's file, or another exported annotation's document), absent when the target is not in the export.
 - `task`, `status`, `revision` and `provenance` are the envelope's; `assets` maps the files the body references to their archive paths.
 - **Several readers** (spec §6): each reader's annotation is its own document. A consensus has `consensus`, the envelope's rule (`majority-vote`, `median`, `mean`, `staple` or `adjudicator`), and `provenance.derivedFrom` names the readers' annotations it combines; it is exported beside them, never in their place.
+- **Archived annotations** (since 1.21.0, WP-95), exported when the admin includes them, have `archived`, the envelope's (`at` and the `manifestVersion` that archived them); their `task` names the version that describes them. A revision an admin's client migrated has `provenance.migratedBy`.
 - **Video frames' masks** have `frame`, the envelope's (the selector's `frame` too), and are also written as image sequences (§9).
 - **Labels left out.** When the parameters select some of a labelmap task's labels, its documents list only the segments of those labels, and the native copy of its mask (`annotations/assets/`) has every other voxel value set to 0 (written as §8 writes labelmaps). A mask whose labels are all selected is copied as stored, byte for byte. Geometry annotations of labels left out are not inputs at all: the admin's client does not select them.
 
@@ -121,7 +122,7 @@ With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per 
 - **JSON Lines**: one object per row with every column (absent values `null`; coordinates as arrays).
 - **Parquet** (zstd): columns typed `string`, `int64`, `double` or `bool`; JSON values as strings.
 
-A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `target_kind`, `target`, the `patient`, `study`, `series` and `asset` the target lies in (as far as the export holds them), `reader_kind` (`user` or `processor`), `reader` (the user or processor ID), `consensus` (a consensus's rule, empty for a reader's annotation; its `reader` is the reviewer who made it), `derived_from` (the IDs of the annotations it was derived from, as JSON), `status`, `revision`, `created`, `modified`, then its answer columns:
+A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `target_kind`, `target`, the `patient`, `study`, `series` and `asset` the target lies in (as far as the export holds them), `reader_kind` (`user` or `processor`), `reader` (the user or processor ID), `consensus` (a consensus's rule, empty for a reader's annotation; its `reader` is the reviewer who made it), `derived_from` (the IDs of the annotations it was derived from, as JSON), `status`, `revision`, `created`, `modified`, `archived` (since 1.21.0: the manifest version that archived it, empty for a live annotation), then its answer columns:
 
 | Type | Answer columns |
 | --- | --- |

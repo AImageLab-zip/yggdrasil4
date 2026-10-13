@@ -90,7 +90,7 @@ const publishedMessage = defineMessage<{ version: number; next: number }>({
 const editingMessage = defineMessage<{ version: number; next: number }>({
   id: "projectSetup.editing",
   defaultMessage:
-    "You are editing version {next}, saved encrypted in this browser. Version {version} stays in force until you publish; options, labels and levels in use cannot be removed.",
+    "You are editing version {next}, saved encrypted in this browser. Version {version} stays in force until you publish. Annotations and answers that use what you remove are mapped or archived when you publish.",
 });
 
 const problemsMessage = defineMessage<{ count: number }>({

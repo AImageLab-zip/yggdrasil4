@@ -1223,6 +1223,17 @@
         "additionalProperties": false,
         "description": "An annotation at its current revision. `id`, `task`, `type`, `target`, `provenance`,\n`status`, `revision`, `created` and `modified` form its envelope\n(`urn:ygg:schema:annotation:envelope:1`).",
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Archive"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on an annotation a manifest edit archived (WP-95), which lists return with\n`archived=true` (and, as a tombstone, with `updatedSince`)."
+          },
           "assetId": {
             "anyOf": [
               {
@@ -1270,7 +1281,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set on tombstones, which only lists with `updatedSince` return.",
+            "description": "Set on tombstones, which only lists with `updatedSince` return; archived annotations are\ntombstones too.",
             "title": "Deletedat"
           },
           "frame": {
@@ -1529,6 +1540,28 @@
           "slug"
         ],
         "title": "Approval",
+        "type": "object"
+      },
+      "Archive": {
+        "additionalProperties": false,
+        "description": "The envelope's `archived` (WP-95).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "manifestVersion": {
+            "description": "The manifest version whose publication archived the annotation.",
+            "title": "Manifestversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "manifestVersion"
+        ],
+        "title": "Archive",
         "type": "object"
       },
       "ArchivePart": {
@@ -2046,6 +2079,7 @@
           "patient.create",
           "patient.update",
           "patient.delete",
+          "patient.migrate",
           "study.create",
           "study.update",
           "study.delete",
@@ -2062,6 +2096,8 @@
           "annotation.accept",
           "annotation.reject",
           "annotation.delete",
+          "annotation.archive",
+          "annotation.migrate",
           "task.assign",
           "processor.register",
           "processor.wrap",
@@ -3362,6 +3398,17 @@
         "additionalProperties": false,
         "description": "`urn:ygg:schema:annotation:envelope:1` of the revision the job reads.",
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Archive"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on an archived annotation (WP-95), which an export may include."
+          },
           "consensus": {
             "anyOf": [
               {
@@ -6428,6 +6475,101 @@
         "title": "Method",
         "type": "string"
       },
+      "MigratedPatient": {
+        "additionalProperties": false,
+        "properties": {
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta",
+            "description": "The patient's metadata with its answers mapped or archived, at the next revision."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "encMeta"
+        ],
+        "title": "MigratedPatient",
+        "type": "object"
+      },
+      "MigratedRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "assets": {
+            "description": "Derived assets the new body references (a labelmap's mask, unchanged).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Assets",
+            "type": "array"
+          },
+          "id": {
+            "description": "The annotation.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Payload",
+            "description": "Sealed by the admin's client for the annotation, this revision and the task ref\n`task@<the new manifest version>`."
+          },
+          "revision": {
+            "description": "The new revision's number: the current one plus one.",
+            "maximum": 2147483647.0,
+            "minimum": 2.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "payload"
+        ],
+        "title": "MigratedRevision",
+        "type": "object"
+      },
+      "Migration": {
+        "additionalProperties": false,
+        "description": "What a manifest version's publication migrates (WP-95).",
+        "properties": {
+          "archive": {
+            "description": "Annotations to archive, with the region-level annotations on them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Archive",
+            "type": "array"
+          },
+          "patients": {
+            "description": "Patients whose clinical form answers are mapped or archived.",
+            "items": {
+              "$ref": "#/components/schemas/MigratedPatient"
+            },
+            "maxItems": 10000,
+            "title": "Patients",
+            "type": "array"
+          },
+          "revisions": {
+            "description": "Members' annotations to migrate.",
+            "items": {
+              "$ref": "#/components/schemas/MigratedRevision"
+            },
+            "maxItems": 10000,
+            "title": "Revisions",
+            "type": "array"
+          }
+        },
+        "title": "Migration",
+        "type": "object"
+      },
       "MigrationState": {
         "additionalProperties": false,
         "properties": {
@@ -8270,6 +8412,19 @@
           "method": {
             "$ref": "#/components/schemas/Method"
           },
+          "migratedBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The admin whose client wrote this revision while publishing a manifest version that\nrenamed or merged IDs its body names (WP-95); the actor stays the author.",
+            "title": "Migratedby"
+          },
           "parametersHash": {
             "anyOf": [
               {
@@ -8359,6 +8514,17 @@
             "minLength": 2,
             "title": "Manifest",
             "type": "string"
+          },
+          "migration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Migration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Annotations and patients' answers this version archives or migrates (WP-95), applied in\nthe same transaction: what it removes or redefines may then be in use before."
           },
           "record": {
             "$ref": "#/components/schemas/SignedRecord",
@@ -16393,7 +16559,7 @@
     },
     "/v1/projects/{project_id}/annotations": {
       "get": {
-        "description": "The annotations the caller may see at their current revision, in `(updatedAt, id)`\norder, optionally of one target, patient, series or task. An annotator sees the others'\nannotations of an independent task on a target once they have submitted their own there.",
+        "description": "The annotations the caller may see at their current revision, in `(updatedAt, id)`\norder, optionally of one target, patient, series or task. An annotator sees the others'\nannotations of an independent task on a target once they have submitted their own there.\nWith `archived`, the annotations manifest edits archived, which stay readable.",
         "operationId": "annotations_list_annotations",
         "parameters": [
           {
@@ -16474,6 +16640,18 @@
               ],
               "description": "A task ID.",
               "title": "Task"
+            }
+          },
+          {
+            "description": "List the archived annotations (WP-95) instead of live ones.",
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "List the archived annotations (WP-95) instead of live ones.",
+              "title": "Archived",
+              "type": "boolean"
             }
           },
           {

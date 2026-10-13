@@ -207,6 +207,26 @@ const pageTours = defineMessages({
     defaultMessage:
       "Statistics: the dataset's figures, each task's progress and the agreement between annotators, computed in this browser.",
   },
+  "guide.project.archive": {
+    id: "guide.project.archive",
+    defaultMessage:
+      "Archive: annotations and clinical form answers that manifest edits archived, still readable.",
+  },
+  "guide.archive.page": {
+    id: "guide.archive.page",
+    defaultMessage:
+      "When a manifest edit removes or changes what annotations or answers use, the admin maps them to what stays or archives them. Archived ones land here.",
+  },
+  "guide.archive.annotations": {
+    id: "guide.archive.annotations",
+    defaultMessage:
+      "Each archived annotation under the task version that describes it, with its reader and the version that archived it. They no longer count, and exports take them on request.",
+  },
+  "guide.archive.answers": {
+    id: "guide.archive.answers",
+    defaultMessage:
+      "Clinical form answers archived from the patients' forms, with the version that archived them.",
+  },
   "guide.statistics.page": {
     id: "guide.statistics.page",
     defaultMessage:
@@ -588,7 +608,8 @@ const pageTours = defineMessages({
   },
   "guide.setup.review.publish": {
     id: "guide.setup.review.publish",
-    defaultMessage: "Publishing signs the manifest in this browser as the next version.",
+    defaultMessage:
+      "Publishing signs the manifest in this browser as the next version. When annotations or answers use what it removes or changes, a dialog lets you map them to what stays or archive them, in the same publication.",
   },
   "guide.setup.review.json": {
     id: "guide.setup.review.json",
@@ -652,6 +673,11 @@ const pageTours = defineMessages({
     id: "guide.whatsNew.readers.consensus",
     defaultMessage:
       "Reviewers record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Exports carry both.",
+  },
+  "guide.whatsNew.migration": {
+    id: "guide.whatsNew.migration",
+    defaultMessage:
+      "New: a manifest edit can remove options, labels, tasks and form fields in use. Their annotations and answers are mapped to what stays or archived, and a project's Archive page shows the archived ones.",
   },
   "guide.whatsNew.statistics": {
     id: "guide.whatsNew.statistics",

@@ -49,6 +49,8 @@ export interface ExportForm {
   readonly tasks: Readonly<Record<string, readonly string[] | null>>;
   /** Statuses taken; `null`: every status. */
   readonly statuses: readonly AnnotationStatus[] | null;
+  /** Archived annotations of the tasks taken too (WP-95); absent in forms kept before. */
+  readonly archived?: boolean;
   /** Chosen patient, study and series IDs. */
   readonly chosen: readonly string[];
   readonly filters: Filters;
@@ -141,6 +143,7 @@ export function choiceOf(form: ExportForm): AnnotationChoice {
   return {
     tasks: Object.entries(form.tasks).map(([task, labels]) => ({ task, labels })),
     statuses: form.statuses,
+    ...(form.archived && { archived: true }),
   };
 }
 

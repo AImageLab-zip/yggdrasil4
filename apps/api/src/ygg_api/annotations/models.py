@@ -110,6 +110,18 @@ class Annotation(ScopedRow, Base):
         ),
         one_of("consensus", ConsensusRule),
         CheckConstraint("frame IS NULL OR frame >= 0", name="frame"),
+        CheckConstraint(
+            "(archived_at IS NULL) = (archived_version IS NULL)"
+            " AND (archived_at IS NULL OR deleted_at IS NOT NULL)",
+            name="archive",
+        ),
+        Index(
+            "ix_annotations_archived",
+            "project_id",
+            "archived_at",
+            "id",
+            postgresql_where=text("archived_at IS NOT NULL"),
+        ),
         _hierarchy_link("patient_id", "patients"),
         _hierarchy_link("study_id", "studies"),
         _hierarchy_link("series_id", "series"),
@@ -183,6 +195,13 @@ class Annotation(ScopedRow, Base):
     frame: Mapped[int | None]
     """For a mask of one video frame (WP-87, envelope `frame`): the zero-based frame its
     payload's `pixel` selector names; null otherwise. Fixed for the annotation's life."""
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When a manifest edit archived it (WP-95, envelope `archived`). An archived annotation is
+    also a tombstone (`deleted_at` set at the same moment), so live queries and the reader
+    indexes leave it out; unlike other tombstones it is listed with `archived`, exported and
+    never purged while its patient lives."""
+    archived_version: Mapped[int | None]
+    """The manifest version whose publication archived it, with `archived_at`."""
 
 
 class AnnotationRevision(Base):
@@ -230,5 +249,8 @@ class AnnotationRevision(Base):
     statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """For a processor's revision written since YGG1 1.3: the SHA-256 of its job's statement,
     which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
+    migrated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    """For a revision an admin's client wrote while publishing a manifest version that renamed
+    or merged IDs its body names (WP-95, provenance `migratedBy`): that admin."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     """When the revision was written (the envelope's `modified`)."""

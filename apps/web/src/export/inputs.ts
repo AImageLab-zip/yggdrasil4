@@ -46,6 +46,8 @@ export interface AnnotationChoice {
   readonly tasks: readonly TaskChoice[];
   /** The statuses taken; `null` for every status. */
   readonly statuses: readonly AnnotationStatus[] | null;
+  /** Whether archived annotations of the tasks are taken too (WP-95). */
+  readonly archived?: boolean;
 }
 
 /** An object to grant: its key reference, kind and, for annotations, the revision. */
@@ -125,17 +127,27 @@ function names(value: unknown, id: string): boolean {
 
 export { taskIdOf };
 
-/** The live annotations of one task, every page. */
-export async function taskAnnotations(projectId: string, task: string): Promise<Annotation[]> {
-  return live(
-    await pages((cursor) =>
+/**
+ * The live annotations of one task, every page, and with `archived` its archived ones (WP-95):
+ * kept, readable and exportable after a manifest edit took what they used.
+ */
+export async function taskAnnotations(
+  projectId: string,
+  task: string,
+  archived = false,
+): Promise<Annotation[]> {
+  const list = (query: { task: string; archived?: boolean }) =>
+    pages((cursor) =>
       api
         .GET("/v1/projects/{project_id}/annotations", {
-          params: { path: { project_id: projectId }, query: { task, cursor, limit: 500 } },
+          params: { path: { project_id: projectId }, query: { ...query, cursor, limit: 500 } },
         })
         .then(unwrap),
-    ),
-  );
+    );
+  const rows = live(await list({ task }));
+  if (!archived) return rows;
+  const kept = (await list({ task, archived: true })).filter((row) => row.archived);
+  return [...rows, ...kept];
 }
 
 /** An annotation taken, with its opened payload. */
@@ -229,7 +241,8 @@ export async function collectInputs(
   },
 ): Promise<ExportScope> {
   const worker = options.worker ?? keyWorker();
-  const listed = options.listed ?? ((task: string) => taskAnnotations(projectId, task));
+  const listed =
+    options.listed ?? ((task: string) => taskAnnotations(projectId, task, choice.archived));
   const inputs = new Map<string, ExportInput>();
   const leftOut: LeftOut[] = [];
   let bytes = 0;

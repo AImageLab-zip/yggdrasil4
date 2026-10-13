@@ -23,7 +23,14 @@ export type {
   TaskLevel,
   TextLookup,
 } from "./annotation-type.ts";
-export { DEFAULT_KINDS, itemGuidelines, shapeKind, specsSchema } from "./annotation-type.ts";
+export {
+  DEFAULT_KINDS,
+  itemGuidelines,
+  renamed,
+  renamedSet,
+  shapeKind,
+  specsSchema,
+} from "./annotation-type.ts";
 export {
   CONSENSUS_RULES,
   type ConsensusRule,

@@ -3,6 +3,7 @@ import {
   type AnnotationTypePlugin,
   itemGuidelines,
   type PayloadProblem,
+  renamed,
   specsSchema,
 } from "@yggdrasil/plugin-api";
 import type { SegmentationLabelmapBody, SegmentationLabelmapConfig } from "@yggdrasil/specs";
@@ -44,6 +45,14 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
     references: {
       defined: (config) => config.labels.map((label) => label.id),
       used: (body) => body.segments.map((segment) => segment.label),
+      // Two segments merged onto one label stay two: the body is then invalid, and archived.
+      rename: (body, map) => ({
+        ...body,
+        segments: body.segments.map((segment) => ({
+          ...segment,
+          label: renamed(segment.label, map),
+        })),
+      }),
     },
     aggregation: "staple",
     configEditor: LabelsConfigEditor,

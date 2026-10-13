@@ -3,6 +3,7 @@ import {
   type GeometryType,
   itemGuidelines,
   type PayloadProblem,
+  renamed,
   type ShapeKind,
   specsSchema,
 } from "@yggdrasil/plugin-api";
@@ -98,6 +99,10 @@ const labelled = {
   references: {
     defined: (config: { labels: readonly { id: string }[] }) => config.labels.map((l) => l.id),
     used: (body: { label: string }) => [body.label],
+    rename: <B extends { label: string }>(body: B, map: ReadonlyMap<string, string>): B => ({
+      ...body,
+      label: renamed(body.label, map),
+    }),
   },
   aggregation: "none",
   configEditor: LabelsConfigEditor,

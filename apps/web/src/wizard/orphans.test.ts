@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { PatientEntry, ProjectIndex, UnreadableRow } from "../data/projectIndex.ts";
 import { registry } from "../plugins.ts";
 import { editManifest } from "./manifest.ts";
 import type { Draft } from "./model.ts";
-import { countFormUses, type Removal, removedReferences, usesProblems } from "./orphans.ts";
+import { removedReferences } from "./orphans.ts";
 import { STARTER_TEMPLATES } from "./templates.ts";
 
 const brain = STARTER_TEMPLATES.find((t) => t.id === "brain-tumour-mri")?.text ?? "";
@@ -22,26 +21,6 @@ function labelsOf(draft: Draft, index: number): { id: string; name: string }[] {
 }
 
 const formOf = (draft: Draft) => draft.structure?.clinicalForm ?? [];
-
-/** An index of patients with these clinical form values, and `unreadable` patient rows. */
-function indexOf(
-  forms: readonly Record<string, unknown>[],
-  unreadable = 0,
-): Pick<ProjectIndex, "patients" | "unreadable"> {
-  const patients = new Map<string, PatientEntry>();
-  forms.forEach((form, i) => {
-    patients.set(`p${i}`, {
-      id: `p${i}`,
-      meta: { kind: "patient", pseudonym: `P-${i}`, form },
-    } as unknown as PatientEntry);
-  });
-  const rows = new Map<string, UnreadableRow>();
-  for (let i = 0; i < unreadable; i++) {
-    rows.set(`u${i}`, { kind: "patient", id: `u${i}`, updatedAt: "", error: "malformed" });
-  }
-  rows.set("s0", { kind: "series", id: "s0", updatedAt: "", error: "malformed" });
-  return { patients, unreadable: rows };
-}
 
 describe("removedReferences", () => {
   it("lists the options, levels and labels removed from tasks kept with the same type", () => {
@@ -152,120 +131,6 @@ describe("removedReferences", () => {
         kind: "unknown",
         ids: [],
       },
-    ]);
-  });
-});
-
-describe("countFormUses", () => {
-  const items: Removal = {
-    holder: "field",
-    id: "idh",
-    index: 1,
-    type: "ygg.classification.single@1",
-    kind: "items",
-    ids: ["unknown", "mutant"],
-  };
-
-  it("counts the patients whose answers name removed options", () => {
-    const index = indexOf(
-      [
-        { idh: { choice: "unknown" } },
-        { idh: { choice: "unknown" }, age: { value: 40 } },
-        { idh: { choice: "wildtype" } },
-        { age: { value: 50 } },
-      ],
-      0,
-    );
-    expect(countFormUses(index, [items], registry)).toEqual([
-      { removal: items, counts: new Map([["unknown", 2]]), total: 0, unreadable: 0 },
-    ]);
-  });
-
-  it("counts answers that do not match the type, and unreadable patients, as unreadable", () => {
-    const index = indexOf([{ idh: { choice: 3 } }, { idh: { choice: "wildtype" } }], 2);
-    expect(countFormUses(index, [items], registry)).toEqual([
-      { removal: items, counts: new Map(), total: 0, unreadable: 3 },
-    ]);
-  });
-
-  it("counts any answer of a removed, retyped or unreadable field", () => {
-    const whole: Removal = { ...items, id: "age", index: -1, kind: "whole", ids: [] };
-    const unknown: Removal = {
-      ...items,
-      id: "acme",
-      type: "acme.score@1",
-      kind: "unknown",
-      ids: [],
-    };
-    const index = indexOf([{ age: { value: 1 } }, { age: { value: 2 }, acme: { x: 1 } }, {}]);
-    expect(countFormUses(index, [whole, unknown], registry)).toEqual([
-      { removal: whole, counts: new Map(), total: 2, unreadable: 0 },
-      { removal: unknown, counts: new Map(), total: 1, unreadable: 0 },
-    ]);
-  });
-
-  it("passes removals nobody uses", () => {
-    expect(countFormUses(indexOf([{ idh: { choice: "wildtype" } }]), [items], registry)).toEqual(
-      [],
-    );
-  });
-});
-
-describe("usesProblems", () => {
-  it("points at the task's config, the field's config or type, or the form", () => {
-    const task: Removal = {
-      holder: "task",
-      id: "grade",
-      index: 1,
-      type: "ygg.classification.single@1",
-      kind: "items",
-      ids: ["a"],
-    };
-    const field: Removal = { ...task, holder: "field", id: "idh", index: 0 };
-    const retyped: Removal = { ...field, kind: "whole", ids: [] };
-    const removed: Removal = { ...retyped, id: "age", index: -1 };
-    const unknown: Removal = { ...task, type: "acme.x@1", kind: "unknown", ids: [] };
-    expect(
-      usesProblems([
-        { removal: task, counts: new Map([["a", 3]]), total: 0, unreadable: 2 },
-        { removal: field, counts: new Map([["a", 1]]), total: 0, unreadable: 0 },
-        { removal: retyped, counts: new Map(), total: 4, unreadable: 0 },
-        { removal: removed, counts: new Map(), total: 5, unreadable: 1 },
-        { removal: unknown, counts: new Map(), total: 6, unreadable: 0 },
-      ]).map((p) => [p.pointer, p.code, p.source, p.uses]),
-    ).toEqual([
-      ["/tasks/1/config", "orphan", "uses", { holder: "task", kind: "items", id: "a", count: 3 }],
-      ["/tasks/1/config", "orphan", "uses", { holder: "task", kind: "unreadable", count: 2 }],
-      [
-        "/structure/clinicalForm/0/config",
-        "orphan",
-        "uses",
-        { holder: "field", kind: "items", id: "a", count: 1 },
-      ],
-      [
-        "/structure/clinicalForm/0/type",
-        "orphan",
-        "uses",
-        { holder: "field", kind: "whole", id: "idh", count: 4 },
-      ],
-      [
-        "/structure/clinicalForm",
-        "orphan",
-        "uses",
-        { holder: "field", kind: "whole", id: "age", count: 5 },
-      ],
-      [
-        "/structure/clinicalForm",
-        "orphan",
-        "uses",
-        { holder: "field", kind: "unreadable", count: 1 },
-      ],
-      [
-        "/tasks/1/config",
-        "orphan",
-        "uses",
-        { holder: "task", kind: "unknown", id: "grade", type: "acme.x@1", count: 6 },
-      ],
     ]);
   });
 });

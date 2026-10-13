@@ -139,6 +139,13 @@ const statisticsRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
 });
 
+/** Annotations and answers manifest edits archived (WP-95). */
+const archiveRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/archive",
+  component: lazyRouteComponent(() => import("./pages/Archive.tsx"), "ArchivePage"),
+});
+
 /**
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
@@ -289,6 +296,7 @@ const routeTree = rootRoute.addChildren([
       processorsRoute,
       exportRoute,
       statisticsRoute,
+      archiveRoute,
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,

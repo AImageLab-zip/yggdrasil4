@@ -10,6 +10,7 @@ import {
   type AnnotationTypePlugin,
   itemGuidelines,
   type PayloadProblem,
+  renamed,
   specsSchema,
 } from "@yggdrasil/plugin-api";
 import type {
@@ -55,6 +56,13 @@ export const temporalInterval: AnnotationTypePlugin<TemporalIntervalBody, Tempor
     references: {
       defined: (config) => config.labels.map((label) => label.id),
       used: (body) => [...new Set(body.intervals.map((interval) => interval.label))],
+      rename: (body, map) => ({
+        ...body,
+        intervals: body.intervals.map((interval) => ({
+          ...interval,
+          label: renamed(interval.label, map),
+        })) as typeof body.intervals,
+      }),
     },
     guidelines: itemGuidelines("labels"),
     aggregation: "none",
@@ -87,6 +95,13 @@ export const temporalFrameTag: AnnotationTypePlugin<TemporalFrameTagBody, Tempor
     references: {
       defined: (config) => config.labels.map((label) => label.id),
       used: (body) => [...new Set(body.tags.map((tag) => tag.label))],
+      rename: (body, map) => ({
+        ...body,
+        tags: body.tags.map((tag) => ({
+          ...tag,
+          label: renamed(tag.label, map),
+        })) as typeof body.tags,
+      }),
     },
     guidelines: itemGuidelines("labels"),
     aggregation: "none",
@@ -126,6 +141,13 @@ export const signalInterval: AnnotationTypePlugin<SignalIntervalBody, SignalInte
   references: {
     defined: (config) => config.labels.map((label) => label.id),
     used: (body) => [...new Set(body.intervals.map((interval) => interval.label))],
+    rename: (body, map) => ({
+      ...body,
+      intervals: body.intervals.map((interval) => ({
+        ...interval,
+        label: renamed(interval.label, map),
+      })) as typeof body.intervals,
+    }),
   },
   guidelines: itemGuidelines("labels"),
   aggregation: "none",
@@ -157,6 +179,13 @@ export const signalEvent: AnnotationTypePlugin<SignalEventBody, SignalEventConfi
   references: {
     defined: (config) => config.labels.map((label) => label.id),
     used: (body) => [...new Set(body.events.map((event) => event.label))],
+    rename: (body, map) => ({
+      ...body,
+      events: body.events.map((event) => ({
+        ...event,
+        label: renamed(event.label, map),
+      })) as typeof body.events,
+    }),
   },
   guidelines: itemGuidelines("labels"),
   aggregation: "none",

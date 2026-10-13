@@ -76,6 +76,16 @@ it("names the label IDs that bodies use (manifest rule 6)", () => {
   const masked = { mask: mask as SegmentationLabelmapBody["mask"] };
   expect(labelmap.references?.used({ ...masked, segments })).toEqual(["edema", "core"]);
   expect(labelmap.references?.used({ ...masked, segments: [] })).toEqual([]);
+  // WP-95: labels renamed; merging two segments onto one label leaves both (then invalid).
+  const renamed = labelmap.references?.rename(
+    { ...masked, segments },
+    new Map([["edema", "oedema"]]),
+  );
+  expect(renamed?.segments).toEqual([
+    { value: 1, label: "oedema" },
+    { value: 2, label: "core" },
+  ]);
+  expect(renamed?.mask).toEqual(masked.mask);
 });
 
 it("names its mask and segments (WP-28)", () => {

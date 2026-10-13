@@ -35,6 +35,7 @@ from sqlalchemy import func, insert, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
+from ygg_api.annotations import service as annotation_service
 from ygg_api.annotations.models import Annotation, AnnotationRevision
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import Asset, AssetState, Patient, Series, Study
@@ -413,7 +414,8 @@ async def _locate(
             select(Annotation.id, Annotation.revision).where(
                 Annotation.project_id == project_id,
                 Annotation.id.in_(ids),
-                Annotation.deleted_at.is_(None),
+                # Archived annotations stay exportable (WP-95).
+                annotation_service.kept(),
             )
         )
         current = {row_id: revision for row_id, revision in annotations}

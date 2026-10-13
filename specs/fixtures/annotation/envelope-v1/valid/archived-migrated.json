@@ -1,0 +1,16 @@
+{
+  "id": "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001",
+  "task": "grade@4",
+  "type": "ygg.classification.single@1",
+  "target": { "kind": "patient", "id": "0192f0c4-0002-7a51-9b3e-5c2a1f0e0002" },
+  "provenance": {
+    "actor": { "kind": "user", "id": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007" },
+    "method": "manual",
+    "migratedBy": "0192f0c4-0008-7a51-9b3e-5c2a1f0e0008"
+  },
+  "status": "accepted",
+  "revision": 3,
+  "created": "2026-10-03T10:12:00Z",
+  "modified": "2026-10-13T09:00:00Z",
+  "archived": { "at": "2026-10-14T08:00:00Z", "manifestVersion": 5 }
+}

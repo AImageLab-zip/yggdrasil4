@@ -1,0 +1,13 @@
+{
+  "id": "whats-new.migration",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.migration"
+        }
+      ]
+    }
+  ]
+}

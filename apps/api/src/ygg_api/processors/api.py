@@ -30,6 +30,7 @@ from sqlalchemy import ScalarResult, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
+from ygg_api.annotations import service as annotation_service
 from ygg_api.annotations import tasks
 from ygg_api.annotations.models import (
     Annotation,
@@ -37,7 +38,7 @@ from ygg_api.annotations.models import (
     AnnotationStatus,
     ConsensusRule,
 )
-from ygg_api.annotations.routes import Provenance, provenance
+from ygg_api.annotations.routes import Archive, Provenance, archive_of, provenance
 from ygg_api.annotations.service import Target as AnnotationTarget
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.data.models import Asset, AssetState, KeyMode, Patient, Series, Study
@@ -326,6 +327,8 @@ class Envelope(ApiModel):
     """The rule of a consensus (WP-81); absent on readers' annotations."""
     frame: Annotated[int | None, Field(exclude_if=is_none)] = None
     """The video frame of a mask of one (WP-87); absent otherwise."""
+    archived: Annotated[Archive | None, Field(exclude_if=is_none)] = None
+    """Set on an archived annotation (WP-95), which an export may include."""
 
 
 def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
@@ -343,6 +346,7 @@ def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
         modified=utc(revision.created_at),
         consensus=ConsensusRule(annotation.consensus) if annotation.consensus else None,
         frame=annotation.frame,
+        archived=archive_of(annotation),
     )
 
 
@@ -613,7 +617,8 @@ async def input_objects(
                 select(Annotation).where(
                     Annotation.project_id == project.id,
                     Annotation.id.in_(by_kind[InputKind.ANNOTATION]),
-                    Annotation.deleted_at.is_(None),
+                    # Exports may include archived annotations (WP-95).
+                    annotation_service.kept(),
                 )
             )
         }

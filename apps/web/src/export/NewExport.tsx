@@ -134,6 +134,11 @@ const messages = defineMessages({
   labels: { id: "export.new.labels", defaultMessage: "Labels" },
   statuses: { id: "export.new.statuses", defaultMessage: "Statuses" },
   acceptedOnly: { id: "export.new.acceptedOnly", defaultMessage: "Accepted only" },
+  archived: {
+    id: "export.new.archived",
+    defaultMessage:
+      "Also archived annotations of these tasks (kept when a manifest edit took what they used)",
+  },
   allStatuses: { id: "export.new.allStatuses", defaultMessage: "Every status" },
   accepted: { id: "export.status.accepted", defaultMessage: "Accepted" },
   submitted: { id: "export.status.submitted", defaultMessage: "Submitted" },
@@ -627,6 +632,13 @@ function AnnotationChoices({
             </Checkbox>
           ))}
         </CheckboxGroup>
+        <Checkbox
+          isSelected={form.archived ?? false}
+          onChange={(on) => update({ archived: on })}
+          data-guide="export-archived"
+        >
+          <FormattedMessage {...messages.archived} />
+        </Checkbox>
         <div className="flex flex-wrap gap-2">
           <Button
             onPress={() => update({ statuses: ["accepted"] })}
@@ -830,8 +842,8 @@ export function NewExport({
         await verifiedTaskTypes(queryClient, project.id),
         (task) =>
           queryClient.fetchQuery({
-            queryKey: [...KEYED, project.id, "export", "task", task],
-            queryFn: () => taskAnnotations(project.id, task),
+            queryKey: [...KEYED, project.id, "export", "task", task, choice.archived ?? false],
+            queryFn: () => taskAnnotations(project.id, task, choice.archived),
             staleTime: 30_000,
           }),
       ),

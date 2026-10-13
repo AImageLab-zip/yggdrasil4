@@ -571,8 +571,14 @@ def referenced(asset: Any) -> Exists:
     return exists().where(
         AnnotationRevision.assets.contains(array([asset])),
         Annotation.id == AnnotationRevision.annotation_id,
-        Annotation.deleted_at.is_(None),
+        kept(),
     )
+
+
+def kept() -> Any:
+    """Annotations that still hold what they reference: live ones, and archived ones (WP-95),
+    which stay readable and exportable."""
+    return Annotation.deleted_at.is_(None) | Annotation.archived_at.is_not(None)
 
 
 async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -> None:
@@ -580,6 +586,13 @@ async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -
     them, at ``at`` (a `db.locked_now` time), or else at the current time rather than the
     transaction's start: callers hold the project lock, which they may have waited for."""
     moment = at if at is not None else func.clock_timestamp()
+    # Archived annotations (WP-95) under deleted rows become ordinary tombstones, which the purge
+    # removes in time: they go with their patient's data.
+    await db.execute(
+        update(Annotation)
+        .where(Annotation.archived_at.is_not(None), *where)
+        .values(archived_at=None, archived_version=None, deleted_at=moment, updated_at=moment)
+    )
     doomed = select(Annotation.id).where(Annotation.deleted_at.is_(None), *where)
     await db.execute(
         update(Annotation)

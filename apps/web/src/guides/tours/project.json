@@ -74,6 +74,14 @@
       ]
     },
     {
+      "anchor": "project-archive",
+      "body": [
+        {
+          "message": "guide.project.archive"
+        }
+      ]
+    },
+    {
       "anchor": "project-export",
       "body": [
         {

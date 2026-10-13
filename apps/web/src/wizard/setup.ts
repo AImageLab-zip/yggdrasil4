@@ -3,10 +3,9 @@
  * signed log and epoch 1 (specs/ygg1 §12.1, §13.3), and the first manifest version. Records are
  * signed by the crypto worker on the log it verified.
  */
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { RpcError } from "@yggdrasil/plugin-api/rpc";
-import { api, unwrap } from "../api/client.ts";
-import { keyWorker, toBase64 } from "../crypto/keys.ts";
+import type { QueryClient } from "@tanstack/react-query";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
 import { ensureDeidSecret } from "../projects/deidSecret.ts";
 import { onLatestLog, refreshMembers, signed } from "../projects/members.ts";
@@ -80,6 +79,7 @@ export async function publish(
   draft: string,
   version: number,
   encryptText: boolean,
+  migration?: Schemas["Migration"],
 ): Promise<void> {
   // The worker needs the current epoch's key, which a cached read from before keying lacks.
   await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
@@ -97,7 +97,7 @@ export async function publish(
     return unwrap(
       await api.POST("/v1/projects/{project_id}/manifests", {
         ...path(projectId),
-        body: { manifest, record: signed(record) },
+        body: { manifest, record: signed(record), ...(migration && { migration }) },
       }),
     );
   });
@@ -105,6 +105,8 @@ export async function publish(
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["projects", projectId] }),
     queryClient.invalidateQueries({ queryKey: projectKeysQuery(projectId).queryKey }),
+    // Migrated or archived annotations and answers (WP-95).
+    ...(migration ? [queryClient.invalidateQueries({ queryKey: [...KEYED, projectId] })] : []),
   ]);
 }
 

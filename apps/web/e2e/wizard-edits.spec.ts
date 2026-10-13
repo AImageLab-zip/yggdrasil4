@@ -4,9 +4,9 @@ import { FreshProject } from "./fresh.ts";
 import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
 // Edits after publishing (spec §6, §11; WP-16b): an admin edits the published manifest as the
-// next version's draft, sees its changes, and publishes it unless it orphans annotations. Labels,
-// options and levels in use are counted by the admin's app, which decrypts the annotations; tasks
-// in use are refused by the server.
+// next version's draft, sees its changes, and publishes it. What annotations or answers use is
+// found by the admin's app, which decrypts them, and migrated or archived in the same publication
+// (WP-95); the server refuses a version that would still orphan annotations.
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -102,7 +102,8 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(card(page, "Lesions").getByRole("button", { name: "Remove Nodule" })).toBeDisabled();
   await startEditing(page);
 
-  // Removing a label in use is blocked, with the count, and nothing is published.
+  // Removing a label in use opens the migration dialog with the count; cancelling it publishes
+  // nothing.
   await card(page, "Lesions").getByRole("button", { name: "Remove Nodule" }).click();
   await goToStep(page, "review", "Review and publish");
   const changes = page.locator('[data-guide="wizard-changes"]');
@@ -111,18 +112,13 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(changes.locator('[data-guide="changes-tasks"]')).toContainText("Nodule (nodule)");
   await expectNoViolations(page);
   await page.locator('[data-guide="manifest-publish"]').click();
-  const dialog = page.getByRole("alertdialog", { name: "Removal blocked" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('[data-guide="orphan-uses"]')).toContainText(
-    "Nodule (nodule): used by 1 annotation",
+  const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
+  await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
+    "Nodule (nodule): 1 annotation",
   );
   await expectNoViolations(page);
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(page.locator('[data-guide="wizard-step-tasks"]')).toContainText("1 problem");
-  await goToStep(page, "tasks", "Annotation tasks");
-  await expect(card(page, "Lesions").locator('[data-guide="manifest-problems"]')).toContainText(
-    "1 annotation uses nodule, so it cannot be removed.",
-  );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(
     (
       await project.admin.session.api.GET("/v1/projects/{project_id}/manifests", {
@@ -134,6 +130,7 @@ test("published manifests are edited as the next version and checked for orphans
   // Removing an unused label and an unused option publishes version 2.
   await page.locator('[data-guide="manifest-discard"]').click();
   await startEditing(page);
+  await goToStep(page, "tasks", "Annotation tasks");
   await card(page, "Lesions").getByRole("button", { name: "Remove Cyst" }).click();
   await card(page, "Finding").getByRole("button", { name: "Remove Unsure" }).click();
   await goToStep(page, "review", "Review and publish");
@@ -153,7 +150,8 @@ test("published manifests are edited as the next version and checked for orphans
   expect(tasks[0]?.config.labels?.map((l) => l.id)).toEqual(["nodule"]);
   expect(tasks[1]?.config.options?.map((o) => o.id)).toEqual(["present", "absent"]);
 
-  // Removing a task in use is refused by the server, shown with the task list.
+  // Removing a task in use archives its annotations. One written after the survey makes the
+  // server refuse the version, shown with the task list; publishing again archives both.
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
   await page.getByRole("button", { name: "Remove Finding" }).click();
@@ -161,6 +159,18 @@ test("published manifests are edited as the next version and checked for orphans
   await goToStep(page, "review", "Review and publish");
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Finding (finding)");
   await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
+    "Removed: 1 annotation is archived",
+  );
+  const late = await project.createSeries(site, "E2E-EDIT-2", "ct", "ygg.volume@1");
+  await project.annotate(
+    "finding@2",
+    "ygg.classification.single@1",
+    { kind: "patient", id: late.patient },
+    { body: { choice: "absent" } },
+  );
+  await dialog.locator('[data-guide="migration-publish"]').click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.locator('[data-guide="wizard-publish"]')).toContainText(
     "Refused by the server: 1 annotation use task 'finding'; it cannot be removed.",
   );
@@ -168,10 +178,26 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(
     page.locator('[data-guide="wizard-task-list"] > [data-guide="manifest-problems"]'),
   ).toContainText("task 'finding'; it cannot be removed.");
+  await goToStep(page, "review", "Review and publish");
+  await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
+    "Removed: 2 annotations are archived",
+  );
+  await dialog.locator('[data-guide="migration-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 3 of the manifest is published and signed.",
+  );
+  const archived = await project.admin.session.api.GET("/v1/projects/{project_id}/annotations", {
+    params: { path: { project_id: project.id }, query: { archived: true } },
+  });
+  expect(archived.data?.items.map((a) => [a.task, a.archived?.manifestVersion])).toEqual([
+    ["finding@1", 3],
+    ["finding@2", 3],
+  ]);
 });
 
-// WP-62: clinical form answers are counted like annotations, a code's display and an unused
-// task's type are editable, and the server refuses retyping a task that annotations use.
+// WP-62: clinical form answers are found like annotations (and mapped, WP-95), a code's display
+// and an unused task's type are editable, and retyping a task in use archives its annotations.
 const SNOMED = "http://snomed.info/sct";
 const FORMS = `${JSON.stringify(
   {
@@ -233,7 +259,7 @@ async function publishedVersion(project: FreshProject, version: number) {
   };
 }
 
-test("form answers block removals; code displays and unused task types are editable", async ({
+test("form answers are mapped; code displays and unused task types are editable", async ({
   browser,
 }) => {
   const { project, sites } = await FreshProject.createActive("form-edits", FORMS, ["Modena"]);
@@ -256,27 +282,27 @@ test("form answers block removals; code displays and unused task types are edita
   await unlockWithDeviceKey(page, project.admin.device);
   await openManifest(page, project);
 
-  // Removing a form option a patient answered is blocked with its count.
+  // Removing a form option a patient answered offers to map the answer; mapped, it publishes.
   await goToStep(page, "structure", "Data structure");
   await startEditing(page);
   const idh = page.locator('[data-guide="form-field-0"]');
   await idh.getByRole("button", { name: "Remove Unknown" }).click();
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
-  const dialog = page.getByRole("alertdialog", { name: "Removal blocked" });
-  await expect(dialog.locator('[data-guide="orphan-uses"]')).toContainText("IDH status");
-  await expect(dialog.locator('[data-guide="orphan-uses"]')).toContainText(
-    "Unknown (unknown): answered by 1 patient",
+  const dialog = page.getByRole("dialog", { name: "Migrate annotations" });
+  await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText("IDH status");
+  await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
+    "Unknown (unknown): 1 patient's answer",
   );
+  await dialog.locator('[data-guide="migration-choice"] button').click();
+  await page.getByRole("option", { name: "Map to Wild type (wildtype)" }).click();
   await expectNoViolations(page);
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await goToStep(page, "structure", "Data structure");
-  await expect(idh.locator('[data-guide="manifest-problems"]')).toContainText(
-    "1 patient answered unknown, so it cannot be removed.",
+  await dialog.locator('[data-guide="migration-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 2 of the manifest is published and signed.",
   );
-  await page.locator('[data-guide="manifest-discard"]').click();
 
-  // A code's display, and the type of a task no annotation uses, publish as version 2; the
+  // A code's display, and the type of a task no annotation uses, publish as version 3; the
   // type of a task in use cannot be picked.
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
@@ -291,9 +317,9 @@ test("form answers block removals; code displays and unused task types are edita
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 3 of the manifest is published and signed.",
   );
-  const v2 = await publishedVersion(project, 2);
+  const v2 = await publishedVersion(project, 3);
   expect(v2.tasks[0]?.config.options?.[0]?.code?.display).toBe("Finding present");
   expect(v2.tasks.map((t) => t.type)).toEqual([
     "ygg.classification.single@1",
@@ -301,23 +327,23 @@ test("form answers block removals; code displays and unused task types are edita
     "ygg.value.text@1",
   ]);
 
-  // A task retyped while unused, then annotated before publishing: the server refuses it.
+  // A task retyped while unused, then annotated before publishing: its annotation is archived.
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
   await pickType(page, "Size", "Number");
   await project.annotate(
-    "size@2",
+    "size@3",
     "ygg.value.text@1",
     { kind: "patient", id: rows.patient },
     { body: { text: "small" } },
   );
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
-  await expect(page.locator('[data-guide="wizard-publish"]')).toContainText(
-    "Refused by the server: 1 annotation use task 'size'; its type cannot change.",
+  await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
+    "Type, level, modality or region changed: 1 annotation is archived",
   );
-  await goToStep(page, "tasks", "Annotation tasks");
-  await expect(card(page, "Size").locator('[data-guide="task-type"]')).toContainText(
-    "its type cannot change.",
+  await dialog.locator('[data-guide="migration-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 4 of the manifest is published and signed.",
   );
 });

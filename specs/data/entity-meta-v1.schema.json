@@ -26,6 +26,30 @@
           "maxProperties": 1000,
           "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
           "additionalProperties": { "type": "object" }
+        },
+        "archivedForm": {
+          "description": "Clinical form answers a manifest edit archived (since 1.21.0, WP-95): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.",
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/archivedAnswer" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "archivedAnswer": {
+      "title": "ArchivedAnswer",
+      "type": "object",
+      "required": ["field", "value", "manifestVersion"],
+      "properties": {
+        "field": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "value": {
+          "description": "The answer: a body of the field's type at the version before `manifestVersion`.",
+          "type": "object"
+        },
+        "manifestVersion": {
+          "description": "The manifest version whose publication archived it.",
+          "type": "integer",
+          "minimum": 2
         }
       },
       "additionalProperties": false

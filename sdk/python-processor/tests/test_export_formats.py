@@ -429,6 +429,7 @@ def test_classification_and_value_tables(exported: dict[str, Any]) -> None:
             assert row["reader_kind"] == "user"
             assert row["reader"] == envelope["provenance"]["actor"]["id"]
             assert row["consensus"] is None and row["derived_from"] is None
+            assert row["archived"] is None
             assert row["status"] == "accepted" and row["revision"] == 1
             assert {key: row[key] for key in answers[n]} == answers[n], task
     assert "tables/tasks/mask.csv" not in files  # labelmaps have files of their own
@@ -670,6 +671,38 @@ def test_a_consensus_document_names_its_rule_and_inputs() -> None:
         {**envelope, "consensus": None}, {"body": {}}, target_path=None, assets={}
     )
     assert "consensus" not in reader
+
+
+def test_an_archived_annotation_document_says_so() -> None:
+    """WP-95: archived annotations keep their envelope's `archived`; migrated revisions their
+    `provenance.migratedBy`."""
+    from yggdrasil_processor.export.native import annotation_document
+
+    admin = str(uuid7())
+    envelope = {
+        "id": str(uuid7()),
+        "task": "grade@3",
+        "type": "ygg.classification.single@1",
+        "target": {"kind": "patient", "id": str(uuid7())},
+        "provenance": {
+            "actor": {"kind": "user", "id": str(uuid7())},
+            "method": "manual",
+            "migratedBy": admin,
+        },
+        "status": "accepted",
+        "revision": 2,
+        "created": "2026-10-11T10:00:00Z",
+        "archived": {"at": "2026-10-13T10:00:00Z", "manifestVersion": 4},
+    }
+    document = annotation_document(
+        envelope, {"body": {"choice": "high"}}, target_path=None, assets={}
+    )
+    assert document["archived"] == {"at": "2026-10-13T10:00:00Z", "manifestVersion": 4}
+    assert document["provenance"]["migratedBy"] == admin
+    live = annotation_document(
+        {**envelope, "archived": None}, {"body": {}}, target_path=None, assets={}
+    )
+    assert "archived" not in live
 
 
 def test_measurement_columns_and_new_shapes() -> None:

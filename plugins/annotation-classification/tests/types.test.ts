@@ -116,6 +116,25 @@ it("names the option and level IDs that bodies use (manifest rule 6)", () => {
   expect(yesNo.references).toBeUndefined();
 });
 
+it("renames and merges the IDs bodies use (WP-95)", () => {
+  const map = new Map([
+    ["benign", "harmless"],
+    ["unsure", "harmless"],
+  ]);
+  expect(singleChoice.references?.rename({ choice: "benign" }, map)).toEqual({
+    choice: "harmless",
+  });
+  expect(singleChoice.references?.rename({ choice: "malignant" }, map)).toEqual({
+    choice: "malignant",
+  });
+  expect(
+    multipleChoice.references?.rename({ choices: ["benign", "malignant", "unsure"] }, map),
+  ).toEqual({ choices: ["harmless", "malignant"] });
+  expect(ordinalScale.references?.rename({ level: "2" }, new Map([["2", "3"]]))).toEqual({
+    level: "3",
+  });
+});
+
 it("number keys pick, toggle and clear like the inputs (spec §12)", () => {
   const choices = { options: options as [Option, Option, ...Option[]] };
   const single = singleChoice.numberKeys;

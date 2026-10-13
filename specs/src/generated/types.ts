@@ -174,6 +174,10 @@ export interface AnnotationEnvelope {
    * Present on a mask of one video frame (a labelmap task on a modality entry whose viewers place annotations in media time, since 1.12.0): the zero-based frame its `pixel` selector names. A reader keeps one live annotation of such a task per target and frame, and a task, target and frame have at most one live consensus. Fixed for the annotation's life.
    */
   frame?: number;
+  /**
+   * Present on an archived annotation (since 1.21.0, WP-95): a manifest edit removed or redefined its task, or an option, level or label its body names, and the admin chose to archive it rather than migrate it. It is frozen at its last revision, which the manifest version its task ref names still describes; it counts as no reader, blocks no new annotation and stays readable and exportable.
+   */
+  archived?: Archive;
 }
 /**
  * What an annotation or a job is about. Region-level annotations target another annotation.
@@ -197,6 +201,10 @@ export interface Provenance {
    * IDs of the annotations this one was derived from, for example an edited proposal.
    */
   derivedFrom?: Uuid[];
+  /**
+   * Present on a revision an admin's client wrote when a manifest edit renamed or merged options, levels or labels its body names (since 1.21.0, WP-95): the admin's user ID. The body is the previous revision's with those IDs mapped; the actor stays the annotation's author, and the task ref names the new manifest version.
+   */
+  migratedBy?: Uuid;
 }
 export interface UserActor {
   kind: "user";
@@ -212,6 +220,16 @@ export interface ProcessorActor {
    * Version from the processor's registered descriptor.
    */
   version: SemVer;
+}
+export interface Archive {
+  /**
+   * When it was archived.
+   */
+  at: Timestamp;
+  /**
+   * The manifest version whose publication archived it.
+   */
+  manifestVersion: number;
 }
 /**
  * The encrypted part of an annotation (spec §6): the body, validated by the body schema of the envelope's type, and the optional selector. Only clients and processors see it; the server stores it as ciphertext.
@@ -601,6 +619,25 @@ export interface PatientMeta {
         }
       | undefined;
   };
+  /**
+   * Clinical form answers a manifest edit archived (since 1.21.0, WP-95): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.
+   *
+   * @maxItems 1000
+   */
+  archivedForm?: ArchivedAnswer[];
+}
+export interface ArchivedAnswer {
+  field: LocalId;
+  /**
+   * The answer: a body of the field's type at the version before `manifestVersion`.
+   */
+  value: {
+    [k: string]: unknown | undefined;
+  };
+  /**
+   * The manifest version whose publication archived it.
+   */
+  manifestVersion: number;
 }
 export interface StudyMeta {
   kind: "study";

@@ -5,14 +5,13 @@
  * whether the project is active yet.
  *
  * A draft of the next version (WP-16b) also shows its changes from the published version, and
- * publishing it first counts the uses of the options, levels, labels and clinical form fields it
- * removes (rule 6): while annotations or patients' forms use any, nothing is sent and a dialog
- * lists the counts.
+ * publishing it first surveys the annotations and patients' answers that use what it removes or
+ * changes (rule 6): when any do, the migration dialog (WP-95) lets the admin map or archive them,
+ * and publishes the version with that migration.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Name } from "@yggdrasil/specs";
-import { Badge, type BadgeTone, Button, Dialog, Modal } from "@yggdrasil/ui";
+import { Badge, type BadgeTone, Button } from "@yggdrasil/ui";
 import { Send } from "lucide-react";
 import { useState } from "react";
 import {
@@ -26,10 +25,11 @@ import { ApiError } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import { sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
-import { type Change, configItems, hasChanges, type ItemChange, manifestDiff } from "./diff.ts";
+import { type Change, hasChanges, type ItemChange, manifestDiff } from "./diff.ts";
 import { useText } from "./items.tsx";
+import { MigrationDialog } from "./MigrationDialog.tsx";
 import { blocksPublishing, type DraftProblem, parseManifest, stepOf } from "./manifest.ts";
-import { countUses, removedReferences, type Uses, usesProblems } from "./orphans.ts";
+import { nothingToMigrate, type Survey, surveyUses } from "./migration.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import { Failure, Notice, Section, stepMessages, type WizardState } from "./parts.tsx";
 import { publish } from "./setup.ts";
@@ -92,15 +92,8 @@ const messages = defineMessages({
   },
   checking: {
     id: "wizard.review.checking",
-    defaultMessage: "Counting the annotations that use removed options, levels and labels…",
+    defaultMessage: "Looking for annotations and answers that use what the draft removes…",
   },
-  blockedTitle: { id: "wizard.review.blockedTitle", defaultMessage: "Removal blocked" },
-  blockedText: {
-    id: "wizard.review.blockedText",
-    defaultMessage:
-      "Annotations or patients' clinical forms use what the draft removes or changes below. Keep it in the manifest; nothing was published.",
-  },
-  close: { id: "wizard.review.close", defaultMessage: "Close" },
   noChanges: { id: "wizard.review.noChanges", defaultMessage: "No changes yet." },
   modalities: { id: "wizard.review.modalities", defaultMessage: "Modalities" },
   tasks: { id: "wizard.review.tasks", defaultMessage: "Tasks" },
@@ -132,48 +125,6 @@ const itemMessage = defineMessage<{ name: string; id: string }>({
 const reorderedMessage = defineMessage<{ list: string }>({
   id: "wizard.review.reordered",
   defaultMessage: "{list}: order changed",
-});
-
-const itemUsesMessage = defineMessage<{ name: string; id: string; count: number }>({
-  id: "wizard.review.itemUses",
-  defaultMessage:
-    "{name} ({id}): {count, plural, one {used by # annotation} other {used by # annotations}}",
-});
-
-const unreadableUsesMessage = defineMessage<{ count: number }>({
-  id: "wizard.review.unreadableUses",
-  defaultMessage:
-    "{count, plural, one {# annotation could not be read} other {# annotations could not be read}} and might use them",
-});
-
-const formItemUsesMessage = defineMessage<{ name: string; id: string; count: number }>({
-  id: "wizard.review.formItemUses",
-  defaultMessage:
-    "{name} ({id}): {count, plural, one {answered by # patient} other {answered by # patients}}",
-});
-
-const fieldUsesMessage = defineMessage<{ count: number }>({
-  id: "wizard.review.fieldUses",
-  defaultMessage:
-    "{count, plural, one {Answered by # patient} other {Answered by # patients}}: the field cannot be removed or change its type",
-});
-
-const unknownUsesMessage = defineMessage<{ type: string; count: number }>({
-  id: "wizard.review.unknownUses",
-  defaultMessage:
-    "This app cannot read the type {type}; {count, plural, one {# annotation uses} other {# annotations use}} the task, so its configuration cannot change",
-});
-
-const formUnknownUsesMessage = defineMessage<{ type: string; count: number }>({
-  id: "wizard.review.formUnknownUses",
-  defaultMessage:
-    "This app cannot read the type {type}; {count, plural, one {# patient answered} other {# patients answered}} the field, so its configuration cannot change",
-});
-
-const formUnreadableUsesMessage = defineMessage<{ count: number }>({
-  id: "wizard.review.formUnreadableUses",
-  defaultMessage:
-    "{count, plural, one {# patient's clinical form could not be read} other {# patients' clinical forms could not be read}} and might use them",
 });
 
 const changeMessages: Readonly<Record<Change, MessageDescriptor>> = defineMessages({
@@ -417,114 +368,24 @@ function serverProblems(error: unknown): DraftProblem[] {
   }));
 }
 
-/** What publishing did: published, or refused before sending because of removals in use. */
-type Outcome = { readonly published: true } | { readonly blocked: readonly Uses[] };
-
-/** The removals that annotations still use, with their counts. */
-function BlockedDialog({
-  wizard,
-  blocked,
-  close,
-}: {
-  wizard: WizardState;
-  blocked: readonly Uses[];
-  close: () => void;
-}) {
-  const intl = useIntl();
-  const text = useText();
-  const published = parseManifest(wizard.base ?? "");
-  const tasks = Array.isArray(published?.tasks)
-    ? (published.tasks as Record<string, unknown>[])
-    : [];
-  const structure = published?.structure as { clinicalForm?: unknown } | undefined;
-  const fields = Array.isArray(structure?.clinicalForm)
-    ? (structure.clinicalForm as Record<string, unknown>[])
-    : [];
-  return (
-    <Modal isOpen onOpenChange={(open) => !open && close()} data-guide="orphan-dialog">
-      <Dialog title={intl.formatMessage(messages.blockedTitle)} role="alertdialog">
-        <p className="text-sm">
-          <FormattedMessage {...messages.blockedText} />
-        </p>
-        <ul className="flex flex-col gap-2 text-sm" data-guide="orphan-uses">
-          {blocked.map(({ removal, counts, total, unreadable }) => {
-            const field = removal.holder === "field";
-            const holder = (field ? fields : tasks).find((t) => t.id === removal.id);
-            const items = configItems(holder?.config);
-            const holderName = holder?.name === undefined ? "" : text(holder.name as Name);
-            const values = { type: removal.type, count: total };
-            return (
-              <li key={`${removal.holder} ${removal.id}`} className="flex flex-col gap-1">
-                <span className="font-medium">{holderName || removal.id}</span>
-                <ul className="flex flex-col gap-0.5 ps-4">
-                  {[...counts].map(([id, count]) => {
-                    const name = items.get(id)?.name;
-                    return (
-                      <li key={id}>
-                        {intl.formatMessage(field ? formItemUsesMessage : itemUsesMessage, {
-                          name: (name === undefined ? "" : text(name as Name)) || id,
-                          id,
-                          count,
-                        })}
-                      </li>
-                    );
-                  })}
-                  {total > 0 && (
-                    <li>
-                      {removal.kind === "unknown"
-                        ? intl.formatMessage(
-                            field ? formUnknownUsesMessage : unknownUsesMessage,
-                            values,
-                          )
-                        : intl.formatMessage(fieldUsesMessage, { count: total })}
-                    </li>
-                  )}
-                  {unreadable > 0 && (
-                    <li>
-                      {intl.formatMessage(
-                        field ? formUnreadableUsesMessage : unreadableUsesMessage,
-                        { count: unreadable },
-                      )}
-                    </li>
-                  )}
-                </ul>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="flex justify-end">
-          <Button variant="primary" onPress={close} autoFocus>
-            <FormattedMessage {...messages.close} />
-          </Button>
-        </div>
-      </Dialog>
-    </Modal>
-  );
-}
-
 function Publish({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { project } = wizard;
   const version = (project.manifestVersion ?? 0) + 1;
-  const [blocked, setBlocked] = useState<readonly Uses[] | null>(null);
+  const [survey, setSurvey] = useState<Survey | null>(null);
   const send = useMutation({
-    mutationFn: async (): Promise<Outcome> => {
+    mutationFn: async (): Promise<Survey | null> => {
       if (wizard.base !== undefined) {
-        // Rule 6 for what only clients can read: options, levels, labels and form fields in use.
-        const removals = removedReferences(wizard.base, wizard.text, registry);
-        const uses = await countUses(queryClient, project.id, removals, registry);
-        if (uses.length > 0) return { blocked: uses };
+        // Rule 6 for what only clients can read: annotations and answers that use what the draft
+        // removes or changes are migrated or archived first (WP-95).
+        const found = await surveyUses(queryClient, project.id, wizard.base, wizard.text, registry);
+        if (!nothingToMigrate(found)) return found;
       }
       await publish(queryClient, project.id, wizard.text, version, wizard.encryptText);
-      return { published: true };
+      return null;
     },
-    onSuccess: (outcome) => {
-      if ("blocked" in outcome) {
-        wizard.refuse(usesProblems(outcome.blocked));
-        setBlocked(outcome.blocked);
-      }
-    },
+    onSuccess: (found) => setSurvey(found),
     onError: (error) => wizard.refuse(serverProblems(error)),
   });
   const refused = wizard.problems.filter((problem) => !blocksPublishing(problem));
@@ -581,8 +442,17 @@ function Publish({ wizard }: { wizard: WizardState }) {
           </Button>
         </div>
       )}
-      {blocked && (
-        <BlockedDialog wizard={wizard} blocked={blocked} close={() => setBlocked(null)} />
+      {survey && (
+        <MigrationDialog
+          wizard={wizard}
+          survey={survey}
+          close={() => setSurvey(null)}
+          refused={(error) => {
+            const problems = serverProblems(error);
+            if (problems.length > 0) wizard.refuse(problems);
+            return problems.length > 0;
+          }}
+        />
       )}
       {wizard.readOnly &&
         (project.status === "active" ? (

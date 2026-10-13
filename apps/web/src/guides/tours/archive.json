@@ -1,0 +1,29 @@
+{
+  "id": "archive",
+  "steps": [
+    {
+      "anchor": "archive-page",
+      "body": [
+        {
+          "message": "guide.archive.page"
+        }
+      ]
+    },
+    {
+      "anchor": "archive-annotations",
+      "body": [
+        {
+          "message": "guide.archive.annotations"
+        }
+      ]
+    },
+    {
+      "anchor": "archive-answers",
+      "body": [
+        {
+          "message": "guide.archive.answers"
+        }
+      ]
+    }
+  ]
+}

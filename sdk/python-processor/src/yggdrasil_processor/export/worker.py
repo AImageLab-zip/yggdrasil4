@@ -673,6 +673,7 @@ class _Export:
             "revision": envelope["revision"],
             "created": envelope.get("created"),
             "modified": envelope.get("modified"),
+            "archived": (envelope.get("archived") or {}).get("manifestVersion"),
             "body": body,
             "selector": payload.get("selector"),
         }
@@ -1210,6 +1211,7 @@ class _Export:
             Column("revision", "integer"),
             Column("created", "string"),
             Column("modified", "string"),
+            Column("archived", "integer"),
         ]
         first = next(iter(spool), None)
         type_ref = type_ref or (str(first["type"]) if first else "")
@@ -1254,6 +1256,7 @@ class _Export:
                     "revision": record["revision"],
                     "created": record["created"],
                     "modified": record["modified"],
+                    "archived": record.get("archived"),
                 }
                 if geometry:
                     series = row["series"] if target_kind == "series" else None

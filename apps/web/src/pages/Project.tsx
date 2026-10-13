@@ -16,6 +16,7 @@ import {
   Tabs,
 } from "@yggdrasil/ui";
 import {
+  Archive,
   ArrowLeft,
   BarChart3,
   Cpu,
@@ -75,6 +76,7 @@ const messages = defineMessages({
   processors: { id: "project.processors", defaultMessage: "Processors" },
   export: { id: "project.export", defaultMessage: "Export" },
   statistics: { id: "project.statistics", defaultMessage: "Statistics" },
+  archive: { id: "project.archive", defaultMessage: "Archive" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
   audit: { id: "project.audit", defaultMessage: "Audit" },
@@ -494,6 +496,17 @@ export function ProjectPage() {
           >
             <BarChart3 aria-hidden />
             <FormattedMessage {...messages.statistics} />
+          </Link>
+        )}
+        {hasData && (data.manifestVersion ?? 0) > 1 && (
+          <Link
+            to="/projects/$projectId/archive"
+            params={{ projectId }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-archive"
+          >
+            <Archive aria-hidden />
+            <FormattedMessage {...messages.archive} />
           </Link>
         )}
         {data.membership?.permissions.includes("data.export") && (

@@ -66,6 +66,7 @@ const ROUTES = [
   "projects/$projectId/processors",
   "projects/$projectId/export",
   "projects/$projectId/statistics",
+  "projects/$projectId/archive",
   "projects/$projectId/workspace",
   "projects/$projectId/upload",
   "projects/$projectId/setup",
@@ -137,6 +138,7 @@ test("axe on every member route, with content", async ({ page }) => {
   await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
   await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
   await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));
+  await visit(page, `${base}/archive`, page.getByText("No archived annotations."));
   await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="task-grade"]'));
   await visit(page, `${base}/upload`, page.locator('[data-guide="upload-choose-files"]'));
   await visit(

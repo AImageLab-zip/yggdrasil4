@@ -5,6 +5,7 @@
  */
 import type { Tour } from "@yggdrasil/specs";
 import app from "./tours/app.json";
+import archive from "./tours/archive.json";
 import consoleAudit from "./tours/console.audit.json";
 import consoleHealth from "./tours/console.health.json";
 import consoleProcessors from "./tours/console.processors.json";
@@ -39,6 +40,7 @@ import statistics from "./tours/statistics.json";
 import unlock from "./tours/unlock.json";
 import whatsNewCatalog from "./tours/whats-new.catalog.json";
 import whatsNewGuides from "./tours/whats-new.guides.json";
+import whatsNewMigration from "./tours/whats-new.migration.json";
 import whatsNewPhase1b from "./tours/whats-new.phase-1b.json";
 import whatsNewReaders from "./tours/whats-new.readers.json";
 import whatsNewStatistics from "./tours/whats-new.statistics.json";
@@ -77,12 +79,14 @@ export const TOURS = {
   "setup.tasks": setupTasks as Tour,
   "sign-in": signIn as Tour,
   statistics: statistics as Tour,
+  archive: archive as Tour,
   unlock: unlock as Tour,
   "whats-new.guides": whatsNewGuides as Tour,
   "whats-new.catalog": whatsNewCatalog as Tour,
   "whats-new.phase-1b": whatsNewPhase1b as Tour,
   "whats-new.readers": whatsNewReaders as Tour,
   "whats-new.statistics": whatsNewStatistics as Tour,
+  "whats-new.migration": whatsNewMigration as Tour,
 } as const satisfies Record<string, Tour>;
 
 export type TourId = keyof typeof TOURS;

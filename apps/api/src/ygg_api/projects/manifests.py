@@ -30,11 +30,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, contracts
+from ygg_api.annotations import migration as annotation_migration
 from ygg_api.annotations import tasks
+from ygg_api.annotations.migration import Migration
 from ygg_api.annotations.models import Annotation
 from ygg_api.annotations.tasks import MASK_PREFIX, TIMED_SPACE
 from ygg_api.auth.sessions import CurrentAuth
-from ygg_api.db import Session
+from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects import log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
@@ -433,6 +435,9 @@ class PublishManifest(ApiModel):
     `record` hashes."""
     record: log.SignedRecord
     """The admin's `manifest` record for this version."""
+    migration: Migration | None = None
+    """Annotations and patients' answers this version archives or migrates (WP-95), applied in
+    the same transaction: what it removes or redefines may then be in use before."""
 
 
 class ManifestInfo(ApiModel):
@@ -540,6 +545,22 @@ async def publish_manifest(
     if latest:
         stored = await db.get_one(ManifestVersion, (project.id, latest))
         previous = json.loads(stored.document)
+    migration = body.migration or Migration()
+    if migration.archive or migration.revisions or migration.patients:
+        if not latest:
+            raise ProblemError(
+                422, "migration-unexpected", "Only a later manifest version migrates annotations."
+            )
+        if problems:
+            raise _invalid(problems)
+        await annotation_migration.archive(
+            db,
+            project,
+            migration,
+            version=document["manifestVersion"],
+            at=await locked_now(db),
+            actor=auth.user.id,
+        )
     problems += await orphan_problems(db, project, previous, document)
     if problems:
         raise _invalid(problems)
@@ -558,6 +579,11 @@ async def publish_manifest(
     )
     db.add(row)
     project.manifest_version = row.version
+    if migration.revisions or migration.patients:
+        await db.flush()
+        await annotation_migration.migrate(
+            db, project, migration, version=row.version, document=document, actor=auth.user.id
+        )
     await audit.append(
         db,
         audit.AuditAction.MANIFEST_PUBLISH,
