@@ -14,6 +14,11 @@ export interface IngestConfig {
   readonly formats: readonly FileFormat[];
   /** The DICOM Modality values (0008,0060) it takes, upper case. */
   readonly dicomModalities: readonly string[];
+  /**
+   * Pixel risk flags the plugin adds to series of other formats, besides the format's own: a cine
+   * loop's MP4 is flagged `ultrasound` as well as `video` (WP-89).
+   */
+  readonly fileRiskFlags?: Partial<Readonly<Record<FileFormat, readonly string[]>>>;
 }
 
 /** Enough of a DICOM file to reach Modality in all but unusual files. */

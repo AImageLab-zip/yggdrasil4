@@ -2,6 +2,8 @@ import type { ViewerAsset } from "@yggdrasil/plugin-api";
 import { describe, expect, it } from "vitest";
 import { pixelsFromRgba } from "../src/decode.ts";
 import {
+  ASSUMED_FRAME_RATE,
+  dicomCine,
   edgeLabels,
   exifPresentation,
   orientationLabel,
@@ -130,5 +132,29 @@ describe("pixelsFromRgba", () => {
     const decoded = pixelsFromRgba(rgba, 2, 1);
     expect(decoded.samples).toBe(3);
     expect([...decoded.pixels]).toEqual([10, 10, 10, 200, 100, 50]);
+  });
+});
+
+describe("dicomCine (WP-89)", () => {
+  it("places a cine loop's frames at its Frame Time", () => {
+    expect(dicomCine({ frames: 4, frameTime: 100 })).toEqual({
+      times: [0, 0.1, 0.2, 0.30000000000000004],
+      duration: 0.4,
+      timed: true,
+    });
+  });
+
+  it("follows a Frame Time Vector of one value per frame", () => {
+    const cine = dicomCine({ frames: 3, frameTimeVector: [0, 40, 60] });
+    expect(cine.times).toEqual([0, 0.04, 0.1]);
+    expect(cine.duration).toBeCloseTo(0.16);
+    expect(cine.timed).toBe(true);
+  });
+
+  it("assumes a rate for untimed frames, and gives a still one frame", () => {
+    const untimed = dicomCine({ frames: 3 });
+    expect(untimed.timed).toBe(false);
+    expect(untimed.times[1]).toBeCloseTo(1 / ASSUMED_FRAME_RATE);
+    expect(dicomCine({})).toEqual({ times: [0], duration: 1 / ASSUMED_FRAME_RATE, timed: false });
   });
 });

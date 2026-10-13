@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": { "ultrasoundRegions": [{ "x0": 0, "y0": 0, "deltaX": 0.01, "deltaY": 0.01 }] }
+}

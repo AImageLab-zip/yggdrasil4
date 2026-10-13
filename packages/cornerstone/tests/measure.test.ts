@@ -8,6 +8,8 @@ import {
   measureAll,
   PIXELS,
   pictureScale,
+  regionMeasures,
+  regionOf,
   ringArea,
   SPACING,
   sampleInside,
@@ -304,5 +306,80 @@ describe("image values", () => {
     ];
     const values = sampleInside([ring], { unit: "1", world: { at: () => 7, step: 1 } }, flat);
     expect(values).toHaveLength(16);
+  });
+});
+
+describe("ultrasound regions (WP-89)", () => {
+  /** 2D tissue in centimetres: 0.05 cm (0.5 mm) along the rows, 0.1 cm (1 mm) down the columns. */
+  const tissue = {
+    x0: 10,
+    y0: 20,
+    x1: 109,
+    y1: 99,
+    spatialFormat: 1,
+    dataType: 1,
+    unitsX: 3,
+    unitsY: 3,
+    deltaX: 0.05,
+    deltaY: 0.1,
+  };
+  /** A Doppler strip: seconds across, centimetres per second down; no lengths. */
+  const doppler = { ...tissue, y0: 100, y1: 150, spatialFormat: 3, unitsX: 4, unitsY: 7 };
+  const coords = pixelCoords(0, picture);
+
+  it("measures a line inside a calibrated region in its millimetres", () => {
+    // 6 columns × 0.5 mm = 3 mm across, 4 rows × 1 mm = 4 mm down: 5 mm.
+    const line = pixel({
+      type: "LineString",
+      coordinates: [
+        [20, 30],
+        [26, 34],
+      ],
+    });
+    expect(regionMeasures("line", line, [doppler, tissue], coords)).toEqual({
+      scale: "region",
+      length: { value: 5, unit: "mm" },
+    });
+  });
+
+  it("measures areas and angles in physical space", () => {
+    const box = pixel({ type: "Box", min: [20, 30], max: [40, 40] });
+    expect(regionMeasures("box", box, [tissue], coords)).toEqual({
+      scale: "region",
+      area: { value: 100, unit: "mm2" },
+      perimeter: { value: 40, unit: "mm" },
+    });
+    // Two pixels right and one down is 45° in millimetres (1 mm each way), not 26.6°.
+    const angle = pixel({
+      type: "LineString",
+      coordinates: [
+        [32, 30],
+        [30, 30],
+        [32, 31],
+      ],
+    });
+    expect(regionMeasures("angle", angle, [tissue], coords)?.angle?.value).toBeCloseTo(45, 4);
+  });
+
+  it("leaves shapes outside every calibrated region, or across an edge, to the image's scale", () => {
+    const across = pixel({
+      type: "LineString",
+      coordinates: [
+        [5, 30],
+        [30, 30],
+      ],
+    });
+    expect(regionMeasures("line", across, [tissue], coords)).toBeUndefined();
+    const inDoppler = pixel({
+      type: "LineString",
+      coordinates: [
+        [20, 120],
+        [30, 130],
+      ],
+    });
+    expect(regionMeasures("line", inDoppler, [tissue, doppler], coords)).toBeUndefined();
+    expect(regionMeasures("line", inDoppler, undefined, coords)).toBeUndefined();
+    const shape = worldShape(inDoppler, coords);
+    expect(shape && regionOf([doppler], shape)).toBeUndefined();
   });
 });

@@ -472,6 +472,9 @@ importers:
       '@yggdrasil/modality-slide':
         specifier: workspace:*
         version: link:../../plugins/modality-slide
+      '@yggdrasil/modality-ultrasound':
+        specifier: workspace:*
+        version: link:../../plugins/modality-ultrasound
       '@yggdrasil/modality-video':
         specifier: workspace:*
         version: link:../../plugins/modality-video
@@ -1306,6 +1309,31 @@ importers:
         version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
 
   plugins/modality-slide:
+    dependencies:
+      '@yggdrasil/cornerstone':
+        specifier: workspace:*
+        version: link:../../packages/cornerstone
+      '@yggdrasil/ingest':
+        specifier: workspace:*
+        version: link:../../packages/ingest
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/modality-ultrasound:
     dependencies:
       '@yggdrasil/cornerstone':
         specifier: workspace:*

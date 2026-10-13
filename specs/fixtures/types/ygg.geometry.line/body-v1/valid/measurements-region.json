@@ -1,0 +1,7 @@
+{
+  "label": "nuchal",
+  "measurements": {
+    "scale": "region",
+    "length": { "value": 2.45, "unit": "mm" }
+  }
+}

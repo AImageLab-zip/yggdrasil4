@@ -213,6 +213,82 @@
           "minItems": 3,
           "maxItems": 3,
           "items": { "type": "number", "minimum": -1, "maximum": 1 }
+        },
+        "frameTime": {
+          "description": "The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "frameTimeVector": {
+          "description": "Frame Time Vector (0018,1065): each frame's time since the previous one, in milliseconds (the first is 0), `frames` of them. When present it places the frames instead of `frameTime`.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 65536,
+          "items": { "type": "number", "minimum": 0 }
+        },
+        "ultrasoundRegions": {
+          "description": "Sequence of Ultrasound Regions (0018,6011): the regions of the image an ultrasound scanner calibrated, in its order. Viewers measure shapes that lie inside a region of 2D tissue with centimetre units in millimetres (`common/v1` Measurements `scale` `region`); burned-in text usually lies outside every region.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/ultrasoundRegion" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ultrasoundRegion": {
+      "title": "UltrasoundRegion",
+      "description": "One item of the Sequence of Ultrasound Regions (PS3.3 C.8.5.5): its bounds in pixels, inclusive (`x0`, `y0` the top-left pixel's column and row, `x1`, `y1` the bottom-right's), and its DICOM codes and calibration as recorded.",
+      "type": "object",
+      "required": ["x0", "y0", "x1", "y1"],
+      "properties": {
+        "x0": {
+          "description": "Region Location Min X0 (0018,6018).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "y0": {
+          "description": "Region Location Min Y0 (0018,601A).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "x1": {
+          "description": "Region Location Max X1 (0018,601C).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "y1": {
+          "description": "Region Location Max Y1 (0018,601E).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "spatialFormat": {
+          "description": "Region Spatial Format (0018,6012): 0 none, 1 2D (tissue or flow), 2 M-mode, 3 spectral, 4 waveform, 5 graphics.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "dataType": {
+          "description": "Region Data Type (0018,6014): 1 tissue, 2 colour flow, 3 PW spectral Doppler, and so on (PS3.3 C.8.5.5.1.2).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "unitsX": {
+          "description": "Physical Units X Direction (0018,6024): 0 none, 1 percent, 2 dB, 3 cm, 4 seconds, 5 hertz, and so on (PS3.3 C.8.5.5.1.15).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "unitsY": {
+          "description": "Physical Units Y Direction (0018,6026), coded as `unitsX`.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "deltaX": {
+          "description": "Physical Delta X (0018,602C): the physical size of a pixel along the rows, in `unitsX`.",
+          "type": "number"
+        },
+        "deltaY": {
+          "description": "Physical Delta Y (0018,602E): the physical size of a pixel along the columns, in `unitsY`.",
+          "type": "number"
         }
       },
       "additionalProperties": false

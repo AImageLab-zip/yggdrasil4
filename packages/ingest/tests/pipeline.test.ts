@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
 import { readPart10 } from "@yggdrasil/deid";
 import type { IngestContext, IngestPipeline, ScannedSeries } from "@yggdrasil/plugin-api";
-import { ctSeries, enhancedCt, newUid, niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
+import {
+  ctSeries,
+  enhancedCt,
+  newUid,
+  niftiVolume,
+  photoPng,
+  ULTRASOUND,
+  ultrasoundDicom,
+} from "@yggdrasil/scripts/synthetic";
 import { type ManifestModality, type VolumeGeometry, validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { createIngest } from "../src/pipeline.ts";
@@ -537,5 +545,84 @@ describe("whole-slide images (WP-88)", () => {
     expect(
       ["Rossi", "Bianchi", "Ospedale", "barcode"].filter((word) => text.includes(word)),
     ).toEqual([]);
+  });
+});
+
+describe("ultrasound (WP-89)", () => {
+  const abdomen: ManifestModality = {
+    id: "abdomen-us",
+    plugin: "ygg.ultrasound@1",
+    name: "Abdominal ultrasound",
+    formats: ["dicom", "mp4", "webm"],
+    deid: { profile: "ps3.15-basic", options: [] },
+  };
+  const ultrasound = () =>
+    createIngest({
+      formats: ["dicom", "mp4", "webm"],
+      dicomModalities: ["US"],
+      fileRiskFlags: { mp4: ["ultrasound"], webm: ["ultrasound"] },
+    });
+  const mp4 = new Uint8Array(
+    readFileSync(new URL("../../deid/tests/video/frames.mp4", import.meta.url)),
+  );
+
+  it("keeps a cine loop's timing and calibrated regions, and hints at burned-in text", async () => {
+    const pipeline = ultrasound();
+    const { series, rejected } = await opened(
+      pipeline,
+      [abdomen],
+      [
+        file("US-1/cine.dcm", ultrasoundDicom("Rossi^Maria", { patientId: "US-1" })),
+        file("US-1/still.dcm", ultrasoundDicom("Rossi^Maria", { patientId: "US-1", frames: 1 })),
+        file("US-1/loop.mp4", mp4),
+      ],
+    );
+    expect(rejected).toEqual([]);
+    expect(series).toHaveLength(3);
+    const [cine, still, movie] = series as [ScannedSeries, ScannedSeries, ScannedSeries];
+    expect(cine.riskFlags).toEqual(["burned-in-annotation", "ultrasound"]);
+    expect(movie.riskFlags).toEqual(["ultrasound", "video"]);
+    expect(movie.modality).toBe("abdomen-us");
+
+    const prepared = await pipeline.prepare(cine, 0, context(abdomen));
+    expect(validate("urn:ygg:schema:data:entity-meta:1", prepared.meta).ok).toBe(true);
+    const region = {
+      x0: 0,
+      y0: ULTRASOUND.band,
+      x1: ULTRASOUND.width - 1,
+      y1: ULTRASOUND.height - 1,
+      spatialFormat: 1,
+      dataType: 1,
+      unitsX: 3,
+      unitsY: 3,
+      deltaX: ULTRASOUND.delta,
+      deltaY: ULTRASOUND.delta,
+    };
+    expect(prepared.meta.dicom).toMatchObject({
+      frames: 20,
+      frameTime: ULTRASOUND.frameTime,
+      ultrasoundRegions: [region],
+    });
+    expect(Buffer.from(prepared.bytes).toString("latin1")).not.toContain("Rossi");
+
+    const stillMeta = (await pipeline.prepare(still, 0, context(abdomen))).meta.dicom;
+    expect(stillMeta?.frameTime).toBeUndefined();
+    expect(stillMeta?.ultrasoundRegions).toEqual([region]);
+
+    const [review] = await pipeline.review(cine, context(abdomen));
+    expect(review?.scan).toEqual({
+      columns: ULTRASOUND.width,
+      rows: ULTRASOUND.height,
+      regions: [region],
+    });
+  });
+
+  it("refuses DICOM of other modalities", async () => {
+    const { rejected } = await opened(
+      ultrasound(),
+      [abdomen],
+      [file("ct.dcm", mr("AX T1")[0] ?? ascii(""))],
+    );
+    expect(rejected).toEqual([{ file: 0, code: "format" }]);
   });
 });

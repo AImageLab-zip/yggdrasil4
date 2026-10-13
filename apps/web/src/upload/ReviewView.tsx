@@ -65,7 +65,8 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
   },
   ultrasound: {
     id: "upload.review.flag.ultrasound",
-    defaultMessage: "Ultrasound images often show burned-in text.",
+    defaultMessage:
+      "Ultrasound images and cine loops often show burned-in text: the patient's name, the date and the scanner's settings, usually above or beside the scan region.",
   },
   "secondary-capture": {
     id: "upload.review.flag.secondaryCapture",
@@ -107,6 +108,96 @@ const fileMessage = defineMessage<{ file: string; count: number }>({
   id: "upload.review.file",
   defaultMessage: "{file}: {count, plural, =0 {nothing removed} one {# change} other {# changes}}",
 });
+
+const scanMessage = defineMessage<{
+  count: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}>({
+  id: "upload.review.scan",
+  defaultMessage:
+    "{count, plural, one {The scan region covers} other {The # scan regions cover}} columns {left}–{right} and rows {top}–{bottom} of {width} × {height} pixels. Burned-in names, dates and settings usually lie outside it.",
+});
+const bandMessage = defineMessage<{ rows: number }>({
+  id: "upload.review.scanBand",
+  defaultMessage:
+    "Check the {rows, plural, one {pixel row} other {# pixel rows}} above the scan region first.",
+});
+
+/** The bounds of an image's calibrated regions together, and the image's size (WP-89). */
+interface ScanLayout {
+  readonly count: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The distinct region layouts of a series' images, at most three. */
+function scanLayouts(assets: readonly AssetReview[]): ScanLayout[] {
+  const layouts = new Map<string, ScanLayout>();
+  for (const { scan } of assets) {
+    if (!scan || scan.regions.length === 0) continue;
+    const layout: ScanLayout = {
+      count: scan.regions.length,
+      left: Math.min(...scan.regions.map(({ x0 }) => x0)),
+      right: Math.max(...scan.regions.map(({ x1 }) => x1)),
+      top: Math.min(...scan.regions.map(({ y0 }) => y0)),
+      bottom: Math.max(...scan.regions.map(({ y1 }) => y1)),
+      width: scan.columns,
+      height: scan.rows,
+    };
+    layouts.set(JSON.stringify(layout), layout);
+  }
+  return [...layouts.values()].slice(0, 3);
+}
+
+/**
+ * Where an ultrasound image's burned-in text likely is (WP-89): outside the regions the scanner
+ * calibrated, drawn as a sketch of the frame (the band outside shaded) with the bounds in words.
+ */
+function ScanHints({ assets }: { readonly assets: readonly AssetReview[] }) {
+  const intl = useIntl();
+  const layouts = scanLayouts(assets);
+  if (layouts.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-2 text-sm" data-guide="upload-review-scan">
+      {layouts.map((layout) => {
+        const scale = 96 / Math.max(layout.width, layout.height);
+        const [w, h] = [layout.width * scale, layout.height * scale];
+        return (
+          <li key={JSON.stringify(layout)} className="flex items-start gap-3">
+            <svg
+              aria-hidden
+              width={w}
+              height={h}
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
+              className="shrink-0 rounded-sm border border-line bg-warn/30"
+            >
+              <rect
+                x={layout.left}
+                y={layout.top}
+                width={layout.right - layout.left + 1}
+                height={layout.bottom - layout.top + 1}
+                className="fill-surface"
+              />
+            </svg>
+            <span className="min-w-0 break-words">
+              {intl.formatMessage(scanMessage, layout)}
+              {layout.top > 0 && <> {intl.formatMessage(bandMessage, { rows: layout.top })}</>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export function flagMessage(intl: IntlShape, flag: string): string {
   const message = flagMessages[flag];
@@ -273,6 +364,7 @@ function SeriesCard({ series, review, entries, showProblems, onChange }: SeriesC
               </li>
             ))}
           </ul>
+          {review?.state === "done" && <ScanHints assets={review.assets} />}
           <Checkbox
             isSelected={series.confirmed}
             onChange={(confirmed) => onChange((current) => ({ ...current, confirmed }))}

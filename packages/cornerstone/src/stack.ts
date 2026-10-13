@@ -44,6 +44,43 @@ export function stackImages(assets: readonly ViewerAsset[]): StackImage[] {
   });
 }
 
+/**
+ * A cine loop's timing (WP-89): each frame's presentation time in seconds from the first, the
+ * loop's duration, and whether the file states it (a video's track, or a DICOM instance's Frame
+ * Time, Frame Time Vector or rate). Untimed frames are spaced at {@link ASSUMED_FRAME_RATE}.
+ */
+export interface Cine {
+  readonly times: readonly number[];
+  readonly duration: number;
+  readonly timed: boolean;
+}
+
+/** Frames per second assumed for a multi-frame instance that states no timing. */
+export const ASSUMED_FRAME_RATE = 30;
+
+/**
+ * The timing of a DICOM instance's frames (`entity-meta-v1` `frameTime`, `frameTimeVector`): a
+ * vector of one value per frame places them (its first value, the time before frame 0, is
+ * ignored), else the nominal frame time; a still has one frame at 0.
+ */
+export function dicomCine(
+  dicom: { frames?: number; frameTime?: number; frameTimeVector?: readonly number[] } | undefined,
+): Cine {
+  const frames = Math.max(1, dicom?.frames ?? 1);
+  const vector = dicom?.frameTimeVector;
+  const nominal = dicom?.frameTime;
+  if (vector && vector.length === frames && frames > 1) {
+    const times: number[] = [0];
+    for (let k = 1; k < frames; k++) times.push((times[k - 1] ?? 0) + (vector[k] ?? 0) / 1000);
+    const step = nominal ?? vector[frames - 1] ?? 0;
+    return { times, duration: (times[frames - 1] ?? 0) + step / 1000, timed: true };
+  }
+  const timed = frames > 1 && nominal !== undefined && nominal > 0;
+  const step = timed ? (nominal as number) / 1000 : 1 / ASSUMED_FRAME_RATE;
+  const times = Array.from({ length: frames }, (_, k) => k * step);
+  return { times, duration: frames * step, timed };
+}
+
 /** Ascending, with missing values last. */
 function compare(a: number | undefined, b: number | undefined): number {
   if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? 1 : -1;

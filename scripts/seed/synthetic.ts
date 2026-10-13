@@ -471,6 +471,138 @@ export function colourJpegDicom(pseudonym: string, options: ColourJpegOptions = 
   ]);
 }
 
+// --- Ultrasound (WP-89) ---------------------------------------------------------------------------
+
+const US_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.6.1";
+const US_MULTI_FRAME_STORAGE = "1.2.840.10008.5.1.4.1.1.3.1";
+
+function float64(tag: number, value: number): DataElement {
+  const bytes = new Uint8Array(8);
+  new DataView(bytes.buffer).setFloat64(0, value, true);
+  return { tag, vr: "FD", value: bytes };
+}
+
+function int32(tag: number, value: number): DataElement {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setInt32(0, value, true);
+  return { tag, vr: "SL", value: bytes };
+}
+
+/** The synthetic ultrasound's layout: a header band of "burned-in text" above the scan region. */
+export const ULTRASOUND = {
+  width: 64,
+  height: 48,
+  /** The header band's rows (0 to `band` − 1) are white: the scanner's burned-in text. */
+  band: 8,
+  /** Physical Delta X and Y of the scan region, in centimetres: half a millimetre a pixel. */
+  delta: 0.05,
+  /** Frame Time, in milliseconds (10 frames per second). */
+  frameTime: 100,
+} as const;
+
+/** The value of pixel (x, y) of frame `f` of {@link ultrasoundDicom} below the header band. */
+export const ultrasoundValue = (x: number, y: number, f: number) =>
+  Math.min(250, 8 * f + 16 + ((x + y) % 2));
+
+export interface UltrasoundOptions {
+  /** Frames: 1 writes an Ultrasound Image (a still), more an Ultrasound Multi-frame Image. */
+  readonly frames?: number;
+  readonly patientId?: string;
+  readonly description?: string;
+  readonly studyUid?: string;
+  /** Leaves out the Sequence of Ultrasound Regions. */
+  readonly noRegions?: boolean;
+}
+
+/**
+ * A synthetic ultrasound image (8-bit grey, explicit VR little endian): a white header band
+ * standing for burned-in text (Burned In Annotation YES), then the scan region, calibrated by one
+ * Sequence of Ultrasound Regions item (2D tissue, centimetres, {@link ULTRASOUND}.delta per
+ * pixel). A multi-frame one is a cine loop at {@link ULTRASOUND}.frameTime; frame f's pixels are
+ * {@link ultrasoundValue}.
+ */
+export function ultrasoundDicom(pseudonym: string, options: UltrasoundOptions = {}): Uint8Array {
+  const { width, height, band, delta, frameTime } = ULTRASOUND;
+  const frames = options.frames ?? 20;
+  const sopClass = frames > 1 ? US_MULTI_FRAME_STORAGE : US_IMAGE_STORAGE;
+  const instanceUid = newUid();
+  const pixels = new Uint8Array(width * height * frames);
+  for (let f = 0; f < frames; f++) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        pixels[(f * height + y) * width + x] = y < band ? 255 : ultrasoundValue(x, y, f);
+      }
+    }
+  }
+  const meta = encodeElements([
+    { tag: 0x0002_0001, vr: "OB", value: new Uint8Array([0, 1]) },
+    text(0x0002_0002, "UI", sopClass),
+    text(0x0002_0003, "UI", instanceUid),
+    text(0x0002_0010, "UI", EXPLICIT_VR_LITTLE_ENDIAN),
+    text(0x0002_0012, "UI", IMPLEMENTATION_UID),
+  ]);
+  const region = [
+    uint16(0x0018_6012, 1),
+    uint16(0x0018_6014, 1),
+    uint32(0x0018_6016, 0),
+    uint32(0x0018_6018, 0),
+    uint32(0x0018_601a, band),
+    uint32(0x0018_601c, width - 1),
+    uint32(0x0018_601e, height - 1),
+    int32(0x0018_6020, 0),
+    int32(0x0018_6022, 0),
+    uint16(0x0018_6024, 3),
+    uint16(0x0018_6026, 3),
+    float64(0x0018_602c, delta),
+    float64(0x0018_602e, delta),
+  ];
+  const dataset = encodeElements([
+    text(0x0008_0008, "CS", "ORIGINAL\\PRIMARY\\ABDOMINAL"),
+    text(0x0008_0016, "UI", sopClass),
+    text(0x0008_0018, "UI", instanceUid),
+    text(0x0008_0020, "DA", "20240301"),
+    text(0x0008_0060, "CS", "US"),
+    text(0x0008_0070, "LO", "Synthetic"),
+    text(0x0008_103e, "LO", options.description ?? (frames > 1 ? "Liver cine" : "Liver still")),
+    text(0x0010_0010, "PN", pseudonym),
+    text(0x0010_0020, "LO", options.patientId ?? pseudonym),
+    ...(frames > 1
+      ? [
+          text(0x0018_0040, "IS", String(1000 / frameTime)),
+          text(0x0018_1063, "DS", String(frameTime)),
+        ]
+      : []),
+    ...(options.noRegions ? [] : [sequence(0x0018_6011, [region])]),
+    text(0x0020_000d, "UI", options.studyUid ?? newUid()),
+    text(0x0020_000e, "UI", newUid()),
+    text(0x0020_0011, "IS", "1"),
+    text(0x0020_0013, "IS", "1"),
+    uint16(0x0028_0002, 1),
+    text(0x0028_0004, "CS", "MONOCHROME2"),
+    ...(frames > 1
+      ? [
+          text(0x0028_0008, "IS", String(frames)),
+          { tag: 0x0028_0009, vr: "AT", value: new Uint8Array([0x18, 0x00, 0x63, 0x10]) },
+        ]
+      : []),
+    uint16(0x0028_0010, height),
+    uint16(0x0028_0011, width),
+    uint16(0x0028_0100, 8),
+    uint16(0x0028_0101, 8),
+    uint16(0x0028_0102, 7),
+    uint16(0x0028_0103, 0),
+    text(0x0028_0301, "CS", "YES"),
+    { tag: 0x7fe0_0010, vr: "OB", value: pixels },
+  ]);
+  return concat([
+    new Uint8Array(128),
+    ascii("DICM"),
+    encodeElements([uint32(0x0002_0000, meta.length)]),
+    meta,
+    dataset,
+  ]);
+}
+
 // --- NIfTI-1 -----------------------------------------------------------------------------------
 
 /** How a NIfTI-1 file maps voxel indices to RAS+ millimetres (scanner-anatomical, code 1). */

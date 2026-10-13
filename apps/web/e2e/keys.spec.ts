@@ -221,8 +221,12 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   await signInWithOtp(other, email);
   await approveDevice(page, other);
   await accountMenu(other, email, "Security");
-  await other
-    .locator('[data-guide="key-slot"][data-kind="device"]')
+  // Both browsers' device slots, and which is the other's own (read after the list renders, so
+  // until then neither says "This device" and the filter below would match both).
+  const deviceSlots = other.locator('[data-guide="key-slot"][data-kind="device"]');
+  await expect(deviceSlots).toHaveCount(2);
+  await expect(deviceSlots.filter({ hasText: "This device" })).toHaveCount(1);
+  await deviceSlots
     .filter({ hasNotText: "This device" })
     .getByRole("button", { name: "Remove" })
     .click();

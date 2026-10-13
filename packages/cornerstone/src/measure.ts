@@ -6,17 +6,19 @@
  *
  * World units are millimetres where the view's world is the patient's or the image has a pixel
  * spacing (`spacing`); on a picture without one they are pixels, which a known-length calibration
- * turns into millimetres (`calibration`), or which stay pixels (`pixels`).
+ * turns into millimetres (`calibration`), or which stay pixels (`pixels`). On an ultrasound image
+ * a shape inside a calibrated region measures through that region's physical deltas (`region`,
+ * WP-89).
  */
 import type { ShapeKind } from "@yggdrasil/plugin-api";
-import type { Measurements, Quantity, Selector } from "@yggdrasil/specs";
+import type { Measurements, Quantity, Selector, UltrasoundRegion } from "@yggdrasil/specs";
 import { cross, dot, norm, sub, type Vec3 } from "./geometry.ts";
 import { type Coords, ellipsePoints, orientedCorners, type P } from "./shapeKinds.ts";
 import type { PixelFrame } from "./shapes.ts";
 
 /** How world units become the stored units. */
 export interface Scale {
-  readonly kind: "spacing" | "calibration" | "pixels";
+  readonly kind: "spacing" | "calibration" | "region" | "pixels";
   /** Millimetres per world unit (`calibration`: the image's mm per pixel); 1 otherwise. */
   readonly factor: number;
 }
@@ -382,3 +384,93 @@ export const SHOWN: Readonly<Record<ShapeKind, readonly (keyof Measurements)[]>>
   ellipse: ["area", "mean", "sd"],
   "oriented-box": ["area", "volume"],
 };
+
+// --- Ultrasound regions (WP-89) ------------------------------------------------------------------
+
+/** Physical Units X and Y Direction code of centimetres (PS3.3 C.8.5.5.1.15). */
+const CENTIMETRES = 3;
+/** Region Spatial Format code of a 2D image (tissue or flow). */
+const SPATIAL_2D = 1;
+
+/** Whether an ultrasound region measures lengths: a 2D region in centimetres both ways. */
+export function calibratedRegion(region: UltrasoundRegion): boolean {
+  return (
+    region.spatialFormat === SPATIAL_2D &&
+    region.unitsX === CENTIMETRES &&
+    region.unitsY === CENTIMETRES &&
+    (region.deltaX ?? 0) > 0 &&
+    (region.deltaY ?? 0) > 0
+  );
+}
+
+/** Every position of a shape: its points, vertices, corners and axes' ends. */
+function shapePoints(shape: WorldShape): Vec3[] {
+  switch (shape.type) {
+    case "Point":
+      return [shape.at];
+    case "Polygon":
+      return shape.rings.flat();
+    case "Lines":
+      return shape.lines.flat();
+    default:
+      return outlineOf(shape)?.flat() ?? [];
+  }
+}
+
+/**
+ * The calibrated ultrasound region a shape in pixel coordinates (`[x, y]` of the image, the centre
+ * of the top-left pixel at 0) lies in entirely, the first in the scanner's order; none when it
+ * crosses a region's edge or lies outside every calibrated one.
+ */
+export function regionOf(
+  regions: readonly UltrasoundRegion[] | undefined,
+  pixelShape: WorldShape,
+): UltrasoundRegion | undefined {
+  const points = shapePoints(pixelShape);
+  if (points.length === 0) return undefined;
+  return regions?.find(
+    (region) =>
+      calibratedRegion(region) &&
+      points.every(
+        ([x, y]) =>
+          x >= region.x0 - 0.5 &&
+          x <= region.x1 + 0.5 &&
+          y >= region.y0 - 0.5 &&
+          y <= region.y1 + 0.5,
+      ),
+  );
+}
+
+/** Coordinates of a pixel selector scaled by `sx` and `sy` (no view involved). */
+function scaledCoords(base: Coords, sx: number, sy: number): Coords {
+  return {
+    ...base,
+    toWorld: (p) => [(p[0] ?? 0) * sx, (p[1] ?? 0) * sy, 0],
+    fromWorld: ([x, y]) => [x / sx, y / sy],
+  };
+}
+
+export const REGION: Scale = { kind: "region", factor: 1 };
+
+/**
+ * What a shape of `kind` with pixel selector `selector` measures in the calibrated ultrasound
+ * region it lies in (WP-89): lengths and areas in millimetres through the region's Physical Delta
+ * X and Y (centimetres per pixel; anisotropic pixels allowed), angles in that physical space.
+ * Undefined when it lies in no calibrated region.
+ */
+export function regionMeasures(
+  kind: ShapeKind,
+  selector: Selector,
+  regions: readonly UltrasoundRegion[] | undefined,
+  base: Coords,
+): Measurements | undefined {
+  if (selector.space !== "pixel" || !regions) return undefined;
+  const inPixels = worldShape(selector, scaledCoords(base, 1, 1));
+  const region = inPixels && regionOf(regions, inPixels);
+  if (!region) return undefined;
+  const shape = worldShape(
+    selector,
+    scaledCoords(base, (region.deltaX ?? 0) * 10, (region.deltaY ?? 0) * 10),
+  );
+  return shape && measure(kind, shape, REGION);
+}

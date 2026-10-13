@@ -442,10 +442,10 @@ export interface Quantity {
   unit: "mm" | "mm2" | "mm3" | "px" | "px2" | "deg" | "HU" | "1";
 }
 /**
- * What the reader's client measured on a shape when it was drawn or last edited, kept in the body so that tables, processors and other readers see the values the reader saw (spec §6). `scale` says where lengths come from: `spacing` (patient millimetres, or the image's pixel spacing), `calibration` (the image's known-length calibration, `data/entity-meta-v1`) or `pixels` (no scale; lengths and areas in pixels). Lengths: `length` (a line or polyline), `perimeter`, `longAxis` and `shortAxis` (a bidirectional measurement); `area`, `volume`; `angle` (degrees); image values: `value` (a probe), `mean`, `sd` (population standard deviation), `min`, `max` over the `samples` pixels or voxels whose centres lie inside the shape.
+ * What the reader's client measured on a shape when it was drawn or last edited, kept in the body so that tables, processors and other readers see the values the reader saw (spec §6). `scale` says where lengths come from: `spacing` (patient millimetres, or the image's pixel spacing), `calibration` (the image's known-length calibration, `data/entity-meta-v1`), `region` (the ultrasound region the shape lies in: its Physical Delta X and Y, `data/entity-meta-v1` `ultrasoundRegions`) or `pixels` (no scale; lengths and areas in pixels). Lengths: `length` (a line or polyline), `perimeter`, `longAxis` and `shortAxis` (a bidirectional measurement); `area`, `volume`; `angle` (degrees); image values: `value` (a probe), `mean`, `sd` (population standard deviation), `min`, `max` over the `samples` pixels or voxels whose centres lie inside the shape.
  */
 export interface Measurements {
-  scale?: "spacing" | "calibration" | "pixels";
+  scale?: "spacing" | "calibration" | "region" | "pixels";
   length?: Quantity;
   perimeter?: Quantity;
   longAxis?: Quantity;
@@ -757,6 +757,69 @@ export interface DicomAssetStructure {
    * @maxItems 3
    */
   diffusionDirection?: [number, number, number];
+  /**
+   * The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.
+   */
+  frameTime?: number;
+  /**
+   * Frame Time Vector (0018,1065): each frame's time since the previous one, in milliseconds (the first is 0), `frames` of them. When present it places the frames instead of `frameTime`.
+   *
+   * @minItems 1
+   * @maxItems 65536
+   */
+  frameTimeVector?: [number, ...number[]];
+  /**
+   * Sequence of Ultrasound Regions (0018,6011): the regions of the image an ultrasound scanner calibrated, in its order. Viewers measure shapes that lie inside a region of 2D tissue with centimetre units in millimetres (`common/v1` Measurements `scale` `region`); burned-in text usually lies outside every region.
+   *
+   * @minItems 1
+   * @maxItems 64
+   */
+  ultrasoundRegions?: [UltrasoundRegion, ...UltrasoundRegion[]];
+}
+/**
+ * One item of the Sequence of Ultrasound Regions (PS3.3 C.8.5.5): its bounds in pixels, inclusive (`x0`, `y0` the top-left pixel's column and row, `x1`, `y1` the bottom-right's), and its DICOM codes and calibration as recorded.
+ */
+export interface UltrasoundRegion {
+  /**
+   * Region Location Min X0 (0018,6018).
+   */
+  x0: number;
+  /**
+   * Region Location Min Y0 (0018,601A).
+   */
+  y0: number;
+  /**
+   * Region Location Max X1 (0018,601C).
+   */
+  x1: number;
+  /**
+   * Region Location Max Y1 (0018,601E).
+   */
+  y1: number;
+  /**
+   * Region Spatial Format (0018,6012): 0 none, 1 2D (tissue or flow), 2 M-mode, 3 spectral, 4 waveform, 5 graphics.
+   */
+  spatialFormat?: number;
+  /**
+   * Region Data Type (0018,6014): 1 tissue, 2 colour flow, 3 PW spectral Doppler, and so on (PS3.3 C.8.5.5.1.2).
+   */
+  dataType?: number;
+  /**
+   * Physical Units X Direction (0018,6024): 0 none, 1 percent, 2 dB, 3 cm, 4 seconds, 5 hertz, and so on (PS3.3 C.8.5.5.1.15).
+   */
+  unitsX?: number;
+  /**
+   * Physical Units Y Direction (0018,6026), coded as `unitsX`.
+   */
+  unitsY?: number;
+  /**
+   * Physical Delta X (0018,602C): the physical size of a pixel along the rows, in `unitsX`.
+   */
+  deltaX?: number;
+  /**
+   * Physical Delta Y (0018,602E): the physical size of a pixel along the columns, in `unitsY`.
+   */
+  deltaY?: number;
 }
 /**
  * Structure of a PNG or JPEG image.

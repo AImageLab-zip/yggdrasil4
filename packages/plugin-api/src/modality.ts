@@ -6,6 +6,7 @@ import type {
   SeriesMeta,
   StudyMeta,
   Target,
+  UltrasoundRegion,
 } from "@yggdrasil/specs";
 import type { ComponentType } from "react";
 
@@ -200,6 +201,16 @@ export interface AssetReview {
    * fields the pseudonym is written over (P).
    */
   readonly changes: readonly AssetChange[];
+  /**
+   * Where the pixels likely hold burned-in text (WP-89): an ultrasound image's size and its
+   * calibrated regions (Sequence of Ultrasound Regions), outside which scanners write the
+   * patient's name, the date and the settings. A hint for the uploader's check, never uploaded.
+   */
+  readonly scan?: {
+    readonly columns: number;
+    readonly rows: number;
+    readonly regions: readonly UltrasoundRegion[];
+  };
 }
 
 export interface AssetChange {

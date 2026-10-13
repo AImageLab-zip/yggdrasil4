@@ -52,6 +52,7 @@ COPY specs specs
 COPY plugins/modality-forms/descriptor.json plugins/modality-forms/
 COPY plugins/modality-image2d/descriptor.json plugins/modality-image2d/
 COPY plugins/modality-slide/descriptor.json plugins/modality-slide/
+COPY plugins/modality-ultrasound/descriptor.json plugins/modality-ultrasound/
 COPY plugins/modality-video/descriptor.json plugins/modality-video/
 COPY plugins/modality-volume/descriptor.json plugins/modality-volume/
 # Fails the build if the contracts or descriptors are missing or invalid: where the environment

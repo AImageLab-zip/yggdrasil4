@@ -1,0 +1,29 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "sopInstanceUid": "2.25.118432990124566092818264151027362711813",
+    "instanceNumber": 1,
+    "frames": 3,
+    "rows": 480,
+    "columns": 640,
+    "frameTime": 33.3,
+    "frameTimeVector": [0, 33.3, 33.4],
+    "ultrasoundRegions": [
+      {
+        "x0": 80,
+        "y0": 60,
+        "x1": 559,
+        "y1": 459,
+        "spatialFormat": 1,
+        "dataType": 1,
+        "unitsX": 3,
+        "unitsY": 3,
+        "deltaX": 0.0125,
+        "deltaY": 0.0125
+      },
+      { "x0": 0, "y0": 0, "x1": 639, "y1": 40 }
+    ]
+  }
+}

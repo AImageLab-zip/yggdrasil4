@@ -839,7 +839,12 @@ const generated = defineMessages({
   "guide.workspace.video": {
     id: "guide.workspace.video",
     defaultMessage:
-      "The video player: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
+      "The player of videos and cine loops: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
+  },
+  "guide.workspace.regions": {
+    id: "guide.workspace.regions",
+    defaultMessage:
+      "Dashed outlines: the regions the ultrasound scanner calibrated. Shapes drawn inside one measure in millimetres; elsewhere in pixels.",
   },
   "guide.workspace.slide": {
     id: "guide.workspace.slide",
@@ -935,6 +940,11 @@ const generated = defineMessages({
     id: "guide.upload.review",
     defaultMessage:
       "Review lists what de-identification removes from each series before anything is sent.",
+  },
+  "guide.upload.scanRegions": {
+    id: "guide.upload.scanRegions",
+    defaultMessage:
+      "The scanner's calibrated regions, shaded outside: burned-in names and dates usually lie there. Check those pixels before confirming.",
   },
   "guide.upload.kept": {
     id: "guide.upload.kept",

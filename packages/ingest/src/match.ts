@@ -46,6 +46,7 @@ const MODALITY_WORDS: Readonly<Record<string, readonly string[]>> = {
   MG: ["mg", "mammo", "mammography"],
   IO: ["io", "intraoral", "dental"],
   PX: ["px", "panoramic", "pano", "opg"],
+  US: ["us", "ultrasound", "echo", "echography", "sonography", "pocus"],
 };
 
 /**

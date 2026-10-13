@@ -19,7 +19,7 @@ import {
   utilities,
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
-import type { ViewerProps } from "@yggdrasil/plugin-api";
+import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
   annotationFrames,
@@ -40,6 +40,7 @@ import { renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
+import { calibratedRegion } from "./measure.ts";
 import { CropMask, PictureTools } from "./PictureTransform.tsx";
 import {
   Drafts,
@@ -50,6 +51,8 @@ import {
 } from "./ShapeOverlay.tsx";
 import { pixelFrame, stackHalfSpacing } from "./shapes.ts";
 import {
+  type Cine,
+  dicomCine,
   edgeLabels,
   exifPresentation,
   imageAtFraction,
@@ -151,6 +154,8 @@ interface Overlay {
   readonly voi?: { width: number; center: number };
   readonly scale?: { mm: number; pixels: number };
   readonly edges?: ReturnType<typeof edgeLabels>;
+  /** The image's calibrated ultrasound regions (WP-89), as canvas polygons (`x,y …`). */
+  readonly regions?: readonly string[];
 }
 
 type Status =
@@ -191,8 +196,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const videoLayer = useVideoLayer();
   const videoLayerRef = useRef(videoLayer);
   videoLayerRef.current = videoLayer;
-  /** A video series (one video asset, WP-87): its frames' times, once its index is read. */
-  const [video, setVideo] = useState<{ times: readonly number[]; duration: number } | null>(null);
+  /**
+   * Each video's and DICOM instance's frame timing (WP-87, WP-89), once read: a video's from its
+   * index, an instance's from its metadata. Timed ones of several frames are cine loops, played
+   * with the video player's bar.
+   */
+  const [cines, setCines] = useState<ReadonlyMap<string, Cine> | null>(null);
   /** A transform shown instead of the stored one (the whole picture while cropping, WP-85). */
   const [preview, setPreview] = useState<PictureTransform | null>(null);
   const previewRef = useRef(preview);
@@ -276,6 +285,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       const track = videoId ? await videoTrackOf(videoId) : undefined;
       if (track) await decoderConfig(track);
       if (closed) return;
+      const timing = new Map<string, Cine>();
+      for (const asset of assets) {
+        if (track && asset.id === videoId) {
+          timing.set(asset.id, { times: track.times, duration: track.duration, timed: true });
+        } else if (asset.meta.dicom) timing.set(asset.id, dicomCine(asset.meta.dicom));
+      }
+      /** A series of one cine loop (a video, or a timed multi-frame instance) starts at frame 0. */
+      const loop = assets.length === 1 && (timing.get(assets[0]?.id ?? "")?.timed ?? false);
       const engine = renderingEngine();
       engine.enableElement({
         viewportId,
@@ -380,7 +397,32 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         const letters = oriented.get(assetId);
         const data = letters && viewport.getImageData();
         const direction = data ? data.direction : undefined;
+        const regions = assets
+          .find(({ id }) => id === assetId)
+          ?.meta.dicom?.ultrasoundRegions?.filter(calibratedRegion);
+        const imageData = regions?.length ? viewport.getImageData() : undefined;
+        const frame =
+          imageData && pixelFrame(imageData.origin, imageData.direction, imageData.spacing);
         setOverlay({
+          regions:
+            frame &&
+            regions?.map(({ x0, y0, x1, y1 }) =>
+              (
+                [
+                  [x0 - 0.5, y0 - 0.5],
+                  [x1 + 0.5, y0 - 0.5],
+                  [x1 + 0.5, y1 + 0.5],
+                  [x0 - 0.5, y1 + 0.5],
+                ] as const
+              )
+                .map((corner) => {
+                  const [x = 0, y = 0] = viewport.worldToCanvas([
+                    ...frame.toWorld(corner),
+                  ] as Types.Point3);
+                  return `${x},${y}`;
+                })
+                .join(" "),
+            ),
           index,
           count: imageIds.length,
           voi:
@@ -412,19 +454,25 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       });
       listen(host, Enums.Events.CAMERA_MODIFIED, update);
       listen(host, Enums.Events.VOI_MODIFIED, update);
-      /** Tells the workspace which image (and a video's frame) of the open series is on screen. */
+      /**
+       * Tells the workspace which image (and frame, of a video or a DICOM instance: WP-87, WP-89)
+       * of the open series is on screen.
+       */
       const publish = () => {
         const shapes = layerRef.current;
         const index = viewport.getCurrentImageIdIndex();
-        const assetId = images[index]?.assetId;
+        const image = images[index];
+        const assetId = image?.assetId;
         if (assetId) shapes?.onImage?.(target.id, assetId);
-        if (assetId && track) {
+        const cine = assetId ? timing.get(assetId) : undefined;
+        if (assetId && cine) {
+          const frame = (image?.frame ?? 1) - 1;
           videoLayerRef.current?.onFrame?.({
             seriesId: target.id,
             assetId,
-            frame: index,
-            time: track.times[index] ?? 0,
-            times: track.times,
+            frame,
+            time: cine.times[frame] ?? 0,
+            times: cine.times,
           });
         }
       };
@@ -447,8 +495,8 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
       }) as EventListener);
 
-      // A video starts at its first frame, other stacks in their middle.
-      await viewport.setStack(imageIds, track ? 0 : Math.floor((imageIds.length - 1) / 2));
+      // A video or cine loop starts at its first frame, other stacks in their middle.
+      await viewport.setStack(imageIds, loop ? 0 : Math.floor((imageIds.length - 1) / 2));
       if (closed) return;
       present(true);
       viewport.render();
@@ -458,7 +506,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       )?.modality as string | undefined;
       update();
       setStatus({ kind: "ready", modality });
-      if (track) setVideo({ times: track.times, duration: track.duration });
+      setCines(timing);
       exposeViewer(target.id, viewport, imageIds, host);
       if (link) {
         joined = link.join((point, fraction) => {
@@ -475,7 +523,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         leave = () => joined?.leave();
       }
       const half = stackHalfSpacing(assets);
-      const annotated = new Map<number, ReadonlySet<number>>();
+      const annotated = new Map<string, ReadonlySet<number>>();
       // Voxel selectors need the series' canonical geometry: DICOM stacks that form a volume.
       const layout = dicomVolume(assets);
       const volume = layout.ok ? layout.geometry : null;
@@ -498,13 +546,18 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             size: [data.dimensions[0], data.dimensions[1]],
           };
         },
-        // A video's annotated frames at a task's annotation frame rate (WP-87).
-        ...(track && {
+        // A video's or DICOM instance's annotated frames at a task's annotation frame rate
+        // (WP-87, WP-89).
+        ...(timing.size > 0 && {
           annotationFrame: (frame: number, rate: number) => {
-            let frames = annotated.get(rate);
+            const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId ?? "";
+            const cine = timing.get(assetId);
+            if (!cine) return true;
+            const key = `${assetId}|${rate}`;
+            let frames = annotated.get(key);
             if (!frames) {
-              frames = new Set(annotationFrames(track.times, rate));
-              annotated.set(rate, frames);
+              frames = new Set(annotationFrames(cine.times, rate));
+              annotated.set(key, frames);
             }
             return frames.has(frame);
           },
@@ -545,7 +598,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
     return () => {
       closed = true;
-      setVideo(null);
+      setCines(null);
       presentRef.current = () => {};
       leave();
       setShapeView(null);
@@ -592,14 +645,24 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     if (index >= 0) void viewport.setImageIdIndex(index);
   }, [ready, requested, assets]);
 
-  // The workspace asks the player for a frame (a temporal annotation's start, WP-87).
+  // The cine loop on screen (WP-89: a video, or a timed multi-frame instance) and where its frames
+  // start in the stack.
+  const cine = onScreen && cines?.get(onScreen.assetId);
+  const loop = cine?.timed && cine.times.length > 1 ? cine : null;
+  const start = onScreen ? firstImageOf(assets, onScreen.assetId) : 0;
+  const cineRef = useRef({ cine, start });
+  cineRef.current = { cine, start };
+
+  // The workspace asks the player for a frame of the image on screen (a temporal annotation's
+  // start, WP-87; a mask's frame).
   const seek = videoLayer?.seek?.seriesId === target.id ? videoLayer.seek : undefined;
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!ready || !seek || !viewport || !video) return;
-    const frame = Math.min(Math.max(0, seek.frame), video.times.length - 1);
-    if (viewport.getCurrentImageIdIndex() !== frame) void viewport.setImageIdIndex(frame);
-  }, [ready, seek?.nonce, video]);
+    const { cine: shown, start } = cineRef.current;
+    if (!ready || !seek || !viewport || !shown) return;
+    const index = start + Math.min(Math.max(0, seek.frame), shown.times.length - 1);
+    if (viewport.getCurrentImageIdIndex() !== index) void viewport.setImageIdIndex(index);
+  }, [ready, seek?.nonce]);
 
   /** Shows a video frame, resolving once it is on screen. */
   const goToFrame = useCallback(async (frame: number) => {
@@ -816,13 +879,30 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         onPreview={setPreview}
       />
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
-      {ready && <Overlays overlay={overlay} video={video !== null} />}
-      {ready && video && (
+      {ready && overlay.regions && overlay.regions.length > 0 && (
+        <svg
+          aria-hidden
+          className="pointer-events-none absolute inset-0 size-full"
+          data-guide="stack-regions"
+        >
+          {overlay.regions.map((points) => (
+            <polygon
+              key={points}
+              points={points}
+              fill="none"
+              stroke="rgb(255 255 255 / 0.45)"
+              strokeDasharray="4 4"
+            />
+          ))}
+        </svg>
+      )}
+      {ready && <Overlays overlay={overlay} video={loop !== null} />}
+      {ready && loop && (
         <VideoBar
-          times={video.times}
-          duration={video.duration}
-          frame={overlay.index}
-          go={goToFrame}
+          times={loop.times}
+          duration={loop.duration}
+          frame={overlay.index - start}
+          go={(frame) => goToFrame(start + frame)}
           {...(videoLayer?.frameRate !== undefined && { frameRate: videoLayer.frameRate })}
           controls={active}
           keys={stepping}
@@ -868,6 +948,14 @@ export function pixelValue(
   const stored = data[at];
   if (stored === undefined) return undefined;
   return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
+}
+
+/** The index in the stack of the first image (frame) of asset `assetId`. */
+function firstImageOf(assets: readonly ViewerAsset[], assetId: string): number {
+  return Math.max(
+    0,
+    stackImages(assets).findIndex((image) => image.assetId === assetId),
+  );
 }
 
 function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {

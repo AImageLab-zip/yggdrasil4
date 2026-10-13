@@ -42,6 +42,7 @@ import {
   measure,
   measureAll,
   pictureScale,
+  regionMeasures,
   type Scale,
   SPACING,
   type ValueSource,
@@ -449,16 +450,13 @@ function drawingIn(
       target: { kind: "series", id: seriesId },
       space: { space: "pixel", frame: image.frame, pixels: image.pixels },
     };
-  } else if (image && assets.length === 1 && (assets[0]?.meta.dicom?.frames ?? 1) <= 1) {
-    // One picture, or one video whose frames the selector names (WP-87).
+  } else if (image && assets.length === 1) {
+    // One picture, or one video (WP-87) or multi-frame instance (an ultrasound cine loop, WP-89)
+    // whose frames the selector names.
     drawing = {
       ok: true,
       target: { kind: "series", id: seriesId },
-      space: {
-        space: "pixel",
-        frame: assets[0]?.meta.video ? image.frame : 0,
-        pixels: image.pixels,
-      },
+      space: { space: "pixel", frame: image.frame, pixels: image.pixels },
     };
   } else {
     drawing = { ok: false, reason: "noSpace" };
@@ -654,9 +652,15 @@ function Overlay({
       );
     }
     const source = values ? (view.values?.() ?? null) : null;
-    const result = source
-      ? measureAll(kind, shape, scale, source, now)
-      : measure(kind, shape, scale);
+    let result = source ? measureAll(kind, shape, scale, source, now) : measure(kind, shape, scale);
+    // Inside an ultrasound image's calibrated region, lengths and areas are the region's
+    // millimetres (WP-89); image values stay the view's.
+    if (coords && selector.space === "pixel" && view.millimetres?.() === false) {
+      const assetId = target.kind === "asset" ? target.id : shown?.assetId;
+      const regions = assets.find(({ id }) => id === assetId)?.meta.dicom?.ultrasoundRegions;
+      const inRegion = regionMeasures(kind, selector, regions, coords);
+      if (inRegion) result = { ...result, ...inRegion };
+    }
     return Object.keys(result).length > 0 ? result : undefined;
   };
   const kindOf = (shape: Shape): ShapeKind =>

@@ -52,7 +52,7 @@ import type {
   ScannedSeries,
 } from "@yggdrasil/plugin-api";
 import { transfer } from "@yggdrasil/plugin-api/rpc";
-import type { AssetMeta } from "@yggdrasil/specs";
+import type { AssetMeta, DicomAssetStructure } from "@yggdrasil/specs";
 import {
   acceptRules,
   type FileFormat,
@@ -198,6 +198,17 @@ function splitAttributes(
       keywords.map((keyword) => [keyword, values.map((value) => value[keyword] ?? "")]),
     ),
   };
+}
+
+/**
+ * An ultrasound image's calibrated regions and size, which the review shows as a hint of where
+ * burned-in text lies (WP-89); undefined for images without regions.
+ */
+function scanOf(structure: DicomAssetStructure): AssetReview["scan"] {
+  const { columns, rows, ultrasoundRegions } = structure;
+  return columns && rows && ultrasoundRegions
+    ? { columns, rows, regions: ultrasoundRegions }
+    : undefined;
 }
 
 /** Why a TIFF file is not ingested as a slide, if it is not: unreadable, or of a form not read. */
@@ -609,7 +620,12 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           assets: [single.files],
           bytes: single.files.reduce((sum, file) => sum + (files[file]?.size ?? 0), 0),
           label,
-          riskFlags: RISK_FLAGS[single.format] ?? [],
+          riskFlags: [
+            ...new Set([
+              ...(RISK_FLAGS[single.format] ?? []),
+              ...(config.fileRiskFlags?.[single.format] ?? []),
+            ]),
+          ].sort(),
         });
       }
       return { series, rejected: rejected.sort((a, b) => a.file - b.file) };
@@ -639,13 +655,17 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       for (const [index, asset] of series.assets.entries()) {
         // DICOM: the header alone, so the whole file is read and de-identified only to upload.
         const first = asset[0];
-        const changes =
-          series.format === "dicom" && first !== undefined
-            ? dicomChanges(await deidentifyHeader(first, context))
-            : (await deidentifyAsset(series, index, context)).changes;
+        let scan: AssetReview["scan"];
+        let changes: AssetChange[];
+        if (series.format === "dicom" && first !== undefined) {
+          const header = await deidentifyHeader(first, context);
+          changes = dicomChanges(header);
+          scan = scanOf(structureOf(header.dataset.dict));
+        } else changes = (await deidentifyAsset(series, index, context)).changes;
         reviews.push({
           files: asset.map((file) => paths[file] ?? ""),
           changes: unique(changes),
+          ...(scan && { scan }),
         });
       }
       return reviews;

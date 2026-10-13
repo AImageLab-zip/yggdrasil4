@@ -156,7 +156,7 @@ A labelmap is written right after its mask, in the same part; a worker maps it i
 
 ## 9. Video masks as image sequences
 
-Masks of video frames (labelmap annotations whose envelope has `frame`, since 1.12.0) are also written, in every export (`ygg-native`), as image sequences: one PNG per annotated frame, per reader, so a consumer reads a reader's masks of a video in frame order without parsing NIfTI.
+Masks of video frames (labelmap annotations whose envelope has `frame`, since 1.12.0) are also written, in every export (`ygg-native`), as image sequences: one PNG per annotated frame, per reader, so a consumer reads a reader's masks of a video in frame order without parsing NIfTI. Since 1.15.0 the same holds for the frames of ultrasound images and cine loops (`ygg.ultrasound`, whose masks are per frame too): the mask lies on the image's pixel grid (DICOM Columns × Rows, or the movie's), a still's at frame 0.
 
 - `frames/{task id}/{target id}/{reader}/{frame}.png`: the mask on the video's pixel grid (`specs/geometry/volume-v1.md` §6, 2D targets) as a greyscale PNG (8 bits per pixel for `uint8` masks, 16 for `uint16`, no interlace, no ancillary chunks, compression level 6), each pixel the voxel value of the frame's mask with the values of labels left out set to 0 (as §8). `{reader}` is `user-{user id}`, `processor-{processor id}` or `consensus`; `{frame}` is the zero-based frame number in six digits (`000125`), more when it needs them. The frame is the payload selector's `frame`.
 - `frames/{task id}/{target id}/{reader}/{frame}.json`, its sidecar: `annotation`, `task`, `target` (`kind`, `id` and, when exported, `source`), `frame`, `mask` (the native copy's path), `datatype`, `width`, `height` and `labels` as §8 lists them.

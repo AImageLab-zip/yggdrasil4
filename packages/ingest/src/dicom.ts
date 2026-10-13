@@ -284,6 +284,65 @@ function patientOrientation(dict: Dataset): [string, string] | undefined {
     : undefined;
 }
 
+/** At most this many frame times are recorded (`frameTimeVector` in entity-meta-v1). */
+export const MAX_FRAME_TIMES = 65536;
+/** At most this many ultrasound regions are recorded (`ultrasoundRegions`). */
+export const MAX_REGIONS = 64;
+
+/**
+ * A multi-frame instance's frame timing (a cine loop, WP-89): Frame Time, else 1000 / Cine Rate,
+ * else 1000 / Recommended Display Frame Rate, in milliseconds; and Frame Time Vector when it has
+ * one value per frame.
+ */
+function cineOf(dict: Dataset, frames: number): Partial<DicomAssetStructure> {
+  if (frames <= 1) return {};
+  const positive = (tag: string) => {
+    const value = numbers(dict, tag)[0];
+    return value !== undefined && value > 0 ? value : undefined;
+  };
+  const rate = positive("00180040") ?? positive("00082144");
+  const frameTime = positive("00181063") ?? (rate === undefined ? undefined : 1000 / rate);
+  const vector = numbers(dict, "00181065");
+  const frameTimeVector =
+    vector.length === frames && frames <= MAX_FRAME_TIMES && vector.every((value) => value >= 0)
+      ? (vector as [number, ...number[]])
+      : undefined;
+  return { frameTime, frameTimeVector };
+}
+
+/** Sequence of Ultrasound Regions (0018,6011): each item's bounds, codes and calibration. */
+function ultrasoundRegions(dict: Dataset): Partial<DicomAssetStructure> {
+  const regions: NonNullable<DicomAssetStructure["ultrasoundRegions"]>[number][] = [];
+  for (const item of items(dict, "00186011").slice(0, MAX_REGIONS)) {
+    const integer = (tag: string) => {
+      const value = numbers(item, tag)[0];
+      return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    };
+    const real = (tag: string) => numbers(item, tag)[0];
+    const [x0, y0, x1, y1] = ["00186018", "0018601A", "0018601C", "0018601E"].map(integer);
+    if (x0 === undefined || y0 === undefined || x1 === undefined || y1 === undefined) continue;
+    const region = {
+      x0,
+      y0,
+      x1,
+      y1,
+      spatialFormat: integer("00186012"),
+      dataType: integer("00186014"),
+      unitsX: integer("00186024"),
+      unitsY: integer("00186026"),
+      deltaX: real("0018602C"),
+      deltaY: real("0018602E"),
+    };
+    regions.push(
+      Object.fromEntries(
+        Object.entries(region).filter(([, value]) => value !== undefined),
+      ) as typeof region,
+    );
+  }
+  const [first, ...rest] = regions;
+  return first ? { ultrasoundRegions: [first, ...rest] } : {};
+}
+
 export function structureOf(dict: Dataset): DicomAssetStructure {
   const uid = text(dict, "00080018");
   const integer = (tag: string, minimum: number) => {
@@ -304,6 +363,8 @@ export function structureOf(dict: Dataset): DicomAssetStructure {
     patientOrientation: patientOrientation(dict),
     ...framePlacement(dict, frames ?? 1),
     ...volumeKeyOf(dict),
+    ...cineOf(dict, frames ?? 1),
+    ...ultrasoundRegions(dict),
   };
   return Object.fromEntries(
     Object.entries(structure).filter(([, value]) => value !== undefined),

@@ -283,8 +283,10 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("workspace-viewer", [message("workspace.viewer")]),
     // Shown only on a picture, to members who may upload (WP-85).
     ...step("stack-picture", [message("workspace.picture")]),
-    // Shown only on a video (WP-87).
+    // Shown only on a video (WP-87) or an ultrasound cine loop (WP-89).
     ...step("video-bar", [message("workspace.video")]),
+    // Shown only on an ultrasound image with calibrated regions (WP-89).
+    ...step("stack-regions", [message("workspace.regions")]),
     // Shown only on a whole-slide image (WP-88).
     ...step("slide-canvas", [message("workspace.slide")]),
     // Shown only on a slide of several planes, a confocal stack (WP-88).
@@ -360,6 +362,12 @@ export function uploadTour(options: GenerateOptions): Tour {
       : []),
     ...(imaging.length > 0 ? step("upload-series-modality", [message("upload.assign")]) : []),
     ...(imaging.length > 0 ? step("upload-review", [message("upload.review")]) : []),
+    // Shown only for ultrasound images with calibrated regions (WP-89).
+    ...(imaging.some(
+      (entry) => registry.modality(entry.plugin)?.descriptor.category === "ultrasound",
+    )
+      ? step("upload-review-scan", [message("upload.scanRegions")])
+      : []),
     ...step("upload-start", [message("upload.start")]),
     ...(imaging.length > 0 ? step("upload-resume", [message("upload.kept")]) : []),
   ];
