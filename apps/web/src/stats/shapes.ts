@@ -3,7 +3,9 @@
  * target, as a union, compared by area. Shapes lie in planes (a frame of an image, a slice of a
  * volume); each plane is sampled on a grid over both readers' shapes there, fine enough (256
  * cells on its longer side) that the Dice and IoU it gives are within about a percent. Points
- * have no area and are left out; a box spanning several slices counts on each whole slice.
+ * have no area and are left out; a box spanning several slices counts on each whole slice. Regions
+ * of a surface mesh (WP-90) are compared by their vertices: the size of a reader's union of vertex
+ * sets, and of both readers' intersection.
  */
 import type { Selector } from "@yggdrasil/specs";
 import type { Overlap } from "./metrics.ts";
@@ -30,7 +32,7 @@ export function planesOf(selector: Selector): [string, Flat][] {
       geometry: { type: "Polygon", coordinates: [outlineOf(geometry)] },
     } as unknown as Selector);
   }
-  if (!geometry || geometry.type === "Point") return [];
+  if (!geometry || geometry.type === "Point" || selector.space === "mesh") return [];
   if (selector.space === "pixel" || selector.space === "slide") {
     // A slide's shapes lie in the level-0 pixels of their plane (one, but for stacks; WP-88).
     const plane =
@@ -147,9 +149,12 @@ function byPlane(selectors: readonly Selector[]): Map<string, Flat[]> {
 export function shapeOverlap(a: readonly Selector[], b: readonly Selector[]): Overlap {
   const left = byPlane(a);
   const right = byPlane(b);
-  let sizeA = 0;
-  let sizeB = 0;
+  const verticesA = vertices(a);
+  const verticesB = vertices(b);
+  let sizeA = verticesA.size;
+  let sizeB = verticesB.size;
   let both = 0;
+  for (const vertex of verticesA) if (verticesB.has(vertex)) both += 1;
   for (const plane of new Set([...left.keys(), ...right.keys()])) {
     const shapesA = left.get(plane) ?? [];
     const shapesB = right.get(plane) ?? [];
@@ -177,4 +182,15 @@ export function shapeOverlap(a: readonly Selector[], b: readonly Selector[]): Ov
     }
   }
   return { a: sizeA, b: sizeB, both };
+}
+
+/** The vertices of a reader's mesh regions (`VertexSet` selectors), as one set. */
+function vertices(selectors: readonly Selector[]): Set<number> {
+  const set = new Set<number>();
+  for (const selector of selectors) {
+    if (selector.space === "mesh" && selector.geometry?.type === "VertexSet") {
+      for (const vertex of selector.geometry.indices) set.add(vertex);
+    }
+  }
+  return set;
 }

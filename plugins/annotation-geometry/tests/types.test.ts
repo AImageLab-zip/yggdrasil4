@@ -13,6 +13,7 @@ import {
   ellipse,
   geometryTypes,
   line,
+  meshRegion,
   orientedBox,
   point,
   polygon,
@@ -27,7 +28,7 @@ const problems = (result: ReturnType<typeof validatePayload>) =>
 const pixel = (geometry: object) => ({ space: "pixel", geometry });
 const lps = (geometry: object) => ({ space: "patient-LPS", frameOfReference: "series", geometry });
 
-it("registers the twelve geometry types at the series and asset levels", () => {
+it("registers the thirteen geometry types at the series and asset levels", () => {
   const registry = new PluginRegistry();
   for (const type of geometryTypes) registry.registerAnnotationType(type);
   const ids = [
@@ -43,6 +44,7 @@ it("registers the twelve geometry types at the series and asset levels", () => {
     "freehand",
     "probe",
     "oriented-box",
+    "mesh-region",
   ];
   expect(registry.annotationTypes().map((t) => [t.id, t.levels])).toEqual(
     ids.map((id) => [`ygg.geometry.${id}`, ["series", "asset"]]),
@@ -192,5 +194,37 @@ describe("measurement types (WP-83)", () => {
     expect(problems(validatePayload(probe, { body: value, selector: at }, config))).toEqual([]);
     expect(probe.shape?.body("lesion", value.measurements)).toEqual(value);
     expect(probe.shape?.body("lesion")).toEqual({ label: "lesion" });
+  });
+});
+
+describe("mesh regions (WP-90)", () => {
+  const region = (indices: number[]) => ({
+    body,
+    selector: { space: "mesh", geometry: { type: "VertexSet", indices } },
+  });
+
+  it("take a mesh's vertex set, ascending, with a configured label", () => {
+    expect(problems(validatePayload(meshRegion, region([1, 5, 9]), config))).toEqual([]);
+    expect(problems(validatePayload(meshRegion, region([5, 1]), config))).toEqual([
+      ["/selector/geometry/indices/1", "indices-unordered"],
+    ]);
+    expect(
+      problems(
+        validatePayload(
+          meshRegion,
+          { body, selector: pixel({ type: "Point", coordinates: [3, 4] }) },
+          config,
+        ),
+      ),
+    ).toEqual([
+      ["/selector/space", "selector-space"],
+      ["/selector/geometry/type", "selector-geometry"],
+    ]);
+    expect(meshRegion.shape?.body("lesion")).toEqual({ label: "lesion" });
+  });
+
+  it("let points be landmarks on a mesh", () => {
+    const selector = { space: "mesh", geometry: { type: "Point", coordinates: [1, 2, 3] } };
+    expect(problems(validatePayload(point, { body, selector }, config))).toEqual([]);
   });
 });

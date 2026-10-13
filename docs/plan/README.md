@@ -217,7 +217,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [87](wp-87-video.md) | Video: frame-accurate annotation (item 8) | 83 | L | done-with-followups |
 | [88](wp-88-slides.md) | Whole-slide images (item 7, item 20) | 83 | L | done-with-followups |
 | [89](wp-89-ultrasound.md) | Ultrasound stills and cine loops (item 9) | 87 | M | done-with-followups |
-| [90](wp-90-meshes.md) | Surface meshes (item 10) | 83 | M | todo |
+| [90](wp-90-meshes.md) | Surface meshes (item 10) | 83 | M | done-with-followups |
 | [91](wp-91-signals.md) | Signals: ECG and EEG (item 11) | 83 | M | todo |
 | [92](wp-92-voice-captions.md) | Voice captions: live speech-to-text (item 1) | 84, 86 | L | todo |
 | [93](wp-93-privacy-tools.md) | Pixel privacy tools (item 12) | 79 | M | todo |

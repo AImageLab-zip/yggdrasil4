@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.mesh-region:config:1",
+  "title": "GeometryMeshRegionConfig",
+  "description": "Task configuration of `ygg.geometry.mesh-region@1`. Regions of a surface mesh: a set of its vertices, with a label (since 1.16.0).",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

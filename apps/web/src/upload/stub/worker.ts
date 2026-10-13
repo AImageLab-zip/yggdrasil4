@@ -1,6 +1,7 @@
 /** The stub ingest worker (tests only; see `stub.ts`): the stub in front of a plugin's ingest. */
 import { createIngest } from "@yggdrasil/ingest";
 import { IMAGE2D_INGEST } from "@yggdrasil/modality-image2d/ingest";
+import { MESH_INGEST } from "@yggdrasil/modality-mesh/ingest";
 import { SLIDE_INGEST } from "@yggdrasil/modality-slide/ingest";
 import { ULTRASOUND_INGEST } from "@yggdrasil/modality-ultrasound/ingest";
 import { VIDEO_INGEST } from "@yggdrasil/modality-video/ingest";
@@ -16,5 +17,7 @@ const config = self.name.endsWith("ygg.image2d")
       ? SLIDE_INGEST
       : self.name.endsWith("ygg.ultrasound")
         ? ULTRASOUND_INGEST
-        : VOLUME_INGEST;
+        : self.name.endsWith("ygg.mesh")
+          ? MESH_INGEST
+          : VOLUME_INGEST;
 serveIngest(withStub(createIngest(config)));

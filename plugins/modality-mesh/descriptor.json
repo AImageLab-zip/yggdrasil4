@@ -1,0 +1,44 @@
+{
+  "id": "ygg.mesh",
+  "version": "1.0.0",
+  "name": "Surface mesh",
+  "description": "Surface meshes from STL, PLY and OBJ files (intraoral scans, 3D surface scans), viewed in 3D and annotated with landmarks on the surface and painted regions of its vertices.",
+  "icon": "box",
+  "category": "surface-mesh",
+  "keywords": ["mesh", "STL", "PLY", "OBJ", "3D", "surface scan", "intraoral scan", "dental"],
+  "coordinateSpaces": ["mesh"],
+  "formats": [
+    {
+      "id": "stl",
+      "name": "STL (binary or ASCII)",
+      "mediaTypes": ["model/stl"],
+      "extensions": ["stl"]
+    },
+    {
+      "id": "ply",
+      "name": "PLY (Stanford polygon file)",
+      "mediaTypes": ["application/octet-stream"],
+      "extensions": ["ply"]
+    },
+    {
+      "id": "obj",
+      "name": "Wavefront OBJ",
+      "mediaTypes": ["model/obj"],
+      "extensions": ["obj"]
+    }
+  ],
+  "deid": { "profiles": ["strip-metadata"] },
+  "layouts": ["mesh"],
+  "annotationTypes": [
+    "ygg.classification.single@1",
+    "ygg.classification.multi@1",
+    "ygg.classification.boolean@1",
+    "ygg.classification.ordinal@1",
+    "ygg.value.number@1",
+    "ygg.value.text@1",
+    "ygg.geometry.point@1",
+    "ygg.geometry.mesh-region@1",
+    "ygg.ontology.term@1",
+    "ygg.attachment.file@1"
+  ]
+}

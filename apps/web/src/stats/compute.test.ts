@@ -236,6 +236,20 @@ describe("shapes", () => {
     expect(other.both).toBe(0);
   });
 
+  it("compares mesh regions by their vertices and leaves landmarks out (WP-90)", () => {
+    const region = (...indices: [number, ...number[]]): Selector => ({
+      space: "mesh",
+      geometry: { type: "VertexSet", indices },
+    });
+    const landmark: Selector = {
+      space: "mesh",
+      geometry: { type: "Point", coordinates: [1, 2, 3] },
+    };
+    expect(planesOf(region(1, 2))).toEqual([]);
+    const overlap = shapeOverlap([region(1, 2, 3), region(3, 4), landmark], [region(2, 3, 9)]);
+    expect(overlap).toEqual({ a: 4, b: 3, both: 2 });
+  });
+
   it("puts volume shapes on their slices", () => {
     const flat: Selector = {
       space: "voxel",

@@ -20,7 +20,7 @@ Before anything is uploaded, the browser removes identifying metadata from every
 
 The upload screen shows what was removed from each file before you confirm. Patients get pseudonym codes assigned by their site; the real identity, and the mapping from it to the pseudonym, never enter the platform.
 
-**Pixels are your responsibility.** Text burned into images, faces in head scans and name tags in photographs are not removed automatically. The upload screen flags modalities and files known for burned-in text, and for ultrasound shows where the scanner's calibrated region lies (the names and dates are usually outside it); the project admin decides what may be uploaded.
+**Pixels are your responsibility.** Text burned into images, faces in head scans and name tags in photographs are not removed automatically. The upload screen flags modalities and files known for burned-in text, and for ultrasound shows where the scanner's calibrated region lies (the names and dates are usually outside it); the project admin decides what may be uploaded. The same holds for surface scans: a mesh's header, names and comments are removed, but a face scanned in 3D stays recognizable.
 
 ## Encryption and keys
 

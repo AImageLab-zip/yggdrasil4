@@ -1,0 +1,4 @@
+{
+  "space": "mesh",
+  "geometry": { "type": "Point", "coordinates": [12.5, -3.25, 40] }
+}

@@ -760,6 +760,21 @@ const generated = defineMessages({
     defaultMessage:
       "{key, select, none {Pick {label}, then drag a box on the image, or click two opposite corners; its side handles turn and stretch it.} other {Pick {label}, then drag a box on the image, or click two opposite corners; its side handles turn and stretch it. Key: {key}.}}",
   },
+  "guide.task.meshPoint": {
+    id: "guide.task.meshPoint",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click the mesh where the landmark lies.} other {Pick {label}, then click the mesh where the landmark lies ({key}).}}",
+  },
+  "guide.task.meshRegion": {
+    id: "guide.task.meshRegion",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then paint the region on the mesh: Shift erases, Ctrl starts a new region, [ and ] resize the brush.} other {Pick {label}, then paint the region on the mesh ({key}): Shift erases, Ctrl starts a new region, [ and ] resize the brush.}}",
+  },
+  "guide.task.meshShapeEdit": {
+    id: "guide.task.meshShapeEdit",
+    defaultMessage:
+      "Click a landmark or a region to select it: drag a selected landmark to move it over the surface, paint with a region's label to add to it, and use its row to change its label or delete it. Place in the view, or Enter, places at the centre of the view.",
+  },
   "guide.task.shapeEdit": {
     id: "guide.task.shapeEdit",
     defaultMessage:
@@ -850,6 +865,11 @@ const generated = defineMessages({
     id: "guide.workspace.slide",
     defaultMessage:
       "The slide viewer: drag to pan, scroll or pinch to zoom (= and − zoom, the arrow keys pan, R shows the whole slide). Only the tiles on screen are read and decrypted, on this device.",
+  },
+  "guide.workspace.mesh": {
+    id: "guide.workspace.mesh",
+    defaultMessage:
+      "The mesh viewer: drag to turn the mesh, right-drag (or Shift-drag) to pan, scroll or pinch to zoom; the arrow keys turn it, = and − zoom, R shows it from the front. With a tool armed, right-drag turns it. The mesh is decrypted and drawn on this device.",
   },
   "guide.workspace.slidePlanes": {
     id: "guide.workspace.slidePlanes",

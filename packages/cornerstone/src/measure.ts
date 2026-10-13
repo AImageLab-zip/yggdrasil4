@@ -383,6 +383,7 @@ export const SHOWN: Readonly<Record<ShapeKind, readonly (keyof Measurements)[]>>
   bidirectional: ["longAxis", "shortAxis"],
   ellipse: ["area", "mean", "sd"],
   "oriented-box": ["area", "volume"],
+  "mesh-region": [],
 };
 
 // --- Ultrasound regions (WP-89) ------------------------------------------------------------------

@@ -227,6 +227,9 @@ catalogs:
     '@internationalized/number':
       specifier: 3.6.8
       version: 3.6.8
+    '@kitware/vtk.js':
+      specifier: 36.4.1
+      version: 36.4.1
     '@noble/hashes':
       specifier: 2.4.0
       version: 2.4.0
@@ -469,6 +472,9 @@ importers:
       '@yggdrasil/modality-image2d':
         specifier: workspace:*
         version: link:../../plugins/modality-image2d
+      '@yggdrasil/modality-mesh':
+        specifier: workspace:*
+        version: link:../../plugins/modality-mesh
       '@yggdrasil/modality-slide':
         specifier: workspace:*
         version: link:../../plugins/modality-slide
@@ -602,6 +608,9 @@ importers:
       '@cornerstonejs/utils':
         specifier: 'catalog:'
         version: 5.11.4
+      '@kitware/vtk.js':
+        specifier: 'catalog:'
+        version: 36.4.1(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0)
       '@yggdrasil/deid':
         specifier: workspace:*
         version: link:../deid
@@ -1284,6 +1293,31 @@ importers:
         version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
 
   plugins/modality-image2d:
+    dependencies:
+      '@yggdrasil/cornerstone':
+        specifier: workspace:*
+        version: link:../../packages/cornerstone
+      '@yggdrasil/ingest':
+        specifier: workspace:*
+        version: link:../../packages/ingest
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/modality-mesh:
     dependencies:
       '@yggdrasil/cornerstone':
         specifier: workspace:*

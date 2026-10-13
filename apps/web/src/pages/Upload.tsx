@@ -233,7 +233,8 @@ type RejectReason =
   | "bzip2"
   | "avi"
   | "slide"
-  | "slideLabel";
+  | "slideLabel"
+  | "mesh";
 
 /** The reason of each ingest reject code (`RejectCode`); other codes read as unreadable. */
 const REASONS: Readonly<Record<string, RejectReason>> = {
@@ -250,6 +251,7 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   avi: "avi",
   "slide-format": "slide",
   "slide-label": "slideLabel",
+  "mesh-format": "mesh",
 };
 
 const rejectMessages = {
@@ -306,6 +308,11 @@ const rejectMessages = {
     id: "upload.rejectedSlideLabel",
     defaultMessage:
       "{count, plural, one {# DICOM file is} other {# DICOM files are}} a slide's label, overview or thumbnail picture, left out: the label and the overview show the glass slide's label. The slide's levels are uploaded: {names}",
+  }),
+  mesh: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedMesh",
+    defaultMessage:
+      "{count, plural, one {# mesh file is} other {# mesh files are}} not a surface mesh this app reads: a point cloud without faces, a damaged file, or a form of STL, PLY or OBJ it does not know. Export it again as a binary STL or PLY with faces, then upload: {names}",
   }),
 } satisfies Record<RejectReason, unknown>;
 

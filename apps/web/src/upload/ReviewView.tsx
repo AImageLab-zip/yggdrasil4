@@ -86,6 +86,11 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
     defaultMessage:
       "The slide's label, macro and overview pictures are removed, but handwriting or a label inside the scanned area stays in the tiles.",
   },
+  surface: {
+    id: "upload.review.flag.surface",
+    defaultMessage:
+      "Surface scans can show a face or other recognizable features, and colour scans the skin and its marks. The mesh's names, comments and header are removed; its shape is kept.",
+  },
 });
 
 const unknownFlagMessage = defineMessage<{ flag: string }>({

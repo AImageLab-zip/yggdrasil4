@@ -1,0 +1,10 @@
+{
+  "profiles": [
+    {
+      "id": "strip-metadata",
+      "name": "Strip metadata",
+      "description": "Removes what a mesh file says besides its geometry: a binary STL's header and an ASCII STL's solid names, PLY comments and object information, and OBJ comments, object and group names and material references. Vertices, faces and vertex colours are kept as scanned."
+    }
+  ],
+  "options": []
+}

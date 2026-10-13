@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "obj",
+  "mediaType": "model/obj",
+  "mesh": { "vertices": 4, "faces": 2, "min": [0, 0], "max": [1, 1] }
+}

@@ -72,3 +72,14 @@ export function SlideViewer(props: ViewerProps) {
     </Suspense>
   );
 }
+
+const LazyMeshViewer = lazy(() => import("./MeshViewer.tsx"));
+
+/** The mesh viewer for surface meshes (WP-90): STL, PLY and OBJ drawn in 3D with VTK.js. */
+export function MeshViewer(props: ViewerProps) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <LazyMeshViewer {...props} />
+    </Suspense>
+  );
+}

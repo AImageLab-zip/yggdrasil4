@@ -21,6 +21,8 @@ import type {
   GeometryFreehandConfig,
   GeometryLineBody,
   GeometryLineConfig,
+  GeometryMeshRegionBody,
+  GeometryMeshRegionConfig,
   GeometryOrientedBoxBody,
   GeometryOrientedBoxConfig,
   GeometryPointBody,
@@ -250,6 +252,28 @@ export const orientedBox: AnnotationTypePlugin<GeometryOrientedBoxBody, Geometry
     guidelines: itemGuidelines("labels"),
   };
 
+/**
+ * `ygg.geometry.mesh-region@1`: labelled regions of a surface mesh (WP-90), each a set of its
+ * vertices painted in the mesh viewer.
+ */
+export const meshRegion: AnnotationTypePlugin<GeometryMeshRegionBody, GeometryMeshRegionConfig> = {
+  ...labelled,
+  id: "ygg.geometry.mesh-region",
+  name: "Mesh region",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.mesh-region:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.mesh-region:config:1"),
+  selector: { required: true, geometry: "VertexSet", spaces: ["mesh"] },
+  // Regions measure nothing: their body is the label alone.
+  shape: {
+    geometry: "VertexSet",
+    kind: "mesh-region",
+    labels: (config) => config.labels.map(({ id, name, color }) => ({ id, name, color })),
+    body: (label) => ({ label }),
+    label: (body) => body.label,
+  },
+  guidelines: itemGuidelines("labels"),
+};
+
 export const geometryTypes = [
   point,
   box,
@@ -263,6 +287,7 @@ export const geometryTypes = [
   freehand,
   probe,
   orientedBox,
+  meshRegion,
 ] as const;
 
 /** The types WP-83 added: measurements and the remaining shapes. */

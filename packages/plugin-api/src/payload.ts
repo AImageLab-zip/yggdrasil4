@@ -3,6 +3,7 @@ import {
   type ErrorObject,
   type Geometry2D,
   type Geometry3D,
+  type VertexSet,
   validate,
 } from "@yggdrasil/specs";
 import type { AnnotationTypePlugin, PayloadProblem } from "./annotation-type.ts";
@@ -74,14 +75,23 @@ function schemaProblems(errors: readonly ErrorObject[], prefix = ""): PayloadPro
 
 /**
  * Rule 3: boxes run from `min` to `max`, polygon rings are closed and 3D polygons planar; an
- * ellipse's or oriented box's axes are perpendicular and not zero, and a 3D ellipse is flat.
+ * ellipse's or oriented box's axes are perpendicular and not zero, and a 3D ellipse is flat; a
+ * mesh's vertex set lists its indices in ascending order without repeats.
  */
 export function geometryProblems(
-  geometry: Geometry2D | Geometry3D,
+  geometry: Geometry2D | Geometry3D | VertexSet,
   pointer = "",
 ): PayloadProblem[] {
   const problems: PayloadProblem[] = [];
-  if (geometry.type === "Box") {
+  if (geometry.type === "VertexSet") {
+    const { indices } = geometry;
+    for (let i = 1; i < indices.length; i++) {
+      if ((indices[i] as number) <= (indices[i - 1] as number)) {
+        problems.push({ pointer: `${pointer}/indices/${i}`, code: "indices-unordered" });
+        break;
+      }
+    }
+  } else if (geometry.type === "Box") {
     geometry.min.forEach((low, axis) => {
       if (low > (geometry.max[axis] ?? Number.NaN)) {
         problems.push({ pointer: `${pointer}/max/${axis}`, code: "box-inverted" });

@@ -1,0 +1,4 @@
+{
+  "space": "mesh",
+  "geometry": { "type": "VertexSet", "indices": [] }
+}

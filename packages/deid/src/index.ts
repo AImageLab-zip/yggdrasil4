@@ -35,6 +35,7 @@ export {
   type SupplementaryRule,
 } from "./generated/rules.ts";
 export { deidentifyJpeg } from "./jpeg.ts";
+export { deidentifyMesh } from "./mesh/index.ts";
 export { deidentifyNifti, deidentifyNiftiPair } from "./nifti.ts";
 export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding } from "./nrrd.ts";
 export { headerLength as dicomHeaderLength } from "./part10.ts";

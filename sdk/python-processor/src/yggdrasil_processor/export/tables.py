@@ -321,6 +321,9 @@ def _positions(shape: Mapping[str, Any]) -> Any:
         return [shape.get("min"), shape.get("max")]
     if kind in ("Polygon", "LineString", "MultiLineString"):
         return shape.get("coordinates")
+    if kind == "VertexSet":
+        # A mesh region's vertex indices (WP-90), as stored.
+        return shape.get("indices")
     if kind in ("Ellipse", "OrientedBox"):
         # Its centre, then the end of each axis (positions, so they convert like any other).
         center = shape.get("center")
@@ -356,7 +359,8 @@ GEOMETRY_COLUMNS = [
 canonical geometry, or pixels of a 2D asset), ``lps`` the same positions in patient millimetres
 when the series' geometry is known. A point is ``[x, y(, z)]``, a box ``[min, max]``, a polygon
 its rings, a line its positions, a set of lines its lines, an ellipse or oriented box its centre
-then the end of each axis."""
+then the end of each axis. On a surface mesh (``space`` ``mesh``), a landmark is its ``[x, y, z]``
+in the mesh's own coordinates and a region (``VertexSet``) the indices of its vertices."""
 
 MEASURED: dict[str, tuple[str, ...]] = {
     "ygg.geometry.probe": ("value",),

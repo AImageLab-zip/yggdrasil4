@@ -1,0 +1,4 @@
+{
+  "body": { "label": "molar" },
+  "selector": { "space": "mesh", "geometry": { "type": "VertexSet", "indices": [5, 6, 9] } }
+}

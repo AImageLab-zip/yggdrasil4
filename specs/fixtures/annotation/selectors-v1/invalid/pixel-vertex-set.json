@@ -1,0 +1,4 @@
+{
+  "space": "pixel",
+  "geometry": { "type": "VertexSet", "indices": [1, 2] }
+}

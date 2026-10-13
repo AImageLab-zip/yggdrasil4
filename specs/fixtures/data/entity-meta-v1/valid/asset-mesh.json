@@ -1,0 +1,12 @@
+{
+  "kind": "asset",
+  "format": "stl",
+  "mediaType": "model/stl",
+  "mesh": {
+    "vertices": 48231,
+    "faces": 96458,
+    "min": [-21.4, -30.05, 0],
+    "max": [22.9, 18.7, 12.25],
+    "encoding": "binary"
+  }
+}

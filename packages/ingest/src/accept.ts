@@ -6,7 +6,18 @@
 import type { AcceptRule, FileProbe } from "@yggdrasil/plugin-api";
 import { dicomLayout, EXPLICIT_LITTLE, IMPLICIT_LITTLE } from "./bare.ts";
 
-export type FileFormat = "dicom" | "nifti" | "nrrd" | "png" | "jpeg" | "mp4" | "webm" | "tiff";
+export type FileFormat =
+  | "dicom"
+  | "nifti"
+  | "nrrd"
+  | "png"
+  | "jpeg"
+  | "mp4"
+  | "webm"
+  | "tiff"
+  | "stl"
+  | "ply"
+  | "obj";
 
 /** What one plugin ingests. */
 export interface IngestConfig {
@@ -53,6 +64,13 @@ export const isTiff = (head: Uint8Array) =>
   startsWith(head, [0x4d, 0x4d, 0x00, 0x2a]) ||
   startsWith(head, [0x49, 0x49, 0x2b, 0x00]) ||
   startsWith(head, [0x4d, 0x4d, 0x00, 0x2b]);
+/** A PLY mesh: its magic line (WP-90). */
+export const isPly = (head: Uint8Array) =>
+  ascii(head, 0, 4) === "ply\n" || ascii(head, 0, 5) === "ply\r\n";
+/** An STL mesh, binary or ASCII, by its name: binary STL has no signature (WP-90). */
+export const isStl = (name: string) => /\.stl$/i.test(name);
+/** A Wavefront OBJ mesh, by its name: OBJ is text with no signature (WP-90). */
+export const isObj = (name: string) => /\.obj$/i.test(name);
 /** An NRRD header, attached or detached (`.nhdr`). */
 export const isNrrd = (head: Uint8Array) => ascii(head, 0, 7) === "NRRD000";
 
@@ -226,6 +244,9 @@ export function acceptRules(config: IngestConfig): AcceptRule[] {
     mp4: { format: "mp4", headBytes: 8, matches: isMp4 },
     webm: { format: "webm", headBytes: 4, matches: ({ head }) => isWebm(head) },
     tiff: { format: "tiff", headBytes: 4, matches: ({ head }) => isTiff(head) },
+    stl: { format: "stl", headBytes: 0, matches: ({ name }) => isStl(name) },
+    ply: { format: "ply", headBytes: 5, matches: ({ head }) => isPly(head) },
+    obj: { format: "obj", headBytes: 0, matches: ({ name }) => isObj(name) },
   };
   return config.formats.map((format) => rules[format]);
 }

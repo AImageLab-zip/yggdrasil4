@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./video": "./src/video/index.ts",
-    "./slide": "./src/slide/index.ts"
+    "./slide": "./src/slide/index.ts",
+    "./mesh": "./src/mesh/index.ts"
   },
   "scripts": {
     "gen": "node scripts/gen-rules.ts",

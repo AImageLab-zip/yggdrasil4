@@ -172,4 +172,14 @@ describe("geometryProblems", () => {
     expect(geometryProblems({ type: "Box", min: [0, 4, 1], max: [0, 4, 1] })).toEqual([]);
     expect(geometryProblems({ type: "Point", coordinates: [1, 2, 3] })).toEqual([]);
   });
+
+  it("wants a mesh's vertex sets ascending without repeats (WP-90)", () => {
+    expect(geometryProblems({ type: "VertexSet", indices: [0, 4, 9] })).toEqual([]);
+    expect(geometryProblems({ type: "VertexSet", indices: [0, 9, 4] })).toEqual([
+      { pointer: "/indices/2", code: "indices-unordered" },
+    ]);
+    expect(geometryProblems({ type: "VertexSet", indices: [3, 3] })).toEqual([
+      { pointer: "/indices/1", code: "indices-unordered" },
+    ]);
+  });
 });

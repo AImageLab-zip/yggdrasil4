@@ -17,6 +17,7 @@ import {
   type DeidResult,
   deidentify,
   deidentifyJpeg,
+  deidentifyMesh,
   deidentifyMp4,
   deidentifyNifti,
   deidentifyNiftiPair,
@@ -35,6 +36,7 @@ import {
   remapUid,
   UnsupportedSlide,
 } from "@yggdrasil/deid";
+import { MESH_RISK, readMesh } from "@yggdrasil/deid/mesh";
 import {
   dicomFrameIndex,
   dicomSlideStructure,
@@ -107,7 +109,12 @@ export type RejectCode =
    * THUMBNAIL; WP-88): left out, since the label and the overview show the glass slide's label
    * (a name, a barcode), and viewers build their own overview from the coarsest level.
    */
-  | "slide-label";
+  | "slide-label"
+  /**
+   * A mesh file this app does not read (WP-90): a point cloud (no faces), an unknown PLY format,
+   * an inconsistent STL or OBJ. Not converted either: the reader exports it again as a mesh.
+   */
+  | "mesh-format";
 
 const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   dicom: "application/dicom",
@@ -118,6 +125,9 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   mp4: "video/mp4",
   webm: "video/webm",
   tiff: "image/tiff",
+  stl: "model/stl",
+  ply: "application/octet-stream",
+  obj: "model/obj",
 };
 
 /**
@@ -130,6 +140,9 @@ const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
   mp4: ["video"],
   webm: ["video"],
   tiff: ["slide"],
+  stl: [MESH_RISK],
+  ply: [MESH_RISK],
+  obj: [MESH_RISK],
 };
 
 /**
@@ -377,6 +390,16 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           meta: { ...meta, slide: result.slide },
         };
       }
+      case "stl":
+      case "ply":
+      case "obj": {
+        const result = deidentifyMesh(input, format);
+        return {
+          bytes: result.bytes,
+          changes: result.changes,
+          meta: { ...meta, mesh: result.mesh },
+        };
+      }
       case "mp4":
       case "webm": {
         const result = format === "mp4" ? await deidentifyMp4(input) : await deidentifyWebm(input);
@@ -450,6 +473,15 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           const code = await slideProblem(file);
           if (code) {
             rejected.push({ file: index, code });
+            return;
+          }
+        }
+        if (format === "stl" || format === "ply" || format === "obj") {
+          // A mesh is read whole now, so files no viewer shows are refused before the review.
+          try {
+            readMesh(await read(index), format);
+          } catch {
+            rejected.push({ file: index, code: "mesh-format" });
             return;
           }
         }

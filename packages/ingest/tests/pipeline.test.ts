@@ -8,6 +8,10 @@ import {
   newUid,
   niftiVolume,
   photoPng,
+  SPHERE,
+  sphereObj,
+  spherePly,
+  sphereStl,
   ULTRASOUND,
   ultrasoundDicom,
 } from "@yggdrasil/scripts/synthetic";
@@ -624,5 +628,64 @@ describe("ultrasound (WP-89)", () => {
       [file("ct.dcm", mr("AX T1")[0] ?? ascii(""))],
     );
     expect(rejected).toEqual([{ file: 0, code: "format" }]);
+  });
+});
+
+describe("surface meshes (WP-90)", () => {
+  const dental: ManifestModality = {
+    id: "scan",
+    plugin: "ygg.mesh@1",
+    name: "Intraoral scan",
+    formats: ["stl", "ply", "obj"],
+    deid: { profile: "strip-metadata" },
+  };
+  const meshes = () => createIngest({ formats: ["stl", "ply", "obj"], dicomModalities: [] });
+  const cloud = ascii(
+    "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\n" +
+      "property float z\nend_header\n0 0 0\n1 0 0\n0 1 0\n",
+  );
+
+  it("takes STL, PLY and OBJ as series of one mesh each, flagged, without their text", async () => {
+    const pipeline = meshes();
+    const { series, rejected } = await opened(
+      pipeline,
+      [dental],
+      [
+        file("PT-1/upper.stl", sphereStl("Scan of Rossi Maria 1956")),
+        file("PT-1/colour.ply", spherePly("Rossi Maria, scanner SN 1234")),
+        file("PT-1/face.obj", sphereObj("Rossi Maria")),
+        file("PT-1/points.ply", cloud),
+      ],
+    );
+    expect(rejected).toEqual([{ file: 3, code: "mesh-format" }]);
+    expect(series.map(({ format, riskFlags, modality }) => [format, riskFlags, modality])).toEqual([
+      ["stl", ["surface"], "scan"],
+      ["ply", ["surface"], "scan"],
+      ["obj", ["surface"], "scan"],
+    ]);
+    const prepared = await Promise.all(
+      series.map((one) => pipeline.prepare(one, 0, context(dental))),
+    );
+    const [stl, ply, obj] = prepared;
+    // One vertex per distinct position, whatever the format.
+    for (const { meta, bytes } of prepared) {
+      expect(validate("urn:ygg:schema:data:entity-meta:1", meta).ok).toBe(true);
+      expect(meta.mesh?.vertices).toBe(SPHERE.segments * (SPHERE.rings - 1) + 2);
+      expect(meta.mesh?.faces).toBe(2 * SPHERE.segments * (SPHERE.rings - 1));
+      expect(Buffer.from(bytes).toString("latin1")).not.toContain("Rossi");
+    }
+    expect(stl?.meta).toMatchObject({ format: "stl", mediaType: "model/stl" });
+    expect(stl?.meta.mesh?.encoding).toBe("binary");
+    expect(ply?.meta.mesh).toMatchObject({ colors: true, encoding: "ascii" });
+    expect(obj?.meta).toMatchObject({ format: "obj", mediaType: "model/obj" });
+    const [min, max] = [stl?.meta.mesh?.min ?? [], stl?.meta.mesh?.max ?? []];
+    expect(max[1]).toBeCloseTo(SPHERE.centre[1] + SPHERE.radius, 4);
+    expect(min[1]).toBeCloseTo(SPHERE.centre[1] - SPHERE.radius, 4);
+
+    const [review] = await pipeline.review(series[0] as ScannedSeries, context(dental));
+    expect(review?.changes).toEqual([{ field: "header", action: "Z" }]);
+    const described = await pipeline.describe(series[1] as ScannedSeries, context(dental));
+    expect(described.receipt.riskFlags).toEqual(["surface"]);
+    expect(described.receipt.profile.id).toBe("strip-metadata");
   });
 });

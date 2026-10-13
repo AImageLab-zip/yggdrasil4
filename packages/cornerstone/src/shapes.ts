@@ -260,8 +260,9 @@ export function viewShape(
   kind?: ShapeKind,
 ): ViewShape | undefined {
   const geometry = selector.geometry;
-  // Slide selectors reach views as pixel selectors (`slideLayer` in SlideViewer.tsx).
-  if (selector.space === "slide") return undefined;
+  // Slide selectors reach views as pixel selectors (`slideLayer` in SlideViewer.tsx); mesh
+  // selectors only the mesh viewer, which draws them itself.
+  if (selector.space === "slide" || selector.space === "mesh") return undefined;
   if (geometry && isKindGeometry(geometry)) {
     if (selector.space === "pixel") {
       return pixels

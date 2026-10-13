@@ -1,4 +1,4 @@
 {
   "body": { "label": "x" },
-  "selector": { "space": "mesh", "geometry": { "type": "Point", "coordinates": [1, 2] } }
+  "selector": { "space": "signal", "geometry": { "type": "Point", "coordinates": [1, 2] } }
 }

@@ -1166,3 +1166,112 @@ export function orientationPng(orientation?: number): Uint8Array {
     chunk("IEND", new Uint8Array()),
   ]);
 }
+
+// --- Surface meshes (WP-90) ----------------------------------------------------------------------
+
+/** The synthetic mesh: a UV sphere of `radius` millimetres around `centre`. */
+export const SPHERE = {
+  radius: 20,
+  centre: [5, -3, 12] as const,
+  rings: 12,
+  segments: 24,
+} as const;
+
+/**
+ * A UV sphere (`SPHERE`): its vertices (two poles, then ring by ring from the top) and triangles,
+ * wound outwards. Vertices are in the order an STL's first appearances give, so a PLY or OBJ and an
+ * STL of it number them alike.
+ */
+export function sphereMesh(): { positions: number[][]; faces: number[][] } {
+  const { radius, centre, rings, segments } = SPHERE;
+  const at = (ring: number, segment: number): number[] => {
+    const polar = (Math.PI * ring) / rings;
+    const azimuth = (2 * Math.PI * segment) / segments;
+    return [
+      centre[0] + radius * Math.sin(polar) * Math.cos(azimuth),
+      centre[1] + radius * Math.cos(polar),
+      centre[2] + radius * Math.sin(polar) * Math.sin(azimuth),
+    ].map((value) => Math.fround(value));
+  };
+  // Triangles in order, corners as positions; the STL's welding numbers them.
+  const triangles: number[][][] = [];
+  for (let ring = 0; ring < rings; ring++) {
+    for (let segment = 0; segment < segments; segment++) {
+      const a = at(ring, segment);
+      const b = at(ring, segment + 1);
+      const c = at(ring + 1, segment);
+      const d = at(ring + 1, segment + 1);
+      if (ring > 0) triangles.push([a, b, c]);
+      if (ring < rings - 1) triangles.push([b, d, c]);
+    }
+  }
+  const positions: number[][] = [];
+  const index = new Map<string, number>();
+  const faces = triangles.map((corners) =>
+    corners.map((corner) => {
+      // Poles and the seam repeat positions: one vertex each.
+      const key = corner.map((value) => (value === 0 ? 0 : value)).join(",");
+      let found = index.get(key);
+      if (found === undefined) {
+        found = positions.length;
+        index.set(key, found);
+        positions.push(corner);
+      }
+      return found;
+    }),
+  );
+  return { positions, faces };
+}
+
+/** A binary STL of the sphere, `header` in its 80-byte header. */
+export function sphereStl(header = ""): Uint8Array {
+  const { positions, faces } = sphereMesh();
+  const bytes = new Uint8Array(84 + faces.length * 50);
+  bytes.set(new TextEncoder().encode(header).subarray(0, 80));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, faces.length, true);
+  faces.forEach((corners, t) => {
+    corners.forEach((vertex, c) => {
+      (positions[vertex] ?? []).forEach((value, axis) => {
+        view.setFloat32(84 + t * 50 + 12 + c * 12 + axis * 4, value, true);
+      });
+    });
+  });
+  return bytes;
+}
+
+/** An ASCII PLY of the sphere with vertex colours (red above the equator), `comment` in its header. */
+export function spherePly(comment = ""): Uint8Array {
+  const { positions, faces } = sphereMesh();
+  const lines = [
+    "ply",
+    "format ascii 1.0",
+    ...(comment ? [`comment ${comment}`] : []),
+    `element vertex ${positions.length}`,
+    "property float x",
+    "property float y",
+    "property float z",
+    "property uchar red",
+    "property uchar green",
+    "property uchar blue",
+    `element face ${faces.length}`,
+    "property list uchar int vertex_indices",
+    "end_header",
+    ...positions.map(
+      (p) => `${p.join(" ")} ${(p[1] ?? 0) > SPHERE.centre[1] ? "220 60 60" : "200 200 200"}`,
+    ),
+    ...faces.map((face) => `3 ${face.join(" ")}`),
+  ];
+  return new TextEncoder().encode(`${lines.join("\n")}\n`);
+}
+
+/** A Wavefront OBJ of the sphere, `comment` as its first line's comment and its object name. */
+export function sphereObj(comment = ""): Uint8Array {
+  const { positions, faces } = sphereMesh();
+  const lines = [
+    ...(comment ? [`# ${comment}`, `o ${comment.replace(/\s+/g, "_")}`] : []),
+    ...positions.map((p) => `v ${p.join(" ")}`),
+    ...faces.map((face) => `f ${face.map((vertex) => vertex + 1).join(" ")}`),
+  ];
+  return new TextEncoder().encode(`${lines.join("\n")}\n`);
+}

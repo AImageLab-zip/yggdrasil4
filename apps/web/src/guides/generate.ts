@@ -96,13 +96,22 @@ export function taskSteps(
     const geometry = type.shape.geometry.toLowerCase();
     const kind = shapeKind(type.shape);
     const shape = type.shape;
+    // Shapes on surface meshes (WP-90) are placed and painted in 3D.
+    const entry = manifest.modalities.find(({ id }) => id === task.modality);
+    const onMesh =
+      entry !== undefined &&
+      (registry.modality(entry.plugin)?.descriptor.coordinateSpaces.includes("mesh") ?? false);
+    const messageOf = (): string =>
+      onMesh && kind === "point"
+        ? "task.meshPoint"
+        : `task.${kind.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())}`;
     const labels = attempt(() => shape.labels(task.config), []);
     return labels
       .flatMap((label, index) =>
         step(
           `shape-label-${label.id}`,
           [
-            message(`task.${kind === "oriented-box" ? "orientedBox" : kind}`, {
+            message(messageOf(), {
               label: nameOf(text, label.name, label.id),
               key: key(index === 0 ? keys.tool : undefined),
             }),
@@ -119,7 +128,7 @@ export function taskSteps(
           : step(
               "shape-labels",
               [
-                message("task.shapeEdit"),
+                message(onMesh ? "task.meshShapeEdit" : "task.shapeEdit"),
                 ...(geometry === "polygon"
                   ? [message("task.hole", { key: keyText(HOLE_KEY) })]
                   : []),
@@ -289,6 +298,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("stack-regions", [message("workspace.regions")]),
     // Shown only on a whole-slide image (WP-88).
     ...step("slide-canvas", [message("workspace.slide")]),
+    // Shown only on a surface mesh (WP-90).
+    ...step("mesh-canvas", [message("workspace.mesh")]),
     // Shown only on a slide of several planes, a confocal stack (WP-88).
     ...step("slide-planes", [message("workspace.slidePlanes")]),
     ...step("workspace-task-panel", [

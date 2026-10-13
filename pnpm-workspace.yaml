@@ -50,6 +50,7 @@ catalog:
   "@hpke/chacha20poly1305": 1.8.0
   "@hpke/core": 1.9.0
   "@hpke/dhkem-x25519": 1.8.0
+  "@kitware/vtk.js": 36.4.1
   "@playwright/test": 1.63.0
   "@noble/hashes": 2.4.0
   "@simplewebauthn/browser": 14.0.0

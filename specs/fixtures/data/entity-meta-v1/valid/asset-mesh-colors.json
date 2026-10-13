@@ -1,0 +1,13 @@
+{
+  "kind": "asset",
+  "format": "ply",
+  "mediaType": "application/octet-stream",
+  "mesh": {
+    "vertices": 4,
+    "faces": 2,
+    "min": [0, 0, 0],
+    "max": [1, 1, 0],
+    "colors": true,
+    "encoding": "ascii"
+  }
+}

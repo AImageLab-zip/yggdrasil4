@@ -7,7 +7,8 @@
     { "$ref": "#/$defs/pixel" },
     { "$ref": "#/$defs/voxel" },
     { "$ref": "#/$defs/patientLps" },
-    { "$ref": "#/$defs/slide" }
+    { "$ref": "#/$defs/slide" },
+    { "$ref": "#/$defs/mesh" }
   ],
   "$defs": {
     "pixel": {
@@ -71,6 +72,33 @@
           "default": 0
         },
         "geometry": { "$ref": "#/$defs/geometry2d" }
+      },
+      "additionalProperties": false
+    },
+    "mesh": {
+      "title": "MeshSelector",
+      "description": "A place on a surface mesh (since 1.16.0): a `Point` in the mesh's own coordinates (the file's units, usually millimetres), such as a landmark on its surface, or a `VertexSet` of its vertices (a region). Vertices are numbered from 0 as `MeshAssetStructure` defines: in file order for PLY and OBJ, in order of first appearance of each distinct position for STL. Without geometry the selector designates the whole mesh.",
+      "type": "object",
+      "required": ["space"],
+      "properties": {
+        "space": { "const": "mesh" },
+        "geometry": { "oneOf": [{ "$ref": "#/$defs/point3d" }, { "$ref": "#/$defs/vertexSet" }] }
+      },
+      "additionalProperties": false
+    },
+    "vertexSet": {
+      "title": "VertexSet",
+      "description": "Vertices of a surface mesh by index (since 1.16.0), in ascending order without repeats. Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "indices"],
+      "properties": {
+        "type": { "const": "VertexSet" },
+        "indices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16777216,
+          "items": { "type": "integer", "minimum": 0, "maximum": 4294967294 }
+        }
       },
       "additionalProperties": false
     },

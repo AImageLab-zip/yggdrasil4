@@ -44,6 +44,9 @@ const EXTENSIONS: readonly (readonly [string, string])[] = [
   ["m4v", "mp4"],
   ["mov", "mov"],
   ["mkv", "mkv"],
+  ["stl", "stl"],
+  ["ply", "ply"],
+  ["obj", "obj"],
 ];
 
 /**

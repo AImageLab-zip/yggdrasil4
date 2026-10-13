@@ -48,6 +48,9 @@ _FORMAT_SUFFIXES = {
     "mp4": ".mp4",
     "webm": ".webm",
     "tiff": ".tif",
+    "stl": ".stl",
+    "ply": ".ply",
+    "obj": ".obj",
 }
 
 

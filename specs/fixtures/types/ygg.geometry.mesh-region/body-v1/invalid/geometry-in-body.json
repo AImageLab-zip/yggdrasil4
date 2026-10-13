@@ -1,0 +1,4 @@
+{
+  "label": "lesion",
+  "geometry": { "type": "VertexSet", "indices": [1, 2] }
+}

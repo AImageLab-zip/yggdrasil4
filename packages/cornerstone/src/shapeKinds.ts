@@ -86,7 +86,7 @@ export function selectorCoords(
   if (selector.space === "pixel") return pixels ? pixelCoords(selector.frame ?? 0, pixels) : null;
   if (selector.space === "voxel") return volume ? voxelCoords(volume) : null;
   // Slide selectors reach views as pixel selectors (`slideLayer` in SlideViewer.tsx).
-  if (selector.space === "slide") return null;
+  if (selector.space === "slide" || selector.space === "mesh") return null;
   return lpsCoords(selector.frameOfReference);
 }
 

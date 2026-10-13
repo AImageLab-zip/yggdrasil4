@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.mesh-region:body:1",
+  "title": "GeometryMeshRegionBody",
+  "description": "Annotation body of `ygg.geometry.mesh-region@1`, carried in the encrypted payload. Regions of a surface mesh: a set of its vertices, with a label (since 1.16.0).",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The position travels in the encrypted payload's selector as a `VertexSet` geometry of a `mesh` selector.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    }
+  },
+  "additionalProperties": false
+}

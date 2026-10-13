@@ -126,7 +126,8 @@
         "dicom": { "$ref": "#/$defs/dicomStructure" },
         "image": { "$ref": "#/$defs/imageStructure" },
         "video": { "$ref": "#/$defs/videoStructure" },
-        "slide": { "$ref": "#/$defs/slideStructure" }
+        "slide": { "$ref": "#/$defs/slideStructure" },
+        "mesh": { "$ref": "#/$defs/meshStructure" }
       },
       "additionalProperties": false
     },
@@ -376,6 +377,39 @@
           "type": "integer",
           "minimum": 2,
           "maximum": 65535
+        }
+      },
+      "additionalProperties": false
+    },
+    "meshStructure": {
+      "title": "MeshAssetStructure",
+      "description": "Structure of a surface mesh (since 1.16.0: STL, PLY or OBJ), read from its file at ingest. Its vertices are numbered from 0, as `mesh` selectors name them: in file order for PLY and OBJ; for STL, which repeats each vertex in every triangle using it, in order of first appearance of each distinct position (its three coordinates as 32-bit floats, −0 counted as 0). Faces are triangles, polygons of PLY and OBJ split into fans from their first vertex, in file order. Coordinates are the file's own, in its units (usually millimetres).",
+      "type": "object",
+      "required": ["vertices", "faces", "min", "max"],
+      "properties": {
+        "vertices": { "description": "Number of vertices.", "type": "integer", "minimum": 3 },
+        "faces": { "description": "Number of triangles.", "type": "integer", "minimum": 1 },
+        "min": {
+          "description": "The smallest x, y and z of the vertices.",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        },
+        "max": {
+          "description": "The largest x, y and z of the vertices.",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        },
+        "colors": {
+          "description": "Whether the vertices carry colours (PLY `red`, `green`, `blue`; OBJ `v x y z r g b`), which viewers show.",
+          "type": "boolean"
+        },
+        "encoding": {
+          "description": "How the file stores its data: `ascii` or `binary` (STL and PLY, either byte order); OBJ is always `ascii`.",
+          "enum": ["ascii", "binary"]
         }
       },
       "additionalProperties": false

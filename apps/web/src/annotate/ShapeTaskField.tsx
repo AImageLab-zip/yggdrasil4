@@ -52,6 +52,15 @@ const messages = defineMessages({
   place: { id: "shapes.place", defaultMessage: "Place in the view" },
   label: { id: "shapes.label", defaultMessage: "Label" },
   hole: { id: "shapes.hole", defaultMessage: "Cut a hole" },
+  regionHint: {
+    id: "shapes.regionHint",
+    defaultMessage:
+      "Pick a label, then paint on the mesh. Shift erases, Ctrl starts a new region, [ and ] resize the brush. Esc puts the tool down.",
+  },
+  regionEditHint: {
+    id: "shapes.regionEditHint",
+    defaultMessage: "Paint with its label to add to it; Shift erases from it.",
+  },
   editHint: {
     id: "shapes.editHint",
     defaultMessage:
@@ -133,12 +142,15 @@ export function ShapeTaskField({
   const selected = shapes.layer.selected;
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
   const names = shapeNames(intl, entry, states, text);
+  const painted = shapeKind(entry.type.shape) === "mesh-region";
   return (
     <div className="flex flex-col gap-2">
       <ToggleButtonGroup
         label={text(task.name)}
         isRequired={required}
-        description={canWrite ? intl.formatMessage(messages.hint) : undefined}
+        description={
+          canWrite ? intl.formatMessage(painted ? messages.regionHint : messages.hint) : undefined
+        }
         errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
         selectionMode="single"
         selectedKeys={armed ? [armed] : []}
@@ -297,7 +309,9 @@ export function ShapeTaskField({
                         </ToggleButton>
                       )}
                     </div>
-                    <p className="text-xs text-fg-muted">{intl.formatMessage(messages.editHint)}</p>
+                    <p className="text-xs text-fg-muted">
+                      {intl.formatMessage(painted ? messages.regionEditHint : messages.editHint)}
+                    </p>
                   </div>
                 )}
                 {state.conflict && (

@@ -723,6 +723,36 @@ def test_measurement_columns_and_new_shapes() -> None:
     assert lines["coordinates"] == [[[0, 0], [9, 0]], [[4, -2], [4, 2]]]
 
 
+def test_mesh_shapes_in_tables() -> None:
+    """WP-90: landmarks and regions of a surface mesh keep their coordinates and indices."""
+    from yggdrasil_processor.export import native, tables
+
+    landmark = tables.geometry_values(
+        {"label": "nasion"},
+        {"space": "mesh", "geometry": {"type": "Point", "coordinates": [1.5, -2, 30]}},
+        None,
+        {"nasion": "Nasion"},
+    )
+    assert (landmark["space"], landmark["shape"]) == ("mesh", "Point")
+    assert landmark["coordinates"] == [1.5, -2, 30]
+    assert landmark.get("lps") is None and landmark["frame"] is None
+    region = tables.geometry_values(
+        {"label": "molar"},
+        {"space": "mesh", "geometry": {"type": "VertexSet", "indices": [3, 4, 90]}},
+        None,
+        {"molar": "Molar"},
+    )
+    assert (region["space"], region["shape"], region["coordinates"]) == (
+        "mesh",
+        "VertexSet",
+        [3, 4, 90],
+    )
+    assert region["label.name"] == "Molar"
+    assert tables.measurement_columns("ygg.geometry.mesh-region@1") == []
+    for fmt in ("stl", "ply", "obj"):
+        assert native.asset_suffix({"format": fmt, "mediaType": "model/stl"}) == f".{fmt}"
+
+
 def test_reference_types_columns() -> None:
     """WP-84: coded terms, links and attachments in the task tables, and attachments' suffixes."""
     from yggdrasil_processor.export import native, tables

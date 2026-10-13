@@ -19,6 +19,7 @@ export const TOOL_KEYS: Readonly<Record<ShapeKind, string>> = {
   freehand: "v",
   probe: "u",
   "oriented-box": "shift+o",
+  "mesh-region": "m",
 };
 
 /** The kinds in the order their keys are listed. */

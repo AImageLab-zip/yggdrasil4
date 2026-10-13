@@ -11,7 +11,8 @@ export type Uuid = string;
 /**
  * Where inside its target an annotation sits (spec §6). Coordinates are continuous and integer values are pixel or voxel centres; specs/geometry/volume-v1.md defines the spaces. Selectors travel in the encrypted payload.
  */
-export type Selector = PixelSelector | VoxelSelector | PatientLpsSelector | SlideSelector;
+export type Selector =
+  PixelSelector | VoxelSelector | PatientLpsSelector | SlideSelector | MeshSelector;
 export type Geometry2D =
   Point2D | Box2D | Polygon2D | LineString2D | MultiLineString2D | Ellipse2D | OrientedBox2D;
 /**
@@ -394,6 +395,24 @@ export interface SlideSelector {
   geometry?: Geometry2D;
 }
 /**
+ * A place on a surface mesh (since 1.16.0): a `Point` in the mesh's own coordinates (the file's units, usually millimetres), such as a landmark on its surface, or a `VertexSet` of its vertices (a region). Vertices are numbered from 0 as `MeshAssetStructure` defines: in file order for PLY and OBJ, in order of first appearance of each distinct position for STL. Without geometry the selector designates the whole mesh.
+ */
+export interface MeshSelector {
+  space: "mesh";
+  geometry?: Point3D | VertexSet;
+}
+/**
+ * Vertices of a surface mesh by index (since 1.16.0), in ascending order without repeats. Not a GeoJSON type.
+ */
+export interface VertexSet {
+  type: "VertexSet";
+  /**
+   * @minItems 1
+   * @maxItems 16777216
+   */
+  indices: [number, ...number[]];
+}
+/**
  * Manifest text encrypted by a member: a YGG1 small object under the key derived from the epoch secret and `id` (key mode `derived`). See specs/README.md.
  */
 export interface EncryptedText {
@@ -683,6 +702,7 @@ export interface AssetMeta {
   image?: ImageAssetStructure;
   video?: VideoAssetStructure;
   slide?: SlideAssetStructure;
+  mesh?: MeshAssetStructure;
 }
 /**
  * What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).
@@ -899,6 +919,41 @@ export interface SlideLevel {
    */
   tileWidth: number;
   tileHeight: number;
+}
+/**
+ * Structure of a surface mesh (since 1.16.0: STL, PLY or OBJ), read from its file at ingest. Its vertices are numbered from 0, as `mesh` selectors name them: in file order for PLY and OBJ; for STL, which repeats each vertex in every triangle using it, in order of first appearance of each distinct position (its three coordinates as 32-bit floats, −0 counted as 0). Faces are triangles, polygons of PLY and OBJ split into fans from their first vertex, in file order. Coordinates are the file's own, in its units (usually millimetres).
+ */
+export interface MeshAssetStructure {
+  /**
+   * Number of vertices.
+   */
+  vertices: number;
+  /**
+   * Number of triangles.
+   */
+  faces: number;
+  /**
+   * The smallest x, y and z of the vertices.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  min: [number, number, number];
+  /**
+   * The largest x, y and z of the vertices.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  max: [number, number, number];
+  /**
+   * Whether the vertices carry colours (PLY `red`, `green`, `blue`; OBJ `v x y z r g b`), which viewers show.
+   */
+  colors?: boolean;
+  /**
+   * How the file stores its data: `ascii` or `binary` (STL and PLY, either byte order); OBJ is always `ascii`.
+   */
+  encoding?: "ascii" | "binary";
 }
 /**
  * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
@@ -2912,6 +2967,21 @@ export interface GeometryLineBody {
  * Task configuration of `ygg.geometry.line@1`. Lines measured by their length, each with a label.
  */
 export interface GeometryLineConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.mesh-region@1`, carried in the encrypted payload. Regions of a surface mesh: a set of its vertices, with a label (since 1.16.0).
+ */
+export interface GeometryMeshRegionBody {
+  /**
+   * ID of the label. The position travels in the encrypted payload's selector as a `VertexSet` geometry of a `mesh` selector.
+   */
+  label: LocalId;
+}
+/**
+ * Task configuration of `ygg.geometry.mesh-region@1`. Regions of a surface mesh: a set of its vertices, with a label (since 1.16.0).
+ */
+export interface GeometryMeshRegionConfig {
   labels: Labels;
 }
 /**

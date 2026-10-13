@@ -22,7 +22,8 @@ export type GeometryType =
   | "LineString"
   | "MultiLineString"
   | "Ellipse"
-  | "OrientedBox";
+  | "OrientedBox"
+  | "VertexSet";
 
 /**
  * How a shape type is drawn and measured (WP-83): the gesture its tool takes and the quantities it
@@ -40,7 +41,8 @@ export type ShapeKind =
   | "cobb"
   | "bidirectional"
   | "ellipse"
-  | "oriented-box";
+  | "oriented-box"
+  | "mesh-region";
 
 /** The drawing kind of a geometry when a type names none. */
 export const DEFAULT_KINDS: Readonly<Record<GeometryType, ShapeKind>> = {
@@ -51,6 +53,7 @@ export const DEFAULT_KINDS: Readonly<Record<GeometryType, ShapeKind>> = {
   MultiLineString: "cobb",
   Ellipse: "ellipse",
   OrientedBox: "oriented-box",
+  VertexSet: "mesh-region",
 };
 
 /** The value a show-if condition compares (`specs/README.md`, Show-if conditions). */

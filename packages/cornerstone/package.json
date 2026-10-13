@@ -21,6 +21,7 @@
     "@cornerstonejs/metadata": "catalog:",
     "@cornerstonejs/tools": "catalog:",
     "@cornerstonejs/utils": "catalog:",
+    "@kitware/vtk.js": "catalog:",
     "@yggdrasil/deid": "workspace:*",
     "@yggdrasil/plugin-api": "workspace:*",
     "@yggdrasil/specs": "workspace:*",

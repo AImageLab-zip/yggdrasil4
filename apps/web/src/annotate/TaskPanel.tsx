@@ -145,6 +145,7 @@ const toolMessages = defineMessages({
   freehand: { id: "tasks.tool.freehand", defaultMessage: "Freehand tool" },
   probe: { id: "tasks.tool.probe", defaultMessage: "Probe tool" },
   "oriented-box": { id: "tasks.tool.orientedBox", defaultMessage: "Oriented box tool" },
+  "mesh-region": { id: "tasks.tool.meshRegion", defaultMessage: "Mesh region brush" },
   hole: { id: "tasks.tool.hole", defaultMessage: "Cut a hole in the selected polygon" },
 });
 
