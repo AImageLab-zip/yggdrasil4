@@ -45,6 +45,7 @@ _FORMAT_SUFFIXES = {
     "dicom": ".dcm",
     "png": ".png",
     "jpeg": ".jpg",
+    "heic": ".heic",
     "mp4": ".mp4",
     "webm": ".webm",
     "tiff": ".tif",

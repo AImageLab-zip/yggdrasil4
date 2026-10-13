@@ -154,6 +154,14 @@ const catalogMessages = defineMessages({
   },
 });
 
+const pixelMessages = defineMessages({
+  mask: {
+    id: "errors.pixelMask",
+    defaultMessage:
+      "The masks cannot be applied to these files without converting them. Convert the files, or remove the series' masks.",
+  },
+});
+
 const unexpectedMessage = defineMessage<{ detail: string }>({
   id: "errors.unexpected",
   defaultMessage: "Something went wrong ({detail}).",
@@ -229,6 +237,7 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
     if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);
     if (error.code === "rotation-pending") return intl.formatMessage(messages.rotationPending);
     if (error.code === "manifest-mismatch") return intl.formatMessage(messages.manifestMismatch);
+    if (error.code === "mask") return intl.formatMessage(pixelMessages.mask);
     if (["rejected", "malformed", "authentication-failed"].includes(error.code)) {
       return intl.formatMessage(messages.verification);
     }

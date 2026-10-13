@@ -327,6 +327,17 @@ export function patientIdOf(patient: PlanPatient, run: UploadRun, index: Project
   return existingPatient(index, patient.pseudonym)?.id ?? run.id(`patient:${patient.key}`);
 }
 
+/** The series metadata's record of the masks its pixels got (WP-93), when it has any. */
+function pixelMasksOf(series: PlanSeries): Pick<SeriesMeta, "pixelMasks"> {
+  const [first, ...rest] = (series.masks ?? []).map(({ x, y, width, height }) => ({
+    x,
+    y,
+    width,
+    height,
+  }));
+  return first ? { pixelMasks: [first, ...rest] } : {};
+}
+
 /** Drops members whose value is `undefined`, which `entity-meta-v1` documents may not hold. */
 function defined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
@@ -537,6 +548,7 @@ export async function runUpload(
       uidKey: deps.uidSecret,
       dateShiftDays: owner.context,
       pseudonym: patient.pseudonym.trim(),
+      ...(series.masks?.length ? { masks: series.masks } : {}),
     };
     // Assets an earlier page uploaded (WP-71): DICOM instances are known by their remapped UIDs
     // without de-identifying them again; other files once prepared, by their bytes' hash.
@@ -560,7 +572,11 @@ export async function runUpload(
     const seriesKey = `series:${series.key}`;
     const seriesId = run.id(seriesKey);
     if (!run.written.has(seriesKey)) {
-      const meta: SeriesMeta = defined({ ...described.meta, sequence: series.sequence });
+      const meta: SeriesMeta = defined({
+        ...described.meta,
+        sequence: series.sequence,
+        ...pixelMasksOf(series),
+      });
       await write(async () =>
         unwrap(
           await api.POST("/v1/projects/{project_id}/series", {
@@ -690,6 +706,7 @@ export async function runUpload(
         const meta: SeriesMeta = defined({
           ...described.meta,
           sequence: series.sequence,
+          ...pixelMasksOf(series),
           ...layout,
         });
         // The series was created at revision 0 (by this run, or by its earlier attempt).

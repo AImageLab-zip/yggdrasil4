@@ -125,7 +125,36 @@ export type IngestPipeline = {
    * by it (WP-71), and the other formats by a hash of their prepared bytes.
    */
   identify(series: ScannedSeries, context: IngestContext): Promise<readonly (string | null)[]>;
+  /**
+   * A picture of asset `index`'s pixels for the review's pixel tools (WP-93): the first frame,
+   * display-ready, read from the file before de-identification touches anything but metadata.
+   * Only series the scan marked `pixels` have one; others, and pixels no decoder here reads, fail
+   * with the code `no-preview`. Its buffer is transferred; it never leaves the device.
+   */
+  preview(series: ScannedSeries, index: number): Promise<PixelPreview>;
 };
+
+/** A rectangle of stored pixels, from the top-left pixel: columns `x`… and rows `y`…. */
+export interface PixelMask {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** One asset's pixels as the review shows them (WP-93). */
+export interface PixelPreview {
+  readonly width: number;
+  readonly height: number;
+  /** `width` × `height` RGBA pixels, 8 bits per sample (DICOM: windowed for display). */
+  readonly rgba: ArrayBuffer;
+  /**
+   * Why masks cannot be applied to these pixels without converting the file: `compressed`
+   * (JPEG, HEIC, compressed DICOM: a codec would encode them again) or `layout` (a pixel layout
+   * masks do not handle). Absent when they can.
+   */
+  readonly maskProblem?: "compressed" | "layout";
+}
 
 export interface ScanResult {
   readonly series: readonly ScannedSeries[];
@@ -169,6 +198,11 @@ export interface ScannedSeries {
    * those whose values differ. Read before de-identification, so they never leave the device.
    */
   readonly attributes?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Its pixels can be previewed for the review's pixel tools (WP-93): OCR and masks. Pictures
+   * and image DICOM have it; volume files, videos, slides, meshes and signals do not.
+   */
+  readonly pixels?: boolean;
 }
 
 /** What de-identifying a series needs from the orchestrator. */
@@ -181,6 +215,12 @@ export interface IngestContext {
   readonly dateShiftDays: number;
   /** The pseudonym the uploader assigned to the series' patient. */
   readonly pseudonym: string;
+  /**
+   * Rectangles to black out in every image of the series before it is encrypted (spec §7 step 4,
+   * WP-93). Only pixels stored as they are take them (`PixelPreview.maskProblem`); `prepare`
+   * fails with the code `mask` otherwise.
+   */
+  readonly masks?: readonly PixelMask[];
 }
 
 export interface DescribedSeries {

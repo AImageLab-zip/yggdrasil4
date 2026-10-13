@@ -102,6 +102,13 @@
           "type": "array",
           "maxItems": 4096,
           "items": { "$ref": "#/$defs/displayTransform" }
+        },
+        "pixelMasks": {
+          "description": "Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/pixelMask" }
         }
       },
       "additionalProperties": false
@@ -517,6 +524,19 @@
           "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
         },
         "length": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "pixelMask": {
+      "title": "PixelMask",
+      "description": "A rectangle of stored pixels: columns `x` to `x + width - 1` and rows `y` to `y + height - 1`.",
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 65535 }
       },
       "additionalProperties": false
     },

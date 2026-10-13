@@ -986,6 +986,11 @@ const generated = defineMessages({
     defaultMessage:
       "The scanner's calibrated regions, shaded outside: burned-in names and dates usually lie there. Check those pixels before confirming.",
   },
+  "guide.upload.pixels": {
+    id: "guide.upload.pixels",
+    defaultMessage:
+      "Check pixels: find text burned into an image, then mask it. Masks black out rectangles in every image of the series before it is encrypted; compressed files must be converted first.",
+  },
   "guide.upload.kept": {
     id: "guide.upload.kept",
     defaultMessage:

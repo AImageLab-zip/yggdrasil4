@@ -310,15 +310,16 @@ async def test_sessions_never_requeue(interactive: tuple[Bench, Proc]) -> None:
     assert actions.count("job.cancel") == 2
 
 
-def test_the_published_interactive_descriptors_are_valid() -> None:
-    """`processors/*/descriptor.json` (WP-86): what installations offer validates."""
+def test_the_published_descriptors_are_valid() -> None:
+    """`processors/*/descriptor.json` (WP-86, WP-92, WP-93): what installations offer validates;
+    those with sessions are interactive."""
     check = contracts.validator("urn:ygg:schema:processor:descriptor:1")
     found = sorted((contracts.REPOSITORY / "processors").glob("*/descriptor.json"))
-    assert found
+    assert {path.parent.name for path in found} >= {"sam-click", "whisper-captions", "defacing"}
     for path in found:
         document = json.loads(path.read_text(encoding="utf-8"))
         assert [e.message for e in check.iter_errors(document)] == [], path
-        assert "interactive" in document["triggers"]
+        assert ("interactive" in document["triggers"]) == ("interaction" in document), path
 
 
 TRANSCRIBE: dict[str, Any] = {

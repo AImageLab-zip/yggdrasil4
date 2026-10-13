@@ -5,7 +5,7 @@
       "id": "photo",
       "plugin": "ygg.image2d@1",
       "name": "Clinical photo",
-      "formats": ["png", "jpeg"],
+      "formats": ["png", "jpeg", "heic"],
       "deid": { "profile": "strip-metadata" },
       "layout": "single"
     }

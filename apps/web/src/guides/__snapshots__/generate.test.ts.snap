@@ -10,6 +10,7 @@ exports[`the brain-tumour-mri template > generates the upload tour > upload brai
   "upload-study | Each study needs Brain MRI T1, Brain MRI T1 post-contrast, Brain MRI T2, and Brain MRI FLAIR.",
   "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
   "upload-review | Review lists what de-identification removes from each series before anything is sent.",
+  "upload-review-pixels | Check pixels: find text burned into an image, then mask it. Masks black out rectangles in every image of the series before it is encrypted; compressed files must be converted first.",
   "upload-start | Upload encrypts every file in this browser, then sends it.",
   "upload-resume | An upload that stopped before it was complete (a reload, a crash, a sign-out) opens here stopped. Choose the same files again, then Resume; Discard drops it.",
 ]
@@ -51,6 +52,7 @@ exports[`the dental-cbct template > generates the upload tour > upload dental-cb
   "upload-study | Each study needs CBCT.",
   "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
   "upload-review | Review lists what de-identification removes from each series before anything is sent.",
+  "upload-review-pixels | Check pixels: find text burned into an image, then mask it. Masks black out rectangles in every image of the series before it is encrypted; compressed files must be converted first.",
   "upload-start | Upload encrypts every file in this browser, then sends it.",
   "upload-resume | An upload that stopped before it was complete (a reload, a crash, a sign-out) opens here stopped. Choose the same files again, then Resume; Discard drops it.",
 ]
@@ -87,11 +89,12 @@ exports[`the dental-cbct template > generates the workspace tour > workspace den
 
 exports[`the dermatology-photo template > generates the upload tour > upload dermatology-photo 1`] = `
 [
-  "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | Clinical photo: PNG and JPEG. | A bar counts the files as they are scanned.",
+  "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | Clinical photo: PNG, JPEG, and HEIC. | A bar counts the files as they are scanned.",
   "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
   "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
   "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
   "upload-review | Review lists what de-identification removes from each series before anything is sent.",
+  "upload-review-pixels | Check pixels: find text burned into an image, then mask it. Masks black out rectangles in every image of the series before it is encrypted; compressed files must be converted first.",
   "upload-start | Upload encrypts every file in this browser, then sends it.",
   "upload-resume | An upload that stopped before it was complete (a reload, a crash, a sign-out) opens here stopped. Choose the same files again, then Resume; Discard drops it.",
 ]

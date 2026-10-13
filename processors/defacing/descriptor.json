@@ -1,0 +1,39 @@
+{
+  "id": "it.unimore.aimagelab.defacing",
+  "version": "0.1.0",
+  "name": "Head CT/MRI defacing",
+  "description": "AImageLab's defacing of head CT and MRI: finds the face (and, optionally, the ears) of a head volume and returns the voxels to remove as a mask, a proposal the project reviews before the defaced copy is made. Runs on a GPU machine with the SDK (ygg-processor run).",
+  "homepage": "https://aimagelab.unimore.it",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "face",
+      "type": "ygg.segmentation.labelmap@1",
+      "labels": ["face"],
+      "description": "The voxels to remove (face, and ears when asked), on the series' geometry, kept on a labelmap task with the label face."
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ears": {
+        "type": "boolean",
+        "title": "Remove the ears too",
+        "description": "Ears are recognizable in 3D renderings as faces are.",
+        "default": true
+      },
+      "margin": {
+        "type": "number",
+        "title": "Margin (mm)",
+        "description": "How far beyond the skin surface the removed region reaches.",
+        "minimum": 0,
+        "maximum": 20,
+        "default": 5
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

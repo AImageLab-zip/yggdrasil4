@@ -7,9 +7,11 @@
  *
  * Where the browser has no `ImageDecoder` (WP-69), PNGs are decoded by `png.ts` and JPEGs by
  * libjpeg-turbo, the WASM codec the DICOM image loader decodes JPEG Baseline frames with, in its
- * decode worker: the same pixels, still from memory.
+ * decode worker: the same pixels, still from memory. HEIC photos (WP-93) are decoded by libheif
+ * (`@yggdrasil/deid/heic-decode`) in every browser.
  */
 import { getWebWorkerManager } from "@cornerstonejs/core";
+import { decodeHeic } from "@yggdrasil/deid/heic-decode";
 import { decodePng8, decodePng16, isPng16 } from "./png.ts";
 
 export interface DecodedImage {
@@ -28,6 +30,11 @@ export async function decodeImage(
   mediaType: string,
 ): Promise<DecodedImage> {
   if (mediaType === "image/png" && isPng16(bytes)) return decodePng16(bytes);
+  // HEIC (WP-93): libheif, with the picture's rotation, mirror and crop applied.
+  if (mediaType === "image/heic") {
+    const { width, height, rgba } = await decodeHeic(bytes);
+    return pixelsFromRgba(rgba, width, height);
+  }
   if (typeof ImageDecoder === "undefined") {
     if (mediaType === "image/png") {
       const { width, height, rgba } = await decodePng8(bytes);

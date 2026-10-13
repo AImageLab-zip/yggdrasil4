@@ -1,5 +1,6 @@
 // The part of pako (which ships no types) this package uses: streaming raw inflation that reports
-// where a stream ended. pako is the zlib port dcmjs and Cornerstone's image loader already bundle.
+// where a stream ended, and deflation (masked PNG image data, WP-93). pako is the zlib port dcmjs
+// and Cornerstone's image loader already bundle.
 declare module "pako" {
   export interface InflateOptions {
     /** Raw deflate: no zlib header or Adler-32 trailer. */
@@ -21,4 +22,12 @@ declare module "pako" {
     /** The input left unread after the stream's end. */
     strm: { avail_in: number };
   }
+
+  export interface DeflateOptions {
+    /** 0 (none) to 9 (best). */
+    level?: number;
+  }
+
+  /** Deflates `data` into a zlib stream (header and Adler-32 included). */
+  export function deflate(data: Uint8Array, options?: DeflateOptions): Uint8Array;
 }

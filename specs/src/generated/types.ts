@@ -632,6 +632,13 @@ export interface SeriesMeta {
    * @maxItems 4096
    */
   transforms?: DisplayTransform[];
+  /**
+   * Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.
+   *
+   * @minItems 1
+   * @maxItems 64
+   */
+  pixelMasks?: [PixelMask, ...PixelMask[]];
 }
 /**
  * What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).
@@ -689,6 +696,15 @@ export interface DisplayTransform {
     width: number;
     height: number;
   };
+}
+/**
+ * A rectangle of stored pixels: columns `x` to `x + width - 1` and rows `y` to `y + height - 1`.
+ */
+export interface PixelMask {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 /**
  * Asset metadata is immutable: it shares the content's key.

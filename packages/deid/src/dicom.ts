@@ -12,6 +12,7 @@ import {
   STANDARD,
   SUPPLEMENTARY_RULES,
 } from "./generated/rules.ts";
+import { maskDicom, type PixelRect } from "./mask.ts";
 import { checkPart10 } from "./part10.ts";
 import { safePrivate } from "./private.ts";
 import { dicomPseudonym } from "./pseudonym.ts";
@@ -226,12 +227,17 @@ export async function deidentify(dicom: DicomDict, settings: DeidSettings): Prom
   };
 }
 
-/** De-identifies a DICOM Part 10 file; `dataset` is what `bytes` holds. */
+/**
+ * De-identifies a DICOM Part 10 file; `dataset` is what `bytes` holds. `masks` are blacked out in
+ * every frame (WP-93, `maskDicom`): only native pixel data takes them.
+ */
 export async function deidentifyPart10(
   file: ArrayBuffer | Uint8Array,
   settings: DeidSettings,
+  masks: readonly PixelRect[] = [],
 ): Promise<DeidResult & { bytes: ArrayBuffer }> {
   const result = await deidentify(readPart10(file), settings);
+  if (masks.length > 0) maskDicom(result.dataset, masks);
   // Keep values that were already too long rather than fail the file.
   return { ...result, bytes: result.dataset.write({ allowInvalidVRLength: true }) };
 }

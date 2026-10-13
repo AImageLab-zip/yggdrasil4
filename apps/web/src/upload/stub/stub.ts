@@ -172,6 +172,10 @@ export function createStubIngest(): IngestPipeline {
       return series.assets.map(() => null);
     },
 
+    async preview() {
+      throw Object.assign(new Error("Stub files have no pixels"), { code: "no-preview" });
+    },
+
     async prepare(series, index) {
       const file = files[series.assets[index]?.[0] ?? -1];
       const parsed = file && (await read(series.assets[index]?.[0] ?? -1));
@@ -234,6 +238,10 @@ export function withStub(real: IngestPipeline): IngestPipeline {
     identify: (series, context) => {
       const target = of(series);
       return target.pipeline.identify(target.series, context);
+    },
+    preview: (series, index) => {
+      const target = of(series);
+      return target.pipeline.preview(target.series, index);
     },
   };
 }

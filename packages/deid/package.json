@@ -10,7 +10,8 @@
     "./video": "./src/video/index.ts",
     "./slide": "./src/slide/index.ts",
     "./mesh": "./src/mesh/index.ts",
-    "./signal": "./src/signal/index.ts"
+    "./signal": "./src/signal/index.ts",
+    "./heic-decode": "./src/heic-decode.ts"
   },
   "scripts": {
     "gen": "node scripts/gen-rules.ts",
@@ -20,6 +21,7 @@
   "dependencies": {
     "@yggdrasil/specs": "workspace:*",
     "dcmjs": "catalog:",
+    "libheif-js": "catalog:",
     "pako": "catalog:"
   },
   "devDependencies": {

@@ -52,6 +52,8 @@ export type {
   IngestContext,
   IngestPipeline,
   ModalityPlugin,
+  PixelMask,
+  PixelPreview,
   PreparedAsset,
   ScannedSeries,
   ScanResult,

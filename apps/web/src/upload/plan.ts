@@ -4,7 +4,7 @@
  * Real patient IDs live here only on the device; rows carry pseudonyms.
  */
 import { dicomPseudonym } from "@yggdrasil/deid";
-import type { PluginRegistry, ScannedSeries } from "@yggdrasil/plugin-api";
+import type { PixelMask, PluginRegistry, ScannedSeries } from "@yggdrasil/plugin-api";
 import type { FormField, ManifestModality } from "@yggdrasil/specs";
 import type { PatientEntry, ProjectIndex } from "../data/projectIndex.ts";
 import { resolveFields } from "../fields/check.ts";
@@ -27,6 +27,11 @@ export interface PlanSeries {
   readonly confirmed: boolean;
   /** Made by the uploader merging or splitting series (`grouping.ts`), not by the ingest. */
   readonly regrouped?: boolean;
+  /**
+   * Rectangles blacked out in every image of the series before it is encrypted (spec §7 step 4,
+   * WP-93), in stored pixels. Kept with the plan, so a resumed upload masks the same pixels.
+   */
+  readonly masks?: readonly PixelMask[];
 }
 
 export interface PlanStudy {

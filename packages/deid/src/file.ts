@@ -24,7 +24,10 @@ export interface ImageDeidResult extends FileDeidResult {
    * pixels are stored as captured.
    */
   readonly orientation?: number;
-  /** The image's size in pixels, from its header (PNG IHDR, JPEG start of frame). */
+  /**
+   * The image's size in pixels, from its header (PNG IHDR, JPEG start of frame, the HEIC primary
+   * image's size, crop and rotation).
+   */
   readonly width?: number;
   readonly height?: number;
 }
@@ -33,6 +36,8 @@ export interface ImageDeidResult extends FileDeidResult {
 const EXTENSIONS: readonly (readonly [string, string])[] = [
   ["nii.gz", "nii.gz"],
   ["jpeg", "jpeg"],
+  ["heic", "heic"],
+  ["heif", "heic"],
   ["webm", "webm"],
   ["nhdr", "nrrd"],
   ["nrrd", "nrrd"],

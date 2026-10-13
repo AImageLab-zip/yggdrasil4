@@ -14,8 +14,10 @@
  * the whole file, once per upload of it.
  */
 import {
+  DeidError,
   type DeidResult,
   deidentify,
+  deidentifyHeic,
   deidentifyJpeg,
   deidentifyMesh,
   deidentifyMp4,
@@ -27,11 +29,15 @@ import {
   deidentifySlide,
   deidentifyWebm,
   dicomHeaderLength,
+  dicomMaskProblem,
   dicomReceipt,
   fileReceipt,
   importUidKey,
+  maskPng,
   nrrdDataFiles,
   nrrdEncoding,
+  type PixelRect,
+  pngMaskProblem,
   readPart10,
   remapUid,
   UnsupportedSlide,
@@ -68,6 +74,7 @@ import type {
   FileProbe,
   IngestContext,
   IngestPipeline,
+  PixelPreview,
   PreparedAsset,
   ScannedSeries,
 } from "@yggdrasil/plugin-api";
@@ -86,6 +93,7 @@ import {
 import { dicomLayout, wrapPart10 } from "./bare.ts";
 import { type DicomFileInfo, fileInfo, seriesOf, structureOf, studyOf, text } from "./dicom.ts";
 import { candidateEntries, deidOf, matchEntry, matchSequence } from "./match.ts";
+import { decodeHeic, decodePicture, dicomPicture, NoPreview } from "./preview.ts";
 
 /** Why a file the plugin was given is not ingested (`ScanResult.rejected`). */
 export type RejectCode =
@@ -149,6 +157,7 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   nrrd: "application/octet-stream",
   png: "image/png",
   jpeg: "image/jpeg",
+  heic: "image/heic",
   mp4: "video/mp4",
   webm: "video/webm",
   tiff: "image/tiff",
@@ -166,6 +175,7 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
 const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
   png: ["photo"],
   jpeg: ["photo"],
+  heic: ["photo"],
   mp4: ["video"],
   webm: ["video"],
   tiff: ["slide"],
@@ -179,6 +189,19 @@ const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
  * `@yggdrasil/deid` refuses to inflate past 2 GiB (`MAX_INFLATED`) as well.
  */
 export const MAX_FILE_BYTES = 2 ** 31;
+
+/** Formats whose pixels the review previews for OCR and masks (WP-93), DICOM besides. */
+const PICTURES: ReadonlySet<FileFormat> = new Set(["png", "jpeg", "heic"]);
+
+/** Masks asked of pixels that would have to be encoded again to take them (WP-93). */
+function refuseMasks(masks: readonly PixelRect[] | undefined, format: string): void {
+  if (masks?.length) {
+    throw new DeidError(
+      "mask",
+      `Masks are not applied to ${format.toUpperCase()} files: that would encode their pixels again. Convert them to PNG or uncompressed DICOM first.`,
+    );
+  }
+}
 
 /** The DICOM fields the pseudonym is written over. */
 const PSEUDONYM_FIELDS = ["PatientName", "PatientID"] as const;
@@ -376,6 +399,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     if (first === undefined) throw new Error(`No asset ${index} in ${series.key}`);
     const format = series.format as FileFormat;
     const meta = { kind: "asset" as const, format, mediaType: MEDIA_TYPES[format] };
+    // Masks rewrite only pixels stored as they are: native DICOM, PNG (WP-93).
+    if (format !== "dicom" && format !== "png") refuseMasks(context.masks, format);
     const input = format === "dicom" ? await readDicom(first) : await read(first);
     switch (format) {
       case "edf": {
@@ -433,7 +458,12 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           const source = bufferSource(input);
           await dicomFrameIndex(source, await readDicomSlide(source), { basicOnly: true });
         }
-        const result = await deidentifyPart10(input, await dicomSettings(context));
+        if (slide || signals) refuseMasks(context.masks, "slide or waveform");
+        const result = await deidentifyPart10(
+          input,
+          await dicomSettings(context),
+          context.masks ?? [],
+        );
         const bytes = new Uint8Array(result.bytes);
         // A waveform (WP-91): the recording its shown multiplex group holds.
         const group = signals ? shownGroup(readWaveform(bytes)) : undefined;
@@ -474,14 +504,24 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         return { bytes: result.bytes, changes: result.changes, meta };
       }
       case "png":
-      case "jpeg": {
-        const result = format === "png" ? deidentifyPng(input) : deidentifyJpeg(input);
+      case "jpeg":
+      case "heic": {
+        const result =
+          format === "png"
+            ? deidentifyPng(input)
+            : format === "jpeg"
+              ? deidentifyJpeg(input)
+              : deidentifyHeic(input);
         const { width, height, orientation } = result;
         const image = {
           ...(width && height ? { width, height } : {}),
           ...(orientation ? { orientation } : {}),
         };
-        return { bytes: result.bytes, changes: result.changes, meta: { ...meta, image } };
+        const bytes =
+          format === "png" && context.masks?.length
+            ? maskPng(result.bytes, context.masks)
+            : result.bytes;
+        return { bytes, changes: result.changes, meta: { ...meta, image } };
       }
       case "tiff": {
         const result = await deidentifySlide(input);
@@ -799,6 +839,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           label: group.info.label,
           riskFlags: group.info.riskFlags,
           ...splitAttributes(sorted.map((file) => attributes.get(file) ?? {})),
+          // Slides and waveforms have no picture of pixels to check (WP-93).
+          ...(slides || signals ? {} : { pixels: true }),
         });
       }
 
@@ -828,6 +870,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
               ...(config.fileRiskFlags?.[single.format] ?? []),
             ]),
           ].sort(),
+          ...(PICTURES.has(single.format) ? { pixels: true } : {}),
         });
       }
       return { series, rejected: rejected.sort((a, b) => a.file - b.file) };
@@ -885,6 +928,43 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         uids.push(uid ? await remapUid(key, uid) : null);
       }
       return uids;
+    },
+
+    async preview(series, index): Promise<PixelPreview> {
+      const first = series.assets[index]?.[0];
+      if (!series.pixels || first === undefined) throw new NoPreview("No preview of these pixels");
+      const format = series.format as FileFormat;
+      let picture: Awaited<ReturnType<typeof decodeHeic>>;
+      let maskProblem: PixelPreview["maskProblem"];
+      if (format === "dicom") {
+        const dicom = readPart10(await readDicom(first));
+        picture = await dicomPicture(dicom);
+        maskProblem = dicomMaskProblem(dicom);
+      } else if (format === "png") {
+        // The de-identified file, as uploaded: without metadata, nothing turns it.
+        const bytes = new Uint8Array(deidentifyPng(await read(first)).bytes);
+        picture = await decodePicture(bytes, "image/png");
+        maskProblem = pngMaskProblem(bytes);
+      } else if (format === "jpeg") {
+        const bytes = new Uint8Array(deidentifyJpeg(await read(first)).bytes);
+        picture = await decodePicture(bytes, "image/jpeg");
+        maskProblem = "compressed";
+      } else if (format === "heic") {
+        picture = await decodeHeic(await read(first));
+        maskProblem = "compressed";
+      } else {
+        throw new NoPreview("No preview of these pixels");
+      }
+      const rgba = picture.rgba.buffer;
+      return transfer(
+        {
+          width: picture.width,
+          height: picture.height,
+          rgba,
+          ...(maskProblem ? { maskProblem } : {}),
+        },
+        [rgba],
+      );
     },
 
     async prepare(series, index, context): Promise<PreparedAsset> {

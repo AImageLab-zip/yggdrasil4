@@ -1032,6 +1032,19 @@ export class FreshProject {
     return JSON.parse(new TextDecoder().decode(plaintext));
   }
 
+  /** The project's series that are not deleted: their row IDs and modality entries. */
+  async seriesList(): Promise<{ id: string; modality: string }[]> {
+    const listed = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/series", {
+        params: { path: { project_id: this.id }, query: { limit: 1000 } },
+      }),
+      "listing the series",
+    );
+    return listed.items
+      .filter((row) => row.deletedAt === null)
+      .map(({ id, modality }) => ({ id, modality }));
+  }
+
   /** The complete source assets of series `seriesId`: opened metadata and plaintext. */
   async assetsOf(
     seriesId: string,

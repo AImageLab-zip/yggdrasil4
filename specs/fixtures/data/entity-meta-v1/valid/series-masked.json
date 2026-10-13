@@ -1,0 +1,8 @@
+{
+  "kind": "series",
+  "description": "Liver still",
+  "pixelMasks": [
+    { "x": 0, "y": 0, "width": 640, "height": 48 },
+    { "x": 560, "y": 400, "width": 80, "height": 80 }
+  ]
+}

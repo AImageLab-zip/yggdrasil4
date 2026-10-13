@@ -3,12 +3,12 @@
     {
       "id": "ps3.15-basic",
       "name": "DICOM Basic Profile",
-      "description": "PS3.15 Annex E Basic Application Confidentiality Profile: removes or replaces identifying attributes, removes private tags and remaps UIDs. PNG and JPEG metadata is stripped."
+      "description": "PS3.15 Annex E Basic Application Confidentiality Profile: removes or replaces identifying attributes, removes private tags and remaps UIDs. PNG, JPEG and HEIC metadata is stripped."
     },
     {
       "id": "strip-metadata",
       "name": "Strip metadata",
-      "description": "Removes EXIF, XMP, IPTC, GPS and container metadata from PNG and JPEG images."
+      "description": "Removes EXIF, XMP, IPTC, GPS and container metadata from PNG, JPEG and HEIC images."
     }
   ],
   "options": [

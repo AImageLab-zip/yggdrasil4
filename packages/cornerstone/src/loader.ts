@@ -27,7 +27,7 @@ export const SCHEME = "ygg";
 
 /** Where an asset's plaintext comes from, and how to decode it. */
 export interface ImageSource {
-  /** `application/dicom`, `image/png` or `image/jpeg`. */
+  /** `application/dicom`, `image/png`, `image/jpeg` or `image/heic`. */
   readonly mediaType: string;
   readonly read: () => Promise<Uint8Array<ArrayBuffer>>;
   /**

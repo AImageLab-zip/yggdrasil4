@@ -135,6 +135,7 @@ const SUPPORTED = new Set([
   "application/dicom",
   "image/png",
   "image/jpeg",
+  "image/heic",
   "video/mp4",
   "video/webm",
 ]);

@@ -391,6 +391,8 @@ export function uploadTour(options: GenerateOptions): Tour {
     )
       ? step("upload-review-scan", [message("upload.scanRegions")])
       : []),
+    // Shown for series whose pixels can be previewed: pictures and image DICOM (WP-93).
+    ...(imaging.length > 0 ? step("upload-review-pixels", [message("upload.pixels")]) : []),
     ...step("upload-start", [message("upload.start")]),
     ...(imaging.length > 0 ? step("upload-resume", [message("upload.kept")]) : []),
   ];

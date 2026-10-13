@@ -3,7 +3,7 @@
  * file and the pixel risk flags. A flagged series is uploaded only once the uploader confirms
  * they checked its pixels; any series can be left out.
  */
-import type { AssetChange, AssetReview } from "@yggdrasil/plugin-api";
+import type { AssetChange, AssetReview, PixelPreview } from "@yggdrasil/plugin-api";
 import type { ManifestModality, Structure } from "@yggdrasil/specs";
 import { Badge, Checkbox } from "@yggdrasil/ui";
 import { type ReactNode, useState } from "react";
@@ -16,6 +16,8 @@ import {
   useIntl,
 } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { PixelTools } from "./PixelTools.tsx";
+import type { TextBox } from "./pixels.ts";
 import type { PlanPatient, PlanSeries, PlanStudy } from "./plan.ts";
 import { assignmentName, MissingSeries, nameOf } from "./StudyAssignment.tsx";
 
@@ -272,15 +274,22 @@ function FileChanges({ assets }: { readonly assets: readonly AssetReview[] }) {
   );
 }
 
+/** What the pixel tools need from the page (WP-93): previews and text finding. */
+export interface PixelServices {
+  readonly preview: (series: PlanSeries, index: number) => Promise<PixelPreview>;
+  readonly findText: (preview: PixelPreview) => Promise<TextBox[]>;
+}
+
 interface SeriesCardProps {
   readonly series: PlanSeries;
   readonly review: SeriesReview | undefined;
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly showProblems: boolean;
+  readonly pixels: PixelServices | undefined;
   readonly onChange: (update: (series: PlanSeries) => PlanSeries) => void;
 }
 
-function SeriesCard({ series, review, entries, showProblems, onChange }: SeriesCardProps) {
+function SeriesCard({ series, review, entries, showProblems, pixels, onChange }: SeriesCardProps) {
   const intl = useIntl();
   const { scanned } = series;
   const flagged = scanned.riskFlags.length > 0;
@@ -386,6 +395,15 @@ function SeriesCard({ series, review, entries, showProblems, onChange }: SeriesC
         </div>
       )}
       {body}
+      {pixels && scanned.pixels && !series.excluded && (
+        <PixelTools
+          images={scanned.assets.length}
+          masks={series.masks ?? []}
+          onMasks={(masks) => onChange((current) => ({ ...current, masks }))}
+          preview={(index) => pixels.preview(series, index)}
+          findText={pixels.findText}
+        />
+      )}
       <Checkbox
         isSelected={series.excluded}
         onChange={(excluded) => onChange((current) => ({ ...current, excluded }))}
@@ -403,6 +421,8 @@ export interface ReviewViewProps {
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
   readonly showProblems: boolean;
+  /** The pixel tools' services; without them, no series shows the tools. */
+  readonly pixels?: PixelServices;
   readonly onChange: (patient: string, update: (patient: PlanPatient) => PlanPatient) => void;
 }
 
@@ -412,6 +432,7 @@ export function ReviewView({
   entries,
   structure,
   showProblems,
+  pixels,
   onChange,
 }: ReviewViewProps) {
   const intl = useIntl();
@@ -455,6 +476,7 @@ export function ReviewView({
                       review={reviews.get(series.key)}
                       entries={entries}
                       showProblems={showProblems}
+                      pixels={pixels}
                       onChange={setSeries(patient.key, study.key, series.key)}
                     />
                   ))}

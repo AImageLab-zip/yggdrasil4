@@ -1,6 +1,6 @@
 import { ctSeries, niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { describe, expect, it } from "vitest";
-import { acceptRules, dicomModality } from "../src/accept.ts";
+import { acceptRules, dicomModality, isHeic, isMp4 } from "../src/accept.ts";
 
 const ascii = (text: string) => new TextEncoder().encode(text);
 
@@ -104,5 +104,35 @@ describe("acceptRules", () => {
     expect(accepts(image2d, "x.png", photoPng(4, 4))).toBe("png");
     expect(accepts(image2d, "x.jpg", new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("jpeg");
     expect(accepts(image2d, "notes.txt", ascii("hello"))).toBeUndefined();
+  });
+});
+
+describe("HEIC and MP4 file type boxes (WP-93)", () => {
+  const ftyp = (major: string, ...compatible: string[]) => {
+    const out = new Uint8Array(16 + 4 * compatible.length);
+    new DataView(out.buffer).setUint32(0, out.length);
+    out.set(ascii(`ftyp${major}`), 4);
+    compatible.forEach((brand, i) => {
+      out.set(ascii(brand), 16 + 4 * i);
+    });
+    return out;
+  };
+  const probe = (head: Uint8Array) => ({ name: "IMG_0001.HEIC", size: 4096, head });
+
+  it("tells HEIC stills from videos and other HEIF files", () => {
+    const iphone = ftyp("heic", "mif1", "miaf", "MiHB", "heic");
+    const magick = ftyp("heic", "mif1", "heic", "miaf");
+    const avif = ftyp("avif", "mif1", "miaf");
+    const movie = ftyp("isom", "iso2", "avc1", "mp41");
+    expect([iphone, magick, avif, movie].map(isHeic)).toEqual([true, true, false, false]);
+    expect([iphone, magick, avif, movie].map((head) => isMp4(probe(head)))).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+    const [heic] = acceptRules({ formats: ["heic"], dicomModalities: [] });
+    expect(heic?.matches(probe(iphone))).toBe(true);
+    expect(heic?.matches(probe(new Uint8Array(8)))).toBe(false);
   });
 });

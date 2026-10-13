@@ -12,6 +12,7 @@ export type FileFormat =
   | "nrrd"
   | "png"
   | "jpeg"
+  | "heic"
   | "mp4"
   | "webm"
   | "tiff"
@@ -52,13 +53,41 @@ export const isDicom = (head: Uint8Array) => ascii(head, 128, 4) === "DICM";
 export const isPng = (head: Uint8Array) => startsWith(head, PNG);
 export const isJpeg = (head: Uint8Array) => startsWith(head, [0xff, 0xd8, 0xff]);
 export const isGzip = (head: Uint8Array) => startsWith(head, [0x1f, 0x8b]);
+/** Brands of HEVC-coded HEIF still images (WP-93); AVIF and image sequences are not among them. */
+const HEIC_BRANDS = new Set(["heic", "heix", "heim", "heis"]);
+/** Brands of HEIF and AVIF images and image sequences: pictures, not videos (WP-93). */
+const HEIF_BRANDS = new Set([
+  ...HEIC_BRANDS,
+  "mif1",
+  "msf1",
+  "miaf",
+  "avif",
+  "avis",
+  "hevc",
+  "hevx",
+]);
+
+/** The brands of a file type box at the start of `head`: major, then compatible. */
+function ftypBrands(head: Uint8Array): string[] {
+  if (head.length < 16 || ascii(head, 4, 4) !== "ftyp") return [];
+  const size = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0);
+  if (size < 16) return [];
+  const brands = [ascii(head, 8, 4)];
+  for (let at = 16; at + 4 <= Math.min(size, head.length); at += 4) brands.push(ascii(head, at, 4));
+  return brands;
+}
+
+/** A HEIC still image: a file type box naming a HEIC brand, major or compatible (WP-93). */
+export const isHeic = (head: Uint8Array) =>
+  ftypBrands(head).some((brand) => HEIC_BRANDS.has(brand));
+
 /**
- * An MP4 or QuickTime file: a file type box first, or (older QuickTime files) a movie, media data
- * or free box first in a file named as a video.
+ * An MP4 or QuickTime file: a file type box first (but a HEIF or AVIF picture's), or (older
+ * QuickTime files) a movie, media data or free box first in a file named as a video.
  */
 export function isMp4({ head, name }: FileProbe): boolean {
   const type = ascii(head, 4, 4);
-  if (type === "ftyp") return true;
+  if (type === "ftyp") return !ftypBrands(head).some((brand) => HEIF_BRANDS.has(brand));
   return (
     ["moov", "mdat", "wide", "free", "skip"].includes(type) && /\.(?:mov|mp4|m4v)$/i.test(name)
   );
@@ -256,7 +285,8 @@ export function acceptRules(config: IngestConfig): AcceptRule[] {
     },
     png: { format: "png", headBytes: 8, matches: ({ head }) => isPng(head) },
     jpeg: { format: "jpeg", headBytes: 3, matches: ({ head }) => isJpeg(head) },
-    mp4: { format: "mp4", headBytes: 8, matches: isMp4 },
+    heic: { format: "heic", headBytes: 64, matches: ({ head }) => isHeic(head) },
+    mp4: { format: "mp4", headBytes: 64, matches: isMp4 },
     webm: { format: "webm", headBytes: 4, matches: ({ head }) => isWebm(head) },
     tiff: { format: "tiff", headBytes: 4, matches: ({ head }) => isTiff(head) },
     stl: { format: "stl", headBytes: 0, matches: ({ name }) => isStl(name) },

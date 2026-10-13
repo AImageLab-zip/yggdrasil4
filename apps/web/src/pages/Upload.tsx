@@ -45,6 +45,7 @@ import {
   parseMapping,
   savesThroughDialog,
 } from "../upload/mapping.ts";
+import { findText, stopOcr } from "../upload/ocr.ts";
 import { PatientCard } from "../upload/PatientCard.tsx";
 import { ProgressView, uploadError } from "../upload/ProgressView.tsx";
 import {
@@ -61,7 +62,7 @@ import {
   unconfirmedSeries,
   withTimepoints,
 } from "../upload/plan.ts";
-import { ReviewView, type SeriesReview } from "../upload/ReviewView.tsx";
+import { type PixelServices, ReviewView, type SeriesReview } from "../upload/ReviewView.tsx";
 import {
   forgetKeptUpload,
   type KeptUpload,
@@ -550,7 +551,21 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     [manifest],
   );
   const host = useMemo(() => new IngestHost(registry, manifest.modalities), [manifest]);
-  useEffect(() => () => host.dispose(), [host]);
+  useEffect(
+    () => () => {
+      host.dispose();
+      stopOcr();
+    },
+    [host],
+  );
+  // The review's pixel tools (WP-93): pictures from the ingest workers, text from the OCR worker.
+  const pixelServices = useMemo<PixelServices>(
+    () => ({
+      preview: (series, index) => host.preview(series, index),
+      findText: ({ width, height, rgba }) => findText(width, height, rgba),
+    }),
+    [host],
+  );
 
   const [files, setFiles] = useState<UploadFile[]>(() => [...(restored?.files ?? [])]);
   const [scan, setScan] = useState<HostScan | undefined>();
@@ -619,6 +634,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     onLocked.current = (reason) => {
       controller.current?.abort();
       host.dispose();
+      stopOcr();
       run.current.dropPlaintext();
       secret.current = undefined;
       if (reason !== "manual" || phase === "done") return;
@@ -855,6 +871,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
 
   function reset() {
     host.dispose();
+    stopOcr();
     run.current = new UploadRun();
     secret.current = undefined;
     setReviews(new Map());
@@ -1082,6 +1099,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               entries={entries}
               structure={structure}
               showProblems={showProblems}
+              pixels={pixelServices}
               onChange={(key, update) =>
                 setPatients((previous) => previous.map((p) => (p.key === key ? update(p) : p)))
               }

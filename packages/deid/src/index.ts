@@ -34,7 +34,18 @@ export {
   SUPPLEMENTARY_RULES,
   type SupplementaryRule,
 } from "./generated/rules.ts";
+export { deidentifyHeic } from "./heic.ts";
 export { deidentifyJpeg } from "./jpeg.ts";
+export {
+  checkedMasks,
+  dicomMaskProblem,
+  MAX_MASKS,
+  type MaskProblem,
+  maskDicom,
+  maskPng,
+  type PixelRect,
+  pngMaskProblem,
+} from "./mask.ts";
 export { deidentifyMesh } from "./mesh/index.ts";
 export { deidentifyNifti, deidentifyNiftiPair } from "./nifti.ts";
 export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding } from "./nrrd.ts";

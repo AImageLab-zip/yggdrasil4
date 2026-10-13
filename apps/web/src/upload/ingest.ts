@@ -13,6 +13,7 @@ import {
   type IngestPipeline,
   ingestClient,
   type ModalityPlugin,
+  type PixelPreview,
   type PluginRegistry,
   type PreparedAsset,
 } from "@yggdrasil/plugin-api";
@@ -244,6 +245,11 @@ export class IngestHost {
   /** Each asset's SOP Instance UID once de-identified, when known without de-identifying. */
   identify(series: PlanSeries, context: IngestContext): Promise<readonly (string | null)[]> {
     return this.pool(series).run((pipeline) => pipeline.identify(series.scanned, context));
+  }
+
+  /** A picture of asset `index`'s pixels for the review's pixel tools (WP-93). */
+  preview(series: PlanSeries, index: number): Promise<PixelPreview> {
+    return this.pool(series).run((pipeline) => pipeline.preview(series.scanned, index));
   }
 
   prepare(series: PlanSeries, index: number, context: IngestContext): Promise<PreparedAsset> {
