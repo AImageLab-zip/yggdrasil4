@@ -176,6 +176,12 @@ export interface ShapeView {
    * on images that are not a video's frames.
    */
   readonly annotationFrame?: (frame: number, rate: number) => boolean;
+  /**
+   * Whether the series is one image in this view whatever its assets (a whole-slide image, whose
+   * DICOM levels are assets of their own; WP-88): its series-level shapes are pixel selectors of
+   * the view's image, the frame being the image's (a slide's plane).
+   */
+  readonly seriesImage?: boolean;
 }
 
 /** The gesture a shape kind is drawn with. */
@@ -437,6 +443,12 @@ function drawingIn(
       target: { kind: "series", id: seriesId },
       space: { space: "patient-LPS", frameOfReference: "series" },
     };
+  } else if (image && view.seriesImage) {
+    drawing = {
+      ok: true,
+      target: { kind: "series", id: seriesId },
+      space: { space: "pixel", frame: image.frame, pixels: image.pixels },
+    };
   } else if (image && assets.length === 1 && (assets[0]?.meta.dicom?.frames ?? 1) <= 1) {
     // One picture, or one video whose frames the selector names (WP-87).
     drawing = {
@@ -485,12 +497,18 @@ function sketchShown(
 }
 
 /** The pixel frame a shape's pixel selector needs in this view, if its image is on screen. */
-function pixelsFor(shape: Shape, image: ViewImage | null, assets: readonly ViewerAsset[]) {
+function pixelsFor(
+  shape: Shape,
+  image: ViewImage | null,
+  assets: readonly ViewerAsset[],
+  seriesImage = false,
+) {
   if (shape.selector.space !== "pixel" || !image) return null;
   const frame = shape.selector.frame ?? 0;
   if (frame !== image.frame) return null;
   const { target } = shape;
   if (target.kind === "asset") return target.id === image.assetId ? image.pixels : null;
+  if (seriesImage) return image.pixels;
   return assets.length === 1 && assets[0]?.id === image.assetId ? image.pixels : null;
 }
 
@@ -551,7 +569,13 @@ function Overlay({
   if (plane) {
     for (const shape of seriesShapes(layer.shapes, seriesId, assets)) {
       const selector = drag?.key === shape.key ? (dragged(drag) ?? shape.selector) : shape.selector;
-      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets), volume, shape.kind);
+      const shown = viewShape(
+        selector,
+        plane,
+        pixelsFor(shape, image, assets, view.seriesImage),
+        volume,
+        shape.kind,
+      );
       // A cross-section shows the shape; it is edited in a view its axes line up with.
       if (shown)
         visible.push({ shape: shown.fixed ? { ...shape, editable: false } : shape, view: shown });

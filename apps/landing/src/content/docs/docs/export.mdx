@@ -57,7 +57,7 @@ Once the export has started you may close the page or sign out: it goes on witho
 - `annotations/`: each annotation as a W3C Web Annotation-shaped JSON file, by task, and under `annotations/assets/` the files they reference, such as segmentation masks.
 - `tables/` (with a table format): `tables/tasks/<task>.csv`, a row per annotation with its target, reader, status, revision and answer (each option of a multiple choice as its own column, shapes in volume coordinates), and `tables/clinical-form.csv`, a row per patient with the clinical form's answers.
 - `labelmaps/` (with NIfTI labelmaps): each segmentation as a NIfTI file on its series' geometry with only the selected labels, and a `.json` sidecar naming each value's label.
-- `geojson/` (projects with whole-slide images, in every export): each reader's shapes of a task on a slide as a GeoJSON file in the slide's full-resolution pixels, which QuPath and other pathology tools import.
+- `geojson/` (projects with whole-slide images, in every export): each reader's shapes of a task on a slide as a GeoJSON file in the slide's full-resolution pixels, which QuPath and other pathology tools import; on a stack of planes each shape names its `plane`.
 
 Tables are written in each table format you chose (`.csv`, `.jsonl`, `.parquet`), with the same columns. The <a href={sourceFile("specs/export/native-v1.md")}>native export specification</a> defines every file.
 

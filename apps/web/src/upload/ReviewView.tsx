@@ -83,7 +83,7 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
   slide: {
     id: "upload.review.flag.slide",
     defaultMessage:
-      "The slide's label and macro pictures are removed, but handwriting or a label inside the scanned area stays in the tiles.",
+      "The slide's label, macro and overview pictures are removed, but handwriting or a label inside the scanned area stays in the tiles.",
   },
 });
 

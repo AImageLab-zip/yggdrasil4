@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
 import { readPart10 } from "@yggdrasil/deid";
 import type { IngestContext, IngestPipeline, ScannedSeries } from "@yggdrasil/plugin-api";
@@ -495,3 +496,46 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   }
   return out;
 }
+
+describe("whole-slide images (WP-88)", () => {
+  const slideFile = (name: string) =>
+    new Uint8Array(readFileSync(new URL(`../../deid/tests/slide/dicom/${name}`, import.meta.url)));
+  const pathology: ManifestModality = {
+    id: "he",
+    plugin: "ygg.slide@1",
+    name: "H&E",
+    formats: ["tiff", "dicom"],
+    deid: { profile: "ps3.15-basic", options: [] },
+  };
+  const slides = () => createIngest({ formats: ["tiff", "dicom"], dicomModalities: ["SM"] });
+
+  it("groups a DICOM slide's levels, leaving out its label and overview", async () => {
+    const pipeline = slides();
+    const list = ["level-0.dcm", "level-1.dcm", "level-2.dcm", "label.dcm", "overview.dcm"].map(
+      (name) => file(`PATH-77/${name}`, slideFile(name)),
+    );
+    const { series, rejected } = await opened(pipeline, [pathology], list);
+    expect(rejected).toEqual([
+      { file: 3, code: "slide-label" },
+      { file: 4, code: "slide-label" },
+    ]);
+    expect(series).toHaveLength(1);
+    const [slide] = series as [ScannedSeries];
+    expect(slide.assets).toEqual([[0], [1], [2]]);
+    expect(slide.riskFlags).toContain("slide");
+    const prepared = await pipeline.prepare(slide, 1, context(pathology));
+    expect(validate("urn:ygg:schema:data:entity-meta:1", prepared.meta).ok).toBe(true);
+    expect(prepared.meta.slide).toEqual({
+      width: 512,
+      height: 384,
+      levels: [{ width: 512, height: 384, tileWidth: 256, tileHeight: 256 }],
+      mpp: 1,
+      magnification: 20,
+      container: "dicom",
+    });
+    const text = Buffer.from(prepared.bytes).toString("latin1");
+    expect(
+      ["Rossi", "Bianchi", "Ospedale", "barcode"].filter((word) => text.includes(word)),
+    ).toEqual([]);
+  });
+});

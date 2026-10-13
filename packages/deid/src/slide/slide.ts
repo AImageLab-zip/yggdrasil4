@@ -46,20 +46,29 @@ export interface SlideImage {
 
 export interface Slide {
   readonly tiff: Tiff;
-  /** The levels, full resolution first. */
+  /** The levels of the first plane, full resolution first (`planes[0]`). */
   readonly levels: readonly SlideImage[];
+  /**
+   * Each plane's levels (WP-88): one plane for most slides; a confocal or focal stack, or
+   * channels, has several, each with the same levels.
+   */
+  readonly planes: readonly (readonly SlideImage[])[];
   readonly structure: SlideAssetStructure;
 }
+
+/** The most planes a slide holds (`SlideAssetStructure.planes`). */
+export const MAX_PLANES = 65535;
 
 const aperio = (description: string | undefined) => description?.startsWith("Aperio") === true;
 const ome = (description: string | undefined) => description?.includes("<OME") === true;
 
 /**
- * Reads a slide's pyramid. Level 0 is the first image; the levels below it are the SubIFDs of
- * the first image when it has some (OME-TIFF), else the other tiled images of the main chain
- * whose shape is level 0's, smaller (Aperio's label and macro pictures are not levels). Refuses
- * NDPI (its levels are single JPEG streams), tiles of a compression viewers do not decode, and
- * files of several full-size planes (confocal stacks, fluorescence channels).
+ * Reads a slide's pyramid. Level 0 is the first image. Pages of the main chain of level 0's size
+ * are planes (a confocal or focal stack, channels), each starting a plane. A plane's other levels
+ * are its SubIFDs when it has some (OME-TIFF), else the tiled pages of the chain after it, up to
+ * the next plane, whose shape is level 0's, smaller (Aperio's label and macro pictures are not
+ * levels). Every plane must have the same levels. Refuses NDPI (its levels are single JPEG
+ * streams) and tiles of a compression viewers do not decode.
  */
 export async function readSlide(source: ByteSource): Promise<Slide> {
   const tiff = await Tiff.open(source);
@@ -69,34 +78,47 @@ export async function readSlide(source: ByteSource): Promise<Slide> {
     throw new UnsupportedSlide("a Hamamatsu NDPI slide");
   }
   const description = await tiff.text(first, TAG.description);
-  const subs = await tiff.subIfds(first);
   const level0 = await imageOf(tiff, first);
-  // Pages of level 0's size are planes (a confocal stack, fluorescence channels, focal planes):
-  // refused rather than dropped, since a viewer of one plane would hide the others.
-  for (const ifd of chain.slice(1)) {
+  const starts: number[] = [];
+  for (const [i, ifd] of chain.entries()) {
     const width = await tiff.number(ifd, TAG.width);
     const height = await tiff.number(ifd, TAG.height);
-    if (width === level0.width && height === level0.height) {
-      throw new UnsupportedSlide("several planes of the full size (a stack or channels)");
-    }
+    if (width === level0.width && height === level0.height) starts.push(i);
   }
-  let levels: SlideImage[] = [level0];
-  const candidates = subs.length > 0 ? subs : chain.slice(1);
-  for (const ifd of candidates) {
-    const image = await imageOf(tiff, ifd).catch(() => undefined);
-    if (!image || (subs.length === 0 && !image.tiled)) continue;
-    if (aperio(description) && /label|macro/i.test((await tiff.text(ifd, TAG.description)) ?? "")) {
-      continue;
+  if (starts.length > MAX_PLANES) throw invalid(`a slide of ${starts.length} planes`);
+  const planes: SlideImage[][] = [];
+  for (const [p, start] of starts.entries()) {
+    const page = chain[start] as Ifd;
+    const top = p === 0 ? level0 : await imageOf(tiff, page);
+    const subs = await tiff.subIfds(page);
+    const candidates = subs.length > 0 ? subs : chain.slice(start + 1, starts[p + 1]);
+    let levels: SlideImage[] = [top];
+    for (const ifd of candidates) {
+      const image = await imageOf(tiff, ifd).catch(() => undefined);
+      if (!image || (subs.length === 0 && !image.tiled)) continue;
+      if (
+        aperio(description) &&
+        /label|macro/i.test((await tiff.text(ifd, TAG.description)) ?? "")
+      ) {
+        continue;
+      }
+      if (image.width >= top.width || !sameShape(top, image)) continue;
+      levels.push(image);
     }
-    if (image.width >= level0.width || !sameShape(level0, image)) continue;
-    levels.push(image);
+    levels = levels
+      .sort((a, b) => b.width - a.width)
+      .filter((image, i, all) => i === 0 || image.width < (all[i - 1] as SlideImage).width);
+    planes.push(levels);
   }
-  levels = levels
-    .sort((a, b) => b.width - a.width)
-    .filter((image, i, all) => i === 0 || image.width < (all[i - 1] as SlideImage).width);
-  for (const image of levels) {
-    checkDecodable(image);
-    await checkSamples(tiff, image);
+  const levels = planes[0] as SlideImage[];
+  const sizes = (plane: readonly SlideImage[]) =>
+    plane.map(({ width, height }) => `${width}x${height}`).join(" ");
+  for (const plane of planes) {
+    if (sizes(plane) !== sizes(levels)) throw new UnsupportedSlide("planes of different pyramids");
+    for (const image of plane) {
+      checkDecodable(image);
+      await checkSamples(tiff, image);
+    }
   }
   const scale = await scaleOf(tiff, first, description);
   const structure: SlideAssetStructure = {
@@ -110,8 +132,9 @@ export async function readSlide(source: ByteSource): Promise<Slide> {
     })) as SlideAssetStructure["levels"],
     ...scale,
     container: aperio(description) ? "svs" : ome(description) ? "ome-tiff" : "tiff",
+    ...(planes.length > 1 ? { planes: planes.length } : {}),
   };
-  return { tiff, levels, structure };
+  return { tiff, levels, planes, structure };
 }
 
 /** Whether `image` is `level0` scaled down: the same aspect, within a pixel of rounding. */
@@ -262,29 +285,36 @@ export function tileStream(image: SlideImage, index: TileIndex, data: Uint8Array
     const tile = isSoi(data, 0) ? data.subarray(2) : data;
     body = concat(tables, tile);
   }
-  if (image.photometric === 2 && !hasAdobe(body)) {
-    // APP14 "Adobe", version 100, flags 0, 0, transform 0 (RGB, not YCbCr).
-    const adobe = Uint8Array.of(
-      0xff,
-      0xee,
-      0x00,
-      0x0e,
-      0x41,
-      0x64,
-      0x6f,
-      0x62,
-      0x65,
-      0x00,
-      0x64,
-      0x00,
-      0x00,
-      0x00,
-      0x00,
-      0x00,
-    );
-    body = concat(body.subarray(0, 2), adobe, body.subarray(2));
-  }
+  if (image.photometric === 2) body = adobeRgb(body);
   return body;
+}
+
+/**
+ * A JPEG stream of RGB components (not YCbCr) with an Adobe marker saying so, which decoders
+ * otherwise would not know: added after its start marker unless it has one.
+ */
+export function adobeRgb(body: Uint8Array): Uint8Array {
+  if (hasAdobe(body)) return body;
+  // APP14 "Adobe", version 100, flags 0, 0, transform 0 (RGB, not YCbCr).
+  const adobe = Uint8Array.of(
+    0xff,
+    0xee,
+    0x00,
+    0x0e,
+    0x41,
+    0x64,
+    0x6f,
+    0x62,
+    0x65,
+    0x00,
+    0x64,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+  );
+  return concat(body.subarray(0, 2), adobe, body.subarray(2));
 }
 
 const isSoi = (bytes: Uint8Array, at: number) => bytes[at] === 0xff && bytes[at + 1] === 0xd8;

@@ -32,8 +32,9 @@ export function planesOf(selector: Selector): [string, Flat][] {
   }
   if (!geometry || geometry.type === "Point") return [];
   if (selector.space === "pixel" || selector.space === "slide") {
-    // A slide's shapes lie in its one plane of level-0 pixels (WP-88).
-    const plane = selector.space === "slide" ? "slide" : `pixel:${selector.frame ?? 0}`;
+    // A slide's shapes lie in the level-0 pixels of their plane (one, but for stacks; WP-88).
+    const plane =
+      selector.space === "slide" ? `slide:${selector.plane ?? 0}` : `pixel:${selector.frame ?? 0}`;
     if (geometry.type === "Box") {
       const [minX, minY] = geometry.min as [number, number];
       const [maxX, maxY] = geometry.max as [number, number];

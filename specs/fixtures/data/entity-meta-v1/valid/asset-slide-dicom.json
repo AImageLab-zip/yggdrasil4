@@ -1,0 +1,20 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "sopInstanceUid": "2.25.302512839119048473282810187339813226013",
+    "instanceNumber": 2,
+    "frames": 12,
+    "rows": 256,
+    "columns": 256
+  },
+  "slide": {
+    "width": 1024,
+    "height": 768,
+    "levels": [{ "width": 1024, "height": 768, "tileWidth": 256, "tileHeight": 256 }],
+    "mpp": 0.5,
+    "magnification": 20,
+    "container": "dicom"
+  }
+}

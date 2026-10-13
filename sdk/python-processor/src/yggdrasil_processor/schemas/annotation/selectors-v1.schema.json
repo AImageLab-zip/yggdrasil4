@@ -64,6 +64,12 @@
       "required": ["space"],
       "properties": {
         "space": { "const": "slide" },
+        "plane": {
+          "description": "Zero-based plane of a slide of several planes of the full size (since 1.14.0): a confocal or focal stack, or channels (`SlideAssetStructure.planes`). Absent on a slide of one plane.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
         "geometry": { "$ref": "#/$defs/geometry2d" }
       },
       "additionalProperties": false

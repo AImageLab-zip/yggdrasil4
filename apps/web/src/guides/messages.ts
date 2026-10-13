@@ -846,6 +846,11 @@ const generated = defineMessages({
     defaultMessage:
       "The slide viewer: drag to pan, scroll or pinch to zoom (= and − zoom, the arrow keys pan, R shows the whole slide). Only the tiles on screen are read and decrypted, on this device.",
   },
+  "guide.workspace.slidePlanes": {
+    id: "guide.workspace.slidePlanes",
+    defaultMessage:
+      "This slide holds several planes (a confocal stack, focal planes or channels): Page Up and Page Down step between them. Shapes belong to the plane they are drawn on.",
+  },
   "guide.workspace.tasks": {
     id: "guide.workspace.tasks",
     defaultMessage:

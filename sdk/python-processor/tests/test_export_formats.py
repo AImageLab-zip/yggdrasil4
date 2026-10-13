@@ -1098,3 +1098,32 @@ def test_geojson_geometries() -> None:
         {"type": "MultiLineString", "coordinates": [[[0, 0], [1, 1]], [[2, 2], [3, 3]]]}
     )
     assert lines is not None and lines["coordinates"][1][1] == [3.5, 3.5]
+
+
+def test_geojson_feature_names_its_plane() -> None:
+    from yggdrasil_processor.export.geojson import feature
+
+    record = {
+        "id": "a1",
+        "task": "cells",
+        "type": "ygg.geometry.point@1",
+        "status": "submitted",
+        "body": {"label": "cell"},
+        "selector": {
+            "space": "slide",
+            "plane": 4,
+            "geometry": {"type": "Point", "coordinates": [3, 4]},
+        },
+    }
+    shown = feature(record, {"cell": "Cell"})
+    assert shown is not None
+    assert shown["properties"]["plane"] == 4
+    assert shown["properties"]["classification"] == {"name": "Cell"}
+    flat = feature(
+        {
+            **record,
+            "selector": {"space": "slide", "geometry": {"type": "Point", "coordinates": [3, 4]}},
+        },
+        {},
+    )
+    assert flat is not None and "plane" not in flat["properties"]

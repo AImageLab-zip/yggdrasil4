@@ -35,7 +35,13 @@ import {
   remapUid,
   UnsupportedSlide,
 } from "@yggdrasil/deid";
-import { readSlide } from "@yggdrasil/deid/slide";
+import {
+  dicomFrameIndex,
+  dicomSlideStructure,
+  readDicomSlide,
+  readSlide,
+} from "@yggdrasil/deid/slide";
+import { bufferSource } from "@yggdrasil/deid/video";
 import type {
   AssetChange,
   AssetReview,
@@ -95,7 +101,13 @@ export type RejectCode =
    * (`.mrxs`), or tiles in JPEG 2000 or another compression viewers do not decode. Not converted
    * in the browser either: the reader converts it to a pyramidal TIFF or OME-TIFF first.
    */
-  | "slide-format";
+  | "slide-format"
+  /**
+   * A DICOM whole-slide image's label, overview or thumbnail picture (Image Type LABEL, OVERVIEW,
+   * THUMBNAIL; WP-88): left out, since the label and the overview show the glass slide's label
+   * (a name, a barcode), and viewers build their own overview from the coarsest level.
+   */
+  | "slide-label";
 
 const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   dicom: "application/dicom",
@@ -202,8 +214,23 @@ async function slideProblem(file: File): Promise<RejectCode | undefined> {
   }
 }
 
+/**
+ * Why a DICOM whole-slide image's instance (Modality SM) is not ingested, from its header: a
+ * label, overview or thumbnail picture, a form viewers do not show, or an unreadable header.
+ */
+async function dicomSlideProblem(header: Uint8Array): Promise<RejectCode | undefined> {
+  try {
+    const level = await readDicomSlide(bufferSource(header), { header: true });
+    return level.flavor === "VOLUME" || level.flavor === "OTHER" ? undefined : "slide-label";
+  } catch (error) {
+    return error instanceof UnsupportedSlide ? "slide-format" : "unreadable";
+  }
+}
+
 export function createIngest(config: IngestConfig): IngestPipeline {
   const rules = acceptRules(config);
+  /** Whether this plugin's DICOM series are whole-slide images (Modality SM; WP-88). */
+  const slides = config.dicomModalities.includes("SM");
   let files: readonly File[] = [];
   let paths: readonly string[] = [];
   const uidKeys = new Map<string, Promise<CryptoKey>>();
@@ -285,11 +312,25 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     const input = format === "dicom" ? await readDicom(first) : await read(first);
     switch (format) {
       case "dicom": {
+        // A whole-slide image's instance (WP-88): its frames must reach the writer as frames, so
+        // without a Basic Offset Table each must be one fragment (dcmjs reads them so).
+        const slide = slides;
+        if (slide) {
+          const source = bufferSource(input);
+          await dicomFrameIndex(source, await readDicomSlide(source), { basicOnly: true });
+        }
         const result = await deidentifyPart10(input, await dicomSettings(context));
+        const bytes = new Uint8Array(result.bytes);
         return {
-          bytes: new Uint8Array(result.bytes),
+          bytes,
           changes: dicomChanges(result),
-          meta: { ...meta, dicom: structureOf(result.dataset.dict) },
+          meta: {
+            ...meta,
+            dicom: structureOf(result.dataset.dict),
+            ...(slide
+              ? { slide: dicomSlideStructure(await readDicomSlide(bufferSource(bytes))) }
+              : {}),
+          },
         };
       }
       case "nifti": {
@@ -419,6 +460,18 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         if (!config.dicomModalities.includes(info.modality ?? "")) {
           rejected.push({ file: index, code: "modality" });
           return;
+        }
+        if (info.modality === "SM") {
+          // A whole-slide image's instance: its pictures of the glass slide are left out, and
+          // levels no viewer shows are refused before the review (WP-88).
+          const flavor = info.attributes.ImageType?.split("\\")[2]?.trim().toUpperCase() ?? "";
+          const code = ["LABEL", "OVERVIEW", "THUMBNAIL"].includes(flavor)
+            ? "slide-label"
+            : await dicomSlideProblem(await readHeader(index, head));
+          if (code) {
+            rejected.push({ file: index, code });
+            return;
+          }
         }
         if (info.instance !== undefined) {
           if (instances.has(info.instance)) {

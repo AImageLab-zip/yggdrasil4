@@ -387,6 +387,10 @@ export interface PatientLpsSelector {
  */
 export interface SlideSelector {
   space: "slide";
+  /**
+   * Zero-based plane of a slide of several planes of the full size (since 1.14.0): a confocal or focal stack, or channels (`SlideAssetStructure.planes`). Absent on a slide of one plane.
+   */
+  plane?: number;
   geometry?: Geometry2D;
 }
 /**
@@ -789,7 +793,7 @@ export interface VideoAssetStructure {
   frameRate?: number;
 }
 /**
- * Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range.
+ * Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range. A DICOM whole-slide image (since 1.14.0, `container` `dicom`) is a series of instances, each one level: each instance's asset describes that instance as a slide of one level (`width` and `height` its Total Pixel Matrix, `tileWidth` and `tileHeight` its Columns and Rows, `mpp` its own pixel spacing), and the series' pyramid is its instances' levels, the largest first; `slide` selectors are the pixels of the largest.
  */
 export interface SlideAssetStructure {
   /**
@@ -816,9 +820,13 @@ export interface SlideAssetStructure {
    */
   magnification?: number;
   /**
-   * How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained) or `tiff` (a tiled pyramidal TIFF).
+   * How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained), `tiff` (a tiled pyramidal TIFF) or `dicom` (an instance of a DICOM VL Whole Slide Microscopy series, since 1.14.0).
    */
-  container?: "svs" | "ome-tiff" | "tiff";
+  container?: "svs" | "ome-tiff" | "tiff" | "dicom";
+  /**
+   * Planes of the full size the slide holds (since 1.14.0): a confocal or focal stack, or channels, each with the same `levels`. Absent for a slide of one plane; `slide` selectors name the plane (`plane`).
+   */
+  planes?: number;
 }
 export interface SlideLevel {
   width: number;

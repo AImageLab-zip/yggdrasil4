@@ -191,6 +191,9 @@ export async function deidentify(dicom: DicomDict, settings: DeidSettings): Prom
   };
 
   const dict = await cleanDataset(dicom.dict, "", ctx);
+  // The writer lays encapsulated pixel data out anew (a Basic Offset Table, fragments of its own
+  // size), so the Extended Offset Table and the encapsulated length no longer describe it (WP-88).
+  for (const tag of ["7FE00001", "7FE00002", "7FE00003"]) delete dict[tag];
   dict["00120062"] = { vr: "CS", Value: ["YES"] };
   dict["00120063"] = {
     vr: "LO",
@@ -289,6 +292,9 @@ const RISK_MODALITIES: Readonly<Record<string, string>> = {
   SC: "secondary-capture",
   OT: "secondary-capture",
   XC: "photo",
+  // Whole-slide images (WP-88): the label and overview instances are left out at ingest, but
+  // handwriting or a label inside the scanned area stays in the tiles.
+  SM: "slide",
 };
 const RISK_SOP_CLASSES: readonly (readonly [RegExp, string])[] = [
   [/^1\.2\.840\.10008\.5\.1\.4\.1\.1\.(?:6\.[12]|3\.1)$/, "ultrasound"],

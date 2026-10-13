@@ -268,7 +268,7 @@
     },
     "slideStructure": {
       "title": "SlideAssetStructure",
-      "description": "Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range.",
+      "description": "Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range. A DICOM whole-slide image (since 1.14.0, `container` `dicom`) is a series of instances, each one level: each instance's asset describes that instance as a slide of one level (`width` and `height` its Total Pixel Matrix, `tileWidth` and `tileHeight` its Columns and Rows, `mpp` its own pixel spacing), and the series' pyramid is its instances' levels, the largest first; `slide` selectors are the pixels of the largest.",
       "type": "object",
       "required": ["width", "height", "levels"],
       "properties": {
@@ -292,8 +292,14 @@
           "exclusiveMinimum": 0
         },
         "container": {
-          "description": "How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained) or `tiff` (a tiled pyramidal TIFF).",
-          "enum": ["svs", "ome-tiff", "tiff"]
+          "description": "How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained), `tiff` (a tiled pyramidal TIFF) or `dicom` (an instance of a DICOM VL Whole Slide Microscopy series, since 1.14.0).",
+          "enum": ["svs", "ome-tiff", "tiff", "dicom"]
+        },
+        "planes": {
+          "description": "Planes of the full size the slide holds (since 1.14.0): a confocal or focal stack, or channels, each with the same `levels`. Absent for a slide of one plane; `slide` selectors name the plane (`plane`).",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 65535
         }
       },
       "additionalProperties": false

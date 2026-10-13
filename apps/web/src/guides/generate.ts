@@ -287,6 +287,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("video-bar", [message("workspace.video")]),
     // Shown only on a whole-slide image (WP-88).
     ...step("slide-canvas", [message("workspace.slide")]),
+    // Shown only on a slide of several planes, a confocal stack (WP-88).
+    ...step("slide-planes", [message("workspace.slidePlanes")]),
     ...step("workspace-task-panel", [
       message("workspace.tasks"),
       ...(canWrite ? [] : [message("workspace.readOnly")]),

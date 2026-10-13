@@ -1,10 +1,64 @@
 {
   "profiles": [
     {
+      "id": "ps3.15-basic",
+      "name": "DICOM Basic Profile",
+      "description": "PS3.15 Annex E Basic Application Confidentiality Profile for DICOM whole-slide images: removes or replaces identifying attributes (the label's text and barcode, the specimen's identifiers), removes private tags and remaps UIDs; the label and overview pictures are left out. TIFF slides are stripped as with Strip metadata."
+    },
+    {
       "id": "strip-metadata",
       "name": "Strip metadata",
       "description": "Removes the slide's label and macro pictures (which show the glass slide's label), its thumbnail, image descriptions, dates, scanner and software names and every private field. The tissue's tiles are kept as scanned."
     }
   ],
-  "options": []
+  "options": [
+    {
+      "id": "retain-long-modified-dates",
+      "name": "Keep shifted dates",
+      "description": "Retain Longitudinal Temporal Information with Modified Dates: dates are moved by a per-patient number of days instead of removed; times of day are kept.",
+      "default": false
+    },
+    {
+      "id": "retain-patient-chars",
+      "name": "Keep age and sex",
+      "description": "Retain Patient Characteristics: keeps age, sex, height, weight and similar attributes.",
+      "default": false
+    },
+    {
+      "id": "retain-device-id",
+      "name": "Keep device identity",
+      "description": "Retain Device Identity: keeps the station name, device serial numbers and calibration dates of the equipment.",
+      "default": false
+    },
+    {
+      "id": "retain-institution-id",
+      "name": "Keep institution",
+      "description": "Retain Institution Identity: keeps the institution's name, address and department.",
+      "default": false
+    },
+    {
+      "id": "clean-descriptors",
+      "name": "Keep cleaned descriptions",
+      "description": "Clean Descriptors: keeps study, series and protocol descriptions after cleaning them, instead of removing them.",
+      "default": false
+    },
+    {
+      "id": "retain-safe-private",
+      "name": "Keep safe private tags",
+      "description": "Retain Safe Private: keeps the vendor private attributes that PS3.15 Table E.3.10-1 lists as safe (such as PET SUV factors), only where their block's private creator and VR match, with text cleaned and UIDs remapped. Opaque binary private data and every other private tag are still removed. Vendors do not guarantee the list.",
+      "default": false
+    },
+    {
+      "id": "clean-structured-content",
+      "name": "Keep cleaned structured content",
+      "description": "Clean Structured Content: keeps structured report and acquisition context content (codes, measurements, units) instead of replacing it, and cleans its text by removing the words of the names, IDs, institutions and dates the profile removes. Other names typed in free text stay.",
+      "default": false
+    },
+    {
+      "id": "clean-graphics",
+      "name": "Keep cleaned graphics",
+      "description": "Clean Graphics: keeps graphic annotations (shapes and text positions) and overlay labels, descriptions and comments, with their text cleaned like descriptions. Overlay bitmaps are still removed: text drawn in them cannot be found without reading pixels.",
+      "default": false
+    }
+  ]
 }

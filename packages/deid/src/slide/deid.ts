@@ -118,14 +118,16 @@ export async function deidentifySlide(input: Uint8Array): Promise<SlideDeid> {
   const out = input.slice();
   const slide = await readSlide(bufferSource(out));
   const { tiff, levels } = slide;
+  // Every plane's levels stay (a stack's planes, WP-88).
+  const images = slide.planes.flat();
   const changes: FieldChange[] = [];
   const change = (field: string, action: FieldChange["action"] = "X") =>
     changes.push({ field, action });
 
   const chain = await tiff.chain();
   const first = chain[0] as Ifd;
-  const keptAt = new Set(levels.map(({ ifd }) => ifd.at));
-  const subsOfFirst = first.entries.some(({ tag }) => tag === TAG.subIfds);
+  const keptAt = new Set(images.map(({ ifd }) => ifd.at));
+  const chainAt = new Set(chain.map(({ at }) => at));
 
   // Every directory of the file: the chain, the SubIFDs of each, and EXIF, GPS and the like.
   const all = new Map<number, Ifd>();
@@ -152,9 +154,10 @@ export async function deidentifySlide(input: Uint8Array): Promise<SlideDeid> {
     ifd.entries.filter(
       ({ tag, length }) =>
         length > 0 &&
-        (KEPT.has(tag) || (tag === TAG.subIfds && ifd.at === first.at && subsOfFirst)),
+        // A plane's SubIFDs (OME-TIFF levels) stay linked from its page in the chain.
+        (KEPT.has(tag) || (tag === TAG.subIfds && chainAt.has(ifd.at))),
     );
-  for (const level of levels) {
+  for (const level of images) {
     used.add(level.ifd.at, level.ifd.at + level.ifd.size);
     for (const entry of keptEntries(level.ifd)) {
       if (!entry.inline) used.add(entry.value, entry.value + entry.length);
@@ -199,7 +202,7 @@ export async function deidentifySlide(input: Uint8Array): Promise<SlideDeid> {
   const entrySize = tiff.big ? 20 : 12;
   const countSize = tiff.big ? 8 : 2;
   const keptChain = chain.filter(({ at }) => keptAt.has(at));
-  for (const level of levels) {
+  for (const level of images) {
     const { ifd } = level;
     const keep = keptEntries(ifd);
     for (const entry of ifd.entries) {
@@ -231,7 +234,9 @@ export async function deidentifySlide(input: Uint8Array): Promise<SlideDeid> {
   if (first.at !== levels[0]?.ifd.at) throw invalid("a slide whose first image is not level 0");
   // Check that the result reads back as the same pyramid.
   const check = await readSlide(bufferSource(out));
-  if (JSON.stringify(check.structure.levels) !== JSON.stringify(slide.structure.levels)) {
+  const shape = ({ structure }: typeof slide) =>
+    JSON.stringify([structure.levels, structure.planes]);
+  if (shape(check) !== shape(slide)) {
     throw invalid("a slide whose levels change when its other pictures are removed");
   }
   return { bytes: out, changes, slide: slide.structure };

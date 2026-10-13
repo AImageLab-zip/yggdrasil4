@@ -18,6 +18,7 @@ describe("modality catalogs", () => {
   it("offer the DICOM profile with options this library implements", () => {
     expect(offering.map(({ name }) => name).sort()).toEqual([
       "modality-image2d",
+      "modality-slide",
       "modality-volume",
     ]);
     for (const { deid } of offering) {

@@ -91,6 +91,10 @@ def feature(record: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, An
         properties["classification"] = {"name": names.get(label, label)}
     if isinstance(body, Mapping) and isinstance(body.get("measurements"), Mapping):
         properties["measurements"] = body["measurements"]
+    plane = selector.get("plane")
+    if isinstance(plane, int) and not isinstance(plane, bool):
+        # A plane of a slide of several (a confocal stack; contracts 1.14.0).
+        properties["plane"] = plane
     properties["selector"] = selector
     return {"type": "Feature", "id": record["id"], "geometry": converted, "properties": properties}
 

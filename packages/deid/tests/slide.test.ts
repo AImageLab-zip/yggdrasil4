@@ -215,14 +215,59 @@ describe("whole-slide images", () => {
     await expect(readSlide(bufferSource(ndpi))).rejects.toBeInstanceOf(UnsupportedSlide);
     const j2k = buildTiff([{ ...(level0 as Picture), compression: 33003 }]);
     await expect(readSlide(bufferSource(j2k))).rejects.toThrow(/JPEG 2000/);
-    const stack = buildTiff([level0 as Picture, level0 as Picture, level0 as Picture]);
-    await expect(readSlide(bufferSource(stack))).rejects.toThrow(/planes/);
+    const [big, small] = pyramid([
+      [256, 256],
+      [128, 128],
+    ]);
+    const uneven = buildTiff([big as Picture, small as Picture, big as Picture]);
+    await expect(readSlide(bufferSource(uneven))).rejects.toThrow(/different pyramids/);
     const wide = buildTiff([{ ...(level0 as Picture), samples: 2 }]);
     await expect(readSlide(bufferSource(wide))).rejects.toBeInstanceOf(UnsupportedSlide);
     const notTiff = new TextEncoder().encode("GIF89a and the rest");
     const error = await readSlide(bufferSource(notTiff)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(DeidError);
     expect(error).not.toBeInstanceOf(UnsupportedSlide);
+  });
+
+  it("reads a stack's planes, each with its levels, and keeps them all", async () => {
+    // A confocal stack of three planes, each a pyramid of two levels in the chain, then a label.
+    const plane = (p: number): Picture[] =>
+      pyramid([
+        [256, 192],
+        [128, 96],
+      ]).map((picture) => ({
+        ...picture,
+        data: picture.data.map((_, i) =>
+          new TextEncoder().encode(`plane ${p} ${i} `.padEnd(40, "#")),
+        ),
+      }));
+    const label: Picture = {
+      width: 100,
+      height: 40,
+      rowsPerStrip: 40,
+      data: [new Uint8Array(100 * 40 * 3)],
+      compression: 1,
+      photometric: 2,
+      samples: 3,
+      description: "label Rossi",
+    };
+    const bytes = buildTiff([...plane(0), ...plane(1), ...plane(2), label]);
+    const slide = await readSlide(bufferSource(bytes));
+    expect(slide.structure.planes).toBe(3);
+    expect(slide.structure.levels.map(({ width }) => width)).toEqual([256, 128]);
+    expect(slide.planes.map((levels) => levels.length)).toEqual([2, 2, 2]);
+    const result = await deidentifySlide(bytes);
+    expect(leaks(result.bytes)).toEqual([]);
+    const again = await readSlide(bufferSource(result.bytes));
+    expect(again.structure.planes).toBe(3);
+    for (const [p, levels] of again.planes.entries()) {
+      const index = await tileIndex(again.tiff, levels[1] as (typeof levels)[number]);
+      const [at = 0] = index.offsets;
+      const text = Buffer.from(result.bytes.subarray(at, at + 8)).toString("latin1");
+      expect(text).toBe(`plane ${p} `);
+    }
+    // One plane is a slide without `planes`.
+    expect((await readSlide(bufferSource(buildTiff(plane(0))))).structure.planes).toBeUndefined();
   });
 
   it("refuses directory loops and fields past the end of the file", async () => {

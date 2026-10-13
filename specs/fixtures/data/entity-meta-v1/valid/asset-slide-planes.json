@@ -1,0 +1,12 @@
+{
+  "kind": "asset",
+  "format": "tiff",
+  "mediaType": "image/tiff",
+  "slide": {
+    "width": 576,
+    "height": 576,
+    "levels": [{ "width": 576, "height": 576, "tileWidth": 576, "tileHeight": 64 }],
+    "planes": 240,
+    "container": "tiff"
+  }
+}

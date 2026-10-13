@@ -174,7 +174,7 @@ test("upload a slide, pan and zoom across its levels, draw a polygon, reload", a
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
-    await expect(reviewed).toContainText("label and macro pictures are removed");
+    await expect(reviewed).toContainText("label, macro and overview pictures are removed");
     await expect(reviewed).toContainText("label image");
     await expectNoViolations(page);
     await reviewed.locator('[data-guide="upload-review-confirm"]').click();

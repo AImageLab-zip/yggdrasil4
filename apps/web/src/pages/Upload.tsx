@@ -232,7 +232,8 @@ type RejectReason =
   | "partner"
   | "bzip2"
   | "avi"
-  | "slide";
+  | "slide"
+  | "slideLabel";
 
 /** The reason of each ingest reject code (`RejectCode`); other codes read as unreadable. */
 const REASONS: Readonly<Record<string, RejectReason>> = {
@@ -248,6 +249,7 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   "nrrd-bzip2": "bzip2",
   avi: "avi",
   "slide-format": "slide",
+  "slide-label": "slideLabel",
 };
 
 const rejectMessages = {
@@ -298,7 +300,12 @@ const rejectMessages = {
   slide: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedSlide",
     defaultMessage:
-      "{count, plural, one {# slide is} other {# slides are}} of a form this app does not read (NDPI, MIRAX, tiles in JPEG 2000, or stacks of full-size planes). Convert to a pyramidal TIFF or OME-TIFF with JPEG tiles first (for example with vips or bfconvert), then upload: {names}",
+      "{count, plural, one {# slide is} other {# slides are}} of a form this app does not read (NDPI, MIRAX, TIFF tiles in JPEG 2000, DICOM slides of several focal planes or optical paths, or in a transfer syntax other than JPEG, JPEG 2000, HTJ2K or uncompressed). Convert to a pyramidal TIFF or OME-TIFF with JPEG tiles first (for example with vips or bfconvert), then upload: {names}",
+  }),
+  slideLabel: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedSlideLabel",
+    defaultMessage:
+      "{count, plural, one {# DICOM file is} other {# DICOM files are}} a slide's label, overview or thumbnail picture, left out: the label and the overview show the glass slide's label. The slide's levels are uploaded: {names}",
   }),
 } satisfies Record<RejectReason, unknown>;
 

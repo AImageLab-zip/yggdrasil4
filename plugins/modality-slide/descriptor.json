@@ -2,10 +2,19 @@
   "id": "ygg.slide",
   "version": "1.0.0",
   "name": "Whole-slide image",
-  "description": "Pathology slides from tiled pyramidal TIFF files (Aperio SVS, OME-TIFF), viewed by tiles and annotated at full resolution.",
+  "description": "Pathology slides from tiled pyramidal TIFF files (Aperio SVS, OME-TIFF) and DICOM whole-slide images, viewed by tiles and annotated at full resolution; stacks of planes (confocal endomicroscopy) plane by plane.",
   "icon": "microscope",
   "category": "digital-pathology",
-  "keywords": ["pathology", "histology", "WSI", "SVS", "OME-TIFF", "microscopy"],
+  "keywords": [
+    "pathology",
+    "histology",
+    "WSI",
+    "SVS",
+    "OME-TIFF",
+    "DICOM",
+    "microscopy",
+    "confocal"
+  ],
   "coordinateSpaces": ["slide"],
   "formats": [
     {
@@ -13,9 +22,27 @@
       "name": "Pyramidal TIFF (SVS, OME-TIFF)",
       "mediaTypes": ["image/tiff"],
       "extensions": ["svs", "tif", "tiff"]
+    },
+    {
+      "id": "dicom",
+      "name": "DICOM whole-slide image",
+      "mediaTypes": ["application/dicom"],
+      "extensions": ["dcm"]
     }
   ],
-  "deid": { "profiles": ["strip-metadata"] },
+  "deid": {
+    "profiles": ["ps3.15-basic", "strip-metadata"],
+    "options": [
+      "retain-long-modified-dates",
+      "retain-patient-chars",
+      "retain-device-id",
+      "retain-institution-id",
+      "clean-descriptors",
+      "retain-safe-private",
+      "clean-structured-content",
+      "clean-graphics"
+    ]
+  },
   "layouts": ["slide"],
   "annotationTypes": [
     "ygg.classification.single@1",

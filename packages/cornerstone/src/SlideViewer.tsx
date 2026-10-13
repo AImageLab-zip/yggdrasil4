@@ -1,7 +1,10 @@
 /**
  * The slide viewer (spec §5, WP-88): a whole-slide image's pyramid drawn tile by tile on a
- * canvas. Only the tiles on screen are read, by range, through the host's decrypting reader, and
- * decoded in memory (JPEG tiles with `ImageDecoder`, others here), never through a Blob or URL.
+ * canvas, from a tiled TIFF or a DICOM whole-slide image's instances (`slideSource.ts`). Only the
+ * tiles on screen are read, by range, through the host's decrypting reader, and decoded in memory
+ * (JPEG tiles with `ImageDecoder`, JPEG 2000 and HTJ2K frames, and JPEG where the browser has no
+ * `ImageDecoder`, by the DICOM image loader's codecs in its decode worker, others here), never
+ * through a Blob or URL. A slide of several planes (a confocal stack) shows one plane at a time.
  * The level drawn is the coarsest whose pixels are no larger than the screen's; coarser levels'
  * tiles already decoded show underneath while finer ones arrive. Drag to pan, wheel or pinch to
  * zoom, with keys and buttons for both.
@@ -11,14 +14,7 @@
  * `slide` selectors are those pixels (`slideLayer` turns them into the overlay's pixel selectors
  * and back). Not Cornerstone: a slide is no one image a GPU texture holds.
  */
-import { Enums, type Types } from "@cornerstonejs/core";
-import {
-  readSlide,
-  type Slide,
-  type TileIndex,
-  tileIndex,
-  tileStream,
-} from "@yggdrasil/deid/slide";
+import { Enums, getWebWorkerManager, type Types } from "@cornerstonejs/core";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { Selector, SlideAssetStructure, Target } from "@yggdrasil/specs";
 import { IconButton } from "@yggdrasil/ui";
@@ -30,9 +26,10 @@ import {
   useShortcut,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
-import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronDown, ChevronUp, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { startCornerstone } from "./engine.ts";
 import {
   Drafts,
   ShapeKeys,
@@ -47,7 +44,6 @@ import {
   fitCamera,
   imageToCanvas,
   levelFor,
-  lzwDecode,
   MAX_ZOOM,
   minZoom,
   pan,
@@ -56,10 +52,10 @@ import {
   type TileRef,
   tileKey,
   toRgba,
-  undoPredictor,
   visibleTiles,
   zoomAt,
 } from "./slide.ts";
+import { type EncodedTile, type SlideSource, slideSource } from "./slideSource.ts";
 
 const messages = defineMessages({
   group: { id: "slideViewer.group", defaultMessage: "Slide viewer" },
@@ -77,11 +73,9 @@ const messages = defineMessages({
     id: "slideViewer.someFailed",
     defaultMessage: "Some tiles of this slide could not be shown.",
   },
-  noDecoder: {
-    id: "slideViewer.noDecoder",
-    defaultMessage:
-      "This browser cannot decode the slide's JPEG tiles (it has no ImageDecoder). Use a recent Chrome, Edge or Firefox.",
-  },
+  planes: { id: "slideViewer.planes", defaultMessage: "Planes" },
+  previousPlane: { id: "slideViewer.previousPlane", defaultMessage: "Previous plane" },
+  nextPlane: { id: "slideViewer.nextPlane", defaultMessage: "Next plane" },
   notSlide: {
     id: "slideViewer.notSlide",
     defaultMessage: "This series holds no slide this viewer reads.",
@@ -94,6 +88,10 @@ const magnificationMessage = defineMessage<{ magnification: number }>({
 const zoomMessage = defineMessage<{ zoom: string }>({
   id: "slideViewer.zoom",
   defaultMessage: "Zoom {zoom}",
+});
+const planeMessage = defineMessage<{ plane: number; planes: number }>({
+  id: "slideViewer.plane",
+  defaultMessage: "Plane {plane} of {planes}",
 });
 const scaleMessage = defineMessage<{ micrometres: number }>({
   id: "slideViewer.scale",
@@ -112,15 +110,19 @@ const PAN_PART = 0.2;
 type Status =
   | { kind: "loading" }
   | { kind: "ready" }
-  | { kind: "error"; message: "failed" | "noDecoder" | "notSlide" };
+  | { kind: "error"; message: "failed" | "notSlide" };
 
 interface Cached {
-  readonly bitmap: ImageBitmap;
+  /** None where a sparse level has no tile. */
+  readonly bitmap: ImageBitmap | null;
   readonly bytes: number;
+  readonly level: number;
+  readonly plane: number;
 }
 
 /** What the readouts and test attributes show, updated after each frame. */
 interface Readout {
+  readonly plane: number;
   readonly level: number;
   readonly zoom: number;
   readonly cx: number;
@@ -136,14 +138,15 @@ interface Readout {
 class SlideView {
   readonly element: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
-  private readonly slide: Slide;
+  private readonly source: SlideSource;
   private readonly structure: SlideAssetStructure;
-  private readonly read: (start: number, end: number) => Promise<Uint8Array>;
   /** Millimetres per level-0 pixel, or 1 (world units are pixels) without a scale. */
   readonly mm: number;
+  readonly planes: number;
   camera: SlideCamera = { cx: 0, cy: 0, zoom: 1 };
+  /** The plane shown, of a slide of several (zero-based). */
+  plane = 0;
   private size: CanvasSize = { width: 1, height: 1 };
-  private readonly indexes = new Map<number, Promise<TileIndex>>();
   private readonly cache = new Map<string, Cached>();
   private cached = 0;
   private readonly pending = new Set<string>();
@@ -153,22 +156,16 @@ class SlideView {
   private frame = 0;
   private closed = false;
   private readonly listeners = new Set<() => void>();
-  private readout: Readout = { level: 0, zoom: 1, cx: 0, cy: 0, drawn: 0, failed: 0 };
+  private readout: Readout = { plane: 0, level: 0, zoom: 1, cx: 0, cy: 0, drawn: 0, failed: 0 };
   private fitted = false;
 
-  constructor(
-    element: HTMLDivElement,
-    canvas: HTMLCanvasElement,
-    slide: Slide,
-    structure: SlideAssetStructure,
-    read: (start: number, end: number) => Promise<Uint8Array>,
-  ) {
+  constructor(element: HTMLDivElement, canvas: HTMLCanvasElement, source: SlideSource) {
     this.element = element;
     this.canvas = canvas;
-    this.slide = slide;
-    this.structure = structure;
-    this.read = read;
-    this.mm = structure.mpp ? structure.mpp / 1000 : 1;
+    this.source = source;
+    this.structure = source.structure;
+    this.mm = this.structure.mpp ? this.structure.mpp / 1000 : 1;
+    this.planes = this.structure.planes ?? 1;
   }
 
   // --- ViewportLike, for the shape overlay ---
@@ -250,6 +247,18 @@ class SlideView {
     this.panBy(-x * this.size.width * PAN_PART, -y * this.size.height * PAN_PART);
   }
 
+  /** Shows plane `plane` (clamped), keeping the camera. */
+  setPlane(plane: number): void {
+    const next = Math.min(this.planes - 1, Math.max(0, Math.round(plane)));
+    if (next === this.plane) return;
+    this.plane = next;
+    this.render();
+  }
+
+  private key(tile: TileRef, plane = this.plane): string {
+    return `${plane}/${tileKey(tile)}`;
+  }
+
   // --- Drawing ---
 
   render(): void {
@@ -268,6 +277,15 @@ class SlideView {
     context.fillStyle = "#000";
     context.fillRect(0, 0, this.canvas.width, this.canvas.height);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    // The slide's area: what shows where a sparse level has no tile, or tiles still load.
+    const [left, top] = imageToCanvas(this.camera, this.size, [0, 0]);
+    context.fillStyle = this.source.background;
+    context.fillRect(
+      left,
+      top,
+      this.structure.width * this.camera.zoom,
+      this.structure.height * this.camera.zoom,
+    );
     const levels = this.structure.levels.length;
     const level = levelFor(this.structure, this.camera.zoom, ratio);
     // Smooth when shrinking; past one screen pixel per image pixel, show the pixels.
@@ -277,11 +295,16 @@ class SlideView {
     // Coarser levels first, so finer tiles cover them as they arrive.
     for (let at = levels - 1; at >= level; at--) {
       for (const tile of visibleTiles(this.structure, at, this.camera, this.size)) {
-        const cached = this.cache.get(tileKey(tile));
+        const key = this.key(tile);
+        const cached = this.cache.get(key);
         if (!cached) continue;
         // Least recently used last: touch it.
-        this.cache.delete(tileKey(tile));
-        this.cache.set(tileKey(tile), cached);
+        this.cache.delete(key);
+        this.cache.set(key, cached);
+        if (!cached.bitmap) {
+          if (at === level) drawn++;
+          continue;
+        }
         const [x, y] = imageToCanvas(this.camera, this.size, [tile.x, tile.y]);
         const width = tile.width * this.camera.zoom;
         const height = tile.height * this.camera.zoom;
@@ -294,12 +317,13 @@ class SlideView {
       ...allTiles(this.structure, levels - 1),
       ...(level < levels - 1 ? visibleTiles(this.structure, level, this.camera, this.size) : []),
     ].filter((tile) => {
-      const key = tileKey(tile);
+      const key = this.key(tile);
       return !this.cache.has(key) && !this.pending.has(key) && !this.failed.has(key);
     });
     this.queue = wanted;
     this.pump();
     this.readout = {
+      plane: this.plane,
       level,
       zoom: this.camera.zoom,
       cx: this.camera.cx,
@@ -316,17 +340,18 @@ class SlideView {
   private pump(): void {
     while (this.running < PARALLEL && this.queue.length > 0) {
       const tile = this.queue.shift() as TileRef;
-      const key = tileKey(tile);
+      const plane = this.plane;
+      const key = this.key(tile, plane);
       if (this.cache.has(key) || this.pending.has(key)) continue;
       this.pending.add(key);
       this.running++;
-      this.load(tile)
+      this.load(plane, tile)
         .then((bitmap) => {
           if (this.closed) {
-            bitmap.close();
+            bitmap?.close();
             return;
           }
-          this.store(key, bitmap);
+          this.store(key, bitmap, tile.level, plane);
         })
         .catch((error: unknown) => {
           if (this.closed) return;
@@ -342,49 +367,21 @@ class SlideView {
     }
   }
 
-  private index(level: number): Promise<TileIndex> {
-    let index = this.indexes.get(level);
-    if (!index) {
-      const image = this.slide.levels[level];
-      if (!image) return Promise.reject(new Error(`no level ${level}`));
-      index = tileIndex(this.slide.tiff, image);
-      this.indexes.set(level, index);
-    }
-    return index;
+  private async load(plane: number, tile: TileRef): Promise<ImageBitmap | null> {
+    const encoded = await this.source.tile(plane, tile);
+    return encoded && decodeTile(encoded);
   }
 
-  private async load(tile: TileRef): Promise<ImageBitmap> {
-    const image = this.slide.levels[tile.level];
-    if (!image) throw new Error(`no level ${tile.level}`);
-    const index = await this.index(tile.level);
-    const at = tile.row * index.columns + tile.column;
-    const offset = index.offsets[at] ?? 0;
-    const count = index.counts[at] ?? 0;
-    const data = await this.read(offset, offset + count);
-    const columns = image.tileWidth;
-    // Strips and edge tiles: the rows the data holds.
-    const rows = image.tiled ? image.tileHeight : tile.rows;
-    if (image.codec === "jpeg") return decodeJpeg(tileStream(image, index, data));
-    let raw: Uint8Array;
-    const expected = columns * rows * image.samples;
-    if (image.codec === "raw") raw = data;
-    else if (image.codec === "lzw") raw = lzwDecode(data, expected);
-    else raw = await inflate(data, expected);
-    if (raw.length < expected) throw new Error("a short tile");
-    if (image.predictor) undoPredictor(raw, columns, rows, image.samples);
-    const rgba = toRgba(raw, columns * rows, image.samples);
-    return createImageBitmap(new ImageData(rgba, columns, rows));
-  }
-
-  private store(key: string, bitmap: ImageBitmap): void {
-    const bytes = bitmap.width * bitmap.height * 4;
-    this.cache.set(key, { bitmap, bytes });
+  private store(key: string, bitmap: ImageBitmap | null, level: number, plane: number): void {
+    const bytes = bitmap ? bitmap.width * bitmap.height * 4 : 0;
+    this.cache.set(key, { bitmap, bytes, level, plane });
     this.cached += bytes;
+    const coarsest = this.structure.levels.length - 1;
     for (const [old, entry] of this.cache) {
       if (this.cached <= CACHE_BYTES) break;
-      // The coarsest level stays: it is the backdrop of every view.
-      if (old.startsWith(`${this.structure.levels.length - 1}/`)) continue;
-      entry.bitmap.close();
+      // The coarsest level of the plane shown stays: it is the backdrop of every view.
+      if (entry.level === coarsest && entry.plane === this.plane) continue;
+      entry.bitmap?.close();
       this.cache.delete(old);
       this.cached -= entry.bytes;
     }
@@ -393,68 +390,98 @@ class SlideView {
   close(): void {
     this.closed = true;
     if (this.frame) cancelAnimationFrame(this.frame);
-    for (const { bitmap } of this.cache.values()) bitmap.close();
+    for (const { bitmap } of this.cache.values()) bitmap?.close();
     this.cache.clear();
     this.queue = [];
     this.listeners.clear();
   }
 }
 
-/** A JPEG tile decoded in memory (WebCodecs `ImageDecoder`), as a bitmap. */
-async function decodeJpeg(bytes: Uint8Array): Promise<ImageBitmap> {
-  if (typeof ImageDecoder === "undefined") throw new NoDecoder();
-  const decoder = new ImageDecoder({ data: bytes, type: "image/jpeg" });
-  try {
-    const { image } = await decoder.decode();
+/** A tile decoded in memory, as a bitmap. */
+async function decodeTile(tile: EncodedTile): Promise<ImageBitmap> {
+  if (tile.kind === "raw") {
+    const { data, columns, rows, samples } = tile;
+    if (data.length < columns * rows * samples) throw new Error("a short tile");
+    return createImageBitmap(new ImageData(toRgba(data, columns * rows, samples), columns, rows));
+  }
+  if (tile.kind === "jpeg" && typeof ImageDecoder !== "undefined") {
+    const decoder = new ImageDecoder({ data: tile.bytes, type: "image/jpeg" });
     try {
-      return await createImageBitmap(image);
+      const { image } = await decoder.decode();
+      try {
+        return await createImageBitmap(image);
+      } finally {
+        image.close();
+      }
     } finally {
-      image.close();
+      decoder.close();
     }
-  } finally {
-    decoder.close();
   }
+  return decodeWithCodecs(tile);
 }
 
-class NoDecoder extends Error {}
+/** What the DICOM image loader's decode task gives back. */
+interface DecodedFrame {
+  readonly pixelData: Uint8Array;
+  readonly columns?: number;
+  readonly rows?: number;
+}
 
-/** Inflates a zlib (TIFF Deflate) stream, stopping a little past the bytes a tile holds. */
-async function inflate(data: Uint8Array, expected: number): Promise<Uint8Array> {
-  // A stream of the bytes themselves: plaintext never becomes a Blob (§4.7).
-  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    start(controller) {
-      controller.enqueue(data.slice());
-      controller.close();
+/**
+ * A JPEG (where the browser has no `ImageDecoder`), JPEG 2000 or HTJ2K tile decoded by the DICOM
+ * image loader's codecs in its decode worker (libjpeg-turbo, OpenJPEG, OpenJPH), from memory.
+ */
+async function decodeWithCodecs(tile: Exclude<EncodedTile, { kind: "raw" }>): Promise<ImageBitmap> {
+  await startCornerstone();
+  const jpeg = tile.kind === "jpeg";
+  const frame = (await getWebWorkerManager().executeTask("dicomImageLoader", "decodeTask", {
+    imageFrame: {
+      bitsAllocated: 8,
+      bitsStored: 8,
+      pixelRepresentation: 0,
+      planarConfiguration: 0,
+      samplesPerPixel: jpeg ? 3 : tile.samples,
+      photometricInterpretation: jpeg ? "RGB" : tile.photometric,
+      ...(jpeg ? {} : { columns: tile.columns, rows: tile.rows }),
     },
-  }).pipeThrough(new DecompressionStream("deflate"));
-  const reader = stream.getReader();
-  const out = new Uint8Array(expected);
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done || !value) break;
-    const room = Math.min(value.length, expected - length);
-    out.set(value.subarray(0, room), length);
-    length += room;
-    if (length >= expected) {
-      await reader.cancel();
-      break;
-    }
+    transferSyntax: jpeg ? "1.2.840.10008.1.2.4.50" : tile.transferSyntax,
+    pixelData: tile.bytes,
+    options: { preScale: { enabled: false } },
+    decodeConfig: {},
+  })) as DecodedFrame;
+  const columns = frame.columns ?? (jpeg ? 0 : tile.columns);
+  const rows = frame.rows ?? (jpeg ? 0 : tile.rows);
+  const samples = columns * rows > 0 ? frame.pixelData.length / (columns * rows) : 0;
+  if (!(samples === 1 || samples === 3 || samples === 4)) {
+    throw new Error("a decoded tile of an unexpected size");
   }
-  return out.subarray(0, length);
+  return createImageBitmap(
+    new ImageData(toRgba(frame.pixelData, columns * rows, samples), columns, rows),
+  );
 }
 
-/** `slide` selectors of this slide as the overlay's pixel selectors (frame 0), and back. */
+/**
+ * `slide` selectors of this slide as the overlay's pixel selectors, and back: the plane of a
+ * slide of several is the pixel selector's frame (0 for a slide of one plane).
+ */
 export function slideLayer(outer: ShapeLayer, seriesId: string, assetId: string): ShapeLayer {
   const ours = (target: Target) =>
     target.kind === "series" ? target.id === seriesId : target.id === assetId;
   const toPixel = (selector: Selector): Selector =>
     selector.space === "slide"
-      ? { space: "pixel", frame: 0, ...(selector.geometry && { geometry: selector.geometry }) }
+      ? {
+          space: "pixel",
+          frame: selector.plane ?? 0,
+          ...(selector.geometry && { geometry: selector.geometry }),
+        }
       : selector;
   const toSlide = (selector: Selector): Selector =>
     selector.space === "pixel"
-      ? { space: "slide", ...(selector.geometry && { geometry: selector.geometry }) }
+      ? {
+          space: "slide",
+          ...(selector.frame ? { plane: selector.frame } : {}),
+          ...(selector.geometry && { geometry: selector.geometry }),
+        }
       : selector;
   const targetOf = (key: string) => outer.shapes.find((shape) => shape.key === key)?.target;
   const back = (key: string, selector: Selector) => {
@@ -484,29 +511,34 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
   const drafts = useMemo(() => new Drafts(), []);
   const editingShape = useShapeEditing(drafts);
   const outer = useShapeLayer();
-  const asset = assets.length === 1 ? assets[0] : undefined;
-  const structure = asset?.meta.slide;
+  const [source, setSource] = useState<SlideSource | null>(null);
+  const structure = source?.structure;
+  // The slide's assets, by what identifies them: a new array of the same assets keeps the view.
+  const slideAssets = assets.filter((asset) => asset.meta.slide);
+  const assetsKey = slideAssets.map(({ id, size }) => `${id}:${size}`).join(" ");
+  const latest = useRef(slideAssets);
+  latest.current = slideAssets;
 
   useEffect(() => {
     const host = element.current;
     const surface = canvas.current;
     if (!host || !surface) return;
-    if (!asset || !structure || asset.size === undefined) {
+    if (!assetsKey) {
       setStatus({ kind: "error", message: "notSlide" });
       return;
     }
     let closed = false;
     let current: SlideView | null = null;
-    const ranged = (start: number, end: number) => read(asset.id, start, end);
     const cleanups: (() => void)[] = [];
     (async () => {
-      const slide = await readSlide({ size: asset.size ?? 0, read: ranged });
+      const opened = await slideSource(latest.current, read);
       if (closed) return;
-      if (typeof ImageDecoder === "undefined" && slide.levels.some((l) => l.codec === "jpeg")) {
-        setStatus({ kind: "error", message: "noDecoder" });
+      if (!opened) {
+        setStatus({ kind: "error", message: "notSlide" });
         return;
       }
-      const slideView = new SlideView(host, surface, slide, structure, ranged);
+      const structure = opened.structure;
+      const slideView = new SlideView(host, surface, opened);
       current = slideView;
       slideView.resize();
       const observer = new ResizeObserver(() => slideView.resize());
@@ -573,15 +605,17 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       listen("contextmenu", (event) => event.preventDefault());
 
       setView(slideView);
+      setSource(opened);
       const mm = slideView.mm;
       setShapeView({
         name: "slide",
         viewport: slideView,
         half: () => Number.POSITIVE_INFINITY,
         patient: false,
+        seriesImage: true,
         image: () => ({
-          assetId: asset.id,
-          frame: 0,
+          assetId: opened.assetId,
+          frame: slideView.plane,
           pixels: {
             toWorld: ([x, y]) => [x * mm, y * mm, 0],
             fromWorld: ([x, y]) => [x / mm, y / mm],
@@ -601,15 +635,17 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       for (const cleanup of cleanups) cleanup();
       current?.close();
       setView(null);
+      setSource(null);
       setShapeView(null);
     };
-  }, [asset, structure, read]);
+  }, [assetsKey, read]);
 
   const readout = useSyncExternalStore(view?.subscribe ?? noSubscribe, view?.current ?? noReadout);
   const layer = useMemo(
-    () => (outer && asset ? slideLayer(outer, target.id, asset.id) : outer),
-    [outer, target.id, asset],
+    () => (outer && source ? slideLayer(outer, target.id, source.assetId) : outer),
+    [outer, target.id, source],
   );
+  const planes = structure?.planes ?? 1;
 
   const ready = status.kind === "ready";
   const controls = ready && active;
@@ -627,6 +663,18 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
   useShortcut(panning ? shortcut("right", "arrowright", "right", () => view?.panPart(1, 0)) : null);
   useShortcut(panning ? shortcut("up", "arrowup", "up", () => view?.panPart(0, -1)) : null);
   useShortcut(panning ? shortcut("down", "arrowdown", "down", () => view?.panPart(0, 1)) : null);
+  // A stack's planes: Page Up and Page Down, as a volume's.
+  const stepPlane = (by: number) => view?.setPlane(readout.plane + by);
+  useShortcut(
+    planes > 1 && readout.plane > 0
+      ? shortcut("previous-plane", "pageup", "previousPlane", () => stepPlane(-1))
+      : null,
+  );
+  useShortcut(
+    planes > 1 && readout.plane < planes - 1
+      ? shortcut("next-plane", "pagedown", "nextPlane", () => stepPlane(1))
+      : null,
+  );
 
   const bar = structure?.mpp && ready ? slideScaleBar(structure.mpp, readout.zoom, 120) : undefined;
   const text =
@@ -655,10 +703,32 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
           />
         </ToolbarGroup>
       )}
+      {controls && planes > 1 && (
+        <ToolbarGroup label={intl.formatMessage(messages.planes)} data-guide="slide-planes">
+          <IconButton
+            icon={ChevronUp}
+            label={intl.formatMessage(messages.previousPlane)}
+            onPress={() => stepPlane(-1)}
+            isDisabled={readout.plane <= 0}
+            data-guide="slide-previous-plane"
+          />
+          <span className="px-1 font-mono text-xs tabular-nums" data-guide="slide-plane">
+            {intl.formatMessage(planeMessage, { plane: readout.plane + 1, planes })}
+          </span>
+          <IconButton
+            icon={ChevronDown}
+            label={intl.formatMessage(messages.nextPlane)}
+            onPress={() => stepPlane(1)}
+            isDisabled={readout.plane >= planes - 1}
+            data-guide="slide-next-plane"
+          />
+        </ToolbarGroup>
+      )}
       <div
         ref={element}
         className="absolute inset-0 cursor-crosshair touch-none"
         data-guide="slide-canvas"
+        data-plane={readout.plane}
         data-level={readout.level}
         data-zoom={readout.zoom}
         data-cx={readout.cx}
@@ -713,7 +783,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
 }
 
 const noSubscribe = () => () => {};
-const NO_READOUT: Readout = { level: 0, zoom: 1, cx: 0, cy: 0, drawn: 0, failed: 0 };
+const NO_READOUT: Readout = { plane: 0, level: 0, zoom: 1, cx: 0, cy: 0, drawn: 0, failed: 0 };
 const noReadout = () => NO_READOUT;
 
 function Note({ children, alert = false }: { children: string; alert?: boolean }) {
