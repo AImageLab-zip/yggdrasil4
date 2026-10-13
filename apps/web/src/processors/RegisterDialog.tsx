@@ -105,6 +105,11 @@ const messages = defineMessages({
     id: "processors.problem.unsupportedTrigger",
     defaultMessage: "The descriptor does not support the entry's trigger.",
   },
+  voice: {
+    id: "processors.register.voice",
+    defaultMessage:
+      "A transcription processor receives readers' voices while they dictate, and none of the project's data. It declares that it keeps no audio; register only one whose operator you trust with voices.",
+  },
   confirmFull: {
     id: "processors.register.confirmFull",
     defaultMessage:
@@ -515,6 +520,11 @@ export function RegisterDialog({
                 </SelectItem>
               ))}
             </Select>
+            {descriptor?.descriptor.interaction?.mode === "transcribe" && (
+              <p role="note" className="text-sm text-warn-fg" data-guide="register-voice">
+                <FormattedMessage {...messages.voice} />
+              </p>
+            )}
             {full && (
               <Checkbox
                 isSelected={confirmedFull}

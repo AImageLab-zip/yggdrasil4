@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderEditor, renderInput } from "@yggdrasil/plugin-api/testing";
+import type { ValueTextBody } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
 import { describe, expect, test } from "vitest";
 import { numberValue, textValue } from "../src/index.ts";
@@ -82,6 +83,24 @@ describe("text input", () => {
   });
 });
 
+describe("dictated text (WP-92)", () => {
+  test("keeps the recordings while the text is edited, and lists their assets", async () => {
+    const user = userEvent.setup();
+    const recording = {
+      asset: "0192f0a1-7b1c-7cc2-9a3e-1d2f3a4b5c6d",
+      mediaType: "audio/wav" as const,
+      size: 32044,
+      duration: 1,
+    };
+    const initial: ValueTextBody = { text: "Normal", recordings: [recording] };
+    const onChange = renderInput(textValue, { voice: "transcript-and-audio" }, { initial });
+    await user.type(screen.getByRole("textbox", { name: "Field" }), " study");
+    expect(onChange).toHaveBeenLastCalledWith({ text: "Normal study", recordings: [recording] });
+    expect(textValue.assets?.(initial)).toEqual([recording.asset]);
+    expect(textValue.assets?.({ text: "typed" })).toEqual([]);
+  });
+});
+
 describe("number editor", () => {
   test("sets and clears unit, bounds and whole numbers; empty fields leave the config", async () => {
     const user = userEvent.setup();
@@ -120,5 +139,20 @@ describe("text editor", () => {
     await user.type(screen.getByRole("textbox", { name: "Maximum length" }), "2000{Enter}");
     expect(onChange).toHaveBeenLastCalledWith({ multiline: true, maxLength: 2000 });
     await expectNoAxeViolations();
+  });
+
+  test("keeps readers' voices only when chosen, with a warning (WP-92)", async () => {
+    const user = userEvent.setup();
+    const onChange = renderEditor(textValue, {});
+    expect(
+      (screen.getByRole("radio", { name: "Keep the transcript only" }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(screen.queryByText(/voices are personal data/)).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Keep the transcript and the recording" }));
+    expect(onChange).toHaveBeenLastCalledWith({ voice: "transcript-and-audio" });
+    expect(screen.getByText(/voices are personal data/)).toBeTruthy();
+    await expectNoAxeViolations();
+    await user.click(screen.getByRole("radio", { name: "Keep the transcript only" }));
+    expect(onChange).toHaveBeenLastCalledWith({});
   });
 });

@@ -244,7 +244,7 @@ A classification uses the same envelope with a tiny body, for example `{"choice"
 | Classification | Single choice, multi choice, boolean, ordinal scale (Likert, BI-RADS, PI-RADS) | Buttons, radio, chips, dropdown, keyboard digits |
 | Values | Number with unit, range, date offset, free text, structured text template | Inputs, sliders |
 | Ontology | Term from a code list (SNOMED CT, RadLex subsets loaded by the project) | Searchable combobox |
-| Voice | Audio caption (Opus), optional transcript produced by a processor | Push-to-talk recorder |
+| Voice | Dictated free text (WP-92): the transcript, streamed live by an interactive transcription processor, is the answer; the recording (WAV) is kept only when the task says so | Push-to-talk in the task panel |
 | 2D geometry | Point/landmark, line, angle, box, ellipse, polygon, polyline, freehand | Drawing tools |
 | 3D geometry | 3D landmark, 3D box, oriented box | MPR tools |
 | Segmentation | Labelmap (2D/3D, multi-label), contour set, surface mesh | Brush, eraser, threshold, interpolation |
@@ -357,7 +357,7 @@ There are no passwords and nothing else to remember. **Signing in takes an email
 5. It posts results as annotations (status `proposal` by default) with provenance: processor ID, version, job ID, parameters hash.
 6. It completes or fails the job. States: `queued`, `claimed`, `running`, `uploading`, `succeeded`, `failed`, `expired`, `cancelled`.
 
-**Interactive processors** (WP-86): a processor with the trigger `interactive` answers a member while they work ("AI assist", for example click-to-segment). A **session** is a job like any other (the series' keys granted, a signed statement, as narrow as a per-job job) that the member keeps open: their prompts go to the processor and its results come back over WebSockets, sealed under the job's keys (YGG1 1.5), with the server relaying ciphertext only. Each result is a proposal the member keeps, edits or discards; a kept one is their own work and autosaves. Sessions end on Lock, sign-out, idle, or when either side leaves; the latency of each result is shown. Interactive processors need per-job access.
+**Interactive processors** (WP-86): a processor with the trigger `interactive` answers a member while they work ("AI assist", for example click-to-segment). A **session** is a job like any other (the series' keys granted, a signed statement, as narrow as a per-job job) that the member keeps open: their prompts go to the processor and its results come back over WebSockets, sealed under the job's keys (YGG1 1.5), with the server relaying ciphertext only. Each result is a proposal the member keeps, edits or discards; a kept one is their own work and autosaves. Sessions end on Lock, sign-out, idle, or when either side leaves; the latency of each result is shown. Interactive processors need per-job access. **Dictation** (WP-92) uses the same sessions: on a free-text task bound to a transcription processor, the reader holds push-to-talk, their voice streams to the processor and the text comes back while they speak; the final text is a proposal like any other. A transcription session is granted no keys (it reads nothing of the project), its descriptor declares that it keeps no audio, and readers are told before recording whether the task keeps their voice: keeping recordings is a task setting of the manifest (transcript only by default), audited when it changes.
 
 **Authorization**
 

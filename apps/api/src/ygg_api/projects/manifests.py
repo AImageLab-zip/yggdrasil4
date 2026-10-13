@@ -472,6 +472,21 @@ def _versions(project_id: uuid.UUID) -> Any:
     )
 
 
+def voice_tasks(document: Json | None) -> set[str]:
+    """The tasks that keep readers' voices: free-text tasks whose dictations keep their audio
+    (`voice` `transcript-and-audio`, WP-92). Voices are personal data, so a change is audited."""
+    if not document:
+        return set()
+    return {
+        str(task.get("id"))
+        for task in document.get("tasks", [])
+        if isinstance(task, dict)
+        and str(task.get("type", "")).startswith("ygg.value.text@")
+        and isinstance(task.get("config"), dict)
+        and task["config"].get("voice") == "transcript-and-audio"
+    }
+
+
 router = APIRouter(prefix="/projects/{project_id}/manifests", tags=["projects"])
 
 
@@ -550,6 +565,14 @@ async def publish_manifest(
         object_id=project.id,
         project_id=project.id,
     )
+    if voice_tasks(document) != voice_tasks(previous):
+        await audit.append(
+            db,
+            audit.AuditAction.MANIFEST_VOICE_AUDIO,
+            actor_id=auth.user.id,
+            object_id=project.id,
+            project_id=project.id,
+        )
     await db.commit()
     await db.refresh(row)
     return _info(row, auth.user.id)

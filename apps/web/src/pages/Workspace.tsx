@@ -30,6 +30,7 @@ import { type NextItem, patientAnnotationsQuery, progressQuery } from "../annota
 import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
+import { DictationContext, useDictationHost } from "../annotate/dictation.ts";
 import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
@@ -621,6 +622,13 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     shapes,
     canWrite: canWrite && mode === "annotate",
   });
+  // Dictation (WP-92): transcription processors on the open series' free-text tasks.
+  const dictation = useDictationHost({
+    project,
+    manifest,
+    series: series && { id: series.id, plugin: series.plugin },
+    canWrite: canWrite && mode === "annotate",
+  });
   const labelmapLayer = assist.shownLabelmap
     ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, assist.shownLabelmap] }
     : labelmaps.layer;
@@ -734,58 +742,60 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           <LabelmapLayerContext.Provider value={labelmapLayer}>
             <AssistLayerContext.Provider value={assist.layer}>
               <AssistContext.Provider value={assist}>
-                <WorkspaceShell
-                  header={
-                    <TopBar
-                      project={project}
-                      manifest={manifest}
+                <DictationContext.Provider value={dictation}>
+                  <WorkspaceShell
+                    header={
+                      <TopBar
+                        project={project}
+                        manifest={manifest}
+                        index={index.data}
+                        located={located}
+                      />
+                    }
+                    worklist={worklist}
+                    taskPanel={
+                      <TaskPanel
+                        project={project}
+                        userId={userId}
+                        manifest={manifest}
+                        registry={registry}
+                        item={open}
+                        summary={<ItemSummary located={located} />}
+                        session={session}
+                        sync={sync}
+                        reviews={reviews}
+                        mode={mode}
+                        onModeChange={setMode}
+                        onOpen={openQueued}
+                        onOpenItem={(id) => void navigate({ search: { item: id } })}
+                        queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+                        onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
+                        shapes={shapes}
+                        labelmaps={labelmaps}
+                        media={media}
+                        signal={signals.services}
+                      />
+                    }
+                    // Undo follows annotations by key, so it stays across the images of an item.
+                    undoScope={item ?? ""}
+                    undo={undo}
+                    onGuide={() => startGuide()}
+                  >
+                    <ViewerArea
+                      projectId={project.id}
                       index={index.data}
                       located={located}
+                      entries={entries}
+                      volume={volume}
+                      onVolume={(next) =>
+                        void navigate({
+                          search: { item, asset, ...(next > 0 && { volume: next }) },
+                          replace: true,
+                        })
+                      }
                     />
-                  }
-                  worklist={worklist}
-                  taskPanel={
-                    <TaskPanel
-                      project={project}
-                      userId={userId}
-                      manifest={manifest}
-                      registry={registry}
-                      item={open}
-                      summary={<ItemSummary located={located} />}
-                      session={session}
-                      sync={sync}
-                      reviews={reviews}
-                      mode={mode}
-                      onModeChange={setMode}
-                      onOpen={openQueued}
-                      onOpenItem={(id) => void navigate({ search: { item: id } })}
-                      queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-                      onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
-                      shapes={shapes}
-                      labelmaps={labelmaps}
-                      media={media}
-                      signal={signals.services}
-                    />
-                  }
-                  // Undo follows annotations by key, so it stays across the images of an item.
-                  undoScope={item ?? ""}
-                  undo={undo}
-                  onGuide={() => startGuide()}
-                >
-                  <ViewerArea
-                    projectId={project.id}
-                    index={index.data}
-                    located={located}
-                    entries={entries}
-                    volume={volume}
-                    onVolume={(next) =>
-                      void navigate({
-                        search: { item, asset, ...(next > 0 && { volume: next }) },
-                        replace: true,
-                      })
-                    }
-                  />
-                </WorkspaceShell>
+                  </WorkspaceShell>
+                </DictationContext.Provider>
               </AssistContext.Provider>
             </AssistLayerContext.Provider>
           </LabelmapLayerContext.Provider>

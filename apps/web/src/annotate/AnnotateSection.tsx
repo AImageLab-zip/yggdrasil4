@@ -10,7 +10,7 @@ import {
   type StoredFile,
   useAnnotationServices,
 } from "@yggdrasil/plugin-api";
-import type { Name, Task, Text } from "@yggdrasil/specs";
+import type { Name, Task, Text, ValueTextBody } from "@yggdrasil/specs";
 import { Badge, Button, cn } from "@yggdrasil/ui";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -18,8 +18,10 @@ import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
+import type { AssetParent } from "../upload/sealing.ts";
 import { AssistPanel } from "./AssistPanel.tsx";
 import type { OpenedAnnotation } from "./api.ts";
+import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { Proposals, processorProposals } from "./Proposals.tsx";
@@ -250,6 +252,8 @@ export interface AnnotateSectionProps {
   regionTasks?: (taskId: string) => readonly Task[];
   /** Stores a file attached on the section's target (WP-84); none for readers who may not. */
   attach?: (file: File) => Promise<StoredFile>;
+  /** Where dictation recordings on the section's target are filed (WP-92). */
+  recordParent?: AssetParent;
 }
 
 export function AnnotateSection({
@@ -279,6 +283,7 @@ export function AnnotateSection({
   parents = [],
   regionTasks = () => [],
   attach,
+  recordParent,
 }: AnnotateSectionProps) {
   const intl = useIntl();
   // The panel's services, with file storage on this section's target.
@@ -513,6 +518,16 @@ export function AnnotateSection({
           disabled={!canWrite || !state || !editable(state)}
           density="compact"
         />
+        {task.type.startsWith("ygg.value.text@") && (
+          <DictationPanel
+            task={task}
+            value={values[task.id] as ValueTextBody | undefined}
+            onChange={(body) => onChange(key, task, body)}
+            canWrite={canWrite && !!state && editable(state)}
+            projectId={projectId}
+            parent={recordParent}
+          />
+        )}
         <GuidelineCards
           task={task}
           registry={registry}

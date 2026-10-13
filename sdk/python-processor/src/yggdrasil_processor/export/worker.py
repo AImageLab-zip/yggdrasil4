@@ -75,7 +75,7 @@ from .api import ExportApi
 from .labelmaps import frame_png, restrict
 from .native import LABELMAPS, NATIVE, Names, Parameters, dumps
 from .sinks import DirectorySink, HashSink, HostSink, Sink
-from .tables import Column, Spool, Table
+from .tables import RECORDINGS_SEEN, Column, Spool, Table
 from .zipstream import ZipStream
 
 __all__ = ["DESCRIPTOR", "ExportFailure", "ExportWorker", "WorkerSettings"]
@@ -686,6 +686,10 @@ class _Export:
             return
         if family == "ygg.classification.multi" and isinstance(body.get("choices"), list):
             plan.seen_options.setdefault(task_id, set()).update(str(c) for c in body["choices"])
+        if family == "ygg.value.text" and body.get("recordings"):
+            # Dictation recordings (WP-92) get their column even after the task stopped keeping
+            # voices: they were kept when it did.
+            plan.seen_options.setdefault(task_id, set()).add(RECORDINGS_SEEN)
         plan.tables.setdefault(task_id, Spool()).add(record)
 
     async def load_manifests(self, plan: _Plan) -> None:

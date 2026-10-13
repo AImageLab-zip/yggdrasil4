@@ -162,12 +162,46 @@ export function proposalSelector(
   } as unknown as Selector;
 }
 
-/** The interactive processors bound to each task, from verified descriptors. */
-function interactiveByTask(
+/**
+ * The project's processors and the descriptors that verified against what the admin signed
+ * (WP-48): only those may run. `verifiedKey` changes when the verified set does.
+ */
+export function useVerifiedProcessors(
+  projectId: string,
+  enabled: boolean,
+): {
+  processors: readonly Processor[];
+  verified: ReadonlyMap<string, ProcessorDescriptor>;
+  verifiedKey: string;
+} {
+  const listed = useQuery({ ...processorsQuery(projectId), enabled });
+  const processors = listed.data ?? NONE;
+  const checks = useQueries({
+    queries: processors.map((processor) => ({
+      ...descriptorCheckQuery(projectId, processor),
+      enabled,
+    })),
+  });
+  const verified = new Map<string, ProcessorDescriptor>();
+  processors.forEach((processor, i) => {
+    const check = checks[i]?.data;
+    if (check?.status === "verified") verified.set(processor.id, check.descriptor);
+  });
+  return { processors, verified, verifiedKey: [...verified.keys()].join() };
+}
+
+const NONE: readonly Processor[] = [];
+
+/**
+ * The interactive processors of `mode` bound to each task, from verified descriptors: those the
+ * manifest runs as `interactive`, with per-job access, reading the open series' modality.
+ */
+export function interactiveByTask(
   processors: readonly Processor[],
   manifest: Manifest | undefined,
   verified: ReadonlyMap<string, ProcessorDescriptor>,
   plugin: string | undefined,
+  mode: "segment" | "transcribe",
 ): Map<string, AssistProcessor[]> {
   const byTask = new Map<string, AssistProcessor[]>();
   if (!plugin) return byTask;
@@ -181,7 +215,7 @@ function interactiveByTask(
         processor.status !== "active" ||
         processor.access !== "per-job" ||
         !descriptor.triggers.includes("interactive") ||
-        descriptor.interaction?.mode !== "segment" ||
+        descriptor.interaction?.mode !== mode ||
         !descriptor.inputs.modalities.includes(plugin)
       ) {
         continue;
@@ -211,25 +245,13 @@ export function useAiAssist({
     canWrite &&
     project.status === "active" &&
     !!project.membership?.permissions.includes("jobs.run");
-  const processors = useQuery({ ...processorsQuery(project.id), enabled: canRun });
-  const checks = useQueries({
-    queries: (processors.data ?? []).map((processor) => ({
-      ...descriptorCheckQuery(project.id, processor),
-      enabled: canRun,
-    })),
-  });
-  const verified = new Map<string, ProcessorDescriptor>();
-  (processors.data ?? []).forEach((processor, i) => {
-    const check = checks[i]?.data;
-    if (check?.status === "verified") verified.set(processor.id, check.descriptor);
-  });
-  const verifiedKey = [...verified.keys()].join();
+  const { processors, verified, verifiedKey } = useVerifiedProcessors(project.id, canRun);
   const byTask = useMemo(
     () =>
       canRun
-        ? interactiveByTask(processors.data ?? [], manifest, verified, series?.plugin)
+        ? interactiveByTask(processors, manifest, verified, series?.plugin, "segment")
         : new Map<string, AssistProcessor[]>(),
-    [canRun, processors.data, manifest, verifiedKey, series?.plugin],
+    [canRun, processors, manifest, verifiedKey, series?.plugin],
   );
 
   const [on, setOn] = useState<AssistTask | null>(null);

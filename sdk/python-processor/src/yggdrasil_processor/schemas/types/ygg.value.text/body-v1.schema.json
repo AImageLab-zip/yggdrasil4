@@ -5,6 +5,41 @@
   "description": "Annotation body of `ygg.value.text@1`, carried in the encrypted payload. Free text.",
   "type": "object",
   "required": ["text"],
-  "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 20000 } },
+  "properties": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+    "recordings": {
+      "description": "Since 1.18.0 (WP-92): the recordings of the dictations the reader kept, in order, on a task whose `voice` is `transcript-and-audio`. Each is an encrypted derived asset (format `attachment`), filed under the target as attachments are.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "title": "VoiceRecording",
+        "type": "object",
+        "required": ["asset", "mediaType", "size", "duration"],
+        "properties": {
+          "asset": {
+            "description": "ID of the encrypted asset holding the recording.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+          },
+          "mediaType": {
+            "description": "`audio/wav`: 16-bit PCM, mono, 16 kHz, as the dictation streamed it (`specs/processor/api-v1.md` §6.3).",
+            "const": "audio/wav"
+          },
+          "size": {
+            "description": "The file's size in bytes (plaintext).",
+            "type": "integer",
+            "minimum": 44
+          },
+          "duration": {
+            "description": "Its length in seconds.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
   "additionalProperties": false
 }

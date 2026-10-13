@@ -208,6 +208,15 @@ export async function jobInputs(
       );
     }
   }
+  if (descriptor.interaction?.mode === "transcribe") {
+    // A transcription session (WP-92) hears the reader's voice and reads nothing of the project:
+    // no keys are granted, as the server requires.
+    return {
+      inputs: [],
+      counts: { patient: 0, study: 0, series: 0, asset: 0, annotation: 0 },
+      leftOut: [],
+    };
+  }
   const required = descriptor.inputs.annotations ?? [];
   const refs = new Map<string, { kind: InputKind; ref: ObjectKeyRef }>();
   const leftOut: LeftOut[] = [];

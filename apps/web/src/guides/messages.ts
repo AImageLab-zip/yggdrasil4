@@ -829,6 +829,11 @@ const generated = defineMessages({
     defaultMessage:
       "AI assist opens a session with an interactive processor: click inside the object on a slice (Shift-click outside it), then keep or discard each mask it proposes. Kept masks are yours and save as you go.",
   },
+  "guide.task.dictation": {
+    id: "guide.task.dictation",
+    defaultMessage:
+      "Dictate opens a session with a transcription processor: press and hold the talk button (or Space) while you speak, watch the text appear, release, then keep or discard the text it heard. Kept text joins your answer and saves as you go; the panel says whether your voice is kept.",
+  },
   "guide.task.regionTitle": {
     id: "guide.task.regionTitle",
     defaultMessage: "{task}: region tasks",

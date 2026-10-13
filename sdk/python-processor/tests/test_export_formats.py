@@ -1194,3 +1194,42 @@ def test_geojson_feature_names_its_plane() -> None:
         {},
     )
     assert flat is not None and "plane" not in flat["properties"]
+
+
+def test_dictated_text_columns() -> None:
+    """WP-92: a free-text task that keeps voices lists its recordings; recordings are `.wav`."""
+    from yggdrasil_processor.export import native, tables
+
+    names = [c.name for c in tables.answer_columns(None, "ygg.value.text@1", {})]
+    assert names == ["text"]
+    voiced = {"voice": "transcript-and-audio"}
+    names = [c.name for c in tables.answer_columns(None, "ygg.value.text@1", voiced)]
+    assert names == ["text", "text.recordings"]
+    # Recordings kept before the task stopped keeping voices still get their column.
+    later = tables.answer_columns(None, "ygg.value.text@1", {}, {tables.RECORDINGS_SEEN})
+    assert [c.name for c in later] == ["text", "text.recordings"]
+    asset = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d79"
+    body = {
+        "text": "Normal study.",
+        "recordings": [{"asset": asset, "mediaType": "audio/wav", "size": 32044, "duration": 1}],
+    }
+    values = tables.answer_values(
+        None, "ygg.value.text@1", voiced, body, {}, {asset: "annotations/assets/x.wav"}
+    )
+    assert values == {
+        "text": "Normal study.",
+        "text.recordings": [
+            {
+                "mediaType": "audio/wav",
+                "size": 32044,
+                "duration": 1,
+                "asset": asset,
+                "path": "annotations/assets/x.wav",
+            }
+        ],
+    }
+    assert tables.answer_values(None, "ygg.value.text@1", voiced, {"text": "x"}, {}) == {
+        "text": "x"
+    }
+    meta = {"kind": "asset", "format": "attachment", "mediaType": "audio/wav"}
+    assert native.asset_suffix(meta) == ".wav"

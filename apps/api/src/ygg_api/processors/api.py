@@ -44,6 +44,7 @@ from ygg_api.data.models import Asset, AssetState, KeyMode, Patient, Series, Stu
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.exports import instance
+from ygg_api.processors.inputs import transcribes
 from ygg_api.processors.models import (
     LEASED,
     Deployment,
@@ -702,7 +703,8 @@ async def _try_claim(
         await db.rollback()
         return None
     objects = await lease_objects(db, project, job, storage, settings)
-    if not objects:
+    # A transcription session reads nothing (WP-92); other jobs read something.
+    if not objects and not transcribes(processor.descriptor):
         # Everything it would read was deleted since it was queued.
         job.status = JobStatus.CANCELLED
         await audit.append(

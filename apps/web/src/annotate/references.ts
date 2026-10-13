@@ -119,24 +119,44 @@ export async function attachFile(
 ): Promise<StoredFile> {
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("too-large");
   const mediaType = mediaTypeOf(file);
+  let plaintext: Uint8Array<ArrayBuffer>;
+  try {
+    plaintext = new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    throw new Error(slugOf(error));
+  }
+  const asset = await storeBytes(queryClient, projectId, parent, plaintext, mediaType);
+  return { asset, name: safeFileName(file.name), mediaType, size: file.size };
+}
+
+/**
+ * Encrypts `plaintext` on this device and stores it as a derived asset (format `attachment`)
+ * filed under `parent`; returns its ID. Attachments (WP-84) and dictation recordings (WP-92)
+ * are stored so. A key epoch that changed meanwhile is fetched and the bytes sealed again under
+ * a new asset ID. Errors are problem slugs for the reader.
+ */
+export async function storeBytes(
+  queryClient: QueryClient,
+  projectId: string,
+  parent: AssetParent,
+  plaintext: Uint8Array<ArrayBuffer>,
+  mediaType: string,
+): Promise<string> {
   const meta: AssetMeta = { kind: "asset", format: "attachment", mediaType };
   try {
-    const plaintext = new Uint8Array(await file.arrayBuffer());
     const attempt = async (id: string) => {
       // The worker takes the buffer it seals: keep this one for a second attempt.
       const source = await sealAssetSource(projectId, parent, plaintext.slice(), meta, id);
       await uploadAssets(projectId, [{ ...source, slot: { ...source.slot, role: "derived" } }]);
       return id;
     };
-    let asset: string;
     try {
-      asset = await attempt(uuidv7());
+      return await attempt(uuidv7());
     } catch (error) {
       if (!isProblem(error, "stale-epoch")) throw error;
       await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
-      asset = await attempt(uuidv7());
+      return await attempt(uuidv7());
     }
-    return { asset, name: safeFileName(file.name), mediaType, size: file.size };
   } catch (error) {
     throw new Error(slugOf(error));
   }

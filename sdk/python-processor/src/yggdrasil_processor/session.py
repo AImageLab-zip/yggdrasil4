@@ -22,6 +22,20 @@ a coroutine function), one message at a time, in order::
 
 The ``segment`` mode's messages (``prompt``, ``mask``, ``error``) have helpers here:
 :class:`Prompt`, :func:`mask_message`, :func:`encode_mask` and :func:`decode_mask`.
+
+The ``transcribe`` mode (WP-92: live dictation) has :class:`AudioChunk`, :func:`partial_message`,
+:func:`final_message` and, for most processors, :func:`transcription_handler`, which gathers each
+utterance's audio and calls a function with it: often enough for partial text while the member
+speaks, and once more for the final text when they release push-to-talk::
+
+    def transcribe(session: Session, pcm: bytes, final: bool) -> str:
+        return model.transcribe(pcm16_to_float(pcm), ...)
+
+    handle = transcription_handler(transcribe)
+    ygg-processor serve module:handle …
+
+A transcription session reads nothing of the project and receives the member's voice: keep none
+of it (the descriptor's ``interaction.retainsAudio`` says so, and members are told).
 """
 
 from __future__ import annotations
@@ -34,7 +48,11 @@ from typing import Any, Protocol
 from .job import Job
 
 __all__ = [
+    "MAX_CHUNK_BYTES",
     "MAX_MESSAGE_BYTES",
+    "MAX_UTTERANCE_SECONDS",
+    "SAMPLE_RATE",
+    "AudioChunk",
     "Message",
     "Prompt",
     "PromptPoint",
@@ -44,7 +62,10 @@ __all__ = [
     "decode_mask",
     "encode_mask",
     "error_message",
+    "final_message",
     "mask_message",
+    "partial_message",
+    "transcription_handler",
 ]
 
 MAX_MESSAGE_BYTES = 1 << 20
@@ -249,9 +270,107 @@ def mask_message(
     return Message.of("mask", encode_mask(mask, width, height), **fields)
 
 
-def error_message(text: str, request: int | None = None) -> Message:
-    """An ``error``: what the processor could not answer (``request``: the prompt's ``id``)."""
+def error_message(
+    text: str, request: int | None = None, *, utterance: int | None = None
+) -> Message:
+    """An ``error``: what the processor could not answer (``request``: the prompt's ``id``;
+    ``utterance``: the utterance's, in the ``transcribe`` mode)."""
     fields: dict[str, Any] = {"message": text[:2000]}
     if request is not None:
         fields["id"] = request
+    if utterance is not None:
+        fields["utterance"] = utterance
     return Message.of("error", **fields)
+
+
+# --- The `transcribe` mode ---------------------------------------------------------------------
+
+SAMPLE_RATE = 16_000
+"""Audio of the ``transcribe`` mode: 16-bit signed little-endian PCM, mono, at this rate."""
+MAX_CHUNK_BYTES = 64_000
+"""The most audio one ``audio`` message carries: two seconds."""
+MAX_UTTERANCE_SECONDS = 300
+"""The longest utterance (`api-v1.md` §6.3): five minutes."""
+
+
+def _positive(value: Any, what: str, low: int) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < low:
+        raise MessageError(f"{what} is an integer from {low}")
+    return value
+
+
+@dataclass(frozen=True)
+class AudioChunk:
+    """An ``audio`` message of the ``transcribe`` mode: PCM samples of one utterance."""
+
+    utterance: int
+    chunk: int
+    pcm: bytes
+    """16-bit signed little-endian samples, mono, at :data:`SAMPLE_RATE`."""
+
+    @property
+    def seconds(self) -> float:
+        return len(self.pcm) / 2 / SAMPLE_RATE
+
+    @classmethod
+    def of(cls, message: Message) -> AudioChunk:
+        if message.type != "audio":
+            raise MessageError(f"a {message.type} message is not audio")
+        if len(message.body) % 2 or len(message.body) > MAX_CHUNK_BYTES:
+            raise MessageError(f"audio is an even number of bytes, at most {MAX_CHUNK_BYTES}")
+        return cls(
+            utterance=_positive(message.header.get("utterance"), "utterance", 1),
+            chunk=_positive(message.header.get("chunk"), "chunk", 0),
+            pcm=message.body,
+        )
+
+
+def utterance_of(message: Message) -> int:
+    """The utterance an ``end`` (or ``audio``) message is about."""
+    return _positive(message.header.get("utterance"), "utterance", 1)
+
+
+def partial_message(utterance: int, text: str) -> Message:
+    """The text heard so far in ``utterance``, replacing the previous partial."""
+    return Message.of("partial", utterance=utterance, text=text[:20_000])
+
+
+def final_message(utterance: int, text: str) -> Message:
+    """``utterance``'s text, once the member ended it: the last message about it."""
+    return Message.of("final", utterance=utterance, text=text[:20_000])
+
+
+Transcribe = Callable[[Session, bytes, bool], str]
+"""A transcription function: the session, every sample of the utterance so far and whether it
+ended (the final text) or not (a partial); returns the text."""
+
+
+def transcription_handler(transcribe: Transcribe, *, partial_every: float = 0.5) -> SessionHandler:
+    """A ``transcribe`` mode handler around ``transcribe``: it gathers each utterance's audio in
+    memory (dropped once its final text is sent, and with the session), answers with a partial
+    after every ``partial_every`` seconds of new audio, and with the final text on ``end``. Audio
+    past :data:`MAX_UTTERANCE_SECONDS` is refused with an ``error``. The handler runs one message
+    at a time, so ``transcribe`` may be slow: audio waits in order."""
+
+    def handle(session: Session, message: Message) -> Message | None:
+        held: dict[int, bytearray] = session.state.setdefault("utterances", {})
+        heard: dict[int, float] = session.state.setdefault("heard", {})
+        if message.type == "audio":
+            chunk = AudioChunk.of(message)
+            pcm = held.setdefault(chunk.utterance, bytearray())
+            if (len(pcm) + len(chunk.pcm)) / 2 / SAMPLE_RATE > MAX_UTTERANCE_SECONDS:
+                return error_message("The utterance is too long.", utterance=chunk.utterance)
+            pcm.extend(chunk.pcm)
+            seconds = len(pcm) / 2 / SAMPLE_RATE
+            if seconds - heard.get(chunk.utterance, 0.0) < partial_every:
+                return None
+            heard[chunk.utterance] = seconds
+            return partial_message(chunk.utterance, transcribe(session, bytes(pcm), False))
+        if message.type == "end":
+            utterance = utterance_of(message)
+            pcm = held.pop(utterance, bytearray())
+            heard.pop(utterance, None)
+            return final_message(utterance, transcribe(session, bytes(pcm), True))
+        return None
+
+    return handle

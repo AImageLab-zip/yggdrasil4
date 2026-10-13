@@ -38,7 +38,16 @@ export function regionParents(
  */
 export function isRegionField(task: Task, registry: PluginRegistry): boolean {
   const type = registry.annotationType(task.type);
-  return type !== undefined && !type.shape && !type.assets;
+  return type !== undefined && !type.shape && !holdsFiles(type);
+}
+
+/**
+ * Whether a type's answer is a file (a mask, attached files) rather than a value a form control
+ * holds. Not every type that references assets: a free-text answer may list its dictation
+ * recordings (WP-92) and is still typed in a field.
+ */
+export function holdsFiles(type: { readonly id: string; readonly labelmap?: unknown }): boolean {
+  return type.labelmap !== undefined || type.id.startsWith("ygg.attachment.");
 }
 
 /** The reader's current answers in `slots`, for show-if conditions on any target. */

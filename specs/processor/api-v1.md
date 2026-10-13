@@ -122,7 +122,7 @@ An interactive processor (descriptor trigger `interactive`, with `interaction`; 
 
 ### 6.1 Creating and claiming
 
-- The member's client creates the job with `session: true` (`job-create-request`) on one series target, with parameters (an empty object when the descriptor has none: the session key derives from their key, specs/ygg1 §4.4), the statement and the per-job grants of the series' inputs, as for any per-job job. The server refuses a session for a processor whose descriptor has no `interaction` (422 `not-interactive`) and one without parameters (422 `parameters-required`).
+- The member's client creates the job with `session: true` (`job-create-request`) on one series target, with parameters (an empty object when the descriptor has none: the session key derives from their key, specs/ygg1 §4.4), the statement and the per-job grants of the series' inputs, as for any per-job job. A `transcribe` session (since 1.18.0) reads nothing of the project: its job has no inputs, so its grants are empty; the series names where the member works, for the site and the audit. The server refuses a session for a processor whose descriptor has no `interaction` (422 `not-interactive`) and one without parameters (422 `parameters-required`).
 - A processor that serves sessions claims with `session: true`; one that runs batch jobs claims without it, and never receives a session. The lease says `session: true`. The processor verifies the statement, opens the parameters and the inputs as for any job, reports the job `running` (a heartbeat), and connects (below). It keeps sending heartbeats while the session lasts.
 - **A session never runs twice.** A session whose lease expires is cancelled, not requeued; a queued session whose member has not been connected for the server's idle time (`YGG_SESSION_IDLE_SECONDS`, 300 s by default) is cancelled.
 
@@ -160,3 +160,16 @@ where `header` is `h` bytes of UTF-8 JSON, an object with a string `type`, and `
 | `error` | processor | `id` (the prompt's, if any) and `message` | none |
 
 The member's client shows a mask as a proposal, which the member keeps (on a labelmap task, painted on that slice of the mask with the chosen label; on a polygon task, its outline as a new polygon), edits or discards. A processor's results are not signed (specs/ygg1 §4.4): once kept, they are the member's own work.
+
+**`transcribe` mode** (since 1.18.0, WP-92). The member dictates while holding push-to-talk; each press is an **utterance**, numbered from 1. Audio is 16-bit signed little-endian PCM, mono, at 16,000 samples a second, sent as it is captured (about every quarter of a second).
+
+| Type | From | Header | Body |
+| --- | --- | --- | --- |
+| `ready` | processor | `{"type": "ready"}`: its first message | none |
+| `audio` | member | `utterance` (a positive integer, increasing), `chunk` (from 0, increasing within the utterance) | PCM samples, an even number of bytes, at most 64,000 (2 s) |
+| `end` | member | `utterance`: the member released push-to-talk; nothing more comes for it | none |
+| `partial` | processor | `utterance`, `text`: the whole text heard so far in the utterance, which replaces the previous partial | none |
+| `final` | processor | `utterance`, `text`: the utterance's text, once it has its `end`; its last message about the utterance | none |
+| `error` | processor | `utterance` (if any) and `message` | none |
+
+The member's client shows partial text while the member speaks and the final text as a proposal, which the member keeps on the task (appended to the answer, then edited like any text) or discards. Keeping the recording is the task's setting, never the processor's (`ygg.value.text@1` `voice`): with `transcript-and-audio` the member's client keeps the utterance's samples and, when the member keeps the text, stores them as an encrypted WAV derived asset the answer lists. The processor declares that it keeps no audio (descriptor `interaction.retainsAudio`, false). An utterance lasts at most 5 minutes.

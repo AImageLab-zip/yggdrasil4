@@ -13,6 +13,7 @@ import {
 import type { ProcessorDescriptor } from "@yggdrasil/specs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ProjectLog, person, sync, worker } from "../crypto/testing.ts";
+import type { ScopeWorker } from "./inputs.ts";
 
 // Review finding M3 (WP-49): a per-job processor receives only what verifiably lies inside its
 // target, whatever the server's listings say.
@@ -207,5 +208,23 @@ describe("job inputs", () => {
       id: otherSeries.id,
       reason: "authentication-failed",
     });
+  });
+
+  it("grants nothing to a transcription session: it hears the voice only (WP-92)", async () => {
+    routes.clear();
+    const transcribe = {
+      ...DESCRIPTOR,
+      inputs: { level: "series", modalities: ["ygg.volume@1"] },
+      triggers: ["interactive"],
+      interaction: { mode: "transcribe", retainsAudio: false },
+    } as unknown as ProcessorDescriptor;
+    const none = { types: new Map(), worker: {} as ScopeWorker };
+    const scope = await jobInputs("p", transcribe, [{ kind: "series", id: "s" }], none);
+    expect(scope).toEqual({
+      inputs: [],
+      counts: { patient: 0, study: 0, series: 0, asset: 0, annotation: 0 },
+      leftOut: [],
+    });
+    await expect(jobInputs("p", transcribe, [{ kind: "study", id: "s" }], none)).rejects.toThrow();
   });
 });

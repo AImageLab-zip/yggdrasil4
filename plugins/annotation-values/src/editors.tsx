@@ -1,6 +1,6 @@
 import type { ConfigEditorProps } from "@yggdrasil/plugin-api";
 import type { ValueNumberConfig, ValueTextConfig } from "@yggdrasil/specs";
-import { Checkbox, NumberField, TextField } from "@yggdrasil/ui";
+import { Checkbox, NumberField, Radio, RadioGroup, TextField } from "@yggdrasil/ui";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { TEXT_MAX } from "./inputs.tsx";
 
@@ -16,6 +16,22 @@ const messages = defineMessages({
   integer: { id: "values.wholeNumbersOnly", defaultMessage: "Whole numbers only" },
   multiline: { id: "values.multiline", defaultMessage: "Several lines" },
   maxLength: { id: "values.maxLengthLabel", defaultMessage: "Maximum length" },
+  voice: { id: "values.voice", defaultMessage: "Dictation" },
+  voiceHelp: {
+    id: "values.voiceHelp",
+    defaultMessage:
+      "When a transcription processor is bound to this task, readers may dictate the text.",
+  },
+  transcript: { id: "values.voice.transcript", defaultMessage: "Keep the transcript only" },
+  transcriptAndAudio: {
+    id: "values.voice.transcriptAndAudio",
+    defaultMessage: "Keep the transcript and the recording",
+  },
+  voiceWarning: {
+    id: "values.voice.warning",
+    defaultMessage:
+      "Readers' voices are personal data. Each kept dictation's recording is stored encrypted with the answer and exported with it; readers are told before they record, and the change is audited. Turning this off later deletes no recording.",
+  },
 });
 
 const maxLengthHelp = defineMessage<{ max: number }>({
@@ -96,6 +112,31 @@ export function TextEditor({ value, onChange }: ConfigEditorProps<ValueTextConfi
         formatOptions={{ maximumFractionDigits: 0, useGrouping: false }}
         className="w-40"
       />
+      <RadioGroup
+        label={intl.formatMessage(messages.voice)}
+        description={intl.formatMessage(messages.voiceHelp)}
+        value={value.voice ?? "transcript"}
+        onChange={(voice) =>
+          onChange(
+            withOptional(
+              value,
+              "voice",
+              voice === "transcript-and-audio" ? "transcript-and-audio" : undefined,
+            ),
+          )
+        }
+        data-guide="text-voice"
+      >
+        <Radio value="transcript">{intl.formatMessage(messages.transcript)}</Radio>
+        <Radio value="transcript-and-audio">
+          {intl.formatMessage(messages.transcriptAndAudio)}
+        </Radio>
+      </RadioGroup>
+      {value.voice === "transcript-and-audio" && (
+        <p role="note" className="text-sm text-warn-fg" data-guide="text-voice-warning">
+          {intl.formatMessage(messages.voiceWarning)}
+        </p>
+      )}
     </div>
   );
 }

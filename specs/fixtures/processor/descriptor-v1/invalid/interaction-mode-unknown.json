@@ -32,7 +32,7 @@
   },
   "triggers": ["interactive"],
   "interaction": {
-    "mode": "transcribe"
+    "mode": "track"
   },
   "access": "per-job"
 }

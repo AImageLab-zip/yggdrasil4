@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import json
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, cast
@@ -14,15 +16,22 @@ import httpx2
 import pytest
 from fake_api import DESCRIPTOR_BYTES, FakeApi
 
-from yggdrasil_processor import Message, Prompt, Runner, Session
+from yggdrasil_processor import AudioChunk, Message, Prompt, Runner, Session, transcription_handler
 from yggdrasil_processor.crypto import open_session_message, seal_session_message, session_key
 from yggdrasil_processor.session import (
+    MAX_CHUNK_BYTES,
+    MAX_UTTERANCE_SECONDS,
+    SAMPLE_RATE,
     MessageError,
     decode_mask,
     encode_mask,
     error_message,
+    final_message,
     mask_message,
+    partial_message,
 )
+
+EXAMPLES = Path(__file__).parents[1] / "examples"
 
 # --- Framing and helpers -----------------------------------------------------------------------
 
@@ -302,3 +311,122 @@ def test_serving_needs_a_session(tmp_path: Path) -> None:
             state_path=tmp_path / "t.json",
             api=httpx2.AsyncClient(),
         )
+
+
+# --- The `transcribe` mode (WP-92) -------------------------------------------------------------
+
+
+def test_audio_chunks_are_checked() -> None:
+    chunk = AudioChunk.of(Message.of("audio", b"\x01\x00" * 8000, utterance=2, chunk=5))
+    assert (chunk.utterance, chunk.chunk, chunk.seconds) == (2, 5, 0.5)
+    for header, body in (
+        ({"utterance": 0, "chunk": 0}, b""),
+        ({"utterance": 1, "chunk": -1}, b""),
+        ({"utterance": True, "chunk": 0}, b""),
+        ({"utterance": 1, "chunk": 0}, b"\x00"),
+        ({"utterance": 1, "chunk": 0}, bytes(MAX_CHUNK_BYTES + 2)),
+    ):
+        with pytest.raises(MessageError):
+            AudioChunk.of(Message.of("audio", body, **header))
+    with pytest.raises(MessageError):
+        AudioChunk.of(Message.of("end", utterance=1))
+    assert partial_message(3, "so far").header == {
+        "type": "partial",
+        "utterance": 3,
+        "text": "so far",
+    }
+    assert final_message(3, "done").header == {"type": "final", "utterance": 3, "text": "done"}
+    assert error_message("no", utterance=4).header == {
+        "type": "error",
+        "message": "no",
+        "utterance": 4,
+    }
+
+
+def test_the_transcription_handler_answers_partials_and_finals() -> None:
+    calls: list[tuple[int, bool]] = []
+
+    def transcribe(session: Session, pcm: bytes, final: bool) -> str:
+        calls.append((len(pcm), final))
+        return f"{len(pcm) // 2} samples{' (final)' if final else ''}"
+
+    handle = transcription_handler(transcribe, partial_every=0.5)
+    session = Session(job=cast("Any", None))
+    quarter = bytes(8000)  # a quarter of a second
+    answers = [
+        handle(session, Message.of("audio", quarter, utterance=1, chunk=n)) for n in range(5)
+    ]
+    assert [a and a.header for a in answers] == [
+        None,
+        {"type": "partial", "utterance": 1, "text": "8000 samples"},
+        None,
+        {"type": "partial", "utterance": 1, "text": "16000 samples"},
+        None,
+    ]
+    final = handle(session, Message.of("end", utterance=1))
+    assert final is not None
+    assert final.header == {"type": "final", "utterance": 1, "text": "20000 samples (final)"}
+    # The utterance's audio is dropped once its final text is out.
+    assert session.state["utterances"] == {}
+    assert calls == [(16000, False), (32000, False), (40000, True)]
+    assert handle(session, Message.of("ready")) is None
+    # Five minutes at most.
+    session.state["utterances"][2] = bytearray(MAX_UTTERANCE_SECONDS * SAMPLE_RATE * 2)
+    too_long = handle(session, Message.of("audio", quarter, utterance=2, chunk=0))
+    assert too_long is not None and too_long.type == "error"
+    assert too_long.header["utterance"] == 2
+
+
+def _scripted() -> Any:
+    sys.path.insert(0, str(EXAMPLES / "scripted-captions"))
+    try:
+        return importlib.import_module("scripted_captions")
+    finally:
+        sys.path.pop(0)
+
+
+def test_a_transcription_session_reads_nothing_and_streams_text(tmp_path: Path) -> None:
+    """A `transcribe` session's lease holds no objects (api-v1 §6.3); the scripted test
+    processor answers audio with partial text and the end with the whole script."""
+    scripted = _scripted()
+    fake = FakeApi()
+    job = session_job(fake)
+    lease = fake.queue[-1]
+    lease["objects"] = []
+    lease["statement"] = fake.job_statement(lease)
+    member = Member(fake, job)
+    second = bytes(32000)
+
+    async def scenario() -> None:
+        runner = serving(fake, scripted.handle, member, tmp_path)
+        task = asyncio.ensure_future(runner.run(max_jobs=1))
+        await until(lambda: len(member.outbox) == 1)
+        for n in range(3):
+            member.prompt(Message.of("audio", second, utterance=1, chunk=n))
+        member.prompt(Message.of("end", utterance=1))
+        await until(lambda: len(member.outbox) == 5)
+        member.end()
+        await task
+
+    asyncio.run(scenario())
+    ready, *partials, final = member.received()
+    assert ready.type == "ready"
+    words = scripted.SCRIPT.split()
+    assert [(m.type, m.header["text"]) for m in partials] == [
+        ("partial", " ".join(words[:2])),
+        ("partial", " ".join(words[:4])),
+        ("partial", " ".join(words[:6])),
+    ]
+    assert (final.type, final.header["utterance"], final.header["text"]) == (
+        "final",
+        1,
+        scripted.SCRIPT,
+    )
+    assert fake.status[job] == "succeeded"
+
+
+def test_the_example_descriptors_are_interactive() -> None:
+    for name, mode in (("region-grow", "segment"), ("scripted-captions", "transcribe")):
+        descriptor = json.loads((EXAMPLES / name / "descriptor.json").read_text("utf-8"))
+        assert descriptor["triggers"] == ["interactive"]
+        assert descriptor["interaction"]["mode"] == mode

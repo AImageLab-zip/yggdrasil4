@@ -1,0 +1,378 @@
+/**
+ * Voice captions (WP-92): live dictation with the SDK's scripted test processor
+ * (`sdk/python-processor/examples/scripted-captions`, `ygg-processor serve`) and Chromium's fake
+ * microphone (a tone), against the suite's API.
+ *
+ * On a free-text task that keeps transcripts only, the reader opens a session, holds the talk
+ * button and sees the text arrive while speaking, releases, keeps the final text (autosaved) and
+ * no audio is stored anywhere. On a task that keeps voices, the kept dictation's recording is an
+ * encrypted WAV asset the answer lists, which plays back in the panel after a reload and is
+ * exported with the answer.
+ */
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { ok } from "../../../scripts/seed/client.ts";
+import { expectNoViolations } from "./axe.ts";
+import { API_PORT, apiEnv, WEB_URL } from "./env.ts";
+import { type E2eDescriptor, FreshProject } from "./fresh.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { openSeries, uploadPhantom } from "./phantom.ts";
+import { enableViewerHooks, LOCAL_SERVICES_ARGS } from "./viewer.ts";
+
+const root = new URL("../../..", import.meta.url).pathname;
+const EXAMPLE = `${root}sdk/python-processor/examples/scripted-captions`;
+const DESCRIPTOR_FILE = `${EXAMPLE}/descriptor.json`;
+const SCRIPT = "Hypodense lesion in segment four, about two centimetres.";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
+      layout: "mpr",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [
+    {
+      id: "finding",
+      name: "Finding",
+      type: "ygg.value.text@1",
+      level: "series",
+      modality: "ct",
+    },
+    {
+      id: "report",
+      name: "Report",
+      type: "ygg.value.text@1",
+      level: "series",
+      modality: "ct",
+      config: { multiline: true, voice: "transcript-and-audio" },
+    },
+  ],
+  processors: [
+    {
+      id: "captions",
+      trigger: "interactive",
+      access: "per-job",
+      outputs: [
+        { output: "caption", task: "finding" },
+        { output: "caption", task: "report" },
+      ],
+    },
+  ],
+});
+
+test.use({
+  launchOptions: {
+    args: [
+      ...LOCAL_SERVICES_ARGS,
+      // A fake microphone (a beep) that the page may use without a prompt.
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+      "--autoplay-policy=no-user-gesture-required",
+    ],
+  },
+  permissions: ["microphone"],
+});
+
+/** Opens a session on a task's dictation panel and waits until the processor is ready. */
+async function openDictation(task: Locator): Promise<Locator> {
+  const panel = task.locator('[data-guide="dictation"]');
+  await panel.locator('[data-guide="dictation-toggle"]').click();
+  await expect(panel.locator('[data-guide="dictation-status"]')).toHaveAttribute(
+    "data-status",
+    "ready",
+    { timeout: 60_000 },
+  );
+  return panel;
+}
+
+/** Holds the talk button until the text heard so far shows, then releases it. */
+async function dictate(page: Page, panel: Locator): Promise<void> {
+  const talk = panel.locator('[data-guide="dictation-talk"]');
+  await talk.hover();
+  await page.mouse.down();
+  await expect(talk).toHaveAttribute("data-talking", "true");
+  // Partial text arrives while the reader still speaks: a word per half second of audio.
+  await expect(panel.locator('[data-guide="dictation-partial"]')).toContainText(
+    "Hypodense lesion",
+    { timeout: 30_000 },
+  );
+  await expect(talk).toHaveAttribute("data-talking", "true");
+  await page.mouse.up();
+  await expect(panel.locator('[data-guide="dictation-proposal"]')).toContainText(SCRIPT, {
+    timeout: 30_000,
+  });
+}
+
+test("dictation: live text, kept text autosaved, voices kept only where the task says", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+  await page.addInitScript(enableViewerHooks);
+
+  const { project } = await FreshProject.createActive("captions", MANIFEST, ["Modena"]);
+  const bytes = readFileSync(DESCRIPTOR_FILE);
+  await project.registerProcessor(
+    "captions",
+    JSON.parse(bytes.toString("utf8")) as E2eDescriptor,
+    undefined,
+    bytes,
+  );
+  const keys = testInfo.outputPath("processor-keys.json");
+  const settings = project.processorSettings(keys);
+  const work = testInfo.outputPath("work");
+  mkdirSync(work, { recursive: true });
+
+  let processor: ChildProcess | undefined;
+  let log = "";
+  try {
+    processor = spawn(
+      "uv",
+      ["run", "ygg-processor", "serve", "scripted_captions:handle", "--wait", "5"],
+      {
+        cwd: EXAMPLE,
+        env: {
+          ...process.env,
+          YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
+          YGG_PROCESSOR_ID: settings.id,
+          YGG_PROCESSOR_TOKEN: settings.token,
+          YGG_PROCESSOR_KEYS: keys,
+          YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR_FILE,
+          YGG_PROCESSOR_ROOT: settings.root,
+          YGG_PROCESSOR_STATE: testInfo.outputPath("processor-state.json"),
+          YGG_PROCESSOR_WORK_DIR: work,
+        },
+      },
+    );
+    processor.stdout?.on("data", (data: Buffer) => {
+      log += data.toString();
+    });
+    processor.stderr?.on("data", (data: Buffer) => {
+      log += data.toString();
+    });
+
+    await signInWithOtp(page, project.admin.email);
+    await unlockWithDeviceKey(page, project.admin.device);
+    await uploadPhantom(page, project, testInfo, "CAP-001");
+    await page.goto("/");
+    await unlockWithDeviceKey(page, project.admin.device);
+    const seriesId = await openSeries(page, project);
+    const finding = page.locator('[data-guide="task-finding"]');
+    const report = page.locator('[data-guide="task-report"]');
+    const { api } = project.admin.session;
+    /** Every derived asset of the project, read from the database (no route lists them). */
+    const derivedAssets = () => {
+      const script =
+        "import json, os, sys, psycopg\n" +
+        "url = os.environ['YGG_DATABASE_URL'].replace('+psycopg', '')\n" +
+        "with psycopg.connect(url) as db:\n" +
+        '    rows = db.execute("select id::text from assets where project_id = %s' +
+        " and role = 'derived' order by id\", (sys.argv[1],)).fetchall()\n" +
+        "print(json.dumps([row[0] for row in rows]))\n";
+      return JSON.parse(
+        execFileSync("uv", ["run", "--quiet", "python", "-c", script, project.id], {
+          cwd: root,
+          env: { ...process.env, ...apiEnv },
+          encoding: "utf8",
+        }),
+      ) as string[];
+    };
+    const answerOf = async (task: string) =>
+      (await project.annotations(seriesId)).find(({ row }) => row.task.startsWith(`${task}@`));
+
+    await test.step("transcript only: the panel says the voice is not kept", async () => {
+      await expect(finding.locator('[data-guide="dictation-voice"]')).toHaveText(
+        "Your voice is sent to the processor, which receives no images and declares it keeps no audio. Only the text is kept.",
+      );
+      await expect(report.locator('[data-guide="dictation-voice"]')).toContainText(
+        "keeps each dictation you keep as an encrypted recording",
+      );
+      await expectNoViolations(page);
+    });
+
+    await test.step("hold to talk: text arrives while speaking; keep it; autosaved", async () => {
+      const panel = await openDictation(finding);
+      await dictate(page, panel);
+      await expectNoViolations(page);
+      await panel.locator('[data-guide="dictation-keep"]').click();
+      await expect(panel.locator('[data-guide="dictation-proposal"]')).toHaveCount(0);
+      await expect(finding.getByRole("textbox", { name: "Finding" })).toHaveValue(SCRIPT);
+      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
+        timeout: 20_000,
+      });
+      await expect
+        .poll(async () => (await answerOf("finding"))?.payload.body)
+        .toEqual({
+          text: SCRIPT,
+        });
+      const saved = await answerOf("finding");
+      expect(saved?.row.provenance.actor.kind).toBe("user");
+      // Nothing of the voice is stored: no asset, no recording listed.
+      expect(derivedAssets()).toEqual([]);
+      await expect(finding.locator('[data-guide="dictation-recordings"]')).toHaveCount(0);
+    });
+
+    await test.step("transcript and audio: the kept dictation's recording is stored", async () => {
+      // Opening a session here ends the other one.
+      const panel = await openDictation(report);
+      await expect(finding.locator('[data-guide="dictation-status"]')).toHaveCount(0);
+      await dictate(page, panel);
+      await panel.locator('[data-guide="dictation-keep"]').click();
+      await expect(report.locator('[data-guide="dictation-recording"]')).toHaveCount(1, {
+        timeout: 30_000,
+      });
+      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
+        timeout: 20_000,
+      });
+      await expect
+        .poll(async () => (await answerOf("report"))?.payload.body as { text?: string })
+        .toMatchObject({ text: SCRIPT });
+      const body = (await answerOf("report"))?.payload.body as {
+        recordings: { asset: string; mediaType: string; size: number; duration: number }[];
+      };
+      expect(body.recordings).toHaveLength(1);
+      const [recording] = body.recordings;
+      expect(recording?.mediaType).toBe("audio/wav");
+      expect(recording?.duration).toBeGreaterThan(1);
+      const wav = await project.readAsset(recording?.asset ?? "");
+      expect(Buffer.from(wav.subarray(0, 4)).toString("latin1")).toBe("RIFF");
+      expect(wav.length).toBe(recording?.size);
+      expect(derivedAssets()).toEqual([recording?.asset]);
+      await panel.locator('[data-guide="dictation-stop"]').click();
+    });
+
+    await test.step("after a reload, the recording plays back in the panel", async () => {
+      await page.reload();
+      await unlockHere(page);
+      await expect(report.getByRole("textbox", { name: "Report" })).toHaveValue(SCRIPT, {
+        timeout: 30_000,
+      });
+      const item = report.locator('[data-guide="dictation-recording"]');
+      await expect(item).toHaveText(/^Recording 1 \(\d+(\.\d)? s\)$/);
+      await item.locator('[data-guide="dictation-play"]').click();
+      await expect(item).toHaveAttribute("data-playing", "true", { timeout: 15_000 });
+      await expect(item).not.toHaveAttribute("data-playing", "true", { timeout: 30_000 });
+      await expectNoViolations(page);
+    });
+
+    await test.step("ended sessions complete their jobs; none was granted a key", async () => {
+      await expect
+        .poll(
+          async () =>
+            ok(
+              await api.GET("/v1/projects/{project_id}/jobs", {
+                params: { path: { project_id: project.id } },
+              }),
+              "listing jobs",
+            ).items.map((job) => `${job.session}:${job.status}`),
+          { timeout: 30_000 },
+        )
+        .toEqual(["true:succeeded", "true:succeeded"]);
+      const audit = ok(
+        await api.GET("/v1/projects/{project_id}/audit", {
+          params: { path: { project_id: project.id }, query: { limit: 1000 } },
+        }),
+        "reading the audit",
+      );
+      const actions = audit.map((event) => event.action);
+      expect(actions).not.toContain("job.grant");
+      // Version 1 already keeps voices on a task: audited when it was published.
+      expect(actions).toContain("manifest.voice-audio");
+    });
+
+    await test.step("the export holds both transcripts and the recording", async () => {
+      await page.getByRole("link", { name: project.title }).first().click();
+      await page.locator('[data-guide="project-export"]').click();
+      await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
+      await page.locator('[data-guide="export-register-bundled-open"]').click();
+      const dialog = page.locator('[data-guide="export-register-bundled"]');
+      await dialog.locator('[data-guide="export-register-submit"]').click();
+      await expect(dialog.getByRole("status")).toContainText("Registered.");
+      await dialog.locator('[data-guide="export-register-done"]').click();
+      await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
+        timeout: 30_000,
+      });
+      await page.getByRole("button", { name: "Choose every patient shown" }).click();
+      const tasks = page.locator('[data-guide="export-task"]');
+      for (const name of ["Finding", "Report"]) {
+        await tasks.getByText(name, { exact: true }).click();
+        await expect(tasks.getByRole("checkbox", { name, exact: true })).toBeChecked();
+      }
+      await page.locator('[data-guide="export-card"]').getByLabel("Title").fill("Captions");
+      await page.locator('[data-guide="export-licence"]').getByRole("textbox").fill("CC BY 4.0");
+      await page.getByRole("button", { name: /^Export 1 patient, .* and 2 annotations$/ }).click();
+      await expect(page.locator('[data-guide="export-started"]')).toBeVisible({
+        timeout: 60_000,
+      });
+      const exports = ok(
+        await api.GET("/v1/projects/{project_id}/exports", {
+          params: { path: { project_id: project.id } },
+        }),
+        "listing exports",
+      );
+      const exportId = exports.items[0]?.id ?? "";
+      const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
+      await expect(row).toHaveAttribute("data-status", "ready", { timeout: 150_000 });
+      await row.locator('[data-guide="export-copy-link"]').click();
+      const link = await page
+        .getByRole("dialog")
+        .locator('[data-guide="export-link-value"] input')
+        .inputValue();
+      const token = link.split("/x/")[1] ?? "";
+      const response = await fetch(`${WEB_URL}/x/${token}/1`, { redirect: "follow" });
+      expect(response.status).toBe(200);
+      const path = testInfo.outputPath("captions.zip");
+      writeFileSync(path, new Uint8Array(await response.arrayBuffer()));
+      const script =
+        "import base64, csv, io, json, sys, zipfile\n" +
+        "z = zipfile.ZipFile(sys.argv[1])\n" +
+        "names = z.namelist()\n" +
+        "print(json.dumps({\n" +
+        "  'tables': {n: list(csv.DictReader(io.StringIO(z.read(n).decode())))\n" +
+        "    for n in names if n.startswith('tables/tasks/') and n.endswith('.csv')},\n" +
+        "  'files': {n: base64.b64encode(z.read(n)).decode()\n" +
+        "    for n in names if n.startswith('annotations/assets/')},\n" +
+        "}))\n";
+      const archive = JSON.parse(
+        execFileSync("python3", ["-c", script, path], { encoding: "utf8" }),
+      ) as {
+        tables: Record<string, Record<string, string>[]>;
+        files: Record<string, string>;
+      };
+      const first = (task: string) => archive.tables[`tables/tasks/${task}.csv`]?.[0] ?? {};
+      expect(first("finding").text).toBe(SCRIPT);
+      expect(first("finding")).not.toHaveProperty("text.recordings");
+      const reported = first("report");
+      expect(reported.text).toBe(SCRIPT);
+      const [listed] = JSON.parse(reported["text.recordings"] ?? "[]") as {
+        path: string;
+        mediaType: string;
+      }[];
+      expect(listed?.mediaType).toBe("audio/wav");
+      expect(listed?.path).toMatch(/^annotations\/assets\/[0-9a-f-]+\.wav$/);
+      // The recording and its metadata document; nothing of the transcript-only task.
+      expect(Object.keys(archive.files).sort()).toEqual(
+        [listed?.path, listed?.path.replace(/\.wav$/, ".json")].sort(),
+      );
+      const exported = Buffer.from(archive.files[listed?.path ?? ""] ?? "", "base64");
+      expect(exported.subarray(0, 4).toString("latin1")).toBe("RIFF");
+    });
+  } finally {
+    processor?.kill("SIGINT");
+    await testInfo.attach("processor.log", { body: log, contentType: "text/plain" });
+  }
+  expect(errors).toEqual([]);
+});

@@ -8,6 +8,7 @@
 import { type PluginRegistry, shapeKind, type TextLookup } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggdrasil/specs";
 import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "../annotate/keys.ts";
+import { holdsFiles } from "../annotate/regions.ts";
 
 export interface GenerateOptions {
   readonly manifest: Manifest;
@@ -225,7 +226,12 @@ export function taskSteps(
       : type?.input
         ? message("task.value")
         : message("task.other");
-  return step(within, [how, ...required, ...guideline], { title });
+  // Dictation (WP-92): a transcription processor bound to a free-text task.
+  const dictated =
+    assisted && type?.id === "ygg.value.text"
+      ? step("dictation", [message("task.dictation")], { within })
+      : [];
+  return [...step(within, [how, ...required, ...guideline], { title }), ...dictated];
 }
 
 /**
@@ -238,7 +244,7 @@ export function regionSteps(task: Task, options: GenerateOptions): TourStep[] {
   const regions = manifest.tasks.filter((candidate) => {
     if (candidate.level !== "region" || candidate.regionOf !== task.id) return false;
     const type = registry.annotationType(candidate.type);
-    return type !== undefined && !type.shape && !type.assets;
+    return type !== undefined && !type.shape && !holdsFiles(type);
   });
   if (regions.length === 0) return [];
   const name = nameOf(text, task.name, task.id);

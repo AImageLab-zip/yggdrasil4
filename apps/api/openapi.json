@@ -2028,6 +2028,7 @@
           "member.remove",
           "invitation.revoke",
           "manifest.publish",
+          "manifest.voice-audio",
           "site.create",
           "site.update",
           "site.delete",

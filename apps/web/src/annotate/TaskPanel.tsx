@@ -38,6 +38,7 @@ import type { FieldContext } from "../fields/check.ts";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
 import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
+import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import {
   type NextItem,
@@ -939,19 +940,22 @@ export function TaskPanel({
     [linkable, project.id, media, signal],
   );
   const seriesId = item.series?.id;
-  const attachFor = (section: Section): ((file: File) => Promise<StoredFile>) | undefined => {
+  /** Where files stored on a section's target are filed (attachments, recordings). */
+  const parentFor = (section: Section): AssetParent | undefined => {
     if (!canWrite) return undefined;
     const { id } = section.target;
-    const parent =
-      section.level === "patient"
-        ? { patientId: id }
-        : section.level === "study"
-          ? { studyId: id }
-          : section.level === "series"
-            ? { seriesId: id }
-            : seriesId !== undefined
-              ? { seriesId }
-              : undefined;
+    return section.level === "patient"
+      ? { patientId: id }
+      : section.level === "study"
+        ? { studyId: id }
+        : section.level === "series"
+          ? { seriesId: id }
+          : seriesId !== undefined
+            ? { seriesId }
+            : undefined;
+  };
+  const attachFor = (section: Section): ((file: File) => Promise<StoredFile>) | undefined => {
+    const parent = parentFor(section);
     return parent && ((file: File) => attachFile(queryClient, project.id, parent, file));
   };
   // Links join annotations made elsewhere on the patient: list them afresh on each item.
@@ -1064,6 +1068,7 @@ export function TaskPanel({
             parents={parents.filter((parent) => parent.targetId === section.target.id)}
             regionTasks={regionTasksFor}
             attach={attachFor(section)}
+            recordParent={parentFor(section)}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>

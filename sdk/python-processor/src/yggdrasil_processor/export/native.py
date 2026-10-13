@@ -287,6 +287,7 @@ _ATTACHMENT_SUFFIXES = {
     "image/tiff": ".tif",
     "image/svg+xml": ".svg",
     "audio/ogg": ".ogg",
+    "audio/wav": ".wav",
     "video/mp4": ".mp4",
 }
 """An attachment's suffix by its media type (WP-84): a fixed table, so the same inputs give the

@@ -6,7 +6,12 @@
   "type": "object",
   "properties": {
     "multiline": { "type": "boolean", "default": false },
-    "maxLength": { "type": "integer", "minimum": 1, "maximum": 20000 }
+    "maxLength": { "type": "integer", "minimum": 1, "maximum": 20000 },
+    "voice": {
+      "description": "Dictation (since 1.18.0, WP-92), when an interactive processor of mode `transcribe` is bound to the task: `transcript` (the default) keeps only the text, and the reader's voice is streamed to the processor and stored nowhere; `transcript-and-audio` also keeps each kept dictation's recording as an encrypted asset the body lists in `recordings`. Readers' voices are personal data: a manifest that turns it on or off is audited (`manifest.voice-audio`). A change applies to new dictations only; turning it off deletes no recording.",
+      "enum": ["transcript", "transcript-and-audio"],
+      "default": "transcript"
+    }
   },
   "additionalProperties": false
 }

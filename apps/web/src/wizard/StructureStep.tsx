@@ -9,6 +9,7 @@ import { Button, Checkbox, CheckboxGroup, IconButton, Select, SelectItem } from 
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { holdsFiles } from "../annotate/regions.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { registry } from "../plugins.ts";
 import {
@@ -278,7 +279,7 @@ const FIELD_TYPES = registry
     (type) =>
       type.levels.includes("patient") &&
       type.input &&
-      !type.assets &&
+      !holdsFiles(type) &&
       !type.id.startsWith("ygg.relation."),
   )
   .map((type) => ({ ref: pluginRef(type), name: type.name }));

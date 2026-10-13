@@ -58,8 +58,8 @@
       "required": ["mode"],
       "properties": {
         "mode": {
-          "description": "`segment`: the member prompts on one slice of the series (points inside, points outside, a box) and the processor answers with a mask of that slice, which the member keeps on a labelmap or polygon task bound to one of its outputs.",
-          "enum": ["segment"]
+          "description": "`segment`: the member prompts on one slice of the series (points inside, points outside, a box) and the processor answers with a mask of that slice, which the member keeps on a labelmap or polygon task bound to one of its outputs. `transcribe` (since 1.18.0, WP-92): the member dictates while holding push-to-talk, the processor answers with the text so far and the final text of each utterance, which the member keeps on a free-text task (`ygg.value.text@1`) bound to one of its outputs. A transcription session receives the member's voice and no data of the project: its job has no inputs and no grants.",
+          "enum": ["segment", "transcribe"]
         },
         "prompts": {
           "description": "The prompts the processor takes; `point` alone when omitted.",
@@ -67,9 +67,20 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "enum": ["point", "negative-point", "box"] }
+        },
+        "retainsAudio": {
+          "description": "`transcribe` mode: the processor's statement that it keeps none of the audio it receives (no file, no log, no training set) beyond what transcribing the session needs. Required, and false: whatever a task keeps, only the member's client stores a recording (`ygg.value.text@1` `voice`). The platform cannot check it; members are told what the processor receives.",
+          "const": false
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "transcribe" } }, "required": ["mode"] },
+          "then": { "required": ["retainsAudio"], "not": { "required": ["prompts"] } },
+          "else": { "not": { "required": ["retainsAudio"] } }
+        }
+      ]
     },
     "inputs": {
       "title": "ProcessorInputs",

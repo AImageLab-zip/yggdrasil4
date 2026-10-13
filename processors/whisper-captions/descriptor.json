@@ -1,0 +1,43 @@
+{
+  "id": "it.unimore.aimagelab.whisper-captions",
+  "version": "0.1.0",
+  "name": "Whisper captions (live)",
+  "description": "AImageLab's live transcription of dictated captions with Whisper: hold to talk, the text streams back while you speak and the final text is a proposal for a free-text task. Receives the reader's voice only, no images, and keeps no audio. Runs on a GPU machine with the SDK's interactive mode (ygg-processor serve).",
+  "homepage": "https://aimagelab.unimore.it",
+  "inputs": {
+    "level": "series",
+    "modalities": [
+      "ygg.volume@1",
+      "ygg.image2d@1",
+      "ygg.video@1",
+      "ygg.ultrasound@1",
+      "ygg.slide@1",
+      "ygg.mesh@1",
+      "ygg.signal@1"
+    ]
+  },
+  "outputs": [
+    {
+      "id": "caption",
+      "type": "ygg.value.text@1",
+      "description": "The dictated text, kept on a free-text task."
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "language": {
+        "type": "string",
+        "title": "Language",
+        "description": "The language spoken; auto detects it from the first seconds.",
+        "enum": ["auto", "en", "it", "de", "fr", "es"],
+        "default": "auto"
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["interactive"],
+  "interaction": { "mode": "transcribe", "retainsAudio": false },
+  "access": "per-job"
+}

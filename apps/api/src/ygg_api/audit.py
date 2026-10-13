@@ -76,6 +76,9 @@ class AuditAction(StrEnum):
     MEMBER_REMOVE = "member.remove"
     INVITATION_REVOKE = "invitation.revoke"
     MANIFEST_PUBLISH = "manifest.publish"
+    MANIFEST_VOICE_AUDIO = "manifest.voice-audio"
+    """A published manifest changed which tasks keep readers' voices (WP-92: free-text tasks
+    with `voice` `transcript-and-audio`), turning it on or off."""
     SITE_CREATE = "site.create"
     SITE_UPDATE = "site.update"
     SITE_DELETE = "site.delete"

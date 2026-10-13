@@ -1,0 +1,12 @@
+{
+  "id": "ygg.scripted-captions",
+  "version": "1.0.0",
+  "name": "Scripted captions (interactive)",
+  "description": "Answers any dictation with a fixed script, a word every half second. The transcription test processor.",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1", "ygg.image2d@1"] },
+  "outputs": [{ "id": "caption", "type": "ygg.value.text@1" }],
+  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+  "triggers": ["interactive"],
+  "interaction": { "mode": "transcribe", "retainsAudio": false },
+  "access": "per-job"
+}

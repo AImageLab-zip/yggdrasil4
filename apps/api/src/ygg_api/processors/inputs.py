@@ -9,10 +9,11 @@ For each target, at the descriptor's input level (patient, study or series):
   name (only `accepted` when it names no status), at their current revision, and the complete,
   live derived assets those revisions reference.
 
-Each target must already have every annotation the descriptor requires. For per-job access the
-triggering client grants exactly these objects' keys, each for the epoch of the object's current
-key (the epoch its `object-key-grant` binds, specs/ygg1 §6.1). Everything here reads plaintext
-columns only.
+Each target must already have every annotation the descriptor requires. A processor of
+interaction mode `transcribe` (WP-92) reads nothing: its sessions only check their target. For
+per-job access the triggering client grants exactly these objects' keys, each for the epoch of
+the object's current key (the epoch its `object-key-grant` binds, specs/ygg1 §6.1). Everything
+here reads plaintext columns only.
 """
 
 import uuid
@@ -49,6 +50,12 @@ class InputRef:
     """The epoch of the object's current key."""
     revision: int | None = None
     """For annotations, the revision the job reads."""
+
+
+def transcribes(descriptor: dict[str, Any]) -> bool:
+    """Whether the processor runs `transcribe` sessions, which read no inputs (api-v1 §6.3)."""
+    interaction = descriptor.get("interaction")
+    return isinstance(interaction, dict) and interaction.get("mode") == "transcribe"
 
 
 def _unknown(indexes: Sequence[int], slug: str, detail: str) -> ProblemError:
@@ -92,6 +99,10 @@ async def collect(
     if len(sites) != 1:
         raise ProblemError(422, "mixed-sites", "A job's targets must lie in one site.")
     [site] = sites
+    if transcribes(descriptor):
+        # A transcription session (WP-92) hears the member's voice and reads nothing of the
+        # project: the target only says where the member works (its site, the audit).
+        return site, []
 
     found: list[InputRef] = []
     patients = [row for row in rows.values() if isinstance(row, Patient)]

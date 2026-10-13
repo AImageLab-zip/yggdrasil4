@@ -62,12 +62,18 @@
       "$ref": "urn:ygg:schema:common:1#/$defs/signedStatement"
     },
     "objects": {
-      "description": "Every encrypted object the job may read.",
+      "description": "Every encrypted object the job may read: at least one, except in a session (since 1.18.0: a `transcribe` session reads none, `api-v1.md` §6.3).",
       "type": "array",
-      "minItems": 1,
       "items": { "$ref": "#/$defs/inputObject" }
     }
   },
+  "allOf": [
+    {
+      "description": "A job that is not a session reads at least one object.",
+      "if": { "not": { "required": ["session"], "properties": { "session": { "const": true } } } },
+      "then": { "properties": { "objects": { "minItems": 1 } } }
+    }
+  ],
   "additionalProperties": false,
   "$defs": {
     "metaRevision": {

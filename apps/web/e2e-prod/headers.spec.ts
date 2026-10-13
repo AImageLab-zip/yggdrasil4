@@ -37,6 +37,8 @@ function expectPageHeaders(response: APIResponse): void {
   expect(headers["referrer-policy"]).toBe("no-referrer");
   expect(headers["cross-origin-opener-policy"]).toBe("same-origin");
   expect(headers["permissions-policy"]).toContain("camera=()");
+  // Dictation (WP-92): the app's own pages only.
+  expect(headers["permissions-policy"]).toContain("microphone=(self)");
   const policy = csp(response);
   expect(policy.get("frame-ancestors")).toEqual(["'none'"]);
   expect(policy.get("default-src")).toEqual(["'none'"]);

@@ -99,6 +99,10 @@ def _options(type_ref: str, config: Mapping[str, Any]) -> list[Mapping[str, Any]
     return [o for o in found if isinstance(o, Mapping) and "id" in o] if found else []
 
 
+RECORDINGS_SEEN = "\x00recordings"
+"""In ``seen``: a free-text task's answers hold dictation recordings (WP-92)."""
+
+
 def answer_columns(
     base: str | None, type_ref: str, config: Mapping[str, Any], seen: Iterable[str] = ()
 ) -> list[Column]:
@@ -124,7 +128,9 @@ def answer_columns(
         unit = [Column(f"{b}.unit", "string")] if isinstance(config.get("unit"), str) else []
         return [Column(b, "number"), *unit]
     if family == "ygg.value.text":
-        return [Column(base or "text", "string")]
+        b = base or "text"
+        voiced = config.get("voice") == "transcript-and-audio" or RECORDINGS_SEEN in set(seen)
+        return [Column(b, "string"), *([Column(f"{b}.recordings", "json")] if voiced else [])]
     if family == "ygg.ontology.term":
         if config.get("multiple") is True:
             b = base or "terms"
@@ -206,7 +212,21 @@ def answer_values(
         if isinstance(config.get("unit"), str):
             out[f"{b}.unit"] = config["unit"]
     elif family == "ygg.value.text":
-        out[base or "text"] = body.get("text") if body else None
+        b = base or "text"
+        out[b] = body.get("text") if body else None
+        listed = (body.get("recordings") or []) if body else []
+        recordings = [r for r in listed if isinstance(r, Mapping)]
+        if recordings:
+            out[f"{b}.recordings"] = [
+                {
+                    "mediaType": r.get("mediaType"),
+                    "size": r.get("size"),
+                    "duration": r.get("duration"),
+                    "asset": r.get("asset"),
+                    "path": (paths or {}).get(str(r.get("asset"))),
+                }
+                for r in recordings
+            ]
     elif family == "ygg.ontology.term":
         picked = [str(t) for t in body.get("terms") or []] if body else []
         codes = _codes(config, "terms")

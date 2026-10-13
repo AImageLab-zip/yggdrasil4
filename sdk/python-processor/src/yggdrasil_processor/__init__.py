@@ -3,7 +3,8 @@
 A processor is one function that takes a :class:`Job`; ``ygg-processor run module:function``
 claims jobs, decrypts their inputs, calls it, and seals, uploads and posts what it adds. An
 interactive processor is a handler of :class:`Session` messages instead;
-``ygg-processor serve module:handler`` answers each session's messages with it (WP-86).
+``ygg-processor serve module:handler`` answers each session's messages with it (WP-86), live
+dictation included (WP-92, :func:`transcription_handler`).
 """
 
 from importlib.metadata import PackageNotFoundError, version
@@ -12,7 +13,7 @@ from .job import Annotation, Asset, Entity, Job, JobCancelled
 from .labelmap import Geometry, read_labelmap, write_labelmap
 from .payloads import PayloadError, validate_payload
 from .runner import Runner
-from .session import Message, Prompt, Session
+from .session import AudioChunk, Message, Prompt, Session, transcription_handler
 
 try:
     # The release workflow sets it from the `sdk-v*` tag (.github/workflows/sdk-release.yml).
@@ -23,6 +24,7 @@ except PackageNotFoundError:  # pragma: no cover (imported from a source tree, n
 __all__ = [
     "Annotation",
     "Asset",
+    "AudioChunk",
     "Entity",
     "Geometry",
     "Job",
@@ -34,6 +36,7 @@ __all__ = [
     "Session",
     "__version__",
     "read_labelmap",
+    "transcription_handler",
     "validate_payload",
     "write_labelmap",
 ]

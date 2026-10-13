@@ -276,6 +276,36 @@ describe("generated tours", () => {
     }
   });
 
+  it("say how dictation works on free-text tasks bound to a transcription processor (WP-92)", () => {
+    const task = {
+      id: "caption",
+      name: "Caption",
+      type: "ygg.value.text@1",
+      level: "series" as const,
+    };
+    const manifest = {
+      ...brain,
+      tasks: [...brain.tasks, task],
+      processors: [
+        {
+          id: "whisper",
+          trigger: "interactive",
+          access: "per-job",
+          outputs: [{ output: "caption", task: "caption" }],
+        },
+      ],
+    } as Manifest;
+    const steps = taskSteps(task as never, { ...options, manifest });
+    expect(steps.map((step) => step.anchor)).toEqual(["task-caption", "dictation"]);
+    expect(steps.at(-1)?.within).toBe("task-caption");
+    expect(tourText(intl, steps[1]?.body[0] ?? { text: "" })).toMatch(/^Dictate opens a session/);
+    const unbound = taskSteps(task as never, {
+      ...options,
+      manifest: { ...brain, tasks: [...brain.tasks, task] },
+    });
+    expect(unbound.some((step) => step.anchor === "dictation")).toBe(false);
+  });
+
   it("start the project page with the reader's role", () => {
     expect(tourText(intl, projectRoleStep("annotator").body[0])).toBe(
       "As an annotator you answer the project's tasks in the workspace.",

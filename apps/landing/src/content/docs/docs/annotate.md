@@ -55,6 +55,12 @@ A **region task** asks about each shape or each labelled mask of another task, f
 
 A processor (a model the project runs) may propose answers, shapes and masks. They appear under **Processor proposals** in the task. **Use this answer** takes a proposal over as your own draft; reviewers can also accept or reject proposals directly. Your browser checks each proposal's signature against the processor's registration before showing it: one that does not verify says so and cannot be accepted.
 
+## Dictation
+
+When the project binds a transcription processor to a free-text task, the task shows **Dictate**. Turn it on, then hold **Hold to talk** (or Space on it) while you speak: the text appears as you talk, and when you release you get the text as a proposal. **Keep** adds it to your answer, which saves like typed text and can be edited; **Discard** drops it. The browser asks once for the microphone, which is open only while you hold the button.
+
+The processor receives your voice and none of the project's data, and declares that it keeps no audio. The panel says before you record whether the task keeps your voice: by default only the text is kept; a task set to keep recordings stores each kept dictation's recording, encrypted, with your answer, where you can play it back, and exports it.
+
 ## Review
 
 Members allowed to review open **Review** in the task panel. It shows every reader's submitted answers, shapes, masks and their region answers. **Accept** or **Reject** each one; a rejection takes a reason, which is encrypted and saved as you type, and a verdict given offline is sent when the connection returns.

@@ -34,6 +34,7 @@ const messages = defineMessages({
   manual: { id: "catalog.trigger.manual", defaultMessage: "manual" },
   onUpload: { id: "catalog.trigger.onUpload", defaultMessage: "on upload" },
   interactive: { id: "catalog.trigger.interactive", defaultMessage: "interactive (AI assist)" },
+  dictation: { id: "catalog.trigger.dictation", defaultMessage: "interactive (dictation)" },
   image: { id: "catalog.image", defaultMessage: "Container image" },
   note: { id: "catalog.note", defaultMessage: "Note" },
   sha256: { id: "catalog.sha256", defaultMessage: "Descriptor SHA-256" },
@@ -113,7 +114,9 @@ export function DescriptorDetails({
         ? messages.manual
         : trigger === "on-upload"
           ? messages.onUpload
-          : messages.interactive,
+          : descriptor.interaction?.mode === "transcribe"
+            ? messages.dictation
+            : messages.interactive,
     ),
   );
   return (

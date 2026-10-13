@@ -319,3 +319,95 @@ def test_the_published_interactive_descriptors_are_valid() -> None:
         document = json.loads(path.read_text(encoding="utf-8"))
         assert [e.message for e in check.iter_errors(document)] == [], path
         assert "interactive" in document["triggers"]
+
+
+TRANSCRIBE: dict[str, Any] = {
+    **THRESHOLD,
+    "id": "org.example.captions",
+    "name": "Captions",
+    "outputs": [{"id": "caption", "type": "ygg.value.text@1"}],
+    "parameters": {"type": "object"},
+    "triggers": ["interactive"],
+    "interaction": {"mode": "transcribe", "retainsAudio": False},
+}
+
+
+def captions_manifest(version: int, voice: str | None) -> str:
+    """The lab's tasks with the free-text task `note` dictated through a `transcribe` entry."""
+    document = json.loads(processors_manifest(version, WITH_SESSIONS))
+    for task in document["tasks"]:
+        if task["id"] == "note" and voice is not None:
+            task["config"] = {"voice": voice}
+    document["processors"].append(
+        {
+            "id": "captions",
+            "trigger": "interactive",
+            "access": "per-job",
+            "outputs": [{"output": "caption", "task": "note"}],
+        }
+    )
+    return json.dumps(document)
+
+
+async def test_transcription_sessions_read_nothing_and_voice_is_audited(
+    app: FastAPI,
+    bench: Bench,  # noqa: F811
+) -> None:
+    """WP-92: a `transcribe` session has no inputs, so no grants; a manifest that turns keeping
+    readers' voices on or off is audited (`manifest.voice-audio`), one that keeps it is not."""
+
+    async def publish(version: int, voice: str | None) -> None:
+        text = captions_manifest(version, voice)
+        published = await bench.admin.post(
+            f"{bench.url}/manifests", json=publication(bench.ring.setup, text)
+        )
+        assert published.status_code == 201, published.text
+
+    def voiced() -> int:
+        return actions.count("manifest.voice-audio")
+
+    await publish(4, None)
+    actions = await bench.actions()
+    assert voiced() == 0
+    await publish(5, "transcript-and-audio")
+    actions = await bench.actions()
+    assert voiced() == 1
+    await publish(6, "transcript-and-audio")
+    actions = await bench.actions()
+    assert voiced() == 1
+    await publish(7, "transcript")
+    actions = await bench.actions()
+    assert voiced() == 2
+
+    proc = await bench.register("captions", TRANSCRIBE)
+    series, assets = await bench.series_with_assets(1)
+    # Granting the series' keys is refused: the processor hears the voice, nothing else.
+    granted = await bench.create(
+        bench.signed({**bench.job(proc, [series], [series, *assets]), "session": True})
+    )
+    assert (granted.status_code, problem_type(granted)) == (422, "grant-unexpected")
+    created = await bench.create(bench.signed({**bench.job(proc, [series], []), "session": True}))
+    assert created.status_code == 201, created.text
+    job_id = str(created.json()["id"])
+    detail = (await bench.admin.get(f"{bench.url}/jobs/{job_id}")).json()
+    assert detail["inputs"] == []
+    actions = await bench.actions()
+    assert "job.grant" not in actions
+
+    async with member_socket(app, bench, job_id) as client:
+        assert await client.event() == {"event": "waiting"}
+        lease = await claim_session(proc)
+        assert lease["objects"] == []
+        assert (await proc.beat(lease, "running")).status_code == 200
+        async with processor_socket(app, proc, job_id, lease["lease"]) as processor:
+            assert await client.event() == {"event": "connected"}
+            await processor.send(b"ready")
+            assert await client.frame() == b"ready"
+            # Audio both ways as opaque frames (a quarter second of PCM is 8,000 bytes).
+            chunk = os.urandom(8_000)
+            await client.send(chunk)
+            assert await processor.frame() == chunk
+            await client.close()
+            assert await processor.event() == {"event": "ended", "reason": "member-left"}
+    done = await proc.post(f"/jobs/{job_id}:complete", {"lease": lease["lease"]})
+    assert done.status_code == 200 and done.json()["status"] == "succeeded"
