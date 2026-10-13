@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.signal.interval:config:1",
+  "title": "SignalIntervalConfig",
+  "description": "Task configuration of `ygg.signal.interval@1` (since 1.17.0): the labels of a recording's intervals (waves, beats, rhythms, seizures, stages), each a time range.",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

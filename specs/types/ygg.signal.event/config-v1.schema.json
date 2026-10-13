@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.signal.event:config:1",
+  "title": "SignalEventConfig",
+  "description": "Task configuration of `ygg.signal.event@1` (since 1.17.0): the labels a reader marks single times of a recording with (R peaks, spikes, artefacts).",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "edf",
+  "mediaType": "application/octet-stream",
+  "signal": { "container": "edf", "duration": 30, "channels": [] }
+}

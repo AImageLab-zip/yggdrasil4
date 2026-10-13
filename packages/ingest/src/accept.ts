@@ -17,7 +17,9 @@ export type FileFormat =
   | "tiff"
   | "stl"
   | "ply"
-  | "obj";
+  | "obj"
+  | "edf"
+  | "wfdb";
 
 /** What one plugin ingests. */
 export interface IngestConfig {
@@ -30,6 +32,11 @@ export interface IngestConfig {
    * loop's MP4 is flagged `ultrasound` as well as `video` (WP-89).
    */
   readonly fileRiskFlags?: Partial<Readonly<Record<FileFormat, readonly string[]>>>;
+  /**
+   * Each DICOM instance is a series of its own (WP-91): a waveform instance is one recording,
+   * and a series is one recording.
+   */
+  readonly seriesPerInstance?: boolean;
 }
 
 /** Enough of a DICOM file to reach Modality in all but unusual files. */
@@ -71,6 +78,14 @@ export const isPly = (head: Uint8Array) =>
 export const isStl = (name: string) => /\.stl$/i.test(name);
 /** A Wavefront OBJ mesh, by its name: OBJ is text with no signature (WP-90). */
 export const isObj = (name: string) => /\.obj$/i.test(name);
+/** An EDF or EDF+ file (`0` and seven spaces), or BDF (0xFF `BIOSEMI`) (WP-91). */
+export const isEdf = (head: Uint8Array) =>
+  ascii(head, 0, 8) === "0       " ||
+  startsWith(head, [0xff, 0x42, 0x49, 0x4f, 0x53, 0x45, 0x4d, 0x49]);
+/** A WFDB record's header, by its name: WFDB headers are text with no signature (WP-91). */
+export const isWfdbHeader = (name: string) => /\.hea$/i.test(name);
+/** A WFDB signal file, by its name: its header names it, so the ingest worker pairs them. */
+export const isWfdbData = (name: string) => /\.dat$/i.test(name);
 /** An NRRD header, attached or detached (`.nhdr`). */
 export const isNrrd = (head: Uint8Array) => ascii(head, 0, 7) === "NRRD000";
 
@@ -247,6 +262,12 @@ export function acceptRules(config: IngestConfig): AcceptRule[] {
     stl: { format: "stl", headBytes: 0, matches: ({ name }) => isStl(name) },
     ply: { format: "ply", headBytes: 5, matches: ({ head }) => isPly(head) },
     obj: { format: "obj", headBytes: 0, matches: ({ name }) => isObj(name) },
+    edf: { format: "edf", headBytes: 8, matches: ({ head }) => isEdf(head) },
+    wfdb: {
+      format: "wfdb",
+      headBytes: 0,
+      matches: ({ name }) => isWfdbHeader(name) || isWfdbData(name),
+    },
   };
   return config.formats.map((format) => rules[format]);
 }

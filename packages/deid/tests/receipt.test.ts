@@ -21,7 +21,7 @@ describe("dicomReceipt", () => {
       value: receipt,
     });
     expect(receipt).toEqual({
-      profile: { id: "ps3.15-basic", version: 6 },
+      profile: { id: "ps3.15-basic", version: 7 },
       options: ["retain-long-modified-dates", "clean-descriptors"],
       tool: { name: "@yggdrasil/deid", version: TOOL.version },
       standard: { name: "DICOM", edition: STANDARD.edition },
@@ -45,7 +45,7 @@ describe("fileReceipt", () => {
       const receipt = fileReceipt(profile, ["photo", "photo"]);
       expect(validate("urn:ygg:schema:deid:receipt:1", receipt).ok).toBe(true);
       expect(receipt).toEqual({
-        profile: { id: profile, version: 6 },
+        profile: { id: profile, version: 7 },
         options: [],
         tool: { name: "@yggdrasil/deid", version: TOOL.version },
         riskFlags: ["photo"],

@@ -100,6 +100,11 @@ export type Ed25519Signature = string;
  * Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.
  */
 export type EntityMeta = PatientMeta | StudyMeta | SeriesMeta | AssetMeta;
+/**
+ * Structure of a physiological signal recording (since 1.17.0: ECG, EEG and other waveforms in EDF, BDF, WFDB or DICOM waveform files), read from its file at ingest. One series is one recording. Times are seconds from the recording's first sample, as `ygg.signal.*` annotations give them. A WFDB record is a series of its header (`role` `header`, which describes the recording) and the signal files it names (`role` `data`, each with its `file` name only). Viewers read samples from the files themselves.
+ */
+export type SignalAssetStructure = SignalRecording | SignalDataFile;
+export type SignalFileName = string;
 export type InputObject = EntityObject | AssetObject | AnnotationObject;
 /**
  * How to obtain an input object's key.
@@ -703,6 +708,7 @@ export interface AssetMeta {
   video?: VideoAssetStructure;
   slide?: SlideAssetStructure;
   mesh?: MeshAssetStructure;
+  signal?: SignalAssetStructure;
 }
 /**
  * What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).
@@ -954,6 +960,46 @@ export interface MeshAssetStructure {
    * How the file stores its data: `ascii` or `binary` (STL and PLY, either byte order); OBJ is always `ascii`.
    */
   encoding?: "ascii" | "binary";
+}
+export interface SignalRecording {
+  /**
+   * The file format: `edf` (EDF or EDF+, continuous), `bdf` (BioSemi BDF or BDF+, 24-bit samples), `wfdb` (a PhysioNet WFDB record's header) or `dicom` (a DICOM waveform instance: the multiplex group shown, the first original one).
+   */
+  container: "edf" | "bdf" | "wfdb" | "dicom";
+  /**
+   * `header` for a WFDB record's header; absent for single-file formats.
+   */
+  role?: "header";
+  /**
+   * A WFDB header's file name after de-identification (`record.hea`).
+   */
+  file?: SignalFileName;
+  /**
+   * Length of the recording in seconds: the longest channel's samples over its rate.
+   */
+  duration: number;
+  /**
+   * @minItems 1
+   * @maxItems 1024
+   */
+  channels: [SignalChannel, ...SignalChannel[]];
+}
+/**
+ * One channel (lead, electrode derivation, sensor): its `label` (`II`, `V5`, `Fp1-F7`, possibly empty) and physical `unit` as the file gives them (`mV`, `uV`; empty when it names none), its sampling `rate` in hertz and its number of `samples`.
+ */
+export interface SignalChannel {
+  label: string;
+  unit?: string;
+  rate: number;
+  samples: number;
+}
+export interface SignalDataFile {
+  container: "wfdb";
+  role: "data";
+  /**
+   * The signal file's name as the series' de-identified header names it (`record.dat`, `record_1.dat`, …).
+   */
+  file: SignalFileName;
 }
 /**
  * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
@@ -3179,6 +3225,76 @@ export interface LabelmapSegment {
  * Task configuration of `ygg.segmentation.labelmap@1`. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).
  */
 export interface SegmentationLabelmapConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.signal.event@1` (since 1.17.0), carried in the encrypted payload: the reader's point events of a signal recording (R peaks, spikes, artefacts, stimuli), each a label and a time. One annotation per reader and series holds all their events of the task; a label marks a time (on the same channels) once.
+ */
+export interface SignalEventBody {
+  /**
+   * @minItems 1
+   * @maxItems 100000
+   */
+  events: [SignalEvent, ...SignalEvent[]];
+}
+export interface SignalEvent {
+  /**
+   * ID of the label.
+   */
+  label: LocalId;
+  /**
+   * Seconds from the recording's first sample.
+   */
+  time: number;
+  /**
+   * The channels the mark lies on, zero-based in the recording's order (`SignalRecording.channels`), ascending without repeats. Absent: every channel.
+   *
+   * @minItems 1
+   * @maxItems 1024
+   */
+  channels?: [number, ...number[]];
+}
+/**
+ * Task configuration of `ygg.signal.event@1` (since 1.17.0): the labels a reader marks single times of a recording with (R peaks, spikes, artefacts).
+ */
+export interface SignalEventConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.signal.interval@1` (since 1.17.0), carried in the encrypted payload: the reader's intervals of a signal recording (ECG beats and waves, EEG seizures, sleep stages), each a label and a time range. One annotation per reader and series holds all their intervals of the task. Times are seconds from the recording's first sample (`data/entity-meta-v1` `SignalRecording`); intervals may overlap.
+ */
+export interface SignalIntervalBody {
+  /**
+   * @minItems 1
+   * @maxItems 100000
+   */
+  intervals: [SignalInterval, ...SignalInterval[]];
+}
+export interface SignalInterval {
+  /**
+   * ID of the label.
+   */
+  label: LocalId;
+  /**
+   * Start in seconds.
+   */
+  start: number;
+  /**
+   * End in seconds, at or after `start`.
+   */
+  end: number;
+  /**
+   * The channels the mark lies on, zero-based in the recording's order (`SignalRecording.channels`), ascending without repeats. Absent: every channel.
+   *
+   * @minItems 1
+   * @maxItems 1024
+   */
+  channels?: [number, ...number[]];
+}
+/**
+ * Task configuration of `ygg.signal.interval@1` (since 1.17.0): the labels of a recording's intervals (waves, beats, rhythms, seizures, stages), each a time range.
+ */
+export interface SignalIntervalConfig {
   labels: Labels;
 }
 /**

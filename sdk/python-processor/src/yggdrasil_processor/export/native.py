@@ -306,6 +306,19 @@ def asset_suffix(meta: Mapping[str, Any] | None, encoding: str | None = None) ->
     return ".bin"
 
 
+_WFDB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def wfdb_name(meta: Mapping[str, Any] | None) -> str | None:
+    """A WFDB record's file name as its de-identified header names it (``record.hea``,
+    ``record.dat``; WP-91), or ``None`` for any other asset."""
+    if not meta or meta.get("format") != "wfdb":
+        return None
+    signal = meta.get("signal")
+    name = signal.get("file") if isinstance(signal, Mapping) else None
+    return name if isinstance(name, str) and _WFDB_NAME.fullmatch(name) else None
+
+
 def asset_references(body: Any) -> dict[str, str | None]:
     """Asset IDs an annotation body references (an ``asset`` member of any object), each with
     the ``encoding`` beside it, if any."""

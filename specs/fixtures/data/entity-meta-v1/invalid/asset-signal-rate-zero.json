@@ -1,0 +1,10 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "signal": {
+    "container": "dicom",
+    "duration": 10,
+    "channels": [{ "label": "II", "unit": "uV", "rate": 0, "samples": 5000 }]
+  }
+}

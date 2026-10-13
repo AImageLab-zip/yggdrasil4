@@ -12,6 +12,7 @@ import {
   type MediaServices,
   type PluginRegistry,
   type ShapeKind,
+  type SignalServices,
   type StoredFile,
   shapeKind,
 } from "@yggdrasil/plugin-api";
@@ -210,6 +211,8 @@ export interface TaskPanelProps {
   labelmaps: WorkspaceLabelmaps;
   /** The open series' video player, for temporal tasks (WP-87). */
   media?: MediaServices;
+  /** The open series' waveform viewer, for signal tasks (WP-91). */
+  signal?: SignalServices;
 }
 
 /** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
@@ -332,6 +335,7 @@ export function TaskPanel({
   shapes,
   labelmaps,
   media,
+  signal,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -930,8 +934,9 @@ export function TaskPanel({
       linkable,
       download: (file: StoredFile) => downloadFile(project.id, file),
       ...(media && { media }),
+      ...(signal && { signal }),
     }),
-    [linkable, project.id, media],
+    [linkable, project.id, media, signal],
   );
   const seriesId = item.series?.id;
   const attachFor = (section: Section): ((file: File) => Promise<StoredFile>) | undefined => {

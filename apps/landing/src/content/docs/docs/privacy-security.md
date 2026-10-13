@@ -16,6 +16,7 @@ Before anything is uploaded, the browser removes identifying metadata from every
 - **DICOM** follows the PS3.15 Annex E Basic Application Confidentiality Profile, plus the options the project chose (keep longitudinal dates with a shift, keep age and sex, clean descriptions). Private tags are removed. UIDs are replaced with values keyed by a project secret, so the same study uploaded twice maps to the same new UIDs.
 - **NIfTI and NRRD** headers lose their free-text fields.
 - **Photographs** lose EXIF, XMP, IPTC and GPS metadata.
+- **Signals** keep their samples as recorded: EDF and BDF files lose the patient and recording identification, the start date and time and their text annotations; WFDB records lose their comments (age, sex, diagnoses, medications), base time and date, and record and file names.
 - **File names** are replaced by random IDs.
 
 The upload screen shows what was removed from each file before you confirm. Patients get pseudonym codes assigned by their site; the real identity, and the mapping from it to the pseudonym, never enter the platform.

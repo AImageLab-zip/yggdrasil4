@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "wfdb",
+  "mediaType": "application/octet-stream",
+  "signal": { "container": "wfdb", "role": "data", "file": "../100.dat" }
+}

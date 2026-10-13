@@ -12,6 +12,7 @@ import { valueTypes } from "@yggdrasil/annotation-values";
 import { forms } from "@yggdrasil/modality-forms";
 import { image2d } from "@yggdrasil/modality-image2d";
 import { mesh } from "@yggdrasil/modality-mesh";
+import { signal } from "@yggdrasil/modality-signal";
 import { slide } from "@yggdrasil/modality-slide";
 import { ultrasound } from "@yggdrasil/modality-ultrasound";
 import { video } from "@yggdrasil/modality-video";
@@ -23,7 +24,7 @@ import { withStubIngest } from "./upload/stub/stub.ts";
 const stub = import.meta.env.VITE_YGG_STUB_INGEST === "1";
 
 export const registry = new PluginRegistry();
-for (const modality of [volume, image2d, video, slide, ultrasound, mesh, forms]) {
+for (const modality of [volume, image2d, video, slide, ultrasound, mesh, signal, forms]) {
   registry.registerModality(stub && modality !== forms ? withStubIngest(modality) : modality);
 }
 for (const type of [

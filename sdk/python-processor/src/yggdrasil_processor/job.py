@@ -59,6 +59,13 @@ def input_suffix(meta: Mapping[str, Any] | None) -> str:
     if not meta:
         return ".bin"
     fmt, media = str(meta.get("format", "")), str(meta.get("mediaType", ""))
+    signal = meta.get("signal")
+    if isinstance(signal, Mapping):
+        # Recordings (WP-91): BDF keeps its own suffix; a WFDB record's header and signal files.
+        if fmt == "edf":
+            return ".bdf" if signal.get("container") == "bdf" else ".edf"
+        if fmt == "wfdb":
+            return ".dat" if signal.get("role") == "data" else ".hea"
     return _SUFFIXES.get((fmt, media), _FORMAT_SUFFIXES.get(fmt, ".bin"))
 
 

@@ -127,7 +127,8 @@
         "image": { "$ref": "#/$defs/imageStructure" },
         "video": { "$ref": "#/$defs/videoStructure" },
         "slide": { "$ref": "#/$defs/slideStructure" },
-        "mesh": { "$ref": "#/$defs/meshStructure" }
+        "mesh": { "$ref": "#/$defs/meshStructure" },
+        "signal": { "$ref": "#/$defs/signalStructure" }
       },
       "additionalProperties": false
     },
@@ -411,6 +412,76 @@
           "description": "How the file stores its data: `ascii` or `binary` (STL and PLY, either byte order); OBJ is always `ascii`.",
           "enum": ["ascii", "binary"]
         }
+      },
+      "additionalProperties": false
+    },
+    "signalStructure": {
+      "title": "SignalAssetStructure",
+      "description": "Structure of a physiological signal recording (since 1.17.0: ECG, EEG and other waveforms in EDF, BDF, WFDB or DICOM waveform files), read from its file at ingest. One series is one recording. Times are seconds from the recording's first sample, as `ygg.signal.*` annotations give them. A WFDB record is a series of its header (`role` `header`, which describes the recording) and the signal files it names (`role` `data`, each with its `file` name only). Viewers read samples from the files themselves.",
+      "oneOf": [{ "$ref": "#/$defs/signalRecording" }, { "$ref": "#/$defs/signalDataFile" }]
+    },
+    "signalRecording": {
+      "title": "SignalRecording",
+      "type": "object",
+      "required": ["container", "duration", "channels"],
+      "properties": {
+        "container": {
+          "description": "The file format: `edf` (EDF or EDF+, continuous), `bdf` (BioSemi BDF or BDF+, 24-bit samples), `wfdb` (a PhysioNet WFDB record's header) or `dicom` (a DICOM waveform instance: the multiplex group shown, the first original one).",
+          "enum": ["edf", "bdf", "wfdb", "dicom"]
+        },
+        "role": {
+          "description": "`header` for a WFDB record's header; absent for single-file formats.",
+          "const": "header"
+        },
+        "file": {
+          "description": "A WFDB header's file name after de-identification (`record.hea`).",
+          "$ref": "#/$defs/signalFileName"
+        },
+        "duration": {
+          "description": "Length of the recording in seconds: the longest channel's samples over its rate.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": { "$ref": "#/$defs/signalChannel" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "signalDataFile": {
+      "title": "SignalDataFile",
+      "type": "object",
+      "required": ["container", "role", "file"],
+      "properties": {
+        "container": { "const": "wfdb" },
+        "role": { "const": "data" },
+        "file": {
+          "description": "The signal file's name as the series' de-identified header names it (`record.dat`, `record_1.dat`, …).",
+          "$ref": "#/$defs/signalFileName"
+        }
+      },
+      "additionalProperties": false
+    },
+    "signalFileName": {
+      "title": "SignalFileName",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"
+    },
+    "signalChannel": {
+      "title": "SignalChannel",
+      "description": "One channel (lead, electrode derivation, sensor): its `label` (`II`, `V5`, `Fp1-F7`, possibly empty) and physical `unit` as the file gives them (`mV`, `uV`; empty when it names none), its sampling `rate` in hertz and its number of `samples`.",
+      "type": "object",
+      "required": ["label", "rate", "samples"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 64, "pattern": "^[ -~]*$(?!\\n)" },
+        "unit": { "type": "string", "maxLength": 32, "pattern": "^[ -~]*$(?!\\n)" },
+        "rate": { "type": "number", "exclusiveMinimum": 0 },
+        "samples": { "type": "integer", "minimum": 1 }
       },
       "additionalProperties": false
     },

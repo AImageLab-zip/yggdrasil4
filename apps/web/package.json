@@ -30,6 +30,7 @@
     "@yggdrasil/modality-forms": "workspace:*",
     "@yggdrasil/modality-image2d": "workspace:*",
     "@yggdrasil/modality-mesh": "workspace:*",
+    "@yggdrasil/modality-signal": "workspace:*",
     "@yggdrasil/modality-slide": "workspace:*",
     "@yggdrasil/modality-ultrasound": "workspace:*",
     "@yggdrasil/modality-video": "workspace:*",

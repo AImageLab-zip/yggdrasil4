@@ -58,6 +58,36 @@ export function useMediaPosition(media: MediaServices | undefined): MediaPositio
   return useSyncExternalStore(source.subscribe, source.position, source.position);
 }
 
+/** Where the open series' waveform viewer is (WP-91). */
+export interface SignalPosition {
+  /** The cursor, in seconds from the recording's first sample. */
+  readonly time: number;
+  /** The range the reader selected (start ≤ end, seconds), if any. */
+  readonly selection?: readonly [number, number];
+  /** The recording's length in seconds. */
+  readonly duration: number;
+  /** The channels' labels, in the recording's order. */
+  readonly channels: readonly string[];
+}
+
+/**
+ * The open series' waveform viewer, for signal types (intervals, events): its cursor and
+ * selection, kept current (`useSignalPosition`), and a way to show another time.
+ */
+export interface SignalServices {
+  subscribe(listener: () => void): () => void;
+  /** The viewer's position, or null when no recording of the field's series is on screen. */
+  position(): SignalPosition | null;
+  /** Shows `time` (seconds) in the viewer, its cursor moved there. */
+  seek(time: number): void;
+}
+
+/** The waveform viewer's position, kept current; null without one. */
+export function useSignalPosition(signal: SignalServices | undefined): SignalPosition | null {
+  const source = signal ?? noMedia;
+  return useSyncExternalStore(source.subscribe, source.position, source.position);
+}
+
 export interface AnnotationServices {
   /** The annotations relations may link on the field's target. */
   readonly linkable?: readonly LinkableAnnotation[];
@@ -71,6 +101,8 @@ export interface AnnotationServices {
   readonly download?: (file: StoredFile) => Promise<void>;
   /** The open series' video player (WP-87), for temporal types. */
   readonly media?: MediaServices;
+  /** The open series' waveform viewer (WP-91), for signal types. */
+  readonly signal?: SignalServices;
 }
 
 export const AnnotationServicesContext = createContext<AnnotationServices>({});

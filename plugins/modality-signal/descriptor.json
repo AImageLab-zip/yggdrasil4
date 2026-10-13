@@ -1,0 +1,69 @@
+{
+  "id": "ygg.signal",
+  "version": "1.0.0",
+  "name": "Signals (ECG, EEG)",
+  "description": "Physiological signals such as electrocardiograms and electroencephalograms from DICOM waveforms, EDF, BDF and PhysioNet WFDB records, shown as waveforms with channels, gain and time scale, and annotated with intervals and point events.",
+  "icon": "activity",
+  "category": "signals",
+  "keywords": [
+    "ECG",
+    "EKG",
+    "EEG",
+    "electrocardiogram",
+    "electroencephalogram",
+    "waveform",
+    "EDF",
+    "BDF",
+    "WFDB",
+    "PhysioNet",
+    "polysomnography",
+    "signal"
+  ],
+  "coordinateSpaces": ["signal"],
+  "formats": [
+    {
+      "id": "dicom",
+      "name": "DICOM waveform (ECG, EEG, hemodynamic)",
+      "mediaTypes": ["application/dicom"],
+      "extensions": ["dcm"]
+    },
+    {
+      "id": "edf",
+      "name": "EDF, EDF+ and BDF",
+      "mediaTypes": ["application/octet-stream"],
+      "extensions": ["edf", "bdf"]
+    },
+    {
+      "id": "wfdb",
+      "name": "WFDB record (header and signal files)",
+      "mediaTypes": ["text/plain", "application/octet-stream"],
+      "extensions": ["hea", "dat"]
+    }
+  ],
+  "deid": {
+    "profiles": ["ps3.15-basic", "strip-metadata"],
+    "options": [
+      "retain-long-modified-dates",
+      "retain-patient-chars",
+      "retain-device-id",
+      "retain-institution-id",
+      "clean-descriptors",
+      "retain-safe-private",
+      "clean-structured-content",
+      "clean-graphics"
+    ]
+  },
+  "layouts": ["waveform"],
+  "annotationTypes": [
+    "ygg.classification.single@1",
+    "ygg.classification.multi@1",
+    "ygg.classification.boolean@1",
+    "ygg.classification.ordinal@1",
+    "ygg.value.number@1",
+    "ygg.value.text@1",
+    "ygg.signal.interval@1",
+    "ygg.signal.event@1",
+    "ygg.ontology.term@1",
+    "ygg.attachment.file@1"
+  ]
+}

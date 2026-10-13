@@ -459,6 +459,13 @@ async function retainPrivate(
   return typed;
 }
 
+/**
+ * Unlisted sequences whose items are codes of controlled terminologies, kept as an option keeps
+ * a retained sequence's codes (WP-91): a waveform channel's source (the lead or electrode, SCPECG
+ * or DICOM codes) and its modifiers, and its sensitivity's units (UCUM). They name no person.
+ */
+const CODED_SEQUENCES = new Set(["003A0208", "003A0209", "003A0211"]);
+
 /** An attribute no rule lists ({@link unlistedAction}). */
 async function unlisted(
   tag: string,
@@ -466,7 +473,10 @@ async function unlisted(
   at: string,
   ctx: Context,
 ): Promise<DicomElement | undefined> {
-  if (element.vr === "SQ") return sequence(element, at, ctx);
+  if (element.vr === "SQ") {
+    // Coded terminology sequences of waveforms (WP-91): their codes name leads and units.
+    return sequence(element, at, CODED_SEQUENCES.has(tag) ? { ...ctx, retained: true } : ctx);
+  }
   const remove = () => {
     ctx.changes.push({ path: at, keyword: keywordOf(tag), action: "X" });
     return undefined;

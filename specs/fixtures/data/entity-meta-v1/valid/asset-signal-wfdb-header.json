@@ -1,0 +1,15 @@
+{
+  "kind": "asset",
+  "format": "wfdb",
+  "mediaType": "text/plain",
+  "signal": {
+    "container": "wfdb",
+    "role": "header",
+    "file": "record.hea",
+    "duration": 10,
+    "channels": [
+      { "label": "MLII", "unit": "mV", "rate": 360, "samples": 3600 },
+      { "label": "V5", "unit": "mV", "rate": 360, "samples": 3600 }
+    ]
+  }
+}

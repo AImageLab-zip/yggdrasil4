@@ -234,7 +234,9 @@ type RejectReason =
   | "avi"
   | "slide"
   | "slideLabel"
-  | "mesh";
+  | "mesh"
+  | "signal"
+  | "wfdb";
 
 /** The reason of each ingest reject code (`RejectCode`); other codes read as unreadable. */
 const REASONS: Readonly<Record<string, RejectReason>> = {
@@ -252,6 +254,8 @@ const REASONS: Readonly<Record<string, RejectReason>> = {
   "slide-format": "slide",
   "slide-label": "slideLabel",
   "mesh-format": "mesh",
+  "signal-format": "signal",
+  "wfdb-data": "wfdb",
 };
 
 const rejectMessages = {
@@ -313,6 +317,16 @@ const rejectMessages = {
     id: "upload.rejectedMesh",
     defaultMessage:
       "{count, plural, one {# mesh file is} other {# mesh files are}} not a surface mesh this app reads: a point cloud without faces, a damaged file, or a form of STL, PLY or OBJ it does not know. Export it again as a binary STL or PLY with faces, then upload: {names}",
+  }),
+  signal: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedSignal",
+    defaultMessage:
+      "{count, plural, one {# recording is} other {# recordings are}} in a form this app does not read: discontinuous EDF+ (EDF+D), multi-segment WFDB records, WFDB formats other than 16, 61, 80, 160, 212, 24 and 32, or compressed DICOM waveforms. Convert to continuous EDF or WFDB format 16 first, then upload: {names}",
+  }),
+  wfdb: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedWfdb",
+    defaultMessage:
+      "{count, plural, one {# WFDB file is} other {# WFDB files are}} missing its partner: a header (.hea) whose signal files are not in its folder, or a signal file (.dat) no header names. Choose the record's header and signal files together: {names}",
   }),
 } satisfies Record<RejectReason, unknown>;
 

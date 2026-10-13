@@ -12,9 +12,10 @@ import { TOOL } from "./tool.ts";
  * 4: WP-68, NRRD hex data written as raw bytes, NIfTI pairs and multi-file NRRD joined; 5: WP-72,
  * the text of sequences an option cleans is cleaned rather than removed, and free text that stays
  * is always listed for review; 6: WP-88, a DICOM file's Extended Offset Table removed, since the
- * writer lays its fragments out anew).
+ * writer lays its fragments out anew; 7: WP-91, the coded channel sources and sensitivity units of
+ * DICOM waveforms kept).
  */
-export const PROFILE_VERSION = 6;
+export const PROFILE_VERSION = 7;
 
 /**
  * The receipt of a series de-identified with {@link deidentify} (`specs/deid/receipt-v1`), with

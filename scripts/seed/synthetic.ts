@@ -1275,3 +1275,263 @@ export function sphereObj(comment = ""): Uint8Array {
   ];
   return new TextEncoder().encode(`${lines.join("\n")}\n`);
 }
+
+// --- Signals (WP-91) -----------------------------------------------------------------------------
+
+/**
+ * The synthetic electrocardiogram: beats every `period` seconds, each a P wave, a QRS complex and
+ * a T wave (Gaussian bumps, millivolts) with the R peak `rPeak` seconds into the beat; lead k is
+ * scaled by `leadScale[k]`.
+ */
+export const ECG = {
+  period: 0.8,
+  rPeak: 0.25,
+  seconds: 10,
+  leadScale: [1, 0.8, -0.4, 0.6, 1.1, 0.9, 0.5, 0.7, 1, 1.2, 1.1, 0.9],
+} as const;
+
+const bump = (t: number, centre: number, width: number) =>
+  Math.exp(-((t - centre) ** 2) / (2 * width * width));
+
+/** Lead `lead`'s value in millivolts `time` seconds into the recording. */
+export function ecgValue(time: number, lead = 0): number {
+  const t = time % ECG.period;
+  const r = ECG.rPeak;
+  const value =
+    0.15 * bump(t, r - 0.09, 0.025) -
+    0.1 * bump(t, r - 0.02, 0.008) +
+    1.2 * bump(t, r, 0.01) -
+    0.25 * bump(t, r + 0.02, 0.008) +
+    0.3 * bump(t, r + 0.2, 0.04);
+  return value * (ECG.leadScale[lead % ECG.leadScale.length] ?? 1);
+}
+
+/** The times of the R peaks of {@link ecgValue} within `seconds`. */
+export const ecgRPeaks = (seconds: number = ECG.seconds) =>
+  Array.from({ length: Math.floor(seconds / ECG.period) }, (_, k) => k * ECG.period + ECG.rPeak);
+
+export interface EcgWfdbOptions {
+  /** Record (and signal file) name; PhysioNet's are numbers, others carry names. */
+  readonly record?: string;
+  /** Sample format: 212 (MIT-BIH) or 16. */
+  readonly format?: 212 | 16;
+  readonly rate?: number;
+  readonly seconds?: number;
+  /** Comment lines after the signal lines, as PhysioNet's age and sex lines. */
+  readonly comments?: readonly string[];
+}
+
+/**
+ * A two-lead ECG as a PhysioNet WFDB record (MLII and V5, MIT-BIH's layout): its header, with a
+ * base time and date and `comments`, and its one signal file, gain 200 adu/mV, baseline 1024.
+ */
+export function ecgWfdb(options: EcgWfdbOptions = {}): {
+  header: Uint8Array;
+  data: Uint8Array;
+  record: string;
+} {
+  const record = options.record ?? "100";
+  const format = options.format ?? 212;
+  const rate = options.rate ?? 360;
+  const frames = Math.round((options.seconds ?? ECG.seconds) * rate);
+  const leads = ["MLII", "V5"];
+  const samples: number[] = [];
+  for (let f = 0; f < frames; f++) {
+    for (let lead = 0; lead < leads.length; lead++) {
+      samples.push(Math.round(ecgValue(f / rate, lead) * 200) + 1024);
+    }
+  }
+  let data: Uint8Array;
+  if (format === 16) {
+    data = new Uint8Array(samples.length * 2);
+    const view = new DataView(data.buffer);
+    samples.forEach((value, i) => {
+      view.setInt16(i * 2, value, true);
+    });
+  } else {
+    data = new Uint8Array((samples.length / 2) * 3);
+    for (let i = 0; i < samples.length; i += 2) {
+      const a = (samples[i] ?? 0) & 0xfff;
+      const b = (samples[i + 1] ?? 0) & 0xfff;
+      const at = (i / 2) * 3;
+      data[at] = a & 0xff;
+      data[at + 1] = ((a >> 8) & 0x0f) | ((b >> 4) & 0xf0);
+      data[at + 2] = b & 0xff;
+    }
+  }
+  const lines = [
+    `${record} ${leads.length} ${rate} ${frames} 08:39:12 14/03/2024`,
+    ...leads.map((lead) => `${record}.dat ${format} 200 11 1024 0 0 0 ${lead}`),
+    ...(options.comments ?? ["# 69 M 1085 1629 x1", "# Aldomet, Inderal"]),
+  ];
+  return { header: ascii(`${lines.join("\n")}\n`), data, record };
+}
+
+/** The synthetic EEG: channel c is a sine of `frequencies[c]` hertz and 50 µV. */
+export const EEG = {
+  rate: 256,
+  records: 10,
+  labels: ["EEG Fp1-F7", "EEG F7-T7", "EEG T7-P7"],
+  frequencies: [10, 6, 2],
+  ecgRate: 128,
+} as const;
+
+/**
+ * An EDF+ recording (EDF+C) of {@link EEG}'s three channels in microvolts, an ECG lead in
+ * millivolts at half their rate and an annotation signal, ten one-second data records. The header
+ * names `patient` and a start date and time; one annotation's text is `annotation`.
+ */
+export function eegEdf(patient: string, annotation = "Eyes closed"): Uint8Array {
+  const { rate, records, labels, frequencies, ecgRate } = EEG;
+  const annotationBytes = 120;
+  const signals = [
+    ...labels.map((label) => ({ label, unit: "uV", min: -500, max: 500, spr: rate })),
+    { label: "ECG", unit: "mV", min: -5, max: 5, spr: ecgRate },
+    { label: "EDF Annotations", unit: "", min: -1, max: 1, spr: annotationBytes / 2 },
+  ];
+  const count = signals.length;
+  const pad = (value: string | number, width: number) =>
+    String(value).padEnd(width, " ").slice(0, width);
+  const head = [
+    pad("0", 8),
+    pad(`${patient.replace(/\s+/g, "_")} F 02-MAY-1951 ${patient.replace(/\s+/g, "_")}`, 80),
+    pad("Startdate 14-MAR-2024 EEG-0042 Dr_Bianchi Nihon_Kohden", 80),
+    "14.03.24",
+    "09.15.30",
+    pad(256 * (count + 1), 8),
+    pad("EDF+C", 44),
+    pad(records, 8),
+    pad(1, 8),
+    pad(count, 4),
+    ...signals.map((s) => pad(s.label, 16)),
+    ...signals.map((s) => pad(s.label.startsWith("EDF") ? "" : "AgAgCl electrode", 80)),
+    ...signals.map((s) => pad(s.unit, 8)),
+    ...signals.map((s) => pad(s.min, 8)),
+    ...signals.map((s) => pad(s.max, 8)),
+    ...signals.map(() => pad(-32768, 8)),
+    ...signals.map(() => pad(32767, 8)),
+    ...signals.map((s) => pad(s.label.startsWith("EDF") ? "" : "HP:0.1Hz LP:70Hz", 80)),
+    ...signals.map((s) => pad(s.spr, 8)),
+    ...signals.map(() => pad("Reserved by Rossi", 32)),
+  ].join("");
+  const recordBytes = signals.reduce((sum, s) => sum + s.spr * 2, 0);
+  const data = new Uint8Array(records * recordBytes);
+  const view = new DataView(data.buffer);
+  const digital = (value: number, min: number, max: number) =>
+    Math.round(((value - min) / (max - min)) * 65535 - 32768);
+  for (let r = 0; r < records; r++) {
+    let at = r * recordBytes;
+    labels.forEach((_, c) => {
+      for (let i = 0; i < rate; i++) {
+        const t = r + i / rate;
+        view.setInt16(
+          at,
+          digital(50 * Math.sin(2 * Math.PI * (frequencies[c] ?? 1) * t), -500, 500),
+          true,
+        );
+        at += 2;
+      }
+    });
+    for (let i = 0; i < ecgRate; i++) {
+      view.setInt16(at, digital(ecgValue(r + i / ecgRate), -5, 5), true);
+      at += 2;
+    }
+    const tal = `+${r}\x14\x14\x00${r === 2 ? `+2.5\x150.5\x14${annotation}\x14\x00` : ""}`;
+    data.set(ascii(tal).subarray(0, annotationBytes), at);
+  }
+  return concat([ascii(head), data]);
+}
+
+/** The 12 leads of {@link ecgDicom}, as their Channel Source codes' meanings (SCPECG). */
+export const ECG_LEADS = [
+  "I",
+  "II",
+  "III",
+  "aVR",
+  "aVL",
+  "aVF",
+  "V1",
+  "V2",
+  "V3",
+  "V4",
+  "V5",
+  "V6",
+];
+
+/**
+ * A 12-lead ECG (12-lead ECG Waveform Storage, explicit VR little endian): one ORIGINAL multiplex
+ * group of {@link ECG}.seconds at 500 Hz, 16-bit signed samples at 2.5 µV each; each channel has a
+ * label and a source code, and the patient is `pseudonym`.
+ */
+export function ecgDicom(pseudonym: string, options: { patientId?: string } = {}): Uint8Array {
+  const rate = 500;
+  const samples = ECG.seconds * rate;
+  const sensitivity = 2.5;
+  const data = new Uint8Array(samples * ECG_LEADS.length * 2);
+  const view = new DataView(data.buffer);
+  for (let i = 0; i < samples; i++) {
+    for (let c = 0; c < ECG_LEADS.length; c++) {
+      view.setInt16(
+        (i * ECG_LEADS.length + c) * 2,
+        Math.round((ecgValue(i / rate, c) * 1000) / sensitivity),
+        true,
+      );
+    }
+  }
+  const sopClass = "1.2.840.10008.5.1.4.1.1.9.1.1";
+  const instanceUid = newUid();
+  const meta = encodeElements([
+    { tag: 0x0002_0001, vr: "OB", value: new Uint8Array([0, 1]) },
+    text(0x0002_0002, "UI", sopClass),
+    text(0x0002_0003, "UI", instanceUid),
+    text(0x0002_0010, "UI", EXPLICIT_VR_LITTLE_ENDIAN),
+    text(0x0002_0012, "UI", IMPLEMENTATION_UID),
+  ]);
+  const code = (value: string, scheme: string, meaning: string) => [
+    text(0x0008_0100, "SH", value),
+    text(0x0008_0102, "SH", scheme),
+    text(0x0008_0104, "LO", meaning),
+  ];
+  const channels = ECG_LEADS.map((lead, c) => [
+    text(0x003a_0203, "SH", `Lead ${lead}`),
+    sequence(0x003a_0208, [code(`5.6.3-9-${c + 1}`, "SCPECG", lead)]),
+    text(0x003a_0210, "DS", String(sensitivity)),
+    sequence(0x003a_0211, [code("uV", "UCUM", "microvolt")]),
+    text(0x003a_0212, "DS", "1"),
+    text(0x003a_0213, "DS", "0"),
+    uint16(0x003a_021a, 16),
+  ]);
+  const group = [
+    text(0x003a_0004, "CS", "ORIGINAL"),
+    uint16(0x003a_0005, ECG_LEADS.length),
+    uint32(0x003a_0010, samples),
+    text(0x003a_001a, "DS", String(rate)),
+    text(0x003a_0020, "SH", "RHYTHM"),
+    sequence(0x003a_0200, channels),
+    uint16(0x5400_1004, 16),
+    text(0x5400_1006, "CS", "SS"),
+    { tag: 0x5400_1010, vr: "OW", value: data },
+  ];
+  const dataset = encodeElements([
+    text(0x0008_0016, "UI", sopClass),
+    text(0x0008_0018, "UI", instanceUid),
+    text(0x0008_0020, "DA", "20240314"),
+    text(0x0008_0060, "CS", "ECG"),
+    text(0x0008_0070, "LO", "Synthetic"),
+    text(0x0008_103e, "LO", "Resting ECG"),
+    text(0x0010_0010, "PN", pseudonym),
+    text(0x0010_0020, "LO", options.patientId ?? pseudonym),
+    text(0x0020_000d, "UI", newUid()),
+    text(0x0020_000e, "UI", newUid()),
+    text(0x0020_0011, "IS", "1"),
+    text(0x0020_0013, "IS", "1"),
+    sequence(0x5400_0100, [group]),
+  ]);
+  return concat([
+    new Uint8Array(128),
+    ascii("DICM"),
+    encodeElements([uint32(0x0002_0000, meta.length)]),
+    meta,
+    dataset,
+  ]);
+}

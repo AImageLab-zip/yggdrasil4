@@ -83,3 +83,14 @@ export function MeshViewer(props: ViewerProps) {
     </Suspense>
   );
 }
+
+const LazySignalViewer = lazy(() => import("./SignalViewer.tsx"));
+
+/** The waveform viewer for ECG and EEG recordings (WP-91): channels on a canvas, read by range. */
+export function SignalViewer(props: ViewerProps) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <LazySignalViewer {...props} />
+    </Suspense>
+  );
+}

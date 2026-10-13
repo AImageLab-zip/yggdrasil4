@@ -53,7 +53,7 @@ Once the export has started you may close the page or sign out: it goes on witho
 - `manifest.json`: every file of every part, with its part, size, SHA-256 and role.
 - `dataset-card.md` and `dataset-card.json`: the dataset card (below).
 - `project/`: the project manifest versions the annotations were made under.
-- `data/`: a folder per patient, study and series with the de-identified originals and the metadata of each (surface meshes keep their `.stl`, `.ply` or `.obj`).
+- `data/`: a folder per patient, study and series with the de-identified originals and the metadata of each (surface meshes keep their `.stl`, `.ply` or `.obj`; recordings their `.edf`, `.bdf` or `.dcm`, and a WFDB record its `record.hea` and `record.dat`, so WFDB tools open it as `record` in its folder).
 - `annotations/`: each annotation as a W3C Web Annotation-shaped JSON file, by task, and under `annotations/assets/` the files they reference, such as segmentation masks.
 - `tables/` (with a table format): `tables/tasks/<task>.csv`, a row per annotation with its target, reader, status, revision and answer (each option of a multiple choice as its own column, shapes in volume coordinates; on a surface mesh a landmark's coordinates and a region's vertex indices), and `tables/clinical-form.csv`, a row per patient with the clinical form's answers.
 - `labelmaps/` (with NIfTI labelmaps): each segmentation as a NIfTI file on its series' geometry with only the selected labels, and a `.json` sidecar naming each value's label.

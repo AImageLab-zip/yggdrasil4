@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.signal.interval:body:1",
+  "title": "SignalIntervalBody",
+  "description": "Annotation body of `ygg.signal.interval@1` (since 1.17.0), carried in the encrypted payload: the reader's intervals of a signal recording (ECG beats and waves, EEG seizures, sleep stages), each a label and a time range. One annotation per reader and series holds all their intervals of the task. Times are seconds from the recording's first sample (`data/entity-meta-v1` `SignalRecording`); intervals may overlap.",
+  "type": "object",
+  "required": ["intervals"],
+  "properties": {
+    "intervals": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100000,
+      "items": {
+        "title": "SignalInterval",
+        "type": "object",
+        "required": ["label", "start", "end"],
+        "properties": {
+          "label": {
+            "description": "ID of the label.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+          },
+          "start": {
+            "description": "Start in seconds.",
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "description": "End in seconds, at or after `start`.",
+            "type": "number",
+            "minimum": 0
+          },
+          "channels": {
+            "description": "The channels the mark lies on, zero-based in the recording's order (`SignalRecording.channels`), ascending without repeats. Absent: every channel.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1024,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1023
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

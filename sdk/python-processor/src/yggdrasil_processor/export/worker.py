@@ -715,7 +715,13 @@ class _Export:
             return (
                 f"annotations/assets/{asset_id}{native.asset_suffix(meta, plan.derived[asset_id])}"
             )
-        return f"{plan.names.folder(str(obj['parent']))}/{asset_id}{native.asset_suffix(meta)}"
+        folder = plan.names.folder(str(obj["parent"]))
+        # A WFDB record's files keep the names its header gives them (WP-91): `record.hea` and
+        # `record.dat`, one record per series folder, so WFDB readers open `{folder}/record`.
+        wfdb = native.wfdb_name(meta)
+        if wfdb is not None:
+            return f"{folder}/{wfdb}"
+        return f"{folder}/{asset_id}{native.asset_suffix(meta)}"
 
     # --- Writing ------------------------------------------------------------------------------
 
@@ -1219,7 +1225,7 @@ class _Export:
                 else "relations"
                 if type_ref.startswith("ygg.relation.")
                 else "labels"
-                if type_ref.startswith("ygg.temporal.")
+                if type_ref.startswith(("ygg.temporal.", "ygg.signal."))
                 else "options"
             )
             names = self.option_names(plan, task_id, fields)

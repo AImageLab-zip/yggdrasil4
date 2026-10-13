@@ -143,8 +143,14 @@ def answer_columns(
     return [Column(base or "body", "json")]
 
 
-_TEMPORAL = {"ygg.temporal.interval": "intervals", "ygg.temporal.frame-tag": "tags"}
-"""The temporal types (WP-87) and the body list each keeps: intervals, or tagged frames."""
+_TEMPORAL = {
+    "ygg.temporal.interval": "intervals",
+    "ygg.temporal.frame-tag": "tags",
+    "ygg.signal.interval": "intervals",
+    "ygg.signal.event": "events",
+}
+"""The temporal types (WP-87) and the body list each keeps: intervals, or tagged frames; and the
+signal types (WP-91): intervals and events in seconds, with channels."""
 
 
 _TERM_PARTS = ("name", "system", "code")

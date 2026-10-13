@@ -849,6 +849,43 @@ def test_temporal_types_columns() -> None:
     )
 
 
+def test_signal_types_columns() -> None:
+    """WP-91: signal intervals and events in the task tables, and recordings' names."""
+    from yggdrasil_processor.export import native, tables
+
+    config = {"labels": [{"id": "qrs", "name": "QRS", "color": "#E5484D"}]}
+    names = {"qrs": "QRS"}
+    interval = {"label": "qrs", "start": 0.23, "end": 0.33, "channels": [1]}
+    columns = tables.answer_columns(None, "ygg.signal.interval@1", config)
+    assert [c.name for c in columns] == ["intervals.count", "intervals"]
+    values = tables.answer_values(
+        None, "ygg.signal.interval@1", config, {"intervals": [interval]}, names
+    )
+    assert values == {"intervals.count": 1, "intervals": [{**interval, "name": "QRS"}]}
+    event = {"label": "qrs", "time": 0.25}
+    events = tables.answer_values(None, "ygg.signal.event@1", config, {"events": [event]}, names)
+    assert events == {"events.count": 1, "events": [{**event, "name": "QRS"}]}
+    header = {
+        "kind": "asset",
+        "format": "wfdb",
+        "mediaType": "text/plain",
+        "signal": {"container": "wfdb", "role": "header", "file": "record.hea"},
+    }
+    data = {
+        "kind": "asset",
+        "format": "wfdb",
+        "mediaType": "application/octet-stream",
+        "signal": {"container": "wfdb", "role": "data", "file": "record.dat"},
+    }
+    assert (native.wfdb_name(header), native.wfdb_name(data)) == ("record.hea", "record.dat")
+    assert native.wfdb_name({**data, "signal": {"file": "../x.dat"}}) is None
+    assert native.asset_suffix(header) == ".hea" and native.asset_suffix(data) == ".dat"
+    edf = {"kind": "asset", "format": "edf", "mediaType": "application/octet-stream"}
+    assert native.asset_suffix({**edf, "signal": {"container": "edf"}}) == ".edf"
+    assert native.asset_suffix({**edf, "signal": {"container": "bdf"}}) == ".bdf"
+    assert native.wfdb_name(edf) is None
+
+
 # --- Masks of video frames as image sequences (§9, WP-87) ---------------------------------------
 
 VIDEO_MANIFEST: dict[str, Any] = {

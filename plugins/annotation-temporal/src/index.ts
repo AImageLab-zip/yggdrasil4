@@ -13,12 +13,17 @@ import {
   specsSchema,
 } from "@yggdrasil/plugin-api";
 import type {
+  SignalEventBody,
+  SignalEventConfig,
+  SignalIntervalBody,
+  SignalIntervalConfig,
   TemporalFrameTagBody,
   TemporalFrameTagConfig,
   TemporalIntervalBody,
   TemporalIntervalConfig,
 } from "@yggdrasil/specs";
 import { FrameTagInput, IntervalInput } from "./inputs.tsx";
+import { SignalEventInput, SignalIntervalInput } from "./signal.tsx";
 
 const selector = { required: false };
 
@@ -89,5 +94,87 @@ export const temporalFrameTag: AnnotationTypePlugin<TemporalFrameTagBody, Tempor
     configEditor: LabelsConfigEditor,
   };
 
-export const temporalTypes = [temporalInterval, temporalFrameTag] as const;
+/** Channels ascending without repeats, as the contract says. */
+const channelProblems = (
+  channels: readonly number[] | undefined,
+  pointer: string,
+): PayloadProblem[] =>
+  channels?.some((channel, i) => i > 0 && channel <= (channels[i - 1] ?? -1))
+    ? [{ pointer: `${pointer}/channels`, code: "channels-unordered" }]
+    : [];
+
+/** `ygg.signal.interval@1` (WP-91): labelled time ranges of a recording (waves, seizures). */
+export const signalInterval: AnnotationTypePlugin<SignalIntervalBody, SignalIntervalConfig> = {
+  id: "ygg.signal.interval",
+  version: "1.0.0",
+  name: "Signal interval",
+  body: specsSchema("urn:ygg:schema:types:ygg.signal.interval:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.signal.interval:config:1"),
+  levels: ["series"],
+  selector,
+  validate: (body, config) => {
+    const known = labelIds(config);
+    return body.intervals.flatMap((interval, index): PayloadProblem[] => {
+      const pointer = `/intervals/${index}`;
+      if (!known.has(interval.label))
+        return [{ pointer: `${pointer}/label`, code: "unknown-label" }];
+      if (interval.end < interval.start)
+        return [{ pointer: `${pointer}/end`, code: "end-before-start" }];
+      return channelProblems(interval.channels, pointer);
+    });
+  },
+  references: {
+    defined: (config) => config.labels.map((label) => label.id),
+    used: (body) => [...new Set(body.intervals.map((interval) => interval.label))],
+  },
+  guidelines: itemGuidelines("labels"),
+  aggregation: "none",
+  input: SignalIntervalInput,
+  configEditor: LabelsConfigEditor,
+};
+
+/** `ygg.signal.event@1` (WP-91): labelled times of a recording (R peaks, spikes, artefacts). */
+export const signalEvent: AnnotationTypePlugin<SignalEventBody, SignalEventConfig> = {
+  id: "ygg.signal.event",
+  version: "1.0.0",
+  name: "Signal event",
+  body: specsSchema("urn:ygg:schema:types:ygg.signal.event:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.signal.event:config:1"),
+  levels: ["series"],
+  selector,
+  validate: (body, config) => {
+    const known = labelIds(config);
+    const seen = new Set<string>();
+    return body.events.flatMap((event, index): PayloadProblem[] => {
+      const pointer = `/events/${index}`;
+      if (!known.has(event.label)) return [{ pointer: `${pointer}/label`, code: "unknown-label" }];
+      const key = `${event.label}@${event.time}@${event.channels?.join(",") ?? ""}`;
+      if (seen.has(key)) return [{ pointer, code: "duplicate-event" }];
+      seen.add(key);
+      return channelProblems(event.channels, pointer);
+    });
+  },
+  references: {
+    defined: (config) => config.labels.map((label) => label.id),
+    used: (body) => [...new Set(body.events.map((event) => event.label))],
+  },
+  guidelines: itemGuidelines("labels"),
+  aggregation: "none",
+  input: SignalEventInput,
+  configEditor: LabelsConfigEditor,
+};
+
+export const temporalTypes = [
+  temporalInterval,
+  temporalFrameTag,
+  signalInterval,
+  signalEvent,
+] as const;
 export { FrameTagInput, IntervalInput, sortIntervals, sortTags, withEnd } from "./inputs.tsx";
+export {
+  roundTime,
+  SignalEventInput,
+  SignalIntervalInput,
+  sortSignalEvents,
+  sortSignalIntervals,
+} from "./signal.tsx";

@@ -1,0 +1,14 @@
+{
+  "kind": "asset",
+  "format": "edf",
+  "mediaType": "application/octet-stream",
+  "signal": {
+    "container": "edf",
+    "duration": 30,
+    "channels": [
+      { "label": "EEG Fp1-F7", "unit": "uV", "rate": 256, "samples": 7680 },
+      { "label": "EEG F7-T7", "unit": "uV", "rate": 256, "samples": 7680 },
+      { "label": "ECG", "unit": "mV", "rate": 128, "samples": 3840 }
+    ]
+  }
+}

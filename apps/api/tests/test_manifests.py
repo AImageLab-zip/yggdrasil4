@@ -72,6 +72,7 @@ def test_builtin_descriptors_load_and_name_builtin_types() -> None:
         "ygg.forms@1",
         "ygg.image2d@1",
         "ygg.mesh@1",
+        "ygg.signal@1",
         "ygg.slide@1",
         "ygg.ultrasound@1",
         "ygg.video@1",

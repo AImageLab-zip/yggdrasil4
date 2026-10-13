@@ -16,6 +16,7 @@ import {
   LabelmapLayerContext,
   type SequenceName,
   ShapeLayerContext,
+  SignalLayerContext,
   UndoStack,
   type VideoLayer,
   VideoLayerContext,
@@ -35,6 +36,7 @@ import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
 import { ReviewDrafts } from "../annotate/reviews.ts";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
+import { useWorkspaceSignals } from "../annotate/signals.ts";
 import { DraftSync } from "../annotate/sync.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
 import { hasAssetTasks, pathOf, sectionsOf } from "../annotate/tasks.ts";
@@ -625,6 +627,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const shapeLayer = assist.shownShape
     ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
     : shapes.layer;
+  // Recordings (WP-91): the signal tasks' marks in the waveform viewer, its cursor for the panel.
+  const signals = useWorkspaceSignals({
+    session,
+    manifest,
+    seriesId: series?.id,
+    modality: series?.modality,
+    canWrite: canWrite && mode === "annotate",
+    undo,
+  });
   const frameRate = annotationFrameRate(
     manifest,
     series?.modality,
@@ -718,65 +729,68 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
 
   return (
     <ShapeLayerContext.Provider value={shapeLayer}>
-      <VideoLayerContext.Provider value={videoLayer}>
-        <LabelmapLayerContext.Provider value={labelmapLayer}>
-          <AssistLayerContext.Provider value={assist.layer}>
-            <AssistContext.Provider value={assist}>
-              <WorkspaceShell
-                header={
-                  <TopBar
-                    project={project}
-                    manifest={manifest}
+      <SignalLayerContext.Provider value={signals.layer}>
+        <VideoLayerContext.Provider value={videoLayer}>
+          <LabelmapLayerContext.Provider value={labelmapLayer}>
+            <AssistLayerContext.Provider value={assist.layer}>
+              <AssistContext.Provider value={assist}>
+                <WorkspaceShell
+                  header={
+                    <TopBar
+                      project={project}
+                      manifest={manifest}
+                      index={index.data}
+                      located={located}
+                    />
+                  }
+                  worklist={worklist}
+                  taskPanel={
+                    <TaskPanel
+                      project={project}
+                      userId={userId}
+                      manifest={manifest}
+                      registry={registry}
+                      item={open}
+                      summary={<ItemSummary located={located} />}
+                      session={session}
+                      sync={sync}
+                      reviews={reviews}
+                      mode={mode}
+                      onModeChange={setMode}
+                      onOpen={openQueued}
+                      onOpenItem={(id) => void navigate({ search: { item: id } })}
+                      queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+                      onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
+                      shapes={shapes}
+                      labelmaps={labelmaps}
+                      media={media}
+                      signal={signals.services}
+                    />
+                  }
+                  // Undo follows annotations by key, so it stays across the images of an item.
+                  undoScope={item ?? ""}
+                  undo={undo}
+                  onGuide={() => startGuide()}
+                >
+                  <ViewerArea
+                    projectId={project.id}
                     index={index.data}
                     located={located}
+                    entries={entries}
+                    volume={volume}
+                    onVolume={(next) =>
+                      void navigate({
+                        search: { item, asset, ...(next > 0 && { volume: next }) },
+                        replace: true,
+                      })
+                    }
                   />
-                }
-                worklist={worklist}
-                taskPanel={
-                  <TaskPanel
-                    project={project}
-                    userId={userId}
-                    manifest={manifest}
-                    registry={registry}
-                    item={open}
-                    summary={<ItemSummary located={located} />}
-                    session={session}
-                    sync={sync}
-                    reviews={reviews}
-                    mode={mode}
-                    onModeChange={setMode}
-                    onOpen={openQueued}
-                    onOpenItem={(id) => void navigate({ search: { item: id } })}
-                    queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-                    onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
-                    shapes={shapes}
-                    labelmaps={labelmaps}
-                    media={media}
-                  />
-                }
-                // Undo follows annotations by key, so it stays across the images of an item.
-                undoScope={item ?? ""}
-                undo={undo}
-                onGuide={() => startGuide()}
-              >
-                <ViewerArea
-                  projectId={project.id}
-                  index={index.data}
-                  located={located}
-                  entries={entries}
-                  volume={volume}
-                  onVolume={(next) =>
-                    void navigate({
-                      search: { item, asset, ...(next > 0 && { volume: next }) },
-                      replace: true,
-                    })
-                  }
-                />
-              </WorkspaceShell>
-            </AssistContext.Provider>
-          </AssistLayerContext.Provider>
-        </LabelmapLayerContext.Provider>
-      </VideoLayerContext.Provider>
+                </WorkspaceShell>
+              </AssistContext.Provider>
+            </AssistLayerContext.Provider>
+          </LabelmapLayerContext.Provider>
+        </VideoLayerContext.Provider>
+      </SignalLayerContext.Provider>
     </ShapeLayerContext.Provider>
   );
 }

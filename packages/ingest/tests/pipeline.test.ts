@@ -4,6 +4,9 @@ import { readPart10 } from "@yggdrasil/deid";
 import type { IngestContext, IngestPipeline, ScannedSeries } from "@yggdrasil/plugin-api";
 import {
   ctSeries,
+  ecgDicom,
+  ecgWfdb,
+  eegEdf,
   enhancedCt,
   newUid,
   niftiVolume,
@@ -687,5 +690,104 @@ describe("surface meshes (WP-90)", () => {
     const described = await pipeline.describe(series[1] as ScannedSeries, context(dental));
     expect(described.receipt.riskFlags).toEqual(["surface"]);
     expect(described.receipt.profile.id).toBe("strip-metadata");
+  });
+});
+
+describe("signals (WP-91)", () => {
+  const ecg: ManifestModality = {
+    id: "ecg",
+    plugin: "ygg.signal@1",
+    name: "ECG",
+    formats: ["dicom", "edf", "wfdb"],
+  };
+
+  it("takes a WFDB record, an EDF and DICOM waveforms, a recording per series", async () => {
+    const pipeline = createIngest({
+      formats: ["dicom", "edf", "wfdb"],
+      dicomModalities: ["ECG", "EEG"],
+      seriesPerInstance: true,
+    });
+    const record = ecgWfdb({ record: "rossi_maria" });
+    const odd = new Uint8Array(record.header);
+    const { series, rejected } = await opened(
+      pipeline,
+      [ecg],
+      [
+        file("PT-1/rossi_maria.hea", record.header),
+        file("PT-1/rossi_maria.dat", record.data),
+        file("PT-1/night.edf", eegEdf("Rossi Maria")),
+        file("PT-1/ecg1.dcm", ecgDicom("Rossi^Maria", { patientId: "PT-1" })),
+        file("PT-1/ecg2.dcm", ecgDicom("Rossi^Maria", { patientId: "PT-1" })),
+        file("PT-2/lonely.dat", record.data),
+        file("PT-3/missing.hea", odd),
+        file("PT-4/multi.hea", ascii("multi/2 2 360 7200\n")),
+      ],
+    );
+    expect(rejected).toEqual([
+      { file: 5, code: "wfdb-data" },
+      { file: 6, code: "wfdb-data" },
+      { file: 7, code: "signal-format" },
+    ]);
+    expect(series.map(({ format, assets, modality }) => [format, assets, modality])).toEqual([
+      ["dicom", [[3]], "ecg"],
+      ["dicom", [[4]], "ecg"],
+      ["wfdb", [[0], [1]], "ecg"],
+      ["edf", [[2]], "ecg"],
+    ]);
+    const wfdb = series[2] as ScannedSeries;
+    const [header, data] = await Promise.all(
+      [0, 1].map((i) => pipeline.prepare(wfdb, i, context(ecg))),
+    );
+    expect(header?.meta).toEqual({
+      kind: "asset",
+      format: "wfdb",
+      mediaType: "text/plain",
+      signal: {
+        container: "wfdb",
+        role: "header",
+        file: "record.hea",
+        duration: 10,
+        channels: [
+          { label: "MLII", unit: "mV", rate: 360, samples: 3600 },
+          { label: "V5", unit: "mV", rate: 360, samples: 3600 },
+        ],
+      },
+    });
+    expect(Buffer.from(header?.bytes ?? new ArrayBuffer(0)).toString("latin1")).toMatch(
+      /^record 2 360 3600\n/,
+    );
+    expect(data?.meta.signal).toEqual({ container: "wfdb", role: "data", file: "record.dat" });
+    expect(new Uint8Array(data?.bytes ?? new ArrayBuffer(0))).toEqual(record.data);
+    for (const prepared of [header, data]) {
+      expect(validate("urn:ygg:schema:data:entity-meta:1", prepared?.meta).ok).toBe(true);
+    }
+
+    const edf = await pipeline.prepare(series[3] as ScannedSeries, 0, context(ecg));
+    expect(edf.meta.signal).toMatchObject({ container: "edf", duration: 10 });
+    expect(Buffer.from(edf.bytes).toString("latin1")).not.toContain("Rossi");
+    const dicom = await pipeline.prepare(series[0] as ScannedSeries, 0, context(ecg));
+    expect(dicom.meta.signal).toMatchObject({ container: "dicom", duration: 10 });
+    expect(
+      dicom.meta.signal && "channels" in dicom.meta.signal && dicom.meta.signal.channels[1],
+    ).toEqual({
+      label: "II",
+      unit: "uV",
+      rate: 500,
+      samples: 5000,
+    });
+    expect(validate("urn:ygg:schema:data:entity-meta:1", dicom.meta).ok).toBe(true);
+
+    const reviews = await pipeline.review(wfdb, context(ecg));
+    expect(reviews.map(({ files, changes }) => [files, changes.map(({ field }) => field)])).toEqual(
+      [
+        [
+          ["PT-1/rossi_maria.hea"],
+          ["record name", "base time and date", "comments", "signal file names"],
+        ],
+        [["PT-1/rossi_maria.dat"], []],
+      ],
+    );
+    const described = await pipeline.describe(series[3] as ScannedSeries, context(ecg));
+    expect(described.receipt.riskFlags).toEqual([]);
   });
 });

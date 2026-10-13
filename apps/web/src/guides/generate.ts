@@ -204,7 +204,11 @@ export function taskSteps(
           ? "task.interval"
           : type?.id === "ygg.temporal.frame-tag"
             ? "task.frameTag"
-            : undefined;
+            : type?.id === "ygg.signal.interval"
+              ? "task.signalInterval"
+              : type?.id === "ygg.signal.event"
+                ? "task.signalEvent"
+                : undefined;
   if (special) {
     return step(within, [message(special), ...frames, ...required, ...guideline], { title });
   }
@@ -300,6 +304,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("slide-canvas", [message("workspace.slide")]),
     // Shown only on a surface mesh (WP-90).
     ...step("mesh-canvas", [message("workspace.mesh")]),
+    // Shown only on a recording (WP-91).
+    ...step("signal-canvas", [message("workspace.signal")]),
     // Shown only on a slide of several planes, a confocal stack (WP-88).
     ...step("slide-planes", [message("workspace.slidePlanes")]),
     ...step("workspace-task-panel", [

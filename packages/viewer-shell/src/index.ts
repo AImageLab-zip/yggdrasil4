@@ -72,6 +72,14 @@ export {
   ShortcutRegistry,
 } from "./shortcuts.ts";
 export {
+  type SignalCursor,
+  type SignalLayer,
+  SignalLayerContext,
+  type SignalMark,
+  type SignalTaskLayer,
+  useSignalLayer,
+} from "./signal.ts";
+export {
   SidePanel,
   type SidePanelProps,
   ToolbarGroup,

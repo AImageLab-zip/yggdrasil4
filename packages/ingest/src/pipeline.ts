@@ -38,6 +38,24 @@ import {
 } from "@yggdrasil/deid";
 import { MESH_RISK, readMesh } from "@yggdrasil/deid/mesh";
 import {
+  deidentifyEdf,
+  deidentifyWfdbData,
+  deidentifyWfdbHeader,
+  edfChannels,
+  edfHeaderBytes,
+  readEdfHeader,
+  readWaveform,
+  readWfdbHeader,
+  shownGroup,
+  UnsupportedSignal,
+  WFDB_RECORD,
+  waveformChannels,
+  wfdbChannels,
+  wfdbFileName,
+  wfdbFiles,
+  wfdbFrames,
+} from "@yggdrasil/deid/signal";
+import {
   dicomFrameIndex,
   dicomSlideStructure,
   readDicomSlide,
@@ -62,6 +80,7 @@ import {
   isGzip,
   isNrrd,
   isNrrdData,
+  isWfdbHeader,
   niftiKind,
 } from "./accept.ts";
 import { dicomLayout, wrapPart10 } from "./bare.ts";
@@ -114,7 +133,15 @@ export type RejectCode =
    * A mesh file this app does not read (WP-90): a point cloud (no faces), an unknown PLY format,
    * an inconsistent STL or OBJ. Not converted either: the reader exports it again as a mesh.
    */
-  | "mesh-format";
+  | "mesh-format"
+  /**
+   * A recording in a form this app does not read (WP-91): EDF+D (discontinuous), annotation-only
+   * EDF files, multi-segment WFDB records or WFDB formats other than 16, 61, 80, 160, 212, 24 and
+   * 32, DICOM waveforms in µ-law or A-law. Not converted either: the reader converts it first.
+   */
+  | "signal-format"
+  /** A WFDB header whose signal files are not among the files, or a signal file no header names. */
+  | "wfdb-data";
 
 const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   dicom: "application/dicom",
@@ -128,6 +155,8 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   stl: "model/stl",
   ply: "application/octet-stream",
   obj: "model/obj",
+  edf: "application/octet-stream",
+  wfdb: "application/octet-stream",
 };
 
 /**
@@ -224,6 +253,18 @@ function scanOf(structure: DicomAssetStructure): AssetReview["scan"] {
     : undefined;
 }
 
+/** Why a recording is not ingested, if it is not: a form not read, or not valid. */
+function signalProblem(read: () => unknown | Promise<unknown>): Promise<RejectCode | undefined> {
+  return (async () => {
+    try {
+      await read();
+      return undefined;
+    } catch (error) {
+      return error instanceof UnsupportedSignal ? "signal-format" : "unreadable";
+    }
+  })();
+}
+
 /** Why a TIFF file is not ingested as a slide, if it is not: unreadable, or of a form not read. */
 async function slideProblem(file: File): Promise<RejectCode | undefined> {
   if (/\.ndpi$/i.test(file.name)) return "slide-format";
@@ -255,6 +296,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
   const rules = acceptRules(config);
   /** Whether this plugin's DICOM series are whole-slide images (Modality SM; WP-88). */
   const slides = config.dicomModalities.includes("SM");
+  /** Whether this plugin's DICOM instances are waveforms, a recording each (WP-91). */
+  const signals = config.seriesPerInstance === true;
   let files: readonly File[] = [];
   let paths: readonly string[] = [];
   const uidKeys = new Map<string, Promise<CryptoKey>>();
@@ -335,6 +378,53 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     const meta = { kind: "asset" as const, format, mediaType: MEDIA_TYPES[format] };
     const input = format === "dicom" ? await readDicom(first) : await read(first);
     switch (format) {
+      case "edf": {
+        const result = deidentifyEdf(input);
+        const header = readEdfHeader(result.bytes);
+        const signal = {
+          container: header.kind,
+          duration: header.records * header.recordDuration,
+          channels: edfChannels(header),
+        };
+        return { bytes: result.bytes, changes: result.changes, meta: { ...meta, signal } };
+      }
+      case "wfdb": {
+        // A record is its header (asset 0) and its signal files (assets 1…, in the header's order).
+        const headerFile = series.assets[0]?.[0];
+        if (headerFile === undefined) throw new Error(`No header in ${series.key}`);
+        const header = readWfdbHeader(index === 0 ? input : await read(headerFile));
+        const names = wfdbFiles(header);
+        if (index > 0) {
+          const file = names[index - 1];
+          if (file === undefined) throw new Error(`No signal file ${index} in ${series.key}`);
+          const result = deidentifyWfdbData(header, file, input);
+          return {
+            bytes: result.bytes,
+            changes: result.changes,
+            meta: {
+              ...meta,
+              signal: { container: "wfdb", role: "data", file: wfdbFileName(index - 1) },
+            },
+          };
+        }
+        const sizes = new Map(
+          names.map((name, i) => [name, fileAt(series.assets[i + 1]?.[0] ?? -1).size]),
+        );
+        const frames = wfdbFrames(header, sizes);
+        const result = deidentifyWfdbHeader(input, frames);
+        const signal = {
+          container: "wfdb" as const,
+          role: "header" as const,
+          file: `${WFDB_RECORD}.hea`,
+          duration: frames / header.frequency,
+          channels: wfdbChannels(header, frames),
+        };
+        return {
+          bytes: result.bytes,
+          changes: result.changes,
+          meta: { ...meta, mediaType: "text/plain", signal },
+        };
+      }
       case "dicom": {
         // A whole-slide image's instance (WP-88): its frames must reach the writer as frames, so
         // without a Basic Offset Table each must be one fragment (dcmjs reads them so).
@@ -345,6 +435,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         }
         const result = await deidentifyPart10(input, await dicomSettings(context));
         const bytes = new Uint8Array(result.bytes);
+        // A waveform (WP-91): the recording its shown multiplex group holds.
+        const group = signals ? shownGroup(readWaveform(bytes)) : undefined;
         return {
           bytes,
           changes: dicomChanges(result),
@@ -353,6 +445,15 @@ export function createIngest(config: IngestConfig): IngestPipeline {
             dicom: structureOf(result.dataset.dict),
             ...(slide
               ? { slide: dicomSlideStructure(await readDicomSlide(bufferSource(bytes))) }
+              : {}),
+            ...(group
+              ? {
+                  signal: {
+                    container: "dicom" as const,
+                    duration: group.samples / group.rate,
+                    channels: waveformChannels(group),
+                  },
+                }
               : {}),
           },
         };
@@ -423,12 +524,15 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       const order = new Map<number, number>();
       const attributes = new Map<number, Readonly<Record<string, string>>>();
       const instances = new Set<string>();
-      const singles: { file: number; format: FileFormat; files: number[] }[] = [];
+      /** Files of a series of one asset, or (`split`) of one asset each: a WFDB record's. */
+      const singles: { file: number; format: FileFormat; files: number[]; split?: boolean }[] = [];
       const nrrdData = new Map<string, number>();
       const pairedData = new Set<number>();
       const nrrdHeaders: number[] = [];
       const niftiHeaders: number[] = [];
       const niftiImages = new Map<string, number>();
+      const wfdbHeaders: number[] = [];
+      const wfdbData = new Map<string, number>();
 
       for (const [index, file] of files.entries()) {
         try {
@@ -464,6 +568,23 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           }
           if (kind === "image") {
             niftiImages.set(paths[index] ?? file.name, index);
+            return;
+          }
+        }
+        if (format === "wfdb") {
+          if (isWfdbHeader(file.name)) wfdbHeaders.push(index);
+          else wfdbData.set(paths[index] ?? file.name, index);
+          return;
+        }
+        if (format === "edf") {
+          // The header is read now (and checked against the file's size), so recordings no
+          // viewer shows are refused before the review.
+          const code = await signalProblem(async () => {
+            const length = edfHeaderBytes(head.subarray(0, 256));
+            readEdfHeader(await readStart(index, length), file.size);
+          });
+          if (code) {
+            rejected.push({ file: index, code });
             return;
           }
         }
@@ -516,6 +637,14 @@ export function createIngest(config: IngestConfig): IngestPipeline {
             return;
           }
         }
+        if (signals) {
+          // A waveform is read whole now (they are small), so ones no viewer shows are refused.
+          const code = await signalProblem(async () => readWaveform(await readDicom(index)));
+          if (code) {
+            rejected.push({ file: index, code });
+            return;
+          }
+        }
         if (info.instance !== undefined) {
           if (instances.has(info.instance)) {
             rejected.push({ file: index, code: "duplicate" });
@@ -523,7 +652,12 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           }
           instances.add(info.instance);
         }
-        const key = JSON.stringify([info.patient, info.study, info.series]);
+        const key = JSON.stringify([
+          info.patient,
+          info.study,
+          info.series,
+          ...(signals ? [info.instance ?? index] : []),
+        ]);
         const group = dicom.get(key) ?? { info, files: [], bytes: 0 };
         group.files.push(index);
         group.bytes += file.size;
@@ -589,6 +723,42 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         if (!pairedImages.has(index)) rejected.push({ file: index, code: "nifti-pair" });
       }
 
+      // A WFDB record: its header and the signal files it names, in its folder (WP-91).
+      const pairedWfdb = new Set<number>();
+      for (const index of wfdbHeaders) {
+        let header: ReturnType<typeof readWfdbHeader>;
+        try {
+          header = readWfdbHeader(await read(index));
+        } catch (error) {
+          rejected.push({
+            file: index,
+            code: error instanceof UnsupportedSignal ? "signal-format" : "unreadable",
+          });
+          continue;
+        }
+        const names = wfdbFiles(header);
+        const folder = folderOf(paths[index] ?? "");
+        const data = names.map((name) => wfdbData.get(folder ? `${folder}/${name}` : name));
+        for (const file of data) if (file !== undefined) pairedWfdb.add(file);
+        if (data.some((file) => file === undefined)) {
+          rejected.push({ file: index, code: "wfdb-data" });
+          continue;
+        }
+        const files = data as number[];
+        // The signal files must hold samples: a record of none is not one.
+        const code = await signalProblem(() =>
+          wfdbFrames(header, new Map(names.map((name, i) => [name, fileAt(files[i] ?? -1).size]))),
+        );
+        if (code) {
+          for (const file of [index, ...files]) rejected.push({ file, code });
+          continue;
+        }
+        singles.push({ file: index, format: "wfdb", files: [index, ...files], split: true });
+      }
+      for (const index of wfdbData.values()) {
+        if (!pairedWfdb.has(index)) rejected.push({ file: index, code: "wfdb-data" });
+      }
+
       const series: ScannedSeries[] = [];
       const assign = (
         format: FileFormat,
@@ -649,7 +819,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           study: folder,
           ...assigned,
           format: single.format,
-          assets: [single.files],
+          assets: single.split ? single.files.map((file) => [file]) : [single.files],
           bytes: single.files.reduce((sum, file) => sum + (files[file]?.size ?? 0), 0),
           label,
           riskFlags: [

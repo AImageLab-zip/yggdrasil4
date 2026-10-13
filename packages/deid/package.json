@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./video": "./src/video/index.ts",
     "./slide": "./src/slide/index.ts",
-    "./mesh": "./src/mesh/index.ts"
+    "./mesh": "./src/mesh/index.ts",
+    "./signal": "./src/signal/index.ts"
   },
   "scripts": {
     "gen": "node scripts/gen-rules.ts",

@@ -686,6 +686,16 @@ const generated = defineMessages({
     defaultMessage:
       "Tag single frames of the video: pick a label, step to the frame, then Tag this frame. Each tag autosaves.",
   },
+  "guide.task.signalInterval": {
+    id: "guide.task.signalInterval",
+    defaultMessage:
+      "Mark intervals of the recording: arm a label with Mark with in the toolbar, then drag across the waveform (Alt: on one channel only). Or select a range with Shift+← → and press Enter, or use Mark the selection here. Drag an interval's edge to move it; Delete removes the selected one. Each mark autosaves.",
+  },
+  "guide.task.signalEvent": {
+    id: "guide.task.signalEvent",
+    defaultMessage:
+      "Mark events of the recording: arm a label with Mark with in the toolbar, then click the waveform where it happens (Alt: on one channel only), or move the cursor with ← → and press Enter, or use Mark the cursor here. Each mark autosaves.",
+  },
   "guide.task.frameRate": {
     id: "guide.task.frameRate",
     defaultMessage:
@@ -870,6 +880,11 @@ const generated = defineMessages({
     id: "guide.workspace.mesh",
     defaultMessage:
       "The mesh viewer: drag to turn the mesh, right-drag (or Shift-drag) to pan, scroll or pinch to zoom; the arrow keys turn it, = and − zoom, R shows it from the front. With a tool armed, right-drag turns it. The mesh is decrypted and drawn on this device.",
+  },
+  "guide.workspace.signal": {
+    id: "guide.workspace.signal",
+    defaultMessage:
+      "The waveform viewer: one lane per channel over an ECG grid. Drag or scroll to move along the recording, click to set the cursor; the toolbar sets the paper speed ([ and ]), the gain (= and −) and display filters, which change only what is drawn. The recording is decrypted and drawn on this device.",
   },
   "guide.workspace.slidePlanes": {
     id: "guide.workspace.slidePlanes",
