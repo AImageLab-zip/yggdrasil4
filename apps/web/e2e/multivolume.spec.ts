@@ -6,6 +6,8 @@
  *   Numbers: its metadata lists both echoes with echo 1's geometry, and each echo opens in MPR;
  * - a 4D NIfTI file (three volumes of the phantom, volume t's values times t + 1) lists its
  *   volumes by index; each opens on the same geometry;
+ * - a cine MR series without Temporal Position Identifier is split by Trigger Time, and a 4D NRRD
+ *   file (time last) lists its volumes by index (WP-106);
  * - the selector is reached with Tab and worked with the keyboard (and Page Down), the choice is
  *   kept in the URL (`?volume=`), and a reload shows the same volume.
  */
@@ -40,7 +42,7 @@ const MANIFEST = JSON.stringify({
       id: "mri",
       plugin: "ygg.volume@1",
       name: "MRI",
-      formats: ["dicom", "nifti"],
+      formats: ["dicom", "nifti", "nrrd"],
       // Cleaned descriptions stay, so the worklist names the series.
       deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
       layout: "mpr",
@@ -290,4 +292,146 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
 
   expect(await leaks(page)).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+/** A 4D NRRD of the orientation phantom on a 4 × 4 × 5 mm grid, volume t's values times t + 1. */
+function phantomNrrd(volumes: number): Uint8Array {
+  const [nx, ny, nz] = [32, 32, 20];
+  const origin = [-62, -62, -47.5];
+  const voxels = new Int16Array(nx * ny * nz * volumes);
+  let at = 0;
+  for (let t = 0; t < volumes; t++) {
+    for (let k = 0; k < nz; k++) {
+      for (let j = 0; j < ny; j++) {
+        for (let i = 0; i < nx; i++) {
+          const world: Point3 = [
+            (origin[0] ?? 0) + 4 * i,
+            (origin[1] ?? 0) + 4 * j,
+            (origin[2] ?? 0) + 5 * k,
+          ];
+          voxels[at++] = orientationPhantomValue(world) * (t + 1);
+        }
+      }
+    }
+  }
+  const header = new TextEncoder().encode(
+    [
+      "NRRD0004",
+      "type: short",
+      "dimension: 4",
+      "space: left-posterior-superior",
+      `sizes: ${nx} ${ny} ${nz} ${volumes}`,
+      "space directions: (4,0,0) (0,4,0) (0,0,5) none",
+      "kinds: domain domain domain list",
+      "endian: little",
+      "encoding: gzip",
+      `space origin: (${origin.join(",")})`,
+      "",
+      "",
+    ].join("\n"),
+  );
+  const data = gzipSync(new Uint8Array(voxels.buffer));
+  const out = new Uint8Array(header.length + data.length);
+  out.set(header);
+  out.set(data, header.length);
+  return out;
+}
+
+test("multi-volume series: a cine series by Trigger Time and a 4D NRRD (WP-106)", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  await page.addInitScript(enableViewerHooks);
+  const { project } = await FreshProject.createActive("multivolume-2", MANIFEST, ["Modena"]);
+  const geometry = { size: 32, slices: 16, plane: "axial" } as const;
+  const cine = ctSeries("Doe^Jane", {
+    ...geometry,
+    modality: "MR",
+    echoes: 3,
+    echoNumbers: false,
+    extra: (_slice, phase) => [{ tag: 0x0018_1060, vr: "DS", value: String(40 * (phase - 1)) }],
+    description: "CINE",
+    patientId: "MRN-92",
+    studyUid: newUid(),
+    value: (x, y, slice, phase) =>
+      echoValue(orientationPhantomValue(ctPosition(x, y, slice, geometry)), phase),
+  }).files;
+  const files: [string, Uint8Array][] = [
+    ...cine.map((bytes, i): [string, Uint8Array] => [`cine-${i}.dcm`, bytes]),
+    ["phantom-4d.nrrd", phantomNrrd(3)],
+  ];
+  const paths = files.map(([name, bytes]) => {
+    const path = testInfo.outputPath(name);
+    writeFileSync(path, bytes);
+    return path;
+  });
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-upload"]').click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator('[data-guide="upload-choose-files"]').click();
+  await (await chooser).setFiles(paths);
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} files`);
+  const cards = page.locator('[data-guide="upload-patient"]');
+  await expect(cards).toHaveCount(2);
+  for (const [index, card] of (await cards.all()).entries()) {
+    await card.getByRole("textbox", { name: "Pseudonym" }).fill(`MW-00${index + 1}`);
+  }
+  const status = page.locator('[data-guide="upload-status"]');
+  await page.locator('[data-guide="upload-review"]').click();
+  const reviewed = page.locator('[data-guide="upload-review-series"]');
+  await expect(reviewed).toHaveCount(2);
+  await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
+    timeout: 60_000,
+  });
+  const unconfirmed = page.locator('[data-guide="upload-review-series"][data-state="unconfirmed"]');
+  while ((await unconfirmed.count()) > 0) {
+    await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
+  }
+  await page.locator('[data-guide="upload-start"]').click();
+  await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
+
+  await page.goto("/");
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-workspace"]').click();
+  await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
+  for (const kind of ["patient", "study"]) {
+    const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
+    while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
+  }
+  const rows = page.locator('[data-guide="worklist-series"]');
+  await expect(rows).toHaveCount(2);
+
+  await rows.filter({ hasText: "CINE" }).click();
+  await volumeLoaded(page);
+  const cineId = new URL(page.url()).searchParams.get("item") ?? "";
+  const cineMeta = await project.seriesMeta(cineId);
+  expect(cineMeta.volumes).toEqual([0, 40, 80].map((triggerTime) => ({ triggerTime })));
+  await expect(page.locator('[data-guide="volume-as-stack"]')).toHaveCount(0);
+  await expectVolume(page, 0, "Trigger 0 ms");
+  await page.locator('[data-guide="volume-coronal"]').hover();
+  await page.keyboard.press("PageDown");
+  await expectVolume(page, 1, "Trigger 40 ms");
+
+  await rows.filter({ hasNotText: "CINE" }).click();
+  await volumeLoaded(page);
+  const id = new URL(page.url()).searchParams.get("item") ?? "";
+  const meta = await project.seriesMeta(id);
+  expect(meta.volumes).toEqual([{ index: 0 }, { index: 1 }, { index: 2 }]);
+  expect((meta.geometry as { dimensions: number[] }).dimensions).toEqual([32, 32, 20]);
+  await expectVolume(page, 0, "Volume 1");
+  const hook = volumeHook(page, id);
+  for (const t of [0, 2]) {
+    if (t > 0) {
+      await tabToSelector(page);
+      await pickWithKeyboard(page, `Volume ${t + 1}`);
+      await expectVolume(page, t, `Volume ${t + 1}`);
+    }
+    await expect
+      .poll(async () => (await hook.voi("axial")).upper)
+      .toBe(ORIENTATION_PHANTOM.superior * (t + 1));
+  }
 });

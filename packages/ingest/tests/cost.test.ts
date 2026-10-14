@@ -1,6 +1,9 @@
 // What ingest reads and de-identifies per file (WP-71): the scan reads a DICOM file only up to its
 // pixel data, the review and `describe` de-identify headers alone, and only `prepare` reads and
 // de-identifies the whole file, once.
+
+import { gzipSync } from "node:zlib";
+import { deidentifyNifti, deidentifyNrrd } from "@yggdrasil/deid";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import { ctSeries, newUid, niftiVolume, withoutPreamble } from "@yggdrasil/scripts/synthetic";
 import type { ManifestModality } from "@yggdrasil/specs";
@@ -138,5 +141,93 @@ describe("ingest cost", () => {
     // Keyed by path, so picking the same folder again gives the same key.
     expect(scanned.key).toBe("file case/t1.nii");
     expect(await pipeline.identify(scanned, context)).toEqual([null]);
+  });
+
+  /** A pipeline over `files`, scanned into one series. */
+  async function scanned(files: Counted[]) {
+    const pipeline = createIngest({ formats: ["dicom", "nifti", "nrrd"], dicomModalities: ["CT"] });
+    await pipeline.open(
+      files as unknown as File[],
+      files.map(({ path }) => path),
+    );
+    const { series, rejected } = await pipeline.scan([{ ...entry, formats: ["nifti", "nrrd"] }]);
+    expect(rejected).toEqual([]);
+    const [only] = series;
+    if (!only) throw new Error("no series");
+    return { pipeline, series: only };
+  }
+
+  /** A NIfTI-1 volume of noise (so gzip keeps it large) with a description and trailing bytes. */
+  function noisyNifti(): Uint8Array<ArrayBuffer> {
+    const volume = niftiVolume(96, 96, 48);
+    let seed = 7;
+    for (let at = 352; at < volume.length; at++) {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      volume[at] = seed >>> 24;
+    }
+    volume.set(new TextEncoder().encode("Doe^Jane 1970"), 148);
+    const out = new Uint8Array(volume.length + 100);
+    out.set(volume);
+    return out;
+  }
+
+  it("reviews a NIfTI file from its header alone, gzipped or not (WP-106)", async () => {
+    const plain = noisyNifti();
+    const gzipped = new Uint8Array(gzipSync(plain));
+    expect(gzipped.length).toBeGreaterThan(512 * 1024);
+    for (const [name, bytes] of [
+      ["t1.nii", plain],
+      ["t1.nii.gz", gzipped],
+    ] as const) {
+      const file = new Counted(`case/${name}`, bytes);
+      const { pipeline, series } = await scanned([file]);
+      const before = file.read;
+      const [review] = await pipeline.review(series, context);
+      expect(file.whole).toBe(0);
+      expect(file.read - before).toBeLessThanOrEqual(64 * 1024);
+      const prepared = (await deidentifyNifti(bytes)).changes;
+      // Trailing bytes after gzipped voxels are found only by inflating them all.
+      expect(review?.changes).toEqual(
+        name.endsWith(".gz") ? prepared.filter(({ field }) => field !== "trailing data") : prepared,
+      );
+      expect(review?.changes).toContainEqual({ field: "descrip", action: "Z" });
+    }
+  });
+
+  it("reviews an NRRD file from its header alone (WP-106)", async () => {
+    const voxels = new Uint8Array(128 * 128 * 64 * 2 + 10);
+    const header = [
+      "NRRD0004",
+      "# scanned on 2020-01-02",
+      "type: short",
+      "dimension: 3",
+      "space: left-posterior-superior",
+      "sizes: 128 128 64",
+      "space directions: (1,0,0) (0,1,0) (0,0,1)",
+      "encoding: raw",
+      "endian: little",
+      "PatientName:=Doe^Jane",
+      "",
+      "",
+    ].join("\n");
+    const head = new TextEncoder().encode(header);
+    const bytes = new Uint8Array(head.length + voxels.length);
+    bytes.set(head);
+    bytes.set(voxels, head.length);
+    const file = new Counted("case/ct.nrrd", bytes);
+    const { pipeline, series } = await scanned([file]);
+    const before = file.read;
+    const [review] = await pipeline.review(series, context);
+    expect(file.whole).toBe(0);
+    // The first MiB, as the scan reads it.
+    expect(file.read - before).toBeLessThanOrEqual(1024 * 1024);
+    expect(review?.changes).toEqual((await deidentifyNrrd(bytes)).changes);
+    expect(review?.changes).toEqual(
+      expect.arrayContaining([
+        { field: "trailing data", action: "X" },
+        { field: "comment", action: "X" },
+        { field: "PatientName", action: "X" },
+      ]),
+    );
   });
 });

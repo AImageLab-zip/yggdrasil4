@@ -680,7 +680,7 @@ export interface SeriesMeta {
    */
   geometry?: VolumeGeometry;
   /**
-   * The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.
+   * The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, cardiac phases by Trigger Time, or the fourth dimension of a NIfTI file or the non-spatial axis of an NRRD file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.
    *
    * @minItems 2
    * @maxItems 4096
@@ -707,7 +707,7 @@ export interface SeriesMeta {
   pixelMasks?: [PixelMask, ...PixelMask[]];
 }
 /**
- * What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).
+ * What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file or the non-spatial axis of its NRRD file (volume-v1.md §7).
  */
 export interface VolumeKey {
   /**
@@ -730,7 +730,11 @@ export interface VolumeKey {
    */
   diffusionDirection?: [number, number, number];
   /**
-   * The volume's index along the fourth dimension of the series' one NIfTI file, from 0.
+   * Trigger Time (0018,1060), in milliseconds: the instance's cardiac phase in a cine series without Temporal Position Identifier (volume-v1.md §7).
+   */
+  triggerTime?: number;
+  /**
+   * The volume's index along the fourth dimension of the series' one NIfTI file, or along the non-spatial axis of its one NRRD file, from 0.
    */
   index?: number;
 }
@@ -855,16 +859,20 @@ export interface DicomAssetStructure {
    */
   temporalPosition?: number;
   /**
-   * Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).
+   * Diffusion b-value (0018,9087), else the vendor's private b-value (volume-v1.md §7), in s/mm².
    */
   diffusionBValue?: number;
   /**
-   * Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).
+   * Diffusion Gradient Orientation (0018,9089), else the vendor's private gradient direction (volume-v1.md §7): a unit vector in the patient's LPS axes.
    *
    * @minItems 3
    * @maxItems 3
    */
   diffusionDirection?: [number, number, number];
+  /**
+   * Trigger Time (0018,1060), in milliseconds: the instance's cardiac phase in a cine series without Temporal Position Identifier (volume-v1.md §7).
+   */
+  triggerTime?: number;
   /**
    * The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.
    */

@@ -181,14 +181,48 @@ export interface SeriesVolume {
   readonly assets: readonly ViewerAsset[];
 }
 
-type DicomKeyField = "echoNumber" | "temporalPosition" | "diffusionBValue" | "diffusionDirection";
+type DicomKeyField =
+  | "echoNumber"
+  | "temporalPosition"
+  | "diffusionBValue"
+  | "diffusionDirection"
+  | "triggerTime";
 
 /** The distinguishing attributes, in the order §7 takes them (b-value and orientation as one). */
 const DISTINGUISHING: readonly (readonly DicomKeyField[])[] = [
   ["echoNumber"],
   ["temporalPosition"],
   ["diffusionBValue", "diffusionDirection"],
+  ["triggerTime"],
 ];
+
+/** Positions closer than this along the normal are one position, for Trigger Time (§7). */
+const SAME_POSITION_MM = 0.01;
+
+/**
+ * The most instances at one position of a series (§7): positions along the normal of the first
+ * instance's orientation, within {@link SAME_POSITION_MM}. Undefined when an instance has no
+ * single-frame placement.
+ */
+function crowdedPosition(assets: readonly ViewerAsset[]): number | undefined {
+  const iop = assets[0]?.meta.dicom?.imageOrientationPatient;
+  if (!iop) return undefined;
+  const n = cross([iop[0], iop[1], iop[2]], [iop[3], iop[4], iop[5]]);
+  const along: number[] = [];
+  for (const { meta } of assets) {
+    const position = meta.dicom?.imagePositionPatient;
+    if (!position || (meta.dicom?.frames ?? 1) > 1) return undefined;
+    along.push(dot(n, position));
+  }
+  along.sort((a, b) => a - b);
+  let most = 0;
+  let run = 0;
+  along.forEach((value, i) => {
+    run = i > 0 && value - (along[i - 1] ?? value) < SAME_POSITION_MM ? run + 1 : 1;
+    most = Math.max(most, run);
+  });
+  return most;
+}
 
 /** An asset's values of `fields`, as a key (absent values left out). */
 function keyOf(asset: ViewerAsset, fields: readonly DicomKeyField[]): VolumeKey {
@@ -221,7 +255,7 @@ export function compareKeys(a: VolumeKey, b: VolumeKey): number {
 /**
  * The volumes of a DICOM series that is not one volume because instances share positions
  * (volume-v1.md §7): grouped by Echo Numbers, then Temporal Position Identifier, then the
- * diffusion b-value and orientation, taking as few of them as leave no group with two instances at
+ * diffusion b-value and orientation, then Trigger Time (one group per cardiac phase), taking as few of them as leave no group with two instances at
  * one position, in key order. Null when the series is not split that way (one volume, another
  * reason, or nothing tells its volumes apart). Each volume's geometry is `dicomVolume` of its
  * assets, which may still refuse it (irregular spacing, for example).
@@ -236,6 +270,10 @@ export function splitVolumes(assets: readonly ViewerAsset[]): SeriesVolume[] | n
   for (const fields of DISTINGUISHING) {
     const values = new Set(assets.map((asset) => JSON.stringify(keyOf(asset, fields))));
     if (values.size < 2) continue;
+    // Trigger Time names a cardiac phase only when it makes one group per phase: as many as the
+    // instances at the most crowded position (acquisitions of several slices in separate breath
+    // holds have trigger times that differ from slice to slice).
+    if (fields.includes("triggerTime") && values.size !== crowdedPosition(assets)) continue;
     kept.push(...fields);
     const groups = new Map<string, { key: VolumeKey; assets: ViewerAsset[] }>();
     for (const asset of assets) {

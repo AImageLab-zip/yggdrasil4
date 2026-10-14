@@ -11025,7 +11025,7 @@ return errors === 0;
 validate345.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v70 = validate349;
-const schema135 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:data:entity-meta:1","title":"EntityMeta","description":"Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.","oneOf":[{"$ref":"#/$defs/patient"},{"$ref":"#/$defs/study"},{"$ref":"#/$defs/series"},{"$ref":"#/$defs/asset"}],"$defs":{"patient":{"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}},"archivedForm":{"description":"Clinical form answers a manifest edit archived (since 1.21.0, WP-95): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.","type":"array","maxItems":1000,"items":{"$ref":"#/$defs/archivedAnswer"}}},"additionalProperties":false},"archivedAnswer":{"title":"ArchivedAnswer","type":"object","required":["field","value","manifestVersion"],"properties":{"field":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"value":{"description":"The answer: a body of the field's type at the version before `manifestVersion`.","type":"object"},"manifestVersion":{"description":"The manifest version whose publication archived it.","type":"integer","minimum":2}},"additionalProperties":false},"study":{"title":"StudyMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"study"},"timepoint":{"description":"ID of a manifest timepoint (`structure.timepoints`), when the project defines them.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"date":{"description":"The study date, moved by the patient's date shift.","type":"string","pattern":"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"},"label":{"description":"A short label such as `baseline` or `follow-up 2`.","$ref":"#/$defs/line"},"description":{"$ref":"#/$defs/description"}},"additionalProperties":false},"series":{"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).","$ref":"urn:ygg:schema:geometry:volume:1"},"volumes":{"description":"The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.","type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/volumeKey"}},"calibrations":{"description":"Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/calibration"}},"transforms":{"description":"Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/displayTransform"}},"pixelMasks":{"description":"Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/pixelMask"}}},"additionalProperties":false},"asset":{"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0 (WP-94), `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"},"video":{"$ref":"#/$defs/videoStructure"},"slide":{"$ref":"#/$defs/slideStructure"},"mesh":{"$ref":"#/$defs/meshStructure"},"signal":{"$ref":"#/$defs/signalStructure"}},"additionalProperties":false},"dicomStructure":{"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"patientOrientation":{"description":"Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.","type":"array","minItems":2,"maxItems":2,"items":{"type":"string","pattern":"^[APRLHF]{1,3}$(?!\\n)"}},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"frameTime":{"description":"The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.","type":"number","exclusiveMinimum":0},"frameTimeVector":{"description":"Frame Time Vector (0018,1065): each frame's time since the previous one, in milliseconds (the first is 0), `frames` of them. When present it places the frames instead of `frameTime`.","type":"array","minItems":1,"maxItems":65536,"items":{"type":"number","minimum":0}},"ultrasoundRegions":{"description":"Sequence of Ultrasound Regions (0018,6011): the regions of the image an ultrasound scanner calibrated, in its order. Viewers measure shapes that lie inside a region of 2D tissue with centimetre units in millimetres (`common/v1` Measurements `scale` `region`); burned-in text usually lies outside every region.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/ultrasoundRegion"}}},"additionalProperties":false},"ultrasoundRegion":{"title":"UltrasoundRegion","description":"One item of the Sequence of Ultrasound Regions (PS3.3 C.8.5.5): its bounds in pixels, inclusive (`x0`, `y0` the top-left pixel's column and row, `x1`, `y1` the bottom-right's), and its DICOM codes and calibration as recorded.","type":"object","required":["x0","y0","x1","y1"],"properties":{"x0":{"description":"Region Location Min X0 (0018,6018).","type":"integer","minimum":0},"y0":{"description":"Region Location Min Y0 (0018,601A).","type":"integer","minimum":0},"x1":{"description":"Region Location Max X1 (0018,601C).","type":"integer","minimum":0},"y1":{"description":"Region Location Max Y1 (0018,601E).","type":"integer","minimum":0},"spatialFormat":{"description":"Region Spatial Format (0018,6012): 0 none, 1 2D (tissue or flow), 2 M-mode, 3 spectral, 4 waveform, 5 graphics.","type":"integer","minimum":0},"dataType":{"description":"Region Data Type (0018,6014): 1 tissue, 2 colour flow, 3 PW spectral Doppler, and so on (PS3.3 C.8.5.5.1.2).","type":"integer","minimum":0},"unitsX":{"description":"Physical Units X Direction (0018,6024): 0 none, 1 percent, 2 dB, 3 cm, 4 seconds, 5 hertz, and so on (PS3.3 C.8.5.5.1.15).","type":"integer","minimum":0},"unitsY":{"description":"Physical Units Y Direction (0018,6026), coded as `unitsX`.","type":"integer","minimum":0},"deltaX":{"description":"Physical Delta X (0018,602C): the physical size of a pixel along the rows, in `unitsX`.","type":"number"},"deltaY":{"description":"Physical Delta Y (0018,602E): the physical size of a pixel along the columns, in `unitsY`.","type":"number"}},"additionalProperties":false},"imageStructure":{"title":"ImageAssetStructure","description":"Structure of a PNG or JPEG image.","type":"object","properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"orientation":{"description":"The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.","type":"integer","minimum":1,"maximum":8}},"additionalProperties":false},"videoStructure":{"title":"VideoAssetStructure","description":"Structure of an MP4 or WebM video's video track (the first one), read from its container at ingest. Frames are numbered from 0 in presentation order; pixel selectors' `frame` and temporal annotations name them.","type":"object","required":["width","height","codec","frames","duration"],"properties":{"width":{"type":"integer","minimum":1,"maximum":16384},"height":{"type":"integer","minimum":1,"maximum":16384},"codec":{"description":"The track's codec as a WebCodecs codec string, for example `avc1.64001f` or `vp09.00.10.08`.","type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},"frames":{"description":"Number of frames of the track.","type":"integer","minimum":1},"duration":{"description":"Duration of the track in seconds, from the start of its first frame to the end of its last.","type":"number","exclusiveMinimum":0},"frameRate":{"description":"Average frames per second (`frames` / `duration`).","type":"number","exclusiveMinimum":0}},"additionalProperties":false},"slideStructure":{"title":"SlideAssetStructure","description":"Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range. A DICOM whole-slide image (since 1.14.0, `container` `dicom`) is a series of instances, each one level: each instance's asset describes that instance as a slide of one level (`width` and `height` its Total Pixel Matrix, `tileWidth` and `tileHeight` its Columns and Rows, `mpp` its own pixel spacing), and the series' pyramid is its instances' levels, the largest first; `slide` selectors are the pixels of the largest.","type":"object","required":["width","height","levels"],"properties":{"width":{"description":"Columns of level 0.","type":"integer","minimum":1},"height":{"description":"Rows of level 0.","type":"integer","minimum":1},"levels":{"description":"The pyramid's levels, level 0 (`width` × `height`) first, each smaller than the one before.","type":"array","minItems":1,"maxItems":32,"items":{"$ref":"#/$defs/slideLevel"}},"mpp":{"description":"Micrometres per level-0 pixel, along rows and columns (square pixels), as the scanner recorded it.","type":"number","exclusiveMinimum":0},"magnification":{"description":"The objective's magnification the slide was scanned at (20, 40), as the scanner recorded it.","type":"number","exclusiveMinimum":0},"container":{"description":"How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained), `tiff` (a tiled pyramidal TIFF) or `dicom` (an instance of a DICOM VL Whole Slide Microscopy series, since 1.14.0).","enum":["svs","ome-tiff","tiff","dicom"]},"planes":{"description":"Planes of the full size the slide holds (since 1.14.0): a confocal or focal stack, or channels, each with the same `levels`. Absent for a slide of one plane; `slide` selectors name the plane (`plane`).","type":"integer","minimum":2,"maximum":65535}},"additionalProperties":false},"meshStructure":{"title":"MeshAssetStructure","description":"Structure of a surface mesh (since 1.16.0: STL, PLY or OBJ), read from its file at ingest. Its vertices are numbered from 0, as `mesh` selectors name them: in file order for PLY and OBJ; for STL, which repeats each vertex in every triangle using it, in order of first appearance of each distinct position (its three coordinates as 32-bit floats, −0 counted as 0). Faces are triangles, polygons of PLY and OBJ split into fans from their first vertex, in file order. Coordinates are the file's own, in its units (usually millimetres).","type":"object","required":["vertices","faces","min","max"],"properties":{"vertices":{"description":"Number of vertices.","type":"integer","minimum":3},"faces":{"description":"Number of triangles.","type":"integer","minimum":1},"min":{"description":"The smallest x, y and z of the vertices.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"max":{"description":"The largest x, y and z of the vertices.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"colors":{"description":"Whether the vertices carry colours (PLY `red`, `green`, `blue`; OBJ `v x y z r g b`), which viewers show.","type":"boolean"},"encoding":{"description":"How the file stores its data: `ascii` or `binary` (STL and PLY, either byte order); OBJ is always `ascii`.","enum":["ascii","binary"]}},"additionalProperties":false},"signalStructure":{"title":"SignalAssetStructure","description":"Structure of a physiological signal recording (since 1.17.0: ECG, EEG and other waveforms in EDF, BDF, WFDB or DICOM waveform files), read from its file at ingest. One series is one recording. Times are seconds from the recording's first sample, as `ygg.signal.*` annotations give them. A WFDB record is a series of its header (`role` `header`, which describes the recording) and the signal files it names (`role` `data`, each with its `file` name only). Viewers read samples from the files themselves.","oneOf":[{"$ref":"#/$defs/signalRecording"},{"$ref":"#/$defs/signalDataFile"}]},"signalRecording":{"title":"SignalRecording","type":"object","required":["container","duration","channels"],"properties":{"container":{"description":"The file format: `edf` (EDF or EDF+, continuous), `bdf` (BioSemi BDF or BDF+, 24-bit samples), `wfdb` (a PhysioNet WFDB record's header) or `dicom` (a DICOM waveform instance: the multiplex group shown, the first original one).","enum":["edf","bdf","wfdb","dicom"]},"role":{"description":"`header` for a WFDB record's header; absent for single-file formats.","const":"header"},"file":{"description":"A WFDB header's file name after de-identification (`record.hea`).","$ref":"#/$defs/signalFileName"},"duration":{"description":"Length of the recording in seconds: the longest channel's samples over its rate.","type":"number","exclusiveMinimum":0},"channels":{"type":"array","minItems":1,"maxItems":1024,"items":{"$ref":"#/$defs/signalChannel"}}},"additionalProperties":false},"signalDataFile":{"title":"SignalDataFile","type":"object","required":["container","role","file"],"properties":{"container":{"const":"wfdb"},"role":{"const":"data"},"file":{"description":"The signal file's name as the series' de-identified header names it (`record.dat`, `record_1.dat`, …).","$ref":"#/$defs/signalFileName"}},"additionalProperties":false},"signalFileName":{"title":"SignalFileName","type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},"signalChannel":{"title":"SignalChannel","description":"One channel (lead, electrode derivation, sensor): its `label` (`II`, `V5`, `Fp1-F7`, possibly empty) and physical `unit` as the file gives them (`mV`, `uV`; empty when it names none), its sampling `rate` in hertz and its number of `samples`.","type":"object","required":["label","rate","samples"],"properties":{"label":{"type":"string","maxLength":64,"pattern":"^[ -~]*$(?!\\n)"},"unit":{"type":"string","maxLength":32,"pattern":"^[ -~]*$(?!\\n)"},"rate":{"type":"number","exclusiveMinimum":0},"samples":{"type":"integer","minimum":1}},"additionalProperties":false},"slideLevel":{"title":"SlideLevel","type":"object","required":["width","height","tileWidth","tileHeight"],"properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"tileWidth":{"description":"Columns of a tile (of a strip, for a level stored in strips: the level's width).","type":"integer","minimum":1},"tileHeight":{"type":"integer","minimum":1}},"additionalProperties":false},"calibration":{"title":"Calibration","description":"A picture's scale, from a line of known length drawn on it: `mmPerPixel` millimetres per pixel along rows and columns alike (square pixels assumed), from `line` (two pixel positions `[x, y]`) and its `length` in millimetres, with `mmPerPixel` = `length` / the line's length in pixels.","type":"object","required":["asset","mmPerPixel"],"properties":{"asset":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"frame":{"type":"integer","minimum":0,"default":0},"mmPerPixel":{"type":"number","exclusiveMinimum":0},"line":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}},"length":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false},"pixelMask":{"title":"PixelMask","description":"A rectangle of stored pixels: columns `x` to `x + width - 1` and rows `y` to `y + height - 1`.","type":"object","required":["x","y","width","height"],"properties":{"x":{"type":"integer","minimum":0,"maximum":65535},"y":{"type":"integer","minimum":0,"maximum":65535},"width":{"type":"integer","minimum":1,"maximum":65535},"height":{"type":"integer","minimum":1,"maximum":65535}},"additionalProperties":false},"displayTransform":{"title":"DisplayTransform","description":"How a picture is shown, applied in this order to the image as displayed upright (its EXIF orientation applied): `mirror` flips it left to right; `rotation` turns it clockwise by that many degrees about its centre, onto the smallest axis-aligned canvas that holds the turned image; `crop` keeps a rectangle of that canvas, in its pixels from its top-left corner (`x` right, `y` down). The stored pixels are unchanged; shapes and masks keep the original image's coordinates and follow the transform on screen.","type":"object","required":["asset"],"properties":{"asset":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"frame":{"type":"integer","minimum":0,"default":0},"mirror":{"type":"boolean","default":false},"rotation":{"type":"number","minimum":0,"exclusiveMaximum":360,"default":0},"crop":{"type":"object","required":["x","y","width","height"],"properties":{"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0},"width":{"type":"number","exclusiveMinimum":0},"height":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false}},"additionalProperties":false},"volumeKey":{"title":"VolumeKey","description":"What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).","type":"object","minProperties":1,"properties":{"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"index":{"description":"The volume's index along the fourth dimension of the series' one NIfTI file, from 0.","type":"integer","minimum":0}},"additionalProperties":false},"headerValue":{"type":["string","number"],"maxLength":1024},"line":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"},"description":{"type":"string","minLength":1,"maxLength":2000}}};
+const schema135 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:data:entity-meta:1","title":"EntityMeta","description":"Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.","oneOf":[{"$ref":"#/$defs/patient"},{"$ref":"#/$defs/study"},{"$ref":"#/$defs/series"},{"$ref":"#/$defs/asset"}],"$defs":{"patient":{"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}},"archivedForm":{"description":"Clinical form answers a manifest edit archived (since 1.21.0, WP-95): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.","type":"array","maxItems":1000,"items":{"$ref":"#/$defs/archivedAnswer"}}},"additionalProperties":false},"archivedAnswer":{"title":"ArchivedAnswer","type":"object","required":["field","value","manifestVersion"],"properties":{"field":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"value":{"description":"The answer: a body of the field's type at the version before `manifestVersion`.","type":"object"},"manifestVersion":{"description":"The manifest version whose publication archived it.","type":"integer","minimum":2}},"additionalProperties":false},"study":{"title":"StudyMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"study"},"timepoint":{"description":"ID of a manifest timepoint (`structure.timepoints`), when the project defines them.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"date":{"description":"The study date, moved by the patient's date shift.","type":"string","pattern":"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"},"label":{"description":"A short label such as `baseline` or `follow-up 2`.","$ref":"#/$defs/line"},"description":{"$ref":"#/$defs/description"}},"additionalProperties":false},"series":{"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).","$ref":"urn:ygg:schema:geometry:volume:1"},"volumes":{"description":"The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, cardiac phases by Trigger Time, or the fourth dimension of a NIfTI file or the non-spatial axis of an NRRD file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.","type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/volumeKey"}},"calibrations":{"description":"Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/calibration"}},"transforms":{"description":"Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/displayTransform"}},"pixelMasks":{"description":"Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/pixelMask"}}},"additionalProperties":false},"asset":{"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0 (WP-94), `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"},"video":{"$ref":"#/$defs/videoStructure"},"slide":{"$ref":"#/$defs/slideStructure"},"mesh":{"$ref":"#/$defs/meshStructure"},"signal":{"$ref":"#/$defs/signalStructure"}},"additionalProperties":false},"dicomStructure":{"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"patientOrientation":{"description":"Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.","type":"array","minItems":2,"maxItems":2,"items":{"type":"string","pattern":"^[APRLHF]{1,3}$(?!\\n)"}},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), else the vendor's private b-value (volume-v1.md §7), in s/mm².","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089), else the vendor's private gradient direction (volume-v1.md §7): a unit vector in the patient's LPS axes.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"triggerTime":{"description":"Trigger Time (0018,1060), in milliseconds: the instance's cardiac phase in a cine series without Temporal Position Identifier (volume-v1.md §7).","type":"number","minimum":0},"frameTime":{"description":"The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.","type":"number","exclusiveMinimum":0},"frameTimeVector":{"description":"Frame Time Vector (0018,1065): each frame's time since the previous one, in milliseconds (the first is 0), `frames` of them. When present it places the frames instead of `frameTime`.","type":"array","minItems":1,"maxItems":65536,"items":{"type":"number","minimum":0}},"ultrasoundRegions":{"description":"Sequence of Ultrasound Regions (0018,6011): the regions of the image an ultrasound scanner calibrated, in its order. Viewers measure shapes that lie inside a region of 2D tissue with centimetre units in millimetres (`common/v1` Measurements `scale` `region`); burned-in text usually lies outside every region.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/ultrasoundRegion"}}},"additionalProperties":false},"ultrasoundRegion":{"title":"UltrasoundRegion","description":"One item of the Sequence of Ultrasound Regions (PS3.3 C.8.5.5): its bounds in pixels, inclusive (`x0`, `y0` the top-left pixel's column and row, `x1`, `y1` the bottom-right's), and its DICOM codes and calibration as recorded.","type":"object","required":["x0","y0","x1","y1"],"properties":{"x0":{"description":"Region Location Min X0 (0018,6018).","type":"integer","minimum":0},"y0":{"description":"Region Location Min Y0 (0018,601A).","type":"integer","minimum":0},"x1":{"description":"Region Location Max X1 (0018,601C).","type":"integer","minimum":0},"y1":{"description":"Region Location Max Y1 (0018,601E).","type":"integer","minimum":0},"spatialFormat":{"description":"Region Spatial Format (0018,6012): 0 none, 1 2D (tissue or flow), 2 M-mode, 3 spectral, 4 waveform, 5 graphics.","type":"integer","minimum":0},"dataType":{"description":"Region Data Type (0018,6014): 1 tissue, 2 colour flow, 3 PW spectral Doppler, and so on (PS3.3 C.8.5.5.1.2).","type":"integer","minimum":0},"unitsX":{"description":"Physical Units X Direction (0018,6024): 0 none, 1 percent, 2 dB, 3 cm, 4 seconds, 5 hertz, and so on (PS3.3 C.8.5.5.1.15).","type":"integer","minimum":0},"unitsY":{"description":"Physical Units Y Direction (0018,6026), coded as `unitsX`.","type":"integer","minimum":0},"deltaX":{"description":"Physical Delta X (0018,602C): the physical size of a pixel along the rows, in `unitsX`.","type":"number"},"deltaY":{"description":"Physical Delta Y (0018,602E): the physical size of a pixel along the columns, in `unitsY`.","type":"number"}},"additionalProperties":false},"imageStructure":{"title":"ImageAssetStructure","description":"Structure of a PNG or JPEG image.","type":"object","properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"orientation":{"description":"The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.","type":"integer","minimum":1,"maximum":8}},"additionalProperties":false},"videoStructure":{"title":"VideoAssetStructure","description":"Structure of an MP4 or WebM video's video track (the first one), read from its container at ingest. Frames are numbered from 0 in presentation order; pixel selectors' `frame` and temporal annotations name them.","type":"object","required":["width","height","codec","frames","duration"],"properties":{"width":{"type":"integer","minimum":1,"maximum":16384},"height":{"type":"integer","minimum":1,"maximum":16384},"codec":{"description":"The track's codec as a WebCodecs codec string, for example `avc1.64001f` or `vp09.00.10.08`.","type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},"frames":{"description":"Number of frames of the track.","type":"integer","minimum":1},"duration":{"description":"Duration of the track in seconds, from the start of its first frame to the end of its last.","type":"number","exclusiveMinimum":0},"frameRate":{"description":"Average frames per second (`frames` / `duration`).","type":"number","exclusiveMinimum":0}},"additionalProperties":false},"slideStructure":{"title":"SlideAssetStructure","description":"Structure of a whole-slide image (since 1.13.0), read from its file at ingest: the pyramid's levels, full resolution first, and the scanner's scale. `slide` selectors are level-0 pixel coordinates. Viewers read the tiles' places from the file itself, by range. A DICOM whole-slide image (since 1.14.0, `container` `dicom`) is a series of instances, each one level: each instance's asset describes that instance as a slide of one level (`width` and `height` its Total Pixel Matrix, `tileWidth` and `tileHeight` its Columns and Rows, `mpp` its own pixel spacing), and the series' pyramid is its instances' levels, the largest first; `slide` selectors are the pixels of the largest.","type":"object","required":["width","height","levels"],"properties":{"width":{"description":"Columns of level 0.","type":"integer","minimum":1},"height":{"description":"Rows of level 0.","type":"integer","minimum":1},"levels":{"description":"The pyramid's levels, level 0 (`width` × `height`) first, each smaller than the one before.","type":"array","minItems":1,"maxItems":32,"items":{"$ref":"#/$defs/slideLevel"}},"mpp":{"description":"Micrometres per level-0 pixel, along rows and columns (square pixels), as the scanner recorded it.","type":"number","exclusiveMinimum":0},"magnification":{"description":"The objective's magnification the slide was scanned at (20, 40), as the scanner recorded it.","type":"number","exclusiveMinimum":0},"container":{"description":"How the file lays out its pyramid: `svs` (Aperio), `ome-tiff` (OME-TIFF, levels as SubIFDs or chained), `tiff` (a tiled pyramidal TIFF) or `dicom` (an instance of a DICOM VL Whole Slide Microscopy series, since 1.14.0).","enum":["svs","ome-tiff","tiff","dicom"]},"planes":{"description":"Planes of the full size the slide holds (since 1.14.0): a confocal or focal stack, or channels, each with the same `levels`. Absent for a slide of one plane; `slide` selectors name the plane (`plane`).","type":"integer","minimum":2,"maximum":65535}},"additionalProperties":false},"meshStructure":{"title":"MeshAssetStructure","description":"Structure of a surface mesh (since 1.16.0: STL, PLY or OBJ), read from its file at ingest. Its vertices are numbered from 0, as `mesh` selectors name them: in file order for PLY and OBJ; for STL, which repeats each vertex in every triangle using it, in order of first appearance of each distinct position (its three coordinates as 32-bit floats, −0 counted as 0). Faces are triangles, polygons of PLY and OBJ split into fans from their first vertex, in file order. Coordinates are the file's own, in its units (usually millimetres).","type":"object","required":["vertices","faces","min","max"],"properties":{"vertices":{"description":"Number of vertices.","type":"integer","minimum":3},"faces":{"description":"Number of triangles.","type":"integer","minimum":1},"min":{"description":"The smallest x, y and z of the vertices.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"max":{"description":"The largest x, y and z of the vertices.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"colors":{"description":"Whether the vertices carry colours (PLY `red`, `green`, `blue`; OBJ `v x y z r g b`), which viewers show.","type":"boolean"},"encoding":{"description":"How the file stores its data: `ascii` or `binary` (STL and PLY, either byte order); OBJ is always `ascii`.","enum":["ascii","binary"]}},"additionalProperties":false},"signalStructure":{"title":"SignalAssetStructure","description":"Structure of a physiological signal recording (since 1.17.0: ECG, EEG and other waveforms in EDF, BDF, WFDB or DICOM waveform files), read from its file at ingest. One series is one recording. Times are seconds from the recording's first sample, as `ygg.signal.*` annotations give them. A WFDB record is a series of its header (`role` `header`, which describes the recording) and the signal files it names (`role` `data`, each with its `file` name only). Viewers read samples from the files themselves.","oneOf":[{"$ref":"#/$defs/signalRecording"},{"$ref":"#/$defs/signalDataFile"}]},"signalRecording":{"title":"SignalRecording","type":"object","required":["container","duration","channels"],"properties":{"container":{"description":"The file format: `edf` (EDF or EDF+, continuous), `bdf` (BioSemi BDF or BDF+, 24-bit samples), `wfdb` (a PhysioNet WFDB record's header) or `dicom` (a DICOM waveform instance: the multiplex group shown, the first original one).","enum":["edf","bdf","wfdb","dicom"]},"role":{"description":"`header` for a WFDB record's header; absent for single-file formats.","const":"header"},"file":{"description":"A WFDB header's file name after de-identification (`record.hea`).","$ref":"#/$defs/signalFileName"},"duration":{"description":"Length of the recording in seconds: the longest channel's samples over its rate.","type":"number","exclusiveMinimum":0},"channels":{"type":"array","minItems":1,"maxItems":1024,"items":{"$ref":"#/$defs/signalChannel"}}},"additionalProperties":false},"signalDataFile":{"title":"SignalDataFile","type":"object","required":["container","role","file"],"properties":{"container":{"const":"wfdb"},"role":{"const":"data"},"file":{"description":"The signal file's name as the series' de-identified header names it (`record.dat`, `record_1.dat`, …).","$ref":"#/$defs/signalFileName"}},"additionalProperties":false},"signalFileName":{"title":"SignalFileName","type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},"signalChannel":{"title":"SignalChannel","description":"One channel (lead, electrode derivation, sensor): its `label` (`II`, `V5`, `Fp1-F7`, possibly empty) and physical `unit` as the file gives them (`mV`, `uV`; empty when it names none), its sampling `rate` in hertz and its number of `samples`.","type":"object","required":["label","rate","samples"],"properties":{"label":{"type":"string","maxLength":64,"pattern":"^[ -~]*$(?!\\n)"},"unit":{"type":"string","maxLength":32,"pattern":"^[ -~]*$(?!\\n)"},"rate":{"type":"number","exclusiveMinimum":0},"samples":{"type":"integer","minimum":1}},"additionalProperties":false},"slideLevel":{"title":"SlideLevel","type":"object","required":["width","height","tileWidth","tileHeight"],"properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"tileWidth":{"description":"Columns of a tile (of a strip, for a level stored in strips: the level's width).","type":"integer","minimum":1},"tileHeight":{"type":"integer","minimum":1}},"additionalProperties":false},"calibration":{"title":"Calibration","description":"A picture's scale, from a line of known length drawn on it: `mmPerPixel` millimetres per pixel along rows and columns alike (square pixels assumed), from `line` (two pixel positions `[x, y]`) and its `length` in millimetres, with `mmPerPixel` = `length` / the line's length in pixels.","type":"object","required":["asset","mmPerPixel"],"properties":{"asset":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"frame":{"type":"integer","minimum":0,"default":0},"mmPerPixel":{"type":"number","exclusiveMinimum":0},"line":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}},"length":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false},"pixelMask":{"title":"PixelMask","description":"A rectangle of stored pixels: columns `x` to `x + width - 1` and rows `y` to `y + height - 1`.","type":"object","required":["x","y","width","height"],"properties":{"x":{"type":"integer","minimum":0,"maximum":65535},"y":{"type":"integer","minimum":0,"maximum":65535},"width":{"type":"integer","minimum":1,"maximum":65535},"height":{"type":"integer","minimum":1,"maximum":65535}},"additionalProperties":false},"displayTransform":{"title":"DisplayTransform","description":"How a picture is shown, applied in this order to the image as displayed upright (its EXIF orientation applied): `mirror` flips it left to right; `rotation` turns it clockwise by that many degrees about its centre, onto the smallest axis-aligned canvas that holds the turned image; `crop` keeps a rectangle of that canvas, in its pixels from its top-left corner (`x` right, `y` down). The stored pixels are unchanged; shapes and masks keep the original image's coordinates and follow the transform on screen.","type":"object","required":["asset"],"properties":{"asset":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"frame":{"type":"integer","minimum":0,"default":0},"mirror":{"type":"boolean","default":false},"rotation":{"type":"number","minimum":0,"exclusiveMaximum":360,"default":0},"crop":{"type":"object","required":["x","y","width","height"],"properties":{"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0},"width":{"type":"number","exclusiveMinimum":0},"height":{"type":"number","exclusiveMinimum":0}},"additionalProperties":false}},"additionalProperties":false},"volumeKey":{"title":"VolumeKey","description":"What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file or the non-spatial axis of its NRRD file (volume-v1.md §7).","type":"object","minProperties":1,"properties":{"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"triggerTime":{"description":"Trigger Time (0018,1060), in milliseconds: the instance's cardiac phase in a cine series without Temporal Position Identifier (volume-v1.md §7).","type":"number","minimum":0},"index":{"description":"The volume's index along the fourth dimension of the series' one NIfTI file, or along the non-spatial axis of its one NRRD file, from 0.","type":"integer","minimum":0}},"additionalProperties":false},"headerValue":{"type":["string","number"],"maxLength":1024},"line":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"},"description":{"type":"string","minLength":1,"maxLength":2000}}};
 const schema136 = {"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}},"archivedForm":{"description":"Clinical form answers a manifest edit archived (since 1.21.0, WP-95): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.","type":"array","maxItems":1000,"items":{"$ref":"#/$defs/archivedAnswer"}}},"additionalProperties":false};
 const schema137 = {"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"};
 const pattern25 = new RegExp("^[^\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
@@ -11524,7 +11524,7 @@ return errors === 0;
 }
 validate358.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema141 = {"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).","$ref":"urn:ygg:schema:geometry:volume:1"},"volumes":{"description":"The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.","type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/volumeKey"}},"calibrations":{"description":"Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/calibration"}},"transforms":{"description":"Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/displayTransform"}},"pixelMasks":{"description":"Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/pixelMask"}}},"additionalProperties":false};
+const schema141 = {"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).","$ref":"urn:ygg:schema:geometry:volume:1"},"volumes":{"description":"The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, cardiac phases by Trigger Time, or the fourth dimension of a NIfTI file or the non-spatial axis of an NRRD file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.","type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/volumeKey"}},"calibrations":{"description":"Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/calibration"}},"transforms":{"description":"Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).","type":"array","maxItems":4096,"items":{"$ref":"#/$defs/displayTransform"}},"pixelMasks":{"description":"Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/pixelMask"}}},"additionalProperties":false};
 const schema142 = {"type":["string","number"],"maxLength":1024};
 
 function validate367(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -11924,7 +11924,7 @@ return errors === 0;
 }
 validate370.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const schema144 = {"title":"VolumeKey","description":"What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).","type":"object","minProperties":1,"properties":{"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"index":{"description":"The volume's index along the fourth dimension of the series' one NIfTI file, from 0.","type":"integer","minimum":0}},"additionalProperties":false};
+const schema144 = {"title":"VolumeKey","description":"What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file or the non-spatial axis of its NRRD file (volume-v1.md §7).","type":"object","minProperties":1,"properties":{"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"triggerTime":{"description":"Trigger Time (0018,1060), in milliseconds: the instance's cardiac phase in a cine series without Temporal Position Identifier (volume-v1.md §7).","type":"number","minimum":0},"index":{"description":"The volume's index along the fourth dimension of the series' one NIfTI file, or along the non-spatial axis of its one NRRD file, from 0.","type":"integer","minimum":0}},"additionalProperties":false};
 
 function validate372(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -11948,7 +11948,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!(((((key0 === "echoNumber") || (key0 === "temporalPosition")) || (key0 === "diffusionBValue")) || (key0 === "diffusionDirection")) || (key0 === "index"))){
+if(!((((((key0 === "echoNumber") || (key0 === "temporalPosition")) || (key0 === "diffusionBValue")) || (key0 === "diffusionDirection")) || (key0 === "triggerTime")) || (key0 === "index"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -12081,10 +12081,11 @@ vErrors.push(err11);
 errors++;
 }
 }
-if(data.index !== undefined){
-let data5 = data.index;
-if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
-const err12 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if(data.triggerTime !== undefined){
+let data5 = data.triggerTime;
+if((typeof data5 == "number") && (isFinite(data5))){
+if(data5 < 0 || isNaN(data5)){
+const err12 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err12];
 }
@@ -12093,9 +12094,9 @@ vErrors.push(err12);
 }
 errors++;
 }
-if((typeof data5 == "number") && (isFinite(data5))){
-if(data5 < 0 || isNaN(data5)){
-const err13 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+else {
+const err13 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err13];
 }
@@ -12105,15 +12106,39 @@ vErrors.push(err13);
 errors++;
 }
 }
-}
-}
-else {
-const err14 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.index !== undefined){
+let data6 = data.index;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+const err14 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err14];
 }
 else {
 vErrors.push(err14);
+}
+errors++;
+}
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 < 0 || isNaN(data6)){
+const err15 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+if(vErrors === null){
+vErrors = [err15];
+}
+else {
+vErrors.push(err15);
+}
+errors++;
+}
+}
+}
+}
+else {
+const err16 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err16];
+}
+else {
+vErrors.push(err16);
 }
 errors++;
 }
@@ -13222,7 +13247,7 @@ return errors === 0;
 validate364.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 const schema148 = {"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0 (WP-94), `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"},"video":{"$ref":"#/$defs/videoStructure"},"slide":{"$ref":"#/$defs/slideStructure"},"mesh":{"$ref":"#/$defs/meshStructure"},"signal":{"$ref":"#/$defs/signalStructure"}},"additionalProperties":false};
-const schema149 = {"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"patientOrientation":{"description":"Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.","type":"array","minItems":2,"maxItems":2,"items":{"type":"string","pattern":"^[APRLHF]{1,3}$(?!\\n)"}},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"frameTime":{"description":"The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.","type":"number","exclusiveMinimum":0},"frameTimeVector":{"description":"Frame Time Vector (0018,1065): each frame's time since the previous one, in milliseconds (the first is 0), `frames` of them. When present it places the frames instead of `frameTime`.","type":"array","minItems":1,"maxItems":65536,"items":{"type":"number","minimum":0}},"ultrasoundRegions":{"description":"Sequence of Ultrasound Regions (0018,6011): the regions of the image an ultrasound scanner calibrated, in its order. Viewers measure shapes that lie inside a region of 2D tissue with centimetre units in millimetres (`common/v1` Measurements `scale` `region`); burned-in text usually lies outside every region.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/ultrasoundRegion"}}},"additionalProperties":false};
+const schema149 = {"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"patientOrientation":{"description":"Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.","type":"array","minItems":2,"maxItems":2,"items":{"type":"string","pattern":"^[APRLHF]{1,3}$(?!\\n)"}},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), else the vendor's private b-value (volume-v1.md §7), in s/mm².","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089), else the vendor's private gradient direction (volume-v1.md §7): a unit vector in the patient's LPS axes.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"triggerTime":{"description":"Trigger Time (0018,1060), in milliseconds: the instance's cardiac phase in a cine series without Temporal Position Identifier (volume-v1.md §7).","type":"number","minimum":0},"frameTime":{"description":"The nominal time between the frames of a multi-frame instance, in milliseconds (a cine loop, such as an ultrasound clip): Frame Time (0018,1063), else 1000 divided by Cine Rate (0018,0040), else by Recommended Display Frame Rate (0008,2144). Frame k is shown at k × `frameTime`.","type":"number","exclusiveMinimum":0},"frameTimeVector":{"description":"Frame Time Vector (0018,1065): each frame's time since the previous one, in milliseconds (the first is 0), `frames` of them. When present it places the frames instead of `frameTime`.","type":"array","minItems":1,"maxItems":65536,"items":{"type":"number","minimum":0}},"ultrasoundRegions":{"description":"Sequence of Ultrasound Regions (0018,6011): the regions of the image an ultrasound scanner calibrated, in its order. Viewers measure shapes that lie inside a region of 2D tissue with centimetre units in millimetres (`common/v1` Measurements `scale` `region`); burned-in text usually lies outside every region.","type":"array","minItems":1,"maxItems":64,"items":{"$ref":"#/$defs/ultrasoundRegion"}}},"additionalProperties":false};
 const pattern30 = new RegExp("^[APRLHF]{1,3}$(?!\\n)", "u");
 const schema150 = {"title":"UltrasoundRegion","description":"One item of the Sequence of Ultrasound Regions (PS3.3 C.8.5.5): its bounds in pixels, inclusive (`x0`, `y0` the top-left pixel's column and row, `x1`, `y1` the bottom-right's), and its DICOM codes and calibration as recorded.","type":"object","required":["x0","y0","x1","y1"],"properties":{"x0":{"description":"Region Location Min X0 (0018,6018).","type":"integer","minimum":0},"y0":{"description":"Region Location Min Y0 (0018,601A).","type":"integer","minimum":0},"x1":{"description":"Region Location Max X1 (0018,601C).","type":"integer","minimum":0},"y1":{"description":"Region Location Max Y1 (0018,601E).","type":"integer","minimum":0},"spatialFormat":{"description":"Region Spatial Format (0018,6012): 0 none, 1 2D (tissue or flow), 2 M-mode, 3 spectral, 4 waveform, 5 graphics.","type":"integer","minimum":0},"dataType":{"description":"Region Data Type (0018,6014): 1 tissue, 2 colour flow, 3 PW spectral Doppler, and so on (PS3.3 C.8.5.5.1.2).","type":"integer","minimum":0},"unitsX":{"description":"Physical Units X Direction (0018,6024): 0 none, 1 percent, 2 dB, 3 cm, 4 seconds, 5 hertz, and so on (PS3.3 C.8.5.5.1.15).","type":"integer","minimum":0},"unitsY":{"description":"Physical Units Y Direction (0018,6026), coded as `unitsX`.","type":"integer","minimum":0},"deltaX":{"description":"Physical Delta X (0018,602C): the physical size of a pixel along the rows, in `unitsX`.","type":"number"},"deltaY":{"description":"Physical Delta Y (0018,602E): the physical size of a pixel along the columns, in `unitsY`.","type":"number"}},"additionalProperties":false};
 
@@ -14152,11 +14177,11 @@ vErrors.push(err49);
 errors++;
 }
 }
-if(data.frameTime !== undefined){
-let data22 = data.frameTime;
+if(data.triggerTime !== undefined){
+let data22 = data.triggerTime;
 if((typeof data22 == "number") && (isFinite(data22))){
-if(data22 <= 0 || isNaN(data22)){
-const err50 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/exclusiveMinimum",keyword:"exclusiveMinimum",params:{comparison: ">", limit: 0},message:"must be > 0"};
+if(data22 < 0 || isNaN(data22)){
+const err50 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err50];
 }
@@ -14167,7 +14192,7 @@ errors++;
 }
 }
 else {
-const err51 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
+const err51 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err51];
 }
@@ -14177,11 +14202,11 @@ vErrors.push(err51);
 errors++;
 }
 }
-if(data.frameTimeVector !== undefined){
-let data23 = data.frameTimeVector;
-if(Array.isArray(data23)){
-if(data23.length > 65536){
-const err52 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/maxItems",keyword:"maxItems",params:{limit: 65536},message:"must NOT have more than 65536 items"};
+if(data.frameTime !== undefined){
+let data23 = data.frameTime;
+if((typeof data23 == "number") && (isFinite(data23))){
+if(data23 <= 0 || isNaN(data23)){
+const err52 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/exclusiveMinimum",keyword:"exclusiveMinimum",params:{comparison: ">", limit: 0},message:"must be > 0"};
 if(vErrors === null){
 vErrors = [err52];
 }
@@ -14190,8 +14215,9 @@ vErrors.push(err52);
 }
 errors++;
 }
-if(data23.length < 1){
-const err53 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+}
+else {
+const err53 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err53];
 }
@@ -14200,12 +14226,12 @@ vErrors.push(err53);
 }
 errors++;
 }
-const len7 = data23.length;
-for(let i7=0; i7<len7; i7++){
-let data24 = data23[i7];
-if((typeof data24 == "number") && (isFinite(data24))){
-if(data24 < 0 || isNaN(data24)){
-const err54 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+if(data.frameTimeVector !== undefined){
+let data24 = data.frameTimeVector;
+if(Array.isArray(data24)){
+if(data24.length > 65536){
+const err54 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/maxItems",keyword:"maxItems",params:{limit: 65536},message:"must NOT have more than 65536 items"};
 if(vErrors === null){
 vErrors = [err54];
 }
@@ -14214,9 +14240,8 @@ vErrors.push(err54);
 }
 errors++;
 }
-}
-else {
-const err55 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(data24.length < 1){
+const err55 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err55];
 }
@@ -14225,10 +14250,12 @@ vErrors.push(err55);
 }
 errors++;
 }
-}
-}
-else {
-const err56 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/type",keyword:"type",params:{type: "array"},message:"must be array"};
+const len7 = data24.length;
+for(let i7=0; i7<len7; i7++){
+let data25 = data24[i7];
+if((typeof data25 == "number") && (isFinite(data25))){
+if(data25 < 0 || isNaN(data25)){
+const err56 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err56];
 }
@@ -14238,11 +14265,8 @@ vErrors.push(err56);
 errors++;
 }
 }
-if(data.ultrasoundRegions !== undefined){
-let data25 = data.ultrasoundRegions;
-if(Array.isArray(data25)){
-if(data25.length > 64){
-const err57 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/maxItems",keyword:"maxItems",params:{limit: 64},message:"must NOT have more than 64 items"};
+else {
+const err57 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err57];
 }
@@ -14251,8 +14275,10 @@ vErrors.push(err57);
 }
 errors++;
 }
-if(data25.length < 1){
-const err58 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+}
+}
+else {
+const err58 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err58];
 }
@@ -14261,16 +14287,12 @@ vErrors.push(err58);
 }
 errors++;
 }
-const len8 = data25.length;
-for(let i8=0; i8<len8; i8++){
-if(!(validate386(data25[i8], {instancePath:instancePath+"/ultrasoundRegions/" + i8,parentData:data25,parentDataProperty:i8,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate386.errors : vErrors.concat(validate386.errors);
-errors = vErrors.length;
 }
-}
-}
-else {
-const err59 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.ultrasoundRegions !== undefined){
+let data26 = data.ultrasoundRegions;
+if(Array.isArray(data26)){
+if(data26.length > 64){
+const err59 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/maxItems",keyword:"maxItems",params:{limit: 64},message:"must NOT have more than 64 items"};
 if(vErrors === null){
 vErrors = [err59];
 }
@@ -14279,15 +14301,43 @@ vErrors.push(err59);
 }
 errors++;
 }
-}
-}
-else {
-const err60 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data26.length < 1){
+const err60 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err60];
 }
 else {
 vErrors.push(err60);
+}
+errors++;
+}
+const len8 = data26.length;
+for(let i8=0; i8<len8; i8++){
+if(!(validate386(data26[i8], {instancePath:instancePath+"/ultrasoundRegions/" + i8,parentData:data26,parentDataProperty:i8,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate386.errors : vErrors.concat(validate386.errors);
+errors = vErrors.length;
+}
+}
+}
+else {
+const err61 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err61];
+}
+else {
+vErrors.push(err61);
+}
+errors++;
+}
+}
+}
+else {
+const err62 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err62];
+}
+else {
+vErrors.push(err62);
 }
 errors++;
 }
@@ -17788,11 +17838,11 @@ vErrors.push(err49);
 errors++;
 }
 }
-if(data.frameTime !== undefined){
-let data22 = data.frameTime;
+if(data.triggerTime !== undefined){
+let data22 = data.triggerTime;
 if((typeof data22 == "number") && (isFinite(data22))){
-if(data22 <= 0 || isNaN(data22)){
-const err50 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/exclusiveMinimum",keyword:"exclusiveMinimum",params:{comparison: ">", limit: 0},message:"must be > 0"};
+if(data22 < 0 || isNaN(data22)){
+const err50 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err50];
 }
@@ -17803,7 +17853,7 @@ errors++;
 }
 }
 else {
-const err51 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
+const err51 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err51];
 }
@@ -17813,11 +17863,11 @@ vErrors.push(err51);
 errors++;
 }
 }
-if(data.frameTimeVector !== undefined){
-let data23 = data.frameTimeVector;
-if(Array.isArray(data23)){
-if(data23.length > 65536){
-const err52 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/maxItems",keyword:"maxItems",params:{limit: 65536},message:"must NOT have more than 65536 items"};
+if(data.frameTime !== undefined){
+let data23 = data.frameTime;
+if((typeof data23 == "number") && (isFinite(data23))){
+if(data23 <= 0 || isNaN(data23)){
+const err52 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/exclusiveMinimum",keyword:"exclusiveMinimum",params:{comparison: ">", limit: 0},message:"must be > 0"};
 if(vErrors === null){
 vErrors = [err52];
 }
@@ -17826,8 +17876,9 @@ vErrors.push(err52);
 }
 errors++;
 }
-if(data23.length < 1){
-const err53 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+}
+else {
+const err53 = {instancePath:instancePath+"/frameTime",schemaPath:"#/properties/frameTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err53];
 }
@@ -17836,12 +17887,12 @@ vErrors.push(err53);
 }
 errors++;
 }
-const len7 = data23.length;
-for(let i7=0; i7<len7; i7++){
-let data24 = data23[i7];
-if((typeof data24 == "number") && (isFinite(data24))){
-if(data24 < 0 || isNaN(data24)){
-const err54 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+if(data.frameTimeVector !== undefined){
+let data24 = data.frameTimeVector;
+if(Array.isArray(data24)){
+if(data24.length > 65536){
+const err54 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/maxItems",keyword:"maxItems",params:{limit: 65536},message:"must NOT have more than 65536 items"};
 if(vErrors === null){
 vErrors = [err54];
 }
@@ -17850,9 +17901,8 @@ vErrors.push(err54);
 }
 errors++;
 }
-}
-else {
-const err55 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(data24.length < 1){
+const err55 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err55];
 }
@@ -17861,10 +17911,12 @@ vErrors.push(err55);
 }
 errors++;
 }
-}
-}
-else {
-const err56 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/type",keyword:"type",params:{type: "array"},message:"must be array"};
+const len7 = data24.length;
+for(let i7=0; i7<len7; i7++){
+let data25 = data24[i7];
+if((typeof data25 == "number") && (isFinite(data25))){
+if(data25 < 0 || isNaN(data25)){
+const err56 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err56];
 }
@@ -17874,11 +17926,8 @@ vErrors.push(err56);
 errors++;
 }
 }
-if(data.ultrasoundRegions !== undefined){
-let data25 = data.ultrasoundRegions;
-if(Array.isArray(data25)){
-if(data25.length > 64){
-const err57 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/maxItems",keyword:"maxItems",params:{limit: 64},message:"must NOT have more than 64 items"};
+else {
+const err57 = {instancePath:instancePath+"/frameTimeVector/" + i7,schemaPath:"#/properties/frameTimeVector/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err57];
 }
@@ -17887,8 +17936,10 @@ vErrors.push(err57);
 }
 errors++;
 }
-if(data25.length < 1){
-const err58 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+}
+}
+else {
+const err58 = {instancePath:instancePath+"/frameTimeVector",schemaPath:"#/properties/frameTimeVector/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err58];
 }
@@ -17897,16 +17948,12 @@ vErrors.push(err58);
 }
 errors++;
 }
-const len8 = data25.length;
-for(let i8=0; i8<len8; i8++){
-if(!(validate386(data25[i8], {instancePath:instancePath+"/ultrasoundRegions/" + i8,parentData:data25,parentDataProperty:i8,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate386.errors : vErrors.concat(validate386.errors);
-errors = vErrors.length;
 }
-}
-}
-else {
-const err59 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.ultrasoundRegions !== undefined){
+let data26 = data.ultrasoundRegions;
+if(Array.isArray(data26)){
+if(data26.length > 64){
+const err59 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/maxItems",keyword:"maxItems",params:{limit: 64},message:"must NOT have more than 64 items"};
 if(vErrors === null){
 vErrors = [err59];
 }
@@ -17915,15 +17962,43 @@ vErrors.push(err59);
 }
 errors++;
 }
-}
-}
-else {
-const err60 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data26.length < 1){
+const err60 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err60];
 }
 else {
 vErrors.push(err60);
+}
+errors++;
+}
+const len8 = data26.length;
+for(let i8=0; i8<len8; i8++){
+if(!(validate386(data26[i8], {instancePath:instancePath+"/ultrasoundRegions/" + i8,parentData:data26,parentDataProperty:i8,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate386.errors : vErrors.concat(validate386.errors);
+errors = vErrors.length;
+}
+}
+}
+else {
+const err61 = {instancePath:instancePath+"/ultrasoundRegions",schemaPath:"#/properties/ultrasoundRegions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err61];
+}
+else {
+vErrors.push(err61);
+}
+errors++;
+}
+}
+}
+else {
+const err62 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err62];
+}
+else {
+vErrors.push(err62);
 }
 errors++;
 }
@@ -20702,7 +20777,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!(((((key0 === "echoNumber") || (key0 === "temporalPosition")) || (key0 === "diffusionBValue")) || (key0 === "diffusionDirection")) || (key0 === "index"))){
+if(!((((((key0 === "echoNumber") || (key0 === "temporalPosition")) || (key0 === "diffusionBValue")) || (key0 === "diffusionDirection")) || (key0 === "triggerTime")) || (key0 === "index"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -20835,10 +20910,11 @@ vErrors.push(err11);
 errors++;
 }
 }
-if(data.index !== undefined){
-let data5 = data.index;
-if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
-const err12 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if(data.triggerTime !== undefined){
+let data5 = data.triggerTime;
+if((typeof data5 == "number") && (isFinite(data5))){
+if(data5 < 0 || isNaN(data5)){
+const err12 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err12];
 }
@@ -20847,9 +20923,9 @@ vErrors.push(err12);
 }
 errors++;
 }
-if((typeof data5 == "number") && (isFinite(data5))){
-if(data5 < 0 || isNaN(data5)){
-const err13 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+}
+else {
+const err13 = {instancePath:instancePath+"/triggerTime",schemaPath:"#/properties/triggerTime/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err13];
 }
@@ -20859,15 +20935,39 @@ vErrors.push(err13);
 errors++;
 }
 }
-}
-}
-else {
-const err14 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.index !== undefined){
+let data6 = data.index;
+if(!(((typeof data6 == "number") && (!(data6 % 1) && !isNaN(data6))) && (isFinite(data6)))){
+const err14 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err14];
 }
 else {
 vErrors.push(err14);
+}
+errors++;
+}
+if((typeof data6 == "number") && (isFinite(data6))){
+if(data6 < 0 || isNaN(data6)){
+const err15 = {instancePath:instancePath+"/index",schemaPath:"#/properties/index/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+if(vErrors === null){
+vErrors = [err15];
+}
+else {
+vErrors.push(err15);
+}
+errors++;
+}
+}
+}
+}
+else {
+const err16 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err16];
+}
+else {
+vErrors.push(err16);
 }
 errors++;
 }

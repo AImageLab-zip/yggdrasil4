@@ -1,0 +1,13 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "rows": 192,
+    "columns": 192,
+    "imagePositionPatient": [-140, -150, -40],
+    "imageOrientationPatient": [1, 0, 0, 0, 1, 0],
+    "pixelSpacing": [1.5, 1.5],
+    "triggerTime": 37.5
+  }
+}

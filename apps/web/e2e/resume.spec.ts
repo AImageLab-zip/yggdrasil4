@@ -195,3 +195,86 @@ for (const how of ["reload", "crash"] as const) {
     await expect(next.locator('[data-guide="upload-notice"]')).toHaveCount(0);
   });
 }
+
+test("a re-upload without the kept upload goes into the series the server holds (WP-106)", async ({
+  context,
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { project } = await FreshProject.createActive("readopt", MANIFEST, ["Modena"]);
+  const studyUid = newUid();
+  const [t1, t2] = ["AX T1", "AX T2"].map(
+    (description) =>
+      ctSeries("Doe^Jane", {
+        slices: 12,
+        size: 16,
+        modality: "MR",
+        description,
+        patientId: "MRN-A",
+        studyUid,
+        studyDate: "20240301",
+      }).files,
+  ) as [Uint8Array[], Uint8Array[]];
+  const write = (files: Uint8Array[], name: string) =>
+    files.map((bytes, i) => {
+      const path = testInfo.outputPath(`${name}-${String(i).padStart(2, "0")}.dcm`);
+      writeFileSync(path, bytes);
+      return path;
+    });
+  const t1Paths = write(t1, "t1");
+  const t2Paths = write(t2, "t2");
+  let puts = 0;
+  await context.route(
+    (url) => url.pathname.includes("/a/"),
+    async (route) => {
+      if (isStoragePut(route)) puts++;
+      return route.continue();
+    },
+  );
+
+  const upload = async (paths: string[], summary: string) => {
+    await page.locator('[data-guide="project-upload"]').click();
+    await choose(page, paths);
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(summary);
+    await page.getByRole("textbox", { name: "Pseudonym" }).fill("ADO-001");
+    await page.locator('[data-guide="upload-review"]').click();
+    for (const series of await page.locator('[data-guide="upload-review-series"]').all()) {
+      await expect(series).toHaveAttribute("data-state", "done");
+    }
+    await page.locator('[data-guide="upload-start"]').click();
+    await expect(page.locator('[data-guide="upload-status"]')).toHaveText("Upload complete.", {
+      timeout: 120_000,
+    });
+  };
+
+  const { email, device } = project.admin;
+  await signInWithDevice(page, email, device);
+  await page.getByRole("link", { name: project.title }).click();
+  // First: half of T1. Its kept upload goes once complete, as on another device.
+  await upload(t1Paths.slice(0, 6), "6 files: 1 series of 1 patient.");
+  const { api } = project.admin.session;
+  const params = { params: { path: { project_id: project.id } } };
+  const rows = async () =>
+    ((await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? []).filter(
+      (row) => !row.deletedAt,
+    );
+  const [first] = await rows();
+  expect(first?.assetCount).toBe(6);
+
+  // Then all of T1 and T2: T1's six stored instances are not sent again, its other six go into
+  // the same series, and T2 is a new series.
+  await page.reload();
+  await unlockHere(page);
+  await page.goto(`/projects/${project.id}`);
+  puts = 0;
+  await upload([...t1Paths, ...t2Paths], "24 files: 2 series of 1 patient.");
+  const after = await rows();
+  expect(after).toHaveLength(2);
+  const again = after.find((row) => row.id === first?.id);
+  expect(again?.assetCount).toBe(12);
+  expect(after.find((row) => row.id !== first?.id)?.assetCount).toBe(12);
+  // Six T1 instances, twelve T2 instances and T2's thumbnail.
+  expect(puts).toBe(6 + 12 + 1);
+  const patients = (await api.GET("/v1/projects/{project_id}/patients", params)).data?.items;
+  expect(patients).toHaveLength(1);
+});

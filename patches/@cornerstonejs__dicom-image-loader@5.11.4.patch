@@ -1,3 +1,31 @@
+diff --git a/dist/esm/codecs/jpeg.js b/dist/esm/codecs/jpeg.js
+index 5d23e22..caf957a 100644
+--- a/dist/esm/codecs/jpeg.js
++++ b/dist/esm/codecs/jpeg.js
+@@ -420,15 +420,19 @@ function quantizeAndInverse(component, blockBufferOffset, p) {
+         p[3 * 8 + col] = v3 + v4;
+         p[4 * 8 + col] = v3 - v4;
+     }
++    // Level shift and rounding of a sample of the frame's precision (scaled by 16): 2056 for 8
++    // bits, 32776 for 12 (scaling 8-bit's 2056 by 4095 / 255 put 12-bit samples 15 too high).
++    var maxValue = Math.round(255 / component.bitConversion);
++    var levelShift = (maxValue + 1) * 8 + 8;
+     for (i = 0; i < 64; ++i) {
+         var index = blockBufferOffset + i;
+         var q = p[i];
+         q =
+-            q <= -2056 / component.bitConversion
++            q <= -levelShift
+                 ? 0
+-                : q >= 2024 / component.bitConversion
+-                    ? 255 / component.bitConversion
+-                    : (q + 2056 / component.bitConversion) >> 4;
++                : q >= maxValue * 16 - levelShift
++                    ? maxValue
++                    : (q + levelShift) >> 4;
+         component.blockData[index] = q;
+     }
+ }
 diff --git a/dist/esm/imageLoader/decodeImageFrame.js b/dist/esm/imageLoader/decodeImageFrame.js
 index a4a0ca431410146bea1d84baf47a731801300a90..2ea3fae2375577f7b1dfdb86ba0a98c00b08ed3a 100644
 --- a/dist/esm/imageLoader/decodeImageFrame.js

@@ -149,6 +149,10 @@ const volumeNames = {
     id: "volumeViewer.volume.direction",
     defaultMessage: "b {b} ({x}, {y}, {z})",
   }),
+  trigger: defineMessage<{ ms: string }>({
+    id: "volumeViewer.volume.trigger",
+    defaultMessage: "Trigger {ms} ms",
+  }),
   index: defineMessage<{ n: number }>({
     id: "volumeViewer.volume.index",
     defaultMessage: "Volume {n}",
@@ -171,6 +175,10 @@ export function volumeLabel(intl: IntlShape, key: VolumeKey): string {
     parts.push(intl.formatMessage(volumeNames.direction, { b, x, y, z }));
   } else if (b !== undefined) {
     parts.push(intl.formatMessage(volumeNames.bValue, { b }));
+  }
+  if (key.triggerTime !== undefined) {
+    const ms = intl.formatNumber(key.triggerTime, { maximumFractionDigits: 1 });
+    parts.push(intl.formatMessage(volumeNames.trigger, { ms }));
   }
   if (key.index !== undefined) {
     parts.push(intl.formatMessage(volumeNames.index, { n: key.index + 1 }));

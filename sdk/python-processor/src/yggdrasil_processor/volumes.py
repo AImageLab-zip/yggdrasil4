@@ -296,14 +296,19 @@ class _Nrrd:
     data_at: int
     geometry: Geometry
     dtype: np.dtype[Any]
+    volumes: int = 1
+    """How many 3D volumes the file holds: the size of a 4D file's non-spatial axis (§7)."""
+    list_axis: int | None = None
+    """The non-spatial axis of a 4D file: 0 (volumes interleaved) or 3 (one after another)."""
 
 
-def _nrrd_vectors(value: str | None, field: str) -> list[Vec3]:
-    """``(x,y,z)`` vectors of an NRRD field; ``none`` is not a vector."""
-    vectors: list[Vec3] = []
+def _nrrd_vectors(value: str | None, field: str) -> list[Vec3 | None]:
+    """``(x,y,z)`` vectors of an NRRD field; ``none`` (an axis that is not spatial) is None."""
+    vectors: list[Vec3 | None] = []
     for match in re.finditer(r"\(([^)]*)\)|none", value or ""):
         if match.group(1) is None:
-            raise VolumeError(f"{field}: an axis is not spatial")
+            vectors.append(None)
+            continue
         try:
             x, y, z = (float(v) for v in match.group(1).split(","))
         except ValueError:
@@ -316,7 +321,8 @@ def _nrrd_vectors(value: str | None, field: str) -> list[Vec3]:
 
 def _nrrd(raw: bytes) -> _Nrrd:
     """An attached NRRD's header, its canonical geometry (§5) and voxel type, as the web app's
-    reader parses them."""
+    reader parses them. A 4D NRRD whose first or last axis alone is not spatial (``none`` in its
+    space directions) holds one volume per index along that axis (§7)."""
     fields: dict[str, str] = {}
     at = 0
     line = 0
@@ -343,8 +349,9 @@ def _nrrd(raw: bytes) -> _Nrrd:
     if to_lps is None:
         raise VolumeError("only RAS and LPS spaces are read (§5)")
     sizes = fields.get("sizes", "").split()
-    if fields.get("dimension", "").strip() != "3" or len(sizes) != 3:
-        raise VolumeError("only 3D NRRD volumes are read")
+    dimension = fields.get("dimension", "").strip()
+    if dimension not in ("3", "4") or len(sizes) != int(dimension):
+        raise VolumeError("only 3D NRRD volumes, or 4D ones of 3D volumes, are read")
     try:
         dimensions = [int(n) for n in sizes]
     except ValueError:
@@ -356,26 +363,40 @@ def _nrrd(raw: bytes) -> _Nrrd:
         raise VolumeError(f"NRRD type {fields.get('type')}")
     big = fields.get("endian", "little").strip().lower() == "big"
     dtype = np.dtype(kind).newbyteorder(">" if big else "<")
-    directions = _nrrd_vectors(fields.get("spacedirections"), "space directions")
-    if len(directions) != 3:
-        raise VolumeError("space directions must have three vectors")
+    vectors = _nrrd_vectors(fields.get("spacedirections"), "space directions")
+    if len(vectors) != len(dimensions):
+        raise VolumeError("space directions must have a vector or none per axis")
+    lists = [axis for axis, vector in enumerate(vectors) if vector is None]
+    list_axis: int | None = None
+    if len(dimensions) == 4:
+        if len(lists) != 1 or lists[0] not in (0, 3):
+            raise VolumeError("a 4D NRRD needs its first or last axis, alone, not spatial")
+        list_axis = lists[0]
+    elif lists:
+        raise VolumeError("space directions: an axis is not spatial")
+    directions = [vector for vector in vectors if vector is not None]
+    spatial = [n for axis, n in enumerate(dimensions) if axis != list_axis]
     origins = (
         _nrrd_vectors(fields.get("spaceorigin"), "space origin")
         if "spaceorigin" in fields
         else [(0.0, 0.0, 0.0)]
     )
-    if len(origins) != 1:
+    origin = origins[0] if len(origins) == 1 else None
+    if origin is None:
         raise VolumeError("invalid space origin")
-    geometry = _geometry(dimensions, directions, origins[0], to_lps)
-    if geometry.voxels * dtype.itemsize > _MAX_BYTES:
+    geometry = _geometry(spatial, directions, origin, to_lps)
+    volumes = 1 if list_axis is None else dimensions[list_axis]
+    if geometry.voxels * volumes * dtype.itemsize > _MAX_BYTES:
         raise VolumeError("the NRRD declares more than 2 GiB of voxels")
-    return _Nrrd(fields, at, geometry, dtype)
+    return _Nrrd(fields, at, geometry, dtype, volumes, list_axis)
 
 
-def _nrrd_voxels(raw: bytes, nrrd: _Nrrd) -> npt.NDArray[Any]:
-    """The voxels of an NRRD whose header was checked, as ``[i, j, k]`` (i fastest in the file);
-    gzip data is inflated no further than the header declares (L4)."""
-    count = nrrd.geometry.voxels
+def _nrrd_voxels(raw: bytes, nrrd: _Nrrd, volume: int = 0) -> npt.NDArray[Any]:
+    """Volume ``volume`` of an NRRD whose header was checked, as ``[i, j, k]`` (i fastest in the
+    file); gzip data is inflated no further than the header declares (L4)."""
+    if not 0 <= volume < nrrd.volumes:
+        raise VolumeError(f"the NRRD holds no volume {volume}")
+    count = nrrd.geometry.voxels * nrrd.volumes
     size = count * nrrd.dtype.itemsize
     data = memoryview(raw)[nrrd.data_at :]
     encoding = nrrd.fields.get("encoding", "").strip().lower()
@@ -416,6 +437,11 @@ def _nrrd_voxels(raw: bytes, nrrd: _Nrrd) -> npt.NDArray[Any]:
     else:
         raise VolumeError(f"NRRD encoding {encoding}")
     native = values.astype(values.dtype.newbyteorder("="), copy=False)
+    if nrrd.list_axis == 0:
+        native = native[volume :: nrrd.volumes]
+    elif nrrd.list_axis == 3:
+        n = nrrd.geometry.voxels
+        native = native[volume * n : (volume + 1) * n]
     return native.reshape(nrrd.geometry.dimensions, order="F")
 
 
@@ -695,13 +721,20 @@ def _fallback(series: Entity, job: Job | None, source: str) -> None:
         job.log(message, "warning")
 
 
-_KEY_FIELDS = ("echoNumber", "temporalPosition", "diffusionBValue", "diffusionDirection")
+_KEY_FIELDS = (
+    "echoNumber",
+    "temporalPosition",
+    "diffusionBValue",
+    "diffusionDirection",
+    "triggerTime",
+)
 
 
 def series_volumes(series: Entity) -> list[dict[str, Any]]:
     """The keys of a series' volumes, when it holds several (volume-v1.md §7): what tells each
-    apart (``echoNumber``, ``temporalPosition``, ``diffusionBValue``, ``diffusionDirection``, or a
-    4D NIfTI file's ``index``), volume 0 first. Empty for a series of one volume."""
+    apart (``echoNumber``, ``temporalPosition``, ``diffusionBValue``, ``diffusionDirection``,
+    ``triggerTime``, or a 4D NIfTI or NRRD file's ``index``), volume 0 first. Empty for a series of
+    one volume."""
     value = series.meta.get("volumes")
     return [dict(key) for key in value] if isinstance(value, list) else []
 
@@ -748,7 +781,7 @@ def load_series(series: Entity, job: Job | None = None, volume: int = 0) -> Volu
     series uploaded before WP-66) is read on the geometry its one NIfTI or NRRD file declares,
     or its DICOM instances make (§3); ``job``, when given, gets a warning line saying so.
 
-    A series of several volumes (echoes, phases, diffusion directions, a 4D NIfTI file;
+    A series of several volumes (echoes, phases, diffusion directions, a 4D NIfTI or NRRD file;
     :func:`series_volumes`, volume-v1.md §7) gives volume ``volume``, the first by default. Its
     annotations (voxel selectors, labelmaps) lie on the series' geometry, which is volume 0's; a
     DICOM volume other than the first is read on the geometry its instances make."""
@@ -786,7 +819,7 @@ def load_series(series: Entity, job: Job | None = None, volume: int = 0) -> Volu
             _fallback(series, job, "its NRRD file")
         elif not geometry.same_as(nrrd.geometry):
             raise VolumeError(f"{asset.id} does not lie on the series' geometry")
-        return Volume(_nrrd_voxels(raw, nrrd), geometry)
+        return Volume(_nrrd_voxels(raw, nrrd, volume), geometry)
     if "dicom" in formats:
         if keys:
             instances = _volume_assets(series, keys[volume])

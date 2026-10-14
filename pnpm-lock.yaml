@@ -363,7 +363,7 @@ overrides:
   uuid@<11.1.1: 11.1.1
 
 patchedDependencies:
-  '@cornerstonejs/dicom-image-loader@5.11.4': 99df747053749767feeab43f453b8675c4bf5fb18af55f9500a9bc2021912ba6
+  '@cornerstonejs/dicom-image-loader@5.11.4': 280f48b1a7c76e5226797b7df03dd0f612822b7b70f4b01de030aefeeacef5ee
 
 importers:
 
@@ -725,7 +725,7 @@ importers:
         version: 5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
         specifier: 'catalog:'
-        version: 5.11.4(patch_hash=99df747053749767feeab43f453b8675c4bf5fb18af55f9500a9bc2021912ba6)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)
+        version: 5.11.4(patch_hash=280f48b1a7c76e5226797b7df03dd0f612822b7b70f4b01de030aefeeacef5ee)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)
       '@cornerstonejs/metadata':
         specifier: 'catalog:'
         version: 5.11.4
@@ -5781,7 +5781,7 @@ snapshots:
       - autoprefixer
       - wslink
 
-  '@cornerstonejs/dicom-image-loader@5.11.4(patch_hash=99df747053749767feeab43f453b8675c4bf5fb18af55f9500a9bc2021912ba6)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)':
+  '@cornerstonejs/dicom-image-loader@5.11.4(patch_hash=280f48b1a7c76e5226797b7df03dd0f612822b7b70f4b01de030aefeeacef5ee)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)':
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.7

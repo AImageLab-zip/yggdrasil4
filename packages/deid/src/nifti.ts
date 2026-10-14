@@ -160,21 +160,81 @@ function extent(file: Uint8Array): Extent {
   return { layout, little, from, dataSize };
 }
 
+/** The free-text fields of a header that are not empty, which de-identification empties. */
+function textChanges(file: Uint8Array, layout: Layout): FieldChange[] {
+  return layout.text.flatMap(([field, at, length]) =>
+    file.subarray(at, at + length).some((byte) => byte !== 0)
+      ? [{ field, action: "Z" as const }]
+      : [],
+  );
+}
+
+/** The bytes of a header's start that {@link reviewNifti} needs: the header and the extension flag. */
+export const NIFTI_REVIEW_BYTES = NIFTI2.headerSize + 4;
+
+/**
+ * What {@link deidentifyNifti} changes, from the header alone (the review, WP-106): `head` is the
+ * start of the file, inflated when gzipped (at least {@link NIFTI_REVIEW_BYTES}, or the whole
+ * file); `size` is the uncompressed file's size, unknown for a gzipped file, whose trailing data
+ * only the upload finds (and removes without listing it).
+ */
+export function reviewNifti(head: Uint8Array, size: number | undefined): FieldChange[] {
+  const { layout, from, dataSize } = extent(head);
+  if (size !== undefined && size < from + dataSize) throw invalid("The voxel data is truncated");
+  const changes = textChanges(head, layout);
+  if (from > layout.headerSize && head[layout.headerSize] !== 0) {
+    changes.push({ field: "extensions", action: "X" });
+  }
+  if (size !== undefined && size > from + dataSize) {
+    changes.push({ field: "trailing data", action: "X" });
+  }
+  return changes;
+}
+
+/**
+ * What {@link deidentifyNiftiPair} changes, from the pair's header (`.hdr`, read whole) and the
+ * size of its voxel file when that is not gzipped (as {@link reviewNifti}).
+ */
+export async function reviewNiftiPair(
+  hdr: Uint8Array,
+  imgSize: number | undefined,
+): Promise<FieldChange[]> {
+  const head = isGzip(hdr) ? await gunzip(hdr, MAX_PAIR_HEADER) : hdr;
+  const pair = pairLayout(head);
+  if (!pair) throw invalid("Not the header of a two-file NIfTI pair");
+  const { layout, little } = pair;
+  const single = new Uint8Array(layout.headerSize + 4);
+  single.set(head.subarray(0, layout.headerSize));
+  single.set(layout.magic, layout.magicAt);
+  const view = new DataView(single.buffer);
+  const imgOffset = layout.voxOffset(view, little);
+  if (!Number.isSafeInteger(imgOffset) || imgOffset < 0) throw invalid("Invalid vox_offset");
+  layout.setVoxOffset(view, little, layout.headerSize + 4);
+  const { dataSize } = extent(single);
+  if (imgSize !== undefined && imgSize < imgOffset + dataSize) {
+    throw invalid("The voxel data is truncated");
+  }
+  const changes = textChanges(single, layout);
+  if (imgSize !== undefined && imgSize > imgOffset + dataSize) {
+    changes.push({ field: "trailing data", action: "X" });
+  }
+  if (head.length > layout.headerSize && head.subarray(layout.headerSize).some((b) => b !== 0)) {
+    changes.push({ field: "extensions", action: "X" });
+  }
+  if (imgOffset > 0) changes.push({ field: "skipped data", action: "X" });
+  return changes;
+}
+
 function clean(file: Uint8Array): { bytes: Uint8Array; changes: FieldChange[] } {
   const { layout, little, from, dataSize } = extent(file);
   if (file.length < from + dataSize) throw invalid("The voxel data is truncated");
 
-  const changes: FieldChange[] = [];
   // The extension flag and the extensions after it go; the voxels follow the empty flag.
+  const changes = textChanges(file, layout);
   const to = layout.headerSize + 4;
   const out = new Uint8Array(to + dataSize);
   out.set(file.subarray(0, layout.headerSize));
-  for (const [field, at, length] of layout.text) {
-    if (out.subarray(at, at + length).some((byte) => byte !== 0)) {
-      out.fill(0, at, at + length);
-      changes.push({ field, action: "Z" });
-    }
-  }
+  for (const [, at, length] of layout.text) out.fill(0, at, at + length);
   if (from > layout.headerSize && file[layout.headerSize] !== 0) {
     changes.push({ field: "extensions", action: "X" });
   }

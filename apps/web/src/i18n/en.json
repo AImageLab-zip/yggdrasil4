@@ -2607,6 +2607,7 @@
   "volumeViewer.volume.echo": "Echo {n}",
   "volumeViewer.volume.index": "Volume {n}",
   "volumeViewer.volume.phase": "Phase {n}",
+  "volumeViewer.volume.trigger": "Trigger {ms} ms",
   "volumeViewer.window": "Window presets",
   "volumeViewer.windowChange": "Window: {preset}",
   "volumeViewer.windowLevel": "Window/level",

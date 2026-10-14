@@ -1,0 +1,10 @@
+{
+  "kind": "series",
+  "geometry": {
+    "dimensions": [192, 192, 12],
+    "spacing": [1.5, 1.5, 8],
+    "origin": [-140, -150, -40],
+    "direction": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  },
+  "volumes": [{ "triggerTime": 0 }, { "triggerTime": 37.5 }, { "triggerTime": 75 }]
+}

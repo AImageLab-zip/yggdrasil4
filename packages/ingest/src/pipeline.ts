@@ -32,14 +32,19 @@ import {
   dicomMaskProblem,
   dicomReceipt,
   fileReceipt,
+  gunzipHead,
   importUidKey,
   maskPng,
+  NIFTI_REVIEW_BYTES,
   nrrdDataFiles,
   nrrdEncoding,
   type PixelRect,
   pngMaskProblem,
   readPart10,
   remapUid,
+  reviewNifti,
+  reviewNiftiPair,
+  reviewNrrd,
   UnsupportedSlide,
 } from "@yggdrasil/deid";
 import { MESH_RISK, readMesh } from "@yggdrasil/deid/mesh";
@@ -91,7 +96,15 @@ import {
   niftiKind,
 } from "./accept.ts";
 import { dicomLayout, wrapPart10 } from "./bare.ts";
-import { type DicomFileInfo, fileInfo, seriesOf, structureOf, studyOf, text } from "./dicom.ts";
+import {
+  type DicomFileInfo,
+  fileInfo,
+  privateDiffusion,
+  seriesOf,
+  structureOf,
+  studyOf,
+  text,
+} from "./dicom.ts";
 import { candidateEntries, deidOf, matchEntry, matchSequence } from "./match.ts";
 import { decodeHeic, decodePicture, dicomPicture, NoPreview } from "./preview.ts";
 
@@ -362,6 +375,50 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     }
   }
 
+  /**
+   * A file's first `n` bytes, inflated when it is gzipped: the compressed file is read in growing
+   * slices until they inflate to `n` bytes (or it ends). `gzipped` says which.
+   */
+  async function inflatedStart(index: number, n: number) {
+    const { size } = fileAt(index);
+    let length = Math.min(size, 64 * 1024);
+    for (;;) {
+      const start = await readStart(index, length);
+      if (!isGzip(start)) return { head: start.subarray(0, n), gzipped: false };
+      const head = await gunzipHead(start, n);
+      if (head.length >= n || length >= size) return { head, gzipped: true };
+      length = Math.min(size, length * 4);
+    }
+  }
+
+  /**
+   * What de-identifying a NIfTI or NRRD asset changes, from its header alone (WP-106): the voxels
+   * are neither read nor inflated. Trailing bytes after gzipped or text voxels are found only when
+   * the upload decodes them, which removes them without listing them.
+   */
+  async function reviewVolumeFile(
+    format: "nifti" | "nrrd",
+    asset: readonly number[],
+  ): Promise<AssetChange[]> {
+    const [first, second, ...more] = asset;
+    if (first === undefined) throw new Error("An asset without files");
+    if (format === "nrrd") {
+      const head = await readStart(first, NRRD_HEADER_BYTES);
+      const data = second === undefined ? [first] : [second, ...more];
+      return reviewNrrd(
+        head,
+        data.map((file) => fileAt(file).size),
+      );
+    }
+    if (second === undefined) {
+      const { head, gzipped } = await inflatedStart(first, NIFTI_REVIEW_BYTES);
+      return reviewNifti(head, gzipped ? undefined : fileAt(first).size);
+    }
+    const image = fileAt(second);
+    const gzipped = isGzip(await readStart(second, 2));
+    return reviewNiftiPair(await read(first), gzipped ? undefined : image.size);
+  }
+
   /** De-identifies a DICOM file's header alone: what changes, without reading its pixels. */
   async function deidentifyHeader(index: number, context: IngestContext): Promise<DeidResult> {
     return deidentify(readPart10(await readHeader(index), true), await dicomSettings(context));
@@ -465,6 +522,15 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           context.masks ?? [],
         );
         const bytes = new Uint8Array(result.bytes);
+        const structure = structureOf(result.dataset.dict);
+        // An MR instance's b-value only in its vendor's private attributes, which the profile
+        // may have removed: read from the original header (volume-v1.md §7).
+        if (
+          structure.diffusionBValue === undefined &&
+          text(result.dataset.dict, "00080060")?.toUpperCase() === "MR"
+        ) {
+          Object.assign(structure, privateDiffusion(readPart10(input, true).dict));
+        }
         // A waveform (WP-91): the recording its shown multiplex group holds.
         const group = signals ? shownGroup(readWaveform(bytes)) : undefined;
         return {
@@ -472,7 +538,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           changes: dicomChanges(result),
           meta: {
             ...meta,
-            dicom: structureOf(result.dataset.dict),
+            dicom: structure,
             ...(slide
               ? { slide: dicomSlideStructure(await readDicomSlide(bufferSource(bytes))) }
               : {}),
@@ -915,6 +981,10 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           const header = await deidentifyHeader(first, context);
           changes = dicomChanges(header);
           scan = scanOf(structureOf(header.dataset.dict));
+        } else if (series.format === "nifti" || series.format === "nrrd") {
+          // The header alone too: a large (4D) volume is read and inflated only to upload it.
+          refuseMasks(context.masks, series.format);
+          changes = await reviewVolumeFile(series.format, asset);
         } else changes = (await deidentifyAsset(series, index, context)).changes;
         reviews.push({
           files: asset.map((file) => paths[file] ?? ""),

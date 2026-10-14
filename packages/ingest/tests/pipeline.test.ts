@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
-import { readPart10 } from "@yggdrasil/deid";
+import { deidentifyNiftiPair, deidentifyNrrd, readPart10 } from "@yggdrasil/deid";
 import type { IngestContext, IngestPipeline, ScannedSeries } from "@yggdrasil/plugin-api";
 import {
   ctSeries,
@@ -396,6 +396,87 @@ describe("enhanced multi-frame DICOM (volume-v1 §3)", () => {
     }
   });
 
+  it("reads b-values from vendors' private attributes (volume-v1 §7)", async () => {
+    const options = { size: 8, slices: 3, patientId: "MRN-9", modality: "MR" } as const;
+    const doubles = (values: readonly number[]) => {
+      const bytes = new Uint8Array(8 * values.length);
+      const view = new DataView(bytes.buffer);
+      for (const [i, v] of values.entries()) view.setFloat64(8 * i, v, true);
+      return bytes;
+    };
+    // Siemens: b-value and direction as UN (read with implicit VR), in block 0x10.
+    const directions: (readonly [number, number, number])[] = [
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
+    const siemens = ctSeries("Doe^Jane", {
+      ...options,
+      echoes: 3,
+      echoNumbers: false,
+      extra: (_slice, echo) => [
+        { tag: 0x0019_0010, vr: "LO", value: "SIEMENS MR HEADER" },
+        { tag: 0x0019_100c, vr: "UN", value: ascii(echo === 1 ? "0 " : "1000") },
+        ...(echo === 1
+          ? []
+          : [{ tag: 0x0019_100e, vr: "UN", value: doubles(directions[echo - 2] ?? []) }]),
+      ],
+    });
+    const metas = await ingested(siemens.files);
+    expect(metas.map(({ meta }) => meta.dicom?.diffusionBValue)).toEqual(
+      [0, 1000, 1000].flatMap((b) => [b, b, b]),
+    );
+    expect(splitVolumes(metas)?.map(({ key }) => key)).toEqual([
+      { diffusionBValue: 0 },
+      { diffusionBValue: 1000, diffusionDirection: [0, 1, 0] },
+      { diffusionBValue: 1000, diffusionDirection: [1, 0, 0] },
+    ]);
+    // GE: the first value of (0043,xx39), less its 10⁹ offset, in another block.
+    const ge = ctSeries("Doe^Jane", {
+      ...options,
+      echoes: 2,
+      echoNumbers: false,
+      extra: (_slice, echo) => [
+        { tag: 0x0043_0011, vr: "LO", value: "GEMS_PARM_01" },
+        {
+          tag: 0x0043_1139,
+          vr: "IS",
+          value: echo === 1 ? "1000000000\\8\\0\\0" : "1000000500\\8\\0\\0",
+        },
+      ],
+    });
+    const geMetas = await ingested(ge.files);
+    expect(splitVolumes(geMetas)?.map(({ key }) => key)).toEqual([
+      { diffusionBValue: 0 },
+      { diffusionBValue: 500 },
+    ]);
+    // Another creator's element at that place is not read.
+    const other = ctSeries("Doe^Jane", {
+      ...options,
+      extra: () => [
+        { tag: 0x0019_0010, vr: "LO", value: "ACME 1.1" },
+        { tag: 0x0019_100c, vr: "IS", value: "1000" },
+      ],
+    });
+    const otherMetas = await ingested(other.files);
+    expect(otherMetas[0]?.meta.dicom?.diffusionBValue).toBeUndefined();
+  });
+
+  it("records Trigger Time and splits cardiac phases by it (volume-v1 §7)", async () => {
+    const cine = ctSeries("Doe^Jane", {
+      size: 8,
+      slices: 2,
+      patientId: "MRN-9",
+      modality: "MR",
+      echoes: 3,
+      echoNumbers: false,
+      extra: (_slice, phase) => [{ tag: 0x0018_1060, vr: "DS", value: String(35.5 * (phase - 1)) }],
+    });
+    const metas = await ingested(cine.files);
+    expect(splitVolumes(metas)?.map(({ key }) => key)).toEqual(
+      [0, 35.5, 71].map((triggerTime) => ({ triggerTime })),
+    );
+  });
+
   it("reads per-frame orientations that agree", async () => {
     const enhanced = enhancedCt("Doe^Jane", {
       size: 8,
@@ -483,6 +564,46 @@ describe("more formats (WP-68)", () => {
       expect(text).not.toContain("data file");
       expect(new Uint8Array(nrrd.bytes).slice(-8)).toEqual(voxels);
     }
+  });
+});
+
+describe("header-only review of volume files (WP-106)", () => {
+  it("lists what de-identifying a pair, a detached header and hex data changes", async () => {
+    const nhdr = (lines: readonly string[]) =>
+      ascii(
+        `${["NRRD0004", "# from the scanner", "type: uchar", "dimension: 3", "sizes: 2 2 2", "space: left-posterior-superior", "space directions: (1,0,0) (0,1,0) (0,0,1)", ...lines].join("\n")}\n`,
+      );
+    const voxels = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const clean = niftiVolume(4, 4, 2);
+    const hdr = clean.slice(0, 348);
+    hdr.set(ascii("ni1\0"), 344);
+    hdr.set(ascii("Doe^Jane"), 148);
+    // The voxels start 4 bytes into the .img, after skipped bytes, and trailing bytes follow.
+    new DataView(hdr.buffer).setFloat32(108, 4, true);
+    const img = concat([new Uint8Array(4), clean.slice(352), new Uint8Array(6)]);
+    const oneHeader = nhdr(["encoding: raw", "byte skip: 2", "data file: one.raw"]);
+    const oneData = concat([new Uint8Array(2), voxels, new Uint8Array(3)]);
+    const list = [
+      file("P1/t1.hdr", hdr),
+      file("P1/t1.img", img),
+      file("P2/one.nhdr", oneHeader),
+      file("P2/one.raw", oneData),
+      file("P2/hex.nrrd", concat([nhdr(["encoding: hex"]), ascii("\n0102030405060708\n")])),
+    ];
+    const pipeline = volume();
+    const { series } = await opened(pipeline, [brain], list);
+    const changes = async (label: string) =>
+      (await pipeline.review(byLabel(series, label), context(brain)))[0]?.changes;
+    expect(await changes("t1.hdr")).toEqual((await deidentifyNiftiPair(hdr, img)).changes);
+    expect(await changes("t1.hdr")).toEqual(
+      expect.arrayContaining([
+        { field: "descrip", action: "Z" },
+        { field: "skipped data", action: "X" },
+        { field: "trailing data", action: "X" },
+      ]),
+    );
+    expect(await changes("one.nhdr")).toEqual((await deidentifyNrrd(oneHeader, [oneData])).changes);
+    expect(await changes("hex.nrrd")).toEqual([{ field: "comment", action: "X" }]);
   });
 });
 

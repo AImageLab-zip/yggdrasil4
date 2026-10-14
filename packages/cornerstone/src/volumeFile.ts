@@ -85,10 +85,7 @@ export async function readVolumeFile(
     niftiExtent(bytes, options);
     return readNifti(bytes, options.volume ?? 0);
   }
-  if (format === "nrrd") {
-    if ((options.volume ?? 0) !== 0) throw fail("format", "an NRRD file holds one volume");
-    return readNrrd(file);
-  }
+  if (format === "nrrd") return readNrrd(file, options);
   throw fail("unsupported", `no volume reader for ${format}`);
 }
 
@@ -122,8 +119,10 @@ export async function readVolumeLayout(
     const { header } = niftiHeader(bytes);
     return { geometry: niftiGeometry(header), volumes: niftiVolumes(header) };
   }
-  if (format === "nrrd")
-    return { geometry: nrrdGeometry(nrrdHeader(file).fields).geometry, volumes: 1 };
+  if (format === "nrrd") {
+    const { geometry, volumes } = nrrdGeometry(nrrdHeader(file).fields);
+    return { geometry, volumes };
+  }
   throw fail("unsupported", `no volume reader for ${format}`);
 }
 
@@ -422,71 +421,124 @@ function nrrdHeader(file: Uint8Array): { fields: Map<string, string>; dataAt: nu
   throw fail("format", "the NRRD has no data");
 }
 
-/** `(x,y,z)` vectors of an NRRD field; `none` is not a vector. */
-function nrrdVectors(value: string | undefined, field: string): Vec3[] {
-  const vectors = [...(value ?? "").matchAll(/\(([^)]*)\)|none/g)].map(([whole, inner]) => {
-    if (inner === undefined)
-      throw fail("unsupported", `${field}: an axis is not spatial (${whole})`);
+/** `(x,y,z)` vectors of an NRRD field; `none` (an axis that is not spatial) is null. */
+function nrrdVectors(value: string | undefined, field: string): (Vec3 | null)[] {
+  return [...(value ?? "").matchAll(/\(([^)]*)\)|none/g)].map(([, inner]) => {
+    if (inner === undefined) return null;
     const v = inner.split(",").map(Number);
     if (v.length !== 3 || !v.every(Number.isFinite)) throw fail("format", `invalid ${field}`);
     return v as unknown as Vec3;
   });
-  return vectors;
 }
 
-/** The canonical geometry and voxel type of an attached NRRD header (§5). */
+/**
+ * The canonical geometry and voxel type of an attached NRRD header (§5). A 4D NRRD whose first
+ * or last axis is not spatial (`none` in its space directions: a list, a vector, time) holds one
+ * volume per index along that axis (§7, `volumes`; `listAxis` says which axis).
+ */
 function nrrdGeometry(fields: ReadonlyMap<string, string>): {
   geometry: VolumeGeometry;
   type: ScalarType;
+  volumes: number;
+  listAxis?: 0 | 3;
 } {
   if (fields.has("datafile")) throw fail("unsupported", "a detached NRRD");
   const toLps = SPACES.get((fields.get("space") ?? "").trim().toLowerCase());
   if (!toLps) throw fail("unsupported", "only RAS and LPS spaces are read (§5)");
-  const dimensions = (fields.get("sizes") ?? "").trim().split(/\s+/).map(Number);
-  if (fields.get("dimension")?.trim() !== "3" || dimensions.length !== 3) {
-    throw fail("unsupported", "only 3D NRRD volumes are read");
+  const sizes = (fields.get("sizes") ?? "").trim().split(/\s+/).map(Number);
+  const dimension = fields.get("dimension")?.trim();
+  if (!(dimension === "3" || dimension === "4") || sizes.length !== Number(dimension)) {
+    throw fail("unsupported", "only 3D NRRD volumes, or 4D ones of 3D volumes, are read");
   }
-  if (!dimensions.every((n) => Number.isSafeInteger(n) && n >= 1)) {
+  if (!sizes.every((n) => Number.isSafeInteger(n) && n >= 1)) {
     throw fail("format", "invalid sizes");
   }
   const type = NRRD_TYPES.get((fields.get("type") ?? "").trim().toLowerCase().replace(/\s+/g, " "));
   if (!type) throw fail("unsupported", `NRRD type ${fields.get("type")}`);
-  const directions = nrrdVectors(fields.get("spacedirections"), "space directions");
-  if (directions.length !== 3) throw fail("format", "space directions must have three vectors");
-  const [origin = [0, 0, 0]] = fields.has("spaceorigin")
+  const vectors = nrrdVectors(fields.get("spacedirections"), "space directions");
+  if (vectors.length !== sizes.length) {
+    throw fail("format", "space directions must have a vector or none per axis");
+  }
+  const lists = vectors.flatMap((vector, axis) => (vector === null ? [axis] : []));
+  let listAxis: 0 | 3 | undefined;
+  if (sizes.length === 4) {
+    const [axis] = lists;
+    if (lists.length !== 1 || (axis !== 0 && axis !== 3)) {
+      throw fail("unsupported", "a 4D NRRD needs its first or last axis, alone, not spatial");
+    }
+    listAxis = axis;
+  } else if (lists.length > 0) {
+    throw fail("unsupported", "space directions: an axis is not spatial");
+  }
+  const spatial = sizes.filter((_, axis) => axis !== listAxis);
+  const directions = vectors.filter((vector): vector is Vec3 => vector !== null);
+  const [origin] = fields.has("spaceorigin")
     ? nrrdVectors(fields.get("spaceorigin"), "space origin")
     : [];
   return {
-    geometry: geometryOf(dimensions, directions as [Vec3, Vec3, Vec3], origin, toLps),
+    geometry: geometryOf(spatial, directions as [Vec3, Vec3, Vec3], origin ?? [0, 0, 0], toLps),
     type,
+    volumes: listAxis === undefined ? 1 : (sizes[listAxis] ?? 1),
+    ...(listAxis === undefined ? {} : { listAxis }),
   };
 }
 
-async function readNrrd(file: Uint8Array): Promise<VolumeData> {
+async function readNrrd(file: Uint8Array, { dimensions: expected, volume = 0 }: ReadOptions) {
   const { fields, dataAt } = nrrdHeader(file);
-  const { geometry, type } = nrrdGeometry(fields);
+  const { geometry, type, volumes, listAxis } = nrrdGeometry(fields);
   const dimensions = geometry.dimensions;
+  if (expected && dimensions.some((n, i) => n !== expected[i])) {
+    throw fail("geometry", "the file's dimensions are not the expected ones");
+  }
+  if (!Number.isSafeInteger(volume) || volume < 0 || volume >= volumes) {
+    throw fail("format", `the file holds no volume ${volume}`);
+  }
   const little = (fields.get("endian") ?? "little").trim().toLowerCase() !== "big";
   const n = count(dimensions);
+  const bytes = ARRAYS[type].BYTES_PER_ELEMENT;
+  // Volumes along the last axis lie one after another: only those up to the one read are read.
+  // Along the first axis they are interleaved, and every voxel is read.
+  const read = listAxis === 0 ? n * volumes : n * (volume + 1);
+  const skip = listAxis === 3 ? n * volume : 0;
+  if (n * volumes * bytes > MAX_INFLATED) {
+    throw fail("unsupported", "the volume is larger than 2 GiB");
+  }
   const data = file.subarray(dataAt);
   const encoding = (fields.get("encoding") ?? "").trim().toLowerCase();
   let raw: NumericArray;
-  if (encoding === "raw") raw = voxels(data, 0, n, type, little);
+  if (encoding === "raw") raw = voxels(data, skip * bytes, read - skip, type, little);
   else if (encoding === "gzip" || encoding === "gz") {
-    const size = n * ARRAYS[type].BYTES_PER_ELEMENT;
-    if (size > MAX_INFLATED) throw fail("unsupported", "the volume is larger than 2 GiB");
-    raw = voxels(await gunzip(data, () => size + INFLATE_SLACK), 0, n, type, little);
+    const size = read * bytes;
+    const total = n * volumes * bytes;
+    const inflated = await gunzip(
+      data,
+      () => total + INFLATE_SLACK,
+      0,
+      size < total ? () => size : undefined,
+    );
+    raw = voxels(inflated, skip * bytes, read - skip, type, little);
   } else if (["text", "txt", "ascii"].includes(encoding)) {
     const values = new TextDecoder("latin1").decode(data).trim().split(/\s+/).map(Number);
-    if (values.length < n || !values.slice(0, n).every(Number.isFinite)) {
+    if (values.length < read || !values.slice(0, read).every(Number.isFinite)) {
       throw fail("format", "the text data is truncated");
     }
-    raw = Float64Array.from(values.slice(0, n));
+    raw = Float64Array.from(values.slice(skip, read));
   } else if (encoding === "hex") {
     // Uploads de-identified before WP-68 kept hex data; newer ones are raw.
-    raw = voxels(hexBytes(data, n * ARRAYS[type].BYTES_PER_ELEMENT), 0, n, type, little);
+    raw = voxels(hexBytes(data, read * bytes), skip * bytes, read - skip, type, little);
   } else throw fail("unsupported", `NRRD encoding ${encoding}`);
-  return { geometry, scalars: toScalars(raw, null), volumes: 1 };
+  if (listAxis === 0) raw = everyNth(raw, volumes, volume, n);
+  return { geometry, scalars: toScalars(raw, null), volumes };
+}
+
+/** Elements `offset`, `offset + step`, … of `values`, `n` of them (an interleaved volume). */
+function everyNth(values: NumericArray, step: number, offset: number, n: number): NumericArray {
+  const Type = values.constructor as new (length: number) => NumericArray;
+  const out = new Type(n);
+  const target = out as unknown as { [i: number]: number | bigint };
+  const source = values as unknown as { readonly [i: number]: number | bigint };
+  for (let i = 0; i < n; i++) target[i] = source[offset + i * step] as number | bigint;
+  return out;
 }
 
 /** The first `size` bytes of NRRD hex data (whitespace between digits ignored). */

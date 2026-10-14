@@ -1,6 +1,6 @@
 # WP-106 · Follow-ups: annotation, viewer and ingest
 
-- **Status:** partial
+- **Status:** done-with-followups
 - **Phase:** 2, unified (after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest, [later-phases.md](later-phases.md))
 - **Depends on:** WP-103
 - **Spec:** the sections this topic touches (read [later-phases.md](later-phases.md), after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest, first)
@@ -25,6 +25,45 @@ Safari and physical-tablet testing (owner's devices).
 - `make check` and `make e2e` are green.
 
 ## Handoff notes
+
+### Second session (14 October 2026): done-with-followups
+
+The three items the first session left open are done, except the multi-volume enhanced instances (a follow-up, below). Every item of the two lists in `later-phases.md` is now done, dropped with its reason, or a named follow-up.
+
+**What now exists** (architecture §11, "Follow-ups of WP-106", the last three entries; §10's decode matrix; specs 1.26.0)
+
+- **Volumes:** `triggerTime` in `DicomAssetStructure` and `VolumeKey` (entity-meta-v1; `volume-v1.md` §7); `splitVolumes` (`packages/cornerstone/src/geometry.ts`) takes Trigger Time last, only when its values are as many as the most crowded position's instances (`crowdedPosition`). `privateDiffusion` (`packages/ingest/src/dicom.ts`, table `PRIVATE_DIFFUSION`): Siemens (0019,xx0C/0E), GE (0043,xx39, less 10⁹) and Philips (2001,xx03), private creators matched, values also when read as UN; `prepare` reads them from the original header of an MR instance without a standard b-value. 4D NRRD: `nrrdGeometry` (`volumeFile.ts`) accepts `dimension: 4` with one `none` axis first or last (`volumes`, `listAxis`); `readNrrd(file, { volume, dimensions })`; `readVolumeLayout` gives the count, so `seriesLayout` writes `index` keys; SDK `_nrrd`/`_nrrd_voxels(raw, nrrd, volume)` and `load_series(..., volume=n)`. Viewer label "Trigger {ms} ms" (`volumeViewer.volume.trigger`). The SDK's `_KEY_FIELDS` has `triggerTime`.
+- **Decode fixtures:** `apps/web/e2e/codestreams/` (`jpeg12.jpg`, `jxl-jpeg.jxl`, `generate.py`); fixtures "JPEG EXTENDED 12 BIT" (1.2.840.10008.1.2.4.51, 12 bits stored, tolerance 4) and "JPEG XL RECOMPRESSED JPEG" (.111, tolerance 6) appended to `dicomMatrix()` (`matrix.ts`), so the earlier fixtures keep their keys.
+- **Loader patch:** the 12-bit fixture showed the DICOM image loader's JavaScript JPEG decoder (`dist/esm/codecs/jpeg.js`, used for 1.2.840.10008.1.2.4.51) decoding 12-bit samples 15 too high (8-bit's level shift scaled by 4095 / 255); `patches/@cornerstonejs__dicom-image-loader@5.11.4.patch` now shifts by the frame's precision (unchanged for 8 bits).
+- **Ingest review:** `reviewNifti`, `reviewNiftiPair`, `reviewNrrd`, `NIFTI_REVIEW_BYTES`, `gunzipHead` (`@yggdrasil/deid`); `inflatedStart` and `reviewVolumeFile` in `packages/ingest/src/pipeline.ts`; `deidentifyNrrd` and `clean` (NIfTI) share their change lists with them (`droppedLines`, `textChanges`).
+- **Re-uploads:** `RunDeps.storedAssets` (Upload page: `seriesAssetsQuery`), `adoptStored` and `writeAdoptedLayout` in `apps/web/src/upload/run.ts`; `UploadRun.adopt`, `owns`, `adopted` (kept in the snapshot as optional `adopted`).
+- **Test helpers:** `ctSeries` options `echoNumbers` (false: repeated slices without Echo Numbers) and `extra` (more elements per slice and echo).
+
+**Commands:** regenerate the two codestreams with `uv run --no-project --python 3.13 --with imagecodecs==2025.8.2 --with numpy==2.3.3 python -I apps/web/e2e/codestreams/generate.py` (network once; not in `make gen`).
+
+**Decisions** (no questions asked; the recommended option each time)
+
+- **Encoder:** imagecodecs (Christoph Gohlke's, on PyPI with wheels; pinned 2025.8.2, Python 3.13 since 3.14 has no wheel) writes the 12-bit DCT stream and the JPEG XL recompression once; the outputs are committed (419 and 616 bytes), not generated in CI, so no new CI dependency and no drift check.
+- **Trigger Time** comes last (after the diffusion attributes), so series that split before split the same way; it counts only as one value per phase. Phases by rank of trigger time per slice (jittered breath holds) were not added: the rank is not an attribute an instance carries, and the SDK matches volumes by the instances' own values.
+- **Private b-values** are read from the original header at `prepare` (de-identification removes private tags unless Retain Safe Private), only for MR instances without the standard attribute. GE and Philips directions are not read (their private directions are not in the patient's axes), so their multi-direction series still stay stacks; their b-value-only series (trace images) split.
+- **4D NRRD:** only a first or last non-spatial axis; one in the middle (rare, and the voxels of one volume would not be one run or one stride) is refused.
+- **Review:** trailing bytes that only decoding finds (gzipped NIfTI, gzip/text/hex NRRD) are not listed, as DICOM elements after the pixel data since WP-71; the upload still removes them.
+- **Adoption:** DICOM only (the identity of other files is the hash of prepared bytes, which no metadata holds); candidates are the existing patient's series of the same modality entry and plugin that this run did not create; the first one holding any of the instances wins; its geometry and volumes are recomputed from all its instances and rewritten only when they change; a series adopted whole starts no on-upload jobs. The command line keeps its own state and does not adopt.
+
+**Follow-ups** (none blocks WP-107)
+
+- Enhanced multi-frame instances holding several volumes stay stacks: a per-frame volume key in `DicomAssetStructure` and frame subsets in `StackViewer`/`VolumeViews`, the labelmap layer and the SDK's `_dicom_series`.
+- Cine phases whose trigger times differ from slice to slice stay stacks.
+- GE and Philips private gradient directions (vendor axes) are not read.
+- `ygg` (apps/cli) uploads do not adopt existing series; other formats are not matched across devices.
+
+**Verification** (this session)
+
+- Unit: `cornerstone/tests/multivolume.test.ts` (Trigger Time split, jittered stays a stack, TPI first; 4D NRRD both axes, raw and gzip; refused axes), `ingest/tests/pipeline.test.ts` (Siemens UN b-values and directions, GE offset, another creator ignored; Trigger Time split; header-only review equals de-identification for a pair, a detached NRRD with byte skip, hex), `ingest/tests/cost.test.ts` (an 864 KiB NIfTI of noise, plain and gzipped, reviewed from at most 64 KiB; an NRRD from its first MiB; changes equal `deidentifyNifti`/`deidentifyNrrd`'s), SDK `test_multivolume.py` (cine by trigger time, 4D NRRD raw and gzip on both axes, middle axis refused).
+- E2E alone: `decode-matrix.spec.ts` (with the two new fixtures), `multivolume.spec.ts` (new: cine by Trigger Time and a 4D NRRD, selector labels, values per volume), `resume.spec.ts` (new: a re-upload after the kept upload is gone adopts the series, sends only the missing instances and makes the new series).
+- `make check` and `CI=1 make e2e`: see the PR.
+
+### First session (14 October 2026): partial
 
 **Status: partial** (14 October 2026, one session). Of the "Annotation" and "Viewer, formats and ingest" lists of `later-phases.md` (After G2), every item is now marked there: done (with its WP), dropped (with the reason), or still open. **What remains** (the next session continues here):
 

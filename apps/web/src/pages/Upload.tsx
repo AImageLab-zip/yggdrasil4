@@ -24,6 +24,7 @@ import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
+import { seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -837,6 +838,13 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           },
           save: keep,
           changed: keepSoon,
+          storedAssets: async (seriesId) => {
+            const { assets } = await queryClient.fetchQuery({
+              ...seriesAssetsQuery(project.id, seriesId),
+              staleTime: 0,
+            });
+            return assets.map(({ row, meta }) => ({ id: row.id, meta }));
+          },
         },
         {
           onSeries: (key, progress) =>

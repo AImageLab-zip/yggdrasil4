@@ -101,6 +101,24 @@ describe("splitVolumes (volume-v1 §7)", () => {
     expect(splitVolumes(series([{}, { echoNumber: 2 }]))).toBeNull();
   });
 
+  it("splits cardiac phases by Trigger Time when there is no Temporal Position Identifier", () => {
+    const keys = [80, 0, 40].map((triggerTime) => ({ triggerTime }));
+    const volumes = splitVolumes(series(keys));
+    expect(volumes?.map(({ key }) => key)).toEqual([0, 40, 80].map((t) => ({ triggerTime: t })));
+    // Phases taken in separate breath holds: trigger times differ from slice to slice, so they
+    // make more groups than phases, and the series stays a stack.
+    const jittered = [0, 1, 2].flatMap((k) =>
+      [0, 40].map((t) => instance(`k${k}-t${t}`, k, { triggerTime: t + k * 0.5 })),
+    );
+    expect(splitVolumes(jittered)).toBeNull();
+    // Temporal Position Identifier comes first: Trigger Time is not needed then.
+    const both = [1, 2].map((t) => ({ temporalPosition: t, triggerTime: 40 * t }));
+    expect(splitVolumes(series(both))?.map(({ key }) => key)).toEqual([
+      { temporalPosition: 1 },
+      { temporalPosition: 2 },
+    ]);
+  });
+
   it("splits even when one volume is irregular; dicomVolume refuses that one", () => {
     const assets = [
       ...[0, 1, 2].map((k) => instance(`a${k}`, k, { echoNumber: 1 })),
@@ -170,5 +188,73 @@ describe("4D NIfTI (volume-v1 §7)", () => {
     await expect(readVolumeFile(gzipSync(longer), "nifti", { volume: 2 })).rejects.toMatchObject({
       code: "format",
     });
+  });
+});
+
+/** An attached NRRD of int16 voxels `values` (file order) with the given axes. */
+function nrrd(sizes: number[], directions: string, values: number[], encoding = "raw") {
+  const voxels = new Uint8Array(new Int16Array(values).buffer);
+  const data = encoding === "gzip" ? gzipSync(voxels) : voxels;
+  const header = new TextEncoder().encode(
+    [
+      "NRRD0004",
+      "type: short",
+      `dimension: ${sizes.length}`,
+      "space: left-posterior-superior",
+      `sizes: ${sizes.join(" ")}`,
+      `space directions: ${directions}`,
+      "endian: little",
+      `encoding: ${encoding}`,
+      "space origin: (1,2,3)",
+      "",
+      "",
+    ].join("\n"),
+  );
+  const out = new Uint8Array(header.length + data.length);
+  out.set(header);
+  out.set(data, header.length);
+  return out;
+}
+
+describe("4D NRRD (volume-v1 §7)", () => {
+  const axes = "(2,0,0) (0,3,0) (0,0,4)";
+  const n = 4 * 3 * 2;
+  /** Voxel v of volume t holds 100 t + v. */
+  const value = (t: number, v: number) => 100 * t + v;
+  const range = (count: number) => Array.from({ length: count }, (_, i) => i);
+  const last = range(3).flatMap((t) => range(n).map((v) => value(t, v)));
+  const first = range(n).flatMap((v) => range(3).map((t) => value(t, v)));
+
+  it("reads each volume along a last or first non-spatial axis", async () => {
+    for (const encoding of ["raw", "gzip"]) {
+      for (const file of [
+        nrrd([4, 3, 2, 3], `${axes} none`, last, encoding),
+        nrrd([3, 4, 3, 2], `none ${axes}`, first, encoding),
+      ]) {
+        const layout = await readVolumeLayout(file, "nrrd");
+        expect(layout.volumes).toBe(3);
+        expect(layout.geometry.dimensions).toEqual([4, 3, 2]);
+        expect(layout.geometry.origin).toEqual([1, 2, 3]);
+        for (const t of [0, 1, 2]) {
+          const volume = await readVolumeFile(file, "nrrd", { volume: t });
+          expect(volume.volumes).toBe(3);
+          expect(Array.from(volume.scalars)).toEqual(range(n).map((v) => value(t, v)));
+        }
+        await expect(readVolumeFile(file, "nrrd", { volume: 3 })).rejects.toMatchObject({
+          code: "format",
+        });
+      }
+    }
+  });
+
+  it("refuses a non-spatial axis in the middle, or two", async () => {
+    const zeros = Array.from({ length: n * 3 }, () => 0);
+    for (const file of [
+      nrrd([4, 3, 3, 2], "(2,0,0) none (0,3,0) (0,0,4)", zeros),
+      nrrd([3, 4, 3, 2], "none none (0,3,0) (0,0,4)", zeros),
+      nrrd([4, 3, 2], "(2,0,0) (0,3,0) none", zeros),
+    ]) {
+      await expect(readVolumeLayout(file, "nrrd")).rejects.toMatchObject({ code: "unsupported" });
+    }
   });
 });

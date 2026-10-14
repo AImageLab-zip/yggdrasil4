@@ -555,11 +555,73 @@ export async function deidentifyNrrd(
   for (const line of header.lines) {
     const canonical = line.field === undefined ? undefined : parsed.kept.get(line.field);
     if (canonical !== undefined) lines.push(canonical);
-    else if (!["datafile", "lineskip", "byteskip"].includes(line.field ?? "")) {
-      changes.push({ field: line.name, action: "X" });
+  }
+  changes.push(...droppedLines(header, parsed));
+  return { bytes: concat([ascii(`${lines.join("\n")}\n\n`), kept]), riskFlags: [], changes };
+}
+
+/** The header lines de-identification drops: those it does not rewrite in canonical form. */
+function droppedLines(header: Header, parsed: Parsed): FieldChange[] {
+  return header.lines.flatMap((line) =>
+    (line.field !== undefined && parsed.kept.has(line.field)) ||
+    ["datafile", "lineskip", "byteskip"].includes(line.field ?? "")
+      ? []
+      : [{ field: line.name, action: "X" as const }],
+  );
+}
+
+/**
+ * What {@link deidentifyNrrd} changes, from the header alone (the review, WP-106): `head` is the
+ * start of the file, through the header's empty line for an attached NRRD; `sizes` are the data's
+ * sizes in bytes (an attached NRRD's file size, a detached header's data files'). Skipped and
+ * trailing bytes are listed for raw data, whose layout the sizes give; with other encodings,
+ * trailing data is found only by decoding, so only the upload removes (and does not list) it.
+ */
+export function reviewNrrd(head: Uint8Array, sizes: readonly number[]): FieldChange[] {
+  const header = readHeader(head);
+  const parsed = parseFields(header.fields);
+  const detached = dataFiles(header);
+  const changes: FieldChange[] = [];
+  let parts: number[];
+  let subdim = parsed.dimension;
+  if (detached === undefined) {
+    if (header.dataAt === undefined) throw invalid("The NRRD has no data");
+    parts = [(sizes[0] ?? 0) - header.dataAt];
+  } else {
+    if (sizes.length !== detached.names.length) {
+      throw invalid("The detached header's data files are missing");
+    }
+    parts = [...sizes];
+    subdim =
+      detached.subdim ?? (detached.names.length === 1 ? parsed.dimension : parsed.dimension - 1);
+    if (subdim > parsed.dimension) throw invalid("Invalid data file subdimension");
+    const files = parsed.sizes.slice(subdim).reduce((product, n) => product * n, 1);
+    if (files !== parts.length) throw invalid("The data files do not match the sizes");
+    changes.push({ field: parts.length === 1 ? "data file" : "data files", action: "X" });
+  }
+  const count = parsed.sizes.slice(0, subdim).reduce((product, n) => product * n, 1);
+  const size = count * parsed.elementSize;
+  if (!Number.isSafeInteger(size * parts.length)) throw invalid("Invalid type or sizes");
+  const lineSkip = skip(header.fields.get("lineskip"), 0);
+  const byteSkip = skip(header.fields.get("byteskip"), -1);
+  if (parsed.encoding !== "raw" && (lineSkip !== 0 || byteSkip !== 0)) {
+    throw invalid("line skip and byte skip are supported with raw encoding only");
+  }
+  if (parsed.encoding === "raw") {
+    const once = new Set<string>();
+    for (const length of parts) {
+      // Lines skipped are at least a byte each; what follows them is known only by reading.
+      const start = byteSkip === -1 ? length - size : lineSkip + byteSkip;
+      if (start < 0 || length < start + size) throw invalid("The data is truncated");
+      if (start > 0) once.add("skipped data");
+      if (lineSkip === 0 && length > start + size) once.add("trailing data");
+    }
+    for (const field of ["skipped data", "trailing data"]) {
+      if (once.has(field)) changes.push({ field, action: "X" });
     }
   }
-  return { bytes: concat([ascii(`${lines.join("\n")}\n\n`), kept]), riskFlags: [], changes };
+  changes.push(...droppedLines(header, parsed));
+  return changes;
 }
 
 /** One file's raw voxels: skipped bytes (another format's header, say) and trailing ones go. */

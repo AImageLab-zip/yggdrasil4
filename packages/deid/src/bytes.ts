@@ -119,6 +119,49 @@ export async function gunzip(
   return concat(parts);
 }
 
+/**
+ * The first `n` inflated bytes of a gzip stream, or fewer when `bytes` (which may be only the
+ * start of a compressed file) inflate to fewer: decompression stops once `n` bytes are out. A
+ * stream that is corrupt before then fails with `DeidError("format")`; one that is only cut short
+ * gives what it inflated.
+ */
+export async function gunzipHead(bytes: Uint8Array, n: number): Promise<Uint8Array> {
+  let offset = 0;
+  const source = unshared(bytes) ? bytes : bytes.slice();
+  const reader = new ReadableStream<BufferSource>(
+    {
+      pull(controller) {
+        if (offset >= source.length) {
+          controller.close();
+          return;
+        }
+        const slice = source.subarray(offset, offset + GUNZIP_SLICE_MIN);
+        offset += slice.length;
+        controller.enqueue(slice);
+      },
+    },
+    { highWaterMark: 0 },
+  )
+    .pipeThrough(new DecompressionStream("gzip"))
+    .getReader();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (length < n) {
+      const read = await reader.read();
+      if (read.done) break;
+      parts.push(read.value);
+      length += read.value.length;
+    }
+  } catch {
+    // A stream cut short ends in an error once its bytes are out.
+    if (length === 0) throw new DeidError("format", "The gzip stream is corrupt");
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return concat(parts).subarray(0, n);
+}
+
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;

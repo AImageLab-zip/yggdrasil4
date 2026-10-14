@@ -1,3 +1,4 @@
+export { gunzipHead } from "./bytes.ts";
 export { patientDateShift } from "./dates.ts";
 export {
   type Action,
@@ -47,8 +48,14 @@ export {
   pngMaskProblem,
 } from "./mask.ts";
 export { deidentifyMesh } from "./mesh/index.ts";
-export { deidentifyNifti, deidentifyNiftiPair } from "./nifti.ts";
-export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding } from "./nrrd.ts";
+export {
+  deidentifyNifti,
+  deidentifyNiftiPair,
+  NIFTI_REVIEW_BYTES,
+  reviewNifti,
+  reviewNiftiPair,
+} from "./nifti.ts";
+export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding, reviewNrrd } from "./nrrd.ts";
 export { headerLength as dicomHeaderLength } from "./part10.ts";
 export { deidentifyPng } from "./png.ts";
 export { dicomPseudonym } from "./pseudonym.ts";

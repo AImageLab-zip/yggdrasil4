@@ -7,7 +7,9 @@
  * Compressed frames are written by the encoders of the codecs the DICOM image loader decodes with
  * (CharLS, OpenJPEG, OpenJPH, libjpeg-turbo, libjxl: their WASM builds, run in Node), except RLE
  * and lossless JPEG (process 14), whose encoders are written here: the loader's decoders are
- * independent implementations of them. Every pixel is generated; no file holds patient data.
+ * independent implementations of them. A 12-bit JPEG Extended frame and a JPEG XL recompressed
+ * JPEG, which no codec of the loader encodes, are committed codestreams (`codestreams/`, written by
+ * its `generate.py` with imagecodecs). Every pixel is generated; no file holds patient data.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,6 +17,10 @@ import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { newUid, type SynthPngOptions, synthPng } from "../../../scripts/seed/synthetic.ts";
 
 const require = createRequire(import.meta.url);
+
+/** A committed codestream of `codestreams/` (see its `generate.py`). */
+const codestream = (name: string) =>
+  new Uint8Array(readFileSync(new URL(`codestreams/${name}`, import.meta.url)));
 
 // --- Images ----------------------------------------------------------------------------------
 
@@ -927,6 +933,28 @@ export async function dicomMatrix(): Promise<DicomFixture[]> {
       name: "RGB HTJ2K",
       info: RGB,
       encoding: { kind: "encapsulated", syntax: "1.2.840.10008.1.2.4.201", encode: htj2k(true) },
+    },
+    {
+      // Process 4: a 12-bit DCT stream (SOF1, precision 12) of grey16, from libjpeg-turbo 3.
+      name: "JPEG EXTENDED 12 BIT",
+      info: { ...GREY16, bitsStored: 12 },
+      encoding: {
+        kind: "encapsulated",
+        syntax: "1.2.840.10008.1.2.4.51",
+        encode: () => codestream("jpeg12.jpg"),
+        tolerance: 4,
+      },
+    },
+    {
+      // A baseline JPEG of grey8 recompressed by libjxl (the JPEG's bitstream kept).
+      name: "JPEG XL RECOMPRESSED JPEG",
+      info: GREY8,
+      encoding: {
+        kind: "encapsulated",
+        syntax: "1.2.840.10008.1.2.4.111",
+        encode: () => codestream("jxl-jpeg.jxl"),
+        tolerance: 6,
+      },
     },
   ];
   return specs.map((spec, i) => dicomFixture(`D${String(i + 1).padStart(2, "0")}`, spec));

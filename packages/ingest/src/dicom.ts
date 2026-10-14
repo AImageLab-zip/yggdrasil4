@@ -240,8 +240,8 @@ function framePlacement(dict: Dataset, frames: number) {
 
 /**
  * The attributes that tell the volumes of a series apart (volume-v1.md §7), from the top-level
- * data set: Echo Numbers (its first value), Temporal Position Identifier, and the diffusion
- * b-value and gradient orientation.
+ * data set: Echo Numbers (its first value), Temporal Position Identifier, the diffusion b-value
+ * and gradient orientation, and Trigger Time.
  */
 function volumeKeyOf(dict: Dataset): Partial<DicomAssetStructure> {
   const integer = (tag: string) => {
@@ -249,16 +249,89 @@ function volumeKeyOf(dict: Dataset): Partial<DicomAssetStructure> {
     return value !== undefined && Number.isSafeInteger(value) ? value : undefined;
   };
   const bValue = numbers(dict, "00189087")[0];
-  const direction = numbers(dict, "00189089");
+  const trigger = numbers(dict, "00181060")[0];
   return {
     echoNumber: integer("00180086"),
     temporalPosition: integer("00200100"),
     diffusionBValue: bValue !== undefined && bValue >= 0 ? bValue : undefined,
-    diffusionDirection:
-      direction.length === 3 && direction.every((value) => Math.abs(value) <= 1)
-        ? (direction as Vec3)
-        : undefined,
+    diffusionDirection: unitDirection(numbers(dict, "00189089")),
+    triggerTime: trigger !== undefined && trigger >= 0 ? trigger : undefined,
   };
+}
+
+const unitDirection = (values: readonly number[]): Vec3 | undefined =>
+  values.length === 3 && values.every((value) => Math.abs(value) <= 1)
+    ? (values as unknown as Vec3)
+    : undefined;
+
+/**
+ * Vendors' private diffusion attributes (volume-v1.md §7), by private creator: the b-value, and
+ * for Siemens the gradient direction (in the patient's LPS axes, as the standard attribute).
+ */
+const PRIVATE_DIFFUSION: readonly {
+  readonly group: string;
+  readonly creator: string;
+  readonly bValue: { readonly element: string; readonly vr: "IS" | "FL" };
+  readonly direction?: string;
+}[] = [
+  {
+    group: "0019",
+    creator: "SIEMENS MR HEADER",
+    bValue: { element: "0C", vr: "IS" },
+    direction: "0E",
+  },
+  { group: "0043", creator: "GEMS_PARM_01", bValue: { element: "39", vr: "IS" } },
+  { group: "2001", creator: "PHILIPS IMAGING DD 001", bValue: { element: "03", vr: "FL" } },
+];
+
+/** A private element's numbers, also when read as UN (implicit VR): text, or binary `vr`. */
+function privateNumbers(dict: Dataset, tag: string, vr: "IS" | "FL" | "FD"): number[] {
+  const element = dict[tag];
+  const [raw] = element?.Value ?? [];
+  if (!(raw instanceof ArrayBuffer) && !ArrayBuffer.isView(raw)) return numbers(dict, tag);
+  const bytes =
+    raw instanceof ArrayBuffer
+      ? new Uint8Array(raw)
+      : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (vr === "IS") {
+    const values = new TextDecoder("latin1")
+      .decode(bytes)
+      .replace(/[\0 ]+$/, "")
+      .split("\\");
+    const parsed = values.map((value) => Number(value.trim()));
+    return parsed.every(Number.isFinite) ? parsed : [];
+  }
+  const size = vr === "FL" ? 4 : 8;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return Array.from({ length: Math.floor(bytes.length / size) }, (_, i) =>
+    vr === "FL" ? view.getFloat32(i * size, true) : view.getFloat64(i * size, true),
+  ).filter(Number.isFinite);
+}
+
+/**
+ * The diffusion b-value (and Siemens' gradient direction) of an MR instance that has no Diffusion
+ * b-value (0018,9087), from its vendor's private attributes (`PRIVATE_DIFFUSION`) in the
+ * original data set: the de-identified one may have lost them. GE's b-value may carry an offset
+ * of 10⁹, which is dropped.
+ */
+export function privateDiffusion(
+  dict: Dataset,
+): Pick<DicomAssetStructure, "diffusionBValue" | "diffusionDirection"> {
+  for (const { group, creator, bValue, direction } of PRIVATE_DIFFUSION) {
+    for (let block = 0x10; block <= 0xff; block++) {
+      const hex = block.toString(16).toUpperCase().padStart(2, "0");
+      if (text(dict, `${group}00${hex}`)?.toUpperCase() !== creator) continue;
+      let b = privateNumbers(dict, `${group}${hex}${bValue.element}`, bValue.vr)[0];
+      if (b === undefined) continue;
+      if (b >= 1e9) b %= 1e9;
+      if (!(b >= 0)) continue;
+      const vector = direction
+        ? unitDirection(privateNumbers(dict, `${group}${hex}${direction}`, "FD"))
+        : undefined;
+      return { diffusionBValue: b, ...(vector ? { diffusionDirection: vector } : {}) };
+    }
+  }
+  return {};
 }
 
 /**

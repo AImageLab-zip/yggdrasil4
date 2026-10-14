@@ -146,6 +146,20 @@ export interface CtSeriesOptions {
    * Echo Time 10 ms times the echo, at the same positions (volume-v1.md §7).
    */
   readonly echoes?: number;
+  /** Whether repeated slices carry Echo Numbers and Echo Time (true). */
+  readonly echoNumbers?: boolean;
+  /**
+   * More elements of each instance, by slice and echo (from 1): text values padded as their VR
+   * wants, bytes as they are (private attributes, say).
+   */
+  readonly extra?: (
+    slice: number,
+    echo: number,
+  ) => readonly {
+    readonly tag: number;
+    readonly vr: string;
+    readonly value: string | Uint8Array;
+  }[];
   /** The acquisition plane (axial): the images' row and column directions. */
   readonly plane?: CtPlane;
   /**
@@ -256,9 +270,12 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       text(0x0010_0020, "LO", options.patientId ?? pseudonym),
       text(0x0012_0062, "CS", "YES"),
       text(0x0018_0050, "DS", String(thickness)),
-      ...(echoes > 1
+      ...(echoes > 1 && options.echoNumbers !== false
         ? [text(0x0018_0081, "DS", String(10 * echo)), text(0x0018_0086, "IS", String(echo))]
         : []),
+      ...(options.extra?.(slice, echo) ?? []).map(({ tag, vr, value }) =>
+        typeof value === "string" ? text(tag, vr, value) : { tag, vr, value },
+      ),
       text(0x0020_000d, "UI", studyUid),
       text(0x0020_000e, "UI", seriesUid),
       text(0x0020_0011, "IS", "1"),
