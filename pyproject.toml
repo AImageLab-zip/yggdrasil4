@@ -26,6 +26,13 @@ files = ["apps/api/src", "apps/api/tests", "apps/web/e2e/processor", "sdk/python
 module = ["totalsegmentator", "totalsegmentator.*"]
 ignore_missing_imports = true
 
+# The standard export formats' tests read back with each tool's loader (WP-97): nnU-Net and MONAI
+# need PyTorch and run only where installed; highdicom, pycocotools, datasets and pybids are
+# installed but partly untyped.
+[[tool.mypy.overrides]]
+module = ["nnunetv2", "nnunetv2.*", "monai", "monai.*", "pycocotools", "pycocotools.*", "bids", "bids.*", "bids_validator", "bids_validator.*", "datasets", "datasets.*"]
+ignore_missing_imports = true
+
 # pyarrow ships no type information (the export worker's Parquet tables use a few calls).
 [[tool.mypy.overrides]]
 module = ["pyarrow", "pyarrow.*"]
@@ -67,9 +74,22 @@ dev = [
     "ruff>=0.16.10",
     "types-jsonschema>=4.26.0.20260518",
     # The SDK's `volumes` extra: the threshold processor and its end-to-end test use it; its
-    # `parquet` extra: the export worker's Parquet tables and their tests (WP-54g).
-    "yggdrasil-processor[volumes,parquet]",
+    # `parquet` extra: the export worker's Parquet tables and their tests (WP-54g); its `formats`
+    # extra: the standard export formats (WP-97), whose tests read them back with each tool's
+    # own loader (pycocotools, Hugging Face datasets, pybids).
+    "yggdrasil-processor[volumes,parquet,formats]",
+    "pycocotools>=2.0.10",
+    "datasets>=4",
+    "pybids>=0.20",
 ]
 
 [tool.uv.sources]
 yggdrasil-processor = { workspace = true }
+
+[tool.uv]
+# highdicom (the export worker's DICOM SEG and SR, WP-97) depends on pyjpegls, a JPEG-LS codec
+# pydicom loads only when it meets JPEG-LS pixel data, and pyjpegls has no wheel for Python 3.14:
+# its source build would need a compiler in the image's build stage, for each target platform.
+# The worker writes uncompressed DICOM, so it goes; JPEG-LS compressed series are then not
+# converted to NIfTI (their layouts list them as skipped).
+override-dependencies = ["pyjpegls; sys_platform == 'never'"]

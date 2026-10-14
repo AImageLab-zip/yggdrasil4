@@ -278,12 +278,31 @@ def _connection(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def plugin_descriptor(shipped: bytes) -> bytes:
+    """The shipped descriptor with the formats of every installed exporter plugin added
+    (``yggdrasil.exporters``, WP-97), for an institution that installs its own."""
+    from .plugins import discover
+
+    document = json.loads(shipped)
+    formats = list(document["formats"])
+    formats += sorted(set(discover()) - set(formats))
+    document["formats"] = formats
+    return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ygg-export-worker", description=__doc__.split("\n\n")[0])
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("descriptor", help="print the descriptor to register, byte for byte")
+    descriptor = commands.add_parser(
+        "descriptor", help="print the descriptor to register, byte for byte"
+    )
+    descriptor.add_argument(
+        "--plugins",
+        action="store_true",
+        help="also list the formats of every installed exporter plugin (register this output)",
+    )
     check = commands.add_parser("check", help="verify the registration and the project's log")
     _connection(check)
     run = commands.add_parser("run", help="claim and package exports")
@@ -346,7 +365,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     try:
         if args.command == "descriptor":
-            sys.stdout.buffer.write(DESCRIPTOR.read_bytes())
+            sys.stdout.buffer.write(
+                plugin_descriptor(DESCRIPTOR.read_bytes())
+                if args.plugins
+                else DESCRIPTOR.read_bytes()
+            )
             sys.stdout.flush()
             return 0
         env = dict(os.environ)

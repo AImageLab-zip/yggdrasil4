@@ -75,6 +75,8 @@ export interface ParsedWorkerDescriptor {
  * confirmation says so, and offers only the host's storage.
  */
 export const BUNDLED_DESCRIPTORS: ReadonlySet<string> = new Set([
+  // 0.3.0 (WP-97: the standard formats).
+  "90d98c645e8d29f38b26e3b3a80c78eda60f5cd5beb15451f7fc2cb2babf050d",
   // 0.2.0 (WP-54e onwards: tables and NIfTI labelmaps).
   "5f861167cba4957ac008605a100acac0d599014158e9a71afd38bc0980ea1041",
   // 0.1.0.

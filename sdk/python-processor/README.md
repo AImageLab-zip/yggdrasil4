@@ -114,7 +114,7 @@ def handle(session: Session, message: Message) -> Message | None:
 
 ## The export worker
 
-`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies), and the `parquet` extra (pyarrow) for Parquet tables. Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked; what it wrote of an export that fails or is cancelled it deletes at once, and the server lists such exports among its purges too (for a worker that stopped mid-export).
+`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies), the `parquet` extra (pyarrow) for Parquet tables, and the `formats` extra (highdicom, numpy, nibabel, pydicom) for the standard formats. Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked; what it wrote of an export that fails or is cancelled it deletes at once, and the server lists such exports among its purges too (for a worker that stopped mid-export).
 
 **Formats** (the admin picks them; the descriptor lists them):
 
@@ -123,6 +123,42 @@ def handle(session: Session, message: Message) -> Message | None:
 | `ygg-native` | The native layout, in every export. Masks of labelmap tasks whose labels were partly selected are filtered to the selected labels. |
 | `tables-csv`, `tables-jsonl`, `tables-parquet` | `tables/tasks/<task>.*`, a row per classification, value or geometry annotation (shapes in volume coordinates), and `tables/clinical-form.*`, a row per patient; the same columns in each format (native-v1 §7). Parquet needs the `parquet` extra. |
 | `nifti-labelmaps` | `labelmaps/<task>/<annotation>.nii.gz`, each labelmap on its series' geometry with only the selected labels, and a `.json` sidecar (native-v1 §8). Masks are mapped in 4 MiB windows: memory holds the compressed mask and its compressed result, not the volume. |
+| `dicom-seg`, `dicom-seg-labelmap` | `<format>/<task>/<annotation>.dcm`: a DICOM Segmentation (binary, or Label Map, Supplement 243) of each mask of a DICOM series or single-frame DICOM image, referencing the de-identified instances (native-v1 §11.2). Needs the `formats` extra. |
+| `dicom-sr` | `dicom-sr/<series>/<reader>.dcm`: a TID 1500 measurement report per DICOM series and reader: shapes as planar ROIs with their measurements, classification and number answers as measurement groups (§11.3). Needs `formats`. |
+| `nnunet`, `monai`, `bids` | Datasets of volume masks with each series converted to NIfTI on its canonical geometry: nnU-Net v2 (`nnunet/Dataset5NN_<task>/`, one label per image), a MONAI datalist (every reader's label) and BIDS (MR series whose contrast the header tells, masks as a derivative) (§11.4 to §11.6). Needs `formats`; a volume is held in memory while it is written. |
+| `coco` | `coco/<task>.json`: shapes and masks (RLE) on 2D images, `file_name` the original's path in the archive (§11.7). Needs `formats` (numpy). |
+| `huggingface` | `huggingface/README.md` (a dataset card with one configuration per task) and `data/<task>.jsonl` (the task tables' rows), for `datasets.load_dataset` (§11.8). |
+
+Every standard format writes `<format>/yggdrasil-report.json`: what it wrote, and what it left out with the reason (a mask of a non-DICOM image for DICOM SEG, a CT for BIDS, …).
+
+### Exporter plugins
+
+The standard formats are **exporter plugins**, and an institution can add its own the same way (`yggdrasil_processor.export.plugins`, native-v1 §11.1): a subclass of `Exporter` that lists its `formats`, registered under the entry point group `yggdrasil.exporters` of its package:
+
+```toml
+[project.entry-points."yggdrasil.exporters"]
+my-format = "my_package.exporter:MyExporter"
+```
+
+```python
+from yggdrasil_processor.export.plugins import AnnotationInfo, Exporter, ExportView, Output
+
+
+class MyExporter(Exporter):
+    formats = ("my-format",)
+
+    def __init__(self, formats: frozenset[str]) -> None:
+        super().__init__(formats)
+        self.lines: list[str] = []
+
+    def annotation(self, view: ExportView, annotation: AnnotationInfo) -> None:
+        self.lines.append(f"{annotation.task},{annotation.id},{annotation.status}")
+
+    async def write(self, view: ExportView, out: Output) -> None:
+        await out.add("my-format/annotations.csv", "\n".join(sorted(self.lines)).encode())
+```
+
+While the worker plans an export it calls `entity`, `annotation` and `asset` for every exported object, opened and verified, in input order (patients, studies, series, annotations, assets); `asset` returns True for the assets the plugin will read. Then `write` runs once, after every other file and before the dataset card and the export manifest: `view.read(asset_id)` (or `view.head(asset_id, limit)`) decrypts an asset it asked for again from storage, `view.run(f, …)` runs CPU-bound work in a thread so heartbeats go on, `view.task`, `view.terms`, `view.tables()` and `view.card()` give the manifest's definitions and names, the task tables and the dataset card, and `view.uid(…)` makes DICOM UIDs that are functions of the export. Files go under the plugin's own format folders only (`out.add`, or `out.stream` for large ones), into part 1, listed in the export manifest with role `exporter`; raising `ExporterError` fails the export with its message, and `missing()` names an absent dependency. A plugin runs with the worker's keys and sees decrypted data: install only code you trust. Register the worker with a descriptor that lists the plugin's formats: `ygg-export-worker descriptor --plugins` prints the shipped one with every installed plugin's formats added.
 
 Names of encrypted manifest texts (options, labels, fields) come from the admin's client in the parameters; without them the IDs stand in. **Upgrading** to a release whose descriptor lists other formats changes the descriptor's bytes, which the registration signed: register the worker again with the new descriptor (`ygg-export-worker descriptor`), or its trust check refuses the old record. For the hosting server's worker the Export page shows the old registration as stale.
 

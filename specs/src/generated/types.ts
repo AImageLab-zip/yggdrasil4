@@ -1797,7 +1797,7 @@ export interface ExportWorkerDescriptor {
   description?: string;
   homepage?: string;
   /**
-   * The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.
+   * The formats it writes, for example `ygg-native`, `tables-csv`, `tables-parquet` and `nifti-labelmaps` (`specs/export/native-v1.md`); exporter plugins add more (§11: the standard formats `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`, since 1.23.0).
    *
    * @minItems 1
    */
@@ -2042,7 +2042,7 @@ export interface ExportManifestFile {
   size: number;
   sha256: Sha256;
   /**
-   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`; `table`: a table of answers or shapes (native-v1 §7); `labelmap`: a NIfTI labelmap restricted to the selected labels, or its sidecar (§8), and a video frame's mask as a PNG (§9); `geojson`: a reader's shapes on a whole-slide image (§10, since 1.13.0).
+   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`; `table`: a table of answers or shapes (native-v1 §7); `labelmap`: a NIfTI labelmap restricted to the selected labels, or its sidecar (§8), and a video frame's mask as a PNG (§9); `geojson`: a reader's shapes on a whole-slide image (§10, since 1.13.0); `exporter`: a file an exporter plugin wrote under its format's folder, such as DICOM SEG or a dataset layout (§11, since 1.23.0).
    */
   role:
     | "original"
@@ -2053,14 +2053,15 @@ export interface ExportManifestFile {
     | "dataset-card"
     | "table"
     | "labelmap"
-    | "geojson";
+    | "geojson"
+    | "exporter";
 }
 /**
  * Plaintext of an export's `bound-export-parameters` small object (specs/ygg1 §4.3; `export-parameters` before YGG1 1.2), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).
  */
 export interface ExportParameters {
   /**
-   * What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others. A worker refuses a format its descriptor does not list.
+   * What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others (§11, since 1.23.0: `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`). A worker refuses a format its descriptor does not list.
    *
    * @minItems 1
    */

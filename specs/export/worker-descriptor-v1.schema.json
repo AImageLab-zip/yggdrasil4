@@ -32,7 +32,7 @@
       "pattern": "^https://[!-~]+$(?!\\n)"
     },
     "formats": {
-      "description": "The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.",
+      "description": "The formats it writes, for example `ygg-native`, `tables-csv`, `tables-parquet` and `nifti-labelmaps` (`specs/export/native-v1.md`); exporter plugins add more (§11: the standard formats `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`, since 1.23.0).",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

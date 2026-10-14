@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 #
-# The export worker image (`yggdrasil-export-worker`, WP-54e): the processor SDK with its `export`
-# and `parquet` extras (pyarrow, for Parquet tables: WP-54g) and nothing else. It runs as the
+# The export worker image (`yggdrasil-export-worker`, WP-54e): the processor SDK with its `export`,
+# `parquet` and `formats` extras (pyarrow, for Parquet tables: WP-54g; highdicom, numpy, nibabel
+# and pydicom, for the standard formats: WP-97) and nothing else. It runs as the
 # hosting server's export worker (the `export-worker` service of deploy/compose.yml:
 # `ygg-export-worker bundled`), or on an institution's machine (`ygg-export-worker run`, the SDK
 # README). Build from the repository root:
@@ -37,23 +38,25 @@ COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
 COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/LICENSE sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-install-workspace \
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --no-install-workspace \
       --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40"
 COPY sdk/python-processor/src sdk/python-processor/src
 # A regular install (not editable): the runtime image holds the virtual environment only.
 # uv records when it built the workspace packages (uv_cache.json, the sources' modification
 # times): only uv reads it, and it would make every build differ, so it goes (WP-76).
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-editable \
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --no-editable \
       --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40" \
     && rm /app/.venv/lib/python*/site-packages/*.dist-info/uv_cache.json \
     && sed -i '/\/uv_cache.json,/d' /app/.venv/lib/python*/site-packages/*.dist-info/RECORD \
     && install -d -m 0700 /out/state
-# Fails the build unless the worker starts, reads Parquet and has its descriptor: where the
+# Fails the build unless the worker starts, reads Parquet, has the standard formats' libraries
+# (WP-97) and its descriptor: where the
 # environment runs here (the build machine's platform); a cross build copies the same files.
 RUN if [ "$TARGETARCH" = "$BUILDARCH" ]; then \
       .venv/bin/ygg-export-worker descriptor > /dev/null \
       && .venv/bin/python -c "import pyarrow.parquet" \
+      && .venv/bin/python -c "import highdicom, nibabel" \
       && .venv/bin/python -c "from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR; \
 BUNDLED_DESCRIPTOR.read_bytes()"; \
     fi

@@ -38,6 +38,7 @@ from yggdrasil_processor.crypto import (
 )
 from yggdrasil_processor.export import ExportWorker, WorkerSettings, ZipStream, native
 from yggdrasil_processor.export.cli import main as cli_main
+from yggdrasil_processor.export.standard import STANDARD_FORMATS
 from yggdrasil_processor.export.zipstream import ZipError
 
 SPECS = Path(__file__).resolve().parents[3] / "specs"
@@ -527,11 +528,13 @@ def test_damaged_ciphertext_fails_with_signed_details(tmp_path: Path) -> None:
 
 def test_unknown_formats_and_bad_parameters_fail(tmp_path: Path) -> None:
     fake = FakeExportApi()
-    first = fake.add_export(fake.series_with("P-1", [b"x"]), {"formats": ["dicom-seg"]})
+    first = fake.add_export(fake.series_with("P-1", [b"x"]), {"formats": ["made-up-format"]})
     second = fake.add_export(fake.series_with("P-2", [b"y"]), {"formats": []})
     exporter = worker(fake, tmp_path)
     asyncio.run(exporter.run(max_exports=2))
-    assert "does not write dicom-seg" in fake.note(first, fake.exports[first]["error"])["message"]
+    assert (
+        "does not write made-up-format" in fake.note(first, fake.exports[first]["error"])["message"]
+    )
     assert (
         "invalid export parameters" in fake.note(second, fake.exports[second]["error"])["message"]
     )
@@ -670,7 +673,7 @@ def test_descriptor_command(capsys: pytest.CaptureFixture[str]) -> None:
     descriptor = json.loads(printed)
     validator = schema("urn:ygg:schema:export:worker-descriptor:1")
     assert list(validator.iter_errors(descriptor)) == []
-    assert set(descriptor["formats"]) == set(native.SUPPORTED_FORMATS)
+    assert set(descriptor["formats"]) == set(native.SUPPORTED_FORMATS) | set(STANDARD_FORMATS)
 
 
 def test_cli_needs_its_settings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

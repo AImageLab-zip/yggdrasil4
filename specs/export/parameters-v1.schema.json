@@ -7,7 +7,7 @@
   "required": ["formats"],
   "properties": {
     "formats": {
-      "description": "What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others. A worker refuses a format its descriptor does not list.",
+      "description": "What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others (§11, since 1.23.0: `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`). A worker refuses a format its descriptor does not list.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

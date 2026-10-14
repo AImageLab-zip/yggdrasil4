@@ -62,7 +62,7 @@ YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale b
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py sdk/python-processor/tests/test_labelmap_interop.py   # the live TypeScript/Python check, failing without Node (as CI)
 YGG_TOTALSEG_CT=<public CT .nii.gz> pnpm --filter @yggdrasil/web exec playwright test e2e/totalsegmentator.spec.ts   # opt-in: the TotalSegmentator image (ygg-totalseg) on a real CT, proposal accepted (examples/totalsegmentator/README.md)
 uv run ygg-processor keygen|check|run|serve module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run/serve need --root <project root> (the register dialog shows it) or --tofu; serve answers interactive sessions (WP-86) with a handler (examples/region-grow; dictation, WP-92: examples/scripted-captions)
-uv run ygg-export-worker descriptor|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte)
+uv run ygg-export-worker descriptor [--plugins]|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte; --plugins adds installed exporter plugins' formats, WP-97)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin (after make seed); register prints the root
 make export-worker   # the bundled export worker against YGG_EXPORT_WORKER_URL (default :8000; token in deploy/dev.env, keys in .seed/export-worker)
 node scripts/export.ts register|start|status   # export workers (--bundled or --keys) and exports on seed-demo as its admin, until the Export page (YGG_SEED_API_URL: another stack)

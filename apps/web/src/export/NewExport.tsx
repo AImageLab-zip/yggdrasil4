@@ -180,7 +180,7 @@ const messages = defineMessages({
   formatsHelp: {
     id: "export.new.formatsHelp",
     defaultMessage:
-      "Every export holds the native layout. Tables list the answers, shapes and clinical form; labelmaps keep only the selected labels.",
+      "Every export holds the native layout. Tables list the answers, shapes and clinical form; labelmaps keep only the selected labels. Standard formats take what they can hold and list the rest in their report.",
   },
   destination: { id: "export.new.destination", defaultMessage: "Destination" },
   host: { id: "export.new.host", defaultMessage: "This server's export storage, behind a link" },
@@ -341,6 +341,29 @@ const formatNames = defineMessages({
   "nifti-labelmaps": {
     id: "export.format.niftiLabelmaps",
     defaultMessage: "NIfTI labelmaps with the selected labels",
+  },
+  "dicom-seg": {
+    id: "export.format.dicomSeg",
+    defaultMessage: "DICOM SEG: masks of DICOM images, one segment per label",
+  },
+  "dicom-seg-labelmap": {
+    id: "export.format.dicomSegLabelmap",
+    defaultMessage: "DICOM SEG label maps (Supplement 243)",
+  },
+  "dicom-sr": {
+    id: "export.format.dicomSr",
+    defaultMessage: "DICOM SR (TID 1500): shapes, measurements and answers on DICOM images",
+  },
+  nnunet: {
+    id: "export.format.nnunet",
+    defaultMessage: "nnU-Net v2 datasets of volume masks",
+  },
+  monai: { id: "export.format.monai", defaultMessage: "MONAI datalists of volume masks" },
+  bids: { id: "export.format.bids", defaultMessage: "BIDS: MR series and their masks" },
+  coco: { id: "export.format.coco", defaultMessage: "COCO: shapes and masks on 2D images" },
+  huggingface: {
+    id: "export.format.huggingface",
+    defaultMessage: "Hugging Face dataset: one configuration per task",
   },
 });
 

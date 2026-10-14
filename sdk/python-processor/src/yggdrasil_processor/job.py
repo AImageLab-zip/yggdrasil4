@@ -103,13 +103,16 @@ class Entity:
 
 @dataclass
 class Asset:
-    """An input asset, decrypted into ``path``."""
+    """An input asset, decrypted into ``path`` (or, for the export worker, held in ``data``)."""
 
     id: str
     series: str
     path: Path
+    """The decrypted file; only its name counts when ``data`` holds the plaintext."""
     meta: dict[str, Any] | None
     """``AssetMeta`` (format, media type, DICOM placement); None for a processor's output."""
+    data: bytes | None = field(default=None, repr=False)
+    """The plaintext in memory: the export worker writes no plaintext to disk (WP-97)."""
 
     @property
     def format(self) -> str | None:
@@ -120,7 +123,7 @@ class Asset:
         return {"kind": "asset", "id": self.id}
 
     def read_bytes(self) -> bytes:
-        return self.path.read_bytes()
+        return self.data if self.data is not None else self.path.read_bytes()
 
 
 @dataclass

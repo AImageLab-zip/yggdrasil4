@@ -47,10 +47,27 @@ export = []
 parquet = [
     "pyarrow>=21",
 ]
+# The export worker's standard formats (WP-97): DICOM SEG and SR written with highdicom, and the
+# dataset layouts (nnU-Net, MONAI, BIDS) whose images are volumes converted to NIfTI. A separate
+# extra, as `parquet`: the native export needs none of it. The export worker's image installs it.
+formats = [
+    "highdicom>=0.26",
+    "nibabel>=5.3",
+    "numpy>=1.26",
+    "pydicom>=3.0",
+]
 
 [project.scripts]
 ygg-processor = "yggdrasil_processor.cli:main"
 ygg-export-worker = "yggdrasil_processor.export.cli:main"
+
+# The export worker's exporter plugins (WP-97, `yggdrasil_processor.export.plugins`): its own
+# standard formats register here like any third-party exporter.
+[project.entry-points."yggdrasil.exporters"]
+coco = "yggdrasil_processor.export.standard.coco:CocoExporter"
+dicom = "yggdrasil_processor.export.standard.dicom:DicomExporter"
+huggingface = "yggdrasil_processor.export.standard.huggingface:HuggingFaceExporter"
+volume-layouts = "yggdrasil_processor.export.standard.layouts:VolumeLayouts"
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]

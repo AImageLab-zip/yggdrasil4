@@ -45,7 +45,7 @@ import time
 import uuid
 import zlib
 from collections import Counter
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -70,10 +70,19 @@ from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
 from ..trust import TrustError, check_manifest
-from . import geojson, native, tables
+from . import geojson, native, plugins, tables
 from .api import ExportApi
 from .labelmaps import frame_png, restrict
 from .native import LABELMAPS, NATIVE, Names, Parameters, dumps
+from .plugins import (
+    AnnotationInfo,
+    AssetInfo,
+    EntityInfo,
+    Exporter,
+    ExporterError,
+    ExportView,
+    Output,
+)
 from .sinks import DirectorySink, HashSink, HostSink, Sink
 from .tables import RECORDINGS_SEEN, Column, Spool, Table
 from .zipstream import ZipStream
@@ -235,6 +244,60 @@ class _Plan:
     """The pixel grids of the videos annotations target (their frames' masks lie on them)."""
     slide_shapes: dict[tuple[str, str, str], Spool] = field(default_factory=dict)
     """Shapes on whole-slide images per task, target and reader, for their GeoJSON (§10)."""
+    exporters: list[Exporter] = field(default_factory=list)
+    """The exporter plugins of the formats asked for (§11)."""
+    wanted: dict[str, tuple[dict[str, Any], str | None]] = field(default_factory=dict)
+    """Assets exporters will read, with the input before each (to fetch it again)."""
+    spool_tables: bool = False
+    """Whether annotations' rows are spooled: table formats, or an exporter that reads them."""
+
+
+class _View(ExportView):
+    """The exporter API's view of one export (plugins.ExportView)."""
+
+    def __init__(self, run: _Export, plan: _Plan) -> None:
+        self._run = run
+        self._plan = plan
+        self.export_id = run.export_id
+        self.created = run.created
+        self.project = run.project_info()
+        self.params = plan.params
+        self.names = plan.names
+        self.generator = run.generator()
+
+    def geometry(self, series_id: str) -> Geometry | None:
+        return self._plan.geometries.get(series_id)
+
+    def task(self, task_id: str) -> dict[str, Any]:
+        return self._run.definition(self._plan, task_id)
+
+    def terms(self, task_id: str, key: str = "labels") -> list[dict[str, Any]]:
+        return self._run.terms(self._plan, self._run.definition(self._plan, task_id), key)
+
+    def card(self) -> dict[str, Any]:
+        return self._run.card(self._plan)
+
+    def tables(self) -> list[Table]:
+        return self._run.tables(self._plan)
+
+    def _wanted(self, asset_id: str) -> tuple[dict[str, Any], str | None]:
+        found = self._plan.wanted.get(asset_id)
+        if found is None:
+            raise ExporterError(f"asset {asset_id} was not asked for while planning")
+        return found
+
+    async def read(self, asset_id: str) -> bytes:
+        obj, before = self._wanted(asset_id)
+        key = self._run.open_grant(asset_id, obj["key"])
+        return await self._run.decrypted(key, obj, before)
+
+    async def head(self, asset_id: str, limit: int) -> bytes:
+        obj, before = self._wanted(asset_id)
+        key = self._run.open_grant(asset_id, obj["key"])
+        return await self._run.decrypted(key, obj, before, limit=limit)
+
+    def check(self) -> None:
+        self._run.check()
 
 
 class _Export:
@@ -418,10 +481,16 @@ class _Export:
             params = Parameters.parse(json.loads(plaintext))
         except (ValueError, native.ParameterError) as error:
             raise ExportFailure(f"invalid export parameters: {error}") from None
-        offered = native.SUPPORTED_FORMATS & set(self.worker.runner.descriptor.get("formats") or ())
+        known = native.SUPPORTED_FORMATS | set(self.worker.exporters)
+        offered = known & set(self.worker.runner.descriptor.get("formats") or ())
         unsupported = sorted(set(params.formats) - offered)
         if unsupported:
             raise ExportFailure(f"this worker does not write {', '.join(unsupported)}")
+        for format_id in params.formats:
+            exporter = self.worker.exporters.get(format_id)
+            missing = exporter.missing() if exporter is not None else None
+            if missing:
+                raise ExportFailure(f"{format_id} needs {missing}")
         if NATIVE not in params.formats:
             raise ExportFailure(f"the formats must include {NATIVE}, which every export holds")
         if "tables-parquet" in params.formats and not tables.parquet_available():
@@ -513,9 +582,14 @@ class _Export:
             for format_id, extension in tables.TABLE_FORMATS.items()
             if format_id in params.formats
         ]
+        found = self.worker.exporters
+        for cls in dict.fromkeys(found[f] for f in params.formats if f in found):
+            plan.exporters.append(cls(frozenset(f for f in params.formats if found.get(f) is cls)))
+        plan.spool_tables = bool(plan.table_formats) or any(e.tables for e in plan.exporters)
+        self.view = _View(self, plan)
         for phase, kind in enumerate(PHASES):
             async for obj, before in self.objects(phase, None):
-                entries, size = await self.survey(plan, kind, obj)
+                entries, size = await self.survey(plan, kind, obj, before)
                 self.assign(plan, phase, before, _object_id(obj), entries, size)
             if kind == "series":
                 plan.names.finish()
@@ -543,7 +617,9 @@ class _Export:
         current.entries += entries
         current.bytes += size
 
-    async def survey(self, plan: _Plan, kind: str, obj: dict[str, Any]) -> tuple[int, int]:
+    async def survey(
+        self, plan: _Plan, kind: str, obj: dict[str, Any], before: str | None
+    ) -> tuple[int, int]:
         """Opens an input's key and metadata (or payload) and notes what the card and the paths
         need. Returns its zip entries and its asset bytes."""
         if kind == "annotation":
@@ -562,6 +638,14 @@ class _Export:
             if target["kind"] == "asset":
                 plan.targeted_assets.add(str(target["id"]))
             self.note_annotation(plan, envelope, payload)
+            if plan.exporters:
+                info = AnnotationInfo(
+                    envelope,
+                    self.selected_segments(plan, envelope, payload),
+                    self.reader(envelope),
+                )
+                for exporter in plan.exporters:
+                    exporter.annotation(self.view, info)
             return 1, 0
         key = self.open_grant(str(obj["id"]), obj["key"])
         meta = self.meta(key, obj)
@@ -584,6 +668,19 @@ class _Export:
                         )
                     except (KeyError, TypeError, ValueError):
                         log.warning("asset %s: its video size does not parse", asset_id)
+            if plan.exporters:
+                asset_info = AssetInfo(
+                    asset_id,
+                    str(obj["parent"]),
+                    meta,
+                    int(obj["size"]),
+                    plan.asset_paths.get(asset_id) or self.asset_path(plan, obj, meta),
+                    asset_id in plan.derived,
+                )
+                # Every exporter sees every asset (no short-circuit).
+                answers = [exporter.asset(self.view, asset_info) for exporter in plan.exporters]
+                if any(answers):
+                    plan.wanted[asset_id] = (obj, before)
             entries = 1 + (1 if meta is not None else 0)
             if asset_id in plan.derived:
                 uses = plan.labelmaps.get(asset_id, ())
@@ -596,9 +693,20 @@ class _Export:
             raise TrustError(f"{kind} {obj['id']} has no metadata")
         plan.names.add(kind, str(obj["id"]), obj.get("parent"), meta)
         plan.counts[{"patient": "patients", "study": "studies", "series": "series"}[kind]] += 1
+        if plan.exporters:
+            entity_info = EntityInfo(
+                kind,
+                str(obj["id"]),
+                obj.get("parent"),
+                meta,
+                obj.get("modality"),
+                obj.get("site"),
+            )
+            for exporter in plan.exporters:
+                exporter.entity(self.view, entity_info)
         if kind == "patient":
             plan.sites[str(obj.get("site") or "")] += 1
-            if plan.table_formats:
+            if plan.spool_tables:
                 found = meta.get("form")
                 form: dict[str, Any] = found if isinstance(found, dict) else {}
                 for field_id, answer in form.items():
@@ -683,7 +791,7 @@ class _Export:
             # Shapes on slides are also written as GeoJSON, in every export (§10).
             key = (task_id, str(envelope["target"]["id"]), self.reader(envelope))
             plan.slide_shapes.setdefault(key, Spool()).add(record)
-        if not plan.table_formats:
+        if not plan.spool_tables:
             return
         if family == "ygg.classification.multi" and isinstance(body.get("choices"), list):
             plan.seen_options.setdefault(task_id, set()).update(str(c) for c in body["choices"])
@@ -734,6 +842,8 @@ class _Export:
         estimate = part.bytes + part.entries * 4096
         if part.number == 1:
             estimate += sum(plan.counts.values()) * 1024 + 16 * _MIB
+            # Exporters' files: about what they read, converted (DICOM to NIfTI, masks).
+            estimate += 2 * sum(int(obj["size"]) for obj, _ in plan.wanted.values())
         wanted = max(self.worker.settings.chunk_bytes, math.ceil(estimate / _MAX_CHUNKS))
         wanted = math.ceil(wanted / _MIB) * _MIB
         return min(max(wanted, _MIN_CHUNK), _MAX_CHUNK)
@@ -958,8 +1068,12 @@ class _Export:
             for term in self.terms(plan, self.definition(plan, task_id), "labels")
         }
 
-    async def decrypted(self, key: bytes, obj: dict[str, Any], before: str | None) -> bytes:
-        """A (small) asset's whole plaintext: a mask, compressed."""
+    async def decrypted(
+        self, key: bytes, obj: dict[str, Any], before: str | None, *, limit: int | None = None
+    ) -> bytes:
+        """A (small) asset's whole plaintext: a mask, compressed; or, with ``limit``, its first
+        bytes (each chunk is authenticated on its own, so a head needs no more of the
+        ciphertext)."""
         access = obj["key"]
 
         def header_ok(header: AssetHeader) -> None:
@@ -980,6 +1094,8 @@ class _Export:
         try:
             async for data in self.ciphertext(obj, before):
                 await asyncio.to_thread(push, data)
+                if limit is not None and len(out) >= limit:
+                    return bytes(out[:limit])
             decryptor.finish()
         except Ygg1Error as error:
             raise ExportFailure(
@@ -1165,7 +1281,7 @@ class _Export:
         return out
 
     def tables(self, plan: _Plan) -> list[Table]:
-        if not plan.table_formats:
+        if not plan.spool_tables:
             return []
         found = [self.task_table(plan, task_id) for task_id in sorted(plan.tables)]
         form = self.form_table(plan)
@@ -1480,6 +1596,7 @@ class _Export:
             size, digest = stream.add(path, dumps(geojson.collection(features)))
             records.add(path, 1, size, digest, "geojson")
             await sink.pump()
+        await self.write_exporters(plan, stream, sink, records)
         card = self.card(plan)
         for path, data in (
             ("dataset-card.md", native.card_markdown(card)),
@@ -1489,6 +1606,39 @@ class _Export:
             records.add(path, 1, size, digest, "dataset-card")
         await sink.pump()
         await self.write_manifest(plan, stream, sink, records)
+
+    async def write_exporters(
+        self, plan: _Plan, stream: ZipStream, sink: Sink, records: _Records
+    ) -> None:
+        """The exporter plugins' files (§11), in part 1 under their formats' folders."""
+
+        async def add(path: str, data: bytes, compress: bool) -> None:
+            size, digest = stream.add(path, data, compress=compress)
+            records.add(path, 1, size, digest, "exporter")
+            await sink.pump()
+            self.check()
+
+        async def streamed(path: str, chunks: Iterable[bytes], compress: bool) -> None:
+            entry = stream.open(path, compress=compress)
+            pending = 0
+            for chunk in chunks:
+                entry.write(chunk)
+                pending += len(chunk)
+                if pending >= _MIB:
+                    pending = 0
+                    await sink.pump()
+                    self.check()
+            size, digest = entry.close()
+            records.add(path, 1, size, digest, "exporter")
+            await sink.pump()
+            self.check()
+
+        for exporter in plan.exporters:
+            try:
+                await exporter.write(self.view, Output(exporter.selected, add, streamed))
+            except ExporterError as error:
+                raise ExportFailure(str(error)) from None
+            self.check()
 
     def counts(self, plan: _Plan) -> dict[str, int]:
         keys = ("patients", "studies", "series", "assets", "annotations", "derivedAssets")
@@ -1653,6 +1803,8 @@ class _Export:
 
     part_one_records: _Records
     """The files of part 1, listed first in the manifest."""
+    view: _View
+    """What exporter plugins see of this export (set by :meth:`plan`)."""
     rest_records: _Records
     """The files of parts 2 to n, in the order written."""
 
@@ -1759,6 +1911,7 @@ class ExportWorker:
         storage: httpx2.AsyncClient | None = None,
         wait: int = 30,
         settings: WorkerSettings | None = None,
+        exporters: dict[str, type[Exporter]] | None = None,
     ) -> None:
         self.runner = Runner(
             _never,
@@ -1782,6 +1935,10 @@ class ExportWorker:
         if self.runner.descriptor.get("kind") != "export-worker":
             raise ValueError("the descriptor is not an export worker's")
         self.destinations = frozenset(self.runner.descriptor.get("destinations") or ())
+        self.exporters: dict[str, type[Exporter]] = (
+            plugins.discover() if exporters is None else dict(exporters)
+        )
+        """Installed exporter plugins by format (§11)."""
         self.wait = wait
         self.exports_done = 0
         self._stopping = asyncio.Event()

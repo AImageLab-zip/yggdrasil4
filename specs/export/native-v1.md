@@ -1,6 +1,6 @@
 # Yggdrasil Native Export v1
 
-Status: v1, added in the minor release after `specs-v1.1.0` (WP-54d; tables, NIfTI labelmaps and the full dataset card WP-54g). Schemas: [`manifest-v1`](manifest-v1.schema.json) (`urn:ygg:schema:export:manifest:1`), [`dataset-card-v1`](dataset-card-v1.schema.json) (`urn:ygg:schema:export:dataset-card:1`) and the export's parameters, [`parameters-v1`](parameters-v1.schema.json) (`urn:ygg:schema:export:parameters:1`). The reference writer is the SDK's export worker (`ygg-export-worker`, `sdk/python-processor`).
+Status: v1, added in the minor release after `specs-v1.1.0` (WP-54d; tables, NIfTI labelmaps and the full dataset card WP-54g; exporter plugins and the standard formats 1.23.0, WP-97). Schemas: [`manifest-v1`](manifest-v1.schema.json) (`urn:ygg:schema:export:manifest:1`), [`dataset-card-v1`](dataset-card-v1.schema.json) (`urn:ygg:schema:export:dataset-card:1`) and the export's parameters, [`parameters-v1`](parameters-v1.schema.json) (`urn:ygg:schema:export:parameters:1`). The reference writer is the SDK's export worker (`ygg-export-worker`, `sdk/python-processor`).
 
 The Yggdrasil Native Export is what an export worker (`specs/export/api-v1.md`) writes for the format `ygg-native`: the de-identified originals an admin selected, their decrypted metadata, the selected annotations as W3C Web Annotation-shaped JSON with the files they reference, the project manifests they were made under, and a dataset card (spec §14, §17). It is a **plain zip** (architecture §18): nothing in it is encrypted. The key words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -10,7 +10,7 @@ An export's parameters are the plaintext of its `bound-export-parameters` small 
 
 | Member | Meaning |
 | --- | --- |
-| `formats` | What to write: `ygg-native` (this layout), which every export holds and the list MUST name, and optionally `tables-csv`, `tables-jsonl` and `tables-parquet` (§7) and `nifti-labelmaps` (§8). A worker MUST fail an export that asks for a format its descriptor does not list, or that leaves out `ygg-native`. |
+| `formats` | What to write: `ygg-native` (this layout), which every export holds and the list MUST name, and optionally `tables-csv`, `tables-jsonl` and `tables-parquet` (§7), `nifti-labelmaps` (§8) and, since 1.23.0, the standard formats and other exporter plugins' (§11). A worker MUST fail an export that asks for a format its descriptor does not list, or that leaves out `ygg-native`. |
 | `names` | `ids` (default) or `pseudonyms`: how folders under `data/` are named (§3). |
 | `tasks` | The tasks the admin selected, each with the labels selected (all when absent). |
 | `statuses` | The annotation statuses selected (all when empty). |
@@ -47,6 +47,7 @@ labelmaps/{task id}/{annotation id}.json       its sidecar
 frames/{task id}/{target id}/{reader}/{frame}.png    a video frame's mask, as an image sequence (§9)
 frames/{task id}/{target id}/{reader}/{frame}.json   its sidecar
 geojson/{task id}/{target id}/{reader}.geojson       a reader's shapes on a whole-slide image (§10), part 1
+{format}/…                                     an exporter plugin's files: the standard formats (§11), part 1
 ```
 
 - **Folders.** With `names: "ids"` every folder under `data/` is the entity's ID. With `pseudonyms`, a patient's folder is its pseudonym code, a study's its label, timepoint or date, a series' its sequence or description, each the ID when the metadata has none. Names keep letters, digits, `.`, `_`, `-` and spaces (anything else becomes `_`), at most 64 characters, and never end in `.json`; siblings that would share a name all get `_{id}` appended. An entity whose parent is not exported sits under `data/_unlisted/{parent id}/`.
@@ -56,7 +57,7 @@ geojson/{task id}/{target id}/{reader}.geojson       a reader's shapes on a whol
 
 ## 4. The export manifest
 
-`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files), for an export of a dataset snapshot the parameters' `snapshot` (since 1.22.0) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`, `geojson`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
+`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files), for an export of a dataset snapshot the parameters' `snapshot` (since 1.22.0) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`, `geojson`, and since 1.23.0 `exporter`, §11). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
 
 ## 5. Annotations
 
@@ -177,3 +178,46 @@ Shapes whose payload selector is in the `slide` space (whole-slide images, since
 - **Each Feature** has the annotation's ID as `id` and `properties`: `objectType` (`annotation`), `annotation`, `task` (the task ref), `type`, `status`, `label` and `classification` (`{"name": the label's name}`), `measurements` when the body has them, `plane` (since 1.14.0) when the selector names a plane of a slide of several planes (a confocal or focal stack, or channels: one collection holds every plane's shapes, so tools that read one plane filter on it), and `selector`, the payload's selector unchanged.
 
 The task tables (§7) list the same shapes with `space` `slide` and their coordinates as stored.
+
+## 11. Exporter plugins and the standard formats
+
+Since 1.23.0 (WP-97). Formats beyond §1 to §10 are written by **exporter plugins** that run inside the export worker: Python classes registered under the entry point group `yggdrasil.exporters` (the SDK's `yggdrasil_processor.export.plugins`; its README documents the API). The standard formats below are the SDK's own plugins, registered the same way. An export names a plugin's format in `formats` like any other; the worker's descriptor MUST list it (`ygg-export-worker descriptor --plugins` prints the shipped descriptor with every installed plugin's formats), so the admin's signature covers what the worker may write.
+
+### 11.1 The contract
+
+- **Where.** A plugin's files are in part 1, written after every other file of the export and before the dataset card and the export manifest, under a folder named after one of its formats (`{format}/…`): a worker MUST fail an export whose plugin writes anywhere else, a path that is not a sequence of plain segments, or one path twice. The export manifest lists them with role `exporter`. They are not counted against `partMaxEntries` (like the tables).
+- **What a plugin sees.** While the worker plans, every exported object, opened and verified, in input order: patients, studies and series with their metadata, annotations with their envelope and payload (a labelmap's segments restricted to the selected labels, as in §5), and assets (originals and derived files, with their path in this layout). A plugin answers, for each asset, whether it will read its plaintext; when it writes, the worker decrypts those assets again from storage (never from disk). Plugins also read the task definitions, the label and option names (§7), the task tables and the dataset card.
+- **Every standard format** writes `{format}/yggdrasil-report.json`: `format`, `written` (files, images or rows written) and `skipped`, each `{kind, id, reason}`: what the format cannot hold, so nothing is left out silently. A format that holds one annotation per image takes, of several readers' annotations of a target, the recorded consensus, else the best status (accepted, submitted, proposal, draft, rejected), else the earliest, else the lowest ID, and lists the others in its report; the native layout keeps every reader's.
+- **Labels** of a task are numbered 1 to n in the manifest's order, keeping the labels the admin selected that some exported annotation uses; 0 is background. Names repeated within a task get their ID appended in parentheses.
+- **Time stamps and UIDs** are functions of the export: times are its creation time, and DICOM UIDs `2.25.<integer>` of a UUIDv5 over the export ID and the object, so the same inputs give the same files.
+
+### 11.2 `dicom-seg` and `dicom-seg-labelmap`
+
+One DICOM Segmentation per labelmap annotation of a DICOM series with a volume geometry (its first volume's instances, §7 of `geometry/volume-v1.md`) or of a single-frame DICOM image (an asset-level mask), at `{format}/{task id}/{annotation id}.dcm`. `dicom-seg` writes a `BINARY` segmentation, one segment per label the mask holds; `dicom-seg-labelmap` a Label Map Segmentation (Supplement 243, `LABELMAP`), one frame per slice holding segment numbers. Segments are numbered 1 to n over the labels the mask holds, in value order; each segment's label is the label's name and its property type the label's `OntologyCode` when its system is SNOMED CT, RadLex, LOINC or DCM, else the code `(label ID, 99YGG, name)` of the private scheme `99YGG`, under the category `(label, 99YGG, Yggdrasil label)`. The algorithm type is `MANUAL`, or `SEMIAUTOMATIC` for a processor's mask. Patient and study attributes are copied from the de-identified source instances, which the segmentation references; the frames are placed by the series' canonical geometry. Masks of sources without a Frame of Reference UID, of multi-frame images, of non-DICOM images and video frames are skipped with the reason.
+
+### 11.3 `dicom-sr`
+
+One Comprehensive 3D SR measurement report (TID 1500) per DICOM series and reader, at `dicom-sr/{series id}/{reader}.dcm` (`{reader}` as §9 names it; the observer is a person named by the reader's user ID, or a device for a processor or a consensus). Its evidence is the series' instances.
+
+- **Shapes** (`ygg.geometry.*` on the series or one of its instances) are planar ROI groups (TID 1410): `pixel` selectors on an instance as SCOORD on that image (coordinates plus ½: DICOM's origin is the top-left pixel's corner; polygons and boxes as closed `POLYLINE`s), `voxel` and `patient-LPS` selectors as SCOORD3D in the series' frame of reference (`POINT`, `POLYLINE`, `POLYGON`, `ELLIPSE`; a polyline set as one group per line, a box drawn on one slice and a two-axis oriented box as polygons). The finding type is the label's concept (as §11.2); the measurements the body keeps are coded (length `SCT 410668003`, area `SCT 42798000`, perimeter, volume, angle, long and short axis, mean, standard deviation, minimum and maximum by their SNOMED CT codes; a probe's value `(value, 99YGG)`) with UCUM units. Three-dimensional boxes, three-axis oriented boxes, and shapes in other spaces are skipped.
+- **Answers** of `ygg.classification.single`, `multi`, `boolean` and `ordinal` and `ygg.value.number` on the series or an instance are measurement groups (TID 1501): the task's concept `(task ID, 99YGG, name)` evaluated as the option's or level's concept (booleans as `SCT Yes` or `No`), or measured with the task's unit.
+
+### 11.4 `nnunet`
+
+nnU-Net v2's raw dataset layout, one dataset per labelmap task on volume series: `nnunet/Dataset{501 + n}_{task}/` with `imagesTr/case_NNNN_0000.nii.gz` (the series' first volume on its canonical geometry: gzipped NIfTI-1 with the geometry's RAS affine, integer values as `int16` or `int32`, others `float32`), `labelsTr/case_NNNN.nii.gz` (the labels numbered as §11.1, `uint8`, same affine), `dataset.json` (`channel_names` `{"0": <DICOM modality, MRI for MR, else image>}`, `labels` with `background` 0, `numTraining`, `file_ending` `.nii.gz`, name, description, reference, licence, release) and `cases.json` (each case's series, annotation, reader and status). One label per image (§11.1).
+
+### 11.5 `monai`
+
+A Decathlon-style datalist per labelmap task: `monai/{task id}/images/{series id}.nii.gz` and `labels/{annotation id}.nii.gz` (as §11.4) and `dataset.json` (`labels` by number, `modality`, `numTraining`, and `training`: `{image, label, series, annotation, reader, status}` with paths relative to the folder, one entry per reader's annotation, so every opinion is kept).
+
+### 11.6 `bids`
+
+A raw BIDS dataset (BIDS 1.10.0) of the MR series of labelmap tasks: `bids/sub-{n}/ses-{n}/anat/sub-{n}_ses-{n}[_run-{n}]_{suffix}.nii.gz` (the image as §11.4) with a JSON sidecar (repetition, echo and inversion times in seconds, field strength, manufacturer, series description from the de-identified header, and `YggdrasilSeries`), `dataset_description.json`, `README`, `participants.tsv` (`participant_id`, `ygg_patient`, `site`) and `participants.json`, and `.bidsignore`. Subjects are numbered in patient ID order (three digits at least), sessions in study ID order per subject; `run` is added when a session has several images of one suffix. The suffix is the contrast the header tells: words of the series description or protocol name (FLAIR, T2*, PD, T2, T1), else the timing (`FLAIR`: TI ≥ 1500 ms and TR ≥ 4000 ms; `T1w`: TR < 1000 ms and TE < 30 ms; `T2w`: TR ≥ 2000 ms and TE ≥ 60 ms; `PDw`: TR ≥ 2000 ms and TE < 30 ms); other series are skipped. The masks are a derivative, `bids/derivatives/yggdrasil/` (`DatasetType` `derivative`), `…_desc-{task}_dseg.nii.gz` with its `dseg.tsv` (`index`, `name`), one per image (§11.1).
+
+### 11.7 `coco`
+
+`coco/{task id}.json` per shape or labelmap task on still 2D images (pictures and single-frame DICOM images, `pixel` selectors): `images` (`file_name` the original's path in this layout, relative to the archive's root, which is therefore the image directory; `width`, `height`, `ygg_asset`), `categories` (the selected labels numbered 1 to n, `supercategory` the task's name, `ygg_label`), `annotations` (boxes, polygons and freehand outlines, oriented boxes and ellipses as 64-point polygons, with `bbox` and `area`; each label of a mask as an uncompressed RLE with its pixel count and bounding box; `iscrowd` 0; `ygg_annotation`, `ygg_reader`, `ygg_status`), `info` and `licenses`. Coordinates are COCO's (the origin at the top-left pixel's corner: Yggdrasil's plus ½). Every reader's annotation is listed. Points, lines, video frames and other spaces are skipped.
+
+### 11.8 `huggingface`
+
+A Hugging Face dataset repository: `huggingface/README.md`, the dataset card (§6) under a YAML header with the licence (`license`, the SPDX identifier in lower case, else `other` with `license_name`), `pretty_name` and one configuration per task table (§7) and for the clinical form (`config_name` the task ID or `clinical-form`, split `train`, `data/{name}.jsonl`); each row has the table's columns, JSON-valued columns as JSON text, and `file`, the path of the annotated image or series folder (or the patient's folder for the clinical form) in this layout.

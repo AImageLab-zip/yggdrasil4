@@ -15,6 +15,7 @@ multi-frame DICOM series uploaded before WP-66), the geometry its file declares,
 
 from __future__ import annotations
 
+import gzip
 import math
 import re
 import zlib
@@ -45,6 +46,7 @@ __all__ = [
     "file_geometry",
     "labelmap_bytes",
     "load_series",
+    "nifti_bytes",
     "nifti_geometry",
     "read_aligned",
     "series_volumes",
@@ -219,15 +221,43 @@ def read_aligned(path: Path, geometry: Geometry) -> npt.NDArray[Any]:
         raise VolumeError(f"{path.name} is not a readable NIfTI file: {error}") from None
 
 
-def _nifti_file_geometry(path: Path) -> Geometry:
+def _load(asset: Asset) -> Any:
+    """A nibabel image of a NIfTI asset: from its file, or from the plaintext it holds in memory
+    (the export worker's), inflated no further than its header declares (review finding L4)."""
+    if asset.data is None:
+        return nib.load(str(asset.path))
+    raw = asset.data
+    if raw[:2] == b"\x1f\x8b":
+        inflate = zlib.decompressobj(wbits=31)
+        head = inflate.decompress(raw, 544)
+        if len(head) < 348:
+            raise VolumeError(f"{asset.id} is not a NIfTI file")
+        two = head[:4] in (b"\x1c\x02\x00\x00", b"\x00\x00\x02\x1c")
+        klass = nib.Nifti2Header if two else nib.Nifti1Header
+        header = klass.from_fileobj(BytesIO(head))
+        shape = tuple(int(n) for n in header.get_data_shape())
+        size = math.prod(shape) * np.dtype(header.get_data_dtype()).itemsize
+        if size > _MAX_BYTES:
+            raise VolumeError(f"{asset.id} declares more than 2 GiB of voxels")
+        limit = int(header.get_data_offset()) + size + _INFLATE_SLACK
+        raw = head + inflate.decompress(inflate.unconsumed_tail, max(limit - len(head), 1))
+    two = raw[:4] in (b"\x1c\x02\x00\x00", b"\x00\x00\x02\x1c")
+    return (nib.Nifti2Image if two else nib.Nifti1Image).from_bytes(raw)
+
+
+def _nifti_file_geometry(asset: Path | Asset) -> Geometry:
+    name = asset.name if isinstance(asset, Path) else asset.path.name
     try:
-        image = nib.load(str(path))  # reads the header only
+        # Reads the header only.
+        image = nib.load(str(asset)) if isinstance(asset, Path) else _load(asset)
+    except VolumeError:
+        raise
     except Exception as error:
-        raise VolumeError(f"{path.name} is not a readable NIfTI file: {error}") from None
+        raise VolumeError(f"{name} is not a readable NIfTI file: {error}") from None
     shape = _volume_shape(tuple(int(n) for n in image.shape)[:3])
     size = shape[0] * shape[1] * shape[2] * np.dtype(image.get_data_dtype()).itemsize
     if size > _MAX_BYTES:
-        raise VolumeError(f"{path.name} declares more than 2 GiB of voxels")
+        raise VolumeError(f"{name} declares more than 2 GiB of voxels")
     return _image_geometry(image, shape)
 
 
@@ -391,7 +421,7 @@ def _nrrd_voxels(raw: bytes, nrrd: _Nrrd) -> npt.NDArray[Any]:
 
 def _read_nrrd(asset: Asset) -> _Nrrd:
     try:
-        raw = asset.path.read_bytes()
+        raw = asset.read_bytes()
     except OSError as error:
         raise VolumeError(f"{asset.id} cannot be read: {error}") from None
     return _nrrd(raw)
@@ -563,7 +593,7 @@ def _dicom_series(
         # From memory: a file object's read() allocates the length an element claims before
         # finding the file shorter (review finding L4); a BytesIO returns what there is.
         try:
-            datasets.append((asset, pydicom.dcmread(BytesIO(asset.path.read_bytes()))))
+            datasets.append((asset, pydicom.dcmread(BytesIO(asset.read_bytes()))))
         except Exception as error:
             raise VolumeError(f"{asset.id} is not a readable DICOM file: {error}") from None
     if not datasets:
@@ -650,7 +680,7 @@ def file_geometry(asset: Asset) -> Geometry:
     """The canonical geometry a NIfTI or NRRD asset's header declares (§4, §5), without reading
     its voxels: what the uploading web app writes into the series' metadata."""
     if asset.format == "nifti":
-        return _nifti_file_geometry(asset.path)
+        return _nifti_file_geometry(asset)
     if asset.format == "nrrd":
         return _read_nrrd(asset).geometry
     raise VolumeError(f"{asset.id} is {asset.format}, not NIfTI or NRRD")
@@ -689,11 +719,12 @@ def _volume_assets(series: Entity, key: Mapping[str, Any]) -> list[Asset]:
     return [a for a in series.assets if a.format == "dicom" and own(a) == wanted]
 
 
-def _nifti_volume(path: Path, geometry: Geometry, volume: int) -> npt.NDArray[Any]:
+def _nifti_volume(asset: Asset, geometry: Geometry, volume: int) -> npt.NDArray[Any]:
     """Volume ``volume`` of a 4D NIfTI file that lies on ``geometry`` (§7): the header is checked
     before any voxel is read, and only that volume's voxels are."""
+    path = asset.path
     try:
-        image = nib.load(str(path))
+        image = _load(asset)
         shape = tuple(int(n) for n in image.shape)
         if len(shape) != 4 or not 0 <= volume < shape[3]:
             raise VolumeError(f"{path.name} holds no volume {volume}")
@@ -731,15 +762,22 @@ def load_series(series: Entity, job: Job | None = None, volume: int = 0) -> Volu
     if "nifti" in formats:
         asset = _single_file(series, "nifti")
         if geometry is None:
-            geometry = _nifti_file_geometry(asset.path)
+            geometry = _nifti_file_geometry(asset)
             _fallback(series, job, "its NIfTI file")
-        if keys or len(nib.load(str(asset.path)).shape) == 4:
-            return Volume(_nifti_volume(asset.path, geometry, volume), geometry)
-        return Volume(read_aligned(asset.path, geometry), geometry)
+        if keys or len(_load(asset).shape) == 4:
+            return Volume(_nifti_volume(asset, geometry, volume), geometry)
+        if asset.data is None:
+            return Volume(read_aligned(asset.path, geometry), geometry)
+        try:
+            return Volume(aligned(_load(asset), geometry), geometry)
+        except VolumeError:
+            raise
+        except Exception as error:  # nibabel raises many types on bad headers
+            raise VolumeError(f"{asset.id} is not a readable NIfTI file: {error}") from None
     if "nrrd" in formats:
         asset = _single_file(series, "nrrd")
         try:
-            raw = asset.path.read_bytes()
+            raw = asset.read_bytes()
         except OSError as error:
             raise VolumeError(f"{asset.id} cannot be read: {error}") from None
         nrrd = _nrrd(raw)
@@ -773,6 +811,30 @@ def to_nifti(volume: Volume, path: Path) -> Path:
     image.header.set_xyzt_units("mm")
     nib.save(image, str(path))
     return path
+
+
+def nifti_bytes(volume: Volume) -> bytes:
+    """The volume as a gzipped NIfTI-1 file in memory, with the geometry's RAS affine (sform and
+    qform) and no gzip time stamp, so the same volume gives the same bytes. Integer values are
+    kept as ``int16`` (or ``int32``) when they fit, as scanners store them; others as
+    ``float32``."""
+    data = np.asarray(volume.data)
+    if data.dtype.kind == "f":
+        finite = bool(np.isfinite(data).all())
+        if finite and data.size and bool((data == np.round(data)).all()):
+            low, high = float(data.min()), float(data.max())
+            if low >= -32768 and high <= 32767:
+                data = data.astype(np.int16)
+            elif low >= -(2**31) and high < 2**31:
+                data = data.astype(np.int32)
+        else:
+            data = data.astype(np.float32)
+    affine = np.array(volume.geometry.ras_affine())
+    image = nib.Nifti1Image(data, affine)
+    image.set_sform(affine, code=1)
+    image.set_qform(affine, code=1)
+    image.header.set_xyzt_units("mm")
+    return gzip.compress(image.to_bytes(), compresslevel=6, mtime=0)
 
 
 def labelmap_bytes(geometry: Geometry, mask: npt.NDArray[Any]) -> bytes:

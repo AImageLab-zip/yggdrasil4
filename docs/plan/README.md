@@ -224,7 +224,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [94](wp-94-thumbnails.md) | Thumbnails and label example images (item 18) | 79 | S | done-with-followups |
 | [95](wp-95-annotation-migration.md) | Annotation migration on manifest edits (item 19) | 81 | M | done-with-followups |
 | [96](wp-96-snapshots.md) | Dataset snapshots (item 6) | 81 | M | done-with-followups |
-| [97](wp-97-standard-exports.md) | Exporter plugin API and standard exports (item 2, item 4) | 81 | L | todo |
+| [97](wp-97-standard-exports.md) | Exporter plugin API and standard exports (item 2, item 4) | 81 | L | done-with-followups |
 | [98](wp-98-bulk-cli.md) | Bulk upload command line (`ygg`) (item 3) | 79 | M | todo |
 | [100](wp-100-annotation-signatures.md) | Annotation signatures (item 15) | 81 | M | todo |
 | [101](wp-101-observability.md) | Observability (item 16) | 79 | S | todo |

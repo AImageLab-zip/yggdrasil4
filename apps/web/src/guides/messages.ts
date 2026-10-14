@@ -168,7 +168,7 @@ const pageTours = defineMessages({
   "guide.export.options": {
     id: "guide.export.options",
     defaultMessage:
-      "Formats, where the archive is stored, how many days it is kept, folder names and the dataset card's texts. They autosave on this device.",
+      "Formats (the native layout, tables, labelmaps, and standard formats such as DICOM SEG, nnU-Net or COCO), where the archive is stored, how many days it is kept, folder names and the dataset card's texts. They autosave on this device.",
   },
   "guide.export.disclosure": {
     id: "guide.export.disclosure",

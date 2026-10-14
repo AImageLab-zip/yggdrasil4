@@ -41,7 +41,7 @@ The Snapshots page also **compares two snapshots**: what the later one added, re
 
 ## 3. Options
 
-- **Formats.** Every export holds the native layout (below). Add tables (CSV, JSON Lines, Parquet) and NIfTI labelmaps as you need them.
+- **Formats.** Every export holds the native layout (below). Add tables (CSV, JSON Lines, Parquet), NIfTI labelmaps and standard formats (DICOM SEG and SR, nnU-Net, MONAI, BIDS, COCO, Hugging Face) as you need them.
 - **Destination:** this server's storage behind a link, or the export worker's own storage (institution-run workers only).
 - **Keep the archive for** 1 to 30 days (7 by default), counted from when it is ready. The date is fixed; it is never extended.
 - **Protect the link with a code** (optional): downloads then need the link and a code made in your browser. Send the code by another channel than the link.
@@ -66,6 +66,13 @@ Once the export has started you may close the page or sign out: it goes on witho
 - `tables/` (with a table format): `tables/tasks/<task>.csv`, a row per annotation with its target, reader, status, revision and answer (each option of a multiple choice as its own column, shapes in volume coordinates; on a surface mesh a landmark's coordinates and a region's vertex indices), and `tables/clinical-form.csv`, a row per patient with the clinical form's answers.
 - `labelmaps/` (with NIfTI labelmaps): each segmentation as a NIfTI file on its series' geometry with only the selected labels, and a `.json` sidecar naming each value's label.
 - `geojson/` (projects with whole-slide images, in every export): each reader's shapes of a task on a slide as a GeoJSON file in the slide's full-resolution pixels, which QuPath and other pathology tools import; on a stack of planes each shape names its `plane`.
+
+- Standard formats, each in a folder of its own with a `yggdrasil-report.json` listing what it could not hold and why:
+  - `dicom-seg/` and `dicom-seg-labelmap/`: each segmentation of a DICOM series or DICOM image as a DICOM Segmentation (one segment per label, or a Label Map Segmentation), referencing the de-identified instances, for PACS and DICOM viewers.
+  - `dicom-sr/`: per DICOM series and reader, a structured report (TID 1500) with the shapes, their measurements and the classification and number answers.
+  - `nnunet/`, `monai/`, `bids/`: training datasets of volume segmentations, each image converted to NIfTI on the grid its masks lie on: nnU-Net v2 (one label per image: the consensus, else the accepted one), a MONAI datalist (every reader's label) and BIDS (MR series whose contrast the header tells, the masks as a derivative).
+  - `coco/`: per task, the shapes and masks on 2D images as COCO JSON, naming the originals in `data/`.
+  - `huggingface/`: a dataset card and one configuration per task, which `datasets.load_dataset` reads.
 
 Tables are written in each table format you chose (`.csv`, `.jsonl`, `.parquet`), with the same columns. The <a href={sourceFile("specs/export/native-v1.md")}>native export specification</a> defines every file.
 

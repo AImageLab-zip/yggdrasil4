@@ -609,7 +609,7 @@ def test_tables_come_only_when_asked(tmp_path: Path) -> None:
 def test_formats_must_include_native_and_be_offered(tmp_path: Path) -> None:
     fake = FakeExportApi()
     built = build(fake)
-    for formats in (["tables-csv"], ["ygg-native", "dicom-seg"]):
+    for formats in (["tables-csv"], ["ygg-native", "made-up-format"]):
         export = fake.add_export(built["objects"], {"formats": formats})
         run_one(fake, tmp_path)
         state = fake.exports[export]
