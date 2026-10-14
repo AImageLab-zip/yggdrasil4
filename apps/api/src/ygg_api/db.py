@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import NullPool
 
+from ygg_api import telemetry
 from ygg_api.settings import Settings
 
 # Deterministic constraint names, so Alembic can address them in later migrations.
@@ -100,9 +101,11 @@ def create_pool(settings: Settings) -> AsyncConnectionPool:
 
 
 def create_engine(pool: AsyncConnectionPool) -> AsyncEngine:
-    return create_async_engine(
+    engine = create_async_engine(
         "postgresql+psycopg://", poolclass=NullPool, async_creator=pool.getconn
     )
+    telemetry.instrument_engine(engine)
+    return engine
 
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

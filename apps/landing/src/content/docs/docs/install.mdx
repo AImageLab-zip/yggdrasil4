@@ -255,6 +255,25 @@ curl -H 'X-Ygg-Link-Code: ABCDE-FGHJK-MNPQR-STVWX' -L --remote-name-all \
 
 Without the code a protected link answers 403. After a few wrong codes in a minute, from one network or for one link, it answers 429 until the minute ends. curl also sends the header to the storage host after the redirect; Garage ignores it, and Caddy keeps no access log.
 
+## Observability
+
+The API, the job worker and the export worker emit **OpenTelemetry** traces and metrics over OTLP/HTTP when `YGG_OTEL_ENDPOINT` is set in `deploy/.env`; empty, they emit nothing. The API also keeps its Prometheus endpoint (`http://api:8000/metrics`, with the `metrics_token` file).
+
+- **Traces:** a span per API request, named by its method and route template (`GET /v1/projects/{project_id}`) with the operation ID and status code, and a child span per database statement with its verb (`SELECT`); a span per background job with its task name, queue and attempt; for the export worker, a span per export (its ID, destination, outcome, object and byte counts) with a span for planning and one per archive part. Each request starts its own trace: the API ignores callers' `traceparent` headers.
+- **Metrics:** `http.server.request.duration` by method, route template and status; `ygg.jobs.duration` by task and outcome; `ygg.exports.duration` and `ygg.exports.input_bytes` by destination and outcome.
+- **Never in them:** request or response bodies, queries, headers, paths with IDs or export link tokens, job arguments, exception messages or stack traces (a failure records its error class only), names, decrypted data or ciphertext.
+
+The stack includes an optional collector. Start it with the `otel` profile and point the services at it:
+
+```bash
+# deploy/.env
+YGG_OTEL_ENDPOINT=http://otel-collector:4318
+
+docker compose -f deploy/compose.yml --profile otel up -d --wait
+```
+
+It receives on an internal `telemetry` network, scrapes the API's `/metrics` with the metrics token, and by default only logs a summary of what it gets (`docker compose -f deploy/compose.yml logs otel-collector`). To send the data to your monitoring backend, copy `deploy/otel/collector.yaml`, add an exporter (such as `otlp_http` with your backend's endpoint) to its pipelines, and set `YGG_OTEL_COLLECTOR_CONFIG` to the copy's path. Keep the collector's credentials for that backend in files it reads, not in its environment. The services also honour the standard `OTEL_*` variables (for example `OTEL_TRACES_SAMPLER=traceidratio` with `OTEL_TRACES_SAMPLER_ARG=0.1`) when a Compose override adds them to their environment. An export worker an institution runs sends to `OTEL_EXPORTER_OTLP_ENDPOINT` when the `otel` extra is installed (its image has it).
+
 ## Upgrades
 
 1. Read the release notes, and take a backup.

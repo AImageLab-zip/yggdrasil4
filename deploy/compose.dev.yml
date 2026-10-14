@@ -58,6 +58,18 @@ services:
       timeout: 3s
       retries: 60
 
+  # An OpenTelemetry Collector (WP-101) that prints the traces and metrics it receives over
+  # OTLP/HTTP on 127.0.0.1:4318. Off unless asked for (profile otel): `docker compose -f
+  # deploy/compose.dev.yml --profile otel up -d otel-collector`, then YGG_OTEL_ENDPOINT.
+  otel-collector:
+    image: otel/opentelemetry-collector:0.161.0@sha256:b6d2b9a85b1029d05b5ad913150c1f014eed4ae99be81a1813ca5ade4a191913
+    profiles: [otel]
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ./otel/collector.dev.yaml:/etc/otelcol/collector.yaml:ro
+    ports:
+      - "127.0.0.1:4318:4318"
+
 volumes:
   postgres-data:
   garage-meta:

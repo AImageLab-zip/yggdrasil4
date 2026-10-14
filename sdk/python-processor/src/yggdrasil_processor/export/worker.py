@@ -52,6 +52,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+from opentelemetry import metrics, trace
+from opentelemetry.trace import SpanKind, StatusCode
 
 from ..client import ApiError, Backoff, Storage, retrying
 from ..crypto import (
@@ -71,6 +73,7 @@ from ..crypto import (
 from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
+from ..telemetry import error_type, span
 from ..trust import TrustError, check_manifest
 from . import geojson, native, plugins, tables
 from .api import ExportApi
@@ -92,6 +95,17 @@ from .zipstream import ZipStream
 __all__ = ["DESCRIPTOR", "ExportFailure", "ExportWorker", "WorkerSettings"]
 
 log = logging.getLogger("yggdrasil_processor")
+# Spans and metrics (WP-101; ..telemetry): the export's ID, destination and outcome, its parts'
+# numbers and sizes, object and byte counts. Never a path, a name, a format's content or an
+# error's message.
+_TRACER = trace.get_tracer("yggdrasil_processor.export")
+_METER = metrics.get_meter("yggdrasil_processor.export")
+_EXPORT_DURATION = _METER.create_histogram(
+    "ygg.exports.duration", unit="s", description="Duration of exports, by destination and outcome."
+)
+_EXPORT_INPUT_BYTES = _METER.create_counter(
+    "ygg.exports.input_bytes", unit="By", description="Ciphertext bytes finished exports read."
+)
 
 DESCRIPTOR = Path(__file__).with_name("export-worker.json")
 """The descriptor this worker ships with; register it with its exact bytes."""
@@ -1878,7 +1892,9 @@ class _Export:
         if destination == "worker" and self.worker.settings.output_dir is None:
             raise ExportFailure("this worker keeps no archives (start it with --output-dir)")
         await self.start()
-        plan = await self.plan(params)
+        with span(_TRACER, "export plan") as planning:
+            plan = await self.plan(params)
+            planning.set_attribute("ygg.export.parts", len(plan.parts))
         log.info(
             "export %s planned: %d parts, %s",
             self.export_id,
@@ -1906,7 +1922,11 @@ class _Export:
             for number in order:
                 part = plan.parts[number - 1]
                 target = self.part_one_records if number == 1 else self.rest_records
-                done[number] = await self.write_part(plan, part, target, kept.get(number))
+                with span(
+                    _TRACER, "export part", attributes={"ygg.export.part": number}
+                ) as written:
+                    done[number] = await self.write_part(plan, part, target, kept.get(number))
+                    written.set_attribute("ygg.export.part.bytes", int(done[number]["size"]))
                 await self.report()
         listed = [done[n] for n in sorted(done)]
         location = None
@@ -2070,9 +2090,22 @@ class ExportWorker:
         run = _Export(self, lease)
         self.current = run
         log.info("export %s claimed", run.export_id)
+        destination = str(lease.get("destination"))
+        current = _TRACER.start_span(
+            "export",
+            kind=SpanKind.CONSUMER,
+            attributes={"ygg.export.id": run.export_id, "ygg.export.destination": destination},
+        )
+        with trace.use_span(
+            current, end_on_exit=True, record_exception=False, set_status_on_exception=False
+        ):
+            await self._handle(run, current, destination)
+
+    async def _handle(self, run: _Export, current: trace.Span, destination: str) -> None:
         beats = asyncio.ensure_future(run.heartbeats())
         started = time.monotonic()
         finished = abandoned = False
+        failure: BaseException | None = None
         try:
             await run.run()
             finished = True
@@ -2086,6 +2119,7 @@ class ExportWorker:
             log.error("export %s abandoned: %s", run.export_id, error)
             abandoned = True
         except Exception as error:
+            failure = error
             if isinstance(error, ApiError) and error.slug == "lease-lost":
                 run.stop(LEASE_LOST)
             if run.stopped.is_set():
@@ -2105,6 +2139,30 @@ class ExportWorker:
                 except (ApiError, httpx2.TransportError) as failure:
                     log.error("export %s: could not report the failure: %s", run.export_id, failure)
         finally:
+            outcome = (
+                "ready"
+                if finished
+                else "abandoned"
+                if abandoned
+                else "stopped"
+                if run.reason
+                else "failed"
+            )
+            current.set_attributes(
+                {
+                    "ygg.export.outcome": outcome,
+                    "ygg.export.objects": run.objects_done,
+                    "ygg.export.input_bytes": run.bytes_done,
+                }
+            )
+            if outcome == "failed":
+                if failure is not None:
+                    current.set_attribute("error.type", error_type(failure))
+                current.set_status(StatusCode.ERROR)
+            measured = {"ygg.export.destination": destination, "ygg.export.outcome": outcome}
+            _EXPORT_DURATION.record(time.monotonic() - started, measured)
+            if finished:
+                _EXPORT_INPUT_BYTES.add(run.bytes_done, {"ygg.export.destination": destination})
             run.stopped.set()
             beats.cancel()
             await asyncio.gather(beats, return_exceptions=True)

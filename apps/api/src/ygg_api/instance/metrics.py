@@ -20,7 +20,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from fastapi.routing import APIRoute
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram
 from prometheus_client.core import GaugeMetricFamily, Metric
 from prometheus_client.exposition import generate_latest
@@ -39,6 +38,7 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.processors.models import Job
 from ygg_api.projects.models import Project
+from ygg_api.telemetry import operation_name
 
 router = APIRouter(tags=["metrics"])
 
@@ -56,13 +56,6 @@ DURATION = Histogram(
     registry=HTTP,
 )
 WORKER_ALIVE = timedelta(seconds=60)
-
-
-def _operation(route: object) -> str:
-    """The route's operation ID as `app.operation_id` builds it, or `unmatched`."""
-    if not isinstance(route, APIRoute):
-        return "unmatched"
-    return f"{route.tags[0]}_{route.name}" if route.tags else route.name
 
 
 class MetricsMiddleware:
@@ -88,7 +81,7 @@ class MetricsMiddleware:
         try:
             await self.app(scope, receive, send_status)
         finally:
-            operation = _operation(scope.get("route"))
+            operation = operation_name(scope.get("route"))
             method = scope["method"]
             REQUESTS.labels(method, operation, str(status)).inc()
             DURATION.labels(method, operation).observe(time.perf_counter() - started)

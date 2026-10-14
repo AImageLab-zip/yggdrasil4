@@ -420,6 +420,15 @@ class Settings(BaseSettings):
     )
 
     # --- Logging --------------------------------------------------------------------------
+    otel_endpoint: str | None = Field(
+        None,
+        pattern=r"^https?://[^\s/?#@]+(/[^\s?#]*)?$",
+        description="Base URL of an OpenTelemetry collector's OTLP/HTTP receiver "
+        "(http://otel-collector:4318). Set, the API and the job worker export traces and "
+        "metrics to it (WP-101); unset, they export nothing. Spans and metrics carry route "
+        "templates, operation IDs, task names, status codes, error classes and durations, "
+        "never paths, queries, bodies, arguments or messages.",
+    )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         "INFO", description="Minimum level of the JSON logs written to stderr."
     )

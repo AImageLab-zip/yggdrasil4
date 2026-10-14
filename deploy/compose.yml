@@ -54,6 +54,9 @@ x-api-env: &api-env
   YGG_TOMBSTONE_RETENTION_DAYS: ${YGG_TOMBSTONE_RETENTION_DAYS-90}
   YGG_PROJECT_REQUEST_RETENTION_DAYS: ${YGG_PROJECT_REQUEST_RETENTION_DAYS-365}
   YGG_LOG_LEVEL: ${YGG_LOG_LEVEL:-INFO}
+  # OpenTelemetry (WP-101): empty, nothing is exported; http://otel-collector:4318 with the
+  # `otel` profile's collector, or any OTLP/HTTP receiver the `telemetry` network reaches.
+  YGG_OTEL_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -148,8 +151,8 @@ services:
        export_worker_token]
     tmpfs: [/tmp]
     # Egress: the console's health page probes the SMTP server. Exports: the bundled export
-    # worker's way in.
-    networks: [proxy, data, egress, exports]
+    # worker's way in. Telemetry: to the optional collector.
+    networks: [proxy, data, egress, exports, telemetry]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -174,7 +177,7 @@ services:
     secrets: [postgres_password, s3_secret_access_key, auth_pepper, smtp_password]
     tmpfs: [/tmp]
     # Egress: the worker's way out to the SMTP server.
-    networks: [egress, data]
+    networks: [egress, data, telemetry]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -211,11 +214,12 @@ services:
       - ${YGG_S3_ENDPOINT:-http://garage:3900}
     environment:
       YGG_EXPORT_WORKER_CHUNK_MIB: ${YGG_EXPORT_WORKER_CHUNK_MIB:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
     secrets: [export_worker_token]
     tmpfs: [/tmp]
     volumes:
       - export-worker-state:/state
-    networks: [exports]
+    networks: [exports, telemetry]
     depends_on:
       api:
         condition: service_healthy
@@ -231,6 +235,22 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+
+  # The optional OpenTelemetry Collector (WP-101; install guide, "Observability"): off unless
+  # the `otel` profile is on (`docker compose -f deploy/compose.yml --profile otel up -d`), with
+  # YGG_OTEL_ENDPOINT=http://otel-collector:4318 in deploy/.env. It receives OTLP/HTTP from the
+  # API, the job worker and the export worker on the internal `telemetry` network, scrapes the
+  # API's /metrics with the metrics token, and logs a summary unless YGG_OTEL_COLLECTOR_CONFIG
+  # names a configuration that exports elsewhere (egress: its way out to that backend).
+  otel-collector:
+    <<: *hardening
+    image: otel/opentelemetry-collector:0.161.0@sha256:b6d2b9a85b1029d05b5ad913150c1f014eed4ae99be81a1813ca5ade4a191913
+    profiles: [otel]
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    volumes:
+      - ${YGG_OTEL_COLLECTOR_CONFIG:-./otel/collector.yaml}:/etc/otelcol/collector.yaml:ro
+    secrets: [metrics_token]
+    networks: [telemetry, egress]
 
   # Runs on every `up`: database migrations, then storage: the API's key and the bucket on Garage
   # (through Garage's admin API, on a socket in the garage-admin volume), then the bucket's CORS
@@ -323,6 +343,9 @@ networks:
     internal: true
   # The bundled export worker's: the API and Garage's S3 port, no route out.
   exports:
+    internal: true
+  # The services' telemetry to the optional collector, no route out (WP-101).
+  telemetry:
     internal: true
 
 volumes:

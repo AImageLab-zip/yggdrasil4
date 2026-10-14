@@ -1,0 +1,50 @@
+# The optional OpenTelemetry Collector of deploy/compose.yml (WP-101; profile `otel`, install
+# guide "Observability"). It receives the API's, the job worker's and the export worker's OTLP
+# traces and metrics on the internal `telemetry` network, scrapes the API's Prometheus endpoint
+# with the metrics token (a file; an empty token leaves /metrics off and the scrape failing), and
+# by default only logs a summary of what it gets. To send it on, copy this file, add an exporter
+# (for example `otlp_http` with your backend's endpoint) to the pipelines and set
+# YGG_OTEL_COLLECTOR_CONFIG to the copy's path in deploy/.env.
+#
+# What arrives holds no patient data, ciphertext, paths with IDs, queries, bodies or messages:
+# route templates, operation and task names, status codes, error classes, counts, sizes and
+# durations (architecture §7, "Observability").
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: ygg-api
+          scrape_interval: 60s
+          metrics_path: /metrics
+          authorization:
+            credentials_file: /run/secrets/metrics_token
+          static_configs:
+            - targets: ["api:8000"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+  batch: {}
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [debug]

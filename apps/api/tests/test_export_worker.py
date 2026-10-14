@@ -32,6 +32,7 @@ import httpx2
 import pytest
 from conftest import ClientFactory
 from fastapi import FastAPI
+from otel_capture import capture
 from signing import b64, export_statement
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -949,6 +950,66 @@ async def test_damaged_ciphertext_fails_with_signed_details(rig: Rig) -> None:
     assert f"asset {damaged} does not decrypt" in note["message"]
     await run_jobs()
     assert await rig.keys_under(export_id) == []
+
+
+EXPORT_SPAN_KEYS = {
+    "ygg.export.id",
+    "ygg.export.destination",
+    "ygg.export.outcome",
+    "ygg.export.objects",
+    "ygg.export.input_bytes",
+    "ygg.export.parts",
+    "ygg.export.part",
+    "ygg.export.part.bytes",
+    "error.type",
+}
+
+
+async def test_telemetry_names_counts_and_outcomes_only(rig: Rig) -> None:
+    """WP-101: the export worker's spans and metrics carry the export's ID, destination,
+    outcome, counts and sizes, never names, card text, content or error messages."""
+    pseudonym, title = "TEL-Rossi-1961", "Telemetry card Bianchi"
+    item = await patient_with(rig, pseudonym, assets=1)
+    broken = await patient_with(rig, "TEL-2", assets=1, size=100_000)
+    damaged = await rig.asset(broken.series, os.urandom(100_000), corrupt=True)
+    broken.assets[damaged] = b""
+    root = await rig.root()
+    with capture() as captured:
+        ready = await rig.start(
+            entity_items(rig, root, item), {"formats": ["ygg-native"], "card": {"title": title}}
+        )
+        await rig.run()
+        failed = await rig.start(entity_items(rig, root, broken), {"formats": ["ygg-native"]})
+        await rig.run()
+    assert (await rig.detail(ready))["status"] == "ready"
+    assert (await rig.detail(failed))["status"] == "failed"
+
+    dump = captured.dump()
+    plaintext = next(iter(item.assets.values()))
+    for secret in (pseudonym, title, "does not decrypt", damaged, plaintext[:16].hex()):
+        assert secret not in dump
+    exports = {span.attributes["ygg.export.id"]: span for span in captured.named("export")}  # type: ignore[index]
+    assert set(exports) == {ready, failed}
+    for span in captured.spans:
+        if span.name.startswith("export"):
+            assert set(span.attributes or {}) <= EXPORT_SPAN_KEYS, span.attributes
+            assert not span.events and span.status.description is None
+    done = exports[ready].attributes or {}
+    assert (done["ygg.export.outcome"], done["ygg.export.destination"]) == ("ready", "host")
+    assert int(str(done["ygg.export.objects"])) > 0 and int(str(done["ygg.export.input_bytes"])) > 0
+    assert captured.named("export plan") and captured.named("export part")
+    broke = exports[failed].attributes or {}
+    assert broke["ygg.export.outcome"] == "failed"
+    assert str(broke["error.type"]).endswith("ExportFailure")
+    outcomes = {
+        keys.get("ygg.export.outcome")
+        for name, keys in captured.points
+        if name == "ygg.exports.duration"
+    }
+    for name, keys in captured.points:
+        if name.startswith("ygg.exports."):
+            assert set(keys) <= {"ygg.export.destination", "ygg.export.outcome"}, (name, keys)
+    assert {"ready", "failed"} <= outcomes
 
 
 async def test_a_grant_under_another_root_fails_before_any_upload(rig: Rig) -> None:

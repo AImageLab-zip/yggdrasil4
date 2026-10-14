@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 #
 # The export worker image (`yggdrasil-export-worker`, WP-54e): the processor SDK with its `export`,
-# `parquet` and `formats` extras (pyarrow, for Parquet tables: WP-54g; highdicom, numpy, nibabel
-# and pydicom, for the standard formats: WP-97) and nothing else. It runs as the
+# `parquet`, `formats` and `otel` extras (pyarrow, for Parquet tables: WP-54g; highdicom, numpy, nibabel
+# and pydicom, for the standard formats: WP-97; OpenTelemetry export: WP-101) and nothing else. It runs as the
 # hosting server's export worker (the `export-worker` service of deploy/compose.yml:
 # `ygg-export-worker bundled`), or on an institution's machine (`ygg-export-worker run`, the SDK
 # README). Build from the repository root:
@@ -38,14 +38,14 @@ COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
 COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/LICENSE sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --no-install-workspace \
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --extra otel --no-install-workspace \
       --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40"
 COPY sdk/python-processor/src sdk/python-processor/src
 # A regular install (not editable): the runtime image holds the virtual environment only.
 # uv records when it built the workspace packages (uv_cache.json, the sources' modification
 # times): only uv reads it, and it would make every build differ, so it goes (WP-76).
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --no-editable \
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --extra otel --no-editable \
       --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40" \
     && rm /app/.venv/lib/python*/site-packages/*.dist-info/uv_cache.json \
     && sed -i '/\/uv_cache.json,/d' /app/.venv/lib/python*/site-packages/*.dist-info/RECORD \

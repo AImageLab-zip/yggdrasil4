@@ -230,6 +230,8 @@ docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --ca
 
 (make the keys once with `docker run --rm -v ygg-export-state:/state --entrypoint ygg-processor yggdrasil-export-worker keygen --keys /state/processor-keys.json`; `/srv/exports` must be writable by uid 10004.)
 
+**Telemetry** (optional): with the `otel` extra installed (`pip install 'yggdrasil-processor[otel]'`; the image has it) and `OTEL_EXPORTER_OTLP_ENDPOINT` set to an OpenTelemetry collector's OTLP/HTTP address, `run` and `bundled` send traces and metrics: a span per export (its ID, destination, outcome, object and byte counts) with spans for planning and each archive part, and the `ygg.exports.duration` and `ygg.exports.input_bytes` metrics. They never carry names, card text, content or error messages (a failure records its error class). Unset, nothing is sent.
+
 ### The hosting server's export worker
 
 `ygg-export-worker bundled` is the `export-worker` service of `deploy/compose.yml`, on by default (install guide, "Export worker"): one identity for the instance, its keys made in `--state-dir` on first start, announced to the API with the instance token (`--token-file`, or `YGG_EXPORT_WORKER_TOKEN[_FILE]`), acting for every registration of those keys with the project root the server gives it, and writing to the host only. `--storage-endpoint` sends presigned storage requests to another address with the Host they were signed for (`http://garage:3900` inside Compose). `ygg-export-worker health --state-dir …` is its health check. Its operator can see what it packages, which is why admins are told so; `make export-worker` runs it against the development API.

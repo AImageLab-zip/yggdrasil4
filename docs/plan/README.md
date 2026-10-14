@@ -227,7 +227,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [97](wp-97-standard-exports.md) | Exporter plugin API and standard exports (item 2, item 4) | 81 | L | done-with-followups |
 | [98](wp-98-bulk-cli.md) | Bulk upload command line (`ygg`) (item 3) | 79 | M | done-with-followups |
 | [100](wp-100-annotation-signatures.md) | Annotation signatures (item 15) | 81 | M | done-with-followups |
-| [101](wp-101-observability.md) | Observability (item 16) | 79 | S | todo |
+| [101](wp-101-observability.md) | Observability (item 16) | 79 | S | done |
 | [103](wp-103-plugin-catalog.md) | Plugin API publication and plugin catalog (Phase 3 list: plugin catalog) | 101 | M | todo |
 | [106](wp-106-followups-annotation-viewer.md) | Follow-ups: annotation, viewer and ingest (after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest) | 103 | L | todo |
 | [107](wp-107-followups-platform.md) | Follow-ups: security, storage, export, keys and console (after-G2 list (later-phases.md): Security and the format; Storage and export; Processors; Keys and console) | 106 | L | todo |

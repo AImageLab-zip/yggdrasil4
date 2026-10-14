@@ -38,7 +38,7 @@ from pathlib import Path
 
 import httpx2
 
-from .. import __version__
+from .. import __version__, telemetry
 from ..cli import Config, ConfigError
 from ..client import ApiError
 from ..keys import KeyFileError, ProcessorKeys
@@ -375,6 +375,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         env = dict(os.environ)
         if args.command == "health":
             return _health(args, env)
+        if args.command in ("bundled", "run"):
+            # Traces and metrics over OTLP/HTTP when set (WP-101, the `otel` extra).
+            telemetry.configure(
+                service="ygg-export-worker",
+                version=__version__,
+                endpoint=env.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
+            )
         if args.command == "bundled":
             return asyncio.run(_bundled(args, env, settings_from(args, env)))
         config = Config.from_args(args, env, prefix=_ENV, descriptor=DESCRIPTOR)

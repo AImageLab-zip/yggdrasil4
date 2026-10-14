@@ -16,7 +16,7 @@ from procrastinate.tasks import Task
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api import db
+from ygg_api import db, telemetry
 from ygg_api.logs import configure_logging
 from ygg_api.settings import get_settings
 
@@ -86,11 +86,12 @@ async def defer(
 
 async def _run_worker() -> None:
     async with db.open_database(get_settings()) as pool, open_jobs(pool) as bound:
-        await bound.run_worker_async()
+        await bound.run_worker_async(worker_middleware=[telemetry.job_middleware])
 
 
 def main() -> None:
     """``ygg-worker``: run jobs until SIGINT or SIGTERM."""
     configure_logging(get_settings().log_level)
+    telemetry.configure(get_settings(), "ygg-worker")
     logging.getLogger(__name__).info("Worker starting")
     asyncio.run(_run_worker())

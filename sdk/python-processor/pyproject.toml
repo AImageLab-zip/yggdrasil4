@@ -30,6 +30,8 @@ dependencies = [
     "pynacl>=1.6",
     # `ygg-processor serve`: interactive sessions over a WebSocket (WP-86).
     "websockets>=13",
+    # Spans and metrics (WP-101): the API alone, a no-op until the `otel` extra's SDK is set up.
+    "opentelemetry-api>=1.27",
 ]
 
 [project.optional-dependencies]
@@ -38,6 +40,13 @@ volumes = [
     "nibabel>=5.3",
     "numpy>=1.26",
     "pydicom>=3.0",
+]
+# OpenTelemetry export over OTLP/HTTP (WP-101): `ygg-export-worker` sends traces and metrics
+# when OTEL_EXPORTER_OTLP_ENDPOINT is set and these are installed. The export worker's image
+# installs it.
+otel = [
+    "opentelemetry-sdk>=1.27",
+    "opentelemetry-exporter-otlp-proto-http>=1.27",
 ]
 # `ygg-export-worker`: the export worker (specs/export/api-v1.md). Standard library only beyond
 # the SDK's own dependencies; the extra names the feature for installers and images.

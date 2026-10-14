@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
-from ygg_api import __version__, db, health, jobs
+from ygg_api import __version__, db, health, jobs, telemetry
 from ygg_api.annotations import assignments, progress
 from ygg_api.annotations import routes as annotations
 from ygg_api.auth import approvals, guides, keys, otp, passkeys, sessions
@@ -57,6 +57,7 @@ def operation_id(route: APIRoute) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    telemetry.configure(settings, "ygg-api")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -76,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=__version__,
         lifespan=lifespan,
         generate_unique_id_function=operation_id,
+        telemetry=telemetry.FASTAPI_TELEMETRY_OFF,
     )
     app.state.settings = settings
     install_error_handlers(app)
@@ -159,6 +161,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Outside the Origin and cookie checks, so refusals carry the response headers too.
     app.add_middleware(HardeningMiddleware, max_request_bytes=settings.max_request_bytes)
     app.add_middleware(metrics.MetricsMiddleware)
+    app.add_middleware(telemetry.TelemetryMiddleware)
     # Added last, so it wraps CORS and tags preflight responses too.
     app.add_middleware(RequestIdMiddleware)
 
