@@ -11,7 +11,9 @@ import { ctSeries, enhancedCt } from "@yggdrasil/scripts/synthetic";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   baseImageId,
+  FrameLoadError,
   imageIdOf,
+  quietFrameLoadErrors,
   registerSource,
   registerYggLoader,
   releaseAll,
@@ -84,5 +86,32 @@ describe("Part 10 release", () => {
     await imageLoader.loadAndCacheImage(imageIdOf({ assetId: ASSET, frame: 3 }));
     expect(natural(ASSET)?.PixelData).toBeUndefined();
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a frame that fails to load with a FrameLoadError, marked handled (WP-106)", async () => {
+    const asset = "0192f0c4-0001-7a51-9b3e-5c2a1f0e0099";
+    registerSource(asset, {
+      mediaType: "application/dicom",
+      read: async () => Uint8Array.from([1, 2, 3]),
+    });
+    const failed = await imageLoader.loadImage(imageIdOf({ assetId: asset })).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failed).toBeInstanceOf(FrameLoadError);
+    expect((failed as FrameLoadError).imageId).toBe(imageIdOf({ assetId: asset }));
+    // The cache's unawaited copy of that rejection is marked handled; others are not.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const event = (reason: unknown) =>
+      Object.assign(new Event("unhandledrejection", { cancelable: true }), {
+        reason,
+      }) as PromiseRejectionEvent;
+    const frame = event(failed);
+    quietFrameLoadErrors(frame);
+    expect(frame.defaultPrevented).toBe(true);
+    const other = event(new Error("something else"));
+    quietFrameLoadErrors(other);
+    expect(other.defaultPrevented).toBe(false);
+    warn.mockRestore();
   });
 });

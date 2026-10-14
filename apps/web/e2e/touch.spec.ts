@@ -195,6 +195,10 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute("data-state", "ready", {
     timeout: 30_000,
   });
+  // A touch screen gets the comfortable density, the task panel's compact controls too (WP-106).
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  const submit = page.locator('[data-guide="submit-tasks"]').first();
+  expect((await submit.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(39);
   const hook = viewerHook(page, series);
   const at = (pixel: [number, number]) => hook.clientPointOfImage(pixel);
   const fingers = await Fingers.of(page);

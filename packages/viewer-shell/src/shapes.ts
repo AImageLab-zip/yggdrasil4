@@ -102,6 +102,29 @@ export class ShapePlacers {
   }
 }
 
+/**
+ * The views that can move to show a shape (WP-106: a proposal shown from the task panel): each
+ * view joins with a function that brings the selector's slice on screen, true when it did.
+ */
+export class ShapeRevealers {
+  private readonly revealers: ((selector: Selector) => boolean)[] = [];
+
+  join(reveal: (selector: Selector) => boolean): () => void {
+    this.revealers.push(reveal);
+    return () => {
+      const index = this.revealers.indexOf(reveal);
+      if (index >= 0) this.revealers.splice(index, 1);
+    };
+  }
+
+  /** Every view that can moves to show `selector`; false when none could. */
+  reveal(selector: Selector): boolean {
+    let any = false;
+    for (const reveal of this.revealers) any = reveal(selector) || any;
+    return any;
+  }
+}
+
 /** What a viewer reports when the reader draws or edits. */
 export interface ShapeLayer {
   /** The shapes of the series on screen and their assets; viewers keep those they show. */
@@ -128,8 +151,11 @@ export interface ShapeLayer {
    * what the viewer measured on it.
    */
   add(target: Target, selector: Selector, measurements?: Measurements): void;
-  /** The reader finished moving or reshaping a shape (measured again). */
-  change(key: string, selector: Selector, measurements?: Measurements): void;
+  /**
+   * The reader finished moving or reshaping a shape (measured again). `how` is `"nudge"` for an
+   * arrow key's step: steps following each other are one undo entry.
+   */
+  change(key: string, selector: Selector, measurements?: Measurements, how?: "nudge"): void;
   /** The reader cut a hole into polygon `key` with the hole tool: `selector` has the new ring. */
   cut(key: string, selector: Selector): void;
   remove(key: string): void;
@@ -137,6 +163,8 @@ export interface ShapeLayer {
   disarm(): void;
   /** Where viewers offer to place the armed shape without a pointer, if the host asks them to. */
   readonly placers?: ShapePlacers;
+  /** Where views offer to move to a shape's slice, if the host asks them to. */
+  readonly revealers?: ShapeRevealers;
   /** The image the host wants shown (an asset of the open series), if any. */
   readonly image?: string;
   /** The viewer of the open series shows another image (asset ID). */

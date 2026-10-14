@@ -22,7 +22,7 @@ import { measurementText } from "@yggdrasil/viewer-shell";
 import { Crosshair, Scissors, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
-import type { AnnotationSession, SlotState } from "./session.ts";
+import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
 import { labelOf, measurementsOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
 import { statusMessages, statusTones } from "./status.ts";
@@ -108,7 +108,6 @@ export interface ShapeTaskFieldProps {
   /** The reader's shapes of the task on the section's target, by slot key. */
   states: readonly (readonly [string, SlotState])[];
   shapes: WorkspaceShapes;
-  session: AnnotationSession;
   canWrite: boolean;
   required: boolean;
   /** Says why the task is not answered (no shapes), once the reader tried to submit. */
@@ -127,7 +126,6 @@ export function ShapeTaskField({
   entry,
   states,
   shapes,
-  session,
   canWrite,
   required,
   missing,
@@ -324,13 +322,13 @@ export function ShapeTaskField({
                       {state.conflict.reason !== "accepted" && (
                         <Button
                           variant="primary"
-                          onPress={() => session.resolve(key, "mine")}
+                          onPress={() => shapes.resolve(key, "mine")}
                           data-guide="keep-mine"
                         >
                           {intl.formatMessage(messages.keepMine)}
                         </Button>
                       )}
-                      <Button onPress={() => session.resolve(key, "theirs")} data-guide="use-saved">
+                      <Button onPress={() => shapes.resolve(key, "theirs")} data-guide="use-saved">
                         {intl.formatMessage(messages.useSaved)}
                       </Button>
                     </div>

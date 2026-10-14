@@ -13,9 +13,10 @@ import { TOOL } from "./tool.ts";
  * the text of sequences an option cleans is cleaned rather than removed, and free text that stays
  * is always listed for review; 6: WP-88, a DICOM file's Extended Offset Table removed, since the
  * writer lays its fragments out anew; 7: WP-91, the coded channel sources and sensitivity units of
- * DICOM waveforms kept).
+ * DICOM waveforms kept; 8: WP-106, a decimal or integer string kept from a private value read as
+ * UN written as the text it was, and attribute tags read as UN kept).
  */
-export const PROFILE_VERSION = 7;
+export const PROFILE_VERSION = 8;
 
 /**
  * The receipt of a series de-identified with {@link deidentify} (`specs/deid/receipt-v1`), with

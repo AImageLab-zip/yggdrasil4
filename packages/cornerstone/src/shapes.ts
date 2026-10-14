@@ -54,8 +54,11 @@ export interface ViewShape {
   readonly rings: readonly (readonly Vec3[])[];
   /** Points the reader can drag, in world space: a point, a box's corners, a polygon's vertices. */
   readonly handles: readonly Vec3[];
-  /** The selector after handle `index` moved to world position `world` (on the view's plane). */
-  moveHandle(index: number, world: Vec3): Selector;
+  /**
+   * The selector after handle `index` moved to world position `world` (on the view's plane), or
+   * undefined when the move would make a polygon that did not cross itself do so (WP-106).
+   */
+  moveHandle(index: number, world: Vec3): Selector | undefined;
   /** The selector after the whole shape moved by the world offset from `from` to `to`. */
   translate(from: Vec3, to: Vec3): Selector;
   /** The centre handle, in world space: moving it moves the whole shape (a point is its own). */
@@ -81,15 +84,47 @@ export interface ViewShape {
 export type HandleRef = number | "centre";
 
 /** The selector after handle `handle` of `shape` was moved to world position `to` (a click). */
-export function moveTo(shape: ViewShape, handle: HandleRef, to: Vec3): Selector {
+export function moveTo(shape: ViewShape, handle: HandleRef, to: Vec3): Selector | undefined {
   if (handle === "centre" || shape.geometry === "Point") return shape.translate(shape.centre, to);
   return shape.moveHandle(handle, to);
 }
 
 /** The selector after handle `handle` of `shape` moved by the world offset `by` (a key press). */
-export function nudge(shape: ViewShape, handle: HandleRef, by: Vec3): Selector {
+export function nudge(shape: ViewShape, handle: HandleRef, by: Vec3): Selector | undefined {
   const from = handle === "centre" ? shape.centre : (shape.handles[handle] ?? shape.centre);
   return moveTo(shape, handle, [from[0] + by[0], from[1] + by[1], from[2] + by[2]]);
+}
+
+/**
+ * Where a 3D shape lies in world space (WP-106: views move there to show it): the mean of its
+ * positions (a box's centre). Patient-LPS selectors are world space already; voxel selectors go
+ * through the series' canonical geometry `volume`. Undefined for pixel selectors (their image is
+ * the host's to show) and without a geometry.
+ */
+export function selectorCentre(
+  selector: Selector,
+  volume: VolumeGeometry | null,
+): Vec3 | undefined {
+  if (selector.space !== "patient-LPS" && selector.space !== "voxel") return undefined;
+  const geometry = selector.geometry as
+    | { type?: string; min?: number[]; max?: number[] }
+    | undefined;
+  if (!geometry) return undefined;
+  const points: Vec3[] = [];
+  const walk = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    if (value.length === 3 && value.every((n) => typeof n === "number")) {
+      points.push(vec3(value as number[]));
+      return;
+    }
+    for (const item of value) walk(item);
+  };
+  if (geometry.type === "Box" && geometry.min && geometry.max) walk([geometry.min, geometry.max]);
+  else walk((geometry as { coordinates?: unknown }).coordinates);
+  if (points.length === 0) return undefined;
+  const centre = mean(points);
+  if (selector.space === "patient-LPS") return centre;
+  return volume ? indexToWorld(volume, centre) : undefined;
 }
 
 /** The axis (0, 1, 2) a unit direction lies along, if any. */
@@ -175,6 +210,36 @@ function selfCrossing(ring: readonly Vec2[]): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Whether a polygon's open 2D rings cross: a ring crossing itself, or two rings' edges meeting
+ * (a hole touching the outer ring or another hole).
+ */
+export function ringsCross(rings: readonly (readonly Vec2[])[]): boolean {
+  if (rings.some((ring) => ring.length >= 4 && selfCrossing(ring))) return true;
+  for (let i = 0; i < rings.length; i++) {
+    for (let j = i + 1; j < rings.length; j++) {
+      const others = edges(rings[j] as Vec2[]);
+      for (const [a, b] of edges(rings[i] as Vec2[])) {
+        if (others.some(([c, d]) => segmentsMeet(a, b, c, d))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Polygon rings (closed) after a vertex moved, or undefined when the move made rings that did not
+ * cross cross (a vertex dragged over an edge): the shape then stays as it was.
+ */
+function keepSimple(
+  before: readonly (readonly Vec2[])[],
+  after: number[][][],
+  flat: (ring: readonly (readonly number[])[]) => Vec2[],
+): number[][][] | undefined {
+  if (ringsCross(before)) return after;
+  return ringsCross(after.map((ring) => flat(open(ring)))) ? undefined : after;
 }
 
 /**
@@ -354,7 +419,10 @@ function pixelShape(geometry: PlainGeometry2D, frame: number, pixels: PixelFrame
     geometry: "Polygon",
     rings: rings.map((ring) => ring.map(world)),
     handles: flat.map(world),
-    moveHandle: (index, to) => pixelSelector(frame, polygon2d(moveVertex(rings, index, local(to)))),
+    moveHandle: (index, to) => {
+      const after = keepSimple(rings.map(plain), moveVertex(rings, index, local(to)), plain);
+      return after && pixelSelector(frame, polygon2d(after));
+    },
     translate: (from, to) => {
       const move = shift(from, to);
       return pixelSelector(
@@ -520,7 +588,15 @@ function spaceShape(
     geometry: "Polygon",
     rings,
     handles: rings.flat(),
-    moveHandle: (index, to) => polygon(moveVertex(rings, index, to)),
+    moveHandle: (index, to) => {
+      const flat = (ring: readonly (readonly number[])[]): Vec2[] =>
+        ring.map((p) => {
+          const q = vec3(p);
+          return [dot(q, plane.right), dot(q, plane.up)];
+        });
+      const after = keepSimple(rings.map(flat), moveVertex(rings, index, to), flat);
+      return after && polygon(after);
+    },
     translate: (from, to) => {
       const d = sub(to, from);
       return polygon(rings.map((ring) => closed(ring.map((p) => [...moved(p, d)]))));

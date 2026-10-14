@@ -45,6 +45,10 @@ The worker has no host: it can use only what the plugin bundles (`@yggdrasil/plu
 
 `viewers` maps each of the descriptor's layouts to a React component. It gets the series' assets with their decrypted metadata and a `read(assetId, start?, end?)` function that returns decrypted bytes, and renders the toolbar and side panel it needs through the viewer shell's slots. Plugins never reach the API or the keys: the host gives them only what the member opened.
 
+## The wizard's preview: sample series
+
+The wizard's workspace preview shows a draft's entries on sample images, never on project data. A plugin gives its own with `previewSamples(sequences)` (plugin API 1.1.0): sample series (one per sequence, if the plugin shows sequences apart), each a list of assets with the metadata its ingest would write and a function making the bytes, synthetic and made in the page. Without it, the preview says it has no sample for the plugin.
+
 ## Annotations on the data
 
 The descriptor's `coordinateSpaces` say where shapes lie (`pixel`, `patient`, `media-time`, `slide`, `mesh`, …), and `annotationTypes` which types its viewers can show. A viewer that draws shapes uses the selectors of <a href={sourceFile("specs/annotation/selectors-v1.schema.json")}>annotation/selectors-v1</a>.
@@ -53,4 +57,4 @@ The descriptor's `coordinateSpaces` say where shapes lie (`pixel`, `patient`, `m
 
 - The server knows only the built-in modality plugins: it checks the IDs a manifest entry picks (formats, profile, layout) for `ygg.*` plugins only, and leaves a catalog plugin's to its own checks in members' apps.
 - Processors and the export worker read the stored files as they are; a new format reaches them as its original bytes.
-- Thumbnails and the wizard's preview samples are built in for the built-in modalities only.
+- Thumbnails are built in for the built-in modalities only.

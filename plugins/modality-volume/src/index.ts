@@ -5,6 +5,7 @@ import type { ModalityDescriptor } from "@yggdrasil/specs";
 import deid from "../deid.json" with { type: "json" };
 import descriptor from "../descriptor.json" with { type: "json" };
 import { VOLUME_INGEST } from "./ingest.ts";
+import { volumeSamples } from "./sample.ts";
 
 /** One plane per cell, the four sequences of a brain MRI study, navigation linked (spec §5). */
 const BRAIN_MRI: HangingProtocol = {
@@ -25,6 +26,7 @@ export const volume: ModalityPlugin = {
       name: "ygg.volume ingest",
     }),
   viewers: { mpr: VolumeViewer, stack: StackViewer, plane: VolumeViewer, "mpr-3d": VolumeViewer },
+  previewSamples: volumeSamples,
   hangingProtocols: {
     single: { rows: 1, columns: 1, cells: [{}] },
     "t1-t1c-t2-flair": BRAIN_MRI,

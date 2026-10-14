@@ -893,15 +893,21 @@ export class AnnotationSession {
     if (!state?.conflict) return;
     const { server, reason } = state.conflict;
     if (choice === "mine" && reason !== "accepted") {
+      const id = server?.id ?? uuidv7();
+      // Deleted elsewhere: the reader's shape comes back as a new annotation, and its region
+      // answers (tombstoned with the old one on the server) move to it (WP-106).
+      const regions = id !== state.id ? this.regionsOf(state.id) : [];
+      if (regions.length > 0) this.dropRegions(state.id);
       this.set(key, {
         ...state,
         conflict: undefined,
         server,
-        id: server?.id ?? uuidv7(),
+        id,
         dirty: true,
         recovered: false,
       });
       this.scheduleLocal(key);
+      if (regions.length > 0) this.adopt(id, regions);
       void this.saveServer(key);
       return;
     }

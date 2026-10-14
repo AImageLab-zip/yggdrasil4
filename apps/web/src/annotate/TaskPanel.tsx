@@ -26,6 +26,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
+import { isTransient } from "@yggdrasil/upload/retry";
 import { useShortcut, useUndo } from "@yggdrasil/viewer-shell";
 import { ArrowRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -90,6 +91,11 @@ import {
 import { problemEntry, UnsavedDrafts, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 
 const messages = defineMessages({
+  offline: {
+    id: "tasks.offline",
+    defaultMessage:
+      "Offline: answers saved earlier on this item are not shown. What you answer is kept on this device and saved when the connection is back.",
+  },
   tasks: { id: "tasks.title", defaultMessage: "Tasks" },
   mode: { id: "tasks.mode", defaultMessage: "Mode" },
   annotate: { id: "tasks.annotate", defaultMessage: "Annotate" },
@@ -246,6 +252,8 @@ const deviceDraftsQuery = (projectId: string, patientId: string) => ({
   },
   staleTime: 0,
   gcTime: 0,
+  // The device's own store: read offline too, so an item can be answered without a network.
+  networkMode: "always" as const,
 });
 
 /** Digit `digit` picks an option of the active task while it is mounted. */
@@ -490,7 +498,14 @@ export function TaskPanel({
     ];
   }, [manifest, sections, shapeTasks, maskTasks, mine, keptFrames, drafts.data, parents, registry]);
 
-  const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
+  // Offline, an item not opened before is answered from its device drafts alone (WP-106): the
+  // list comes when the connection is back, and a reading saved meanwhile elsewhere meets the
+  // reader's as a conflict at the first save.
+  const unreachable =
+    annotations.data === undefined &&
+    ((annotations.isError && isTransient(annotations.error)) ||
+      annotations.fetchStatus === "paused");
+  const ready = (annotations.isSuccess || unreachable) && (drafts.isSuccess || !canWrite);
   useEffect(() => {
     if (!ready) return;
     session.load(slotInfos, mine.bySlot, drafts.data?.answers ?? []);
@@ -994,7 +1009,7 @@ export function TaskPanel({
     );
   } else if (!patientId) {
     body = null;
-  } else if (annotations.isError) {
+  } else if (annotations.isError && !unreachable) {
     body = (
       <p role="alert" className="text-sm text-error-fg">
         {errorMessage(intl, annotations.error)}
@@ -1040,6 +1055,11 @@ export function TaskPanel({
   } else {
     body = (
       <>
+        {unreachable && (
+          <p role="status" className="text-xs text-fg-muted" data-guide="tasks-offline">
+            <FormattedMessage {...messages.offline} />
+          </p>
+        )}
         {sections.map((section) => (
           <AnnotateSection
             key={`${section.level}-${section.target.id}`}

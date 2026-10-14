@@ -12,6 +12,7 @@ import {
   moveTo,
   nudge,
   type PixelFrame,
+  selectorCentre,
   type Vec2,
   type ViewPlane,
   viewShape,
@@ -241,26 +242,26 @@ describe("edits without dragging (WP-59)", () => {
   it("moves a box by its centre handle, then a corner, by two clicks", () => {
     const box = shown(drawBox(draw, view, at([10, 10]), at([20, 30])));
     close(box.centre, at([15, 20]));
-    const moved = moveTo(box, "centre", at([50, 50]));
+    const moved = moveTo(box, "centre", at([50, 50])) as Selector;
     expect(moved.geometry).toEqual({ type: "Box", min: [45, 40], max: [55, 60] });
-    const corner = moveTo(shown(moved), 2, at([70, 65]));
+    const corner = moveTo(shown(moved), 2, at([70, 65])) as Selector;
     expect(corner.geometry).toEqual({ type: "Box", min: [45, 40], max: [70, 65] });
     expect(valid(corner)).toEqual([]);
   });
 
   it("moves a point to the clicked position, whichever handle", () => {
     const point = shown(drawPoint(draw, at([3, 4])));
-    expect(moveTo(point, "centre", at([8, 9])).geometry).toEqual({
+    expect(moveTo(point, "centre", at([8, 9]))?.geometry).toEqual({
       type: "Point",
       coordinates: [8, 9],
     });
-    expect(moveTo(point, 0, at([1, 2])).geometry).toEqual({ type: "Point", coordinates: [1, 2] });
+    expect(moveTo(point, 0, at([1, 2]))?.geometry).toEqual({ type: "Point", coordinates: [1, 2] });
   });
 
   it("nudges a whole shape or one vertex by an offset", () => {
     const triangle = shown(drawPolygon(draw, [at([0, 0]), at([10, 0]), at([5, 8])]));
     const whole = nudge(triangle, "centre", [1, -2, 0]);
-    expect(whole.geometry).toEqual({
+    expect(whole?.geometry).toEqual({
       type: "Polygon",
       coordinates: [
         [
@@ -272,7 +273,7 @@ describe("edits without dragging (WP-59)", () => {
       ],
     });
     const vertex = nudge(triangle, 2, [0, 10, 0]);
-    expect(vertex.geometry).toEqual({
+    expect(vertex?.geometry).toEqual({
       type: "Polygon",
       coordinates: [
         [
@@ -289,10 +290,42 @@ describe("edits without dragging (WP-59)", () => {
       plane([0, 0, 3], [0, 0, -1], [1, 0, 0], [0, -1, 0]),
       null,
     );
-    expect(lps && nudge(lps, "centre", [0, -1, 0]).geometry).toEqual({
+    expect(lps && nudge(lps, "centre", [0, -1, 0])?.geometry).toEqual({
       type: "Point",
       coordinates: [1, 1, 3],
     });
+  });
+
+  it("refuses a vertex move that makes a polygon cross itself (WP-106)", () => {
+    const quad = shown(drawPolygon(draw, square(0, 0, 10).map(at)));
+    // Dragging a corner over the opposite edge would make a bow tie: the shape stays.
+    expect(quad.moveHandle(0, at([15, 5]))).toBeUndefined();
+    expect(moveTo(quad, 0, at([15, 5]))).toBeUndefined();
+    expect(nudge(quad, 0, [15, 5, 0])).toBeUndefined();
+    // A move that keeps it simple goes through.
+    expect(quad.moveHandle(0, at([-3, -3]))?.geometry).toMatchObject({ type: "Polygon" });
+    // A hole's vertex may not cross the outer ring.
+    const holed = shown(quad.withHole(square(3, 3, 4).map(at)) as Selector);
+    expect(holed.moveHandle(4, at([-2, 4]))).toBeUndefined();
+    expect(holed.moveHandle(4, at([2, 8]))).toBeDefined();
+    // In patient space, on the view's plane.
+    const lpsPlane = plane([0, 0, 3], [0, 0, -1], [1, 0, 0], [0, -1, 0]);
+    const lpsDraw = { space: "patient-LPS", frameOfReference: "series" } as const;
+    const lps = viewShape(
+      drawPolygon(lpsDraw, [
+        [0, 0, 3],
+        [10, 0, 3],
+        [10, 10, 3],
+        [0, 10, 3],
+      ]),
+      lpsPlane,
+      null,
+    );
+    expect(lps?.moveHandle(0, [15, 5, 3])).toBeUndefined();
+    expect(lps?.moveHandle(0, [-1, -1, 3])).toBeDefined();
+    // A polygon that already crosses itself (drawn elsewhere) can still be edited.
+    const bow = shown(drawPolygon(draw, [at([0, 0]), at([10, 10]), at([10, 0]), at([0, 10])]));
+    expect(bow.moveHandle(0, at([1, 0]))).toBeDefined();
   });
 
   it("cuts a hole inside a polygon, wound against the outer ring", () => {
@@ -456,7 +489,7 @@ describe("voxel selectors (WP-60)", () => {
     if (!shown) throw new Error("not shown");
     expect(shown.fixed).toBeUndefined();
     // Corner 2 (max x, max y) to x = −4, y = −13: i = 12, j = 14; the slice extent is kept.
-    const grown = reload(shown.moveHandle(2, [-4, -13, 36]));
+    const grown = reload(shown.moveHandle(2, [-4, -13, 36]) as Selector);
     expect(grown).toEqual({
       space: "voxel",
       frameOfReference: "series",
@@ -588,5 +621,59 @@ describe("voxel selectors (WP-60)", () => {
     expect(outline(viewShape(point, axial(34.5), null, volume))).toEqual([[-8, -17, 34]]);
     expect(viewShape(point, axial(35.5), null, volume)).toBeUndefined();
     expect(viewShape(point, sagittal(-8), null, volume)?.handles).toEqual([[-8, -17, 34]]);
+  });
+});
+
+describe("selectorCentre (WP-106)", () => {
+  it("is the mean of a patient-LPS shape's positions, a box's centre, a voxel shape's in world", () => {
+    expect(
+      selectorCentre(
+        {
+          space: "patient-LPS",
+          frameOfReference: "series",
+          geometry: { type: "Box", min: [0, 0, 0], max: [10, 20, 30] },
+        },
+        null,
+      ),
+    ).toEqual([5, 10, 15]);
+    expect(
+      selectorCentre(
+        {
+          space: "patient-LPS",
+          frameOfReference: "series",
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [0, 0, 6],
+                [4, 0, 6],
+                [4, 4, 6],
+                [0, 0, 6],
+              ],
+            ],
+          },
+        },
+        null,
+      )?.[2],
+    ).toBe(6);
+    const volume = {
+      dimensions: [10, 10, 10],
+      spacing: [2, 2, 2],
+      origin: [100, 0, 0],
+      direction: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    } as never;
+    const voxel = {
+      space: "voxel",
+      geometry: { type: "Point", coordinates: [1, 2, 3] },
+    } as never;
+    expect(selectorCentre(voxel, volume)).toEqual([102, 4, 6]);
+    expect(selectorCentre(voxel, null)).toBeUndefined();
+    expect(
+      selectorCentre({ space: "pixel", geometry: { type: "Point", coordinates: [1, 2] } }, null),
+    ).toBeUndefined();
   });
 });

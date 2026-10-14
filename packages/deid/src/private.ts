@@ -75,6 +75,16 @@ function text(element: DicomElement): string[] {
 function fromUN(element: DicomElement, vr: string): DicomElement | undefined {
   const bytes = element.Value?.find((value) => value instanceof ArrayBuffer);
   if (!bytes) return undefined;
+  if (vr === "AT") {
+    // Tags as dcmjs holds them: group and element in one number (WP-106).
+    if (bytes.byteLength % 4 !== 0) return undefined;
+    const view = new DataView(bytes);
+    const values: number[] = [];
+    for (let at = 0; at < bytes.byteLength; at += 4) {
+      values.push(((view.getUint16(at, true) << 16) | view.getUint16(at + 2, true)) >>> 0);
+    }
+    return { vr, Value: values };
+  }
   const size = NUMBER_SIZES[vr];
   if (size !== undefined) {
     if (bytes.byteLength % size !== 0) return undefined;
@@ -107,7 +117,8 @@ function fromUN(element: DicomElement, vr: string): DicomElement | undefined {
     if (numbers.some((n) => !Number.isFinite(n) || (vr === "IS" && !Number.isInteger(n)))) {
       return undefined;
     }
-    return { vr, Value: numbers };
+    // Kept as the text it was (WP-106): a number would be written again in dcmjs's format.
+    return { vr, Value: parts.map((part) => part.trim()) };
   }
   if (vr === "UI" && parts.some((part) => !/^[0-9.]*$/.test(part.replace(/\0$/, "")))) {
     return undefined;

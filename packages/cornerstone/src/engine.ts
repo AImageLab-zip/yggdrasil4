@@ -31,6 +31,7 @@ import {
   ZoomTool,
 } from "@cornerstonejs/tools";
 import { registerYggLoader, releaseAll } from "./loader.ts";
+import { forgetVolumeFiles } from "./volumes.ts";
 
 const ENGINE_ID = "ygg";
 /** Decoded images kept in memory across the open viewers. */
@@ -81,5 +82,6 @@ export function renderingEngine(): RenderingEngine {
 export function purge(): void {
   if (!started) return;
   releaseAll();
+  forgetVolumeFiles();
   cache.purgeCache();
 }

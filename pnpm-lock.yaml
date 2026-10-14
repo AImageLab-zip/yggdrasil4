@@ -1490,6 +1490,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
+      '@yggdrasil/deid':
+        specifier: workspace:*
+        version: link:../../packages/deid
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1515,6 +1518,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
+      '@yggdrasil/deid':
+        specifier: workspace:*
+        version: link:../../packages/deid
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

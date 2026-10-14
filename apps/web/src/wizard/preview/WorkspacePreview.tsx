@@ -89,7 +89,10 @@ function EntryViewer({ entry, plugin }: { entry: DraftModality; plugin: Modality
     [entry.sequences, text],
   );
   const key = sequences.map(({ id, name }) => `${id}:${name}`).join("|");
-  const samples = useMemo(() => sampleSeries(entry.plugin, sequences), [entry.plugin, key]);
+  const samples = useMemo(
+    () => sampleSeries(entry.plugin, plugin, sequences),
+    [entry.plugin, plugin, key],
+  );
   const series = useMemo(
     (): HangingSeries[] =>
       samples.map(({ id, sequence }) => ({

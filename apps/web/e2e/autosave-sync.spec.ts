@@ -42,7 +42,7 @@ test.beforeAll(async () => {
   ]);
   project = created.project;
   const site = created.sites.get("Modena") ?? "";
-  for (const name of ["SYNC-1", "SYNC-2", "SYNC-3", "SYNC-4"]) {
+  for (const name of ["SYNC-1", "SYNC-2", "SYNC-3", "SYNC-4", "SYNC-5", "SYNC-6"]) {
     const { patient } = await project.createSeries(site, name, "ct", "ygg.volume@1");
     patients.set(name, patient);
   }
@@ -158,5 +158,28 @@ test("a draft whose task a manifest edit removed is shown with its reason and ca
   await reopen(next, place("SYNC-4"));
   await expect(next.locator('[data-guide="unsaved-drafts"]')).toHaveCount(0);
   expect(await notes("extra")).toEqual({});
+  expect(errors).toEqual([]);
+});
+
+test("offline, an item not opened before is answered, and saved once the connection is back", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = watchErrors(context);
+  await enter(page, place("SYNC-5"));
+  await context.setOffline(true);
+  // SYNC-6 was never opened on this device: its annotation list cannot load offline.
+  await worklistRow(page, "SYNC-6").click();
+  await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SYNC-6");
+  await expect(page.locator('[data-guide="tasks-offline"]')).toBeVisible({ timeout: 30_000 });
+  await field(page, "note", "Note").fill("answered offline");
+  await draftTime(page);
+  expect(await notes("note")).not.toHaveProperty(patients.get("SYNC-6") ?? "");
+  await context.setOffline(false);
+  await expect
+    .poll(() => notes("note"), { timeout: 30_000 })
+    .toMatchObject({ [patients.get("SYNC-6") ?? ""]: "answered offline" });
+  await expect(page.locator('[data-guide="tasks-offline"]')).toHaveCount(0, { timeout: 30_000 });
   expect(errors).toEqual([]);
 });

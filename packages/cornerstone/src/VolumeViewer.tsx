@@ -792,6 +792,10 @@ function VolumeViews({
               name: key,
               viewport,
               image: () => null,
+              goTo: (world: Vec3) => {
+                sliceThrough(viewport, world);
+                return true;
+              },
               patient: true,
               volume: () => geometry,
               // Probes and ROI statistics read the volume shown, every smallest spacing (WP-83).

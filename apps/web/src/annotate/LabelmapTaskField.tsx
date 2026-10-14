@@ -135,6 +135,10 @@ const unreadable = defineMessage<{ code: string }>({
   id: "labelmap.unreadable",
   defaultMessage: "The saved mask cannot be read ({code}).",
 });
+const unreadableOffline = defineMessage({
+  id: "labelmap.unreadableOffline",
+  defaultMessage: "The saved mask cannot be downloaded while offline. It is tried again.",
+});
 const unverifiable = defineMessage({
   id: "labelmap.proposalUnverifiable",
   defaultMessage: "This proposal cannot be decrypted or verified as its processor's.",
@@ -493,7 +497,9 @@ export function LabelmapTaskField({
       {state?.value != null && segmentList(state.value as object, "labelmap-mask-segments")}
       {loadError && (
         <p role="alert" className="text-xs text-error-fg">
-          {intl.formatMessage(unreadable, { code: loadError })}
+          {loadError === "offline"
+            ? intl.formatMessage(unreadableOffline)
+            : intl.formatMessage(unreadable, { code: loadError })}
         </p>
       )}
       {on && (hasMask || anyShown) && (

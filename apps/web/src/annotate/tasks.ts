@@ -26,6 +26,8 @@ export interface RegionParent {
   readonly id: string;
   /** What it lies on: the section's target. */
   readonly targetId: string;
+  /** The kind of target it lies on: on an image, its region answers' show-if reads that image. */
+  readonly targetKind?: Target["kind"];
 }
 
 /** The region-level tasks of one shape or mask, shown under it. */

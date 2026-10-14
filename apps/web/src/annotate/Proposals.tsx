@@ -13,7 +13,7 @@
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Badge, Button } from "@yggdrasil/ui";
-import { Cpu } from "lucide-react";
+import { Cpu, Crosshair } from "lucide-react";
 import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
@@ -31,6 +31,7 @@ import { statusMessages, statusTones } from "./status.ts";
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
   adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
+  show: { id: "proposals.show", defaultMessage: "Show in the view" },
   taken: { id: "proposals.taken", defaultMessage: "Taken over as one of your shapes." },
   accept: { id: "proposals.accept", defaultMessage: "Accept" },
   reject: { id: "proposals.reject", defaultMessage: "Reject" },
@@ -55,6 +56,8 @@ export interface ProposalsProps {
   reviews: ReviewDrafts;
   /** Proposals the reader already took over (geometry: one shape each). */
   taken?: ReadonlySet<string>;
+  /** Brings a proposal on screen (geometry: its slice; WP-106). */
+  onShow?: (proposal: OpenedAnnotation) => void;
 }
 
 /** Processor-written annotations of a task on one target. */
@@ -84,6 +87,7 @@ export function Proposals({
   onVerdict,
   reviews,
   taken,
+  onShow,
 }: ProposalsProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
@@ -136,6 +140,12 @@ export function Proposals({
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
+                {onShow && item.body !== undefined && (
+                  <Button onPress={() => onShow(item)} data-guide="proposal-show">
+                    <Crosshair aria-hidden />
+                    <FormattedMessage {...messages.show} />
+                  </Button>
+                )}
                 {withBodies && canWrite && (
                   <Button
                     isDisabled={item.body === undefined || taken?.has(item.row.id)}

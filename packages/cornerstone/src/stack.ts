@@ -40,7 +40,16 @@ export function stackImages(assets: readonly ViewerAsset[]): StackImage[] {
     // A video's frames (WP-87), and a multi-frame instance's.
     const frames = asset.meta.video?.frames ?? asset.meta.dicom?.frames ?? 1;
     if (frames <= 1) return [{ assetId: asset.id }];
-    return Array.from({ length: frames }, (_, i) => ({ assetId: asset.id, frame: i + 1 }));
+    const images = Array.from({ length: frames }, (_, i) => ({ assetId: asset.id, frame: i + 1 }));
+    // An enhanced multi-frame instance's frames by their position along the normal (WP-106).
+    const positions = asset.meta.dicom?.framePositions;
+    const iop = asset.meta.dicom?.imageOrientationPatient;
+    if (!positions || !iop || positions.length !== frames) return images;
+    const normal = cross([iop[0], iop[1], iop[2]], [iop[3], iop[4], iop[5]]);
+    const along = positions.map((p) => dot([p[0] ?? 0, p[1] ?? 0, p[2] ?? 0], normal));
+    return images.sort(
+      (a, b) => compare(along[a.frame - 1], along[b.frame - 1]) || a.frame - b.frame,
+    );
   });
 }
 

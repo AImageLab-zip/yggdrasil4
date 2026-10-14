@@ -337,7 +337,7 @@ export function AnnotateSection({
   };
   // Region answers on the reader's shapes and masks here, of the tasks they show (show-if).
   const regionSlots = parents.flatMap((parent) =>
-    regionFields(regionTasks(parent.taskId), slots, parent.id, registry, context)
+    regionFields(regionTasks(parent.taskId), slots, parent, registry, context)
       .filter(({ visible }) => visible)
       .flatMap(({ field }): (readonly [string, SlotState])[] => {
         const key = slotKey(field.id, parent.id);
@@ -347,7 +347,7 @@ export function AnnotateSection({
   );
   // Region answers hidden by show-if: their drafts are withdrawn when the section is submitted.
   const hiddenRegionSlots = parents.flatMap((parent) =>
-    regionFields(regionTasks(parent.taskId), slots, parent.id, registry, context)
+    regionFields(regionTasks(parent.taskId), slots, parent, registry, context)
       .filter(({ visible }) => !visible)
       .flatMap(({ field }): (readonly [string, SlotState])[] => {
         const key = slotKey(field.id, parent.id);
@@ -576,7 +576,7 @@ export function AnnotateSection({
     const regionValues = Object.fromEntries(
       tasks.map((task) => [task.id, slots.get(slotKey(task.id, id))?.value]),
     );
-    const inner = regionContext(context, id);
+    const inner = regionContext(context, region.parent);
     const name = parentNames.get(region.parent.key) ?? "";
     return (
       <section
@@ -636,7 +636,6 @@ export function AnnotateSection({
                   entry={entry}
                   states={shapesOf(task)}
                   shapes={shapes}
-                  session={session}
                   canWrite={canWrite}
                   required={required}
                   missing={showMissing && problem?.code === "required"}
@@ -670,6 +669,7 @@ export function AnnotateSection({
                   canWrite={canWrite}
                   taskName={taskName(task)}
                   onAdopt={(proposal) => shapes.adopt(proposal)}
+                  onShow={(proposal) => shapes.reveal(proposal)}
                   onVerdict={onVerdict}
                   reviews={reviews}
                   taken={shapes.taken}
@@ -769,11 +769,18 @@ export function AnnotateSection({
             <Button
               variant="primary"
               onPress={() => void submit()}
-              isDisabled={submitting || queued || (toSubmit.length === 0 && masks === null)}
+              // Hidden tasks' drafts alone still make Submit worth pressing: it deletes them.
+              isDisabled={
+                submitting ||
+                queued ||
+                (toSubmit.length === 0 && toWithdraw.length === 0 && masks === null)
+              }
               data-guide="submit-tasks"
             >
               <FormattedMessage
-                {...(allSubmitted && toSubmit.length === 0 ? messages.submitted : messages.submit)}
+                {...(allSubmitted && toSubmit.length === 0 && toWithdraw.length === 0
+                  ? messages.submitted
+                  : messages.submit)}
               />
             </Button>
           </div>

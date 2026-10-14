@@ -26,7 +26,13 @@ export function regionParents(
     const shape = info.shape !== undefined;
     const mask = !shape && isMask(info.taskId) && state.server?.id === state.id;
     if (shape || mask) {
-      parents.push({ key, taskId: info.taskId, id: state.id, targetId: info.target.id });
+      parents.push({
+        key,
+        taskId: info.taskId,
+        id: state.id,
+        targetId: info.target.id,
+        targetKind: info.target.kind,
+      });
     }
   }
   return parents;
@@ -68,24 +74,35 @@ export function slotAnswers(
   };
 }
 
-/** The region answers' context: the open item's path, down to the parent annotation. */
-export const regionContext = (context: FieldContext, parentId: string): FieldContext => ({
+/** What region answers' show-if needs of their parent: its ID and the target it lies on. */
+export type RegionOf = Pick<RegionParent, "id" | "targetId" | "targetKind">;
+
+/**
+ * The region answers' context: the open item's path, down to the parent annotation. A parent on
+ * an image puts that image in the path, so an asset-level condition reads the shape's own image,
+ * not the one the panel shows (WP-106).
+ */
+export const regionContext = (context: FieldContext, parent: RegionOf): FieldContext => ({
   ...context,
-  path: { ...context.path, annotation: parentId },
+  path: {
+    ...context.path,
+    ...(parent.targetKind === "asset" && { asset: parent.targetId }),
+    annotation: parent.id,
+  },
 });
 
-/** The region tasks of `parentId`, resolved against its answers (shown, required, problems). */
+/** The region tasks of `parent`, resolved against its answers (shown, required, problems). */
 export function regionFields(
   tasks: readonly Task[],
   slots: ReadonlyMap<string, SlotState>,
-  parentId: string,
+  parent: RegionOf,
   registry: PluginRegistry,
   context: FieldContext,
 ): ResolvedField[] {
   const values = Object.fromEntries(
-    tasks.map((task) => [task.id, slots.get(slotKey(task.id, parentId))?.value]),
+    tasks.map((task) => [task.id, slots.get(slotKey(task.id, parent.id))?.value]),
   );
-  return resolveFields(tasks, values, registry, regionContext(context, parentId));
+  return resolveFields(tasks, values, registry, regionContext(context, parent));
 }
 
 /** A shown region task a parent still needs before its section can be submitted. */
@@ -108,7 +125,7 @@ export function missingRegions(
   return parents.flatMap((parent) => {
     const tasks = tasksOf(parent.taskId);
     if (tasks.length === 0) return [];
-    return regionFields(tasks, slots, parent.id, registry, context)
+    return regionFields(tasks, slots, parent, registry, context)
       .filter(({ visible, problem }) => visible && problem?.code === "required")
       .map(({ field }) => ({ parent, task: field as Task }));
   });

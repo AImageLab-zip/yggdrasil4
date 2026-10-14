@@ -10,7 +10,15 @@ export interface UndoCommand {
   readonly label: string;
   readonly undo: () => void;
   readonly redo: () => void;
+  /**
+   * Commands with the same `merge` key pushed within {@link MERGE_MS} of each other are one entry
+   * (a run of arrow-key nudges): undo reverts the run, redo applies its end again.
+   */
+  readonly merge?: string;
 }
+
+/** How close together commands with the same `merge` key must come to be one entry. */
+export const MERGE_MS = 1000;
 
 export interface UndoState {
   readonly canUndo: boolean;
@@ -29,9 +37,27 @@ export class UndoStack {
   /** The histories of the scopes not in use. */
   private readonly others = new Map<string, { done: UndoCommand[]; undone: UndoCommand[] }>();
   private scope = "";
+  /** When the latest command was pushed (for `merge`). */
+  private pushedAt = Number.NEGATIVE_INFINITY;
 
-  /** Records a change that has already been made. Anything that was undone can no longer be redone. */
+  /**
+   * Records a change that has already been made. Anything that was undone can no longer be redone.
+   * A command that `merge`s with the latest one replaces it, keeping the latest one's `undo`.
+   */
   push(command: UndoCommand): void {
+    const now = Date.now();
+    const last = this.done.at(-1);
+    const merges =
+      command.merge !== undefined &&
+      last?.merge === command.merge &&
+      this.undone.length === 0 &&
+      now - this.pushedAt <= MERGE_MS;
+    this.pushedAt = now;
+    if (merges && last) {
+      this.done[this.done.length - 1] = { ...command, undo: last.undo };
+      this.changed();
+      return;
+    }
     this.done.push(command);
     this.undone.length = 0;
     this.changed();
@@ -45,6 +71,7 @@ export class UndoStack {
     const command = this.done.at(-1);
     if (!command) return undefined;
     command.undo();
+    this.pushedAt = Number.NEGATIVE_INFINITY;
     this.done.pop();
     this.undone.push(command);
     this.changed();
@@ -56,6 +83,7 @@ export class UndoStack {
     const command = this.undone.at(-1);
     if (!command) return undefined;
     command.redo();
+    this.pushedAt = Number.NEGATIVE_INFINITY;
     this.undone.pop();
     this.done.push(command);
     this.changed();
@@ -68,6 +96,7 @@ export class UndoStack {
    */
   use(scope: string): void {
     if (scope === this.scope) return;
+    this.pushedAt = Number.NEGATIVE_INFINITY;
     this.others.set(this.scope, { done: [...this.done], undone: [...this.undone] });
     const next = this.others.get(scope);
     this.others.delete(scope);

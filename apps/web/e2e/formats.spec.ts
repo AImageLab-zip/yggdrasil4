@@ -183,10 +183,21 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
   const files: [string, Uint8Array][] = [
     ["PAIR/phantom.hdr", hdr],
     ["PAIR/phantom.img", voxels],
-    // One data file per slice (the default subdimension, 2): 33 files.
-    ["SPLIT/phantom.nhdr", header("raw", ["data file: slice-%02d.raw 0 32 1"])],
+    // One data file per slice (the default subdimension, 2): 33 files, which a LIST names with
+    // an extension no format uses (WP-106: paired by name, not by extension).
+    [
+      "SPLIT/phantom.nhdr",
+      concat([
+        header("raw", ["data file: LIST"]),
+        ascii(
+          Array.from({ length: 33 }, (_, k) => `slice-${String(k).padStart(2, "0")}.dat\n`).join(
+            "",
+          ),
+        ),
+      ]),
+    ],
     ...Array.from({ length: 33 }, (_, k): [string, Uint8Array] => [
-      `SPLIT/slice-${String(k).padStart(2, "0")}.raw`,
+      `SPLIT/slice-${String(k).padStart(2, "0")}.dat`,
       voxels.subarray(k * slice, (k + 1) * slice),
     ]),
     ["HEX/phantom.nrrd", concat([header("hex"), ascii("\n"), ascii(hex)])],

@@ -694,6 +694,36 @@ describe("region answers (WP-55)", () => {
     ]);
   });
 
+  it("moves to the shape kept after a deletion elsewhere (Keep mine, WP-106)", async () => {
+    const parent = uuidv7();
+    const shape = session.add(box(parent), payload);
+    session.load([region(parent)], new Map(), []);
+    const key = slotKey("kind", parent);
+    session.change(key, { choice: "cyst" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(backend.server.size).toBe(2);
+    // Another device deletes the shape (and the server its region answer).
+    await backend.remove(backend.server.get(parent) as ServerAnnotation);
+    const moved = { ...payload, body: { label: "cyst" } };
+    session.change(shape, moved);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(session.get(shape)?.conflict?.reason).toBe("deleted");
+    session.resolve(shape, "mine");
+    await vi.advanceTimersByTimeAsync(300);
+    const now = session.get(shape)?.id ?? "";
+    expect(now).not.toBe(parent);
+    expect(backend.server.get(now)?.body).toEqual(moved);
+    expect(session.get(key)).toBeUndefined();
+    expect(session.get(slotKey("kind", now))).toMatchObject({
+      dirty: false,
+      value: { choice: "cyst" },
+    });
+    const answers = [...backend.server.values()].filter((a) => backend.tasks.get(a.id) === "kind");
+    expect(answers.map((a) => [backend.targets.get(a.id), a.body])).toEqual([
+      [now, { choice: "cyst" }],
+    ]);
+  });
+
   it("submits a shape before its region answers", async () => {
     const parent = uuidv7();
     const shape = session.add(box(parent), payload);

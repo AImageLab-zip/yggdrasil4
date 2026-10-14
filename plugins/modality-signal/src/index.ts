@@ -5,6 +5,7 @@ import type { ModalityDescriptor } from "@yggdrasil/specs";
 import deid from "../deid.json" with { type: "json" };
 import descriptor from "../descriptor.json" with { type: "json" };
 import { SIGNAL_INGEST } from "./ingest.ts";
+import { signalSamples } from "./sample.ts";
 
 /**
  * `ygg.signal@1`: physiological signals (spec §5, WP-91) from DICOM waveforms, EDF and BDF files
@@ -21,4 +22,5 @@ export const signal: ModalityPlugin = {
       name: "ygg.signal ingest",
     }),
   viewers: { waveform: SignalViewer },
+  previewSamples: signalSamples,
 };

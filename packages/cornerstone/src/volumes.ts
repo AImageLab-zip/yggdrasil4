@@ -21,6 +21,7 @@ import {
   uncacheImage,
 } from "./loader.ts";
 import type { VolumeReply, VolumeRequest } from "./volume.worker.ts";
+import { readVolumeLayout } from "./volumeFile.ts";
 
 export interface Volume {
   readonly volumeId: string;
@@ -106,14 +107,40 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
   }
 }
 
+/** Files of several volumes kept for switching between them, up to this size (WP-106). */
+export const KEPT_FILE_BYTES = 512 * 1024 * 1024;
+
+/**
+ * The latest file of several volumes (a 4D NIfTI) read, decrypted, so that switching to another
+ * of its volumes reads it from memory instead of decrypting it again. One file; plaintext in
+ * memory only, dropped with {@link forgetVolumeFiles} when the keys lock.
+ */
+let kept: { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> } | undefined;
+
+/** Drops the kept file (the keys locked). */
+export function forgetVolumeFiles(): void {
+  kept = undefined;
+}
+
 async function local(asset: ViewerAsset, read: ViewerData["read"], index: number): Promise<Volume> {
-  const bytes = await read(asset.id);
+  const cached = kept?.id === asset.id ? kept.bytes : undefined;
+  const bytes = cached ?? (await read(asset.id));
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+  // The worker takes the buffer it parses: a file kept for switching goes as a copy.
+  const several = async () => {
+    try {
+      return (await readVolumeLayout(bytes, asset.meta.format)).volumes > 1;
+    } catch {
+      return false;
+    }
+  };
+  const keep = cached !== undefined || (bytes.byteLength <= KEPT_FILE_BYTES && (await several()));
   const reply = await parse({
-    bytes: whole ? bytes.buffer : bytes.slice().buffer,
+    bytes: whole && !keep ? bytes.buffer : bytes.slice().buffer,
     format: asset.meta.format,
     volume: index,
   });
+  if (reply.ok && reply.volume.volumes > 1 && keep) kept = { id: asset.id, bytes };
   if (!reply.ok) {
     console.error(reply.message);
     throw new VolumeLoadError(reply.code as VolumeErrorCode);

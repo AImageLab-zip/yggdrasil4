@@ -5,6 +5,7 @@ import type { ModalityDescriptor } from "@yggdrasil/specs";
 import deid from "../deid.json" with { type: "json" };
 import descriptor from "../descriptor.json" with { type: "json" };
 import { MESH_INGEST } from "./ingest.ts";
+import { meshSamples } from "./sample.ts";
 
 /**
  * `ygg.mesh@1`: surface meshes (spec §5, WP-90) from STL, PLY and OBJ files. The mesh viewer
@@ -21,4 +22,5 @@ export const mesh: ModalityPlugin = {
       name: "ygg.mesh ingest",
     }),
   viewers: { mesh: MeshViewer },
+  previewSamples: meshSamples,
 };

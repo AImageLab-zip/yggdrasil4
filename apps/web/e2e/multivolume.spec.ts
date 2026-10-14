@@ -263,10 +263,18 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     };
     await shows(0);
 
+    // Switching reads the file kept in memory: nothing more from storage (WP-106).
+    const fetched: string[] = [];
+    const watch = (request: { url(): string }) => {
+      if (request.url().startsWith(STORAGE_ORIGIN)) fetched.push(request.url());
+    };
+    page.on("request", watch);
     await tabToSelector(page);
     await pickWithKeyboard(page, "Volume 3");
     await expectVolume(page, 2, "Volume 3");
     await shows(2);
+    page.off("request", watch);
+    expect(fetched).toEqual([]);
 
     await page.reload();
     await unlockAgain(page);

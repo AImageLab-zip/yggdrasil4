@@ -14,7 +14,7 @@ import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { testReviews } from "./reviews.ts";
-import { AnnotationSession, type Backend } from "./session.ts";
+import { AnnotationSession, type Backend, SaveError } from "./session.ts";
 import { useWorkspaceShapes } from "./shapes.ts";
 import type { Section } from "./tasks.ts";
 
@@ -41,8 +41,6 @@ const tasks: Task[] = [
 ];
 const seriesId = uuidv7();
 const READER = uuidv7();
-const section: Section = { level: "series", target: { kind: "series", id: seriesId }, tasks };
-const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
 const point = (x: number): Selector => ({
   space: "patient-LPS",
   frameOfReference: "series",
@@ -122,8 +120,18 @@ function backend() {
 function renderShapes(
   session: AnnotationSession,
   undo: UndoStack,
-  { annotations = [], review = false }: { annotations?: OpenedAnnotation[]; review?: boolean } = {},
+  {
+    annotations = [],
+    review = false,
+    items = tasks,
+  }: { annotations?: OpenedAnnotation[]; review?: boolean; items?: Task[] } = {},
 ) {
+  const manifest = { manifestVersion: 1, modalities: [], tasks: items } as never;
+  const section: Section = {
+    level: "series",
+    target: { kind: "series", id: seriesId },
+    tasks: items,
+  };
   const layer: { current?: ShapeLayer } = {};
   const Host = () => {
     const shapes = useWorkspaceShapes({
@@ -148,7 +156,7 @@ function renderShapes(
         slots={session.getSnapshot()}
         session={session}
         registry={registry}
-        context={{ items: tasks, path: { series: seriesId }, answer: () => undefined }}
+        context={{ items, path: { series: seriesId }, answer: () => undefined }}
         mine={new Map()}
         canWrite
         active={undefined}
@@ -263,6 +271,128 @@ describe("relabelling (WP-59)", () => {
       undo.undo();
     });
     expect(layer.current?.shapes[0]).toMatchObject({ label: "Spine" });
+    session.dispose();
+  }, 20_000);
+});
+
+describe("relabelling from a long label list (WP-77, WP-106)", () => {
+  it("filters more than eight labels as one types, and relabels with the pick", async () => {
+    const anatomy = [
+      "Liver",
+      "Spleen",
+      "Pancreas",
+      "Left kidney",
+      "Right kidney",
+      "Aorta",
+      "Stomach",
+      "Gallbladder",
+      "Duodenum",
+      "Left adrenal gland",
+    ];
+    const first = tasks[0] as Task;
+    const many: Task[] = [
+      {
+        ...first,
+        config: {
+          labels: anatomy.map((name, n) => ({
+            id: `l${n}`,
+            name,
+            color: `#${(0x203040 + n * 0x101010).toString(16).toUpperCase()}`,
+          })),
+        },
+      },
+    ];
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const undo = new UndoStack();
+    const { layer, container } = renderShapes(session, undo, { items: many });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Spleen" }));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const edit = container.querySelector('[data-guide="shape-edit"]') as HTMLElement;
+    // Ten labels: a combo box, not a select.
+    const box = within(edit).getByRole("combobox", { name: "Label" });
+    expect(within(edit).queryByRole("button", { name: /^Label/ })).toBeNull();
+    expect((box as HTMLInputElement).value).toBe("Spleen");
+    await user.clear(box);
+    await user.type(box, "kid");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Left kidney", "Right kidney"]);
+    await user.click(screen.getByRole("option", { name: "Right kidney" }));
+    expect(layer.current?.shapes[0]).toMatchObject({ label: "Right kidney" });
+    await waitFor(() => expect(api.revise).toHaveBeenCalled(), { timeout: 5000 });
+    expect(api.revise.mock.calls.at(-1)?.[2]).toEqual({
+      body: { label: "l4" },
+      selector: point(1),
+    });
+    await expectNoAxeViolations();
+    act(() => {
+      undo.undo();
+    });
+    expect(layer.current?.shapes[0]).toMatchObject({ label: "Spleen" });
+    session.dispose();
+  }, 20_000);
+});
+
+describe("a hole in progress (WP-106)", () => {
+  it("goes when the reader takes the saved version of its polygon", async () => {
+    const first = tasks[0] as Task;
+    const outlines: Task[] = [{ ...first, id: "outline", type: "ygg.geometry.polygon@1" }];
+    const ring = (size: number): Selector => ({
+      space: "patient-LPS",
+      frameOfReference: "series",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [0, 0, 3],
+            [size, 0, 3],
+            [size, size, 3],
+            [0, size, 3],
+            [0, 0, 3],
+          ],
+        ],
+      },
+    });
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const undo = new UndoStack();
+    const { layer, container } = renderShapes(session, undo, { items: outlines });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Spine" }));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, ring(10)));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const key = layer.current?.shapes[0]?.key ?? "";
+    // A hole in progress, then another device changes the polygon.
+    await user.click(screen.getByRole("button", { name: "Cut a hole" }));
+    expect(layer.current?.tool?.hole).toBe(key);
+    act(() =>
+      layer.current?.sketch({ kind: "series", id: seriesId }, "Polygon", [
+        [2, 2, 3],
+        [4, 2, 3],
+      ]),
+    );
+    expect(layer.current?.sketches).toHaveLength(1);
+    const created = await api.create.mock.results[0]?.value;
+    const theirs = {
+      ...created,
+      revision: 2,
+      body: { body: { label: "spine" }, selector: ring(20) },
+    };
+    api.revise.mockRejectedValueOnce(new SaveError("conflict", "revision-conflict"));
+    api.fetchMine.mockResolvedValue(theirs);
+    act(() => layer.current?.change(key, ring(12)));
+    const saved = await screen.findByRole(
+      "button",
+      { name: "Use the saved one" },
+      { timeout: 5000 },
+    );
+    expect(container.querySelector('[data-guide="annotation-conflict"]')).toBeTruthy();
+    await user.click(saved);
+    expect(layer.current?.shapes[0]?.selector).toEqual(ring(20));
+    expect(layer.current?.sketches).toHaveLength(0);
+    expect(layer.current?.tool).toBeNull();
     session.dispose();
   }, 20_000);
 });

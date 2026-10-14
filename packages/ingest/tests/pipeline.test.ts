@@ -435,10 +435,12 @@ describe("more formats (WP-68)", () => {
     file("P2/split-2.raw", voxels.subarray(4)),
     file(
       "P2/listed.nhdr",
-      concat([nhdr(["encoding: raw", "data file: LIST"]), ascii("a.raw\nb.raw\n")]),
+      concat([nhdr(["encoding: raw", "data file: LIST"]), ascii("a.dat\nb.bin\n")]),
     ),
-    file("P2/a.raw", voxels.subarray(0, 4)),
-    file("P2/b.raw", voxels.subarray(4)),
+    // A LIST names files of any extension (WP-106); a file no header names is refused.
+    file("P2/a.dat", voxels.subarray(0, 4)),
+    file("P2/b.bin", voxels.subarray(4)),
+    file("P2/stray.dat", voxels.subarray(4)),
     file("P2/hex.nrrd", concat([nhdr(["encoding: hex"]), ascii("\n0102030405060708\n")])),
     file("P3/packed.nhdr", nhdr(["encoding: bzip2", "data file: packed.raw.bz2"])),
     file("P3/packed.raw.bz2", ascii("BZh9")),
@@ -450,6 +452,7 @@ describe("more formats (WP-68)", () => {
     expect(rejected).toEqual(
       [
         { file: index("P1/lonely.img"), code: "nifti-pair" },
+        { file: index("P2/stray.dat"), code: "format" },
         { file: index("P3/packed.nhdr"), code: "nrrd-bzip2" },
         { file: index("P3/packed.raw.bz2"), code: "nrrd-bzip2" },
       ].sort((a, b) => a.file - b.file),
@@ -463,7 +466,7 @@ describe("more formats (WP-68)", () => {
       [index("P2/split.nhdr"), index("P2/split-1.raw"), index("P2/split-2.raw")],
     ]);
     expect(byLabel(series, "listed.nhdr").assets).toEqual([
-      [index("P2/listed.nhdr"), index("P2/a.raw"), index("P2/b.raw")],
+      [index("P2/listed.nhdr"), index("P2/a.dat"), index("P2/b.bin")],
     ]);
   });
 

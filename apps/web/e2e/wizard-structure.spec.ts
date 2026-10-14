@@ -256,6 +256,29 @@ test("the workspace preview follows the draft, on sample images only", async ({ 
   await expect(panel.locator('[data-guide="preview-task-tumour"]')).toBeVisible();
   await expectNoViolations(page);
 
+  // Plugins declare their own samples (WP-106): a mesh and a signal recording.
+  await goToStep(page, "modalities", "Modalities");
+  const teeth = await addModality(page, "Surface mesh");
+  await teeth.getByRole("textbox", { name: "Display name" }).fill("Teeth");
+  await teeth.getByRole("textbox", { name: "ID", exact: true }).first().fill("teeth");
+  const eeg = await addModality(page, "Signals (ECG, EEG)");
+  await eeg.getByRole("textbox", { name: "Display name" }).fill("EEG");
+  await eeg.getByRole("textbox", { name: "ID", exact: true }).first().fill("eeg");
+  const entries = preview.locator('[data-guide="preview-entries"]');
+  await entries.getByText("Teeth", { exact: true }).click();
+  await expect(preview.locator('[data-guide="mesh-viewer"]')).toHaveAttribute(
+    "data-state",
+    "ready",
+    { timeout: 30_000 },
+  );
+  await entries.getByText("EEG", { exact: true }).click();
+  await expect(preview.locator('[data-guide="signal-viewer"]')).toHaveAttribute(
+    "data-state",
+    "ready",
+    { timeout: 30_000 },
+  );
+  await expect(preview.locator('[data-guide="signal-viewer"]')).toContainText("of 0:10.000");
+
   // The preview stays open across steps (a device preference), and reads nothing of the project.
   await goToStep(page, "structure", "Data structure");
   await expect(page.locator('[data-guide="workspace-preview-shell"]')).toBeVisible();

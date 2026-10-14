@@ -4,7 +4,7 @@
  * the upload's files once (`open`) and are terminated when the upload is done with them.
  */
 
-import { dicomModality } from "@yggdrasil/ingest/accept";
+import { dicomModality, isNrrd } from "@yggdrasil/ingest/accept";
 import {
   type AcceptRule,
   type AssetReview,
@@ -24,6 +24,8 @@ import { type PlanSeries, planSeries } from "./plan.ts";
 
 /** A file to upload, with its path from the picked or dropped folder (or its bare name). */
 export type UploadFile = DroppedFile;
+
+const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
 /** Leading bytes read from each file for the accept rules, at most. */
 const MAX_HEAD = 64 * 1024;
@@ -169,6 +171,13 @@ export class IngestHost {
     return { unrouted: "format" };
   }
 
+  /** Whether `file`, routed to plugin `ref`, is an NRRD header that plugin takes. */
+  private async nrrdHeader(ref: string, file: File): Promise<boolean> {
+    const plugin = this.plugins.find((candidate) => candidate.ref === ref);
+    if (!plugin?.rules.some((rule) => rule.format === "nrrd")) return false;
+    return isNrrd(new Uint8Array(await file.slice(0, 7).arrayBuffer()));
+  }
+
   /**
    * Routes the files and scans them, replacing the workers of an earlier scan. `onProgress`
    * hears how many of the files are done (routed elsewhere, or scanned by their plugin).
@@ -184,15 +193,33 @@ export class IngestHost {
     let unrouted = 0;
     let scanned = 0;
     const report = () => onProgress?.(unrouted + scanned, files.length);
+    /** Files no plugin takes; a detached NRRD header in their folder may name them. */
+    const unknown: UploadFile[] = [];
+    /** Folders holding an NRRD header, and the plugin taking it. */
+    const nrrdFolders = new Map<string, string>();
     for (const upload of files) {
       const ref = await this.route(upload.file);
-      if (typeof ref === "string") routed.set(ref, [...(routed.get(ref) ?? []), upload]);
+      if (typeof ref === "string") {
+        routed.set(ref, [...(routed.get(ref) ?? []), upload]);
+        if (await this.nrrdHeader(ref, upload.file)) nrrdFolders.set(folderOf(upload.path), ref);
+      } else if (ref.unrouted === "format") unknown.push(upload);
       else {
-        if (ref.unrouted === "format") unrecognized.push(upload.file);
-        else rejected.push({ file: upload.file, code: ref.unrouted });
+        rejected.push({ file: upload.file, code: ref.unrouted });
         unrouted++;
         report();
       }
+    }
+    for (const upload of unknown) {
+      // An NRRD's `data file: LIST` names files of any extension (WP-106): its plugin's scan
+      // pairs them with the header, or refuses them as of an unknown format.
+      const ref = nrrdFolders.get(folderOf(upload.path));
+      if (ref !== undefined) {
+        routed.set(ref, [...(routed.get(ref) ?? []), upload]);
+        continue;
+      }
+      unrecognized.push(upload.file);
+      unrouted++;
+      report();
     }
     const series: PlanSeries[] = [];
     for (const { ref, plugin } of this.plugins) {

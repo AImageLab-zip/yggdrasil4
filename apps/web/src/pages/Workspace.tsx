@@ -691,8 +691,41 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     if (shapeArmed) disarmBrush();
   }, [shapeArmed]);
 
+  // A queue item offered for a region task: its first shape lacking the answer is selected once
+  // the item is open, so the answer's controls are on screen (WP-106).
+  const [selectPending, setSelectPending] = useState<string | null>(null);
+  const { pending: pendingShapes, select: selectShape } = shapes;
+  const selectedShape = shapes.layer.selected;
+  useEffect(() => {
+    if (selectPending === null || selectPending !== onScreen) return;
+    // Only once the patient's annotations are loaded, and not a shape whose answer is saved
+    // there: until the session holds them, every shape looks unanswered.
+    const saved = annotations.data;
+    if (!saved) return;
+    const answered = (parentId: string) =>
+      saved.some(
+        ({ row }) =>
+          row.deletedAt === null &&
+          row.target.kind === "annotation" &&
+          row.target.id === parentId &&
+          row.provenance.actor.kind === "user" &&
+          row.provenance.actor.id === userId,
+      );
+    const first = [...pendingShapes].find((key) => {
+      const state = session.get(key);
+      return state?.info.target.id === selectPending && !answered(state.id);
+    });
+    if (first === undefined) return;
+    setSelectPending(null);
+    if (selectedShape === null) selectShape(first);
+  }, [selectPending, onScreen, pendingShapes, selectedShape, annotations.data]);
+
   const openQueued = (next: NextItem) => {
     setQueued({ after: next.after, target: next.target.id });
+    const regionTask = next.tasks.some(
+      (ref) => manifest?.tasks.find((task) => task.id === ref.split("@")[0])?.level === "region",
+    );
+    setSelectPending(regionTask ? next.target.id : null);
     const id = next.seriesId ?? next.studyId ?? next.patientId;
     void navigate({ search: { item: id, ...(next.assetId && { asset: next.assetId }) } });
   };

@@ -422,7 +422,15 @@ test("Next item offers a series while a box there lacks its required region answ
   await place().ready(page);
   await expect(page.locator('[data-guide="queue-empty"]')).toHaveCount(0);
   await expect(shapeItem(page, id)).toHaveAttribute("data-pending", "true");
-  await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
+  // A box lacking the answer is selected: its region task is on screen (WP-106). Earlier tests
+  // may have left others lacking it too.
+  await expect(
+    page.locator('[data-guide="shape-item"][data-pending="true"][data-selected="true"]'),
+  ).toHaveCount(1);
+  if ((await shapeItem(page, id).getAttribute("data-selected")) !== "true") {
+    await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
+  }
+  await expect(shapeItem(page, id)).toHaveAttribute("data-selected", "true");
   await pick(page, "Cyst");
   await saved(page);
   await expect.poll(async () => (await answers())[id], { timeout: 30_000 }).toBe("cyst");

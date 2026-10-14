@@ -7,8 +7,8 @@ import { Badge, Button, Menu, MenuItem, MenuTrigger, Select, SelectItem } from "
 import { missingSeries } from "@yggdrasil/upload/structure";
 import { Merge, Split } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { canMerge, mergeInStudy, type SplitBy, splitChoices, splitInStudy } from "./grouping.ts";
-import { included, type PlanSeries, type PlanStudy } from "./plan.ts";
+import { canMerge, mergeInPatient, type SplitBy, splitChoices, splitInStudy } from "./grouping.ts";
+import { included, type PlanPatient, type PlanSeries, type PlanStudy } from "./plan.ts";
 
 const messages = defineMessages({
   timepoint: { id: "upload.study.timepoint", defaultMessage: "Timepoint" },
@@ -37,6 +37,10 @@ const studyMessage = defineMessage<{ n: number }>({
 const seriesMessage = defineMessage<{ label: string; modality: string; count: number }>({
   id: "upload.patient.series",
   defaultMessage: "{label} · {modality} · {count, plural, one {# file} other {# files}}",
+});
+const otherStudyMessage = defineMessage<{ n: number; series: string }>({
+  id: "upload.study.mergeOtherStudy",
+  defaultMessage: "Study {n} · {series}",
 });
 const missingMessage = defineMessage<{ series: string }>({
   id: "upload.study.missing",
@@ -91,6 +95,9 @@ export interface StudyAssignmentProps {
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
   readonly onChange: (update: (study: PlanStudy) => PlanStudy) => void;
+  /** The study's patient: series of its other studies can be merged into this one's (WP-106). */
+  readonly patient: PlanPatient;
+  readonly onPatientChange: (update: (patient: PlanPatient) => PlanPatient) => void;
 }
 
 /** A split choice as a menu key: `file`, or `attribute:<name>`. */
@@ -99,17 +106,31 @@ const splitKey = (by: SplitBy) => (by.kind === "file" ? "file" : `attribute:${by
 /** Merge and split controls of one series (WP-70), shown when they have something to offer. */
 function Regroup({
   series,
-  study,
+  patient,
   entries,
   onChange,
+  onPatientChange,
 }: {
   readonly series: PlanSeries;
-  readonly study: PlanStudy;
+  readonly patient: PlanPatient;
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly onChange: StudyAssignmentProps["onChange"];
+  readonly onPatientChange: StudyAssignmentProps["onPatientChange"];
 }) {
   const intl = useIntl();
-  const targets = study.series.filter((other) => canMerge(series, other));
+  // This study's series first, then the other studies' (named with their study).
+  const own = patient.studies.find((study) => study.series.some(({ key }) => key === series.key));
+  const targets = [
+    ...(own ? [own] : []),
+    ...patient.studies.filter((study) => study !== own),
+  ].flatMap((study) =>
+    study.series
+      .filter((other) => canMerge(series, other))
+      .map((other) => ({
+        other,
+        study: study === own ? undefined : patient.studies.indexOf(study) + 1,
+      })),
+  );
   const choices = splitChoices(series);
   return (
     <>
@@ -122,18 +143,23 @@ function Regroup({
           <Menu
             aria-label={intl.formatMessage(messages.mergeMenu)}
             onAction={(key) =>
-              onChange((current) => mergeInStudy(current, series.key, String(key)))
+              onPatientChange((current) => mergeInPatient(current, series.key, String(key)))
             }
           >
-            {targets.map((other) => (
-              <MenuItem key={other.key} id={other.key} data-guide="upload-merge-target">
-                {intl.formatMessage(seriesMessage, {
-                  label: other.scanned.label,
-                  modality: assignmentName(entries, other.modality, other.sequence),
-                  count: other.scanned.assets.length,
-                })}
-              </MenuItem>
-            ))}
+            {targets.map(({ other, study }) => {
+              const text = intl.formatMessage(seriesMessage, {
+                label: other.scanned.label,
+                modality: assignmentName(entries, other.modality, other.sequence),
+                count: other.scanned.assets.length,
+              });
+              return (
+                <MenuItem key={other.key} id={other.key} data-guide="upload-merge-target">
+                  {study === undefined
+                    ? text
+                    : intl.formatMessage(otherStudyMessage, { n: study, series: text })}
+                </MenuItem>
+              );
+            })}
           </Menu>
         </MenuTrigger>
       )}
@@ -164,7 +190,15 @@ function Regroup({
   );
 }
 
-export function StudyAssignment({ study, n, entries, structure, onChange }: StudyAssignmentProps) {
+export function StudyAssignment({
+  study,
+  n,
+  entries,
+  structure,
+  onChange,
+  patient,
+  onPatientChange,
+}: StudyAssignmentProps) {
   const intl = useIntl();
   const timepoints = structure?.timepoints ?? [];
   const setSeries = (key: string, update: (series: PlanSeries) => PlanSeries) =>
@@ -272,7 +306,13 @@ export function StudyAssignment({ study, n, entries, structure, onChange }: Stud
                   ))}
                 </Select>
               )}
-              <Regroup series={series} study={study} entries={entries} onChange={onChange} />
+              <Regroup
+                series={series}
+                patient={patient}
+                entries={entries}
+                onChange={onChange}
+                onPatientChange={onPatientChange}
+              />
             </li>
           );
         })}

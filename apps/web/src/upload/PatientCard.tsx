@@ -150,6 +150,8 @@ export function PatientCard({
                   studies: current.studies.map((s) => (s.key === study.key ? update(s) : s)),
                 }))
               }
+              patient={patient}
+              onPatientChange={onChange}
             />
           ))}
         </div>

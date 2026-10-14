@@ -336,18 +336,52 @@ function frameOf(imageId: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/**
+ * An image of the `ygg:` scheme that could not be read or decoded. The viewers show it (through
+ * Cornerstone's `IMAGE_LOAD_ERROR`); `cause` is what failed.
+ */
+export class FrameLoadError extends Error {
+  readonly imageId: string;
+  constructor(imageId: string, cause: unknown) {
+    super(`${imageId} did not load: ${cause instanceof Error ? cause.message : String(cause)}`, {
+      cause,
+    });
+    this.name = "FrameLoadError";
+    this.imageId = imageId;
+  }
+}
+
+/**
+ * Cornerstone's cache keeps a promise chained on each image's load that re-throws a failure and
+ * that nothing awaits, so a frame that fails to load is also an unhandled rejection. The viewers
+ * already report it: this listener marks those rejections handled (WP-106), and only those.
+ */
+export function quietFrameLoadErrors(event: PromiseRejectionEvent): void {
+  if (event.reason instanceof FrameLoadError) {
+    event.preventDefault();
+    console.warn(event.reason.message);
+  }
+}
+
 /** Registers the scheme and the pictures' metadata provider; once per page. */
 export function registerYggLoader(): void {
   imageLoader.registerImageLoader(SCHEME, (imageId, options) => {
-    const { mediaType } = source(assetOf(imageId));
-    const promise =
-      mediaType === "application/dicom"
+    const load = async () => {
+      const { mediaType } = source(assetOf(imageId));
+      return mediaType === "application/dicom"
         ? loadDicom(imageId, options ?? {})
         : mediaType.startsWith("video/")
           ? loadVideoFrame(imageId)
           : loadPicture(imageId);
+    };
+    const promise = load().catch((error: unknown) => {
+      throw new FrameLoadError(imageId, error);
+    });
     return { promise };
   });
+  if (typeof window !== "undefined") {
+    window.addEventListener("unhandledrejection", quietFrameLoadErrors);
+  }
   metaData.addProvider((type: string, imageId: string) => {
     if (!imageId.startsWith(`${SCHEME}:`)) return undefined;
     if (type === Enums.MetadataModules.IMAGE_PLANE) {

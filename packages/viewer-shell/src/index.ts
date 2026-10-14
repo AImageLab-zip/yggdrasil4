@@ -54,6 +54,7 @@ export {
   type ShapeLayer,
   ShapeLayerContext,
   ShapePlacers,
+  ShapeRevealers,
   type ShapeSketch,
   type SketchGeometry,
   useShapeLayer,
@@ -88,7 +89,7 @@ export {
   type ViewerSlotProps,
   viewerLayouts,
 } from "./slots.tsx";
-export { type UndoCommand, UndoStack, type UndoState } from "./undo.ts";
+export { MERGE_MS, type UndoCommand, UndoStack, type UndoState } from "./undo.ts";
 export {
   annotationFrames,
   timecode,

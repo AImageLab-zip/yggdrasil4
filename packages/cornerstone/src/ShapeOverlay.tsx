@@ -59,6 +59,7 @@ import {
   moveTo,
   nudge as nudgeShape,
   type PixelFrame,
+  selectorCentre,
   type ViewPlane,
   type ViewShape,
   viewShape,
@@ -183,6 +184,11 @@ export interface ShapeView {
    * the view's image, the frame being the image's (a slide's plane).
    */
   readonly seriesImage?: boolean;
+  /**
+   * Moves the view so that world position `world` is on screen (its slice; WP-106), true when it
+   * did. Views without slices of the patient (pictures) have none.
+   */
+  readonly goTo?: (world: Vec3) => boolean;
 }
 
 /** The gesture a shape kind is drawn with. */
@@ -666,8 +672,8 @@ function Overlay({
   const kindOf = (shape: Shape): ShapeKind =>
     shape.kind ?? DEFAULT_KINDS[shape.selector.geometry?.type ?? "Point"];
   /** Saves a shape's new selector, measured again. */
-  const changeShape = (shape: Shape, selector: Selector) =>
-    layer.change(shape.key, selector, measured(selector, kindOf(shape), shape.target));
+  const changeShape = (shape: Shape, selector: Selector, how?: "nudge") =>
+    layer.change(shape.key, selector, measured(selector, kindOf(shape), shape.target), how);
 
   // The latest values for the native listeners and key handlers below.
   const current = useRef({
@@ -760,7 +766,8 @@ function Overlay({
     const { pick: now, editable: item, changeShape: change } = current.current;
     if (!now || !item) return false;
     setPicked(null);
-    change(item.shape, moveTo(item.view, now.handle, world));
+    const selector = moveTo(item.view, now.handle, world);
+    if (selector) change(item.shape, selector);
     return true;
   };
 
@@ -867,7 +874,9 @@ function Overlay({
         target === "centre" ? item.view.centre : (item.view.handles[target] ?? item.view.centre);
       const [x, y] = project(from);
       const at = current.current.canvasWorld;
-      change(item.shape, nudgeShape(item.view, target, sub(at(x + dx, y + dy), at(x, y))));
+      const selector = nudgeShape(item.view, target, sub(at(x + dx, y + dy), at(x, y)));
+      // Nudges coalesce into one undo entry while they follow each other (WP-106).
+      if (selector) change(item.shape, selector, "nudge");
     },
     removePicked: () => {
       const { editable: item, pick: now, changeShape: change } = current.current;
@@ -892,6 +901,15 @@ function Overlay({
   const editing = editable !== undefined;
   useEffect(() => drafts.report(handle, editing), [drafts, handle, editing]);
   useEffect(() => layer.placers?.join(() => handle.place()), [layer.placers, handle]);
+  // The host asks the views to show a shape (a proposal from the task panel, WP-106).
+  useEffect(
+    () =>
+      layer.revealers?.join((selector) => {
+        const centre = selectorCentre(selector, view.volume?.() ?? null);
+        return centre !== undefined && (view.goTo?.(centre) ?? false);
+      }),
+    [layer.revealers, view],
+  );
 
   // Drawing takes the primary button before Cornerstone's tools see it; the other buttons and
   // the wheel stay theirs, so the reader can pan, zoom and scroll while drawing. A finger draws as

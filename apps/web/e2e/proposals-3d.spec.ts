@@ -263,6 +263,12 @@ test("a processor's 3D box shows on each slice it spans while annotating, and is
   await expect(item).toContainText("Detector 1.0.0");
   await expect(item.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
   await expectNoViolations(page);
+  // "Show in the view" brings its slice back (WP-106).
+  await axialAt(page, 15);
+  await expect(inView(page, "axial", proposed)).toHaveCount(0);
+  await item.locator('[data-guide="proposal-show"]').click();
+  await expect.poll(async () => (await hook.focalPoint("axial"))[2]).toBeCloseTo(0, 0);
+  await expect(inView(page, "axial", proposed)).toHaveCount(1);
   await item.locator('[data-guide="proposal-adopt"]').click();
 
   // The reader's own box replaces it in the viewer, selected, with the same voxels.

@@ -154,6 +154,8 @@ const noShapes: WorkspaceShapes = {
   select: () => {},
   relabel: () => {},
   cutHole: () => {},
+  resolve: () => {},
+  reveal: () => {},
   place: () => false,
   pending: new Set(),
   taken: new Set(),
@@ -243,6 +245,46 @@ describe("AnnotateSection", () => {
     await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(2));
     expect(api.create).toHaveBeenCalledTimes(2);
     expect(api.create.mock.calls.map((call) => call[3])).toEqual(["submitted", "submitted"]);
+    session.dispose();
+  });
+
+  it("deletes a hidden task's draft even when every shown answer is submitted (WP-106)", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const stamp = new Date().toISOString();
+    const finding: ServerAnnotation = {
+      id: uuidv7(),
+      revision: 1,
+      status: "submitted",
+      body: { choice: "normal" },
+      updatedAt: stamp,
+    };
+    // Written on another device while "Lesion" was chosen there, then hidden.
+    const description: ServerAnnotation = {
+      id: uuidv7(),
+      revision: 1,
+      status: "draft",
+      body: { text: "Hyperdense" },
+      updatedAt: stamp,
+    };
+    session.load(
+      slotsOf(manifest, [section]),
+      new Map([
+        [FINDING, finding],
+        [slotKey("description", seriesId), description],
+      ]),
+      [],
+    );
+    renderSection(session);
+    const user = userEvent.setup();
+    expect(screen.queryByRole("textbox", { name: "Lesion description" })).toBeNull();
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    await user.click(submit);
+    await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1));
+    expect(api.remove.mock.calls[0]?.[0]).toMatchObject({ id: description.id });
+    expect(api.submit).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submitted." })).toBeTruthy());
     session.dispose();
   });
 

@@ -2,7 +2,7 @@ import type { ScannedSeries } from "@yggdrasil/plugin-api";
 import { describe, expect, it } from "vitest";
 import {
   canMerge,
-  mergeInStudy,
+  mergeInPatient,
   mergeSeries,
   regroup,
   splitChoices,
@@ -37,12 +37,14 @@ const echoes = series("e", [0, 1, 2, 3], {
 });
 
 describe("merging series", () => {
-  it("needs the same plugin, format, patient, study and a shared entry", () => {
+  it("needs the same plugin, format, patient and a shared entry", () => {
     const a = series("a", [0, 1]);
     expect(canMerge(a, series("b", [2]))).toBe(true);
     expect(canMerge(a, a)).toBe(false);
     expect(canMerge(a, series("b", [2], { format: "nifti" }))).toBe(false);
-    expect(canMerge(a, series("b", [2], { study: "S2" }))).toBe(false);
+    // Across the patient's studies (WP-106), never across patients.
+    expect(canMerge(a, series("b", [2], { study: "S2" }))).toBe(true);
+    expect(canMerge(a, series("b", [2], { patient: "MRN-2" }))).toBe(false);
     expect(canMerge(a, series("b", [2], { entries: ["xray"] }))).toBe(false);
     expect(canMerge(a, { ...series("b", [2]), plugin: "ygg.image2d@1" })).toBe(false);
   });
@@ -80,11 +82,37 @@ describe("merging series", () => {
   it("merges within a study, where the first series was", () => {
     const [patient] = planFromScan([series("a", [0]), series("b", [1]), series("c", [2])]);
     const study = patient?.studies[0];
-    if (!study) throw new Error("no study");
+    if (!patient || !study) throw new Error("no study");
     const [first, second, third] = study.series;
     if (!first || !second || !third) throw new Error("no series");
-    const merged = mergeInStudy(study, third.key, first.key);
-    expect(merged.series.map(({ scanned }) => scanned.assets)).toEqual([[[1]], [[2], [0]]]);
+    const merged = mergeInPatient(patient, third.key, first.key);
+    expect(merged.studies[0]?.series.map(({ scanned }) => scanned.assets)).toEqual([
+      [[1]],
+      [[2], [0]],
+    ]);
+  });
+
+  it("merges across a patient's studies into the first one's study, which a study left empty leaves (WP-106)", () => {
+    const [patient] = planFromScan([
+      series("a", [0]),
+      series("b", [1], { study: "S2" }),
+      series("c", [2], { study: "S2" }),
+    ]);
+    if (!patient) throw new Error("no patient");
+    expect(patient.studies.map(({ key }) => key)).toHaveLength(2);
+    const [s1, s2] = patient.studies;
+    const a = s1?.series[0];
+    const [b, c] = s2?.series ?? [];
+    if (!a || !b || !c) throw new Error("no series");
+    const once = mergeInPatient(patient, a.key, b.key);
+    expect(once.studies.map((study) => study.series.map(({ scanned }) => scanned.assets))).toEqual([
+      [[[0], [1]]],
+      [[[2]]],
+    ]);
+    const twice = mergeInPatient(once, once.studies[0]?.series[0]?.key ?? "", c.key);
+    expect(twice.studies).toHaveLength(1);
+    expect(twice.studies[0]?.series[0]?.scanned.assets).toEqual([[0], [1], [2]]);
+    expect(twice.studies[0]?.series[0]?.scanned.study).toBe(a.scanned.study);
   });
 });
 
@@ -136,10 +164,9 @@ describe("rescans", () => {
     const a = series("a", [0, 1]);
     const b = series("b", [2]);
     const before = planFromScan([a, b]);
-    const study = before[0]?.studies[0];
-    if (!study) throw new Error("no study");
-    const merged = mergeInStudy(study, a.key, b.key);
-    const edited = [{ ...before[0], studies: [merged] }] as typeof before;
+    const patient = before[0];
+    if (!patient) throw new Error("no patient");
+    const edited = [mergeInPatient(patient, a.key, b.key)];
     // More files: a new series, and a new instance of series a.
     const rescanned = planFromScan(
       [series("a", [0, 1, 3]), series("b", [2]), series("c", [4])],

@@ -567,6 +567,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       /** Files of a series of one asset, or (`split`) of one asset each: a WFDB record's. */
       const singles: { file: number; format: FileFormat; files: number[]; split?: boolean }[] = [];
       const nrrdData = new Map<string, number>();
+      /** Files no rule takes, by path: a detached NRRD header may name them (WP-106). */
+      const unmatched = new Map<string, number>();
       const pairedData = new Set<number>();
       const nrrdHeaders: number[] = [];
       const niftiHeaders: number[] = [];
@@ -588,6 +590,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         const probe: FileProbe = { name: file.name, size: file.size, head };
         const format = rules.find((rule) => rule.matches(probe))?.format as FileFormat | undefined;
         if (!format) {
+          if (file.size <= MAX_FILE_BYTES) unmatched.set(paths[index] ?? file.name, index);
           rejected.push({ file: index, code: "format" });
           return;
         }
@@ -721,9 +724,11 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           continue;
         }
         const folder = folderOf(path);
-        const data = (dataNames ?? []).map((name) =>
-          nrrdData.get(folder ? `${folder}/${name}` : name),
-        );
+        // Data files by the names the header gives, whatever their extension (`LIST` names any).
+        const data = (dataNames ?? []).map((name) => {
+          const path = folder ? `${folder}/${name}` : name;
+          return nrrdData.get(path) ?? unmatched.get(path);
+        });
         for (const file of data) if (file !== undefined) pairedData.add(file);
         if (encoding === "bzip2") {
           for (const file of [index, ...data]) {
@@ -873,7 +878,11 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           ...(PICTURES.has(single.format) ? { pixels: true } : {}),
         });
       }
-      return { series, rejected: rejected.sort((a, b) => a.file - b.file) };
+      // A data file an NRRD header named is no longer of an unknown format.
+      const kept = rejected.filter(
+        ({ file, code }) => !(code === "format" && pairedData.has(file)),
+      );
+      return { series, rejected: kept.sort((a, b) => a.file - b.file) };
     },
 
     async describe(series, context) {

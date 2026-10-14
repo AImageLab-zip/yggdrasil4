@@ -276,6 +276,11 @@ interface Working {
   pending: string;
   /** A draft being written. */
   drafting?: Promise<boolean>;
+  /**
+   * The NIfTI the latest device draft holds and the edits it has: an upload with no edits since
+   * takes these bytes instead of writing the file again (WP-106).
+   */
+  draftFile?: { readonly edits: number; readonly bytes: Uint8Array<ArrayBuffer> };
 }
 
 type Loaded = { readonly labelmap: Labelmap } | { readonly error: string };
@@ -387,9 +392,45 @@ export class LabelmapStore {
       .then((loaded) => {
         if (generation !== this.generation || this.masks.get(assetId) !== entry) return;
         entry.loaded = loaded;
+        if (!("error" in loaded)) this.rereads.delete(assetId);
         this.notify();
+        // A download that failed for want of a network is read again later (WP-106).
+        if ("error" in loaded && loaded.error === "offline") this.readAgain(assetId, entry);
       });
     return undefined;
+  }
+
+  /** Reads of masks that failed offline, by asset: their attempt count and timer. */
+  private readonly rereads = new Map<
+    string,
+    { attempt: number; timer?: ReturnType<typeof setTimeout> }
+  >();
+
+  private readAgain(assetId: string, entry: { seriesId: string; loaded?: Loaded }): void {
+    if (this.closed) return;
+    const known = this.rereads.get(assetId);
+    const attempt = (known?.attempt ?? 0) + 1;
+    const delay = Math.min(RETRY_MS * 2 ** (attempt - 1), MAX_RETRY_MS);
+    const timer = setTimeout(() => this.forgetMask(assetId, entry), delay);
+    this.rereads.set(assetId, { attempt, timer });
+  }
+
+  /** Forgets a mask that failed offline, so the next render reads it again. */
+  private forgetMask(assetId: string, entry: { seriesId: string; loaded?: Loaded }): void {
+    if (this.masks.get(assetId) !== entry) return;
+    clearTimeout(this.rereads.get(assetId)?.timer);
+    this.masks.delete(assetId);
+    for (const [key, error] of this.failed) if (error === "offline") this.failed.delete(key);
+    this.notify();
+  }
+
+  /** The connection is back: masks whose download failed offline are read again now. */
+  retryNow(): void {
+    for (const [assetId, entry] of this.masks) {
+      if (entry.loaded && "error" in entry.loaded && entry.loaded.error === "offline") {
+        this.forgetMask(assetId, entry);
+      }
+    }
   }
 
   /** The mask asset a slot's body names, if any. */
@@ -708,7 +749,11 @@ export class LabelmapStore {
         ...(state.info.frame !== undefined && { frame: state.info.frame }),
       };
       try {
-        await this.io.saveDraft(held.draftId, assetId, encodeLabelmapDraft(header, await written));
+        const bytes = await written;
+        await this.io.saveDraft(held.draftId, assetId, encodeLabelmapDraft(header, bytes));
+        if (generation === this.generation && edits >= (held.draftFile?.edits ?? 0)) {
+          held.draftFile = { edits, bytes };
+        }
         this.session.device.report(true);
       } catch (error) {
         console.error(error);
@@ -803,7 +848,9 @@ export class LabelmapStore {
         const label = entry.labels[value - 1];
         return label ? [{ value, label: label.id }] : [];
       });
-      const plaintext = await writeLabelmap(labelmap);
+      // The device draft's file when it holds every edit, else the copy written now.
+      const kept = held.draftFile;
+      const plaintext = kept?.edits === edits ? kept.bytes : await writeLabelmap(labelmap);
       const stored = await this.io.write(held.seriesId, assetId, plaintext);
       if (generation !== this.generation) return;
       held.retries = 0;
@@ -910,6 +957,8 @@ export class LabelmapStore {
     this.draftTimers.clear();
     this.working.clear();
     this.masks.clear();
+    for (const { timer } of this.rereads.values()) clearTimeout(timer);
+    this.rereads.clear();
     this.failed.clear();
     this.drafts?.clear();
     this.notify();

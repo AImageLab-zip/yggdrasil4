@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   eventKeys,
+  MERGE_MS,
   normalizeKeys,
   parseKeys,
   ShortcutConflictError,
@@ -186,6 +187,54 @@ describe("UndoStack", () => {
       undoLabel: undefined,
       redoLabel: undefined,
     });
+  });
+
+  test("merges a run of commands with the same merge key into one entry (WP-106)", () => {
+    vi.useFakeTimers();
+    try {
+      const stack = new UndoStack();
+      let value = 0;
+      const step = (by: number, merge = "nudge:a") => {
+        const from = value;
+        value += by;
+        const to = value;
+        stack.push({
+          label: "move",
+          merge,
+          undo: () => {
+            value = from;
+          },
+          redo: () => {
+            value = to;
+          },
+        });
+      };
+      step(1);
+      vi.advanceTimersByTime(200);
+      step(1);
+      vi.advanceTimersByTime(200);
+      step(1);
+      // Another shape's nudges, then a pause: separate entries.
+      step(5, "nudge:b");
+      vi.advanceTimersByTime(MERGE_MS + 1);
+      step(5, "nudge:b");
+      expect(value).toBe(13);
+      stack.undo();
+      expect(value).toBe(8);
+      stack.undo();
+      expect(value).toBe(3);
+      stack.undo();
+      expect(value).toBe(0);
+      expect(stack.getState().canUndo).toBe(false);
+      stack.redo();
+      expect(value).toBe(3);
+      // After an undo or redo, a nudge starts a new entry.
+      step(1);
+      stack.undo();
+      expect(value).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("keeps one history per scope until cleared", () => {

@@ -147,9 +147,10 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
 
-  // Nothing identifying left the browser.
+  // Nothing identifying left the browser. (Whole words: three bytes such as "Doe" turn up in a
+  // few megabytes of ciphertext by chance.)
   for (const request of sent) {
-    for (const text of ["MRN-7", "Doe", "ING-00", "FLAIR"]) {
+    for (const text of ["MRN-7", REAL_NAME, "ING-00", "FLAIR"]) {
       expect(request.url).not.toContain(text);
       expect(request.body?.includes(Buffer.from(text)) ?? false, `${text} in ${request.url}`).toBe(
         false,

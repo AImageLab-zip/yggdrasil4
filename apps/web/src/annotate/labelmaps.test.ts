@@ -4,6 +4,13 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task, VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it, vi } from "vitest";
+
+// Counted, to check an upload reuses its device draft's file (WP-106).
+vi.mock("@yggdrasil/cornerstone/labelmap", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@yggdrasil/cornerstone/labelmap")>();
+  return { ...actual, writeLabelmap: vi.fn(actual.writeLabelmap) };
+});
+
 import {
   type LabelmapIo,
   LabelmapStore,
@@ -236,6 +243,35 @@ describe("LabelmapStore", () => {
     expect(store.labelmap(key)).toBeUndefined();
   });
 
+  it("reads a saved mask again once a download failed offline (WP-106)", async () => {
+    const { session, store, entry, assets, io } = await setUp();
+    const voxels = new Uint8Array(24);
+    voxels[3] = 1;
+    const mask = uuidv7();
+    assets.set(mask, await writeLabelmap({ geometry, voxels }));
+    io.read.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    session.change(key, {
+      mask: { asset: mask, encoding: "nifti+gzip" },
+      segments: [{ value: 1, label: "core" }],
+    });
+    const state = session.get(key);
+    if (!state) throw new Error("no slot");
+    expect(store.workingFor(key, state, entry, geometry)).toBeNull();
+    await vi.waitFor(() =>
+      expect(store.workingFor(key, state, entry, geometry)).toEqual({ error: "offline" }),
+    );
+    expect(store.loadError(key)).toBe("offline");
+    // The connection is back: read again, and the reader's copy is there.
+    store.retryNow();
+    expect(store.loadError(key)).toBeUndefined();
+    await vi.waitFor(() => {
+      const copy = store.workingFor(key, state, entry, geometry);
+      expect(copy && "voxels" in copy && copy.voxels[3]).toBe(1);
+    });
+    expect(io.read).toHaveBeenCalledTimes(2);
+    store.clear();
+  });
+
   /** Paints voxel `index` of slot `key`'s working copy with `value` (a stroke). */
   function paint(store: LabelmapStore, index: number, value = 1): void {
     const labelmap = store.labelmap(key);
@@ -243,6 +279,26 @@ describe("LabelmapStore", () => {
     labelmap.voxels[index] = value;
     store.edited(key);
   }
+
+  it("uploads the device draft's file when no stroke came after it (WP-106)", async () => {
+    const { store, entry, io, session } = await setUp(new Map(), { saveMs: 60_000 });
+    store.create(key, seriesId, entry, geometry);
+    paint(store, 5, 1);
+    expect(await store.keepLocal()).toBe(true);
+    vi.mocked(writeLabelmap).mockClear();
+    await store.save(key);
+    expect(writeLabelmap).not.toHaveBeenCalled();
+    const [, , uploaded] = io.write.mock.calls[0] ?? [];
+    expect((await readLabelmap(uploaded as Uint8Array, geometry)).voxels[5]).toBe(1);
+    expect(session.get(key)?.value).toMatchObject({ segments: [{ value: 1, label: "core" }] });
+    // A stroke uploaded before its draft: the upload writes the file itself.
+    paint(store, 6, 1);
+    await store.save(key);
+    expect(writeLabelmap).toHaveBeenCalled();
+    const [, , again] = io.write.mock.calls[1] ?? [];
+    expect((await readLabelmap(again as Uint8Array, geometry)).voxels[6]).toBe(1);
+    store.clear();
+  });
 
   it("keeps strokes on the device; a new store restores them, saves them, then drops the draft", async () => {
     const drafts: Drafts = new Map();

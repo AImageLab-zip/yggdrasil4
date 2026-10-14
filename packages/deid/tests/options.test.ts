@@ -121,12 +121,13 @@ describe("Retain Safe Private", () => {
       {
         ...BASE,
         "70530010": { vr: "LO", Value: ["Philips PET Private Group"] },
-        "70531000": { vr: "DS", Value: ["0.5"] },
+        "70531000": { vr: "DS", Value: ["0.50"] },
         "00190010": { vr: "LO", Value: ["GEMS_ACQU_01"] },
         "0019109E": { vr: "LO", Value: ["Rossi"] },
         "20010010": { vr: "LO", Value: ["Philips Imaging DD 001"] },
         "2001101B": { vr: "FL", Value: [2.5] }, // MR Series Prepulse Delay
         "20011060": { vr: "SL", Value: [-3] },
+        "200110D0": { vr: "AT", Value: [0x00540080] }, // Frame Index Pointer
       },
       "1.2.840.10008.1.2",
     );
@@ -139,9 +140,13 @@ describe("Retain Safe Private", () => {
     });
     // The output keeps the implicit VR transfer syntax: check the data set it was written from.
     const out = result.dataset.dict;
-    expect(out["70531000"]?.Value).toEqual([0.5]);
+    // A decimal string keeps its text (WP-106), checked as a number.
+    expect(out["70531000"]?.Value).toEqual(["0.50"]);
+    expect(latin1(result.bytes)).toContain("0.50");
     expect(out["2001101B"]?.Value).toEqual([2.5]);
     expect(out["20011060"]?.Value).toEqual([-3]);
+    // An attribute tag read as UN is kept as the tag (WP-106).
+    expect(out["200110D0"]).toEqual({ vr: "AT", Value: [0x00540080] });
     expect(out["0019109E"]?.Value).toEqual(["X"]);
     expect(latin1(result.bytes)).not.toContain("Rossi");
   });

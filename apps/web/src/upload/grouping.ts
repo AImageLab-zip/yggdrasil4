@@ -46,14 +46,18 @@ function partOf(
   };
 }
 
-/** Whether two series of one study can become one: same plugin, format and a shared entry. */
+/**
+ * Whether two series of one patient can become one: same plugin, format and a shared entry, in
+ * one study or (WP-106) across the patient's studies, when a scanner split an acquisition over
+ * two. Series of different patients never merge: giving both the same pseudonym files them as one
+ * patient instead.
+ */
 export function canMerge(a: PlanSeries, b: PlanSeries): boolean {
   return (
     a.key !== b.key &&
     a.plugin === b.plugin &&
     a.scanned.format === b.scanned.format &&
     a.scanned.patient === b.scanned.patient &&
-    a.scanned.study === b.scanned.study &&
     a.scanned.entries.some((entry) => b.scanned.entries.includes(entry))
   );
 }
@@ -139,17 +143,24 @@ export function splitSeries(series: PlanSeries, by: SplitBy): PlanSeries[] {
   });
 }
 
-/** The study with series `into` and `from` merged, where `into` was. */
-export function mergeInStudy(study: PlanStudy, into: string, from: string): PlanStudy {
-  const a = study.series.find(({ key }) => key === into);
-  const b = study.series.find(({ key }) => key === from);
-  if (!a || !b) return study;
+/**
+ * The patient with series `into` and `from` merged, where `into` was (in its study, WP-106): a
+ * study left without series goes.
+ */
+export function mergeInPatient(patient: PlanPatient, into: string, from: string): PlanPatient {
+  const all = patient.studies.flatMap((study) => study.series);
+  const a = all.find(({ key }) => key === into);
+  const b = all.find(({ key }) => key === from);
+  if (!a || !b) return patient;
   const merged = mergeSeries(a, b);
   return {
-    ...study,
-    series: study.series.flatMap((item) =>
-      item.key === into ? [merged] : item.key === from ? [] : [item],
-    ),
+    ...patient,
+    studies: patient.studies.flatMap((study) => {
+      const series = study.series.flatMap((item) =>
+        item.key === into ? [merged] : item.key === from ? [] : [item],
+      );
+      return series.length > 0 ? [{ ...study, series }] : [];
+    }),
   };
 }
 

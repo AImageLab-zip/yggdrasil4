@@ -58,6 +58,26 @@ describe("stackImages", () => {
   });
 });
 
+describe("stackImages of an enhanced multi-frame instance (WP-106)", () => {
+  it("lists its frames by position along the normal, not in file order", () => {
+    const axial = [1, 0, 0, 0, 1, 0] as [number, number, number, number, number, number];
+    const mf = instance("mf", {
+      frames: 4,
+      imageOrientationPatient: axial,
+      framePositions: [
+        [0, 0, 6],
+        [0, 0, 0],
+        [0, 0, 9],
+        [0, 0, 3],
+      ],
+    });
+    expect(stackImages([mf]).map(({ frame }) => frame)).toEqual([2, 4, 1, 3]);
+    // Without a position per frame (a cine loop), file order.
+    const cine = instance("cine", { frames: 3, imageOrientationPatient: axial });
+    expect(stackImages([cine]).map(({ frame }) => frame)).toEqual([1, 2, 3]);
+  });
+});
+
 describe("orientation letters", () => {
   it("names LPS directions, strongest first", () => {
     expect(orientationLabel([-1, 0, 0])).toBe("R");

@@ -27,6 +27,7 @@ import {
   type Shape,
   type ShapeLayer,
   ShapePlacers,
+  ShapeRevealers,
   type ShapeSketch,
   type UndoStack,
 } from "@yggdrasil/viewer-shell";
@@ -134,6 +135,16 @@ export interface WorkspaceShapes {
   relabel(key: string, labelId: string): void;
   /** Arms the hole tool on one of the reader's polygons (pressed again: puts it down). */
   cutHole(key: string): void;
+  /**
+   * Settles a shape's conflict (`session.resolve`); taking the saved version also drops a hole
+   * in progress into it, drawn against the outline the reader gave up (WP-106).
+   */
+  resolve(key: string, choice: "mine" | "theirs"): void;
+  /**
+   * Brings a saved shape (a processor's proposal) on screen: its image for a pixel selector on an
+   * image of the open series, else its slice in every view that can move there (WP-106).
+   */
+  reveal(annotation: OpenedAnnotation): void;
   /** Places the armed shape at the centre of a view (the keyboard's way to draw). */
   place(): boolean;
   /** The reader's shapes (slot keys) still missing a required region-level answer (WP-55). */
@@ -205,6 +216,7 @@ export function useWorkspaceShapes({
   // Undo commands follow a shape through deletions and redraws, which give it a new key.
   const [handles] = useState(() => new Map<string, { key: string }>());
   const [placers] = useState(() => new ShapePlacers());
+  const [revealers] = useState(() => new ShapeRevealers());
   const slots = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.getSnapshot(),
@@ -431,6 +443,7 @@ export function useWorkspaceShapes({
     key: string,
     update: (before: object) => object,
     label: (state: SlotState) => string,
+    merge?: string,
   ) => {
     const state = session.get(key);
     if (!state || state.value === undefined || !editable(state)) return;
@@ -442,6 +455,7 @@ export function useWorkspaceShapes({
       label: label(state),
       undo: () => session.change(handle.key, before),
       redo: () => session.change(handle.key, after),
+      ...(merge !== undefined && { merge }),
     });
   };
 
@@ -497,7 +511,7 @@ export function useWorkspaceShapes({
           redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload, regions),
       });
     },
-    change: (key, selector, measurements) =>
+    change: (key, selector, measurements, how) =>
       edit(
         key,
         (before) => {
@@ -510,6 +524,7 @@ export function useWorkspaceShapes({
             : { ...before, selector };
         },
         (state) => intl.formatMessage(changeMessage, { label: labelText(state) }),
+        how === "nudge" ? `nudge:${key}` : undefined,
       ),
     cut: (key, selector) => {
       edit(
@@ -526,6 +541,7 @@ export function useWorkspaceShapes({
     remove,
     disarm: () => setTool(null),
     placers,
+    revealers,
     image,
     onImage,
     ...(calibration && { calibration }),
@@ -572,7 +588,24 @@ export function useWorkspaceShapes({
       setSelected(key);
       setTool({ taskId: entry.task.id, labelId: labelOf(entry, state.value) ?? "", hole: key });
     },
+    resolve: (key, choice) => {
+      const state = session.get(key);
+      session.resolve(key, choice);
+      const now = session.get(key);
+      if (!state?.conflict || !now || now.value === state.value) return;
+      for (const sketch of kept.values()) if (sketch.hole === key) session.dropSketch(sketch.id);
+      if (tool?.hole === key) setTool(null);
+    },
     place: () => placers.place(),
+    reveal: ({ row, payload }) => {
+      const selector = selectorOf(payload);
+      if (!selector) return;
+      if (selector.space === "pixel") {
+        if (row.target.kind === "asset" && seriesId) onImage(seriesId, row.target.id);
+        return;
+      }
+      revealers.reveal(selector);
+    },
     addShape: (taskId, labelId, target, selector) => {
       const entry = tasks.get(taskId);
       if (!manifest || !entry || !drawing) return false;

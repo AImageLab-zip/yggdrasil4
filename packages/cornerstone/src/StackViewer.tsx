@@ -39,7 +39,7 @@ import { Calibration } from "./Calibration.tsx";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
-import { imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
+import { FrameLoadError, imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
 import { calibratedRegion } from "./measure.ts";
 import { CropMask, PictureTools } from "./PictureTransform.tsx";
 import {
@@ -531,6 +531,16 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       setShapeView({
         name: "stack",
         viewport,
+        // The image nearest a position (WP-106): placed series only.
+        ...(planes && {
+          goTo: (world: Vec3) => {
+            const index = nearestImage(planes, world);
+            if (index !== viewport.getCurrentImageIdIndex()) {
+              void viewport.setImageIdIndex(index).catch(() => {});
+            }
+            return true;
+          },
+        }),
         half: () => half,
         volume: () => volume,
         // Positions and orientations make world space the patient's; pictures have neither.
@@ -586,9 +596,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           pixelValue(viewport.getCornerstoneImage(), pixel),
       );
       publish();
-    })().catch((error: unknown) => {
+    })().catch((failure: unknown) => {
       if (closed) return;
-      console.error(error);
+      console.error(failure);
+      const error = failure instanceof FrameLoadError ? failure.cause : failure;
       if (error instanceof VideoError && error.code === "no-webcodecs") {
         setStatus({ kind: "error", message: "noWebcodecs" });
       } else if (error instanceof VideoError && error.code === "codec") {

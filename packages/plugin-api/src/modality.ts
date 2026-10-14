@@ -29,6 +29,36 @@ export interface ModalityPlugin {
   readonly hangingProtocols?: Readonly<Record<string, HangingProtocol>>;
   /** Format adapters for export. Export is Phase 2; nothing implements this yet. */
   readonly exporters?: readonly never[];
+  /**
+   * Synthetic sample series the wizard's workspace preview shows for an entry of this plugin
+   * (since 1.1.0), made in the page from nothing a patient gave: the preview reads no project
+   * data. `sequences` are the entry's (a volume plugin shows one series per sequence). Without it
+   * the preview says it has no sample for the plugin.
+   */
+  readonly previewSamples?: (sequences: readonly PreviewSequence[]) => readonly PreviewSeries[];
+}
+
+/** A manifest entry's sequence, as the wizard's preview names it. */
+export interface PreviewSequence {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** A sample series of {@link ModalityPlugin.previewSamples}. */
+export interface PreviewSeries {
+  /** Stable for the same sample: the preview keeps one series ID per key. */
+  readonly key: string;
+  /** The entry's sequence it stands for, when the entry has sequences. */
+  readonly sequence?: string;
+  readonly assets: readonly PreviewAsset[];
+}
+
+/** One asset of a sample series: its metadata as ingest would write it, and its bytes. */
+export interface PreviewAsset {
+  /** Stable for the same bytes: they are made once per page and kept in memory. */
+  readonly key: string;
+  readonly meta: AssetMeta;
+  readonly bytes: () => Uint8Array<ArrayBuffer>;
 }
 
 /**
