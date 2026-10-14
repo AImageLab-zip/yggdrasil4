@@ -16,6 +16,7 @@ import ygg_api.auth.models
 import ygg_api.data.models
 import ygg_api.exports.models
 import ygg_api.instance.models
+import ygg_api.plugins.models
 import ygg_api.processors.models
 import ygg_api.projects.models
 import ygg_api.snapshots.models  # noqa: F401

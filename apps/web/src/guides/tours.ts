@@ -8,6 +8,7 @@ import app from "./tours/app.json";
 import archive from "./tours/archive.json";
 import consoleAudit from "./tours/console.audit.json";
 import consoleHealth from "./tours/console.health.json";
+import consolePlugins from "./tours/console.plugins.json";
 import consoleProcessors from "./tours/console.processors.json";
 import consoleProject from "./tours/console.project.json";
 import consoleProjects from "./tours/console.projects.json";
@@ -54,6 +55,7 @@ export const TOURS = {
   "console.audit": consoleAudit as Tour,
   "console.health": consoleHealth as Tour,
   "console.processors": consoleProcessors as Tour,
+  "console.plugins": consolePlugins as Tour,
   "console.project": consoleProject as Tour,
   "console.projects": consoleProjects as Tour,
   "console.request": consoleRequest as Tour,

@@ -162,14 +162,20 @@ const ASSIGNMENTS = ["open", "assigned"] as const;
 /** `default` stands for no `consensus` in the manifest: the annotation type's own rule. */
 const CONSENSUS = ["default", "majority-vote", "median", "mean", "staple", "adjudicator"] as const;
 
-/** Types the catalog offers, in registration order. */
-const TYPES = registry.annotationTypes().map((type) => ({ ref: pluginRef(type), type }));
+/** Types the app offers, in registration order: the built-ins, then the catalog's (WP-103). */
+const types = () => registry.annotationTypes().map((type) => ({ ref: pluginRef(type), type }));
 
-/** Modality entries whose plugin lists the task type (entries of unknown plugins: any). */
+/**
+ * Modality entries whose plugin lists the task type, or that a third-party type names
+ * (`modalities`, WP-103); entries of unknown plugins take any type.
+ */
 function entriesFor(draft: Draft, type: string) {
+  const named = registry.annotationType(type)?.modalities ?? [];
   return draft.modalities.filter((entry) => {
     const plugin = registry.modality(entry.plugin);
-    return !plugin || plugin.descriptor.annotationTypes.includes(type);
+    return (
+      !plugin || plugin.descriptor.annotationTypes.includes(type) || named.includes(entry.plugin)
+    );
   });
 }
 
@@ -299,7 +305,7 @@ function TypeField({
     enabled: published,
   });
   const locked = published && used.data !== false;
-  const known = TYPES.some(({ ref }) => ref === task.type);
+  const known = types().some(({ ref }) => ref === task.type);
   return (
     <Select
       label={intl.formatMessage(typeMessages.type)}
@@ -315,7 +321,7 @@ function TypeField({
     >
       {[
         ...(known ? [] : [{ ref: task.type, name: typeName(task.type) }]),
-        ...TYPES.map(({ ref, type }) => ({ ref, name: type.name })),
+        ...types().map(({ ref, type }) => ({ ref, name: type.name })),
       ].map(({ ref, name }) => (
         <SelectItem key={ref} id={ref}>
           {name}
@@ -636,7 +642,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const text = useText();
   const { draft, edit } = useDraft(wizard);
-  const [type, setType] = useState(TYPES[0]?.ref ?? "");
+  const [type, setType] = useState(() => types()[0]?.ref ?? "");
   const add = () =>
     edit((d) => {
       const plugin = registry.annotationType(type);
@@ -718,7 +724,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
               onChange={(key) => key !== null && setType(String(key))}
               className="min-w-48"
             >
-              {TYPES.map(({ ref, type: plugin }) => (
+              {types().map(({ ref, type: plugin }) => (
                 <SelectItem key={ref} id={ref}>
                   {plugin.name}
                 </SelectItem>

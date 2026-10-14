@@ -30,6 +30,14 @@ export default defineConfig({
         { label: "Annotating", link: "/docs/annotate/" },
         { label: "Specifications", link: "/docs/specs/" },
         { label: "Processor SDK quickstart", link: "/docs/processor-sdk/" },
+        {
+          label: "Plugins",
+          items: [
+            { label: "Plugins and the plugin catalog", link: "/docs/plugins/" },
+            { label: "Writing a task plugin", link: "/docs/task-plugin/" },
+            { label: "Writing a modality plugin", link: "/docs/modality-plugin/" },
+          ],
+        },
         { label: "Bulk upload from the command line", link: "/docs/cli/" },
         { label: "Exporting data", link: "/docs/export/" },
         {

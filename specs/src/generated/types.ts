@@ -2316,6 +2316,266 @@ export interface ModalityDeid {
   options?: LocalId[];
 }
 /**
+ * The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module, and what the web app checks that module against before it loads it (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`.
+ */
+export interface PluginPackage {
+  /**
+   * The package's ID: a namespaced plugin ID outside the reserved `ygg` namespace, usually the reverse domain of its author (`org.example.rating`).
+   */
+  id: PluginId;
+  /**
+   * The package's version. A catalog holds one entry per ID and version.
+   */
+  version: SemVer;
+  /**
+   * English display name, shown in the superadmin console.
+   */
+  name: string;
+  description?: string;
+  /**
+   * Who wrote and maintains the plugin.
+   */
+  author?: string;
+  homepage?: string;
+  /**
+   * The plugin's licence, as an SPDX expression.
+   */
+  license?: string;
+  /**
+   * The version of the plugin API (`@yggdrasil/plugin-api`, `PLUGIN_API_VERSION`) the plugin is built against. A web app loads it when its own plugin API has the same major and at least this minor.
+   */
+  apiVersion: SemVer;
+  /**
+   * The file name of the plugin's ES module in the package, for people: the catalog stores and serves the module under its own URL.
+   */
+  module: string;
+  /**
+   * Subresource Integrity of the module's exact bytes: `sha384-` and the base64 SHA-384. The catalog refuses a module that does not match, and browsers refuse to run one that does not.
+   */
+  integrity: string;
+  /**
+   * The modality plugins and annotation types the module registers, by ref (`id@major`).
+   */
+  provides: {
+    /**
+     * @minItems 1
+     * @maxItems 20
+     */
+    modalities?:
+      | [PluginRef]
+      | [PluginRef, PluginRef]
+      | [PluginRef, PluginRef, PluginRef]
+      | [PluginRef, PluginRef, PluginRef, PluginRef]
+      | [PluginRef, PluginRef, PluginRef, PluginRef, PluginRef]
+      | [PluginRef, PluginRef, PluginRef, PluginRef, PluginRef, PluginRef]
+      | [PluginRef, PluginRef, PluginRef, PluginRef, PluginRef, PluginRef, PluginRef]
+      | [PluginRef, PluginRef, PluginRef, PluginRef, PluginRef, PluginRef, PluginRef, PluginRef]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ]
+      | [
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef,
+          PluginRef
+        ];
+    /**
+     * @minItems 1
+     * @maxItems 50
+     */
+    annotationTypes?: [PluginRef, ...PluginRef[]];
+  };
+}
+/**
  * `POST /v1/processors/{processorId}/jobs:claim`. Answered with a lease (200) or no content (204).
  */
 export interface ClaimRequest {

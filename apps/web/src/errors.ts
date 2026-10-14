@@ -154,6 +154,26 @@ const catalogMessages = defineMessages({
   },
 });
 
+const pluginMessages = defineMessages({
+  invalid: { id: "errors.pluginInvalid", defaultMessage: "Not a valid plugin package." },
+  integrity: {
+    id: "errors.pluginIntegrity",
+    defaultMessage: "The module does not match the package manifest's integrity.",
+  },
+  duplicate: {
+    id: "errors.pluginDuplicate",
+    defaultMessage: "The catalog already holds this version of the plugin.",
+  },
+  conflict: {
+    id: "errors.pluginConflict",
+    defaultMessage: "Another enabled plugin already provides one of its plugins.",
+  },
+  enabled: {
+    id: "errors.pluginEnabled",
+    defaultMessage: "Disable the plugin before removing it.",
+  },
+});
+
 const pixelMessages = defineMessages({
   mask: {
     id: "errors.pixelMask",
@@ -215,6 +235,16 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(catalogMessages.withdrawn);
       case "descriptor-invalid":
         return intl.formatMessage(catalogMessages.descriptorInvalid);
+      case "plugin-invalid":
+        return intl.formatMessage(pluginMessages.invalid);
+      case "plugin-integrity":
+        return intl.formatMessage(pluginMessages.integrity);
+      case "plugin-duplicate":
+        return intl.formatMessage(pluginMessages.duplicate);
+      case "plugin-conflict":
+        return intl.formatMessage(pluginMessages.conflict);
+      case "plugin-enabled":
+        return intl.formatMessage(pluginMessages.enabled);
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }

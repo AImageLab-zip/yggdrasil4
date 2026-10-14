@@ -1,0 +1,9 @@
+# Changelog of `@yggdrasil/plugin-api`
+
+## 1.0.0 (WP-103, 14 October 2026)
+
+The first versioned release: the contract the built-in plugins have used since Phase 1, plus what catalog plugins need.
+
+- **Host contract:** `PLUGIN_API_VERSION`, `PluginHost` and `PluginFactory` (in `./author`, as they name the design system's types) (React, the JSX runtime, React Intl, `@yggdrasil/ui`, this package's runtime), `PluginFactory`, `PluginContribution`, `apiCompatible`, `contributionProblems`, `schemaCheck` (a `SchemaCheck` from a function, as no schema compiles at runtime).
+- **Authoring kit:** `@yggdrasil/plugin-api/author` (`definePlugin`, `host`) and `@yggdrasil/plugin-api/jsx-runtime`; `@yggdrasil/plugin-api/ingest` for ingest workers.
+- **`AnnotationTypePlugin`** gains `modalities` (the built-in modality plugins a third-party type fits at series, asset and region level) and `defaultConfig` (what a new task of the type starts from).

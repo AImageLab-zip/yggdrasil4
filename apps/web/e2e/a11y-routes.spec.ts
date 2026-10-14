@@ -82,6 +82,7 @@ const ROUTES = [
   "users",
   "users/$userId",
   "processors",
+  "plugins",
   "audit",
 ];
 
@@ -216,6 +217,7 @@ test("axe on every console route, with content", async ({ page }) => {
     page.getByRole("heading", { name: project.admin.email }),
   );
   await visit(page, "/admin/processors", page.getByRole("heading", { name: "Processors" }));
+  await visit(page, "/admin/plugins", page.getByRole("heading", { name: "Plugins" }));
   await visit(page, "/admin/audit", page.getByRole("heading", { name: "Audit log" }));
 });
 

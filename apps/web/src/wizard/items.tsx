@@ -143,7 +143,10 @@ export function IdField({ value, onChange }: { value: string; onChange: (id: str
   );
 }
 
-/** A new item's config: what the type's editor starts from (the plugins export no defaults). */
+/**
+ * A new item's config: what the type's editor starts from (the built-in plugins export no
+ * defaults; catalog plugins' types give `defaultConfig`).
+ */
 export function initialConfig(type: string): Record<string, unknown> | undefined {
   const empty = (id: string) => ({ id, name: "" });
   switch (type) {
@@ -162,9 +165,13 @@ export function initialConfig(type: string): Record<string, unknown> | undefined
     default:
       // Every geometry type's config is a list of labels (WP-83 added nine), and so are the
       // temporal types' (WP-87).
-      return type.startsWith("ygg.geometry.") || type.startsWith("ygg.temporal.")
-        ? { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] }
-        : undefined;
+      if (type.startsWith("ygg.geometry.") || type.startsWith("ygg.temporal.")) {
+        return { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] };
+      }
+      // A catalog plugin's type gives its own (WP-103).
+      return structuredClone(
+        registry.annotationType(type)?.defaultConfig as Record<string, unknown> | undefined,
+      );
   }
 }
 

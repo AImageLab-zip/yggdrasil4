@@ -28,6 +28,7 @@ Start with the <a href={sourceFile("specs/README.md")}>contracts overview</a>: i
 | Annotation types: body and task configuration | <a href={sourceFile("specs/types/")}>types/</a> |
 | Modality descriptor | <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a> |
 | Processor descriptor | <a href={sourceFile("specs/processor/descriptor-v1.schema.json")}>processor/descriptor-v1</a> |
+| Plugin package (the plugin catalog) | <a href={sourceFile("specs/plugin/package-v1.schema.json")}>plugin/package-v1</a> |
 | Processor API payloads | <a href={sourceFile("specs/processor/api/")}>processor/api/</a> |
 | Volume geometry and labelmaps | <a href={sourceFile("specs/geometry/volume-v1.schema.json")}>geometry/volume-v1</a> |
 | De-identification receipt | <a href={sourceFile("specs/deid/receipt-v1.schema.json")}>deid/receipt-v1</a> |
@@ -41,7 +42,7 @@ Starter project manifests are in <a href={sourceFile("specs/templates/")}>templa
 
 ## Plugins
 
-Modalities and annotation types are plugins. A modality plugin ingests, de-identifies, normalises and displays one kind of data, and declares itself with a modality descriptor. An annotation type defines a body schema and a task configuration schema. The built-in annotation types of version 1:
+Modalities and annotation types are plugins; an installation adds others from its [plugin catalog](/docs/plugins/). A modality plugin ingests, de-identifies, normalises and displays one kind of data, and declares itself with a modality descriptor. An annotation type defines a body schema and a task configuration schema. The built-in annotation types of version 1:
 
 | Type | Body |
 | --- | --- |

@@ -45,6 +45,14 @@ export {
   staple,
   stapleMask,
 } from "./consensus.ts";
+export {
+  apiCompatible,
+  contributionProblems,
+  PLUGIN_API_VERSION,
+  type PluginContribution,
+  type ProvidedRefs,
+  schemaCheck,
+} from "./host.ts";
 export { ingestClient, serveIngest } from "./ingest.ts";
 export { type PluginRuleProblem, pluginRuleProblems } from "./manifest-rules.ts";
 export type {

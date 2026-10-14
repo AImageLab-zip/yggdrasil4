@@ -1,0 +1,29 @@
+{
+  "id": "console.plugins",
+  "steps": [
+    {
+      "anchor": "console-plugins-intro",
+      "body": [
+        {
+          "message": "guide.console.plugins.catalog"
+        }
+      ]
+    },
+    {
+      "anchor": "console-plugins-add",
+      "body": [
+        {
+          "message": "guide.console.plugins.add"
+        }
+      ]
+    },
+    {
+      "anchor": "console-plugin-entry",
+      "body": [
+        {
+          "message": "guide.console.plugins.entry"
+        }
+      ]
+    }
+  ]
+}

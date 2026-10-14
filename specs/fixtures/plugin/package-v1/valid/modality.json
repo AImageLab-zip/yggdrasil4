@@ -1,0 +1,12 @@
+{
+  "id": "org.example.retina",
+  "version": "1.3.0-beta.1",
+  "name": "Fundus photographs",
+  "apiVersion": "1.0.0",
+  "module": "retina.mjs",
+  "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF",
+  "provides": {
+    "modalities": ["org.example.retina@1"],
+    "annotationTypes": ["org.example.retina.vessels@1", "org.example.retina.grade@2"]
+  }
+}

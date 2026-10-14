@@ -73,8 +73,22 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly body: SchemaCheck<Body>;
   /** The task-config schema and its validator. */
   readonly config: SchemaCheck<Config>;
+  /**
+   * The config a new task or form field of the type starts from in the wizard (WP-103). The app
+   * knows the built-in types' starting configs; third-party types whose configs need values give
+   * one here.
+   */
+  readonly defaultConfig?: Config;
   /** Task levels the type may be configured at: the target kinds it allows (region → annotation). */
   readonly levels: readonly TaskLevel[];
+  /**
+   * The modality plugins (refs, `id@major`) whose series a third-party type's series-, asset- and
+   * region-level tasks may target (WP-103). Built-in modality descriptors list the built-in types
+   * they take (`annotationTypes`); a catalog plugin cannot change them, so its types name the
+   * modalities instead. Without it, a third-party type is offered at patient and study level and
+   * on entries of third-party modalities. Built-in types leave it out.
+   */
+  readonly modalities?: readonly string[];
   readonly selector: SelectorRule;
   /** Checks that need the task config, such as option IDs existing (payload rule 1). */
   readonly validate?: (body: Body, config: Config) => readonly PayloadProblem[];

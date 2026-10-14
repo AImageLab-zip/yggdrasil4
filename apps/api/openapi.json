@@ -390,6 +390,105 @@
         "title": "AdminPasskey",
         "type": "object"
       },
+      "AdminPluginEntry": {
+        "additionalProperties": false,
+        "description": "A catalog entry as superadmins see it, disabled ones included.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The superadmin who added it; null once that account is deleted.",
+            "title": "Createdby"
+          },
+          "createdByEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdbyemail"
+          },
+          "enabledAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabledat"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "integrity": {
+            "title": "Integrity",
+            "type": "string"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "description": "The package manifest (`urn:ygg:schema:plugin:package:1`).",
+            "title": "Manifest",
+            "type": "object"
+          },
+          "moduleSize": {
+            "title": "Modulesize",
+            "type": "integer"
+          },
+          "pluginId": {
+            "title": "Pluginid",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pluginId",
+          "version",
+          "manifest",
+          "integrity",
+          "moduleSize",
+          "url",
+          "enabledAt",
+          "createdBy",
+          "createdByEmail",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "AdminPluginEntry",
+        "type": "object"
+      },
       "AdminProcessor": {
         "additionalProperties": false,
         "properties": {
@@ -2151,7 +2250,11 @@
           "project-request.purge",
           "processor-catalog.add",
           "processor-catalog.update",
-          "processor-catalog.withdraw"
+          "processor-catalog.withdraw",
+          "plugin.add",
+          "plugin.enable",
+          "plugin.disable",
+          "plugin.remove"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -5044,6 +5147,67 @@
           }
         ]
       },
+      "InstalledPlugin": {
+        "additionalProperties": false,
+        "description": "An enabled plugin, as every web app loads it.",
+        "properties": {
+          "apiVersion": {
+            "description": "The plugin API version the plugin is built against (`apiVersion`).",
+            "title": "Apiversion",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "integrity": {
+            "description": "The module's Subresource Integrity (`sha384-\u2026`), which the web app loads it with.",
+            "title": "Integrity",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pluginId": {
+            "title": "Pluginid",
+            "type": "string"
+          },
+          "provides": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "The modality plugins and annotation types it registers, by ref.",
+            "title": "Provides",
+            "type": "object"
+          },
+          "url": {
+            "description": "Where the module is served, on this origin.",
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pluginId",
+          "version",
+          "name",
+          "apiVersion",
+          "provides",
+          "integrity",
+          "url"
+        ],
+        "title": "InstalledPlugin",
+        "type": "object"
+      },
       "InstanceHealth": {
         "additionalProperties": false,
         "properties": {
@@ -7607,6 +7771,28 @@
         ],
         "title": "Permission",
         "type": "string"
+      },
+      "PluginIn": {
+        "additionalProperties": false,
+        "description": "A plugin package: the manifest file's bytes and the module's exact bytes.",
+        "properties": {
+          "manifestBytes": {
+            "contentEncoding": "base64",
+            "title": "Manifestbytes",
+            "type": "string"
+          },
+          "moduleBytes": {
+            "contentEncoding": "base64",
+            "title": "Modulebytes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifestBytes",
+          "moduleBytes"
+        ],
+        "title": "PluginIn",
+        "type": "object"
       },
       "Problem": {
         "description": "The body of every error response (RFC 9457).",
@@ -11723,6 +11909,257 @@
         ]
       }
     },
+    "/v1/admin/plugins": {
+      "get": {
+        "description": "Every entry, newest first.",
+        "operationId": "admin_list_plugins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminPluginEntry"
+                  },
+                  "title": "Response Admin List Plugins",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Plugins",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Add a plugin package, disabled. The manifest must pass its schema and rules (422\n`plugin-invalid`) and the module match its integrity (422 `plugin-integrity`); one entry per\npackage ID and version (409 `plugin-duplicate`).",
+        "operationId": "admin_add_plugin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPluginEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Add Plugin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/plugins/{entry_id}": {
+      "delete": {
+        "description": "Remove a disabled entry and its module (409 `plugin-enabled` while it is enabled).",
+        "operationId": "admin_remove_plugin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Remove Plugin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/plugins/{entry_id}/disable": {
+      "post": {
+        "description": "Stop loading the plugin from the web apps' next start. Annotations its types wrote stay;\nwithout the plugin, members' apps cannot show or edit them.",
+        "operationId": "admin_disable_plugin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPluginEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Disable Plugin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/plugins/{entry_id}/enable": {
+      "post": {
+        "description": "Load the plugin in every web app from their next start. Enabling a version disables the\npackage's other versions; enabling an enabled entry changes nothing.",
+        "operationId": "admin_enable_plugin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPluginEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Enable Plugin",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/processor-catalog": {
       "get": {
         "description": "Every entry, withdrawn ones included, newest first.",
@@ -15020,6 +15457,102 @@
         "summary": "Revoke Session",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/v1/plugins": {
+      "get": {
+        "description": "The enabled plugins, in the order they were enabled. Public: the web app loads them before\nanyone signs in, and they describe programs, not patients.",
+        "operationId": "plugins_list_installed",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstalledPlugin"
+                  },
+                  "title": "Response Plugins List Installed",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Installed",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/v1/plugins/{entry_id}/module.js": {
+      "get": {
+        "description": "An enabled plugin's ES module, exactly as added (404 for disabled and unknown ones).",
+        "operationId": "plugins_get_module",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/javascript": {}
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Module",
+        "tags": [
+          "plugins"
         ]
       }
     },

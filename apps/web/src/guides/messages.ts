@@ -478,6 +478,21 @@ const pageTours = defineMessages({
     defaultMessage:
       "Each entry's details, image and note. Withdrawing stops offering it; projects that registered it keep it.",
   },
+  "guide.console.plugins.catalog": {
+    id: "guide.console.plugins.catalog",
+    defaultMessage:
+      "Modality plugins and annotation types from outside this installation. An enabled plugin runs in every member's app with the app's privileges: enable only code you reviewed.",
+  },
+  "guide.console.plugins.add": {
+    id: "guide.console.plugins.add",
+    defaultMessage:
+      "Pick a plugin package's two files: its manifest (yggdrasil-plugin.json) and its module. The module must match the manifest's integrity. Packages are added disabled.",
+  },
+  "guide.console.plugins.entry": {
+    id: "guide.console.plugins.entry",
+    defaultMessage:
+      "Enable a plugin to load it in members' apps from their next start, disable it to stop. The badge says whether it loaded in this browser.",
+  },
   "guide.console.user.facts": {
     id: "guide.console.user.facts",
     defaultMessage: "The account's status, keys and sign-ins.",

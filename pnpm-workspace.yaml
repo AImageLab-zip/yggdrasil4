@@ -4,6 +4,7 @@ packages:
   - plugins/*
   - specs
   - scripts
+  - examples/*
 
 # core-js-pure (via @cornerstonejs) only prints a funding message on install.
 allowBuilds:

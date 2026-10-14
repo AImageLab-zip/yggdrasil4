@@ -1,0 +1,12 @@
+{
+  "id": "org.example.rating",
+  "version": "1.0.0",
+  "name": "Star rating",
+  "description": "A task type: a rating from one star to a configured maximum, at any level.",
+  "author": "AImageLab, University of Modena and Reggio Emilia",
+  "homepage": "https://github.com/lorenzobrg/yggdrasil4/tree/main/examples/plugin-template",
+  "license": "AGPL-3.0-only",
+  "apiVersion": "1.0.0",
+  "module": "plugin.js",
+  "provides": { "annotationTypes": ["org.example.rating@1"] }
+}

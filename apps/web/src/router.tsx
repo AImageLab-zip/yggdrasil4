@@ -293,6 +293,13 @@ const adminProcessorsRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/ProcessorsPage.tsx"), "AdminProcessorsPage"),
 });
 
+/** The installation's plugin catalog (WP-103). */
+const adminPluginsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "plugins",
+  component: lazyRouteComponent(() => import("./admin/PluginsPage.tsx"), "AdminPluginsPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   requestRoute,
@@ -323,6 +330,7 @@ const routeTree = rootRoute.addChildren([
       adminUsersRoute,
       adminUserRoute,
       adminProcessorsRoute,
+      adminPluginsRoute,
       adminHealthRoute,
       adminAuditRoute,
     ]),

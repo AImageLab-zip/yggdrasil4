@@ -31,6 +31,7 @@ from ygg_api.instance import requests as project_requests
 from ygg_api.instance import users as instance_users
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from ygg_api.origin import OriginCheckMiddleware
+from ygg_api.plugins import catalog as plugin_catalog
 from ygg_api.processors import api as processor_api
 from ygg_api.processors import catalog, job_routes, registration
 from ygg_api.processors import outputs as processor_outputs
@@ -132,6 +133,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         instance_notices.router,
         catalog.router,
         catalog.admin_router,
+        plugin_catalog.router,
+        plugin_catalog.admin_router,
     ):
         v1.include_router(router)
     app.include_router(v1)

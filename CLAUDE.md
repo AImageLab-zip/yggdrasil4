@@ -32,6 +32,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | `apps/landing` | Landing page and docs (Astro + Starlight), package `@yggdrasil/landing` |
 | `apps/cli` | The `ygg` bulk-upload command line (TypeScript, compiled with Deno), package `@yggdrasil/cli` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
+| `examples/plugin-template` | The template catalog plugin (`org.example.rating@1`, WP-103): one ES module built against the published plugin API (`packages/plugin-api`, versioned on its own) |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
 | `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit; SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
 | `docs/` | Spec, architecture decisions, plan, spikes |
@@ -63,6 +64,7 @@ YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale b
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py sdk/python-processor/tests/test_labelmap_interop.py   # the live TypeScript/Python check, failing without Node (as CI)
 YGG_TOTALSEG_CT=<public CT .nii.gz> pnpm --filter @yggdrasil/web exec playwright test e2e/totalsegmentator.spec.ts   # opt-in: the TotalSegmentator image (ygg-totalseg) on a real CT, proposal accepted (examples/totalsegmentator/README.md)
 uv run ygg-processor keygen|check|run|serve module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run/serve need --root <project root> (the register dialog shows it) or --tofu; serve answers interactive sessions (WP-86) with a handler (examples/region-grow; dictation, WP-92: examples/scripted-captions)
+pnpm --filter @yggdrasil/plugin-template build   # the template catalog plugin's package in examples/plugin-template/dist (add both files in the console's Plugins section)
 uv run ygg-export-worker descriptor [--plugins]|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte; --plugins adds installed exporter plugins' formats, WP-97)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin (after make seed); register prints the root
 deno run -A apps/cli/src/main.ts login|projects|upload …   # the `ygg` bulk-upload command line from source (--server http://localhost:5173; keys and kept uploads in YGG_CONFIG_DIR, default ~/.config/yggdrasil)

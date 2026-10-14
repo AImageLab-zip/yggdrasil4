@@ -160,6 +160,11 @@ class AuditAction(StrEnum):
     """A superadmin offered a processor in the installation's catalog (WP-79)."""
     PROCESSOR_CATALOG_UPDATE = "processor-catalog.update"
     PROCESSOR_CATALOG_WITHDRAW = "processor-catalog.withdraw"
+    PLUGIN_ADD = "plugin.add"
+    """A superadmin added a web plugin to the installation's catalog, disabled (WP-103)."""
+    PLUGIN_ENABLE = "plugin.enable"
+    PLUGIN_DISABLE = "plugin.disable"
+    PLUGIN_REMOVE = "plugin.remove"
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")

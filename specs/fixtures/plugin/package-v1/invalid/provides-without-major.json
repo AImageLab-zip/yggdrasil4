@@ -1,0 +1,15 @@
+{
+  "id": "org.example.rating",
+  "version": "1.0.0",
+  "name": "Star rating",
+  "description": "A task type: a rating from one star to a configured maximum.",
+  "author": "Example Lab",
+  "homepage": "https://example.org/rating",
+  "license": "MIT",
+  "apiVersion": "1.0.0",
+  "module": "plugin.js",
+  "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF",
+  "provides": {
+    "annotationTypes": ["org.example.rating"]
+  }
+}

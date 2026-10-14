@@ -578,3 +578,53 @@ export async function withdrawCatalogEntry(
   );
   await refreshCatalog(queryClient);
 }
+
+// --- The installation's plugin catalog (WP-103) ---------------------------------------------
+
+export type AdminPluginEntry = Schemas["AdminPluginEntry"];
+
+/** Every plugin in the catalog, newest first. */
+export const adminPluginsQuery = queryOptions({
+  queryKey: ["admin", "plugins"],
+  queryFn: async () => unwrap(await api.GET("/v1/admin/plugins")),
+});
+
+/** Adds a plugin package (disabled) from its manifest file's and module's exact bytes. */
+export async function addPlugin(
+  queryClient: QueryClient,
+  manifest: Uint8Array,
+  module: Uint8Array,
+): Promise<AdminPluginEntry> {
+  const added = unwrap(
+    await api.POST("/v1/admin/plugins", {
+      body: { manifestBytes: base64(manifest), moduleBytes: base64(module) },
+    }),
+  );
+  await refresh(queryClient);
+  return added;
+}
+
+/** Enables or disables a plugin: web apps load it, or stop, from their next start. */
+export async function setPluginEnabled(
+  queryClient: QueryClient,
+  entryId: string,
+  enabled: boolean,
+): Promise<void> {
+  const params = { params: { path: { entry_id: entryId } } };
+  unwrap(
+    enabled
+      ? await api.POST("/v1/admin/plugins/{entry_id}/enable", params)
+      : await api.POST("/v1/admin/plugins/{entry_id}/disable", params),
+  );
+  await refresh(queryClient);
+}
+
+/** Removes a disabled plugin and its module. */
+export async function removePlugin(queryClient: QueryClient, entryId: string): Promise<void> {
+  unwrap(
+    await api.DELETE("/v1/admin/plugins/{entry_id}", {
+      params: { path: { entry_id: entryId } },
+    }),
+  );
+  await refresh(queryClient);
+}
