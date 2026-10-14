@@ -39,6 +39,7 @@ import {
 beforeAll(ready);
 
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+const fromBase64 = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
 
 interface Keyed {
   readonly keys: Remote<KeyService>;
@@ -75,6 +76,8 @@ async function processorOf(project: Keyed, entryId = "threshold"): Promise<TestP
 }
 
 const encoder = new TextEncoder();
+/** A member's payload without a signature (written before YGG1 1.7, or stripped). */
+const UNSIGNED = { verified: false, reason: "unsigned" };
 
 /** Metadata as a member writes it (YGG1 1.1): bound to the project, kind, parent and revision. */
 function row(
@@ -330,7 +333,8 @@ describe("annotation payloads", () => {
     expect(
       await project.keys.openAnnotations(project.projectId, [good, sealed, replayed, invalid]),
     ).toEqual([
-      { id: good.id, revision: 3, payload: PAYLOAD },
+      // Sealed without a signature, as before YGG1 1.7: opened, its author not verified.
+      { id: good.id, revision: 3, payload: PAYLOAD, authorship: UNSIGNED },
       // The registration that signed it, which names the proposal (WP-65).
       { id: sealedId, revision: 1, payload: PAYLOAD, signer: processor.processorId },
       { id: good.id, revision: 4, error: "authentication-failed" },
@@ -517,13 +521,80 @@ describe("annotation payloads", () => {
     ]);
   });
 
+  it("verifies members' annotation signatures and their signer (YGG1 1.7 §6.5)", async () => {
+    const project = await keyedProject();
+    const { keys, projectId } = project;
+    const userId = project.bundle.userId;
+    const id = uuidv7();
+    const target = { kind: "series" as const, id: uuidv7() };
+    const signed = await keys.sealAnnotation(
+      projectId,
+      {
+        annotationId: id,
+        revision: 1,
+        context: { targetKind: "series", targetId: target.id, task: "finding@3" },
+        consensus: null,
+        derivedFrom: [],
+      },
+      encoder.encode(JSON.stringify(PAYLOAD)),
+    );
+    const signature = toBase64(signed.signedBy.signature);
+    const item = {
+      id,
+      revision: 1,
+      target,
+      task: "finding@3",
+      writer: "member" as const,
+      writtenBy: userId,
+      consensus: null,
+      derivedFrom: [],
+      payload: {
+        enc: toBase64(signed.sealed),
+        epoch: signed.epoch,
+        keyMode: "derived" as const,
+        signedBy: { user: userId, signature },
+      },
+    };
+    const flipped = fromBase64(signature);
+    flipped[3] = (flipped[3] ?? 0) ^ 1;
+    const results = await keys.openAnnotations(projectId, [
+      item,
+      // The server names another author, or presents it as derived from another annotation,
+      // or as a consensus.
+      { ...item, writtenBy: uuidv7() },
+      { ...item, derivedFrom: [uuidv7()] },
+      { ...item, author: uuidv7() },
+      { ...item, consensus: "majority-vote", writtenBy: null },
+      {
+        ...item,
+        payload: { ...item.payload, signedBy: { user: userId, signature: toBase64(flipped) } },
+      },
+      { ...item, payload: { ...item.payload, signedBy: null } },
+    ]);
+    const invalid = {
+      verified: false,
+      reason: "invalid",
+      signer: userId,
+      code: "authentication-failed",
+    };
+    expect(results.map((r) => ("authorship" in r ? r.authorship : r))).toEqual([
+      { verified: true, signer: userId, current: true },
+      { verified: false, reason: "not-the-writer", signer: userId },
+      invalid,
+      invalid,
+      invalid,
+      invalid,
+      UNSIGNED,
+    ]);
+  });
+
   it("refuses an annotation re-targeted to another series or task", async () => {
     const project = await keyedProject();
     const target = { kind: "series", id: uuidv7() };
     const good = derived(project, uuidv7(), { target, task: "finding@3" });
     const { keys, projectId } = project;
     expect(await keys.openAnnotations(projectId, [good])).toEqual([
-      { id: good.id, revision: 1, payload: PAYLOAD },
+      { id: good.id, revision: 1, payload: PAYLOAD, authorship: UNSIGNED },
     ]);
     const retargeted = { ...good, target: { kind: "series" as const, id: uuidv7() } };
     const otherKind = { ...good, target: { kind: "study" as const, id: target.id } };

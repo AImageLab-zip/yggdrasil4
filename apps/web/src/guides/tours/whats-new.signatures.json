@@ -1,0 +1,13 @@
+{
+  "id": "whats-new.signatures",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.signatures"
+        }
+      ]
+    }
+  ]
+}

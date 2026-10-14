@@ -55,6 +55,7 @@ import httpx2
 
 from ..client import ApiError, Backoff, Storage, retrying
 from ..crypto import (
+    AnnotationSignature,
     AssetDecryptor,
     AssetHeader,
     BoundContext,
@@ -64,6 +65,7 @@ from ..crypto import (
     statement_hash,
     statement_parameters,
     uuid7,
+    verify_annotation,
     verify_export_statement,
 )
 from ..keys import ProcessorKeys
@@ -545,7 +547,55 @@ class _Export:
         payload = json.loads(plaintext)
         if not isinstance(payload, dict) or not isinstance(payload.get("body"), dict):
             raise TrustError(f"the payload of annotation {annotation_id} has no body")
+        if envelope["provenance"]["actor"]["kind"] == "user":
+            self.check_author(obj, key_epoch=int(obj["key"]["epoch"]))
         return envelope, payload
+
+    def check_author(self, obj: dict[str, Any], *, key_epoch: int) -> None:
+        """A member's revision must carry the annotation signature (YGG1 1.7 §6.5) of who the
+        envelope says wrote it, verified against the replayed log; the server cannot then pass
+        one member's annotation off as another's."""
+        envelope = obj["envelope"]
+        annotation_id = str(envelope["id"])
+        signed = obj.get("signedBy")
+        if not isinstance(signed, dict):
+            raise TrustError(f"annotation {annotation_id} carries no member's signature")
+        provenance = envelope["provenance"]
+        signer = str(signed["user"])
+        author = str(provenance["actor"]["id"])
+        state = self.worker.runner.context.state
+        migrated_by = provenance.get("migratedBy")
+        expected = str(migrated_by or author)
+        if envelope.get("consensus") is None and signer != expected:
+            raise TrustError(
+                f"annotation {annotation_id} is signed by {signer}, not by its writer {expected}"
+            )
+        if migrated_by is not None and signer not in state.admins():
+            raise TrustError(f"annotation {annotation_id} was migrated by someone not an admin")
+        target = envelope["target"]
+        try:
+            verify_annotation(
+                state,
+                AnnotationSignature(
+                    state.root,
+                    signer,
+                    author,
+                    annotation_id,
+                    int(envelope["revision"]),
+                    key_epoch,
+                    BoundContext.annotation_payload(
+                        self.project, target["kind"], target["id"], envelope["task"]
+                    ),
+                    envelope.get("consensus"),
+                    tuple(str(item) for item in provenance.get("derivedFrom", ())),
+                    _unb64(obj["payload"]),
+                ),
+                _unb64(signed["signature"]),
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"the signature of annotation {annotation_id} does not verify ({error.code})"
+            ) from None
 
     # --- Inputs -------------------------------------------------------------------------------
 
@@ -937,7 +987,11 @@ class _Export:
                 if asset in plan.asset_paths
             }
             annotation = native.annotation_document(
-                envelope, payload, target_path=self.target_path(plan, envelope), assets=assets
+                envelope,
+                payload,
+                target_path=self.target_path(plan, envelope),
+                assets=assets,
+                signed_by=obj.get("signedBy"),
             )
             size, digest = stream.add(path, dumps(annotation))
             records.add(path, number, size, digest, "annotation")

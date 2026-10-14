@@ -37,7 +37,7 @@ exports[`the brain-tumour-mri template > generates the workspace tour > workspac
   "task-grade | Grade | Click an option, or press 1 to 2. | Required before the section can be submitted.",
   "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
-  "task-mode | Review shows the submitted answers of every reader, to accept or reject. | Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and cannot be accepted. | Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]
@@ -81,7 +81,7 @@ exports[`the dental-cbct template > generates the workspace tour > workspace den
   "task-quality | Image quality | Click an option, or press 1 to 5. | Required before the section can be submitted.",
   "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
-  "task-mode | Review shows the submitted answers of every reader, to accept or reject.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and cannot be accepted.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]
@@ -119,7 +119,7 @@ exports[`the dermatology-photo template > generates the workspace tour > workspa
   "task-notes | Notes | Type the answer.",
   "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
-  "task-mode | Review shows the submitted answers of every reader, to accept or reject. | Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and cannot be accepted. | Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]
@@ -153,7 +153,7 @@ exports[`the forms-only template > generates the workspace tour > workspace form
   "task-comments | Comments | Type the answer.",
   "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
-  "task-mode | Review shows the submitted answers of every reader, to accept or reject.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and cannot be accepted.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]

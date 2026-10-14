@@ -39,6 +39,7 @@ from ygg_api.annotations.models import (
     ConsensusRule,
 )
 from ygg_api.annotations.routes import Archive, Provenance, archive_of, provenance
+from ygg_api.annotations.service import MemberSignature
 from ygg_api.annotations.service import Target as AnnotationTarget
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.data.models import Asset, AssetState, KeyMode, Patient, Series, Study
@@ -358,6 +359,9 @@ class AnnotationObject(ApiModel):
     key: KeyAccess
     written_by: Annotated[WrittenBy | None, Field(exclude_if=is_none)] = None
     """For a processor's revision: its signature, which the reader checks (YGG1 §2.3, §6.2)."""
+    signed_by: Annotated[MemberSignature | None, Field(exclude_if=is_none)] = None
+    """For a member's revision written since YGG1 1.7: the member's annotation signature, which
+    the reader checks against its replayed log (§6.5)."""
 
 
 type InputObject = EntityObject | AssetObject | AnnotationObject
@@ -672,6 +676,11 @@ async def input_objects(
                     if revision.key_mode is KeyMode.SEALED
                     and writer is not None
                     and revision.signature is not None
+                    else None,
+                    signed_by=MemberSignature(
+                        user=revision.signed_by, signature=revision.member_signature
+                    )
+                    if revision.signed_by is not None and revision.member_signature is not None
                     else None,
                 )
             )

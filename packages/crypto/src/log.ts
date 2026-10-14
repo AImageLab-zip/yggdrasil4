@@ -38,6 +38,16 @@ export interface ProcessorEntry {
   readonly removedEpoch?: number;
 }
 
+/**
+ * An Ed25519 key the log once bound to a member and later replaced (a key change) or ended (a
+ * removal), YGG1 1.7: the member's annotation signatures of an epoch up to `untilEpoch`, the
+ * current epoch when the key was retired, keep verifying under it (§6.5).
+ */
+export interface RetiredKey {
+  readonly ed25519: Uint8Array;
+  readonly untilEpoch: number;
+}
+
 export interface EpochEntry {
   readonly publicKey: Uint8Array;
   /** Hash of the `epoch` record that published the key. */
@@ -57,6 +67,12 @@ export interface LogState {
    * before 1.3, which a client replays again from `seq` 1.
    */
   readonly formerMembers: ReadonlyMap<string, number>;
+  /**
+   * Keys the log retired (YGG1 1.7, §6.5): user ID → each Ed25519 key a key change replaced or a
+   * removal ended, with the epoch current then, oldest first. Absent from states kept before 1.7,
+   * which a client replays again from `seq` 1.
+   */
+  readonly retiredKeys: ReadonlyMap<string, readonly RetiredKey[]>;
   readonly invitations: ReadonlyMap<string, Invitation>;
   readonly processors: ReadonlyMap<string, ProcessorEntry>;
   readonly epochs: ReadonlyMap<number, EpochEntry>;
@@ -102,6 +118,9 @@ export async function replayLog(
   if (base && base.projectId !== projectId) throw rejected("state of another project");
   const members = new Map(base?.members);
   const formerMembers = new Map(base?.formerMembers);
+  const retiredKeys = new Map<string, readonly RetiredKey[]>(base?.retiredKeys);
+  const retire = (userId: string, ed25519: Uint8Array) =>
+    retiredKeys.set(userId, [...(retiredKeys.get(userId) ?? []), { ed25519, untilEpoch: epoch }]);
   const invitations = new Map(base?.invitations);
   const processors = new Map(base?.processors);
   const epochs = new Map(base?.epochs);
@@ -167,6 +186,7 @@ export async function replayLog(
         const current = members.get(r.userId);
         if (r.invitationId === null) {
           if (!current) throw fail("key change for a non-member");
+          retire(r.userId, current.ed25519);
           members.set(r.userId, { ...current, ...keys });
         } else {
           const invitation = invitations.get(r.invitationId);
@@ -190,7 +210,9 @@ export async function replayLog(
       case "removal": {
         const invitation = invitations.get(r.subjectId);
         const processor = processors.get(r.subjectId);
-        if (members.delete(r.subjectId)) {
+        const leaving = members.get(r.subjectId);
+        if (leaving && members.delete(r.subjectId)) {
+          retire(r.subjectId, leaving.ed25519);
           formerMembers.set(r.subjectId, r.seq);
           keepAnAdmin();
         } else if (invitation?.status === "pending") {
@@ -237,6 +259,7 @@ export async function replayLog(
     head,
     members,
     formerMembers,
+    retiredKeys,
     invitations,
     processors,
     epochs,

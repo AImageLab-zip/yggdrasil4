@@ -220,6 +220,20 @@ async def migrate(
             raise _bad(at, "unknown-task", f"Version {version} does not define {row.task_id!r}.")
         await service.check_assets(db, scope, placement, item.assets)
         previous = await db.get_one(AnnotationRevision, (row.id, row.revision))
+        await service.check_member_signature(
+            db,
+            project,
+            writer=actor,
+            author=row.author_user_id,
+            annotation_id=row.id,
+            revision=item.revision,
+            target=target,
+            task_ref=f"{row.task_id}@{version}",
+            consensus=row.consensus,
+            derived_from=previous.derived_from,
+            payload=item.payload,
+            pointer=f"{at}/payload",
+        )
         content = Content(
             task_version=version,
             status=row.status,

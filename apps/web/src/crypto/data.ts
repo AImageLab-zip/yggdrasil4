@@ -15,6 +15,8 @@
  * key and the content. Anyone can seal a key to the epoch public key, the server included.
  */
 import {
+  type AnnotationSignature,
+  type AnnotationSigner,
   type AssetHeader,
   type BoundContext,
   checkKeyMode,
@@ -221,7 +223,87 @@ export interface EncryptedPayload {
     readonly signature?: string | null;
     /** The SHA-256 of its job's statement, which a version 2 signature binds (YGG1 1.3). */
     readonly statementHash?: string | null;
+    /** A member's annotation signature (YGG1 1.7 §6.5). */
+    readonly signedBy?: { readonly user: string; readonly signature: string } | null;
   };
+  /**
+   * For a member's revision, who the row says wrote it (YGG1 1.7 §6.5): the author, or the admin
+   * whose manifest edit migrated it; null for a consensus, which any reviewer may revise.
+   */
+  readonly writtenBy?: string | null;
+  /** For a member's annotation, its author (the actor its provenance names). */
+  readonly author?: string;
+  /** A consensus's rule; absent for a reader's annotation. */
+  readonly consensus?: string | null;
+  /** The annotations the revision names as derived from. */
+  readonly derivedFrom?: readonly string[];
+}
+
+/**
+ * Whether a member's revision is signed by who the row says wrote it (YGG1 1.7 §6.5):
+ * `verified` with the signer, and whether under their current key; otherwise why not: no
+ * signature (`unsigned`, written before 1.7 or stripped), one that does not verify (`invalid`,
+ * with the YGG1 code), or a valid signature of someone else (`not-the-writer`).
+ */
+export type Authorship =
+  | { readonly verified: true; readonly signer: string; readonly current: boolean }
+  | {
+      readonly verified: false;
+      readonly reason: "unsigned" | "invalid" | "not-the-writer";
+      readonly signer?: string;
+      readonly code?: string;
+    };
+
+/**
+ * Verifies an annotation signature against the project's replayed log (`verifyAnnotation`), and
+ * says whether the signer is an admin there.
+ */
+export type VerifyAnnotation = (
+  claim: Omit<AnnotationSignature, "root">,
+  signature: Uint8Array,
+) => AnnotationSigner & { readonly admin: boolean };
+
+/** Checks a member's revision's signature and signer (§6.5); never throws for a bad one. */
+export function authorshipOf(
+  projectId: string,
+  item: EncryptedPayload,
+  sealed: Uint8Array,
+  verify: VerifyAnnotation,
+): Authorship {
+  const signed = item.payload.signedBy;
+  if (!signed) return { verified: false, reason: "unsigned" };
+  let current: boolean;
+  let admin: boolean;
+  try {
+    ({ current, admin } = verify(
+      {
+        signer: signed.user,
+        author: item.author ?? signed.user,
+        annotationId: item.id,
+        revision: item.revision,
+        epoch: item.payload.epoch,
+        context: {
+          projectId,
+          targetKind: item.target.kind,
+          targetId: item.target.id,
+          task: item.task,
+        },
+        consensus: item.consensus ?? null,
+        derivedFrom: item.derivedFrom ?? [],
+        payload: sealed,
+      },
+      fromBase64(signed.signature),
+    ));
+  } catch (error) {
+    return { verified: false, reason: "invalid", signer: signed.user, code: errorCode(error) };
+  }
+  // A reader's revision is its author's, or a migrating admin's (a migration by anyone else is
+  // not one the server would have taken from an honest client).
+  const migrated = item.writtenBy && item.author && item.writtenBy !== item.author;
+  if ((item.writtenBy && item.writtenBy !== signed.user) || (migrated && !admin)) {
+    return { verified: false, reason: "not-the-writer", signer: signed.user };
+  }
+  return { verified: true, signer: signed.user, current };
 }
 
 /**
@@ -236,6 +318,8 @@ export type OpenedPayload =
       readonly payload: AnnotationPayload;
       /** For a processor's payload, the registration whose signature verified. */
       readonly signer?: string;
+      /** For a member's payload, whether its signature names its writer (YGG1 1.7 §6.5). */
+      readonly authorship?: Authorship;
     }
   | { readonly id: string; readonly revision: number; readonly error: string };
 
@@ -261,10 +345,12 @@ export async function openPayloads(
   keyOf: ObjectKeyOf,
   verify: VerifyOutput,
   floors: Map<string, number> = new Map(),
+  verifyAnnotation?: VerifyAnnotation,
 ): Promise<OpenedPayload[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedPayload[] = [];
-  for (const { id, revision, target, task, writer, processor, payload } of items) {
+  for (const item of items) {
+    const { id, revision, target, task, writer, processor, payload } = item;
     let key: Uint8Array | undefined;
     try {
       const floor = floors.get(id);
@@ -317,9 +403,19 @@ export async function openPayloads(
       const result = validate(PAYLOAD, document);
       // Authenticated at this revision: never accept an older one of this annotation again.
       floors.set(id, Math.max(revision, floors.get(id) ?? 0));
+      const authorship =
+        writer === "member" && verifyAnnotation
+          ? authorshipOf(projectId, item, sealed, verifyAnnotation)
+          : undefined;
       opened.push(
         result.ok
-          ? { id, revision, payload: result.value, ...(signer && { signer }) }
+          ? {
+              id,
+              revision,
+              payload: result.value,
+              ...(signer && { signer }),
+              ...(authorship && { authorship }),
+            }
           : { id, revision, error: "invalid-payload" },
       );
     } catch (error) {

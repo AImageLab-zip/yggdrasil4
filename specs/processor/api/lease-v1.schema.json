@@ -223,7 +223,11 @@
           "$ref": "urn:ygg:schema:common:1#/$defs/base64"
         },
         "key": { "$ref": "#/$defs/keyAccess" },
-        "writtenBy": { "$ref": "#/$defs/writtenBy" }
+        "writtenBy": { "$ref": "#/$defs/writtenBy" },
+        "signedBy": {
+          "description": "For a member's revision written since YGG1 1.7 (since 1.24.0): the member's annotation signature (specs/ygg1 §6.5). An export worker MUST verify it against its replayed log, and compare its signer with who the envelope says wrote the revision, before it exports the annotation; it refuses a member's revision without one.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/memberSignature"
+        }
       },
       "additionalProperties": false
     },

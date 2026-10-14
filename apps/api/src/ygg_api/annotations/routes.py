@@ -465,6 +465,20 @@ async def create_annotation(
         consensus=body.consensus,
         frame=body.frame,
     )
+    # Last, so the envelope's own problems are reported first; the insert rolls back with it.
+    await service.check_member_signature(
+        db,
+        access.project,
+        writer=auth.user.id,
+        author=auth.user.id,
+        annotation_id=body.id,
+        revision=1,
+        target=body.target,
+        task_ref=body.task,
+        consensus=body.consensus.value if body.consensus else None,
+        derived_from=body.provenance.derived_from,
+        payload=body.payload,
+    )
     await _record(db, audit.AuditAction.ANNOTATION_CREATE, auth, row)
     await db.commit()
     await db.refresh(row)
@@ -511,6 +525,19 @@ async def revise_annotation(
         await service.check_consensus_inputs(
             db, scope, row.task_id, target, body.provenance.derived_from
         )
+    await service.check_member_signature(
+        db,
+        access.project,
+        writer=auth.user.id,
+        author=row.author_user_id or auth.user.id,
+        annotation_id=row.id,
+        revision=body.revision,
+        target=target,
+        task_ref=body.task,
+        consensus=row.consensus,
+        derived_from=body.provenance.derived_from,
+        payload=body.payload,
+    )
     content = _content(body, version)
     db.add(service.revision_row(row, body.revision, content, Author(user_id=auth.user.id)))
     row.revision = body.revision

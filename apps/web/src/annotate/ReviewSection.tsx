@@ -20,7 +20,8 @@ import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
-import { type OpenedAnnotation, taskIdOf } from "./api.ts";
+import { AuthorBadge, AuthorProblem } from "./Authorship.tsx";
+import { authorUnverified, type OpenedAnnotation, taskIdOf } from "./api.ts";
 import { ConsensusCard, OpinionPick } from "./ConsensusCard.tsx";
 import {
   consensusOf,
@@ -330,7 +331,9 @@ export function ReviewSection({
         <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
-            isDisabled={item.row.status === "accepted" || item.body === undefined}
+            isDisabled={
+              item.row.status === "accepted" || item.body === undefined || authorUnverified(item)
+            }
             onPress={() => setPending({ item, task, verdict: "accepted" })}
             data-guide="review-accept"
           >
@@ -375,7 +378,9 @@ export function ReviewSection({
           <Badge tone={statusTones[item.row.status]} data-guide="annotation-status">
             {intl.formatMessage(statusMessages[item.row.status])}
           </Badge>
+          <AuthorBadge item={item} />
         </div>
+        <AuthorProblem item={item} review={canReview} />
         {item.body === undefined ? (
           <p className="text-sm text-error-fg" data-guide="review-unverifiable">
             <FormattedMessage {...messages.unreadable} />

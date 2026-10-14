@@ -27,7 +27,6 @@ from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.uid import UID, ExplicitVRLittleEndian, generate_uid
 from test_export import RECEIPT, files_of, run_one
 
-from yggdrasil_processor.crypto import uuid7
 from yggdrasil_processor.export.cli import plugin_descriptor
 from yggdrasil_processor.export.labelmaps import png
 from yggdrasil_processor.export.plugins import (
@@ -253,8 +252,6 @@ def build(fake: FakeExportApi) -> dict[str, Any]:
     objects: list[dict[str, Any]] = []
     out: dict[str, Any] = {}
 
-    reader = uuid7()
-
     def annotate(
         task: str,
         target: dict[str, str],
@@ -266,10 +263,9 @@ def build(fake: FakeExportApi) -> dict[str, Any]:
         payload: dict[str, Any] = {"body": body}
         if selector is not None:
             payload["selector"] = selector
+        # One reader (the fake's admin, who signs, YGG1 1.7) for every annotation: one SR
+        # document per series.
         annotation = fake.annotation(f"{task}@3", target, payload, status=status, type_=type_)
-        if not type_.startswith("ygg.segmentation."):
-            # One reader's shapes and answers: one SR document per series.
-            annotation["envelope"]["provenance"]["actor"]["id"] = reader
         objects.append(annotation)
         return str(annotation["envelope"]["id"])
 

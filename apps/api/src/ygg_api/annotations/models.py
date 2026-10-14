@@ -106,6 +106,10 @@ class Annotation(ScopedRow, Base):
         ),
         CheckConstraint("revision >= 1", name="revision"),
         CheckConstraint(
+            "(signed_by IS NULL) = (member_signature IS NULL)", name="member_signature"
+        ),
+        CheckConstraint("signed_by IS NULL OR key_mode = 'derived'", name="signed_by_member"),
+        CheckConstraint(
             "consensus IS NULL OR author_user_id IS NOT NULL", name="consensus_by_member"
         ),
         one_of("consensus", ConsensusRule),
@@ -249,6 +253,13 @@ class AnnotationRevision(Base):
     statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """For a processor's revision written since YGG1 1.3: the SHA-256 of its job's statement,
     which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
+    signed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    """For a member's revision written since YGG1 1.7 (WP-100): the member who wrote and signed it
+    (the author, the admin who migrated it, or the reviewer who revised a consensus; plaintext,
+    spec §4)."""
+    member_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """With ``signed_by``: their annotation signature (specs/ygg1 §6.5; plaintext, spec §4), which
+    the server verified against the log when the revision was written and readers verify again."""
     migrated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     """For a revision an admin's client wrote while publishing a manifest version that renamed
     or merged IDs its body names (WP-95, provenance `migratedBy`): that admin."""

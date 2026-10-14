@@ -76,7 +76,7 @@ async def create(
         "payload": payload(),
         **extra,
     }
-    return await http.post(f"{setup.url}/annotations", json=body)
+    return await setup.post(http, body)
 
 
 async def test_new_types_publish_and_annotate(lab: Lab) -> None:  # noqa: F811

@@ -317,6 +317,20 @@
     "formerMembers": {
       "0190f8a5-3000-7000-8000-00000000ca01": 13
     },
+    "retiredKeys": {
+      "0190f8a5-3000-7000-8000-00000000ca01": [
+        {
+          "ed25519": "1184d90a53322ab1bff01d2dd27ecb6683b2b1292eba779fd5dcaf45d5de6173",
+          "untilEpoch": 1
+        }
+      ],
+      "0190f8a5-3000-7000-8000-000000000b0b": [
+        {
+          "ed25519": "ea7796720c304a7781c6094f0e4475cdbeaf5ab819c5cb617d80d31ab4f74e0e",
+          "untilEpoch": 2
+        }
+      ]
+    },
     "invitations": {
       "0190f8a5-4000-7000-8000-000000000001": {
         "email": "bob@example.org",

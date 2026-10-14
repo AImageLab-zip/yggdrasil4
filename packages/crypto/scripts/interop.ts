@@ -117,6 +117,7 @@ function stateFor(
     head: { seq: 1, hash: root },
     members: new Map(signer ? [[signer.id, signer.member]] : []),
     formerMembers: new Map(),
+    retiredKeys: new Map(),
     invitations: new Map(),
     processors: new Map([[processorId, processor]]),
     epochs: new Map(),

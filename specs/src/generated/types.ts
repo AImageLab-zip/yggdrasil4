@@ -553,6 +553,16 @@ export interface ConditionNot {
   arg: Condition;
 }
 /**
+ * A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7; since 1.24.0): who wrote an annotation revision and their identity's Ed25519 signature over it. Readers rebuild the signed message from the revision and verify it against the signed log.
+ */
+export interface MemberSignature {
+  /**
+   * The signing member's user ID.
+   */
+  user: Uuid;
+  signature: Ed25519Signature;
+}
+/**
  * A statement a member signed with their identity's Ed25519 key (specs/ygg1 §6.3, YGG1 1.3): an export's or a job's exact request, which export workers and processors verify against the signed log before they open any key.
  */
 export interface SignedStatement {
@@ -1460,6 +1470,10 @@ export interface AnnotationObject {
   payload: Base64;
   key: KeyAccess;
   writtenBy?: WrittenBy;
+  /**
+   * For a member's revision written since YGG1 1.7 (since 1.24.0): the member's annotation signature (specs/ygg1 §6.5). An export worker MUST verify it against its replayed log, and compare its signer with who the envelope says wrote the revision, before it exports the annotation; it refuses a member's revision without one.
+   */
+  signedBy?: MemberSignature;
 }
 export interface ExportCounters {
   /**

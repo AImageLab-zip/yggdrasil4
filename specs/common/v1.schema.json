@@ -310,6 +310,20 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$(?!\\n)"
     },
+    "memberSignature": {
+      "title": "MemberSignature",
+      "description": "A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7; since 1.24.0): who wrote an annotation revision and their identity's Ed25519 signature over it. Readers rebuild the signed message from the revision and verify it against the signed log.",
+      "type": "object",
+      "required": ["user", "signature"],
+      "properties": {
+        "user": {
+          "description": "The signing member's user ID.",
+          "$ref": "#/$defs/uuid"
+        },
+        "signature": { "$ref": "#/$defs/ed25519Signature" }
+      },
+      "additionalProperties": false
+    },
     "signedStatement": {
       "title": "SignedStatement",
       "description": "A statement a member signed with their identity's Ed25519 key (specs/ygg1 §6.3, YGG1 1.3): an export's or a job's exact request, which export workers and processors verify against the signed log before they open any key.",

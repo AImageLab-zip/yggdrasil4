@@ -3661,6 +3661,11 @@ export interface components {
              * @description The revision's `annotation-payload` small object.
              */
             payload: string;
+            /**
+             * @description For a member's revision written since YGG1 1.7: the member's annotation signature, which
+             *     the reader checks against its replayed log (§6.5).
+             */
+            signedBy?: components["schemas"]["MemberSignature"] | null;
             /** @description For a processor's revision: its signature, which the reader checks (YGG1 §2.3, §6.2). */
             writtenBy?: components["schemas"]["WrittenBy"] | null;
         };
@@ -6242,6 +6247,21 @@ export interface components {
             userId: string;
         };
         /**
+         * MemberSignature
+         * @description A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7; `MemberSignature` in
+         *     specs/common): who wrote the revision and their Ed25519 signature over it.
+         */
+        MemberSignature: {
+            /** Signature */
+            signature: string;
+            /**
+             * User
+             * Format: uuid
+             * @description The signing member's user ID.
+             */
+            user: string;
+        };
+        /**
          * MemberUpdate
          * @description Members present are changed; `siteId` set to null removes the site scope.
          */
@@ -6733,6 +6753,12 @@ export interface components {
              *     of processors since WP-49 (their results route), absent on members' payloads.
              */
             signature?: string | null;
+            /**
+             * @description A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7): required of members' writes
+             *     since WP-100, checked against the project's log; absent on processors' payloads and on
+             *     members' revisions written before.
+             */
+            signedBy?: components["schemas"]["MemberSignature"] | null;
             /**
              * Statementhash
              * @description With a processor's signature written since YGG1 1.3: the SHA-256 of its job's statement,

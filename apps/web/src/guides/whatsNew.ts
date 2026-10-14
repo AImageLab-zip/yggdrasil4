@@ -26,4 +26,6 @@ export const WHATS_NEW: readonly WhatsNew[] = [
   { id: "migration", tour: TOURS["whats-new.migration"] },
   // WP-96: dataset snapshots.
   { id: "snapshots", tour: TOURS["whats-new.snapshots"] },
+  // WP-100: annotation signatures.
+  { id: "signatures", tour: TOURS["whats-new.signatures"] },
 ];

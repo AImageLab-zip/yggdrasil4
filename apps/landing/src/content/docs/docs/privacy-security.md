@@ -37,6 +37,10 @@ The upload screen shows what was removed from each file before you confirm. Pati
 
 Project admins sign every change to a project's membership, keys, manifest and processors. Each browser verifies this signed log and pins the project's first admin on first contact, so the server cannot add a member, swap a key or change the manifest without the clients noticing. When a member's key changes, for example after they lost their devices, an admin compares a short safety code with them out of band before sharing the project key again. The code covers both people's keys and the first record of the project's signed history, so it also tells whether both see the same project. It does not cover the records since: a browser that sees the server hold back or rewrite records it already verified stays blocked until the server serves the whole history again, whatever code is compared.
 
+## Answers are signed by their authors
+
+Every member signs each answer they save with their own key, in the browser, over the answer's encrypted content and what it is about. The project's members all hold the project key, so the signature is what tells who wrote an answer: review and exports check it against the signed membership log. An answer whose signature is missing or does not match the member the server names is shown as **Author not verified**, cannot be accepted, and is left out of exports. A member who starts over or leaves keeps their earlier answers verified: their old key still counts for what was written before it was replaced. A review's verdict (accepted or rejected) is not signed.
+
 ## Processors get the least access that works
 
 An external processor receives only the keys of its job's inputs, sealed to its own public key; the browser that starts a job grants only inputs it verified to lie inside the job's target. A project admin can instead grant a processor the whole project key; every member then sees a badge saying so. Processor results arrive as proposals for people to review, unless a task is set to accept them.

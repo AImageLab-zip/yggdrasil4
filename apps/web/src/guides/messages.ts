@@ -719,6 +719,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "New: admins freeze dataset releases as snapshots, with consensus applied, and export or compare them later on the project's Snapshots page.",
   },
+  "guide.whatsNew.signatures": {
+    id: "guide.whatsNew.signatures",
+    defaultMessage:
+      "New: every answer is signed by the member who wrote it. Review and exports check the signature; an answer whose signature does not verify is marked Author not verified, cannot be accepted and is left out of exports.",
+  },
   "guide.whatsNew.statistics": {
     id: "guide.whatsNew.statistics",
     defaultMessage:
@@ -988,7 +993,8 @@ const generated = defineMessages({
   },
   "guide.workspace.review": {
     id: "guide.workspace.review",
-    defaultMessage: "Review shows the submitted answers of every reader, to accept or reject.",
+    defaultMessage:
+      "Review shows the submitted answers of every reader, to accept or reject. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and cannot be accepted.",
   },
   "guide.workspace.opinions": {
     id: "guide.workspace.opinions",

@@ -761,6 +761,7 @@ function summary(s: LogState) {
     head: s.head,
     members: s.members,
     formerMembers: s.formerMembers,
+    retiredKeys: s.retiredKeys,
     invitations: s.invitations,
     processors: s.processors,
     epochs: s.epochs,

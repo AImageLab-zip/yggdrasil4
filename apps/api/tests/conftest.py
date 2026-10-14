@@ -24,7 +24,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from psycopg import sql
-from signing import Identity, Log
+from signing import Identity, Log, register
 from sqlalchemy import text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -294,6 +294,7 @@ async def new_project(
             log=Log(project_id),
             body=created.json(),
         )
+        register(admin, admin_id, setup.identity)
         if genesis:
             record = setup.log.sign(
                 setup.identity,

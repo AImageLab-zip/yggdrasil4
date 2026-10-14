@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from conftest import NewProject, ProjectSetup, SignIn
 from nacl.public import PrivateKey
-from signing import Identity, Log, b64
+from signing import Identity, Log, b64, register
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_projects import problem_type
@@ -157,6 +157,7 @@ class Keyring:
         identity = Identity()
         await set_keys(http, identity)
         member = Member(http, uuid.UUID(body["user"]["id"]), email, identity, invitation_id)
+        register(http, member.id, identity)
         admitted = await self.admit(member)
         assert admitted.status_code == 200, admitted.text
         return member

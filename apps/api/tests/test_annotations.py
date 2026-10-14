@@ -12,7 +12,7 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import SignIn
-from signing import b64
+from signing import b64, signed_payload, signer_of
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -220,12 +220,64 @@ class Lab:
             **extra,
         }
 
+    def sign(
+        self,
+        http: httpx2.AsyncClient,
+        payload: dict[str, Any],
+        *,
+        annotation_id: str,
+        revision: int,
+        target: dict[str, Any],
+        task: str,
+        consensus: str | None = None,
+        derived_from: Any = (),
+        author: str | None = None,
+    ) -> dict[str, Any]:
+        """``payload`` signed by ``http``'s member (YGG1 1.7 §6.5), as their client does, of an
+        annotation by ``author`` (the signer by default)."""
+        user, identity = signer_of(http)
+        setup = self.data.ring.setup
+        assert setup.log.root is not None
+        return signed_payload(
+            identity,
+            user,
+            setup.log.root,
+            setup.id,
+            annotation_id=annotation_id,
+            revision=revision,
+            target=target,
+            task=task,
+            payload=payload,
+            consensus=consensus,
+            derived_from=derived_from,
+            author=author,
+        )
+
+    def signed_body(self, http: httpx2.AsyncClient, body: dict[str, Any]) -> dict[str, Any]:
+        """A create request ``body`` with its payload signed by ``http``'s member."""
+        return {
+            **body,
+            "payload": self.sign(
+                http,
+                body["payload"],
+                annotation_id=body["id"],
+                revision=1,
+                target=body["target"],
+                task=body["task"],
+                consensus=body.get("consensus"),
+                derived_from=(body.get("provenance") or {}).get("derivedFrom", ()),
+            ),
+        }
+
+    async def post(self, http: httpx2.AsyncClient, body: dict[str, Any]) -> httpx2.Response:
+        """Create the annotation of ``body``, its payload signed by ``http``'s member."""
+        return await http.post(f"{self.url}/annotations", json=self.signed_body(http, body))
+
     async def create(
         self, http: httpx2.AsyncClient, task: str, kind: str, target: str, **extra: Any
     ) -> httpx2.Response:
-        return await http.post(
-            f"{self.url}/annotations", json=self.body(task, kind, target, **extra)
-        )
+        body = self.signed_body(http, self.body(task, kind, target, **extra))
+        return await http.post(f"{self.url}/annotations", json=body)
 
     async def annotate(
         self, http: httpx2.AsyncClient, task: str, kind: str, target: str, **extra: Any
@@ -250,6 +302,17 @@ class Lab:
             "payload": payload(),
             **extra,
         }
+        body["payload"] = self.sign(
+            http,
+            body["payload"],
+            annotation_id=annotation["id"],
+            revision=body["revision"],
+            target=annotation["target"],
+            task=body["task"],
+            consensus=annotation.get("consensus"),
+            derived_from=(body.get("provenance") or {}).get("derivedFrom", ()),
+            author=annotation["provenance"]["actor"]["id"],
+        )
         return await http.post(f"{self.url}/annotations/{annotation['id']}/revisions", json=body)
 
     async def publish(self, version: int, tasks: list[dict[str, Any]]) -> httpx2.Response:
@@ -288,6 +351,7 @@ async def lab(data: Data, sign_in: SignIn) -> Lab:  # noqa: F811
 async def test_create_read_list_and_envelope(lab: Lab) -> None:
     tree = await lab.tree()
     body = lab.body("finding", "series", tree.series[0], status="submitted")
+    body = lab.signed_body(lab.annotator.http, body)
     created = await lab.annotator.http.post(f"{lab.url}/annotations", json=body)
     assert created.status_code == 201, created.text
     annotation = created.json()
@@ -385,7 +449,15 @@ async def test_revisions_are_append_only(
     tree = await lab.tree()
     http = lab.annotator.http
     first = await lab.annotate(http, "finding", "series", tree.series[0])
-    second_body = {"revision": 2, "task": "finding@2", "payload": payload(), "status": "submitted"}
+    signed = lab.sign(
+        http,
+        payload(),
+        annotation_id=first["id"],
+        revision=2,
+        target=first["target"],
+        task="finding@2",
+    )
+    second_body = {"revision": 2, "task": "finding@2", "payload": signed, "status": "submitted"}
     url = f"{lab.url}/annotations/{first['id']}/revisions"
     second = await http.post(url, json=second_body)
     assert second.status_code == 201, second.text
@@ -1027,3 +1099,47 @@ async def test_orphan_blocking(lab: Lab) -> None:
     remaining = [task for task in edited if task["id"] not in ("lesion", "lesion-type")]
     removed_again = await lab.publish(4, remaining)
     assert removed_again.status_code == 201, removed_again.text
+
+
+async def test_members_sign_their_revisions(lab: Lab) -> None:
+    """WP-100 (YGG1 1.7 §6.5): a member's revision carries their annotation signature, which the
+    server verifies against the log before it stores the revision, and returns."""
+    tree = await lab.tree()
+    http = lab.annotator.http
+    url = f"{lab.url}/annotations"
+    body = lab.body("finding", "series", tree.series[0])
+
+    unsigned = await http.post(url, json=body)
+    assert (unsigned.status_code, problem_type(unsigned)) == (422, "signature-required")
+    # Signed by another member, or over another target: refused.
+    others = lab.signed_body(lab.other.http, body)
+    by_other = await http.post(url, json=others)
+    assert (by_other.status_code, problem_type(by_other)) == (422, "invalid-signature")
+    elsewhere = lab.sign(
+        http,
+        body["payload"],
+        annotation_id=body["id"],
+        revision=1,
+        target={"kind": "series", "id": tree.series[0]},
+        task="finding@1",
+    )
+    moved = await http.post(url, json={**body, "payload": elsewhere})
+    assert (moved.status_code, problem_type(moved)) == (422, "invalid-signature")
+
+    signed = lab.signed_body(http, body)
+    created = await http.post(url, json=signed)
+    assert created.status_code == 201, created.text
+    annotation = created.json()
+    assert annotation["payload"]["signedBy"] == signed["payload"]["signedBy"]
+    assert annotation["payload"]["signedBy"]["user"] == str(lab.annotator.id)
+
+    # Revisions too; the stored signature comes back with each.
+    refused = await http.post(
+        f"{url}/{annotation['id']}/revisions",
+        json={"revision": 2, "task": "finding@2", "payload": payload()},
+    )
+    assert (refused.status_code, problem_type(refused)) == (422, "signature-required")
+    revised = await lab.revise(http, annotation)
+    assert revised.status_code == 201, revised.text
+    revisions = (await lab.admin.get(f"{url}/{annotation['id']}/revisions")).json()
+    assert [r["payload"]["signedBy"]["user"] for r in revisions] == [str(lab.annotator.id)] * 2

@@ -340,18 +340,22 @@ class Rig:
             object_id=annotation,
             revision=1,
         )
+        http = (author or self.lab.annotator).http
         created = await self.post(
             "/annotations",
-            {
-                "id": annotation,
-                "task": ref,
-                "type": next(t["type"] for t in TASKS if t["id"] == task),
-                "target": {"kind": kind, "id": target},
-                "status": "submitted",
-                "payload": {"enc": b64(sealed), "epoch": 1},
-                "assets": assets or [],
-            },
-            http=(author or self.lab.annotator).http,
+            self.lab.signed_body(
+                http,
+                {
+                    "id": annotation,
+                    "task": ref,
+                    "type": next(t["type"] for t in TASKS if t["id"] == task),
+                    "target": {"kind": kind, "id": target},
+                    "status": "submitted",
+                    "payload": {"enc": b64(sealed), "epoch": 1},
+                    "assets": assets or [],
+                },
+            ),
+            http=http,
         )
         if status == "accepted":
             accepted = await self.lab.status(self.admin, created, "accepted")

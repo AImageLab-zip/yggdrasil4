@@ -44,6 +44,7 @@ import whatsNewGuides from "./tours/whats-new.guides.json";
 import whatsNewMigration from "./tours/whats-new.migration.json";
 import whatsNewPhase1b from "./tours/whats-new.phase-1b.json";
 import whatsNewReaders from "./tours/whats-new.readers.json";
+import whatsNewSignatures from "./tours/whats-new.signatures.json";
 import whatsNewSnapshots from "./tours/whats-new.snapshots.json";
 import whatsNewStatistics from "./tours/whats-new.statistics.json";
 
@@ -91,6 +92,7 @@ export const TOURS = {
   "whats-new.statistics": whatsNewStatistics as Tour,
   "whats-new.migration": whatsNewMigration as Tour,
   "whats-new.snapshots": whatsNewSnapshots as Tour,
+  "whats-new.signatures": whatsNewSignatures as Tour,
 } as const satisfies Record<string, Tour>;
 
 export type TourId = keyof typeof TOURS;

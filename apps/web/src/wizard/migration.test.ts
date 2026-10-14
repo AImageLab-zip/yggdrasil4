@@ -15,6 +15,11 @@ vi.mock("../crypto/keys.ts", async (original) => {
         epoch: 1,
         sealed: value.slice(),
       }),
+      sealAnnotation: async (_project: string, _annotation: unknown, value: Uint8Array) => ({
+        epoch: 1,
+        sealed: value.slice(),
+        signedBy: { user: "admin", signature: new Uint8Array(64) },
+      }),
     }),
   };
 });

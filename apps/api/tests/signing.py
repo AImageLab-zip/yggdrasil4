@@ -10,6 +10,8 @@ from nacl.public import PrivateKey
 from nacl.signing import SigningKey
 
 from yggdrasil_processor.crypto import (
+    AnnotationSignature,
+    BoundContext,
     ExportStatement,
     JobStatement,
     Record,
@@ -19,6 +21,7 @@ from yggdrasil_processor.crypto import (
     encode_record,
     grants_digest,
     record_hash,
+    sign_annotation,
     sign_export_statement,
     sign_job_statement,
     statement_parameters,
@@ -142,3 +145,59 @@ def export_statement(
         ),
     )
     return {"statement": b64(data), "signature": b64(signature)}
+
+
+def signed_payload(
+    identity: Identity,
+    signer: uuid.UUID | str,
+    root: bytes,
+    project_id: uuid.UUID | str,
+    *,
+    annotation_id: uuid.UUID | str,
+    revision: int,
+    target: dict[str, Any],
+    task: str,
+    payload: dict[str, Any],
+    consensus: str | None = None,
+    derived_from: Any = (),
+    author: uuid.UUID | str | None = None,
+) -> dict[str, Any]:
+    """``payload`` with the member's annotation signature (YGG1 1.7 §6.5), as a member's client
+    sends it. A payload the encoder refuses (a bad task ref, an unknown target kind) or that is
+    not a member's goes as it is: the server refuses it before the signature."""
+    if payload.get("keyMode", "derived") != "derived" or "signedBy" in payload:
+        return payload
+    try:
+        signature = sign_annotation(
+            bytes(identity.signing),
+            AnnotationSignature(
+                root,
+                str(signer),
+                str(author if author is not None else signer),
+                str(annotation_id),
+                revision,
+                int(payload["epoch"]),
+                BoundContext.annotation_payload(
+                    str(project_id), str(target["kind"]), str(target["id"]), task
+                ),
+                consensus,
+                tuple(str(item) for item in derived_from),
+                base64.b64decode(payload["enc"]),
+            ),
+        )
+    except Ygg1Error, KeyError, ValueError, TypeError:
+        return payload
+    return {**payload, "signedBy": {"user": str(signer), "signature": b64(signature)}}
+
+
+SIGNERS: dict[int, tuple[uuid.UUID, Identity]] = {}
+"""The account and identity behind each test client (by ``id``), for helpers that sign as the
+client's member: registered when a project's creator or a member is set up."""
+
+
+def register(http: object, user_id: uuid.UUID, identity: Identity) -> None:
+    SIGNERS[id(http)] = (user_id, identity)
+
+
+def signer_of(http: object) -> tuple[uuid.UUID, Identity]:
+    return SIGNERS[id(http)]

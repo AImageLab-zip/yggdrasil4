@@ -41,6 +41,7 @@ import {
   rotateEpoch,
   sealBoundObject,
   sealKey,
+  signAnnotation,
   signJobStatement,
   signRecord,
   statementParameters,
@@ -422,6 +423,51 @@ export class FreshProject {
     return toBase64(sealBoundObject(key, plaintext, { context, objectId, revision }));
   }
 
+  /**
+   * A member's annotation payload of revision `revision`, sealed and signed by `by` (YGG1 1.7
+   * §6.5) as their client does.
+   */
+  private async signedPayload(
+    by: Account,
+    annotationId: string,
+    task: string,
+    target: { kind: "patient" | "study" | "series" | "asset"; id: string },
+    payload: unknown,
+    revision: number,
+  ) {
+    const enc = await this.seal(
+      {
+        type: "annotation-payload",
+        projectId: this.id,
+        targetKind: target.kind,
+        targetId: target.id,
+        task,
+      },
+      annotationId,
+      payload,
+      revision,
+    );
+    const { root } = this.state ?? (await this.replay());
+    const signature = signAnnotation(by.identity.ed25519.privateKey, {
+      root,
+      signer: by.userId,
+      author: by.userId,
+      annotationId,
+      revision,
+      epoch: 1,
+      context: { projectId: this.id, targetKind: target.kind, targetId: target.id, task },
+      consensus: null,
+      derivedFrom: [],
+      payload: fromBase64(enc),
+    });
+    return {
+      enc,
+      epoch: 1,
+      keyMode: "derived" as const,
+      signedBy: { user: by.userId, signature: toBase64(signature) },
+    };
+  }
+
   /** A new row's metadata, bound to its kind and parent (null for a patient). */
   private async meta(
     objectId: string,
@@ -559,22 +605,7 @@ export class FreshProject {
           target,
           status: "submitted",
           provenance: { method: "manual", derivedFrom: [] },
-          payload: {
-            enc: await this.seal(
-              {
-                type: "annotation-payload",
-                projectId: this.id,
-                targetKind: target.kind,
-                targetId: target.id,
-                task,
-              },
-              id,
-              payload,
-              1,
-            ),
-            epoch: 1,
-            keyMode: "derived",
-          },
+          payload: await this.signedPayload(by, id, task, target, payload, 1),
           assets: [...assets],
         },
       }),
@@ -1020,22 +1051,7 @@ export class FreshProject {
           revision,
           task,
           status: "submitted",
-          payload: {
-            enc: await this.seal(
-              {
-                type: "annotation-payload",
-                projectId: this.id,
-                targetKind: target.kind,
-                targetId: target.id,
-                task,
-              },
-              annotationId,
-              payload,
-              revision,
-            ),
-            epoch: 1,
-            keyMode: "derived",
-          },
+          payload: await this.signedPayload(by, annotationId, task, target, payload, revision),
         },
       }),
       `revising annotation ${annotationId}`,

@@ -121,13 +121,45 @@ async def test_migrated_revisions(lab: Lab) -> None:  # noqa: F811
     other_tree = await lab.tree()
     draft = await lab.annotate(lab.other.http, "grade", "patient", other_tree.patient)
 
-    new = payload()
+    def migrated(annotation: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """The admin's client signs the revision it migrates (YGG1 1.7 §6.5)."""
+        return lab.sign(
+            lab.admin,
+            body,
+            annotation_id=annotation["id"],
+            revision=2,
+            target=annotation["target"],
+            task="grade@3",
+            author=annotation["provenance"]["actor"]["id"],
+        )
+
+    new = migrated(grade, payload())
     migration = {
         "revisions": [
             {"id": grade["id"], "revision": 2, "payload": new},
-            {"id": draft["id"], "revision": 2, "payload": payload()},
+            {"id": draft["id"], "revision": 2, "payload": migrated(draft, payload())},
         ]
     }
+    unsigned = await publish(
+        lab,
+        3,
+        renamed_options(),
+        {"revisions": [{**migration["revisions"][0], "payload": {**new, "signedBy": None}}]},
+    )
+    assert (unsigned.status_code, problem_type(unsigned)) == (422, "signature-required")
+    # The author's signature is not the migrating admin's.
+    theirs = lab.sign(
+        lab.annotator.http,
+        payload(),
+        annotation_id=grade["id"],
+        revision=2,
+        target=grade["target"],
+        task="grade@3",
+    )
+    by_author = await publish(
+        lab, 3, renamed_options(), {"revisions": [{**migration["revisions"][0], "payload": theirs}]}
+    )
+    assert (by_author.status_code, problem_type(by_author)) == (422, "invalid-signature")
     stale = await publish(
         lab, 3, renamed_options(), {"revisions": [{**migration["revisions"][0], "revision": 3}]}
     )
@@ -154,6 +186,7 @@ async def test_migrated_revisions(lab: Lab) -> None:  # noqa: F811
         "migratedBy": str(lab.data.ring.setup.admin_id),
     }
     assert got["payload"]["enc"] == new["enc"]
+    assert got["payload"]["signedBy"]["user"] == str(lab.data.ring.setup.admin_id)
     assert list(contracts.validator(ENVELOPE).iter_errors(envelope(got))) == []
     revisions = (await lab.admin.get(f"{lab.url}/annotations/{grade['id']}/revisions")).json()
     assert [r["task"] for r in revisions] == ["grade@2", "grade@3"]

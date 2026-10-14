@@ -221,6 +221,8 @@ export async function recordConsensus(
       ...common,
       id: input.existing.row.id,
       revision: input.existing.row.revision + 1,
+      ...(input.existing.row.consensus && { consensus: input.existing.row.consensus }),
+      author: input.existing.row.provenance.actor.id,
     });
   }
   return createAnnotation(queryClient, input.projectId, {

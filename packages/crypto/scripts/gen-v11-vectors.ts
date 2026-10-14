@@ -8,6 +8,12 @@ import { readFileSync } from "node:fs";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { buildHeader } from "../src/asset.ts";
 import {
+  type AnnotationSignature,
+  annotationMessage,
+  signAnnotation,
+  verifyAnnotation,
+} from "../src/authorship.ts";
+import {
   type BoundRef,
   boundAad,
   encodeBoundContext,
@@ -1704,4 +1710,274 @@ write("parameters-hash.json", {
       sha256: toHex(sha256(plaintext)),
     };
   }),
+});
+
+// Annotation signatures (§6.5, YGG1 1.7; WP-100), verified against the state keys-log.json
+// replays to: alice and bob are members (bob with his keys after the reset, his old key retired
+// at epoch 2), carol was removed at epoch 1, dave never joined.
+
+const annotationIds = {
+  annotation: "0190f8a6-9000-7000-8000-000000000001",
+  consensus: "0190f8a6-9000-7000-8000-000000000002",
+  region: "0190f8a6-9000-7000-8000-000000000003",
+  inputA: "0190f8a6-9000-7000-8000-00000000000a",
+  inputB: "0190f8a6-9000-7000-8000-00000000000b",
+};
+const annotationPayload = seeded("v1.7 annotation payload", 121);
+const otherPayload = seeded("v1.7 another payload", 121);
+interface AnnotationFieldsJson {
+  signer: string;
+  author: string;
+  annotationId: string;
+  revision: number;
+  epoch: number;
+  context: { projectId: string; targetKind: string; targetId: string; task: string };
+  consensus: string | null;
+  derivedFrom: string[];
+  payload: string;
+}
+const annotationFields = (over: Partial<AnnotationFieldsJson> = {}): AnnotationFieldsJson => ({
+  signer: signers.alice.userId,
+  author: over.signer ?? signers.alice.userId,
+  annotationId: annotationIds.annotation,
+  revision: 2,
+  epoch: 3,
+  context: {
+    projectId: log.projectId,
+    targetKind: "series",
+    targetId: ids.series,
+    task: "grade@4",
+  },
+  consensus: null,
+  derivedFrom: [],
+  payload: toHex(annotationPayload),
+  ...over,
+});
+const annotationOf = (f: AnnotationFieldsJson): AnnotationSignature => ({
+  root,
+  signer: f.signer,
+  author: f.author,
+  annotationId: f.annotationId,
+  revision: f.revision,
+  epoch: f.epoch,
+  context: f.context as AnnotationSignature["context"],
+  consensus: f.consensus,
+  derivedFrom: f.derivedFrom,
+  payload: fromHex(f.payload),
+});
+function annotationVector(
+  name: string,
+  signer: Signer,
+  over: Partial<AnnotationFieldsJson> = {},
+  current = true,
+) {
+  const fields = annotationFields({ signer: signers[signer].userId, ...over });
+  const signature = signAnnotation(signers[signer].keys.ed25519.privateKey, annotationOf(fields));
+  const { root: _, ...unrooted } = annotationOf(fields);
+  if (verifyAnnotation(state, unrooted, signature).current !== current) {
+    throw new Error(`annotation vector ${name}`);
+  }
+  return {
+    name,
+    seed: toHex(signers[signer].keys.ed25519.privateKey),
+    fields,
+    message: toHex(annotationMessage(annotationOf(fields))),
+    signature: toHex(signature),
+    current,
+  };
+}
+const annotationPositive = [
+  annotationVector("reader", "alice"),
+  annotationVector("consensus", "bob", {
+    annotationId: annotationIds.consensus,
+    revision: 1,
+    consensus: "majority-vote",
+    // Listed out of ID order: the message sorts them.
+    derivedFrom: [annotationIds.inputB, annotationIds.inputA],
+  }),
+  annotationVector("region", "alice", {
+    annotationId: annotationIds.region,
+    revision: 1,
+    context: {
+      projectId: log.projectId,
+      targetKind: "annotation",
+      targetId: annotationIds.annotation,
+      task: "margin@4",
+    },
+  }),
+  // An admin's manifest edit migrated alice's annotation: bob signs, alice stays its author.
+  annotationVector("migrated", "bob", { revision: 3, author: signers.alice.userId }),
+  annotationVector("retired-key-before-the-change", "bobOldKey", { epoch: 2 }, false),
+  annotationVector("removed-member-before-removal", "carol", { epoch: 1 }, false),
+];
+const annotationSigned = (signer: Signer, over: Partial<AnnotationFieldsJson> = {}) =>
+  toHex(
+    signAnnotation(
+      signers[signer].keys.ed25519.privateKey,
+      annotationOf(annotationFields({ signer: signers[signer].userId, ...over })),
+    ),
+  );
+const readerSignature = annotationPositive[0]?.signature ?? "";
+const annotationNegative = [
+  {
+    name: "retired-key-after-the-change",
+    base: "reader",
+    fields: { signer: signers.bob.userId, author: signers.bob.userId, epoch: 3 },
+    signature: annotationSigned("bobOldKey", { epoch: 3 }),
+    error: "authentication-failed",
+  },
+  {
+    name: "removed-member-after-removal",
+    base: "reader",
+    fields: { signer: signers.carol.userId, author: signers.carol.userId, epoch: 2 },
+    signature: annotationSigned("carol", { epoch: 2 }),
+    error: "rejected",
+  },
+  {
+    name: "never-a-member",
+    base: "reader",
+    fields: { signer: signers.dave.userId, author: signers.dave.userId },
+    signature: annotationSigned("dave"),
+    error: "rejected",
+  },
+  {
+    name: "another-signer-named",
+    base: "reader",
+    fields: { signer: signers.bob.userId, author: signers.bob.userId },
+    error: "authentication-failed",
+  },
+  {
+    name: "another-author",
+    base: "reader",
+    fields: { author: signers.bob.userId },
+    error: "authentication-failed",
+  },
+  {
+    name: "migration-presented-as-the-signer-s-own",
+    base: "migrated",
+    fields: { author: signers.bob.userId },
+    error: "authentication-failed",
+  },
+  {
+    name: "another-annotation",
+    base: "reader",
+    fields: { annotationId: annotationIds.consensus },
+    error: "authentication-failed",
+  },
+  {
+    name: "another-revision",
+    base: "reader",
+    fields: { revision: 3 },
+    error: "authentication-failed",
+  },
+  { name: "another-epoch", base: "reader", fields: { epoch: 2 }, error: "authentication-failed" },
+  {
+    name: "another-target",
+    base: "reader",
+    fields: {
+      context: { ...annotationFields().context, targetKind: "study", targetId: ids.study },
+    },
+    error: "authentication-failed",
+  },
+  {
+    name: "another-task",
+    base: "reader",
+    fields: { context: { ...annotationFields().context, task: "grade@5" } },
+    error: "authentication-failed",
+  },
+  {
+    name: "another-project",
+    base: "reader",
+    fields: { context: { ...annotationFields().context, projectId: ids.otherProject } },
+    error: "authentication-failed",
+  },
+  {
+    name: "another-payload",
+    base: "reader",
+    fields: { payload: toHex(otherPayload) },
+    error: "authentication-failed",
+  },
+  {
+    name: "presented-as-consensus",
+    base: "reader",
+    fields: { consensus: "majority-vote" },
+    error: "authentication-failed",
+  },
+  {
+    name: "consensus-presented-as-reader",
+    base: "consensus",
+    fields: { consensus: null },
+    error: "authentication-failed",
+  },
+  {
+    name: "an-input-dropped",
+    base: "consensus",
+    fields: { derivedFrom: [annotationIds.inputA] },
+    error: "authentication-failed",
+  },
+  { name: "another-root", base: "reader", root: toHex(otherRoot), error: "authentication-failed" },
+  {
+    name: "flipped-signature",
+    base: "reader",
+    signature: flipHex(readerSignature, 5),
+    error: "authentication-failed",
+  },
+  {
+    name: "short-signature",
+    base: "reader",
+    signature: readerSignature.slice(0, -2),
+    error: "authentication-failed",
+  },
+];
+const annotationInvalid = [
+  { name: "revision-zero", fields: { revision: 0 } },
+  { name: "epoch-zero", fields: { epoch: 0 } },
+  { name: "bad-consensus-rule", fields: { consensus: "Majority" } },
+  {
+    name: "derived-from-twice",
+    fields: { derivedFrom: [annotationIds.inputA, annotationIds.inputA] },
+  },
+  {
+    name: "bad-task-ref",
+    fields: { context: { ...annotationFields().context, task: "grade" } },
+  },
+  {
+    name: "bad-target-kind",
+    fields: { context: { ...annotationFields().context, targetKind: "region" } },
+  },
+];
+for (const n of annotationNegative) {
+  const base = annotationPositive.find((p) => p.name === n.base);
+  if (!base) throw new Error(n.name);
+  const fields = { ...base.fields, ...(n.fields ?? {}) } as AnnotationFieldsJson;
+  const { root: _, ...unrooted } = annotationOf(fields);
+  const checked = n.root ? { ...state, root: fromHex(n.root) } : state;
+  const code = (() => {
+    try {
+      verifyAnnotation(checked, unrooted, fromHex(n.signature ?? base.signature));
+      return "no error";
+    } catch (e) {
+      return (e as { code?: string }).code;
+    }
+  })();
+  if (code !== n.error) throw new Error(`${n.name}: ${code}`);
+}
+for (const n of annotationInvalid) {
+  const code = (() => {
+    try {
+      annotationMessage(annotationOf(annotationFields(n.fields as Partial<AnnotationFieldsJson>)));
+      return "no error";
+    } catch (e) {
+      return (e as { code?: string }).code;
+    }
+  })();
+  if (code !== "invalid-argument") throw new Error(`${n.name}: ${code}`);
+}
+write("annotation-signatures.json", {
+  description:
+    "YGG1 1.7 annotation signatures (specs/ygg1 §6.5, §9.4); `author` is the annotation's author, the signer's own ID except for a migrated revision; verified against the state keys-log.json's entries replay to (`root` that state's root): alice and bob are members, bob with his keys after the reset (his old key retired at epoch 2), carol was removed at epoch 1 (her key retired then), dave never joined. A positive vector's `fields` (with `root`) give `message`; the signer's `seed` signs it to `signature`, which verifies under the signer's current key when `current`, else under a retired key. A negative vector verifies `base` with `fields` merged over the base's (or `root` replacing the state's root, or `signature` replacing the base's) and expects `error`. `invalid` lists fields merged over the reader vector's that an encoder MUST refuse (`invalid-argument`).",
+  root: toHex(root),
+  positive: annotationPositive,
+  negative: annotationNegative,
+  invalid: annotationInvalid,
 });

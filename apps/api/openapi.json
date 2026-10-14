@@ -1199,6 +1199,17 @@
             "title": "Payload",
             "type": "string"
           },
+          "signedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberSignature"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a member's revision written since YGG1 1.7: the member's annotation signature, which\nthe reader checks against its replayed log (\u00a76.5)."
+          },
           "writtenBy": {
             "anyOf": [
               {
@@ -6469,6 +6480,29 @@
         "title": "MemberOut",
         "type": "object"
       },
+      "MemberSignature": {
+        "additionalProperties": false,
+        "description": "A member's annotation signature (specs/ygg1 \u00a76.5, YGG1 1.7; `MemberSignature` in\nspecs/common): who wrote the revision and their Ed25519 signature over it.",
+        "properties": {
+          "signature": {
+            "contentEncoding": "base64",
+            "title": "Signature",
+            "type": "string"
+          },
+          "user": {
+            "description": "The signing member's user ID.",
+            "format": "uuid",
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "signature"
+        ],
+        "title": "MemberSignature",
+        "type": "object"
+      },
       "MemberUpdate": {
         "additionalProperties": false,
         "description": "Members present are changed; `siteId` set to null removes the site scope.",
@@ -7474,6 +7508,17 @@
             ],
             "description": "A processor's output signature (specs/ygg1 \u00a76.2) over the sealed key and `enc`: required\nof processors since WP-49 (their results route), absent on members' payloads.",
             "title": "Signature"
+          },
+          "signedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberSignature"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A member's annotation signature (specs/ygg1 \u00a76.5, YGG1 1.7): required of members' writes\nsince WP-100, checked against the project's log; absent on processors' payloads and on\nmembers' revisions written before."
           },
           "statementHash": {
             "anyOf": [

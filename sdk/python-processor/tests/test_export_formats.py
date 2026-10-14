@@ -5,6 +5,7 @@ JSON Lines and Parquet; NIfTI labelmaps restricted to the selected labels; the f
 
 from __future__ import annotations
 
+import base64
 import csv
 import gzip
 import io
@@ -1304,3 +1305,40 @@ def test_a_bad_snapshot_fails_the_export(tmp_path: Path) -> None:
     export = fake.add_export(built["objects"], {"formats": ["ygg-native"], "snapshot": bad})
     run_one(fake, tmp_path)
     assert fake.exports[export]["status"] == "failed"
+
+
+def test_annotation_documents_carry_their_signature(exported: dict[str, Any]) -> None:
+    """WP-100: a member's annotation document names who signed it, with the signature."""
+    fake = exported["fake"]
+    documents = [
+        json.loads(data)
+        for name, data in exported["files"].items()
+        if name.startswith("annotations/") and name.endswith(".json")
+    ]
+    assert documents
+    for document in documents:
+        assert document["signedBy"]["id"] == f"urn:uuid:{fake.admin_id}"
+        assert len(base64.b64decode(document["signedBy"]["signature"])) == 64
+
+
+@pytest.mark.parametrize("forgery", ["another-author", "unsigned", "flipped"])
+def test_a_forged_author_fails_the_export(tmp_path: Path, forgery: str) -> None:
+    """WP-100 (YGG1 1.7 §6.5): the worker verifies each member's annotation signature against its
+    replayed log and compares the signer with the envelope's writer."""
+    fake = FakeExportApi()
+    built = build(fake)
+    annotation = next(o for o in built["objects"] if o["kind"] == "annotation")
+    if forgery == "another-author":
+        annotation["envelope"]["provenance"]["actor"]["id"] = str(uuid7())
+    elif forgery == "unsigned":
+        del annotation["signedBy"]
+    else:
+        signature = bytearray(base64.b64decode(annotation["signedBy"]["signature"]))
+        signature[3] ^= 1
+        annotation["signedBy"]["signature"] = base64.b64encode(bytes(signature)).decode()
+    export = fake.add_export(built["objects"], {"formats": ["ygg-native"]})
+    run_one(fake, tmp_path)
+    state = fake.exports[export]
+    assert state["status"] == "failed"
+    message = fake.note(export, state["error"])["message"]
+    assert str(annotation["envelope"]["id"]) in message

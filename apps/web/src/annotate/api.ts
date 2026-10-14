@@ -9,6 +9,7 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { AnnotationPayload, ConsensusRule } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import type { Authorship } from "../crypto/data.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { EncryptedPayload } from "../crypto/service.ts";
 import { checkId } from "../data/verify.ts";
@@ -30,6 +31,16 @@ export interface OpenedAnnotation {
   readonly error?: string;
   /** For a processor's annotation, the registration whose output signature verified. */
   readonly signer?: string;
+  /**
+   * For a member's annotation, whether its current revision is signed by who the row says wrote
+   * it (YGG1 1.7 §6.5); a revision that is not is shown as "author not verified".
+   */
+  readonly authorship?: Authorship;
+}
+
+/** Whether a member's annotation's author is not verified (YGG1 1.7 §6.5). */
+export function authorUnverified(item: OpenedAnnotation): boolean {
+  return item.authorship !== undefined && !item.authorship.verified;
 }
 
 const PAGE = 500;
@@ -71,6 +82,7 @@ export function encryptedPayload({
   task,
   provenance,
   payload,
+  consensus,
 }: Annotation): EncryptedPayload {
   const { actor } = provenance;
   return {
@@ -81,6 +93,14 @@ export function encryptedPayload({
     writer: writerOf(provenance),
     ...(actor.kind === "processor" && { processor: actor.id }),
     payload,
+    ...(actor.kind === "user" && {
+      // A consensus may be revised by any reviewer; a reader's revision is its author's, or
+      // the admin's whose manifest edit migrated it.
+      writtenBy: consensus ? null : (provenance.migratedBy ?? actor.id),
+      author: actor.id,
+      consensus: consensus ?? null,
+      derivedFrom: provenance.derivedFrom ?? [],
+    }),
   };
 }
 
@@ -107,6 +127,7 @@ export async function openAnnotations(
       body: result.payload.body,
       payload: result.payload,
       ...(result.signer && { signer: result.signer }),
+      ...(result.authorship && { authorship: result.authorship }),
     };
   });
 }
@@ -212,26 +233,36 @@ export async function nextItem(projectId: string, after?: string): Promise<NextI
 
 /**
  * The payload of revision `revision` of annotation `id`, sealed under the current epoch and bound
- * to its target and task ref (YGG1 1.1), so the server cannot re-target it.
+ * to its target and task ref (YGG1 1.1), so the server cannot re-target it, and signed by this
+ * member (YGG1 1.7 §6.5) with its consensus rule and the annotations it was derived from.
  */
 export async function sealPayload(
   projectId: string,
-  input: Pick<WriteInput, "id" | "task" | "target" | "payload">,
+  input: Pick<
+    WriteInput,
+    "id" | "task" | "target" | "payload" | "consensus" | "derivedFrom" | "author"
+  >,
   revision: number,
 ): Promise<Schemas["Payload"]> {
   const plaintext = new TextEncoder().encode(JSON.stringify(input.payload));
-  const context = {
-    type: "annotation-payload",
-    targetKind: input.target.kind,
-    targetId: input.target.id,
-    task: input.task,
-  } as const;
-  const { epoch, sealed } = await keyWorker().sealSmall(
+  const { epoch, sealed, signedBy } = await keyWorker().sealAnnotation(
     projectId,
-    { context, objectId: input.id, revision },
+    {
+      annotationId: input.id,
+      ...(input.author && { author: input.author }),
+      revision,
+      context: { targetKind: input.target.kind, targetId: input.target.id, task: input.task },
+      consensus: input.consensus ?? null,
+      derivedFrom: [...(input.derivedFrom ?? [])],
+    },
     plaintext,
   );
-  return { enc: toBase64(sealed), epoch, keyMode: "derived" };
+  return {
+    enc: toBase64(sealed),
+    epoch,
+    keyMode: "derived",
+    signedBy: { user: signedBy.user, signature: toBase64(signedBy.signature) },
+  };
 }
 
 /** A free-text reason sealed as an `EncryptedText` (type `audit-reason`) under the current epoch. */
@@ -282,8 +313,16 @@ export interface WriteInput {
   readonly derivedFrom?: readonly string[];
   /** How it was made: by hand (the default), or computed (a consensus by a rule). */
   readonly method?: "manual" | "automatic";
-  /** Writes a consensus with this rule (reviewers, WP-81); `derivedFrom` names its inputs. */
+  /**
+   * Writes a consensus with this rule (reviewers, WP-81); `derivedFrom` names its inputs. A
+   * revision of a consensus names its rule too: it is signed (YGG1 1.7 §6.5), not sent.
+   */
   readonly consensus?: ConsensusRule;
+  /**
+   * The annotation's author when it is not the caller (a consensus another reviewer created, an
+   * annotation an admin migrates): signed (YGG1 1.7 §6.5), not sent.
+   */
+  readonly author?: string;
   /** The video frame of a frame's mask (WP-87), which its selector names too. */
   readonly frame?: number;
   /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
@@ -324,7 +363,7 @@ export async function createAnnotation(
 export async function reviseAnnotation(
   queryClient: QueryClient,
   projectId: string,
-  input: Omit<WriteInput, "type" | "consensus"> & { readonly revision: number },
+  input: Omit<WriteInput, "type"> & { readonly revision: number },
 ): Promise<OpenedAnnotation> {
   const row = await sealed(queryClient, projectId, async () =>
     unwrap(

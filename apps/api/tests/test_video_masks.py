@@ -63,35 +63,35 @@ async def test_masks_of_video_frames(lab: Lab) -> None:  # noqa: F811
     url = f"{lab.url}/annotations"
 
     # A mask of a video names its frame; nothing else does.
-    missing = await lab.annotator.http.post(url, json=frame_body(lab, asset, None))
+    missing = await lab.post(lab.annotator.http, frame_body(lab, asset, None))
     assert (missing.status_code, problem_type(missing)) == (422, "frame-required")
     ct_series = (await lab.tree()).series[0]
-    stray = await lab.annotator.http.post(
-        url, json={**lab.body("finding", "series", ct_series), "frame": 3}
+    stray = await lab.post(
+        lab.annotator.http, {**lab.body("finding", "series", ct_series), "frame": 3}
     )
     assert (stray.status_code, problem_type(stray)) == (422, "frame-unexpected")
 
     # One mask per reader and frame: frames 0 and 25 coexist, a second mask of frame 0 does not.
     made = []
     for frame in (0, 25):
-        response = await lab.annotator.http.post(
-            url, json=frame_body(lab, asset, frame, status="submitted")
+        response = await lab.post(
+            lab.annotator.http, frame_body(lab, asset, frame, status="submitted")
         )
         assert response.status_code == 201, response.text
         made.append(response.json())
     assert [m["frame"] for m in made] == [0, 25]
     assert list(contracts.validator(ENVELOPE).iter_errors({**envelope(made[1]), "frame": 25})) == []
-    again = await lab.annotator.http.post(url, json=frame_body(lab, asset, 0))
+    again = await lab.post(lab.annotator.http, frame_body(lab, asset, 0))
     assert (again.status_code, problem_type(again)) == (409, "annotation-exists")
     # The retry of a create must name the same frame.
     first_body = frame_body(lab, asset, 40)
-    created = await lab.annotator.http.post(url, json=first_body)
+    created = await lab.post(lab.annotator.http, first_body)
     assert created.status_code == 201, created.text
-    moved = await lab.annotator.http.post(url, json={**first_body, "frame": 41})
+    moved = await lab.post(lab.annotator.http, {**first_body, "frame": 41})
     assert (moved.status_code, problem_type(moved)) == (409, "id-taken")
-    assert (await lab.annotator.http.post(url, json=first_body)).status_code == 200
+    assert (await lab.post(lab.annotator.http, first_body)).status_code == 200
     # Another reader has their own mask of frame 0; lists carry the frame.
-    theirs = await lab.other.http.post(url, json=frame_body(lab, asset, 0, status="submitted"))
+    theirs = await lab.post(lab.other.http, frame_body(lab, asset, 0, status="submitted"))
     assert theirs.status_code == 201, theirs.text
     listed = await lab.admin.get(url, params={"targetId": asset})
     assert sorted(item["frame"] for item in listed.json()["items"]) == [0, 0, 25, 40]
@@ -104,20 +104,20 @@ async def test_masks_of_video_frames(lab: Lab) -> None:  # noqa: F811
         "consensus": "staple",
         "provenance": {"method": "automatic", "derivedFrom": inputs},
     }
-    wrong = await lab.reviewer.http.post(
-        url,
-        json={
+    wrong = await lab.post(
+        lab.reviewer.http,
+        {
             **consensus,
             "id": frame_body(lab, asset, 0)["id"],
             "frame": 25,
         },
     )
     assert (wrong.status_code, problem_type(wrong)) == (422, "consensus-inputs")
-    recorded = await lab.reviewer.http.post(url, json=consensus)
+    recorded = await lab.post(lab.reviewer.http, consensus)
     assert recorded.status_code == 201, recorded.text
-    second = await lab.reviewer.http.post(
-        url,
-        json={
+    second = await lab.post(
+        lab.reviewer.http,
+        {
             **consensus,
             "id": frame_body(lab, asset, 0)["id"],
             "provenance": {"method": "automatic", "derivedFrom": [made[1]["id"]]},
@@ -125,9 +125,7 @@ async def test_masks_of_video_frames(lab: Lab) -> None:  # noqa: F811
         },
     )
     assert second.status_code == 201, second.text
-    twice = await lab.reviewer.http.post(
-        url, json={**consensus, "id": frame_body(lab, asset, 0)["id"]}
-    )
+    twice = await lab.post(lab.reviewer.http, {**consensus, "id": frame_body(lab, asset, 0)["id"]})
     assert (twice.status_code, problem_type(twice)) == (409, "consensus-exists")
 
 

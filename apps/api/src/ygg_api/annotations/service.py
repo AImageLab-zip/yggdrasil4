@@ -37,9 +37,11 @@ from ygg_api.annotations.models import (
 )
 from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, Series, Study
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.projects import log
 from ygg_api.projects.epochs import SealedKey, check_current
 from ygg_api.projects.models import Project
 from ygg_api.schema import ApiModel, Base64Bytes, OutputSignature, byte_length
+from yggdrasil_processor import crypto
 from yggdrasil_processor.crypto import SMALL_OVERHEAD
 
 MAX_PAYLOAD_BYTES = 2**20
@@ -59,6 +61,15 @@ class Target(ApiModel):
     id: uuid.UUID
 
 
+class MemberSignature(ApiModel):
+    """A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7; `MemberSignature` in
+    specs/common): who wrote the revision and their Ed25519 signature over it."""
+
+    user: uuid.UUID
+    """The signing member's user ID."""
+    signature: OutputSignature
+
+
 class Payload(ApiModel):
     """An annotation revision's payload: a YGG1 small object of type `annotation-payload`, bound
     to the annotation ID and the revision number (specs/ygg1 §4), holding the body and selector
@@ -76,6 +87,11 @@ class Payload(ApiModel):
     """With a processor's signature written since YGG1 1.3: the SHA-256 of its job's statement,
     which the signature (version 2, §6.2) binds. The server sets it from the job."""
 
+    signed_by: MemberSignature | None = None
+    """A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7): required of members' writes
+    since WP-100, checked against the project's log; absent on processors' payloads and on
+    members' revisions written before."""
+
     @model_validator(mode="after")
     def _sealed_key_iff_sealed(self) -> Self:
         if (self.key_mode is KeyMode.SEALED) != (self.sealed_key is not None):
@@ -84,6 +100,8 @@ class Payload(ApiModel):
             raise ValueError("Only processors' sealed payloads carry a signature")
         if self.statement_hash is not None and self.signature is None:
             raise ValueError("Only processors' signed payloads carry a statement hash")
+        if self.signed_by is not None and self.key_mode is not KeyMode.DERIVED:
+            raise ValueError("Only members' derived payloads carry a member's signature")
         return self
 
     @classmethod
@@ -95,6 +113,9 @@ class Payload(ApiModel):
             sealed_key=row.sealed_key,
             signature=row.signature,
             statement_hash=row.statement_hash,
+            signed_by=MemberSignature(user=row.signed_by, signature=row.member_signature)
+            if row.signed_by is not None and row.member_signature is not None
+            else None,
         )
 
 
@@ -453,7 +474,70 @@ def revision_row(
         sealed_key=content.payload.sealed_key,
         signature=content.payload.signature,
         statement_hash=content.payload.statement_hash,
+        signed_by=content.payload.signed_by.user if content.payload.signed_by else None,
+        member_signature=content.payload.signed_by.signature if content.payload.signed_by else None,
     )
+
+
+async def check_member_signature(
+    db: AsyncSession,
+    project: Project,
+    *,
+    writer: uuid.UUID,
+    author: uuid.UUID,
+    annotation_id: uuid.UUID,
+    revision: int,
+    target: Target,
+    task_ref: str,
+    consensus: str | None,
+    derived_from: Sequence[uuid.UUID],
+    payload: Payload,
+    pointer: str = "/body/payload",
+) -> None:
+    """A member's revision must carry ``writer``'s annotation signature (specs/ygg1 §6.5) of an
+    annotation by ``author``, which must verify against the project's log (422
+    ``signature-required``, ``invalid-signature``). The server checks it so that an honest server
+    holds no revision readers would flag; readers verify it again, since they do not trust the
+    server."""
+    signed = payload.signed_by
+    if signed is None:
+        raise _bad(
+            f"{pointer}/signedBy",
+            "signature-required",
+            "Members sign their annotation revisions (YGG1 1.7).",
+        )
+    if signed.user != writer:
+        raise _bad(
+            f"{pointer}/signedBy/user", "invalid-signature", "The signature is not the caller's."
+        )
+    state = await log.log_state(db, project.id)
+    if state is None:
+        raise ProblemError(409, "log-missing", "The project has no signed log.")
+    try:
+        crypto.verify_annotation(
+            state,
+            crypto.AnnotationSignature(
+                state.root,
+                str(signed.user),
+                str(author),
+                str(annotation_id),
+                revision,
+                payload.epoch,
+                crypto.BoundContext.annotation_payload(
+                    str(project.id), target.kind.value, str(target.id), task_ref
+                ),
+                consensus,
+                tuple(str(item) for item in derived_from),
+                payload.enc,
+            ),
+            signed.signature,
+        )
+    except crypto.Ygg1Error as error:
+        raise _bad(
+            f"{pointer}/signedBy/signature",
+            "invalid-signature",
+            f"The annotation signature does not verify ({error.code}).",
+        ) from None
 
 
 async def insert(

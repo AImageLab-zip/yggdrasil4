@@ -364,6 +364,10 @@ export async function buildMigration(
         task,
         target: use.row.target,
         payload: { ...(use.payload as AnnotationPayload), body: body as AnnotationPayload["body"] },
+        // Signed as the migrating admin, over the previous revision's rule and inputs (§6.5).
+        ...(use.row.consensus && { consensus: use.row.consensus }),
+        derivedFrom: use.row.provenance.derivedFrom ?? [],
+        author: use.row.provenance.actor.id,
       },
       revision,
     );

@@ -19,12 +19,14 @@ import httpx2
 from fake_api import STORAGE, FakeApi, b64, problem
 
 from yggdrasil_processor.crypto import (
+    AnnotationSignature,
     BoundContext,
     ExportStatement,
     encrypt_asset,
     random_object_key,
     seal_bound_object,
     seal_key,
+    sign_annotation,
     sign_export_statement,
     statement_hash,
     statement_parameters,
@@ -192,7 +194,7 @@ class FakeExportApi(FakeApi):
             "task": task,
             "type": type_,
             "target": target,
-            "provenance": {"actor": {"kind": "user", "id": uuid7()}, "method": "manual"},
+            "provenance": {"actor": {"kind": "user", "id": self.admin_id}, "method": "manual"},
             "status": status,
             "revision": 1,
             "created": "2026-10-08T10:00:00.000Z",
@@ -205,11 +207,28 @@ class FakeExportApi(FakeApi):
             object_id=annotation,
             revision=1,
         )
+        # The admin wrote it and signs it (YGG1 1.7 §6.5), as a member's client does.
+        signature = sign_annotation(
+            bytes(self.admin),
+            AnnotationSignature(
+                self.root,
+                self.admin_id,
+                self.admin_id,
+                annotation,
+                1,
+                1,
+                BoundContext.annotation_payload(self.project, target["kind"], target["id"], task),
+                None,
+                (),
+                sealed,
+            ),
+        )
         return {
             "kind": "annotation",
             "envelope": envelope,
             "payload": b64(sealed),
             "key": self.granted(annotation, key),
+            "signedBy": {"user": self.admin_id, "signature": b64(signature)},
         }
 
     def series_with(

@@ -18,7 +18,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from cryptography.exceptions import InvalidTag
@@ -43,6 +43,7 @@ __all__ = [
     "NO_PARAMETERS_HASH",
     "SEALED_KEY_BYTES",
     "TAG_BYTES",
+    "AnnotationSignature",
     "AssetDecryptor",
     "AssetHeader",
     "BoundContext",
@@ -66,6 +67,7 @@ __all__ = [
     "OutputType",
     "ProcessorEntry",
     "Record",
+    "RetiredKey",
     "SnapshotEntry",
     "SnapshotStatement",
     "StatementGrant",
@@ -75,6 +77,7 @@ __all__ = [
     "StoredSlot",
     "Writer",
     "Ygg1Error",
+    "annotation_message",
     "bound_aad",
     "bundle_update_message",
     "check_key_mode",
@@ -116,6 +119,7 @@ __all__ = [
     "seal_session_message",
     "seal_small_object",
     "session_key",
+    "sign_annotation",
     "sign_export_statement",
     "sign_job_statement",
     "sign_output",
@@ -123,6 +127,7 @@ __all__ = [
     "statement_hash",
     "statement_parameters",
     "uuid7",
+    "verify_annotation",
     "verify_bundle_update",
     "verify_epoch_record",
     "verify_export_statement",
@@ -1462,6 +1467,16 @@ class EpochEntry:
 
 
 @dataclass(frozen=True)
+class RetiredKey:
+    """An Ed25519 key the log once bound to a member and later replaced (a key change) or ended (a
+    removal), YGG1 1.7: the member's annotation signatures of an epoch up to ``until_epoch``, the
+    current epoch when the key was retired, keep verifying under it (§6.5)."""
+
+    ed25519: bytes
+    until_epoch: int
+
+
+@dataclass(frozen=True)
 class LogState:
     """What a replayed log establishes (§14.1). Keep it to continue from its head."""
 
@@ -1483,6 +1498,9 @@ class LogState:
     former_members: Mapping[str, int] = field(default_factory=dict)
     """Members the log removed (YGG1 1.3): user ID → ``seq`` of the last removal. Their IDs stay
     reserved, like every ID of the log (§14.1, review finding R1-M2)."""
+    retired_keys: Mapping[str, tuple[RetiredKey, ...]] = field(default_factory=dict)
+    """Keys the log retired (YGG1 1.7, §6.5): user ID → each Ed25519 key a key change replaced or
+    a removal ended, with the epoch current then, oldest first."""
 
     def admins(self) -> dict[str, bytes]:
         """The admin set: user ID → Ed25519 public key."""
@@ -1516,6 +1534,7 @@ def replay_log(
     anchored = False
     members = dict(state.members) if state else {}
     former_members = dict(state.former_members) if state else {}
+    retired_keys = dict(state.retired_keys) if state else {}
     invitations = dict(state.invitations) if state else {}
     processors = dict(state.processors) if state else {}
     epochs = dict(state.epochs) if state else {}
@@ -1524,6 +1543,9 @@ def replay_log(
     epoch = state.epoch if state else 0
     manifest = state.manifest if state else None
     manifests = dict(state.manifests) if state else {}
+
+    def retire(user_id: str, ed25519: bytes) -> None:
+        retired_keys[user_id] = (*retired_keys.get(user_id, ()), RetiredKey(ed25519, epoch))
 
     def keep_an_admin() -> None:
         if not any(m.role == _ADMIN for m in members.values()):
@@ -1585,6 +1607,7 @@ def replay_log(
             if not isinstance(accepted, str):
                 if current is None:
                     raise fail("key change for a non-member")
+                retire(user_id, current.ed25519)
                 members[user_id] = Member(current.role, x25519, ed25519)
             else:
                 invitation = invitations.get(accepted)
@@ -1607,7 +1630,9 @@ def replay_log(
             subject = r.str_field("subjectId")
             pending = invitations.get(subject)
             processor = processors.get(subject)
-            if members.pop(subject, None) is not None:
+            leaving = members.pop(subject, None)
+            if leaving is not None:
+                retire(subject, leaving.ed25519)
                 former_members[subject] = r.seq
                 keep_an_admin()
             elif pending is not None and pending.status == "pending":
@@ -1667,6 +1692,7 @@ def replay_log(
         manifest,
         manifests,
         former_members,
+        retired_keys,
     )
 
 
@@ -2350,3 +2376,107 @@ def verify_snapshot_statement(
         raise _rejected("the snapshot statement does not match the snapshot")
     _check_statement_signer(state, data, signature, s.signer, admin=True)
     return s
+
+
+# Annotation signatures (§6.5, YGG1 1.7; WP-100): the member who writes an annotation revision
+# signs it with their identity's Ed25519 key, so a reader can tell who wrote it whatever the
+# server's plaintext columns say.
+
+_ANNOTATION_DOMAIN = b"YGG1-ANNOT"
+_RULE = re.compile(r"[a-z0-9-]{1,32}")
+
+
+@dataclass(frozen=True)
+class AnnotationSignature:
+    """What an annotation signature covers (§6.5)."""
+
+    root: bytes
+    signer: str
+    """The signing member's user ID."""
+    author: str
+    """The annotation's author: the reader whose opinion it is, or the reviewer who created a
+    consensus (for a migrated revision, the author the migrating admin kept)."""
+    annotation_id: str
+    revision: int
+    epoch: int
+    """The epoch the payload's key is derived for."""
+    context: BoundContext
+    """The ``annotation-payload`` context the payload is bound to (§4.1)."""
+    consensus: str | None
+    """A consensus's rule, or ``None`` for a reader's annotation."""
+    derived_from: tuple[str, ...]
+    """The annotations the revision was derived from, in any order; distinct."""
+    payload: bytes
+    """The exact sealed ``annotation-payload`` small object."""
+
+
+def annotation_message(a: AnnotationSignature) -> bytes:
+    """The signed message of an annotation revision (§6.5)."""
+    root = _require_bytes(a.root, ROOT_BYTES, "log root")
+    if not _is_uint(a.revision, MAX_EPOCH) or a.revision < 1:
+        raise _invalid("revision out of range")
+    if not _is_uint(a.epoch, MAX_EPOCH) or a.epoch < 1:
+        raise _invalid("epoch out of range")
+    if a.context.type != "annotation-payload":
+        raise _invalid("not an annotation-payload context")
+    consensus = a.consensus or ""
+    if a.consensus is not None and (
+        not isinstance(a.consensus, str) or not _RULE.fullmatch(a.consensus)
+    ):
+        raise _invalid("bad consensus rule")
+    derived = sorted(_id_bytes(item) for item in a.derived_from)
+    for before, after in itertools.pairwise(derived):
+        if before == after:
+            raise _invalid("an annotation is named twice in derivedFrom")
+    if len(derived) > 0xFFFF:
+        raise _invalid("too many derivedFrom")
+    return b"".join(
+        (
+            _ANNOTATION_DOMAIN,
+            bytes([1]),
+            root,
+            _id_bytes(a.signer),
+            _id_bytes(a.author),
+            _id_bytes(a.annotation_id),
+            a.revision.to_bytes(4, "big"),
+            a.epoch.to_bytes(4, "big"),
+            hashlib.sha256(encode_bound_context(a.context)).digest(),
+            _label_bytes(consensus),
+            len(derived).to_bytes(2, "big"),
+            *derived,
+            hashlib.sha256(bytes(a.payload)).digest(),
+        )
+    )
+
+
+def sign_annotation(seed: bytes, a: AnnotationSignature) -> bytes:
+    """Signs an annotation revision with the member's identity Ed25519 seed."""
+    message = annotation_message(a)
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return bytes(signing_key.sign(message).signature)
+
+
+def verify_annotation(state: LogState, a: AnnotationSignature, signature: BytesLike) -> bool:
+    """Verifies an annotation signature against a replayed log (§6.5): the message is rebuilt with
+    the log's root (``a.root`` is ignored); the signer's keys are their current key, if they are a
+    member, and the keys the log retired at an epoch at or after the payload's (``rejected`` when
+    there is none); the signature must verify under one of them (``authentication-failed``).
+    Returns True under the signer's current key, False under a retired one."""
+    message = annotation_message(replace(a, root=state.root))
+    keys: list[tuple[bytes, bool]] = []
+    member = state.members.get(a.signer)
+    if member is not None:
+        keys.append((member.ed25519, True))
+    keys.extend(
+        (retired.ed25519, False)
+        for retired in state.retired_keys.get(a.signer, ())
+        if retired.until_epoch >= a.epoch
+    )
+    if not keys:
+        raise _rejected("the log bound no key to the signer for the payload's epoch")
+    raw = bytes(signature)
+    if len(raw) == SIGNATURE_BYTES:
+        for key, current in keys:
+            if _signature_ok(key, message, raw):
+                return current
+    raise Ygg1Error("authentication-failed", "bad annotation signature")

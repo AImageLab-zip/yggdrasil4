@@ -24,6 +24,14 @@ export {
   TAG_BYTES,
 } from "./asset.ts";
 export {
+  type AnnotationContext,
+  type AnnotationSignature,
+  type AnnotationSigner,
+  annotationMessage,
+  signAnnotation,
+  verifyAnnotation,
+} from "./authorship.ts";
+export {
   BOUND_OBJECT_VERSION,
   BOUND_TYPES,
   type BoundContext,
@@ -103,6 +111,7 @@ export {
   type Member,
   type ProcessorEntry,
   type ReplayOptions,
+  type RetiredKey,
   replayLog,
   verifyEpochRecord,
 } from "./log.ts";

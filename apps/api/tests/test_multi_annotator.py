@@ -95,9 +95,9 @@ async def test_a_consensus_names_its_inputs_and_counts_as_no_reader(lab: Lab) ->
     url = f"{lab.url}/annotations"
 
     body = await consensus_body(lab, series, inputs)
-    refused = await lab.annotator.http.post(url, json=body)
+    refused = await lab.post(lab.annotator.http, body)
     assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
-    made = await lab.reviewer.http.post(url, json=body)
+    made = await lab.post(lab.reviewer.http, body)
     assert made.status_code == 201, made.text
     consensus = made.json()
     assert consensus["consensus"] == "majority-vote"
@@ -111,18 +111,18 @@ async def test_a_consensus_names_its_inputs_and_counts_as_no_reader(lab: Lab) ->
         == []
     )
     assert "consensus" not in opinions[0]
-    retried = await lab.reviewer.http.post(url, json=body)
+    retried = await lab.post(lab.reviewer.http, body)
     assert retried.status_code == 200
 
     # One live consensus per task and target, of live, non-draft opinions of both.
-    again = await lab.admin.post(url, json=await consensus_body(lab, series, inputs))
+    again = await lab.post(lab.admin, await consensus_body(lab, series, inputs))
     assert (again.status_code, problem_type(again)) == (409, "consensus-exists")
     other_tree = await lab.tree()
     draft = await lab.annotate(
         lab.annotator.http, "finding", "series", other_tree.series[0], version=3
     )
     for bad in ([], [draft["id"]], [inputs[0]], [str(uuid.uuid7())]):
-        wrong = await lab.admin.post(url, json=await consensus_body(lab, other_tree.series[0], bad))
+        wrong = await lab.post(lab.admin, await consensus_body(lab, other_tree.series[0], bad))
         assert wrong.status_code == 422, (bad, wrong.text)
 
     # It is no reader's: progress and the queue count the two opinions only, and the reviewer

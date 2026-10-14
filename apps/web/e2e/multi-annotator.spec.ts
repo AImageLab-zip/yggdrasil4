@@ -235,6 +235,14 @@ test("the export holds both opinions and the consensus", async ({ browser }, tes
   expect(consensus?.consensus).toBe("majority-vote");
   const provenance = consensus?.provenance as { derivedFrom?: string[] } | undefined;
   expect(new Set(provenance?.derivedFrom)).toEqual(new Set(opinions));
+  // Each document names who signed it (WP-100), the export worker having verified it: the
+  // readers their opinions, the admin the consensus.
+  const signer = (id: string) =>
+    (docs[`annotations/grade/${id}.json`]?.signedBy as { id?: string } | undefined)?.id;
+  expect(signer(consensusId)).toBe(`urn:uuid:${project.admin.userId}`);
+  expect(new Set(opinions.map(signer))).toEqual(
+    new Set([first, second].map((reader) => `urn:uuid:${reader.userId}`)),
+  );
   const rows = archive.rows as Record<string, string>[];
   expect(rows).toHaveLength(3);
   expect(rows.filter((r) => r.consensus === "majority-vote").map((r) => r.annotation)).toEqual([

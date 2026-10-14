@@ -512,6 +512,11 @@ async function matchSnapshot(
         });
         return;
       }
+      // A member's revision not signed by its writer (YGG1 1.7 §6.5) is not exported.
+      if (result.authorship && !result.authorship.verified) {
+        leftOut.push({ kind: "annotation", id: row.id, reason: "author-unverified" });
+        return;
+      }
       matched.push({ row, payload: result.payload });
     });
   }

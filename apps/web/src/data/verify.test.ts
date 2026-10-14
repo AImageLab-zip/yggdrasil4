@@ -82,7 +82,7 @@ async function project() {
   await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
   const secret = await epochSecret(log.projectId, epoch);
   const projectId = log.projectId;
-  const userId = uuidv7();
+  const userId = bundle.userId;
 
   /** A row as a member's upload writes it, bound to its true parent. */
   const row = (kind: string, parentId: string | null, extra: object = {}) => {
@@ -97,8 +97,11 @@ async function project() {
     const encMeta = { enc: toBase64(enc), epoch: 1, keyMode: "derived", revision: 0 };
     return { id, encMeta, deletedAt: null, ...extra };
   };
-  /** The caller's annotation of `task` on a series, bound to it, its body naming `mask`. */
-  const annotation = (
+  /**
+   * The caller's annotation of `task` on a series, bound to it, its body naming `mask`, sealed
+   * and signed by the worker as the caller's client does (YGG1 1.7 §6.5).
+   */
+  const annotation = async (
     series: { id: string },
     patientId: string,
     mask: string | null,
@@ -106,19 +109,20 @@ async function project() {
     revision = 1,
     id = uuidv7(),
   ) => {
-    const context = {
-      type: "annotation-payload",
-      projectId,
-      targetKind: "series",
-      targetId: series.id,
-      task,
-    } as BoundContext;
     const body = mask ? { mask } : { choice: "lesion" };
-    const enc = sealBoundObject(
-      deriveObjectKey(secret, id),
+    const signed = await keys.sealAnnotation(
+      projectId,
+      {
+        annotationId: id,
+        revision,
+        context: { targetKind: "series", targetId: series.id, task },
+        consensus: null,
+        derivedFrom: [],
+      },
       encoder.encode(JSON.stringify({ body })),
-      { context, objectId: id, revision },
     );
+    const enc = signed.sealed;
+    const signedBy = { user: userId, signature: toBase64(signed.signedBy.signature) };
     return {
       id,
       revision,
@@ -129,7 +133,7 @@ async function project() {
       patientId,
       seriesId: series.id,
       provenance: { actor: { kind: "user", id: userId }, method: "manual" },
-      payload: { enc: toBase64(enc), epoch: 1, keyMode: "derived", sealedKey: null },
+      payload: { enc: toBase64(enc), epoch: 1, keyMode: "derived", sealedKey: null, signedBy },
       assets: mask ? [mask] : [],
       deletedAt: null,
     };
@@ -205,7 +209,7 @@ describe("per-job scope (G2-M1)", () => {
     routes.clear();
     serve(mine);
     serve(other);
-    const finding = annotation(mine.series, mine.patient.id, mine.mask.id);
+    const finding = await annotation(mine.series, mine.patient.id, mine.mask.id);
     routes.set(`${P}/annotations patientId=${mine.patient.id}`, page([finding]));
     const target = { kind: "patient", id: mine.patient.id } as const;
 
@@ -228,7 +232,7 @@ describe("per-job scope (G2-M1)", () => {
     });
 
     // A payload of this patient naming the other patient's mask: it lies outside the target.
-    const naming = annotation(mine.series, mine.patient.id, other.mask.id);
+    const naming = await annotation(mine.series, mine.patient.id, other.mask.id);
     routes.set(`${P}/annotations patientId=${mine.patient.id}`, page([naming]));
     const foreign = await jobInputs(projectId, DESCRIPTOR, [target], {
       types: TYPES,
@@ -267,7 +271,7 @@ describe("export scope (G2-M2)", () => {
         >,
         listed: async () => rows as never,
       });
-    const finding = annotation(mine.series, mine.patient.id, mine.mask.id);
+    const finding = await annotation(mine.series, mine.patient.id, mine.mask.id);
 
     const honest = await run([finding]);
     expect(honest.inputs.map((input) => input.ref.id)).toContain(mine.mask.id);
@@ -284,7 +288,7 @@ describe("export scope (G2-M2)", () => {
       reason: "substituted-row",
     });
 
-    const naming = annotation(mine.series, mine.patient.id, other.mask.id);
+    const naming = await annotation(mine.series, mine.patient.id, other.mask.id);
     const foreign = await run([naming]);
     expect(foreign.inputs.map((input) => input.ref.id)).not.toContain(other.mask.id);
     expect(foreign.leftOut).toContainEqual({
@@ -322,9 +326,9 @@ describe("my annotation (G2-L2)", () => {
     const { projectId, userId, mine, annotation } = await project();
     routes.clear();
     const target = { kind: "series", id: mine.series.id } as const;
-    const here = annotation(mine.series, mine.patient.id, null);
-    const elsewhere = annotation(mine.study, mine.patient.id, null);
-    const otherTask = annotation(mine.series, mine.patient.id, null, "notes@1");
+    const here = await annotation(mine.series, mine.patient.id, null);
+    const elsewhere = await annotation(mine.study, mine.patient.id, null);
+    const otherTask = await annotation(mine.series, mine.patient.id, null, "notes@1");
     const listing = `${P}/annotations targetId=${mine.series.id}`;
 
     routes.set(listing, page([elsewhere, otherTask]));
@@ -450,7 +454,7 @@ describe("a member's mask relabelled sealed (R1-L7)", () => {
     const { keys, projectId, mine, annotation } = await project();
     routes.clear();
     serve(mine);
-    const finding = annotation(mine.series, mine.patient.id, mine.mask.id);
+    const finding = await annotation(mine.series, mine.patient.id, mine.mask.id);
     routes.set(`${P}/annotations patientId=${mine.patient.id}`, page([finding]));
     // The server reports the member's mask as a processor's, with a key sealed to the epoch.
     const relabelled = {
@@ -504,7 +508,7 @@ describe("type columns (R1-L8)", () => {
       ["notes", "ygg.free-text@1"],
     ]);
     // The reviewer's repro: a draft of another task relabelled as a submitted finding.
-    const draft = annotation(mine.series, mine.patient.id, mine.mask.id, "notes@1");
+    const draft = await annotation(mine.series, mine.patient.id, mine.mask.id, "notes@1");
     const relabelled = { ...draft, status: "submitted", type: "ygg.classification.single@1" };
     routes.set(`${P}/annotations patientId=${mine.patient.id}`, page([relabelled]));
     const target = { kind: "patient", id: mine.patient.id } as const;
@@ -517,8 +521,8 @@ describe("type columns (R1-L8)", () => {
 describe("annotation revisions (R1-L9)", () => {
   it("refuses a revision older than one already read", async () => {
     const { keys, projectId, mine, annotation } = await project();
-    const second = annotation(mine.series, mine.patient.id, null, "finding@1", 2);
-    const first = annotation(mine.series, mine.patient.id, null, "finding@1", 1, second.id);
+    const second = await annotation(mine.series, mine.patient.id, null, "finding@1", 2);
+    const first = await annotation(mine.series, mine.patient.id, null, "finding@1", 1, second.id);
     const open = async (row: typeof first) => (await openAnnotations(projectId, [row as never]))[0];
     expect(await open(first)).toMatchObject({ body: { choice: "lesion" } });
     expect(await open(second)).toMatchObject({ body: { choice: "lesion" } });

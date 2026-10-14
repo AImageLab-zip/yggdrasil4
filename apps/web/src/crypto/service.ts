@@ -83,15 +83,18 @@ import {
   sealSessionMessage,
   sealUnderDeviceKey,
   sessionKey,
+  signAnnotation,
   signBundleUpdate,
   signExportStatement,
   signJobStatement,
   signRecord,
   signSnapshotStatement,
   statementParameters,
+  type TargetKind,
   trustStoreKey,
   unlockBundle,
   uuidv7,
+  verifyAnnotation,
   verifySnapshotStatement,
   wrapEpochKeyFor,
   wrapEpochKeyForProcessor,
@@ -341,6 +344,33 @@ export type ProjectContext = WithoutProject<BoundContext>;
  * A member-written small object of a project (YGG1 1.1 version 2), under the key derived for
  * `objectId` (key mode `derived`); the worker binds it to the project it is asked about.
  */
+/** What `sealAnnotation` seals and signs: an annotation revision's payload (§4.1, §6.5). */
+export interface AnnotationToSeal {
+  readonly annotationId: string;
+  /**
+   * The annotation's author, when not this member: an admin migrating someone's annotation, a
+   * reviewer revising a consensus another reviewer created.
+   */
+  readonly author?: string;
+  readonly revision: number;
+  /** The target and task ref the payload is bound to. */
+  readonly context: {
+    readonly targetKind: TargetKind;
+    readonly targetId: string;
+    readonly task: string;
+  };
+  /** A consensus's rule, or null for a reader's annotation. */
+  readonly consensus: string | null;
+  readonly derivedFrom: readonly string[];
+}
+
+/** A sealed payload with its writer's annotation signature (YGG1 1.7 §6.5). */
+export interface SealedAnnotation {
+  readonly epoch: number;
+  readonly sealed: Uint8Array;
+  readonly signedBy: { readonly user: string; readonly signature: Uint8Array };
+}
+
 export interface ProjectObject {
   readonly context: ProjectContext;
   readonly objectId: string;
@@ -550,7 +580,7 @@ function cursorOf(trust: ProjectTrust | undefined): number {
  * `seq` 1.
  */
 function current(state: LogState): boolean {
-  return state.formerMembers instanceof Map;
+  return state.formerMembers instanceof Map && state.retiredKeys instanceof Map;
 }
 
 function statusOf({ state, alert }: ProjectTrust): LogStatus {
@@ -1638,6 +1668,51 @@ export function createKeyService() {
     },
 
     /**
+     * Seals revision `revision` of annotation `annotationId`'s payload under the current epoch,
+     * bound to its target and task ref (§4.1), and signs it as this member (YGG1 1.7 §6.5) over
+     * the verified log's root: the consensus rule (null for a reader's annotation) and the
+     * annotations it names as derived from are part of what is signed.
+     */
+    async sealAnnotation(
+      projectId: string,
+      annotation: AnnotationToSeal,
+      plaintext: Uint8Array,
+    ): Promise<SealedAnnotation> {
+      const { identity, userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      const context = { type: "annotation-payload", ...annotation.context } as const;
+      const ref = bound(projectId, {
+        context,
+        objectId: annotation.annotationId,
+        revision: annotation.revision,
+      });
+      const epoch = sealingEpoch(project);
+      const key = deriveObjectKey(
+        await secretOf(projectId, project, epoch),
+        annotation.annotationId,
+      );
+      let sealed: Uint8Array;
+      try {
+        sealed = sealBoundObject(key, plaintext, ref);
+      } finally {
+        key.fill(0);
+      }
+      const signature = signAnnotation(identity.ed25519.privateKey, {
+        root: project.trust.state.root,
+        signer: userId,
+        author: annotation.author ?? userId,
+        annotationId: annotation.annotationId,
+        revision: annotation.revision,
+        epoch,
+        context: { ...annotation.context, projectId },
+        consensus: annotation.consensus,
+        derivedFrom: annotation.derivedFrom,
+        payload: sealed,
+      });
+      return { epoch, sealed, signedBy: { user: userId, signature } };
+    },
+
+    /**
      * Decrypts the `enc_meta` of rows of one kind (`entity-meta-v1`). A row that fails to open
      * or validate comes back with its error and never fails the others.
      */
@@ -1666,6 +1741,10 @@ export function createKeyService() {
         (ref) => objectKey(projectId, project, ref),
         verifierOf(project),
         project.annotationFloors,
+        (claim, signature) => ({
+          ...verifyAnnotation(project.trust.state, claim, signature),
+          admin: project.trust.state.members.get(claim.signer)?.role === "admin",
+        }),
       );
       // A processor's payload that opened had its signature verified: its key may be granted.
       items.forEach((item, i) => {

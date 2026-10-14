@@ -1,0 +1,372 @@
+{
+  "description": "YGG1 1.7 annotation signatures (specs/ygg1 §6.5, §9.4); `author` is the annotation's author, the signer's own ID except for a migrated revision; verified against the state keys-log.json's entries replay to (`root` that state's root): alice and bob are members, bob with his keys after the reset (his old key retired at epoch 2), carol was removed at epoch 1 (her key retired then), dave never joined. A positive vector's `fields` (with `root`) give `message`; the signer's `seed` signs it to `signature`, which verifies under the signer's current key when `current`, else under a retired key. A negative vector verifies `base` with `fields` merged over the base's (or `root` replacing the state's root, or `signature` replacing the base's) and expects `error`. `invalid` lists fields merged over the reader vector's that an encoder MUST refuse (`invalid-argument`).",
+  "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+  "positive": [
+    {
+      "name": "reader",
+      "seed": "bf6c657f70647c5150bc8bb4326c43d2ace090607562e0286dbbbaef339c6b5e",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "author": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "annotationId": "0190f8a6-9000-7000-8000-000000000001",
+        "revision": 2,
+        "epoch": 3,
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        },
+        "consensus": null,
+        "derivedFrom": [],
+        "payload": "f6e48dbdde72cf01652bdf98f0d538e9cf72a1aa1281abe9a9d5b7056d95aff4e9213ebd1ba966564c0f423ce7e6525452e9e13febdefad0ee9ebdd9e8c6df3daf175b4b00a7d943228a993a39e721fed3ac6f6936a9ccb76bfcfda4538732219e9e4f6d6d6dfeaa3d60e12a1c6e0e0df2cffd4e3bc97d2563"
+      },
+      "message": "594747312d414e4e4f5401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a53000700080000000000a11ce0190f8a53000700080000000000a11ce0190f8a690007000800000000000000100000002000000037112287a02066ef4ce465093ac06635887d23a46719e5b50b4271b69918c2816000000a9474e85098358809bf92a39e8680a986223bd2dbab9b1d255ee32d345f09fe8",
+      "signature": "f4de461cdb74e7c9d487021554b5bc08e492c560b3410fcc465ce6f4c92b342e1337ae4530f4d90d107664c2644cfa5e00109279c8705867dc30cfac25733003",
+      "current": true
+    },
+    {
+      "name": "consensus",
+      "seed": "f6d95643407460b36000a6cc5f89208f0c807fd8d4374314535e67780fbb4bcd",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+        "author": "0190f8a5-3000-7000-8000-000000000b0b",
+        "annotationId": "0190f8a6-9000-7000-8000-000000000002",
+        "revision": 1,
+        "epoch": 3,
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        },
+        "consensus": "majority-vote",
+        "derivedFrom": [
+          "0190f8a6-9000-7000-8000-00000000000b",
+          "0190f8a6-9000-7000-8000-00000000000a"
+        ],
+        "payload": "f6e48dbdde72cf01652bdf98f0d538e9cf72a1aa1281abe9a9d5b7056d95aff4e9213ebd1ba966564c0f423ce7e6525452e9e13febdefad0ee9ebdd9e8c6df3daf175b4b00a7d943228a993a39e721fed3ac6f6936a9ccb76bfcfda4538732219e9e4f6d6d6dfeaa3d60e12a1c6e0e0df2cffd4e3bc97d2563"
+      },
+      "message": "594747312d414e4e4f5401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a5300070008000000000000b0b0190f8a5300070008000000000000b0b0190f8a690007000800000000000000200000001000000037112287a02066ef4ce465093ac06635887d23a46719e5b50b4271b69918c28160d6d616a6f726974792d766f746500020190f8a690007000800000000000000a0190f8a690007000800000000000000ba9474e85098358809bf92a39e8680a986223bd2dbab9b1d255ee32d345f09fe8",
+      "signature": "68f9f8297be9373added64da79184401aaea6bf609959e1aac0bc40605dce521d35a4ce3b056c6724a0a862052902ee42e9b4ea45264b985667c31e9db22f002",
+      "current": true
+    },
+    {
+      "name": "region",
+      "seed": "bf6c657f70647c5150bc8bb4326c43d2ace090607562e0286dbbbaef339c6b5e",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "author": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "annotationId": "0190f8a6-9000-7000-8000-000000000003",
+        "revision": 1,
+        "epoch": 3,
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "annotation",
+          "targetId": "0190f8a6-9000-7000-8000-000000000001",
+          "task": "margin@4"
+        },
+        "consensus": null,
+        "derivedFrom": [],
+        "payload": "f6e48dbdde72cf01652bdf98f0d538e9cf72a1aa1281abe9a9d5b7056d95aff4e9213ebd1ba966564c0f423ce7e6525452e9e13febdefad0ee9ebdd9e8c6df3daf175b4b00a7d943228a993a39e721fed3ac6f6936a9ccb76bfcfda4538732219e9e4f6d6d6dfeaa3d60e12a1c6e0e0df2cffd4e3bc97d2563"
+      },
+      "message": "594747312d414e4e4f5401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a53000700080000000000a11ce0190f8a53000700080000000000a11ce0190f8a690007000800000000000000300000001000000033e82a9c9a24e1244f780a72bb241141e41d4349f3bc150d3fac2a0ddd6f304fd000000a9474e85098358809bf92a39e8680a986223bd2dbab9b1d255ee32d345f09fe8",
+      "signature": "f6c0e9f2d6e1a3be25a8102460211e4c9482b2aacbbb4cd2c899d34cf69bc3ecfc4df18eee64364757948430ff0eb5924fe1b3ede03c1c131211af232e0c0f05",
+      "current": true
+    },
+    {
+      "name": "migrated",
+      "seed": "f6d95643407460b36000a6cc5f89208f0c807fd8d4374314535e67780fbb4bcd",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+        "author": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "annotationId": "0190f8a6-9000-7000-8000-000000000001",
+        "revision": 3,
+        "epoch": 3,
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        },
+        "consensus": null,
+        "derivedFrom": [],
+        "payload": "f6e48dbdde72cf01652bdf98f0d538e9cf72a1aa1281abe9a9d5b7056d95aff4e9213ebd1ba966564c0f423ce7e6525452e9e13febdefad0ee9ebdd9e8c6df3daf175b4b00a7d943228a993a39e721fed3ac6f6936a9ccb76bfcfda4538732219e9e4f6d6d6dfeaa3d60e12a1c6e0e0df2cffd4e3bc97d2563"
+      },
+      "message": "594747312d414e4e4f5401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a5300070008000000000000b0b0190f8a53000700080000000000a11ce0190f8a690007000800000000000000100000003000000037112287a02066ef4ce465093ac06635887d23a46719e5b50b4271b69918c2816000000a9474e85098358809bf92a39e8680a986223bd2dbab9b1d255ee32d345f09fe8",
+      "signature": "3a3a9508ca769d6e54c3622e9f98e896c9bf6b0fffd1d7a2217d905c987d48e42f76a2fb93c2baf727eb9208cd3437dfd16d96e0797d42e8b4ad5746eb03480a",
+      "current": true
+    },
+    {
+      "name": "retired-key-before-the-change",
+      "seed": "1cf5b96b38c72be81c0d62757381325fcc01948112708eeb7ce820f97347497e",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+        "author": "0190f8a5-3000-7000-8000-000000000b0b",
+        "annotationId": "0190f8a6-9000-7000-8000-000000000001",
+        "revision": 2,
+        "epoch": 2,
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        },
+        "consensus": null,
+        "derivedFrom": [],
+        "payload": "f6e48dbdde72cf01652bdf98f0d538e9cf72a1aa1281abe9a9d5b7056d95aff4e9213ebd1ba966564c0f423ce7e6525452e9e13febdefad0ee9ebdd9e8c6df3daf175b4b00a7d943228a993a39e721fed3ac6f6936a9ccb76bfcfda4538732219e9e4f6d6d6dfeaa3d60e12a1c6e0e0df2cffd4e3bc97d2563"
+      },
+      "message": "594747312d414e4e4f5401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a5300070008000000000000b0b0190f8a5300070008000000000000b0b0190f8a690007000800000000000000100000002000000027112287a02066ef4ce465093ac06635887d23a46719e5b50b4271b69918c2816000000a9474e85098358809bf92a39e8680a986223bd2dbab9b1d255ee32d345f09fe8",
+      "signature": "448d70fd1e23d89b08af689a4eaa08893256c9dca60047eed29a0684281ffe58e44b035d9793811161352909ded62114fb3e5a361d7bf7caa45555adb7248004",
+      "current": false
+    },
+    {
+      "name": "removed-member-before-removal",
+      "seed": "5e90099933158ef00170b309f082ab5aa0fcc3d397a9f73e34ab07e96e33e917",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-00000000ca01",
+        "author": "0190f8a5-3000-7000-8000-00000000ca01",
+        "annotationId": "0190f8a6-9000-7000-8000-000000000001",
+        "revision": 2,
+        "epoch": 1,
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        },
+        "consensus": null,
+        "derivedFrom": [],
+        "payload": "f6e48dbdde72cf01652bdf98f0d538e9cf72a1aa1281abe9a9d5b7056d95aff4e9213ebd1ba966564c0f423ce7e6525452e9e13febdefad0ee9ebdd9e8c6df3daf175b4b00a7d943228a993a39e721fed3ac6f6936a9ccb76bfcfda4538732219e9e4f6d6d6dfeaa3d60e12a1c6e0e0df2cffd4e3bc97d2563"
+      },
+      "message": "594747312d414e4e4f5401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a530007000800000000000ca010190f8a530007000800000000000ca010190f8a690007000800000000000000100000002000000017112287a02066ef4ce465093ac06635887d23a46719e5b50b4271b69918c2816000000a9474e85098358809bf92a39e8680a986223bd2dbab9b1d255ee32d345f09fe8",
+      "signature": "4df61d035f70e6374f9f5c998d3f57648469c23c9ee904ac9fc6b9842a19c0fbd852c612d27235409d433d0857fdc4eec177e77faa9c7b3e750a06fbbcda8304",
+      "current": false
+    }
+  ],
+  "negative": [
+    {
+      "name": "retired-key-after-the-change",
+      "base": "reader",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+        "author": "0190f8a5-3000-7000-8000-000000000b0b",
+        "epoch": 3
+      },
+      "signature": "fc1bd269c2dc1f509288f9e7429f5694c18c7c3dec699baccb1f24ea0c8761c4fbbf8017bfb599534eb4650bd40e9c43af9d54415ca30461bc3fe67dd1e8810b",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "removed-member-after-removal",
+      "base": "reader",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-00000000ca01",
+        "author": "0190f8a5-3000-7000-8000-00000000ca01",
+        "epoch": 2
+      },
+      "signature": "7d88bbb55a5cb20960c29b675cfe116da4e8acb8dad1ca2416eb49aa7c11490219906bd36217f805af90d9e02ee406bd9d3850340901cb7d37e4cee1b7cdfa0e",
+      "error": "rejected"
+    },
+    {
+      "name": "never-a-member",
+      "base": "reader",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-00000000da7e",
+        "author": "0190f8a5-3000-7000-8000-00000000da7e"
+      },
+      "signature": "79adedc16381072c5a732b08214b764425d623376aad0695bb87cc9ae0e95d40729b141f698b8c08954a3d8ae9202accdd17e9d614f8149ef524759c6217f109",
+      "error": "rejected"
+    },
+    {
+      "name": "another-signer-named",
+      "base": "reader",
+      "fields": {
+        "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+        "author": "0190f8a5-3000-7000-8000-000000000b0b"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-author",
+      "base": "reader",
+      "fields": {
+        "author": "0190f8a5-3000-7000-8000-000000000b0b"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "migration-presented-as-the-signer-s-own",
+      "base": "migrated",
+      "fields": {
+        "author": "0190f8a5-3000-7000-8000-000000000b0b"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-annotation",
+      "base": "reader",
+      "fields": {
+        "annotationId": "0190f8a6-9000-7000-8000-000000000002"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-revision",
+      "base": "reader",
+      "fields": {
+        "revision": 3
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-epoch",
+      "base": "reader",
+      "fields": {
+        "epoch": 2
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-target",
+      "base": "reader",
+      "fields": {
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "study",
+          "targetId": "0190f8a6-1000-7000-8000-000000000002",
+          "task": "grade@4"
+        }
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-task",
+      "base": "reader",
+      "fields": {
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@5"
+        }
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-project",
+      "base": "reader",
+      "fields": {
+        "context": {
+          "projectId": "0190f8a6-ffff-7000-8000-000000000002",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        }
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-payload",
+      "base": "reader",
+      "fields": {
+        "payload": "61b57f96eeb8bb5635831848270de957900779ec48665b665925f9485f2d069b73c9bccabfc8f9d902b0b2dfcb0674a7e9d2aac783b7b4161a6bf88622ab7e2eeebe856b901fc47b60d4bcf53eed8c606426c5f2f0d9ef8da3ec4f9e26537155355584a4579aa3e68760efebeecf5673ff4e1e0cf51af9bd59"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "presented-as-consensus",
+      "base": "reader",
+      "fields": {
+        "consensus": "majority-vote"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "consensus-presented-as-reader",
+      "base": "consensus",
+      "fields": {
+        "consensus": null
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "an-input-dropped",
+      "base": "consensus",
+      "fields": {
+        "derivedFrom": [
+          "0190f8a6-9000-7000-8000-00000000000a"
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-root",
+      "base": "reader",
+      "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-signature",
+      "base": "reader",
+      "signature": "f4de461cdb75e7c9d487021554b5bc08e492c560b3410fcc465ce6f4c92b342e1337ae4530f4d90d107664c2644cfa5e00109279c8705867dc30cfac25733003",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "short-signature",
+      "base": "reader",
+      "signature": "f4de461cdb74e7c9d487021554b5bc08e492c560b3410fcc465ce6f4c92b342e1337ae4530f4d90d107664c2644cfa5e00109279c8705867dc30cfac257330",
+      "error": "authentication-failed"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "revision-zero",
+      "fields": {
+        "revision": 0
+      }
+    },
+    {
+      "name": "epoch-zero",
+      "fields": {
+        "epoch": 0
+      }
+    },
+    {
+      "name": "bad-consensus-rule",
+      "fields": {
+        "consensus": "Majority"
+      }
+    },
+    {
+      "name": "derived-from-twice",
+      "fields": {
+        "derivedFrom": [
+          "0190f8a6-9000-7000-8000-00000000000a",
+          "0190f8a6-9000-7000-8000-00000000000a"
+        ]
+      }
+    },
+    {
+      "name": "bad-task-ref",
+      "fields": {
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "series",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade"
+        }
+      }
+    },
+    {
+      "name": "bad-target-kind",
+      "fields": {
+        "context": {
+          "projectId": "0190f8a5-3000-7000-8000-000000000001",
+          "targetKind": "region",
+          "targetId": "0190f8a6-1000-7000-8000-000000000003",
+          "task": "grade@4"
+        }
+      }
+    }
+  ]
+}

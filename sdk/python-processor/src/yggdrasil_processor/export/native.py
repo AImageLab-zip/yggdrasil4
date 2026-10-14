@@ -394,8 +394,10 @@ def annotation_document(
     *,
     target_path: str | None,
     assets: Mapping[str, str],
+    signed_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One annotation revision as W3C Web Annotation-shaped JSON (native-v1 §4)."""
+    """One annotation revision as W3C Web Annotation-shaped JSON (native-v1 §4); ``signed_by``
+    is a member's verified annotation signature (YGG1 1.7 §6.5)."""
     annotation_type = str(envelope["type"])
     family = ".".join(annotation_type.split("@")[0].split(".")[:2])
     target = envelope["target"]
@@ -440,6 +442,11 @@ def annotation_document(
         document["archived"] = archived
     if assets:
         document["assets"] = [{"id": key, "path": assets[key]} for key in sorted(assets)]
+    if signed_by is not None:
+        document["signedBy"] = {
+            "id": f"urn:uuid:{signed_by['user']}",
+            "signature": signed_by["signature"],
+        }
     return document
 
 

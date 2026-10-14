@@ -19,6 +19,7 @@ import {
 } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import { AuthorBadge, AuthorProblem } from "./Authorship.tsx";
 import { deleteAnnotation, type OpenedAnnotation } from "./api.ts";
 import {
   answerConsensus,
@@ -252,12 +253,14 @@ export function ConsensusCard({
             <Badge tone={statusTones[consensus.row.status]} data-guide="annotation-status">
               {intl.formatMessage(statusMessages[consensus.row.status])}
             </Badge>
+            <AuthorBadge item={consensus} />
             {consensus.row.consensus && (
               <span className="text-xs text-fg-muted">
                 {intl.formatMessage(ruleMessages[consensus.row.consensus])}
               </span>
             )}
           </div>
+          <AuthorProblem item={consensus} review={canReview} />
           {shown(consensus.body)}
           {mask && consensus.body !== undefined && labelmaps && (
             <ToggleButton
