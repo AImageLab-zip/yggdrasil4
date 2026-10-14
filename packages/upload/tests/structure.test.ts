@@ -1,6 +1,6 @@
 import type { Structure } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
-import { completionFlags, missingSeries, REQUIRED_SERIES_FLAG } from "./structure.ts";
+import { completionFlags, missingSeries, REQUIRED_SERIES_FLAG } from "../src/structure.ts";
 
 const structure: Structure = {
   timepoints: [

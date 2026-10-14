@@ -6,6 +6,7 @@ on:
     paths:
       - "apps/web/**"
       - "apps/api/**"
+      - "apps/cli/**"
       - "packages/**"
       - "plugins/**"
       - "specs/**"
@@ -28,6 +29,7 @@ on:
     paths:
       - "apps/web/**"
       - "apps/api/**"
+      - "apps/cli/**"
       - "packages/**"
       - "plugins/**"
       - "specs/**"
@@ -71,8 +73,16 @@ jobs:
       # Postgres, Garage and Mailpit, as in local development.
       - run: make dev-up
       - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
+      # The `ygg` command line's spec (e2e/cli.spec.ts) runs the compiled binary (WP-98).
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.7
+      - run: deno task compile
+        working-directory: apps/cli
       # The suite starts its own API, worker and web server (apps/web/playwright.config.ts).
       - run: make e2e
+        env:
+          YGG_CLI_BINARY: ${{ github.workspace }}/apps/cli/dist/ygg
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

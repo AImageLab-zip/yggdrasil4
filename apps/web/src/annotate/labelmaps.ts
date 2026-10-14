@@ -38,6 +38,7 @@ import type {
 } from "@yggdrasil/plugin-api";
 import { transfer } from "@yggdrasil/plugin-api/rpc";
 import type { Manifest, Name, Selector, Task, VolumeGeometry } from "@yggdrasil/specs";
+import { isTransient } from "@yggdrasil/upload/retry";
 import {
   applyDiff,
   type BrushMode,
@@ -59,7 +60,6 @@ import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
-import { isTransient } from "../upload/retry.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
 import { isProblem, type OpenedAnnotation, type Target } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";

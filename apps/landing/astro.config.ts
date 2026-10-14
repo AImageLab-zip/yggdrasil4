@@ -30,6 +30,7 @@ export default defineConfig({
         { label: "Annotating", link: "/docs/annotate/" },
         { label: "Specifications", link: "/docs/specs/" },
         { label: "Processor SDK quickstart", link: "/docs/processor-sdk/" },
+        { label: "Bulk upload from the command line", link: "/docs/cli/" },
         { label: "Exporting data", link: "/docs/export/" },
         {
           label: "Policies",

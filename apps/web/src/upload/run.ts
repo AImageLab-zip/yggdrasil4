@@ -12,21 +12,25 @@
  * in the encrypted draft store (`resume.ts`), so after a reload or a crash the same files, picked
  * again, map to the rows and assets already written and only the others are uploaded.
  */
-import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
-import { readVolumeLayout } from "@yggdrasil/cornerstone/volume-file";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import { encodePng, thumbnailOf } from "@yggdrasil/ingest/thumbnail";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
-  AssetMeta,
   ManifestModality,
   PatientMeta,
   SeriesMeta,
   Structure,
   StudyMeta,
-  VolumeGeometry,
 } from "@yggdrasil/specs";
+import {
+  assetIdentity,
+  fileGeometry,
+  type SealedMeta,
+  seriesLayout,
+} from "@yggdrasil/upload/layout";
+import { isAbort, withRetry } from "@yggdrasil/upload/retry";
+import { completionFlags, type StudyShape } from "@yggdrasil/upload/structure";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { type UploadSource, uploadAssets } from "./client.ts";
@@ -39,9 +43,9 @@ import {
   type PlanSeries,
   type PlanStudy,
 } from "./plan.ts";
-import { isAbort, withRetry } from "./retry.ts";
 import { sealAssetSource, sealMeta } from "./sealing.ts";
-import { completionFlags, type StudyShape } from "./structure.ts";
+
+export { assetIdentity, type SealedMeta, seriesLayout } from "@yggdrasil/upload/layout";
 
 /** Series uploaded at once. */
 const SERIES_AT_ONCE = 2;
@@ -104,85 +108,11 @@ export interface UploadedSeries {
   readonly plugin: string;
 }
 
-/** What a series' geometry needs to know of one of its sealed assets. */
-export interface SealedMeta {
-  readonly id: string;
-  readonly meta: AssetMeta;
-  readonly volume?: VolumeGeometry;
-  /** How many volumes the file holds: a 4D NIfTI file's (volume-v1.md §7). */
-  readonly volumes?: number;
-}
-
-/**
- * The canonical geometry of a de-identified NIfTI or NRRD file, from its header alone
- * (specs/geometry/volume-v1.md §4, §5), and how many volumes it holds (a 4D NIfTI file's, §7);
- * none for other formats, and for files that are not v1 volumes (sheared, a datatype or space the
- * viewer does not read).
- */
-async function fileGeometry(
-  bytes: ArrayBuffer,
-  meta: AssetMeta,
-): Promise<Pick<SealedMeta, "volume" | "volumes">> {
-  if (meta.format !== "nifti" && meta.format !== "nrrd") return {};
-  try {
-    const { geometry, volumes } = await readVolumeLayout(new Uint8Array(bytes), meta.format);
-    return { volume: geometry, ...(volumes > 1 ? { volumes } : {}) };
-  } catch {
-    return {};
-  }
-}
-
-type SeriesVolumes = NonNullable<SeriesMeta["volumes"]>;
-
-/** At most this many volumes are listed in a series' metadata (`volumes` in entity-meta-v1). */
-const MAX_VOLUMES = 4096;
-
-/**
- * A series' canonical geometry and its volumes (volume-v1.md §3, §7): a DICOM volume's, or volume
- * 0's of a series that holds several, once every instance's metadata is known; or the header's
- * of a series' one NIfTI or NRRD file, with a 4D file's volumes.
- */
-export function seriesLayout(
-  metas: readonly SealedMeta[],
-): Pick<SeriesMeta, "geometry" | "volumes"> {
-  const [only] = metas;
-  if (metas.length > 0 && metas.every((m) => m.meta.dicom)) {
-    const volume = dicomVolume(metas);
-    if (volume.ok) return { geometry: volume.geometry };
-    const volumes = splitVolumes(metas);
-    if (!volumes || volumes.length > MAX_VOLUMES) return {};
-    const first = dicomVolume(volumes[0]?.assets ?? []);
-    return {
-      ...(first.ok ? { geometry: first.geometry } : {}),
-      // splitVolumes gives two or more.
-      volumes: volumes.map(({ key }) => key) as SeriesVolumes,
-    };
-  }
-  if (metas.length === 1 && only?.volume) {
-    const count = only.volumes ?? 1;
-    return {
-      geometry: only.volume,
-      ...(count > 1 && count <= MAX_VOLUMES
-        ? { volumes: Array.from({ length: count }, (_, index) => ({ index })) as SeriesVolumes }
-        : {}),
-    };
-  }
-  return {};
-}
-
 /** A batch in flight: its asset indices, their keys (`<series key>#<identity>`) and sources. */
 interface Batch {
   readonly indices: readonly number[];
   readonly keys: readonly string[];
   readonly sources: readonly UploadSource[];
-}
-
-/** An asset's identity: its remapped SOP Instance UID, else the SHA-256 of its plaintext. */
-export async function assetIdentity(bytes: ArrayBuffer, meta: AssetMeta): Promise<string> {
-  const uid = meta.dicom?.sopInstanceUid;
-  if (uid) return `uid:${uid}`;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** What `UploadRun.snapshot` keeps: JSON, no plaintext and no keys. */

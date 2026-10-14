@@ -1,0 +1,32 @@
+{
+  "name": "@yggdrasil/cli",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@yggdrasil/crypto": "workspace:*",
+    "@yggdrasil/deid": "workspace:*",
+    "@yggdrasil/ingest": "workspace:*",
+    "@yggdrasil/modality-image2d": "workspace:*",
+    "@yggdrasil/modality-mesh": "workspace:*",
+    "@yggdrasil/modality-signal": "workspace:*",
+    "@yggdrasil/modality-slide": "workspace:*",
+    "@yggdrasil/modality-ultrasound": "workspace:*",
+    "@yggdrasil/modality-video": "workspace:*",
+    "@yggdrasil/modality-volume": "workspace:*",
+    "@yggdrasil/plugin-api": "workspace:*",
+    "@yggdrasil/specs": "workspace:*",
+    "@yggdrasil/upload": "workspace:*",
+    "openapi-fetch": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@yggdrasil/scripts": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

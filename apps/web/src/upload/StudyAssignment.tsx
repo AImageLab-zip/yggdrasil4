@@ -4,11 +4,11 @@
  */
 import type { ManifestModality, Name, Structure } from "@yggdrasil/specs";
 import { Badge, Button, Menu, MenuItem, MenuTrigger, Select, SelectItem } from "@yggdrasil/ui";
+import { missingSeries } from "@yggdrasil/upload/structure";
 import { Merge, Split } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { canMerge, mergeInStudy, type SplitBy, splitChoices, splitInStudy } from "./grouping.ts";
 import { included, type PlanSeries, type PlanStudy } from "./plan.ts";
-import { missingSeries } from "./structure.ts";
 
 const messages = defineMessages({
   timepoint: { id: "upload.study.timepoint", defaultMessage: "Timepoint" },

@@ -16,6 +16,7 @@ Yggdrasil 4 is pre-release software. Until an external review of its cryptograph
 - [Annotating](/docs/annotate/): how work saves itself, and how tasks, shapes, masks, region tasks and reviews work.
 - [Specifications](/docs/specs/): the public contracts for manifests, annotations, plugins, processors and the YGG1 encryption format.
 - [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
+- [Bulk upload from the command line](/docs/cli/): upload large datasets with `ygg`, de-identified and encrypted on your machine.
 - [Exporting data](/docs/export/): choose what to export, who decrypts it, and how to download and check the archive.
 
 ## One institution per installation

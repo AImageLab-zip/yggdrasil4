@@ -1,10 +1,10 @@
 /** The upload's progress: each patient, and each of its series with its state and progress. */
 import { ProgressBar } from "@yggdrasil/ui";
+import { TransferError } from "@yggdrasil/upload/retry";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { hasSeries, included, type PlanPatient } from "./plan.ts";
-import { TransferError } from "./retry.ts";
 import type { PatientState, SeriesProgress, SeriesState } from "./run.ts";
 
 const states = defineMessages<SeriesState | PatientState>({

@@ -1,8 +1,30 @@
 /**
  * Retries with exponential backoff for uploads: network failures, timeouts, throttling and
  * server errors are retried; anything else (a refused request, a cancellation) is not.
+ *
+ * API errors are recognised by their shape (`ApiFailure`): the web app and the `ygg` command line
+ * each have their own `ApiError` class with these members.
  */
-import { ApiError } from "../api/client.ts";
+
+/** What retries read of a failed API call: its status and the `Retry-After` it sent. */
+export interface ApiFailure extends Error {
+  readonly status: number;
+  /** The problem slug: `urn:ygg:problem:stale-epoch` → `stale-epoch`. */
+  readonly slug: string;
+  readonly retryAfterSeconds?: number | undefined;
+  /** Per-member problems of a 422, with JSON pointers into the request body. */
+  readonly errors?: readonly { readonly pointer: string; readonly code: string }[];
+}
+
+/** Whether `error` is a failed API call (an `ApiError` of either client). */
+export function isApiFailure(error: unknown): error is ApiFailure {
+  return (
+    error instanceof Error &&
+    error.name === "ApiError" &&
+    typeof (error as Partial<ApiFailure>).status === "number" &&
+    typeof (error as Partial<ApiFailure>).slug === "string"
+  );
+}
 
 /** A storage request (a presigned PUT) that failed with an HTTP status. */
 export class TransferError extends Error {
@@ -29,7 +51,7 @@ export function isAbort(error: unknown): boolean {
 }
 
 function statusOf(error: unknown): number | undefined {
-  if (error instanceof ApiError || error instanceof TransferError) return error.status;
+  if (isApiFailure(error) || error instanceof TransferError) return error.status;
   return undefined;
 }
 
@@ -75,7 +97,7 @@ export async function withRetry<T>(
       if (attempt >= attempts || !isTransient(error)) throw error;
       const backoff = Math.min(maxDelayMs, delayMs * 2 ** (attempt - 1));
       const asked =
-        error instanceof ApiError && error.retryAfterSeconds ? error.retryAfterSeconds * 1000 : 0;
+        isApiFailure(error) && error.retryAfterSeconds ? error.retryAfterSeconds * 1000 : 0;
       await sleep(Math.max(asked, backoff * (0.5 + Math.random() / 2)), signal);
     }
   }

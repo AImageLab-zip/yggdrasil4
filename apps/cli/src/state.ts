@@ -1,0 +1,95 @@
+/**
+ * Kept uploads: what an upload has written so far, so that running the same command again after
+ * an interruption (Ctrl+C, a crash, a lost connection) goes on where it stopped. One file per
+ * server, account, project and folder under the config directory's `uploads/`, sealed as a
+ * `draft-store` small object (specs/ygg1 §10.2) under the key derived from the identity, as the
+ * web app keeps its kept uploads. It holds row and asset IDs, asset identities (remapped SOP
+ * Instance UIDs or SHA-256 digests of de-identified bytes) and their de-identified metadata, and
+ * the pseudonyms the run used; never a file's bytes, never a real patient ID.
+ */
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { draftStoreKey, type Identity, openSmallObject, sealSmallObject } from "@yggdrasil/crypto";
+import { sha256Hex } from "./bytes.ts";
+import { configDir, readOptional, writePrivate } from "./config.ts";
+import type { SealedMeta, UploadedSeriesRows } from "./run.ts";
+
+const KIND = "ygg-cli-upload";
+
+/** What `UploadRun.snapshot` keeps: JSON, no plaintext and no keys. */
+export interface RunSnapshot {
+  readonly v: 1;
+  readonly ids: readonly (readonly [string, string])[];
+  readonly written: readonly string[];
+  readonly complete: readonly string[];
+  readonly finished: readonly string[];
+  readonly completion: readonly (readonly [string, Record<string, boolean>])[];
+  readonly assetMetas: readonly (readonly [string, SealedMeta])[];
+  readonly assetIds: readonly (readonly [string, string])[];
+  readonly pending: readonly (readonly [string, string])[];
+  readonly uploaded: readonly (readonly [string, UploadedSeriesRows])[];
+}
+
+/** A kept upload: where it goes and how far it got. */
+export interface KeptUpload {
+  readonly kind: typeof KIND;
+  readonly server: string;
+  readonly projectId: string;
+  readonly folder: string;
+  readonly siteId: string;
+  /** The pseudonym of each plan patient (by plan key) when the upload started. */
+  readonly pseudonyms: readonly (readonly [string, string])[];
+  /** The timepoint of each plan study (`<patient key>/<study key>`) when the upload started. */
+  readonly timepoints: readonly (readonly [string, string])[];
+  readonly run: RunSnapshot;
+}
+
+/** The file of one upload. */
+export class UploadState {
+  private constructor(
+    readonly path: string,
+    private readonly key: Uint8Array,
+    private readonly projectId: string,
+  ) {}
+
+  static async of(
+    identity: Identity,
+    userId: string,
+    server: string,
+    projectId: string,
+    folder: string,
+  ): Promise<UploadState> {
+    const name = await sha256Hex(`${server}\n${userId}\n${projectId}\n${folder}`);
+    const key = await draftStoreKey(identity, userId);
+    return new UploadState(join(configDir(), "uploads", `${name}.ygg`), key, projectId);
+  }
+
+  /** The kept upload, if there is one; one that does not open (another identity) is dropped. */
+  async load(): Promise<KeptUpload | undefined> {
+    const sealed = await readOptional(this.path);
+    if (!sealed) return undefined;
+    try {
+      const plaintext = openSmallObject(this.key, sealed, {
+        type: "draft-store",
+        objectId: this.projectId,
+      });
+      const kept = JSON.parse(new TextDecoder().decode(plaintext)) as KeptUpload;
+      return kept.kind === KIND && kept.projectId === this.projectId ? kept : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async save(kept: Omit<KeptUpload, "kind">): Promise<void> {
+    const plaintext = new TextEncoder().encode(JSON.stringify({ kind: KIND, ...kept }));
+    const sealed = sealSmallObject(this.key, plaintext, {
+      type: "draft-store",
+      objectId: this.projectId,
+    });
+    await writePrivate(this.path, sealed);
+  }
+
+  async discard(): Promise<void> {
+    await rm(this.path, { force: true });
+  }
+}

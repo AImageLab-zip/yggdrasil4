@@ -39,6 +39,7 @@
     "@yggdrasil/plugin-api": "workspace:*",
     "@yggdrasil/specs": "workspace:*",
     "@yggdrasil/ui": "workspace:*",
+    "@yggdrasil/upload": "workspace:*",
     "@yggdrasil/viewer-shell": "workspace:*",
     "lucide-react": "catalog:",
     "openapi-fetch": "catalog:",

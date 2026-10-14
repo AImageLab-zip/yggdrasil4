@@ -1,6 +1,6 @@
+import { isTransient, TransferError, withRetry } from "@yggdrasil/upload/retry";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client.ts";
-import { isTransient, TransferError, withRetry } from "./retry.ts";
 
 const problem = (status: number) =>
   new ApiError(new Response(null, { status }), { type: "urn:ygg:problem:x", title: "x" });

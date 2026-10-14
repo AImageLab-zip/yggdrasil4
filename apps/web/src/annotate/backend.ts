@@ -1,11 +1,11 @@
 /** The task panel's `Backend`: the annotation API and the worker's device drafts. */
 import type { QueryClient } from "@tanstack/react-query";
 import type { AnnotationPayload } from "@yggdrasil/specs";
+import { isTransient } from "@yggdrasil/upload/retry";
 import { ApiError } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
 import { registry } from "../plugins.ts";
 import { projectKeysQuery } from "../projects/data.ts";
-import { isTransient } from "../upload/retry.ts";
 import {
   createAnnotation,
   deleteAnnotation,

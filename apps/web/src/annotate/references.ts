@@ -9,6 +9,7 @@ import { mediaTypeOf, safeFileName } from "@yggdrasil/annotation-references";
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { LinkableAnnotation, PluginRegistry, StoredFile } from "@yggdrasil/plugin-api";
 import type { AssetMeta, Manifest, Name } from "@yggdrasil/specs";
+import { isTransient } from "@yggdrasil/upload/retry";
 import type { IntlShape } from "react-intl";
 import { defineMessage } from "react-intl";
 import { ApiError } from "../api/client.ts";
@@ -18,7 +19,6 @@ import { saveToDevice } from "../data/save.ts";
 import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
-import { isTransient } from "../upload/retry.ts";
 import { type AssetParent, sealAssetSource } from "../upload/sealing.ts";
 import { isProblem, type OpenedAnnotation, taskIdOf } from "./api.ts";
 

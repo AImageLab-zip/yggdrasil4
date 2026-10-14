@@ -30,6 +30,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | `apps/api` | FastAPI server, package `ygg_api` (uv workspace member) |
 | `apps/web` | React SPA (Vite), package `@yggdrasil/web` |
 | `apps/landing` | Landing page and docs (Astro + Starlight), package `@yggdrasil/landing` |
+| `apps/cli` | The `ygg` bulk-upload command line (TypeScript, compiled with Deno), package `@yggdrasil/cli` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
 | `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit; SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
@@ -64,6 +65,8 @@ YGG_TOTALSEG_CT=<public CT .nii.gz> pnpm --filter @yggdrasil/web exec playwright
 uv run ygg-processor keygen|check|run|serve module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run/serve need --root <project root> (the register dialog shows it) or --tofu; serve answers interactive sessions (WP-86) with a handler (examples/region-grow; dictation, WP-92: examples/scripted-captions)
 uv run ygg-export-worker descriptor [--plugins]|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte; --plugins adds installed exporter plugins' formats, WP-97)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin (after make seed); register prints the root
+deno run -A apps/cli/src/main.ts login|projects|upload …   # the `ygg` bulk-upload command line from source (--server http://localhost:5173; keys and kept uploads in YGG_CONFIG_DIR, default ~/.config/yggdrasil)
+cd apps/cli && deno task compile   # the standalone `ygg` binary in apps/cli/dist (E2E uses it with YGG_CLI_BINARY, else `deno run`)
 make export-worker   # the bundled export worker against YGG_EXPORT_WORKER_URL (default :8000; token in deploy/dev.env, keys in .seed/export-worker)
 node scripts/export.ts register|start|status   # export workers (--bundled or --keys) and exports on seed-demo as its admin, until the Export page (YGG_SEED_API_URL: another stack)
 make images     # production images yggdrasil-api:local, yggdrasil-web:local and yggdrasil-export-worker:local (deploy/docker)

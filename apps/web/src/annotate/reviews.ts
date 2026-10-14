@@ -9,8 +9,9 @@
  *
  * Like the annotation session, the store is the workspace page's, not the dialog's.
  */
+
+import { isTransient } from "@yggdrasil/upload/retry";
 import { ApiError } from "../api/client.ts";
-import { isTransient } from "../upload/retry.ts";
 
 export type Verdict = "accepted" | "rejected";
 

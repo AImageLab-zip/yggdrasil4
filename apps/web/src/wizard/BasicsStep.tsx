@@ -6,6 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { Button, Checkbox, IconButton, NumberField, TextArea, TextField } from "@yggdrasil/ui";
+import { isTransient } from "@yggdrasil/upload/retry";
 import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { Form } from "react-aria-components";
@@ -21,7 +22,6 @@ import {
   projectKeysQuery,
   sitesQuery,
 } from "../projects/data.ts";
-import { isTransient } from "../upload/retry.ts";
 import { BasicsAutosave, type BasicsBackend, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";

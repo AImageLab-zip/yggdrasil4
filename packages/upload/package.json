@@ -1,0 +1,29 @@
+{
+  "name": "@yggdrasil/upload",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./container": "./src/container.ts",
+    "./layout": "./src/layout.ts",
+    "./mapping": "./src/mapping.ts",
+    "./retry": "./src/retry.ts",
+    "./structure": "./src/structure.ts",
+    "./transfer": "./src/transfer.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@yggdrasil/cornerstone": "workspace:*",
+    "@yggdrasil/crypto": "workspace:*",
+    "@yggdrasil/specs": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

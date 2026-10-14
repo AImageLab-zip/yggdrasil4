@@ -1,0 +1,567 @@
+/**
+ * `ygg`: the Yggdrasil command line for bulk uploads (Phase 2 item 3, WP-98). It de-identifies and
+ * encrypts on this machine with the same code as the browser (`@yggdrasil/ingest`,
+ * `@yggdrasil/deid`, `@yggdrasil/crypto`); the server receives what a browser upload sends. It is
+ * compiled to a standalone binary with Deno (`deno task compile`), and runs with Node too.
+ */
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { type Identity, ready } from "@yggdrasil/crypto";
+import type { Manifest } from "@yggdrasil/specs";
+import {
+  type Mapping,
+  MappingError,
+  parseMapping,
+  serializeMapping,
+} from "@yggdrasil/upload/mapping";
+import { ApiError, type Schemas, Session, serverOrigin, unwrap } from "./api.ts";
+import { toBase64 } from "./bytes.ts";
+import {
+  type Account,
+  findAccount,
+  readOptional,
+  removeAccount,
+  saveAccount,
+  writePrivate,
+} from "./config.ts";
+import { listFiles } from "./files.ts";
+import { BUILT_IN, IngestHost } from "./ingest.ts";
+import { approveThisDevice, KeysError, signIn, unlockWithDevice } from "./keys.ts";
+import { Terminal } from "./output.ts";
+import { buildPlan, type FlaggedPolicy, mergeMapping, type PlanPatient } from "./plan.ts";
+import { Project, ProjectError } from "./project.ts";
+import { runUpload, UploadRun } from "./run.ts";
+import { UploadState } from "./state.ts";
+
+export const VERSION = "0.1.0";
+
+const USAGE = `ygg ${VERSION}: bulk uploads to Yggdrasil, de-identified and encrypted on this machine.
+
+Usage:
+  ygg login [--server <url>] [--email <address>]
+  ygg logout [--forget]
+  ygg whoami
+  ygg projects
+  ygg upload <folder> --project <slug> --mapping <file.csv> [options]
+
+Upload options:
+  --site <name>        the site to upload to (needed when you may upload to several)
+  --mapping <file>     the mapping file: real patient IDs and their pseudonyms (real_id,pseudonym)
+  --assign <prefix>    give patients the mapping file lacks new pseudonyms (<prefix>0001, …)
+                       and add them to the mapping file before uploading
+  --include-flagged    upload series whose pixels may hold identifying text (checked by you)
+  --skip-flagged       leave such series out
+  --dry-run            scan and plan only; nothing is sent
+  --restart            forget an interrupted upload of this folder and start over
+  --batch <n>          assets sealed and sent per batch (default 32)
+
+Common options:
+  --server <url>       the Yggdrasil web address (default: the last one signed in to)
+  --email <address>    the account (default: the last one signed in)
+  --verbose            more detail
+
+Run the same upload command again to resume an interrupted upload.`;
+
+class UsageError extends Error {}
+
+const OPTIONS = {
+  server: { type: "string" },
+  email: { type: "string" },
+  project: { type: "string" },
+  site: { type: "string" },
+  mapping: { type: "string" },
+  assign: { type: "string" },
+  "include-flagged": { type: "boolean" },
+  "skip-flagged": { type: "boolean" },
+  "dry-run": { type: "boolean" },
+  restart: { type: "boolean" },
+  batch: { type: "string" },
+  forget: { type: "boolean" },
+  verbose: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean" },
+} as const;
+
+type Values = ReturnType<
+  typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>
+>["values"];
+
+/** A session of the account, the identity unlocked with this machine's device key. */
+interface SignedIn {
+  readonly account: Account;
+  readonly session: Session;
+  readonly identity: Identity;
+}
+
+async function login(values: Values, out: Terminal): Promise<void> {
+  const known = await findAccount(
+    values.server ? serverOrigin(values.server) : undefined,
+    values.email,
+  );
+  const server = values.server ? serverOrigin(values.server) : known?.server;
+  if (!server) throw new UsageError("Name the server: ygg login --server https://…");
+  const email = (values.email ?? known?.email ?? (await out.prompt("Email: ")))
+    .trim()
+    .toLowerCase();
+  const previous = await findAccount(server, email);
+  let refresh = "";
+  const session = new Session(server, "", (token) => {
+    refresh = token;
+  });
+  const me = await signIn(session, email, out);
+  const base = { server, email, userId: me.id };
+  if (previous && previous.userId === me.id) {
+    try {
+      const account = { ...previous, refresh };
+      await unlockWithDevice(session, account);
+      await saveAccount({ ...account, refresh });
+      out.info(`Signed in to ${server} as ${email}.`);
+      return;
+    } catch (error) {
+      if (!(error instanceof KeysError && error.code === "no-device")) throw error;
+    }
+  }
+  const approved = await approveThisDevice(
+    session,
+    me.id,
+    out,
+    async ({ deviceSlot, deviceKey }) =>
+      saveAccount({ ...base, deviceSlot, deviceKey: toBase64(deviceKey), refresh }),
+    previous?.userId === me.id ? { replaces: previous.deviceSlot } : {},
+  );
+  await saveAccount({
+    ...base,
+    deviceSlot: approved.deviceSlot,
+    deviceKey: toBase64(approved.deviceKey),
+    refresh,
+  });
+  out.info(`Signed in to ${server} as ${email}. This machine can now unlock your keys.`);
+}
+
+/** The current account's session and identity; signs in again by email code when it ended. */
+async function signedIn(values: Values, out: Terminal): Promise<SignedIn> {
+  const found = await findAccount(
+    values.server ? serverOrigin(values.server) : undefined,
+    values.email,
+  );
+  if (!found) throw new UsageError("Not signed in: run `ygg login --server <url>` first.");
+  let account = found;
+  // Every refresh token the server rotates in is kept, so the next run continues the session.
+  const session = new Session(account.server, account.refresh, async (refresh) => {
+    account = { ...account, refresh };
+    await saveAccount(account);
+  });
+  const me = await session.api.GET("/v1/me");
+  if (me.response.status === 401) {
+    out.info(`Your session on ${account.server} ended.`);
+    const user = await signIn(session, account.email, out);
+    if (user.id !== account.userId) {
+      throw new KeysError("no-device", "The account changed: run `ygg login` again.");
+    }
+  } else unwrap(me);
+  const identity = await unlockWithDevice(session, account);
+  return { account, session, identity };
+}
+
+async function logout(values: Values, out: Terminal): Promise<void> {
+  const account = await findAccount(
+    values.server ? serverOrigin(values.server) : undefined,
+    values.email,
+  );
+  if (!account) {
+    out.info("Not signed in.");
+    return;
+  }
+  if (account.refresh) {
+    const session = new Session(account.server, account.refresh);
+    await session.api.POST("/v1/auth/logout").catch(() => undefined);
+  }
+  if (values.forget) {
+    await removeAccount(account.server, account.email);
+    out.info(
+      "Signed out, and this machine's device key is deleted. Its slot stays listed on the " +
+        "web app's Security page until you remove it there.",
+    );
+  } else {
+    await saveAccount({ ...account, refresh: "" });
+    out.info("Signed out. This machine stays a trusted device: `ygg login` needs only a code.");
+  }
+}
+
+async function projects(values: Values, out: Terminal): Promise<void> {
+  const { session } = await signedIn(values, out);
+  const list = unwrap(await session.api.GET("/v1/projects", { params: { query: { limit: 500 } } }));
+  for (const project of list) {
+    const role = project.membership?.role ?? "";
+    const upload = project.membership?.permissions.includes("data.upload") ? "upload" : "";
+    process.stdout.write(
+      `${project.slug}\t${project.status}\t${role}\t${upload}\t${project.title}\n`,
+    );
+  }
+}
+
+/** Whether a manifest entry takes DICOM, whose pseudonyms must then be DICOM values. */
+function takesDicom(manifest: Manifest): boolean {
+  return manifest.modalities.some(
+    (entry) =>
+      (!entry.formats || entry.formats.includes("dicom")) &&
+      (entry.deid?.profile ?? "ps3.15-basic") === "ps3.15-basic" &&
+      !!BUILT_IN[entry.plugin]?.formats.includes("dicom"),
+  );
+}
+
+async function readMapping(path: string): Promise<Mapping> {
+  const bytes = await readOptional(path);
+  if (!bytes) return new Map();
+  try {
+    return parseMapping(new TextDecoder().decode(bytes));
+  } catch (error) {
+    if (error instanceof MappingError) {
+      throw new UsageError(`The mapping file ${path}, line ${error.line}: ${error.code}.`);
+    }
+    throw error;
+  }
+}
+
+function pickSite(
+  membership: Schemas["MyMembership"] | null,
+  sites: readonly Schemas["SiteOut"][],
+  wanted: string | undefined,
+): Schemas["SiteOut"] {
+  if (membership?.siteId) {
+    const own = sites.find((site) => site.id === membership.siteId);
+    if (!own) throw new Error("Your site is not listed.");
+    if (wanted && wanted !== own.name && wanted !== own.id) {
+      throw new UsageError(`You upload to your site only: ${own.name}.`);
+    }
+    return own;
+  }
+  if (wanted) {
+    const site = sites.find((s) => s.name === wanted || s.id === wanted);
+    if (!site)
+      throw new UsageError(`No site ${wanted}. Sites: ${sites.map((s) => s.name).join(", ")}.`);
+    return site;
+  }
+  const [only, ...others] = sites;
+  if (only && others.length === 0) return only;
+  throw new UsageError(`Name the site with --site: ${sites.map((s) => s.name).join(", ")}.`);
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+async function upload(folder: string | undefined, values: Values, out: Terminal): Promise<number> {
+  if (!folder) throw new UsageError("Name the folder to upload: ygg upload <folder> …");
+  if (!values.project) throw new UsageError("Name the project: --project <slug>.");
+  if (!values.mapping) {
+    throw new UsageError(
+      "Name the mapping file (real_id,pseudonym): --mapping <file.csv>. With --assign it may " +
+        "not exist yet.",
+    );
+  }
+  if (values["include-flagged"] && values["skip-flagged"]) {
+    throw new UsageError("Pick one of --include-flagged and --skip-flagged.");
+  }
+  const batch = values.batch === undefined ? undefined : Number(values.batch);
+  if (batch !== undefined && !(Number.isInteger(batch) && batch >= 1 && batch <= 1000)) {
+    throw new UsageError("--batch takes a number from 1 to 1000.");
+  }
+  const root = resolve(folder);
+  const mappingPath = resolve(values.mapping);
+  const mapping = await readMapping(mappingPath);
+  if (mapping.size === 0 && !values.assign) {
+    throw new UsageError(`The mapping file ${mappingPath} is missing or empty; or use --assign.`);
+  }
+
+  const { account, session, identity } = await signedIn(values, out);
+  const project = await Project.open(
+    session,
+    account.server,
+    account.userId,
+    identity,
+    values.project,
+  );
+  const manifest = await project.manifest();
+  const host = new IngestHost(manifest.modalities);
+  if (!host.acceptsFiles) throw new UsageError("This project's modalities take no files.");
+  const site = pickSite(project.summary.membership, await project.sites(), values.site);
+
+  out.info(`Reading ${root} …`);
+  const files = await listFiles(root);
+  let shown = 0;
+  const scan = await host.scan(files, (done, total) => {
+    if (done === total || done - shown >= 500) {
+      shown = done;
+      out.debug(`scanned ${done} of ${total} files`);
+    }
+  });
+  if (scan.unrecognized.length > 0) {
+    out.info(
+      `${plural(scan.unrecognized.length, "file")} of no format this project takes, left out.`,
+    );
+    for (const { path } of scan.unrecognized) out.debug(`  not taken: ${path}`);
+  }
+  if (scan.rejected.length > 0) {
+    out.info(`${plural(scan.rejected.length, "file")} could not be read, left out:`);
+    for (const { file, code } of scan.rejected) out.info(`  ${file.path}: ${code}`);
+  }
+
+  const index = await project.index();
+  if (index.unreadable > 0) {
+    out.info(`${plural(index.unreadable, "stored row")} could not be decrypted or verified.`);
+  }
+  const flagged: FlaggedPolicy = values["include-flagged"]
+    ? "include"
+    : values["skip-flagged"]
+      ? "skip"
+      : "stop";
+  const timepoints = (manifest.structure?.timepoints ?? []).map(({ id }) => id);
+  const plan = buildPlan(scan.series, index, {
+    mapping,
+    ...(values.assign ? { assign: values.assign } : {}),
+    flagged,
+    timepoints,
+    dicom: takesDicom(manifest),
+    siteId: site.id,
+  });
+
+  const state = await UploadState.of(identity, account.userId, account.server, project.id, root);
+  if (values.restart) await state.discard();
+  const kept = await state.load();
+  // A resumed upload keeps the timepoints its studies were given when it started.
+  const keptTimepoints = new Map(kept?.timepoints ?? []);
+  const patients: PlanPatient[] = plan.patients.map((patient) => ({
+    ...patient,
+    studies: patient.studies.map((study) => {
+      const timepoint = keptTimepoints.get(`${patient.key}/${study.key}`);
+      if (timepoint === undefined) return study;
+      const { timepoint: _, ...rest } = study;
+      return timepoint ? { ...rest, timepoint } : rest;
+    }),
+  }));
+
+  const series = patients.flatMap((p) => p.studies.flatMap((s) => s.series));
+  const assets = series.reduce((sum, s) => sum + s.scanned.assets.length, 0);
+  const bytes = series.reduce((sum, s) => sum + s.scanned.bytes, 0);
+  out.info(
+    `${project.summary.slug}, site ${site.name}: ${plural(patients.length, "patient")}, ` +
+      `${plural(series.length, "series", "series")}, ${plural(assets, "file")} ` +
+      `(${(bytes / 1024 / 1024).toFixed(1)} MiB).`,
+  );
+  if (plan.skipped.length > 0) {
+    out.info(`${plural(plan.skipped.length, "flagged series", "flagged series")} left out.`);
+  }
+  if (plan.problems.length > 0) {
+    out.info("Nothing was uploaded:");
+    for (const problem of plan.problems) {
+      switch (problem.code) {
+        case "pseudonym-missing":
+          out.info(
+            `  patient ${problem.sourceId || "(no ID)"} has no pseudonym in the mapping file` +
+              (problem.sourceId ? "; add it, or use --assign <prefix>" : ""),
+          );
+          break;
+        case "pseudonym-dicom":
+          out.info(`  pseudonym "${problem.pseudonym}" cannot be a DICOM Patient ID`);
+          break;
+        case "pseudonym-duplicate":
+          out.info(`  pseudonym "${problem.pseudonym}" is given to several patients`);
+          break;
+        case "pseudonym-other-site":
+          out.info(`  pseudonym "${problem.pseudonym}" belongs to a patient of another site`);
+          break;
+        case "flagged":
+          out.info(
+            `  ${problem.series.scanned.label}: its pixels may hold identifying text ` +
+              `(${problem.series.scanned.riskFlags.join(", ")}); check them, then use ` +
+              "--include-flagged, or leave such series out with --skip-flagged",
+          );
+          break;
+      }
+    }
+    return 1;
+  }
+  if (series.length === 0) {
+    out.info("Nothing to upload.");
+    return 0;
+  }
+  if (values["dry-run"]) {
+    for (const patient of patients) {
+      out.info(`  ${patient.pseudonym}: ${plural(patient.studies.length, "study", "studies")}`);
+      for (const study of patient.studies) {
+        for (const item of study.series) {
+          out.info(
+            `    ${study.timepoint ?? "-"} ${item.modality}${item.sequence ? `/${item.sequence}` : ""}: ` +
+              `${item.scanned.label} (${plural(item.scanned.assets.length, "file")})`,
+          );
+        }
+      }
+    }
+    out.info("Dry run: nothing was sent.");
+    return 0;
+  }
+
+  const pseudonyms = patients.map((p) => [p.key, p.pseudonym] as const);
+  if (kept) {
+    const before = new Map(kept.pseudonyms);
+    const changed = pseudonyms.some(([key, pseudonym]) => {
+      const was = before.get(key);
+      return was !== undefined && was !== pseudonym;
+    });
+    if (kept.siteId !== site.id || changed) {
+      throw new UsageError(
+        "An interrupted upload of this folder used another site or other pseudonyms: " +
+          "upload with those, or start over with --restart.",
+      );
+    }
+    out.info("Resuming the interrupted upload of this folder.");
+  }
+  if (plan.assigned.size > 0) {
+    // The mapping file keeps new pseudonyms before any row is written under them.
+    await writePrivate(mappingPath, serializeMapping(mergeMapping(mapping, plan.assigned)));
+    out.info(`${plural(plan.assigned.size, "new pseudonym")} added to ${mappingPath}.`);
+  }
+
+  const uidSecret = await project.deidSecret();
+  const run = kept ? UploadRun.restore(kept.run) : new UploadRun();
+  const timepointsKept = patients.flatMap((patient) =>
+    patient.studies.map((study) => [`${patient.key}/${study.key}`, study.timepoint ?? ""] as const),
+  );
+  const save = () =>
+    state.save({
+      server: account.server,
+      projectId: project.id,
+      folder: root,
+      siteId: site.id,
+      pseudonyms,
+      timepoints: timepointsKept,
+      run: run.snapshot(),
+    });
+
+  const controller = new AbortController();
+  const interrupt = () => controller.abort(new DOMException("Interrupted", "AbortError"));
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  // For tests: stops after this many batches, as Ctrl+C would (the E2E suite's resume check).
+  const stopAfter = Number(process.env.YGG_CLI_INTERRUPT_AFTER_BATCHES) || undefined;
+  let batches = 0;
+  try {
+    const { failed } = await runUpload(
+      patients,
+      run,
+      {
+        project,
+        siteId: site.id,
+        entries: new Map(manifest.modalities.map((entry) => [entry.id, entry])),
+        ...(manifest.structure ? { structure: manifest.structure } : {}),
+        index,
+        host,
+        uidSecret,
+        save,
+        ...(batch ? { batchAssets: batch } : {}),
+      },
+      {
+        progress: (item, complete, total) => {
+          out.info(`${item.scanned.label}: ${complete} of ${total} files stored`);
+          if (++batches === stopAfter) interrupt();
+        },
+        series: (item, state, detail) => {
+          if (state === "done") out.info(`${item.scanned.label}: done`);
+          else out.info(`${item.scanned.label}: failed: ${describe(detail)}`);
+        },
+        patientFailed: (patient, error) =>
+          out.info(`patient ${patient.pseudonym}: failed: ${describe(error)}`),
+      },
+      controller.signal,
+    );
+    if (failed > 0) {
+      out.info(`${plural(failed, "part")} failed. Run the same command again to retry them.`);
+      return 1;
+    }
+    await state.discard();
+    out.info(`Uploaded ${plural(series.length, "series", "series")}.`);
+    return 0;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      await save();
+      out.info("Interrupted. Run the same command again to resume.");
+      return 130;
+    }
+    await save().catch(() => undefined);
+    throw error;
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
+}
+
+function describe(error: unknown): string {
+  if (error instanceof ApiError) return `${error.message} (${error.slug || error.status})`;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+export async function main(argv: readonly string[]): Promise<number> {
+  let parsed: { values: Values; positionals: string[] };
+  try {
+    parsed = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true });
+  } catch (error) {
+    process.stderr.write(`${describe(error)}\n\n${USAGE}\n`);
+    return 2;
+  }
+  const { values, positionals } = parsed;
+  const [command, ...rest] = positionals;
+  if (values.version) {
+    process.stdout.write(`ygg ${VERSION}\n`);
+    return 0;
+  }
+  if (values.help || !command || command === "help") {
+    process.stdout.write(`${USAGE}\n`);
+    return command || values.help ? 0 : 2;
+  }
+  const out = new Terminal(values.verbose);
+  try {
+    await ready();
+    switch (command) {
+      case "login":
+        await login(values, out);
+        return 0;
+      case "logout":
+        await logout(values, out);
+        return 0;
+      case "whoami": {
+        const { account } = await signedIn(values, out);
+        process.stdout.write(`${account.email} on ${account.server}\n`);
+        return 0;
+      }
+      case "projects":
+        await projects(values, out);
+        return 0;
+      case "upload":
+        return await upload(rest[0], values, out);
+      default:
+        throw new UsageError(`Unknown command ${command}.`);
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      out.info(error.message);
+      return 2;
+    }
+    if (error instanceof KeysError || error instanceof ProjectError) {
+      out.info(error.message);
+      return 1;
+    }
+    out.info(`Failed: ${describe(error)}`);
+    if (values.verbose && error instanceof Error && error.stack) out.debug(error.stack);
+    return 1;
+  } finally {
+    out.close();
+  }
+}
+
+// Only when run as the program, not when a test imports it.
+if (import.meta.main) {
+  const code = await main(process.argv.slice(2));
+  process.exit(code);
+}
