@@ -40,6 +40,7 @@ import {
   checkNotAfterRemoval,
   createKeyBundle,
   createProjectEpoch,
+  decodeJobStatement,
   decodeRecord,
   deriveObjectKey,
   draftStoreKey,
@@ -95,6 +96,7 @@ import {
   unlockBundle,
   uuidv7,
   verifyAnnotation,
+  verifyJobStatement,
   verifySnapshotStatement,
   wrapEpochKeyFor,
   wrapEpochKeyForProcessor,
@@ -127,6 +129,7 @@ import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "
 import { type DraftKind, type DraftStore, draftStore } from "./drafts.ts";
 import {
   addIndexDelta,
+  cachedProjectIds,
   deleteIndexEntries,
   getIndexParts,
   putIndexSnapshot,
@@ -425,6 +428,7 @@ export type KeyErrorCode =
   | "safety-code-mismatch"
   /** A removal waits for its rotation in the verified log: nothing new is sealed (G2-I2). */
   | "rotation-pending"
+  | "epoch-behind"
   /**
    * A manifest the server served is not the verified log's latest `manifest` record: another
    * text, or an older version (G2-M7).
@@ -506,6 +510,14 @@ interface ProjectKeys {
    * R1-L9): an older one is `rejected`. Kept while the keys are unlocked, across log syncs.
    */
   readonly annotationFloors: Map<string, number>;
+  /**
+   * The highest epoch of any object this worker was asked to open (review finding L19, threat-
+   * model limit 17; WP-107). An object of an epoch beyond the verified log's current one shows
+   * that the project rotated past what this log says: the server is withholding the rotation, or
+   * this tab has not read it yet. Until the log catches up, nothing is sealed under the older
+   * epoch, which a removed member may still hold (`epoch-behind`).
+   */
+  readonly epochSeen: { highest: number };
 }
 
 /** A `sealed` object as `verifiedOutputs` knows it: its ID, epoch and the exact sealed key. */
@@ -971,6 +983,7 @@ export function createKeyService() {
 
   /** The epoch secret of `epoch`, derived once from its opened key. */
   async function secretOf(projectId: string, project: ProjectKeys, epoch: number) {
+    if (epoch > project.epochSeen.highest) project.epochSeen.highest = epoch;
     const cached = project.secrets.get(epoch);
     if (cached) return cached;
     const key = project.keys.get(epoch);
@@ -982,6 +995,7 @@ export function createKeyService() {
 
   /** The key of a project object: derived from its epoch's secret, or opened from its seal. */
   async function objectKey(projectId: string, project: ProjectKeys, ref: ObjectKeyRef) {
+    if (ref.epoch > project.epochSeen.highest) project.epochSeen.highest = ref.epoch;
     if (ref.keyMode === "derived") {
       return deriveObjectKey(await secretOf(projectId, project, ref.epoch), ref.id);
     }
@@ -1100,6 +1114,14 @@ export function createKeyService() {
         `record ${pending.seq} removed ${pending.subjectId} without the rotation it requires`,
       );
     }
+    if (project.epochSeen.highest > state.epoch) {
+      // Rows sealed under a later epoch exist, so the project rotated past this log's head:
+      // writing under `state.epoch` could hand new data to a removed member (L19).
+      throw keyError(
+        "epoch-behind",
+        `objects of epoch ${project.epochSeen.highest} exist, but the verified log ends at epoch ${state.epoch}`,
+      );
+    }
     return state.epoch;
   }
 
@@ -1184,6 +1206,7 @@ export function createKeyService() {
       verifiedAssets: project?.verifiedAssets ?? new Set(),
       verifiedOutputs: project?.verifiedOutputs ?? new Map(),
       annotationFloors: project?.annotationFloors ?? new Map(),
+      epochSeen: project?.epochSeen ?? { highest: 0 },
     });
   }
 
@@ -1405,6 +1428,39 @@ export function createKeyService() {
       x25519: identity.x25519.publicKey,
       ed25519: identity.ed25519.publicKey,
     };
+  }
+
+  /** `forgetProject` (see there). */
+  async function forgetOne(projectId: string): Promise<boolean> {
+    const { userId } = requireUnlocked();
+    const kept = await openKeptIndex(userId, projectId);
+    const index = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
+    indexGenerations.delete(indexKey(userId, projectId));
+    const deleted = (await deleteIndexEntries(userId, projectId)) > 0;
+    const dropped = deleted && !(index && !index.holdsRows());
+    const floors = index?.floorsOnly();
+    const device = floors && (await getDeviceKey(userId));
+    if (floors && device) {
+      const generation = randomGeneration();
+      const sealed = await sealIndexPart(device.key, projectId, generation, 0, floors.serialize());
+      await putIndexSnapshot({ userId, projectId, part: 0, generation, sealed });
+    }
+    const project = projects.get(projectId);
+    if (project) wipeProject(project);
+    projects.delete(projectId);
+    return serialized(projectId, async () => {
+      const store = await requireTrust();
+      const stored = await store.project(projectId);
+      if (!stored?.state) return dropped;
+      const { root, head } = stored.state;
+      await store.saveProject(projectId, {
+        state: null,
+        alert: stored.alert,
+        pin: { root, head },
+        ...(stored.resets ? { resets: stored.resets } : {}),
+      });
+      return true;
+    });
   }
 
   return {
@@ -1867,19 +1923,24 @@ export function createKeyService() {
      * Checks processors' assets (`sealed`) before their keys are granted to a job or an export
      * (review finding R1-L7): each `header` is the container's first 37 bytes, and the signature
      * of a processor the log registered must cover the sealed key and that header (§6.2), as
-     * before a member reads one. One that fails keeps its error; a member's asset (`derived`)
-     * needs no check.
+     * before a member reads one; with `writer`, that processor's (review finding R2-I2). One
+     * that fails keeps its error; a member's asset (`derived`) needs no check.
      */
     async verifyOutputs(
       projectId: string,
-      assets: readonly { readonly asset: ObjectKeyRef; readonly header: Uint8Array }[],
+      assets: readonly {
+        readonly asset: ObjectKeyRef;
+        readonly header: Uint8Array;
+        /** The processor whose verified payload names the asset, if a processor's does. */
+        readonly writer?: string;
+      }[],
     ): Promise<({ readonly id: string } | { readonly id: string; readonly error: string })[]> {
       const project = requireProject(projectId);
       return Promise.all(
-        assets.map(async ({ asset, header }) => {
+        assets.map(async ({ asset, header, writer }) => {
           try {
             await assetHeader(asset, header);
-            const signer = verifyAsset(asset, header, verifierOf(project));
+            const signer = verifyAsset(asset, header, verifierOf(project), writer);
             if (signer && asset.sealedKey) {
               project.verifiedOutputs.set(outputKey(asset.id, asset.epoch, asset.sealedKey), {
                 signer,
@@ -2078,41 +2139,29 @@ export function createKeyService() {
      * checked against them. Returns whether anything was deleted.
      */
     async forgetProject(projectId: string): Promise<boolean> {
+      return forgetOne(projectId);
+    },
+
+    /**
+     * Forgets, as `forgetProject` does, every project whose index this browser keeps but that
+     * `listed` (the projects list, all of it) no longer names (WP-107): a project left or
+     * removed without being visited again no longer keeps its decrypted index here. Floors,
+     * pinned roots and heads stay. Returns the projects forgotten.
+     */
+    async forgetUnlisted(listed: readonly string[]): Promise<string[]> {
       const { userId } = requireUnlocked();
-      const kept = await openKeptIndex(userId, projectId);
-      const index = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
-      indexGenerations.delete(indexKey(userId, projectId));
-      const deleted = (await deleteIndexEntries(userId, projectId)) > 0;
-      const dropped = deleted && !(index && !index.holdsRows());
-      const floors = index?.floorsOnly();
-      const device = floors && (await getDeviceKey(userId));
-      if (floors && device) {
-        const generation = randomGeneration();
-        const sealed = await sealIndexPart(
-          device.key,
-          projectId,
-          generation,
-          0,
-          floors.serialize(),
-        );
-        await putIndexSnapshot({ userId, projectId, part: 0, generation, sealed });
+      const keep = new Set(listed);
+      const forgotten: string[] = [];
+      for (const projectId of await cachedProjectIds(userId)) {
+        if (keep.has(projectId)) continue;
+        const kept = await openKeptIndex(userId, projectId);
+        const index = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
+        // Already forgotten: only its floors are kept.
+        if (index && !index.holdsRows()) continue;
+        await forgetOne(projectId);
+        forgotten.push(projectId);
       }
-      const project = projects.get(projectId);
-      if (project) wipeProject(project);
-      projects.delete(projectId);
-      return serialized(projectId, async () => {
-        const store = await requireTrust();
-        const stored = await store.project(projectId);
-        if (!stored?.state) return dropped;
-        const { root, head } = stored.state;
-        await store.saveProject(projectId, {
-          state: null,
-          alert: stored.alert,
-          pin: { root, head },
-          ...(stored.resets ? { resets: stored.resets } : {}),
-        });
-        return true;
-      });
+      return forgotten;
     },
 
     /**
@@ -2496,6 +2545,41 @@ export function createKeyService() {
             fields.grants.map(({ object, epoch, key }) => ({ objectId: object, epoch, key })),
           ),
       });
+    },
+
+    /**
+     * Checks the statement a job's triggering member signed (YGG1 1.3 §6.3; review finding R2-I1)
+     * before the page shows the job's targets and parameters: the root, the job, its processor,
+     * its targets (as a set) and its parameters' exact object must be what the server lists, and
+     * a member of the verified log must have signed it under their current key. The grants'
+     * digest is the processor's to check (the page does not hold the grants). Returns the signer,
+     * or why it does not verify (`missing` for a job without one).
+     */
+    checkJobStatement(
+      projectId: string,
+      job: {
+        readonly id: string;
+        readonly processorId: string;
+        readonly targets: readonly StatementTarget[];
+        readonly parameters: { id: string; epoch: number; ciphertext: Uint8Array } | null;
+      },
+      signed: SignedStatement | null,
+    ): { readonly signer: string } | { readonly error: string } {
+      const project = requireProject(projectId);
+      if (!signed) return { error: "missing" };
+      try {
+        const decoded = decodeJobStatement(signed.statement);
+        const verified = verifyJobStatement(project.trust.state, signed, {
+          jobId: job.id,
+          processorId: job.processorId,
+          targets: job.targets,
+          parameters: job.parameters && statementParameters(job.parameters),
+          grants: decoded.grants,
+        });
+        return { signer: verified.signer };
+      } catch (error) {
+        return { error: errorCode(error) };
+      }
     },
 
     /**

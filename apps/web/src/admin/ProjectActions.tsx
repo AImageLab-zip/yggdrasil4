@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, Dialog, Modal, NumberField, TextField } from "@yggdrasil/ui";
-import { Archive, Ban, Gauge, Lock, Play, Trash2, Unlock } from "lucide-react";
+import { Archive, Ban, CalendarClock, Gauge, Lock, Play, Trash2, Unlock } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import {
@@ -22,6 +22,7 @@ import {
   type AdminProject,
   deleteProject,
   type StatusAction,
+  sendEndNotice,
   setStatus,
   statusActions,
   updateQuotas,
@@ -361,7 +362,71 @@ function DeleteDialog({ project, close }: { project: AdminProject; close: () => 
   );
 }
 
-type Open = { kind: "status"; action: StatusAction } | { kind: "quotas" } | { kind: "delete" };
+type Open =
+  | { kind: "status"; action: StatusAction }
+  | { kind: "quotas" }
+  | { kind: "end" }
+  | { kind: "delete" };
+
+const endMessages = defineMessages({
+  button: { id: "admin.actions.endNotice", defaultMessage: "Announce the end" },
+  title: { id: "admin.actions.endTitle", defaultMessage: "Announce the project's end" },
+  text: {
+    id: "admin.actions.endText",
+    defaultMessage:
+      "Emails the project's admins that the project ends on this day and its data is then deleted, so that they can export what they need first, as the terms of use promise. Deleting the project stays a separate step.",
+  },
+  date: { id: "admin.actions.endDate", defaultMessage: "The project ends on" },
+  send: { id: "admin.actions.endSend", defaultMessage: "Email the admins" },
+});
+
+const endSent = defineMessage<{ count: number }>({
+  id: "admin.actions.endSent",
+  defaultMessage: "{count, plural, one {# admin} other {# admins}} will get the notice.",
+});
+
+function EndNoticeDialog({ project, close }: { project: AdminProject; close: () => void }) {
+  const intl = useIntl();
+  const [day, setDay] = useState("");
+  const send = useMutation({
+    mutationFn: () => sendEndNotice(project.id, day),
+    onSuccess: (count) => {
+      toasts.add({ title: intl.formatMessage(endSent, { count }), tone: "ok" }, { timeout: 5000 });
+      close();
+    },
+  });
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (day) send.mutate();
+  };
+  return (
+    <ActionDialog
+      title={intl.formatMessage(endMessages.title)}
+      isOpen
+      close={close}
+      guide="console-end-dialog"
+    >
+      <Form onSubmit={onSubmit} className="flex flex-col gap-3">
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...endMessages.text} />
+        </p>
+        <TextField
+          type="date"
+          label={intl.formatMessage(endMessages.date)}
+          value={day}
+          onChange={setDay}
+          isRequired
+        />
+        <Failure error={send.error} />
+        <Footer close={close}>
+          <Button type="submit" variant="primary" isPending={send.isPending}>
+            <FormattedMessage {...endMessages.send} />
+          </Button>
+        </Footer>
+      </Form>
+    </ActionDialog>
+  );
+}
 
 /** The action buttons of a project's console page, and the dialog of the one pressed. */
 export function ProjectActions({ project }: { project: AdminProject }) {
@@ -386,6 +451,10 @@ export function ProjectActions({ project }: { project: AdminProject }) {
           </Button>
         );
       })}
+      <Button onPress={() => setOpen({ kind: "end" })} data-guide="console-end-notice">
+        <CalendarClock aria-hidden />
+        <FormattedMessage {...endMessages.button} />
+      </Button>
       <Button
         variant="danger"
         onPress={() => setOpen({ kind: "delete" })}
@@ -398,6 +467,7 @@ export function ProjectActions({ project }: { project: AdminProject }) {
         <StatusDialog project={project} action={open.action} close={close} />
       )}
       {open?.kind === "quotas" && <QuotasDialog project={project} close={close} />}
+      {open?.kind === "end" && <EndNoticeDialog project={project} close={close} />}
       {open?.kind === "delete" && <DeleteDialog project={project} close={close} />}
     </div>
   );

@@ -446,6 +446,7 @@ export function verifyAsset(
   asset: ObjectKeyRef,
   header: Uint8Array,
   verify: VerifyOutput,
+  writer?: string,
 ): string | undefined {
   if (asset.keyMode !== "sealed") return undefined;
   if (!asset.sealedKey) throw new Ygg1Error("malformed", "a sealed asset without its key");
@@ -459,6 +460,9 @@ export function verifyAsset(
       statementHash: asset.statementHash ?? null,
     },
     asset.signature,
+    // The processor whose verified payload names the asset, when one does (review finding
+    // R2-I2): any other registration's signature is not that output's.
+    writer === undefined ? undefined : (processorId) => processorId === writer,
   );
 }
 

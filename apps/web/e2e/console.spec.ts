@@ -177,6 +177,31 @@ test("quotas change from the console", async ({ page }) => {
   await expect(page.locator('[data-guide="console-quotas-usage"]')).toContainText("1 of 3");
 });
 
+test("a project's end and a terms change are announced to admins by email (WP-107)", async ({
+  page,
+}) => {
+  const project = await FreshProject.create("end-notice");
+  await signInAsSuperadmin(page);
+  await openProject(page, project.title);
+  await page.getByRole("button", { name: "Announce the end" }).click();
+  const dialog = page.getByRole("dialog", { name: "Announce the project's end" });
+  const ends = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+  await dialog.getByLabel("The project ends on").fill(ends);
+  await expectNoViolations(page);
+  await dialog.getByRole("button", { name: "Email the admins" }).click();
+  await expect(page.getByText("1 admin will get the notice.")).toBeVisible();
+  await expect
+    .poll(async () => (await subjectsTo(project.admin.email, "Your project ends on")).length)
+    .toBeGreaterThan(0);
+
+  await page.goto("/admin/projects");
+  await page.getByRole("button", { name: "Announce a terms change" }).click();
+  const terms = page.getByRole("dialog", { name: "Announce a change to the terms of use" });
+  await expect(terms).toBeVisible();
+  await expectNoViolations(page);
+  await terms.getByRole("button", { name: "Cancel" }).click();
+});
+
 test("non-superadmins are sent away from the console", async ({ page }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
@@ -189,11 +214,16 @@ test("non-superadmins are sent away from the console", async ({ page }) => {
 
 /** The emails to `email` whose subject is `subject`, from Mailpit. */
 async function mailCount(email: string, subject: string): Promise<number> {
+  return (await subjectsTo(email, subject)).filter((found) => found === subject).length;
+}
+
+/** The subjects of the emails to `email` matching the Mailpit search `subject`. */
+async function subjectsTo(email: string, subject: string): Promise<string[]> {
   const query = new URLSearchParams({ query: `to:"${email}" subject:"${subject}"` });
   const found = (await (await fetch(`${MAILPIT_API}/search?${query}`)).json()) as {
     messages: { Subject: string }[];
   };
-  return found.messages.filter((m) => m.Subject === subject).length;
+  return found.messages.map((m) => m.Subject);
 }
 
 const unreadBadge = (page: Page) => page.locator('[data-guide="console-unread"]');

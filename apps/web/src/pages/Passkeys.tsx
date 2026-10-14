@@ -7,8 +7,13 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, unwrap } from "../api/client.ts";
 import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
-import { keyStatusQuery, keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
-import { addPasskey, type PasskeyAdded, type PasskeyCredential } from "../crypto/passkeys.ts";
+import { fromBase64, keyStatusQuery, keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
+import {
+  addPasskey,
+  addPasskeySlot,
+  type PasskeyAdded,
+  type PasskeyCredential,
+} from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -60,7 +65,17 @@ const messages = defineMessages({
   },
   unnamed: { id: "passkeys.unnamed", defaultMessage: "Unnamed passkey" },
   synced: { id: "passkeys.synced", defaultMessage: "Synced" },
-  prf: { id: "passkeys.prf", defaultMessage: "Can unlock keys" },
+  prf: { id: "passkeys.prf", defaultMessage: "Unlocks keys" },
+  prfNoSlot: { id: "passkeys.prfNoSlot", defaultMessage: "Supports unlocking" },
+  addSlot: { id: "passkeys.addSlot", defaultMessage: "Unlock keys with it" },
+  slotAdded: {
+    id: "passkeys.slotAdded",
+    defaultMessage: "This passkey now unlocks your keys.",
+  },
+  slotNoPrf: {
+    id: "passkeys.slotNoPrf",
+    defaultMessage: "The authenticator gave no PRF output: this passkey cannot unlock your keys.",
+  },
   delete: { id: "passkeys.delete", defaultMessage: "Delete" },
   deleteTitle: { id: "passkeys.deleteTitle", defaultMessage: "Delete this passkey?" },
   cancel: { id: "passkeys.cancel", defaultMessage: "Cancel" },
@@ -124,6 +139,26 @@ export function PasskeysPage() {
       }
       await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
     },
+  });
+  // Which passkeys hold a key slot: "Unlocks keys" says so, not merely PRF support (WP-107).
+  const slotted = new Set(
+    (bundle.data?.slots ?? []).flatMap((slot) =>
+      slot.credentialId ? [toBase64(slot.credentialId)] : [],
+    ),
+  );
+  const addSlot = useMutation({
+    mutationFn: (passkey: PasskeyCredential) =>
+      addPasskeySlot(queryClient, me?.id ?? "", fromBase64(passkey.credentialId)),
+    onSuccess: (added) => {
+      toasts.add(
+        {
+          title: intl.formatMessage(added ? messages.slotAdded : messages.slotNoPrf),
+          tone: added ? "ok" : "warn",
+        },
+        { timeout: 5000 },
+      );
+    },
+    onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
   });
   const remove = useMutation({
     mutationFn: async (passkey: PasskeyCredential) => {
@@ -307,9 +342,14 @@ export function PasskeysPage() {
                       <FormattedMessage {...messages.synced} />
                     </Badge>
                   )}
-                  {passkey.prf && (
-                    <Badge tone="ash">
+                  {passkey.prf && slotted.has(passkey.credentialId) && (
+                    <Badge tone="ash" data-guide="passkey-unlocks">
                       <FormattedMessage {...messages.prf} />
+                    </Badge>
+                  )}
+                  {passkey.prf && bundle.data && !slotted.has(passkey.credentialId) && (
+                    <Badge data-guide="passkey-no-slot">
+                      <FormattedMessage {...messages.prfNoSlot} />
                     </Badge>
                   )}
                 </div>
@@ -323,6 +363,20 @@ export function PasskeysPage() {
                   />
                 </span>
               </div>
+              {!required &&
+                passkey.prf &&
+                bundle.data &&
+                !locked &&
+                !slotted.has(passkey.credentialId) && (
+                  <Button
+                    variant="secondary"
+                    onPress={() => addSlot.mutate(passkey)}
+                    isPending={addSlot.isPending}
+                    data-guide="passkey-add-slot"
+                  >
+                    <FormattedMessage {...messages.addSlot} />
+                  </Button>
+                )}
               {!required && passkey.removable && (
                 <DialogTrigger>
                   <Button variant="secondary" data-guide="passkey-delete">

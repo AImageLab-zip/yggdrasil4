@@ -410,3 +410,14 @@ describe("who runs a worker (R1-L1)", () => {
     expect(operatorRuns({ ...institution, deployment: "bundled" }, theirs)).toBe(true);
   });
 });
+
+describe("drafts being created (WP-107)", () => {
+  it("tells a draft another tab is filling from an interrupted one", async () => {
+    const { draftInProgress, DRAFT_ACTIVE_MS } = await import("./api.ts");
+    const now = Date.parse("2026-10-14T12:00:00Z");
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    expect(draftInProgress({ status: "draft", updated: at(10_000) }, now)).toBe(true);
+    expect(draftInProgress({ status: "draft", updated: at(DRAFT_ACTIVE_MS + 1) }, now)).toBe(false);
+    expect(draftInProgress({ status: "queued", updated: at(10_000) }, now)).toBe(false);
+  });
+});

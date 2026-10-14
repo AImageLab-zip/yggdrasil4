@@ -20,6 +20,7 @@ from ygg_api.auth.models import User
 from ygg_api.instance import notices, usage
 from ygg_api.instance.models import ProjectRequest
 from ygg_api.projects.models import Project
+from ygg_api.settings import Settings
 
 NOTICE = "New project request: "
 
@@ -60,7 +61,7 @@ async def test_a_new_request_emails_each_superadmin_once_and_counts_as_unread(
         await mail_to(account)
 
     before = (await superadmin.get("/v1/admin/me")).json()
-    assert before == {"requestNotices": True, "unreadRequests": 0}
+    assert before == {"requestNotices": True, "requestDigest": False, "unreadRequests": 0}
     async with make_client() as public:
         request = await submit(public, queued_code, projectTitle="Retina atlas")
     assert (await superadmin.get("/v1/admin/me")).json()["unreadRequests"] == 1
@@ -84,7 +85,7 @@ async def test_a_new_request_emails_each_superadmin_once_and_counts_as_unread(
 
     # Opting out stops the emails; the count stays.
     changed = await superadmin.patch("/v1/admin/me", json={"requestNotices": False})
-    assert changed.json() == {"requestNotices": False, "unreadRequests": 1}
+    assert changed.json() == {"requestNotices": False, "requestDigest": False, "unreadRequests": 1}
     await run_mail_jobs(sessionmaker, notices.NOTIFY_TASK, notices.SEND_TASK)
     assert await mail_to(me) == []
 
@@ -92,6 +93,38 @@ async def test_a_new_request_emails_each_superadmin_once_and_counts_as_unread(
     declined = await superadmin.post(f"/v1/admin/project-requests/{second['id']}/decline", json={})
     assert declined.status_code == 200
     assert (await superadmin.get("/v1/admin/me")).json()["unreadRequests"] == 0
+
+
+async def test_a_daily_digest_replaces_one_email_per_request(
+    superadmin: httpx2.AsyncClient,
+    make_client: ClientFactory,
+    queued_code: CodeReader,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+) -> None:
+    """WP-107: a superadmin who chooses the digest gets one email a day listing the requests
+    that arrived since the last one, instead of one email each."""
+    me = await superadmin_email(superadmin)
+    changed = await superadmin.patch("/v1/admin/me", json={"requestDigest": True})
+    assert changed.json()["requestDigest"] is True
+    await mail_to(me)
+    async with make_client() as public:
+        await submit(public, queued_code, projectTitle="Digest one")
+        await submit(public, queued_code, projectTitle="Digest two")
+    await run_mail_jobs(sessionmaker, notices.NOTIFY_TASK, notices.SEND_TASK)
+    assert await mail_to(me) == []
+
+    async with sessionmaker() as db:
+        assert await notices.send_digests(db, settings) >= 1
+    [digest] = await mail_to(me)
+    assert digest["Subject"] == "Project requests: 2 new project requests"
+    assert "Digest one" in digest["Text"] and "Digest two" in digest["Text"]
+    # The next digest lists only what arrives after this one.
+    async with sessionmaker() as db:
+        await notices.send_digests(db, settings)
+    assert await mail_to(me) == []
+    back = await superadmin.patch("/v1/admin/me", json={"requestDigest": False})
+    assert back.json()["requestDigest"] is False
 
 
 async def test_a_notice_is_dropped_when_its_request_is_gone(

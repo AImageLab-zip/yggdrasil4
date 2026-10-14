@@ -21,7 +21,6 @@ import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import {
   descriptorCheckQuery,
-  descriptorOf,
   type Processor,
   processorsQuery,
   removeProcessor,
@@ -31,6 +30,7 @@ import {
 } from "./api.ts";
 import { DescriptorDetails, DetailsDisclosure, OfferedBadge } from "./CatalogDetails.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
+import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
 import { AccessBadge } from "./ProcessorBadges.tsx";
 import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
 
@@ -219,7 +219,7 @@ function ActionDialog({
     revoke: messages.revokeText,
     remove: processor.access === "full-project" ? messages.removeFullText : messages.removeText,
   }[kind];
-  const name = descriptorOf(processor).name;
+  const name = useRegisteredNames(project.id)(processor);
   const root = useProjectRoot(project.id);
   return (
     <Modal
@@ -336,6 +336,7 @@ export function ProcessorsPanel({
 }) {
   const intl = useIntl();
   const processors = useQuery(processorsQuery(project.id));
+  const verifiedDescriptors = useVerifiedDescriptors(project.id);
   const [registering, setRegistering] = useState<{ entryId?: string } | null>(null);
   const [action, setAction] = useState<Action | null>(null);
   const canManage =
@@ -383,17 +384,19 @@ export function ProcessorsPanel({
             </li>
           )}
           {list.map((processor) => {
-            const descriptor = descriptorOf(processor);
+            const descriptor = verifiedDescriptors.get(processor.id);
             const entry = entries.find((e) => e.id === processor.processor);
             const isActive = processor.status === "active";
             return (
               <Row key={processor.id} guide="processor-row">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="font-medium" data-guide="processor-name">
-                    {intl.formatMessage(describedMessage, {
-                      name: descriptor.name,
-                      version: descriptor.version,
-                    })}
+                    {descriptor
+                      ? intl.formatMessage(describedMessage, {
+                          name: descriptor.name,
+                          version: descriptor.version,
+                        })
+                      : registeredName(intl, verifiedDescriptors, processor)}
                   </span>
                   <span className="font-mono text-xs text-fg-muted">
                     {intl.formatMessage(entryMessage, { id: processor.processor })} · {processor.id}

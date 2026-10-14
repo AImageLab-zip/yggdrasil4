@@ -26,7 +26,7 @@ import {
   encryptedPayload,
   taskIdOf,
 } from "../annotate/api.ts";
-import { api, type Schemas, unwrap } from "../api/client.ts";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
 import { checkOutputs, type HeaderOf } from "../data/assets.ts";
@@ -107,6 +107,9 @@ function refOf(id: string, stored: Stored): ObjectKeyRef {
 
 const PAGE = 1000;
 const OPEN_BATCH = 200;
+/** Up to this many chosen rows of a kind are read by ID rather than from the whole listing. */
+const BY_ID = 300;
+const BY_ID_PARALLEL = 6;
 
 async function pages<T>(
   list: (cursor: string | undefined) => Promise<{ items: T[]; next?: string | null }>,
@@ -173,6 +176,8 @@ export async function taskAnnotations(
 export interface Matched {
   readonly row: Annotation;
   readonly payload: AnnotationPayload;
+  /** The processor registration that signed the payload, for a processor's. */
+  readonly signer?: string;
 }
 
 /**
@@ -234,7 +239,11 @@ export async function matchAnnotations(
           const used = labelsIn(result.payload.body);
           if (![...used].some((label) => wanted.has(label))) return;
         }
-        matched.push({ row, payload: result.payload });
+        matched.push({
+          row,
+          payload: result.payload,
+          ...(result.signer !== undefined && { signer: result.signer }),
+        });
       });
     }
   }
@@ -319,39 +328,65 @@ export async function collectInputs(
   const listAll = async <T extends Row>(
     list: (cursor: string | undefined) => Promise<{ items: T[]; next: string | null }>,
   ) => live(await pages(list));
-  const patients = (
-    await listAll((cursor) =>
+  /**
+   * The chosen rows of `kind`: read one by one when few are chosen (WP-107: a small selection
+   * of a very large project no longer pages through every row), else from the whole listing.
+   * A row answered for another ID is left out (`substituted-row`), a missing one skipped.
+   */
+  const chosen = async <K extends "patient" | "study" | "series">(
+    kind: K,
+    ids: ReadonlySet<string>,
+    all: () => Promise<RowsOf[K][]>,
+  ): Promise<RowsOf[K][]> => {
+    if (ids.size > BY_ID) return (await all()).filter((row) => ids.has(row.id));
+    const rows: RowsOf[K][] = [];
+    const queue = [...ids];
+    const next = async (): Promise<void> => {
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+        try {
+          rows.push(await fetchRow(projectId, kind, id));
+        } catch (error) {
+          if (error instanceof SubstitutedRow) leftOut.push({ kind, id, reason: error.code });
+          else if (!(error instanceof ApiError && error.status === 404)) throw error;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: BY_ID_PARALLEL }, next));
+    return live(rows).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  };
+  const patients = await chosen("patient", patientIds, () =>
+    listAll((cursor) =>
       api
         .GET("/v1/projects/{project_id}/patients", {
           params: { path: { project_id }, query: { cursor, limit: PAGE } },
         })
         .then(unwrap),
-    )
-  ).filter((row) => patientIds.has(row.id));
+    ),
+  );
   for (const row of await verified("patient", patients, () => null)) {
     inputs.set(row.id, { kind: "patient", ref: refOf(row.id, row.encMeta) });
   }
-  const studies = (
-    await listAll((cursor) =>
+  const studies = await chosen("study", new Set(studyParents.keys()), () =>
+    listAll((cursor) =>
       api
         .GET("/v1/projects/{project_id}/studies", {
           params: { path: { project_id }, query: { cursor, limit: PAGE } },
         })
         .then(unwrap),
-    )
-  ).filter((row) => studyParents.has(row.id));
+    ),
+  );
   for (const row of await verified("study", studies, (r) => studyParents.get(r.id) ?? null)) {
     inputs.set(row.id, { kind: "study", ref: refOf(row.id, row.encMeta) });
   }
-  const seriesRows = (
-    await listAll((cursor) =>
+  const seriesRows = await chosen("series", new Set(seriesParents.keys()), () =>
+    listAll((cursor) =>
       api
         .GET("/v1/projects/{project_id}/series", {
           params: { path: { project_id }, query: { cursor, limit: PAGE } },
         })
         .then(unwrap),
-    )
-  ).filter((row) => seriesParents.has(row.id));
+    ),
+  );
   const keptSeries = await verified("series", seriesRows, (r) => seriesParents.get(r.id) ?? null);
   const keptSeriesIds = new Set(keptSeries.map((row) => row.id));
   for (const row of keptSeries) {
@@ -388,7 +423,7 @@ export async function collectInputs(
       ? await options.matched()
       : await matchAnnotations(projectId, resolved, choice, options.types, listed, worker);
     leftOut.push(...unopened);
-    for (const { row, payload } of matched) {
+    for (const { row, payload, signer } of matched) {
       const target = row.target;
       const inside =
         target.kind === "asset" ? assetsBySeries.has(target.id) : inputs.has(target.id);
@@ -436,9 +471,9 @@ export async function collectInputs(
           // A processor's (no metadata): named by the verified payload, and its own output
           // signature over this sealed key and its header must verify (R1-L7). A member's
           // relabelled `sealed` has no such signature.
-          const reason = (await checkOutputs(projectId, [asset], worker, options.headerOf)).get(
-            assetId,
-          );
+          const reason = (
+            await checkOutputs(projectId, [asset], worker, options.headerOf, signer)
+          ).get(assetId);
           if (reason) {
             leftOut.push({ kind: "asset", id: assetId, reason });
             continue;

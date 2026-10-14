@@ -581,6 +581,28 @@ function ActionDialog({
  * Who runs the worker, as the export confirmation says it (`operatorRuns`): the server's label,
  * or a signed descriptor that is the hosting server's worker's, whatever the label (R1-L1).
  */
+const unverifiedWorker = defineMessage({
+  id: "export.workers.unverifiedName",
+  defaultMessage: "Export worker (descriptor not verified)",
+});
+
+/** A worker's name from its verified descriptor, never the server's copy alone (WP-107). */
+function WorkerName({ project, worker }: { project: Project; worker: ExportWorker }) {
+  const intl = useIntl();
+  const check = useQuery(workerCheckQuery(project.id, worker));
+  const verified = check.data?.status === "verified" ? check.data.descriptor : undefined;
+  return (
+    <span className="font-medium" data-guide="export-worker-name">
+      {verified
+        ? intl.formatMessage(describedMessage, {
+            name: verified.name,
+            version: verified.version,
+          })
+        : intl.formatMessage(unverifiedWorker)}
+    </span>
+  );
+}
+
 function DeploymentBadge({ project, worker }: { project: Project; worker: ExportWorker }) {
   const intl = useIntl();
   const check = useQuery({
@@ -588,12 +610,38 @@ function DeploymentBadge({ project, worker }: { project: Project; worker: Export
     enabled: worker.status === "active",
   });
   const operator = operatorRuns(worker, check.data);
+  const bundled = useQuery({ ...bundledWorkerQuery, enabled: operator });
   return (
-    <Badge tone={operator ? "warn" : "neutral"} data-guide="export-worker-deployment">
-      {intl.formatMessage(operator ? messages.bundled : messages.external)}
-    </Badge>
+    <>
+      <Badge tone={operator ? "warn" : "neutral"} data-guide="export-worker-deployment">
+        {intl.formatMessage(operator ? messages.bundled : messages.external)}
+      </Badge>
+      {operator && bundled.data && !bundled.data.live && (
+        // The server has not seen it ask for work lately (WP-107): exports would wait.
+        <Badge tone="error" data-guide="export-worker-not-seen">
+          {bundled.data.seen
+            ? intl.formatMessage(notSeenSince, {
+                when: intl.formatDate(bundled.data.seen, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }),
+              })
+            : intl.formatMessage(neverSeen)}
+        </Badge>
+      )}
+    </>
   );
 }
+
+const notSeenSince = defineMessage<{ when: string }>({
+  id: "export.workers.notSeenSince",
+  defaultMessage: "Not running: last seen {when}",
+});
+
+const neverSeen = defineMessage({
+  id: "export.workers.neverSeen",
+  defaultMessage: "Not running: never seen asking for work",
+});
 
 function WorkerCheck({ project, worker }: { project: Project; worker: ExportWorker }) {
   const check = useQuery(workerCheckQuery(project.id, worker));
@@ -684,17 +732,11 @@ export function WorkersPanel({ project }: { project: Project }) {
             </li>
           )}
           {list.map((worker) => {
-            const descriptor = workerDescriptorOf(worker);
             const active = worker.status === "active";
             return (
               <Row key={worker.id}>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-medium" data-guide="export-worker-name">
-                    {intl.formatMessage(describedMessage, {
-                      name: descriptor.name,
-                      version: descriptor.version,
-                    })}
-                  </span>
+                  <WorkerName project={project} worker={worker} />
                   <span className="font-mono text-xs text-fg-muted">{worker.id}</span>
                 </div>
                 <DeploymentBadge project={project} worker={worker} />

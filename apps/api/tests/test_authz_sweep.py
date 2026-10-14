@@ -107,6 +107,9 @@ GATES: dict[str, GateSpec] = {
     "admin_list_project_chain": Gate.SUPERADMIN,
     "admin_update_quotas": Gate.SUPERADMIN,
     "admin_change_status": Gate.SUPERADMIN,
+    # The notices the terms promise (WP-107).
+    "admin_send_end_notice": Gate.SUPERADMIN,
+    "admin_send_terms_notice": Gate.SUPERADMIN,
     "admin_list_users": Gate.SUPERADMIN,
     "admin_list_catalog": Gate.SUPERADMIN,
     "admin_add_catalog_entry": Gate.SUPERADMIN,

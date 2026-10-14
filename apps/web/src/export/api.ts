@@ -37,6 +37,21 @@ export const UNFINISHED: ReadonlySet<ExportStatus> = new Set([
   "running",
   "uploading",
 ]);
+/**
+ * How recently a draft must have changed to count as being created (WP-107): its creator posts
+ * inputs in batches, each of which updates the row, so a draft untouched for longer was
+ * interrupted. Another tab's creation in progress is then not offered for deletion.
+ */
+export const DRAFT_ACTIVE_MS = 120_000;
+
+/** Whether `row` is a draft some tab is still filling, at time `now`. */
+export function draftInProgress(
+  row: { readonly status: ExportStatus; readonly updated: string },
+  now = Date.now(),
+): boolean {
+  return row.status === "draft" && now - Date.parse(row.updated) < DRAFT_ACTIVE_MS;
+}
+
 /** Exports that ended: nothing changes them any more. */
 export const ENDED: ReadonlySet<ExportStatus> = new Set([
   "expired",
@@ -152,7 +167,9 @@ export const exportsQuery = (projectId: string) =>
         }),
       ),
     refetchInterval: (query) =>
-      query.state.data?.items.some((row) => UNFINISHED.has(row.status)) ? 3000 : false,
+      query.state.data?.items.some((row) => UNFINISHED.has(row.status) || draftInProgress(row))
+        ? 3000
+        : false,
   });
 
 export async function refreshExports(queryClient: QueryClient, projectId: string): Promise<void> {

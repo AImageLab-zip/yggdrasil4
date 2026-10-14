@@ -19,6 +19,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    false,
     func,
     true,
 )
@@ -93,6 +94,11 @@ class User(IdMixin, TimestampMixin, Base):
     """Email this superadmin when a verified project request arrives."""
     requests_seen_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin last opened the requests inbox: newer open requests are unread."""
+    request_digest: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    """Email this superadmin one daily digest of new requests instead of one email each
+    (WP-107)."""
+    request_digest_at: Mapped[datetime | None] = _ts(nullable=True)
+    """When this superadmin's last digest was sent: it lists the requests that arrived since."""
 
     # In-page guides the account has seen (WP-77, spec §12): first-run tour keys and roles
     # (`projects`, `project.admin`, …) and the last "what's new" entry, nothing about projects.

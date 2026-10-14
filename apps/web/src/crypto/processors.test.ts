@@ -130,6 +130,18 @@ describe("registration and grants", () => {
     expect(
       await keys.verifyOutputs(log.projectId, [{ asset: { ...sealedRef, signature }, header }]),
     ).toEqual([{ id: sealedId }]);
+    // Named by another processor's payload (review finding R2-I2): only that processor's
+    // signature counts.
+    expect(
+      await keys.verifyOutputs(log.projectId, [
+        { asset: { ...sealedRef, signature }, header, writer: processorId },
+        {
+          asset: { ...sealedRef, signature },
+          header,
+          writer: "0192f0c4-0000-7000-8000-000000000000",
+        },
+      ]),
+    ).toEqual([{ id: sealedId }, { id: sealedId, error: "rejected" }]);
     const grants = await keys.grantKeys(log.projectId, processorId, [
       { id: derived, epoch: 1, keyMode: "derived" },
       sealedRef,
@@ -601,6 +613,30 @@ describe("job statements", () => {
         grants: null,
       }).signer,
     ).toBe(bundle.userId);
+    // A reader checks what the server lists against the statement (review finding R2-I1).
+    const job = { id: jobId, processorId: perJob.processorId, targets, parameters };
+    expect(await keys.checkJobStatement(log.projectId, job, signed)).toEqual({
+      signer: bundle.userId,
+    });
+    const checks = await Promise.all([
+      keys.checkJobStatement(
+        log.projectId,
+        { ...job, targets: [{ kind: "series", id: uuidv7() }] },
+        signed,
+      ),
+      keys.checkJobStatement(log.projectId, { ...job, parameters: null }, signed),
+      keys.checkJobStatement(log.projectId, job, {
+        ...signed,
+        signature: new Uint8Array(64),
+      }),
+      keys.checkJobStatement(log.projectId, job, null),
+    ]);
+    expect(checks).toEqual([
+      { error: "rejected" },
+      { error: "rejected" },
+      { error: "authentication-failed" },
+      { error: "missing" },
+    ]);
   });
 });
 

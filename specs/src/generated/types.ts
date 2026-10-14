@@ -1468,6 +1468,10 @@ export interface WrittenBy {
    * For a version 2 signature (YGG1 1.3): the SHA-256 of the statement of the job the object was written under, in base64; absent for a version 1 signature.
    */
   statementHash?: Base64;
+  /**
+   * Since 1.27.0, when the object's `key` is a grant (a per-job processor, an export worker): the key the writing processor sealed to the epoch and signed (YGG1 §6.2), which the grant replaces. The reader verifies the signature over it and the object's content, then opens the content with the granted key (YGG1 §6.3, "Processors' outputs under a grant").
+   */
+  sealedKey?: Base64;
 }
 export interface AnnotationObject {
   kind: "annotation";

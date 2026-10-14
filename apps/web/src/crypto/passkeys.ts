@@ -146,3 +146,20 @@ export async function addPasskey(
   await saveBundle(queryClient, latest, await keyWorker().addPasskey(latest));
   return { passkey, added: "unlocks" };
 }
+
+/**
+ * Gives a passkey registered without a key slot (while the keys were locked, or before WP-53)
+ * its `passkey-prf` slot (WP-107): a local ceremony with that credential hands its PRF output
+ * to the worker, which adds the slot as a bundle update the identity signs. Needs this tab's
+ * unlocked keys. False when the authenticator gave no PRF output.
+ */
+export async function addPasskeySlot(
+  queryClient: QueryClient,
+  userId: string,
+  credentialId: Uint8Array,
+): Promise<boolean> {
+  if (!(await evaluatePasskey([credentialId]))) return false;
+  const latest = await latestBundle(queryClient, userId);
+  await saveBundle(queryClient, latest, await keyWorker().addPasskey(latest));
+  return true;
+}

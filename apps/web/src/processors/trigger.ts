@@ -13,13 +13,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import type { Project } from "../projects/data.ts";
 import type { UploadedSeries } from "../upload/run.ts";
-import {
-  descriptorOf,
-  type Processor,
-  processorsQuery,
-  runJob,
-  verifiedDescriptor,
-} from "./api.ts";
+import { type Processor, processorsQuery, runJob, verifiedDescriptor } from "./api.ts";
 import type { JobTarget } from "./inputs.ts";
 import { initialValues, parameterForm } from "./parameters.ts";
 
@@ -90,8 +84,8 @@ export async function startUploadJobs(
     try {
       descriptor = await verifiedDescriptor(queryClient, project.id, processor);
     } catch (error) {
-      // Named after the server's copy only to say which one could not run.
-      failed.set(descriptorOf(processor).name, error);
+      // Named by its manifest entry: its descriptor did not check (threat-model limit 11).
+      failed.set(processor.processor, error);
       continue;
     }
     const name = descriptor.name;

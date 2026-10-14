@@ -443,6 +443,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/projects/{project_id}/end-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send End Notice
+         * @description Email the project's active admins that it ends on `endsOn`, so that they can export what
+         *     they need first (the terms' promise). Audited `project.end-notice` in the project's chain
+         *     and the instance's.
+         */
+        post: operations["admin_send_end_notice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects/{project_id}/quotas": {
         parameters: {
             query?: never;
@@ -480,6 +502,27 @@ export interface paths {
          *     allow reads only; suspended ones nothing (architecture §7).
          */
         post: operations["admin_change_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/terms-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Terms Notice
+         * @description Email the admins of every project that the terms of use change on
+         *     `effectiveOn`, with `summary` (the terms' promise). Audited `instance.terms-notice`.
+         */
+        post: operations["admin_send_terms_notice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4236,7 +4279,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -4315,7 +4358,18 @@ export interface components {
              * @description When the worker first announced these keys; registrations made before are stale.
              */
             keysSince: string;
+            /**
+             * Live
+             * @description Whether it was seen within the last few minutes: false means it stopped (or cannot reach
+             *     this server), so new exports would wait.
+             */
+            live: boolean;
             publicKeys: components["schemas"]["ProcessorPublicKeys"];
+            /**
+             * Seen
+             * @description When it last asked for work or renewed a lease (WP-107); null before its first claim.
+             */
+            seen: string | null;
             /** Version */
             version: string;
         };
@@ -4482,6 +4536,11 @@ export interface components {
          */
         ConsoleSettings: {
             /**
+             * Requestdigest
+             * @description Those emails come as one daily digest instead of one per request (WP-107).
+             */
+            requestDigest: boolean;
+            /**
              * Requestnotices
              * @description Emailed when a verified project request arrives.
              */
@@ -4494,6 +4553,11 @@ export interface components {
         };
         /** ConsoleSettingsChange */
         ConsoleSettingsChange: {
+            /**
+             * Requestdigest
+             * @description One daily digest instead of one email per request (WP-107).
+             */
+            requestDigest?: boolean | null;
             /**
              * Requestnotices
              * @description Turn the emails about new project requests on or off for this account.
@@ -4817,6 +4881,15 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** EndNotice */
+        EndNotice: {
+            /**
+             * Endson
+             * Format: date
+             * @description The day the project ends (its data is then deleted): today or later, within two years.
+             */
+            endsOn: string;
         };
         /** EntityObject */
         EntityObject: {
@@ -5702,7 +5775,8 @@ export interface components {
             institutionName: string | null;
             /**
              * Privacyurl
-             * @description The privacy notice on the instance's landing site, or null when it has none.
+             * @description The privacy notice (`YGG_PRIVACY_URL`, else on the instance's landing site), or null when
+             *     it has none.
              */
             privacyUrl: string | null;
             /**
@@ -5712,7 +5786,8 @@ export interface components {
             projectRequests: boolean;
             /**
              * Termsurl
-             * @description The terms of use on the instance's landing site, or null when it has none.
+             * @description The terms of use (`YGG_TERMS_URL`, else on the instance's landing site), or null when it
+             *     has none.
              */
             termsUrl: string | null;
         };
@@ -6549,6 +6624,8 @@ export interface components {
              * @description Members' annotations to migrate.
              */
             revisions?: components["schemas"]["MigratedRevision"][];
+            /** @description The survey the client based it on (WP-107), checked before anything is migrated. */
+            surveyed?: components["schemas"]["Surveyed"] | null;
         };
         /** MigrationState */
         MigrationState: {
@@ -6655,6 +6732,14 @@ export interface components {
              *     a region-level task when a shape or mask of the caller's on it lacks its answer.
              */
             tasks: string[];
+        };
+        /** NoticeSent */
+        NoticeSent: {
+            /**
+             * Recipients
+             * @description How many people the notice is emailed to.
+             */
+            recipients: number;
         };
         /**
          * OtpPurpose
@@ -8611,6 +8696,21 @@ export interface components {
          */
         Support: "hosted" | "on-prem";
         /**
+         * Surveyed
+         * @description What the publishing client surveyed before it chose the migration (WP-107; threat-model
+         *     limit 12): the tasks whose annotations it read for what the version removes or changes, and
+         *     the SHA-256 of `"<annotation ID>:<revision>\n"` for each of their live annotations, in ID
+         *     order. The server recomputes it under the project lock and refuses the version when an
+         *     annotation was written, revised or deleted since (`survey-stale`), so nothing written after
+         *     the survey is orphaned silently.
+         */
+        Surveyed: {
+            /** Digest */
+            digest: string;
+            /** Tasks */
+            tasks: string[];
+        };
+        /**
          * Target
          * @description What an annotation is about (`target` in specs/common).
          */
@@ -8670,6 +8770,26 @@ export interface components {
              * @description The task's ID in the current manifest.
              */
             task: string;
+        };
+        /** TermsNotice */
+        TermsNotice: {
+            /**
+             * Effectiveon
+             * Format: date
+             * @description The day the new terms apply: at least 30 days ahead, unless `requiredByLaw`.
+             */
+            effectiveOn: string;
+            /**
+             * Requiredbylaw
+             * @description The law requires the change sooner than 30 days (the terms allow it).
+             * @default false
+             */
+            requiredByLaw: boolean;
+            /**
+             * Summary
+             * @description What changes, in a few lines: the email quotes it (instance metadata, no patient data).
+             */
+            summary: string;
         };
         /** TokenResponse */
         TokenResponse: {
@@ -8826,6 +8946,12 @@ export interface components {
              * @description The registration ID of the processor that wrote it.
              */
             processor: string;
+            /**
+             * Sealedkey
+             * @description When the reader's key is a grant (since contracts 1.27.0): the key the processor sealed
+             *     and signed, which the grant replaces, so the reader can verify the signature (YGG1 §6.3).
+             */
+            sealedKey?: string | null;
             /** Signature */
             signature: string;
             /**
@@ -9930,6 +10056,50 @@ export interface operations {
             };
         };
     };
+    admin_send_end_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndNotice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeSent"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_update_quotas: {
         parameters: {
             query?: never;
@@ -9996,6 +10166,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminProject"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_send_terms_notice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsNotice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeSent"];
                 };
             };
             /** @description Client error */

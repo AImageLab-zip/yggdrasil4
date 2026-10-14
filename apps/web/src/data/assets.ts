@@ -399,19 +399,26 @@ export type HeaderOf = (asset: AssetSource) => Promise<Uint8Array>;
  * (review finding R1-L7): the worker verifies the output signature over each sealed key and the
  * container's header, as before a member reads one, and only then grants it. Returns why each
  * asset that did not verify was refused, by ID; members' assets (`derived`) are not checked.
+ * `writer`: the processor whose verified payload names the assets, which must have signed them
+ * (review finding R2-I2); none when a member's payload names them.
  */
 export async function checkOutputs(
   projectId: string,
   assets: readonly AssetSource[],
   worker: Pick<KeyService, "verifyOutputs"> = keyWorker(),
   headerOf: HeaderOf = (asset) => assetLoader(projectId).header(asset),
+  writer?: string,
 ): Promise<Map<string, string>> {
   const refused = new Map<string, string>();
   const sealed = assets.filter((asset) => asset.encMeta.keyMode === "sealed");
-  const checked: { asset: ObjectKeyRef; header: Uint8Array }[] = [];
+  const checked: { asset: ObjectKeyRef; header: Uint8Array; writer?: string }[] = [];
   for (const asset of sealed) {
     try {
-      checked.push({ asset: keyRef(asset), header: await headerOf(asset) });
+      checked.push({
+        asset: keyRef(asset),
+        header: await headerOf(asset),
+        ...(writer !== undefined && { writer }),
+      });
     } catch {
       refused.set(asset.id, "unreadable");
     }

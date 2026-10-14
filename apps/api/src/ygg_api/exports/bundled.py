@@ -123,6 +123,11 @@ class BundledWorkerOut(ApiModel):
     """When the worker first announced these keys; registrations made before are stale."""
     announced: datetime
     """Its latest start."""
+    seen: datetime | None
+    """When it last asked for work or renewed a lease (WP-107); null before its first claim."""
+    live: bool
+    """Whether it was seen within the last few minutes: false means it stopped (or cannot reach
+    this server), so new exports would wait."""
 
 
 class ExportWorkerInstance(ApiModel):
@@ -141,6 +146,8 @@ def bundled_out(row: BundledWorker) -> BundledWorkerOut:
         version=row.version,
         keys_since=row.keys_since.astimezone(UTC),
         announced=row.announced_at.astimezone(UTC),
+        seen=row.seen_at.astimezone(UTC) if row.seen_at is not None else None,
+        live=instance.is_live(row),
     )
 
 
@@ -310,6 +317,8 @@ async def claim_bundled_export(
     """Wait up to `wait` seconds for a queued export of any registration of the announced keys
     and lease it, oldest first; 204 when none arrives."""
     deadline = time.monotonic() + (body or ClaimRequest()).wait
+    await instance.mark_seen(db)
+    await db.commit()
     while True:
         found = await _try_claim(db, settings)
         if found is not None:

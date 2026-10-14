@@ -3,7 +3,7 @@ import type { Annotation } from "../annotate/api.ts";
 import { fromBase64 } from "../crypto/keys.ts";
 import type { PatientEntry } from "../data/projectIndex.ts";
 import { registry } from "../plugins.ts";
-import { buildMigration, type Group, type Survey } from "./migration.ts";
+import { buildMigration, type Group, type Survey, surveyedDigest } from "./migration.ts";
 
 // The worker "seals" by copying, so the test reads what would be encrypted.
 vi.mock("../crypto/keys.ts", async (original) => {
@@ -103,6 +103,7 @@ const survey: Survey = {
     },
   ],
   unreadablePatients: 0,
+  surveyed: { tasks: ["grade"], digest: "0".repeat(64) },
 };
 
 describe("buildMigration", () => {
@@ -152,5 +153,16 @@ describe("buildMigration", () => {
     );
     expect(migration.archive).toEqual(["a1", "a2", "a3"]);
     expect(migration.revisions).toEqual([]);
+  });
+});
+
+describe("the survey's digest (WP-107)", () => {
+  it("is the server's: SHA-256 of id:revision lines in ID order", async () => {
+    expect(
+      await surveyedDigest([
+        { id: "0192f0c4-0002-7a51-9b3e-5c2a1f0e0002", revision: 3 },
+        { id: "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001", revision: 1 },
+      ]),
+    ).toBe("39d89d5abb56f1503cf32d732899912660d754fb1fd003d14c82a2cde50d5ba4");
   });
 });

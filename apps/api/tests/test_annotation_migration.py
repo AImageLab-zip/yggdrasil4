@@ -25,6 +25,7 @@ from test_manifests import publication
 from test_projects import problem_type
 
 from ygg_api import contracts
+from ygg_api.annotations.migration import surveyed_digest
 from ygg_api.annotations.models import Method
 from ygg_api.annotations.service import Payload, Target, insert_processor_result
 from ygg_api.data.models import KeyMode
@@ -286,3 +287,30 @@ async def test_a_refused_publication_changes_nothing(
             {"id": lab.data.ring.setup.id},
         )
     assert versions == 2
+
+
+async def test_a_stale_survey_is_refused(lab: Lab) -> None:  # noqa: F811
+    """WP-107 (threat-model limit 12): the client states what it surveyed; an annotation of a
+    surveyed task written after the survey makes the server refuse the version, so the option
+    it uses is never orphaned silently."""
+    tree = await lab.tree()
+    first = await lab.annotate(lab.annotator.http, "grade", "patient", tree.patient)
+    surveyed = {
+        "tasks": ["grade"],
+        "digest": surveyed_digest([(uuid.UUID(first["id"]), int(first["revision"]))]),
+    }
+    # Revised after the survey: its new body may use the option the version renames.
+    revised = await lab.revise(lab.annotator.http, first)
+    assert revised.status_code == 201, revised.text
+    stale = await publish(lab, 3, renamed_options(), {"surveyed": surveyed})
+    assert (stale.status_code, problem_type(stale)) == (409, "survey-stale")
+
+    rows = (await lab.admin.get(f"{lab.url}/annotations", params={"task": "grade"})).json()
+    fresh = {
+        "tasks": ["grade"],
+        "digest": surveyed_digest(
+            [(uuid.UUID(item["id"]), int(item["revision"])) for item in rows["items"]]
+        ),
+    }
+    published = await publish(lab, 3, renamed_options(), {"surveyed": fresh})
+    assert published.status_code == 201, published.text

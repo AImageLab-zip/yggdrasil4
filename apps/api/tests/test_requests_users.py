@@ -195,6 +195,20 @@ async def test_the_instance_links_its_legal_texts_on_the_landing_site(
     assert info["termsUrl"] == "https://www.ygg.example.org/terms/"
     assert info["privacyUrl"] == "https://www.ygg.example.org/privacy/"
 
+    # WP-107: an institution that publishes its own texts elsewhere links them instead.
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={
+            "site_url": "https://www.ygg.example.org/",
+            "privacy_url": "https://www.example.edu/privacy/research-imaging",
+        }
+    )
+    try:
+        info = (await client.get("/v1/instance")).json()
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    assert info["termsUrl"] == "https://www.ygg.example.org/terms/"
+    assert info["privacyUrl"] == "https://www.example.edu/privacy/research-imaging"
+
 
 async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     app: FastAPI,

@@ -24,6 +24,7 @@ from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
 from ygg_api.exports import sweep as export_sweep
 from ygg_api.garage import GarageAdmin
+from ygg_api.instance import users
 from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
 from ygg_api.projects.routes import CreateProject, create_shell
@@ -129,14 +130,19 @@ async def create_project(settings: Settings, body: CreateProject) -> str:
     return project_id
 
 
-async def reset_account_identity(settings: Settings, email: str) -> None:
+async def reset_account_identity(
+    settings: Settings, email: str, *, remove_passkeys: bool = False
+) -> None:
     """Clear an account's identity keys (``reset_identity``), as a superadmin does after
-    verifying the person out of band."""
+    verifying the person out of band; with ``remove_passkeys``, its passkeys too (a lost
+    authenticator; WP-107), as the console's reset offers."""
 
     async def run(session: AsyncSession) -> str:
         user = await session.scalar(select(User).where(User.email == normalize_email(email)))
         if user is None:
             raise ProblemError(404, "not-found", f"No account {email}.")
+        if remove_passkeys:
+            await users.remove_passkeys(session, user, None)
         await reset_identity(session, user, actor_id=None)
         await session.commit()
         return str(user.id)
@@ -183,7 +189,9 @@ def _create_project(settings: Settings, args: argparse.Namespace) -> None:
 
 def _reset_identity(settings: Settings, args: argparse.Namespace) -> None:
     try:
-        asyncio.run(reset_account_identity(settings, args.email))
+        asyncio.run(
+            reset_account_identity(settings, args.email, remove_passkeys=args.remove_passkeys)
+        )
     except ProblemError as exc:
         sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
 
@@ -261,6 +269,12 @@ def main(argv: list[str] | None = None) -> None:
         "every project is a first contact again for them.",
     )
     reset.add_argument("email", type=_email)
+    reset.add_argument(
+        "--remove-passkeys",
+        action="store_true",
+        help="Also delete the account's passkeys (a lost or stolen authenticator), ending the "
+        "sessions they opened; a superadmin then registers a new one after an email code.",
+    )
     reset.set_defaults(run=_reset_identity)
 
     restore = commands.add_parser(

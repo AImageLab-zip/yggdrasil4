@@ -18,7 +18,13 @@ import pytest
 from fake_export_api import FakeExportApi
 from test_export import RECEIPT, files_of, run_one, schema
 
-from yggdrasil_processor.crypto import uuid7
+from yggdrasil_processor.crypto import (
+    Output,
+    random_object_key,
+    seal_key,
+    sign_output,
+    uuid7,
+)
 from yggdrasil_processor.export.labelmaps import restrict
 from yggdrasil_processor.labelmap import Geometry, LabelmapError, read_labelmap, write_labelmap
 
@@ -1342,3 +1348,70 @@ def test_a_forged_author_fails_the_export(tmp_path: Path, forgery: str) -> None:
     assert state["status"] == "failed"
     message = fake.note(export, state["error"])["message"]
     assert str(annotation["envelope"]["id"]) in message
+
+
+@pytest.mark.parametrize("case", ["unsigned", "no-sealed-key", "forged", "signed"])
+def test_a_processors_annotation_needs_its_output_signature(tmp_path: Path, case: str) -> None:
+    """WP-107 (contracts 1.27.0): a processor's annotation among an export's inputs is granted
+    to the worker, so its sealed key is replaced; ``writtenBy`` repeats it, and the worker
+    verifies the output signature (YGG1 §6.2) over it and the sealed payload before it exports
+    the annotation."""
+    fake = FakeExportApi()
+    built = build(fake)
+    annotation = next(
+        o
+        for o in built["objects"]
+        if o["kind"] == "annotation" and "labelmap" not in o["envelope"]["type"]
+    )
+    envelope = annotation["envelope"]
+    envelope["provenance"] = {
+        "actor": {"kind": "processor", "id": fake.processor_id},
+        "method": "automatic",
+    }
+    del annotation["signedBy"]
+    sealed = seal_key(
+        fake.keys.x25519,
+        random_object_key(),
+        purpose="object-key",
+        subject_id=envelope["id"],
+        epoch=1,
+    )
+    output = Output(
+        processor_id=fake.processor_id,
+        type="annotation-payload",
+        object_id=envelope["id"],
+        epoch=1,
+        sealed_key=sealed,
+        content=base64.b64decode(annotation["payload"]),
+        revision=int(envelope["revision"]),
+    )
+    seed = random_object_key() if case == "forged" else fake.keys.ed25519_seed
+    if case != "unsigned":
+        annotation["writtenBy"] = {
+            "processor": fake.processor_id,
+            "signature": base64.b64encode(sign_output(seed, fake.root, output)).decode(),
+        }
+        if case != "no-sealed-key":
+            annotation["writtenBy"]["sealedKey"] = base64.b64encode(sealed).decode()
+    export = fake.add_export(built["objects"], {"formats": ["ygg-native"]})
+    run_one(fake, tmp_path)
+    state = fake.exports[export]
+    if case == "signed":
+        assert state["status"] == "ready"
+        return
+    assert state["status"] == "failed"
+    message = fake.note(export, state["error"])["message"]
+    assert str(envelope["id"]) in message
+
+
+def test_asset_level_masks_are_checked_against_the_image_grid() -> None:
+    """WP-107 (WP-57's follow-up): an asset-level mask of a single-frame image is restricted on
+    the image's pixel grid, so one of another size fails rather than being exported as is."""
+    from yggdrasil_processor.export.worker import _pixel_grid
+
+    assert _pixel_grid({"dicom": {"rows": 4, "columns": 6}}) == Geometry.pixel(6, 4)
+    assert _pixel_grid({"image": {"width": 8, "height": 3}}) == Geometry.pixel(8, 3)
+    assert _pixel_grid({"video": {"width": 2, "height": 2}}) == Geometry.pixel(2, 2)
+    assert _pixel_grid({"dicom": {"rows": 4, "columns": 6, "frames": 3}}) is None
+    assert _pixel_grid({"image": {"width": "x", "height": 3}}) is None
+    assert _pixel_grid({"kind": "asset"}) is None

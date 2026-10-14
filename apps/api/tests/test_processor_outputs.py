@@ -28,6 +28,7 @@ from test_processors import VERSION, Bench, Proc, bench, processors_manifest, va
 from test_projects import problem_type
 
 from ygg_api.auth.sessions import get_app_settings
+from ygg_api.processors.models import InputKind, JobInput
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
 from ygg_api.storage import Storage
@@ -428,6 +429,28 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
     tail = [a for a in actions if a.startswith(("job.", "annotation."))]
     assert tail[-4:] == ["job.grant", "job.claim", "annotation.create", "job.complete"]
     assert actions.count("asset.upload") == len(assets) + 1
+
+    # A per-job lease that grants the output to a job (contracts 1.27.0, WP-107): `writtenBy`
+    # repeats the sealed key the processor signed, which the grant replaces.
+    # (As if a verified payload had named it: the row is added as the client's grant would be.)
+    second = await bench.queued(proc, [series], [series, *assets])
+    async with bench.sessionmaker() as db:
+        db.add(
+            JobInput(
+                job_id=uuid.UUID(second),
+                object_id=uuid.UUID(asset_id),
+                kind=InputKind.ASSET,
+                epoch=1,
+                grant=os.urandom(80),
+            )
+        )
+        await db.commit()
+    lease = await proc.claim()
+    assert lease is not None
+    (granted,) = [o for o in lease["objects"] if o.get("id") == asset_id]
+    assert "grant" in granted["key"]
+    assert granted["writtenBy"]["sealedKey"] == row["encMeta"]["sealedKey"]
+    assert granted["writtenBy"]["processor"] == proc.id
 
 
 async def test_failure_details_reach_members(bench: Bench) -> None:  # noqa: F811

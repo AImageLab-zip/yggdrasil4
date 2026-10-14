@@ -28,6 +28,7 @@ from ygg_api import audit
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.exports import instance
 from ygg_api.exports.models import (
     LEASED,
     Destination,
@@ -48,7 +49,7 @@ from ygg_api.processors.api import (
     epoch_mismatch,
     input_objects,
 )
-from ygg_api.processors.models import Processor, ProcessorKind, ProcessorStatus
+from ygg_api.processors.models import Deployment, Processor, ProcessorKind, ProcessorStatus
 from ygg_api.processors.schema import GrantedPayload, SignedJobError, is_none, utc
 from ygg_api.projects.models import Project, ProjectStatus, Site
 from ygg_api.schema import UUID7, ApiModel, SignedStatement
@@ -434,6 +435,8 @@ async def heartbeat_export(
     export.lease_expires_at = datetime.now(UTC) + timedelta(
         seconds=settings.processor_lease_seconds
     )
+    if caller.processor.deployment is Deployment.BUNDLED:
+        await instance.mark_seen(db)
     await db.commit()
     return ExportHeartbeatResponse(status=export.status, expires=utc(export.lease_expires_at))
 

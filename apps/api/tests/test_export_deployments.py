@@ -169,6 +169,8 @@ async def test_the_bundled_worker(
     assert shown["publicKeys"] == worker.keys.public_keys()
     assert base64.b64decode(shown["descriptorBytes"]) == BUNDLED_BYTES
     assert shown["descriptor"]["destinations"] == ["host"]
+    # Announced but never seen asking for work (WP-107): not live yet.
+    assert (shown["seen"], shown["live"]) == (None, False)
 
     # The full descriptor (with `worker`) is not what it announced.
     await register(rig, worker.keys, DESCRIPTOR_BYTES, expect=422)
@@ -211,6 +213,9 @@ async def test_the_bundled_worker(
     assert claimed["root"] == root.hex()
     detail = await rig.detail(export_id)
     assert detail["status"] == "ready", detail
+    # Its claims and heartbeats stamp it as seen: the liveness hint (WP-107).
+    seen = (await rig.admin.get("/v1/export-worker")).json()["bundled"]
+    assert seen["seen"] is not None and seen["live"] is True
     archive = await rig.download(export_id)
     assert set(item.assets.values()) <= set(archive.files.values())
     assert "manifest.json" in archive.files and "dataset-card.md" in archive.files

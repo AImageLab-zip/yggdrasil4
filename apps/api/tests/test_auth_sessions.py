@@ -313,3 +313,19 @@ async def test_sign_out_everywhere_else(sign_in: SignIn) -> None:
     listed = (await laptop.get("/v1/me/sessions")).json()
     assert [s["current"] for s in listed] == [True]
     assert (await stranger.get("/v1/me")).status_code == 200
+
+
+async def test_the_operators_reset_can_remove_passkeys(sign_in: SignIn, settings: Settings) -> None:
+    """WP-107: `ygg-admin reset-identity --remove-passkeys`, for a lost authenticator, as the
+    console's reset offers."""
+    from test_auth_passkeys import register
+    from webauthn_soft import SoftAuthenticator
+
+    from ygg_api.admin import reset_account_identity
+
+    otp, body = await sign_in()
+    assert (await register(otp, SoftAuthenticator(WEB_ORIGIN))).status_code == 201
+    await reset_account_identity(settings, body["user"]["email"], remove_passkeys=True)
+    assert (await otp.get("/v1/me")).status_code == 401
+    again, _ = await sign_in(body["user"]["email"])
+    assert (await again.get("/v1/me/passkeys")).json() == []

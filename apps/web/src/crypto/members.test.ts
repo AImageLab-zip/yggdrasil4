@@ -348,6 +348,28 @@ describe("removal", () => {
     expect(rotation.wraps.some((w) => w.recipientId === leaving.bundle.userId)).toBe(false);
   });
 
+  it("seals nothing under an epoch older than an object it was shown (L19, WP-107)", async () => {
+    const { keys, bundle, log } = await adminWorker();
+    await sync(keys, log);
+    const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;
+    expect((await keys.sealSmall(log.projectId, object, new Uint8Array(1))).epoch).toBe(1);
+
+    // Another admin rotated; the server shows this tab an object of epoch 2 but withholds the
+    // epoch record: the object does not open, and nothing more is sealed under epoch 1.
+    const rotation = await keys.rotateProjectKey(log.projectId);
+    await rejection(keys.openSmall(log.projectId, 2, object, new Uint8Array(80)));
+    const refused = await rejection(keys.sealSmall(log.projectId, object, new Uint8Array(1)));
+    expect(refused.code).toBe("epoch-behind");
+
+    // Once the log shows the rotation, sealing goes on under epoch 2.
+    await log.push(rotation.record);
+    await sync(keys, log);
+    const wrap = rotation.wraps.find((w) => w.recipientId === bundle.userId);
+    if (!wrap) throw new Error("a wrap to the admin");
+    await keys.openWrap(log.projectId, { epoch: 2, key: wrap.key, chain: [] });
+    expect((await keys.sealSmall(log.projectId, object, new Uint8Array(1))).epoch).toBe(2);
+  });
+
   it("seals nothing new while a removal waits for its rotation (G2-I2)", async () => {
     const { keys, bundle, log } = await adminWorker();
     const leaving = await invitee(log);

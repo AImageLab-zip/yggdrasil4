@@ -63,9 +63,11 @@ class InstanceInfo(ApiModel):
     project_requests: bool
     """Whether this instance takes project requests (the public form)."""
     terms_url: str | None
-    """The terms of use on the instance's landing site, or null when it has none."""
+    """The terms of use (`YGG_TERMS_URL`, else on the instance's landing site), or null when it
+    has none."""
     privacy_url: str | None
-    """The privacy notice on the instance's landing site, or null when it has none."""
+    """The privacy notice (`YGG_PRIVACY_URL`, else on the instance's landing site), or null when
+    it has none."""
     institution_name: str | None
     """The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
     names none (WP-79)."""
@@ -80,8 +82,9 @@ async def instance_info(settings: AppSettings) -> InstanceInfo:
     site = settings.site_url.rstrip("/") if settings.site_url else None
     return InstanceInfo(
         project_requests=settings.project_requests,
-        terms_url=f"{site}/terms/" if site else None,
-        privacy_url=f"{site}/privacy/" if site else None,
+        # The institution's own texts, wherever it publishes them, before the landing site's.
+        terms_url=settings.terms_url or (f"{site}/terms/" if site else None),
+        privacy_url=settings.privacy_url or (f"{site}/privacy/" if site else None),
         institution_name=settings.institution_name,
     )
 

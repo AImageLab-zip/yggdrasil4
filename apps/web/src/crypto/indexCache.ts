@@ -107,3 +107,15 @@ export function deleteIndexEntries(userId: string, projectId?: string): Promise<
     return count;
   });
 }
+
+/** The projects of the account whose index this browser keeps (a snapshot part). */
+export function cachedProjectIds(userId: string): Promise<string[]> {
+  return transaction("readonly", async (store) => {
+    const keys = (await request(store.getAllKeys(rangeOf(userId)))) as unknown as [
+      string,
+      string,
+      number,
+    ][];
+    return [...new Set(keys.filter(([, , part]) => part === 0).map(([, projectId]) => projectId))];
+  });
+}

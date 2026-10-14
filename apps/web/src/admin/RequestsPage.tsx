@@ -32,6 +32,7 @@ import {
   markRequestsSeen,
   type RequestFilter,
   type RequestStatus,
+  setRequestDigest,
   setRequestNotices,
 } from "./data.ts";
 
@@ -57,6 +58,10 @@ const messages = defineMessages({
   notices: {
     id: "admin.requests.notices",
     defaultMessage: "Email me when a new request arrives",
+  },
+  digest: {
+    id: "admin.requests.digest",
+    defaultMessage: "One email a day listing them, instead of one per request",
   },
 });
 
@@ -103,6 +108,7 @@ function NoticesToggle() {
   const queryClient = useQueryClient();
   const settings = useQuery(consoleSettingsQuery);
   const change = useMutation({ mutationFn: (on: boolean) => setRequestNotices(queryClient, on) });
+  const digest = useMutation({ mutationFn: (on: boolean) => setRequestDigest(queryClient, on) });
   if (!settings.data) return null;
   return (
     <div className="flex flex-col gap-1">
@@ -114,9 +120,19 @@ function NoticesToggle() {
       >
         <FormattedMessage {...messages.notices} />
       </Checkbox>
-      {change.isError && (
+      {settings.data.requestNotices && (
+        <Checkbox
+          isSelected={digest.isPending ? digest.variables : settings.data.requestDigest}
+          onChange={(on) => digest.mutate(on)}
+          isDisabled={digest.isPending}
+          data-guide="console-request-digest"
+        >
+          <FormattedMessage {...messages.digest} />
+        </Checkbox>
+      )}
+      {(change.error ?? digest.error) && (
         <p role="alert" className="text-xs text-error-fg">
-          {errorMessage(intl, change.error)}
+          {errorMessage(intl, change.error ?? digest.error)}
         </p>
       )}
     </div>

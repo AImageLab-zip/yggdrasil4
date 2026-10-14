@@ -22,7 +22,9 @@ together or neither does:
 Every archived, migrated and rewritten object is audited in the same transaction.
 """
 
+import hashlib
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Self
 
@@ -64,8 +66,28 @@ class MigratedPatient(ApiModel):
     """The patient's metadata with its answers mapped or archived, at the next revision."""
 
 
+TaskId = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class Surveyed(ApiModel):
+    """What the publishing client surveyed before it chose the migration (WP-107; threat-model
+    limit 12): the tasks whose annotations it read for what the version removes or changes, and
+    the SHA-256 of `"<annotation ID>:<revision>\\n"` for each of their live annotations, in ID
+    order. The server recomputes it under the project lock and refuses the version when an
+    annotation was written, revised or deleted since (`survey-stale`), so nothing written after
+    the survey is orphaned silently."""
+
+    tasks: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=64)]], Field(max_length=1000)
+    ]
+    digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
 class Migration(ApiModel):
     """What a manifest version's publication migrates (WP-95)."""
+
+    surveyed: Surveyed | None = None
+    """The survey the client based it on (WP-107), checked before anything is migrated."""
 
     archive: Annotated[list[uuid.UUID], Field(max_length=MAX_MIGRATED)] = Field(
         default_factory=list
@@ -280,4 +302,31 @@ async def migrate(
             object_id=found.id,
             project_id=project.id,
             site_id=found.site_id,
+        )
+
+
+def surveyed_digest(rows: Sequence[tuple[uuid.UUID, int]]) -> str:
+    """`Surveyed.digest` over live annotations' `(id, revision)` (any order)."""
+    lines = "".join(f"{row_id}:{revision}\n" for row_id, revision in sorted(rows))
+    return hashlib.sha256(lines.encode()).hexdigest()
+
+
+async def check_survey(db: AsyncSession, project: Project, surveyed: Surveyed) -> None:
+    """Refuses a publication whose survey is out of date (`Surveyed`); the caller holds the
+    project lock, which every annotation write takes too."""
+    rows = (
+        await db.execute(
+            select(Annotation.id, Annotation.revision).where(
+                Annotation.project_id == project.id,
+                Annotation.task_id.in_(surveyed.tasks),
+                Annotation.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    if surveyed_digest([(row_id, revision) for row_id, revision in rows]) != surveyed.digest:
+        raise ProblemError(
+            409,
+            "survey-stale",
+            "Annotations of the tasks this version changes were written or revised since they "
+            "were checked: check them again before publishing.",
         )

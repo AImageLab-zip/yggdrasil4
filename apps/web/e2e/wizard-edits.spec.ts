@@ -151,7 +151,7 @@ test("published manifests are edited as the next version and checked for orphans
   expect(tasks[1]?.config.options?.map((o) => o.id)).toEqual(["present", "absent"]);
 
   // Removing a task in use archives its annotations. One written after the survey makes the
-  // server refuse the version, shown with the task list; publishing again archives both.
+  // server refuse the version as checked on stale data; checking again archives both.
   await startEditing(page);
   await goToStep(page, "tasks", "Annotation tasks");
   await page.getByRole("button", { name: "Remove Finding" }).click();
@@ -170,15 +170,10 @@ test("published manifests are edited as the next version and checked for orphans
     { body: { choice: "absent" } },
   );
   await dialog.locator('[data-guide="migration-publish"]').click();
+  // Since WP-107 the server sees that the survey is out of date (`survey-stale`).
+  await expect(dialog).toContainText("written or revised since they were checked");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('[data-guide="wizard-publish"]')).toContainText(
-    "Refused by the server: 1 annotation use task 'finding'; it cannot be removed.",
-  );
-  await goToStep(page, "tasks", "Annotation tasks");
-  await expect(
-    page.locator('[data-guide="wizard-task-list"] > [data-guide="manifest-problems"]'),
-  ).toContainText("task 'finding'; it cannot be removed.");
-  await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(dialog.locator('[data-guide="migration-groups"]')).toContainText(
     "Removed: 2 annotations are archived",

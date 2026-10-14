@@ -535,6 +535,11 @@ async def test_sweep_purges_tombstones_orphans_and_stale_uploads(
     old_mask = await lab.asset(series, role="derived", http=http)
     orphan = await lab.asset(series, role="derived", http=http)
     fresh_orphan = await lab.asset(series, role="derived", http=http)
+    # An old derived slot whose upload its creator re-issued just now (WP-107): not an orphan.
+    pending_body = asset_body(series, os.urandom(container_length(100)), role="derived")
+    slots = await http.post(f"{lab.url}/assets", json={"assets": [pending_body]})
+    assert slots.status_code == 201, slots.text
+    pending = str(pending_body["id"])
     labelmap = await lab.annotate(http, "mask", "series", series, assets=[kept_mask])
     # A later revision drops the mask; earlier revisions keep their assets alive.
     revised = await lab.revise(http, labelmap, assets=[])
@@ -547,7 +552,7 @@ async def test_sweep_purges_tombstones_orphans_and_stale_uploads(
     async with sessionmaker() as db:
         await db.execute(
             update(Asset)
-            .where(Asset.id.in_([uuid.UUID(a) for a in (kept_mask, old_mask, orphan)]))
+            .where(Asset.id.in_([uuid.UUID(a) for a in (kept_mask, old_mask, orphan, pending)]))
             .values(created_at=day_ago)
         )
         await db.commit()
@@ -558,7 +563,7 @@ async def test_sweep_purges_tombstones_orphans_and_stale_uploads(
     assert tombstoned == 2  # The deleted annotation's mask and the unreferenced one.
     states = {}
     async with sessionmaker() as db:
-        for asset_id in (kept_mask, old_mask, orphan, fresh_orphan, source):
+        for asset_id in (kept_mask, old_mask, orphan, fresh_orphan, source, pending):
             row = await db.get(Asset, uuid.UUID(asset_id))
             assert row is not None
             states[asset_id] = row.deleted_at is not None
@@ -568,7 +573,9 @@ async def test_sweep_purges_tombstones_orphans_and_stale_uploads(
         orphan: True,
         fresh_orphan: False,
         source: True,
+        pending: False,
     }
+    del states[pending]  # The abandoned-upload rule's, by when its URLs were last issued.
     events = await actions(lab.admin, f"{lab.url}/audit")
     assert events[-2:] == ["asset.delete", "asset.delete"]
 

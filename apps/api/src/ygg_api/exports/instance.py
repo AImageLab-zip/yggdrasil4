@@ -6,8 +6,9 @@ accept the instance token without importing them.
 
 import hashlib
 import hmac
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.errors import ProblemError
@@ -30,6 +31,34 @@ async def announced(db: AsyncSession) -> BundledWorker | None:
     return await db.scalar(
         select(BundledWorker).execution_options(populate_existing=True).where(BundledWorker.id == 1)
     )
+
+
+SEEN_EVERY = timedelta(seconds=30)
+"""How often a claim or heartbeat of the bundled worker stamps `seen_at` (one write at most)."""
+
+LIVE_WITHIN = timedelta(minutes=3)
+"""A worker seen within this long is reported live: it asks for work every few seconds while
+idle, and renews each lease well within this while it packages (`processor_lease_seconds`)."""
+
+
+async def mark_seen(db: AsyncSession) -> None:
+    """Stamps the bundled worker as seen now, unless it was within `SEEN_EVERY`; the caller
+    commits."""
+    now = datetime.now(UTC)
+    await db.execute(
+        update(BundledWorker)
+        .where(
+            BundledWorker.id == 1,
+            or_(BundledWorker.seen_at.is_(None), BundledWorker.seen_at < now - SEEN_EVERY),
+        )
+        .values(seen_at=now)
+    )
+
+
+def is_live(bundled: BundledWorker, now: datetime | None = None) -> bool:
+    """Whether the bundled worker was seen within `LIVE_WITHIN`."""
+    seen = bundled.seen_at
+    return seen is not None and (now or datetime.now(UTC)) - seen < LIVE_WITHIN
 
 
 def holds_keys(worker: Processor, bundled: BundledWorker | None) -> bool:

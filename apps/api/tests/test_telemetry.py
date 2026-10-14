@@ -161,3 +161,20 @@ def test_endpoint_setting_is_a_base_url() -> None:
     for bad in ("otel-collector:4318", "http://user:pw@collector:4318", "http://c:4318/?a=1"):
         with pytest.raises(ValidationError):
             Settings(otel_endpoint=bad, **required)
+
+
+async def test_the_access_line_carries_the_trace_id(
+    superadmin: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """WP-107 (WP-101's follow-up): the access log line is written after the request's span
+    ended, so it takes the trace ID the span had while the response started."""
+    with capture() as captured, caplog.at_level("INFO", logger="ygg_api.access"):
+        assert (await superadmin.get("/v1/admin/users")).status_code == 200
+    servers = [span for span in captured.spans if span.name == "GET /v1/admin/users"]
+    traces = {f"{span.context.trace_id:032x}" for span in servers}
+    lines = [
+        r
+        for r in caplog.records
+        if r.name == "ygg_api.access" and "/v1/admin/users" in r.getMessage()
+    ]
+    assert lines and getattr(lines[-1], "trace_id", None) in traces

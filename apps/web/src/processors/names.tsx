@@ -12,7 +12,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import { defineMessage, type IntlShape, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "../annotate/api.ts";
 import { projectKeysQuery } from "../projects/data.ts";
-import { descriptorCheckQuery, processorsQuery } from "./api.ts";
+import { descriptorCheckQuery, type Processor, processorsQuery } from "./api.ts";
 
 export const processorLabel = defineMessage<{ id: string; version: string }>({
   id: "review.processor",
@@ -28,6 +28,57 @@ const removedLabel = defineMessage<{ name: string }>({
   id: "processors.removedProposer",
   defaultMessage: "{name} (removed processor)",
 });
+
+const unverifiedName = defineMessage<{ entry: string }>({
+  id: "processors.unverifiedName",
+  defaultMessage: "Processor {entry} (descriptor not verified)",
+});
+
+/** The verified descriptors of a project's registrations, by registration ID. */
+export function useVerifiedDescriptors(
+  projectId: string,
+  enabled = true,
+): ReadonlyMap<string, ProcessorDescriptor> {
+  const processors = useQuery({ ...processorsQuery(projectId), enabled });
+  const checks = useQueries({
+    queries: (enabled ? (processors.data ?? []) : []).map((processor) =>
+      descriptorCheckQuery(projectId, processor),
+    ),
+  });
+  const verified = new Map<string, ProcessorDescriptor>();
+  (processors.data ?? []).forEach((processor, i) => {
+    const check = checks[i]?.data;
+    if (check?.status === "verified") verified.set(processor.id, check.descriptor);
+  });
+  return verified;
+}
+
+/**
+ * Names registrations in lists, badges and dialogs (threat-model limit 11, closed in WP-107):
+ * the verified descriptor's name, or the manifest entry the server lists with a mark while the
+ * descriptor does not check, never the server's copy of the descriptor alone.
+ */
+export function registeredName(
+  intl: IntlShape,
+  verified: ReadonlyMap<string, ProcessorDescriptor>,
+  processor: Processor,
+): string {
+  return (
+    verified.get(processor.id)?.name ??
+    intl.formatMessage(unverifiedName, { entry: processor.processor })
+  );
+}
+
+/** `registeredName` over the project's verified descriptors; `fallback` names a missing one. */
+export function useRegisteredNames(
+  projectId: string,
+  enabled = true,
+): (processor: Processor | undefined, fallback?: string) => string {
+  const intl = useIntl();
+  const verified = useVerifiedDescriptors(projectId, enabled);
+  return (processor, fallback = "?") =>
+    processor ? registeredName(intl, verified, processor) : fallback;
+}
 
 /** Verified descriptors by registration ID. */
 type Verified = ReadonlyMap<string, ProcessorDescriptor>;

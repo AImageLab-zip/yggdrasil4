@@ -43,7 +43,10 @@ ENV YGG_PROCESSOR_FUNCTION=totalseg_processor:process \
     YGG_PROCESSOR_DESCRIPTOR=/app/descriptor.json \
     YGG_PROCESSOR_KEYS=/secrets/processor-keys.json \
     YGG_PROCESSOR_STATE=/state/trust.json \
-    YGG_PROCESSOR_WORK_DIR=/work
+    YGG_PROCESSOR_WORK_DIR=/work \
+    # Matplotlib (imported by TotalSegmentator's dependencies) needs a writable config directory;
+    # user 10001 has no home, so it warned and made a temporary one on every start (WP-65, WP-107).
+    MPLCONFIGDIR=/tmp/matplotlib
 VOLUME ["/state"]
 USER 10001
 ENTRYPOINT ["ygg-processor", "run"]

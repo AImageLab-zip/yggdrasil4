@@ -497,6 +497,12 @@ export async function setRequestNotices(queryClient: QueryClient, on: boolean): 
   queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
 }
 
+/** One daily digest of new requests instead of one email each (WP-107). */
+export async function setRequestDigest(queryClient: QueryClient, on: boolean): Promise<void> {
+  const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { requestDigest: on } }));
+  queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
+}
+
 /** The inbox was opened: what arrived until now is no longer unread for this superadmin. */
 export async function markRequestsSeen(queryClient: QueryClient): Promise<void> {
   unwrap(await api.POST("/v1/admin/project-requests/seen"));
@@ -627,4 +633,24 @@ export async function removePlugin(queryClient: QueryClient, entryId: string): P
     }),
   );
   await refresh(queryClient);
+}
+
+/** Emails a project's admins that it ends on `endsOn` (YYYY-MM-DD; WP-107). */
+export async function sendEndNotice(projectId: string, endsOn: string): Promise<number> {
+  const sent = unwrap(
+    await api.POST("/v1/admin/projects/{project_id}/end-notice", {
+      params: { path: { project_id: projectId } },
+      body: { endsOn },
+    }),
+  );
+  return sent.recipients;
+}
+
+/** Emails every project's admins that the terms of use change on `effectiveOn` (WP-107). */
+export async function sendTermsNotice(body: {
+  effectiveOn: string;
+  summary: string;
+  requiredByLaw: boolean;
+}): Promise<number> {
+  return unwrap(await api.POST("/v1/admin/terms-notice", { body })).recipients;
 }

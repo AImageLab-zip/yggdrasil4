@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Badge, buttonClasses, EmptyState } from "@yggdrasil/ui";
 import { FolderOpen, Hourglass, Settings2 } from "lucide-react";
+import { useEffect } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
@@ -168,6 +169,14 @@ export function ProjectsPage() {
   usePageGuide(TOURS.projects, "projects");
   const intl = useIntl();
   const projects = useQuery(projectsQuery);
+  // Projects that left the list without being opened again forget their kept index here (WP-107).
+  const listed = projects.data?.map((project) => project.id).join(",");
+  useEffect(() => {
+    if (listed === undefined) return;
+    keyWorker()
+      .forgetUnlisted(listed ? listed.split(",") : [])
+      .catch(() => undefined);
+  }, [listed]);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">

@@ -356,6 +356,20 @@ class Settings(BaseSettings):
         "the web app links its terms of use (`/terms/`) and privacy notice (`/privacy/`) from "
         "the footer, sign-in and the request form; unset, it shows neither link (WP-54).",
     )
+    terms_url: str | None = Field(
+        None,
+        pattern=r"^https://[^/?#]+(/[^?#]*)?$",
+        description="The terms of use, where the institution publishes its own (WP-107): links "
+        "there instead of `/terms/` on `YGG_SITE_URL`. Set for an installation whose legal "
+        "texts live elsewhere than the landing site.",
+    )
+    privacy_url: str | None = Field(
+        None,
+        pattern=r"^https://[^/?#]+(/[^?#]*)?$",
+        description="The privacy notice, where the institution publishes its own (WP-107): links "
+        "there instead of `/privacy/` on `YGG_SITE_URL`, for example the notice its data "
+        "protection officer maintains with the institution's other notices.",
+    )
     institution_name: str | None = Field(
         None,
         min_length=1,

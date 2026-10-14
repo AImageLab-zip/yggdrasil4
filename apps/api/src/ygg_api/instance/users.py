@@ -296,8 +296,8 @@ async def revoke_user_sign_ins(
     return await _detail(db, user_id)
 
 
-async def _remove_passkeys(
-    db: AsyncSession, user: User, actor_id: uuid.UUID, passkey_id: uuid.UUID | None = None
+async def remove_passkeys(
+    db: AsyncSession, user: User, actor_id: uuid.UUID | None, passkey_id: uuid.UUID | None = None
 ) -> int:
     """Delete the account's passkeys (only ``passkey_id`` when given) and end the sessions each
     opened, auditing each removal in the instance chain. Returns how many were removed.
@@ -329,7 +329,7 @@ async def remove_user_passkey(
     account stays active; its other passkeys and email codes still sign it in."""
     _not_own(auth.user.id, user_id)
     user = await _locked(db, user_id)
-    if not await _remove_passkeys(db, user, auth.user.id, passkey_id):
+    if not await remove_passkeys(db, user, auth.user.id, passkey_id):
         raise ProblemError(404, "not-found", "No such passkey.")
     await db.commit()
     return await _detail(db, user_id)
@@ -354,6 +354,6 @@ async def reset_user_identity(
     user = await _locked(db, user_id)
     await reset_identity(db, user, actor_id=auth.user.id)
     if body is not None and body.remove_passkeys:
-        await _remove_passkeys(db, user, auth.user.id)
+        await remove_passkeys(db, user, auth.user.id)
     await db.commit()
     return await _detail(db, user_id)

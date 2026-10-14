@@ -4,7 +4,8 @@ import { Badge } from "@yggdrasil/ui";
 import { Cpu } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage } from "react-intl";
 import type { Project } from "../projects/data.ts";
-import { descriptorOf, fullProjectProcessors, processorsQuery } from "./api.ts";
+import { fullProjectProcessors, processorsQuery } from "./api.ts";
+import { useRegisteredNames } from "./names.tsx";
 
 const messages = defineMessages({
   perJob: { id: "processors.access.perJob", defaultMessage: "Per-job access" },
@@ -28,10 +29,11 @@ export function AccessBadge({ access }: { access: "per-job" | "full-project" }) 
 export function FullAccessBadges({ project }: { project: Project }) {
   const keyed = project.status !== "shell";
   const processors = useQuery({ ...processorsQuery(project.id), enabled: keyed });
+  const nameOf = useRegisteredNames(project.id, keyed);
   return fullProjectProcessors(processors.data ?? []).map((processor) => (
     <Badge key={processor.id} tone="warn" data-guide="project-full-access">
       <Cpu aria-hidden />
-      <FormattedMessage {...fullMessage} values={{ name: descriptorOf(processor).name }} />
+      <FormattedMessage {...fullMessage} values={{ name: nameOf(processor) }} />
     </Badge>
   ));
 }

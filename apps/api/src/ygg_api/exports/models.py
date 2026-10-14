@@ -270,6 +270,9 @@ class BundledWorker(Base):
     """When it first announced these keys."""
     announced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     """Its latest announcement (each start)."""
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When it last asked for work or renewed a lease (at most once per `SEEN_EVERY`; WP-107):
+    the liveness hint admins see."""
 
 
 # An export may name a dataset snapshot (WP-96): its table must be mapped wherever exports are.

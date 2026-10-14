@@ -4,6 +4,7 @@
  * can cancel them.
  */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import {
   Badge,
   type BadgeTone,
@@ -30,19 +31,22 @@ import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import {
   cancelJob,
-  descriptorOf,
   type Job,
   type JobFilters,
   type JobStatus,
   jobLogQuery,
   jobParametersQuery,
   jobQuery,
+  jobStatementQuery,
   jobsQuery,
   OPEN_JOBS,
-  type Processor,
   processorsQuery,
 } from "./api.ts";
+import { useRegisteredNames } from "./names.tsx";
+import type { JobsSearch } from "./search.ts";
 import { targetParts } from "./targets.ts";
+
+const route = getRouteApi("/app/keys/projects/$projectId/processors");
 
 type Target = Job["targets"][number];
 
@@ -107,6 +111,12 @@ const parametersUnbound = defineMessage({
   id: "processors.jobs.parametersUnbound",
   defaultMessage:
     "These parameters predate YGG1 1.2 and are not bound to this job: the server could have taken them from another job.",
+});
+
+const statementUnverified = defineMessage<{ reason: string }>({
+  id: "processors.jobs.statementUnverified",
+  defaultMessage:
+    "No member's signed request matches this job ({reason}): its targets and parameters may not be what its creator asked for.",
 });
 
 const parametersMismatch = defineMessage<{ count: number }>({
@@ -179,6 +189,10 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
     ...jobParametersQuery(project.id, shown),
     enabled: detail.data !== undefined,
   });
+  const statement = useQuery({
+    ...jobStatementQuery(project.id, shown),
+    enabled: detail.data !== undefined,
+  });
   const cancel = useMutation({ mutationFn: () => cancelJob(queryClient, project.id, job.id) });
   const permissions = project.membership?.permissions ?? [];
   const mine = job.createdBy === userId;
@@ -196,6 +210,11 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
           })}
           {" · "}
           {intl.formatMessage(outputsMessage, { count: data.outputs.length })}
+        </p>
+      )}
+      {statement.data && !statement.data.verified && (
+        <p role="alert" className="text-sm text-error-fg" data-guide="job-statement-unverified">
+          {intl.formatMessage(statementUnverified, { reason: statement.data.reason ?? "?" })}
         </p>
       )}
       {data && (parameters.data || parameters.isError) && (
@@ -302,10 +321,6 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
   );
 }
 
-function processorName(intl: ReturnType<typeof useIntl>, processor: Processor | undefined) {
-  return processor ? descriptorOf(processor).name : intl.formatMessage(messages.unknownProcessor);
-}
-
 /** The targets shown on a row; the rest are counted. */
 const SHOWN_TARGETS = 2;
 
@@ -391,10 +406,30 @@ function dayStart(day: string, days = 0): string | undefined {
 
 export function JobsPanel({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const [status, setStatus] = useState<StatusChoice>("all");
-  const [processor, setProcessor] = useState<string>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const nameOf = useRegisteredNames(project.id);
+  // The filters live in the URL (WP-107), so a filtered list can be reloaded or linked.
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const status: StatusChoice = STATUS_CHOICES.includes(search.status as StatusChoice)
+    ? (search.status as StatusChoice)
+    : "all";
+  const processor = search.processor ?? "all";
+  const from = search.from ?? "";
+  const to = search.to ?? "";
+  const setSearch = (next: JobsSearch) =>
+    void navigate({
+      search: (previous) => {
+        const merged: Record<string, string | undefined> = { ...previous, ...next };
+        return Object.fromEntries(
+          Object.entries(merged).filter(([, value]) => value !== undefined && value !== "all"),
+        );
+      },
+      replace: true,
+    });
+  const setStatus = (value: StatusChoice) => setSearch({ status: value });
+  const setProcessor = (value: string) => setSearch({ processor: value });
+  const setFrom = (value: string) => setSearch({ from: value || undefined });
+  const setTo = (value: string) => setSearch({ to: value || undefined });
   const filters: JobFilters = {
     ...(statusFilter(status) && { status: statusFilter(status) }),
     ...(processor !== "all" && { processor }),
@@ -448,7 +483,7 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
             ...(processors.data ?? []).map((p) => (
               <SelectItem key={p.id} id={p.id}>
                 {intl.formatMessage(processorChoiceMessage, {
-                  name: processorName(intl, p),
+                  name: nameOf(p),
                   entry: p.processor,
                   status: p.status,
                 })}
@@ -530,7 +565,10 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
                   >
                     {expanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
                     <span className="font-medium">
-                      {processorName(intl, byId.get(job.processor))}
+                      {nameOf(
+                        byId.get(job.processor),
+                        intl.formatMessage(messages.unknownProcessor),
+                      )}
                     </span>
                   </Button>
                   <span className="text-sm text-fg-muted">

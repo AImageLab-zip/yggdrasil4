@@ -57,7 +57,6 @@ from opentelemetry.trace import SpanKind, StatusCode
 
 from ..client import ApiError, Backoff, Storage, retrying
 from ..crypto import (
-    AnnotationSignature,
     AssetDecryptor,
     AssetHeader,
     BoundContext,
@@ -67,14 +66,13 @@ from ..crypto import (
     statement_hash,
     statement_parameters,
     uuid7,
-    verify_annotation,
     verify_export_statement,
 )
 from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
 from ..telemetry import error_type, span
-from ..trust import TrustError, check_manifest
+from ..trust import TrustError, check_manifest, check_member_signature, check_written_by
 from . import geojson, native, plugins, tables
 from .api import ExportApi
 from .labelmaps import frame_png, restrict
@@ -93,6 +91,28 @@ from .tables import RECORDINGS_SEEN, Column, Spool, Table
 from .zipstream import ZipStream
 
 __all__ = ["DESCRIPTOR", "ExportFailure", "ExportWorker", "WorkerSettings"]
+
+
+def _pixel_grid(meta: dict[str, Any]) -> Geometry | None:
+    """The pixel grid an asset-level mask lies on (architecture §9): a video's frame size, a
+    single-frame DICOM instance's Columns and Rows, a picture's stored size; None for anything
+    else (a multi-frame instance, a slide, an asset without a size)."""
+    try:
+        video = meta.get("video")
+        if isinstance(video, dict):
+            return Geometry.pixel(int(video["width"]), int(video["height"]))
+        dicom = meta.get("dicom")
+        if isinstance(dicom, dict) and "rows" in dicom and "columns" in dicom:
+            if int(dicom.get("frames", 1)) != 1:
+                return None
+            return Geometry.pixel(int(dicom["columns"]), int(dicom["rows"]))
+        image = meta.get("image")
+        if isinstance(image, dict) and "width" in image and "height" in image:
+            return Geometry.pixel(int(image["width"]), int(image["height"]))
+    except (KeyError, TypeError, ValueError):
+        log.warning("an asset's size does not parse: its masks are exported unchecked")
+    return None
+
 
 log = logging.getLogger("yggdrasil_processor")
 # Spans and metrics (WP-101; ..telemetry): the export's ID, destination and outcome, its parts'
@@ -563,53 +583,36 @@ class _Export:
             raise TrustError(f"the payload of annotation {annotation_id} has no body")
         if envelope["provenance"]["actor"]["kind"] == "user":
             self.check_author(obj, key_epoch=int(obj["key"]["epoch"]))
+        else:
+            check_written_by(
+                self.worker.runner.context.state,
+                obj,
+                "annotation-payload",
+                annotation_id,
+                _unb64(obj["payload"]),
+                int(envelope["revision"]),
+            )
         return envelope, payload
 
     def check_author(self, obj: dict[str, Any], *, key_epoch: int) -> None:
         """A member's revision must carry the annotation signature (YGG1 1.7 §6.5) of who the
         envelope says wrote it, verified against the replayed log; the server cannot then pass
-        one member's annotation off as another's."""
-        envelope = obj["envelope"]
-        annotation_id = str(envelope["id"])
-        signed = obj.get("signedBy")
-        if not isinstance(signed, dict):
-            raise TrustError(f"annotation {annotation_id} carries no member's signature")
-        provenance = envelope["provenance"]
-        signer = str(signed["user"])
-        author = str(provenance["actor"]["id"])
-        state = self.worker.runner.context.state
-        migrated_by = provenance.get("migratedBy")
-        expected = str(migrated_by or author)
-        if envelope.get("consensus") is None and signer != expected:
-            raise TrustError(
-                f"annotation {annotation_id} is signed by {signer}, not by its writer {expected}"
+        one member's annotation off as another's (``trust.check_member_signature``)."""
+        check_member_signature(
+            self.worker.runner.context.state, self.project, obj, key_epoch=key_epoch
+        )
+
+    def check_header(self, obj: dict[str, Any], header: AssetHeader) -> None:
+        """An asset's container header, before any chunk: sealed to its key's epoch and, for a
+        processor's output (key mode ``sealed``, which every chunk's AAD binds), signed by a
+        processor of the replayed log over the key it sealed (contracts 1.27.0, WP-107)."""
+        access = obj["key"]
+        if header.epoch != int(access["epoch"]):
+            raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
+        if header.key_mode == "sealed":
+            check_written_by(
+                self.worker.runner.context.state, obj, "asset", str(obj["id"]), header.raw, 0
             )
-        if migrated_by is not None and signer not in state.admins():
-            raise TrustError(f"annotation {annotation_id} was migrated by someone not an admin")
-        target = envelope["target"]
-        try:
-            verify_annotation(
-                state,
-                AnnotationSignature(
-                    state.root,
-                    signer,
-                    author,
-                    annotation_id,
-                    int(envelope["revision"]),
-                    key_epoch,
-                    BoundContext.annotation_payload(
-                        self.project, target["kind"], target["id"], envelope["task"]
-                    ),
-                    envelope.get("consensus"),
-                    tuple(str(item) for item in provenance.get("derivedFrom", ())),
-                    _unb64(obj["payload"]),
-                ),
-                _unb64(signed["signature"]),
-            )
-        except Ygg1Error as error:
-            raise TrustError(
-                f"the signature of annotation {annotation_id} does not verify ({error.code})"
-            ) from None
 
     # --- Inputs -------------------------------------------------------------------------------
 
@@ -724,14 +727,9 @@ class _Export:
             if asset_id in plan.targeted_assets:
                 plan.asset_series[asset_id] = str(obj["parent"])
             if asset_id in plan.targeted_assets and meta is not None:
-                video = meta.get("video")
-                if isinstance(video, dict):
-                    try:
-                        plan.pixel_grids[asset_id] = Geometry.pixel(
-                            int(video["width"]), int(video["height"])
-                        )
-                    except (KeyError, TypeError, ValueError):
-                        log.warning("asset %s: its video size does not parse", asset_id)
+                grid = _pixel_grid(meta)
+                if grid is not None:
+                    plan.pixel_grids[asset_id] = grid
             if plan.exporters:
                 asset_info = AssetInfo(
                     asset_id,
@@ -1126,7 +1124,8 @@ class _Export:
         if target.get("kind") == "series":
             return plan.geometries.get(str(target.get("id")))
         if target.get("kind") == "asset":
-            # A video's frames' masks lie on its pixel grid (§9).
+            # A video's frames' masks, and a single-frame image's mask, lie on its pixel grid
+            # (§9; checked since WP-107).
             return plan.pixel_grids.get(str(target.get("id")))
         return None
 
@@ -1142,11 +1141,9 @@ class _Export:
         """A (small) asset's whole plaintext: a mask, compressed; or, with ``limit``, its first
         bytes (each chunk is authenticated on its own, so a head needs no more of the
         ciphertext)."""
-        access = obj["key"]
 
         def header_ok(header: AssetHeader) -> None:
-            if header.epoch != int(access["epoch"]):
-                raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
+            self.check_header(obj, header)
 
         decryptor = AssetDecryptor(
             key, str(obj["id"]), length=int(obj["size"]), on_header=header_ok
@@ -1606,11 +1603,9 @@ class _Export:
         obj: dict[str, Any],
         before: str | None,
     ) -> tuple[int, str]:
-        access = obj["key"]
 
         def header_ok(header: AssetHeader) -> None:
-            if header.epoch != int(access["epoch"]):
-                raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
+            self.check_header(obj, header)
 
         decryptor = AssetDecryptor(
             key, str(obj["id"]), length=int(obj["size"]), on_header=header_ok

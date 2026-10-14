@@ -68,7 +68,6 @@ from .crypto import (
     statement_parameters,
     uuid7,
     verify_job_statement,
-    verify_output,
 )
 from .job import Annotation, Asset, Entity, Job, JobCancelled, OutputAsset, input_suffix
 from .keys import ProcessorKeys
@@ -81,7 +80,15 @@ from .session import (
     SessionSocket,
     error_message,
 )
-from .trust import Pin, TrustError, Verified, check_context, sync_log
+from .trust import (
+    Pin,
+    TrustError,
+    Verified,
+    check_context,
+    check_member_signature,
+    check_written_by,
+    sync_log,
+)
 
 __all__ = ["Connector", "ProcessorFunction", "Runner", "StopJob", "websocket_connect"]
 
@@ -509,35 +516,13 @@ class _Run:
     def check_written_by(
         self, obj: dict[str, Any], output_type: str, object_id: str, content: bytes, revision: int
     ) -> None:
-        """A processor's ``sealed`` output among the inputs (full-project access): its signature
-        (§6.2) must verify against a processor of the replayed log, over the sealed key the
-        lease gives and ``content`` (an asset's header, an annotation's payload). Anyone can
-        seal a key to the epoch key, the server included (YGG1 §2.2, §2.3)."""
-        access = obj["key"]
-        written = obj.get("writtenBy")
-        if not isinstance(written, dict):
-            raise TrustError(f"{output_type} {object_id}: a sealed input without its signature")
-        statement = written.get("statementHash")
-        try:
-            verify_output(
-                self.runner.context.state,
-                Output(
-                    processor_id=str(written["processor"]),
-                    type=output_type,
-                    object_id=object_id,
-                    epoch=int(access["epoch"]),
-                    sealed_key=_unb64(access["sealedKey"]),
-                    content=content,
-                    revision=revision,
-                    statement_hash=None if statement is None else _unb64(statement),
-                ),
-                _unb64(written["signature"]),
-            )
-        except Ygg1Error as error:
-            raise TrustError(
-                f"{output_type} {object_id}: no processor of the signed log signed it "
-                f"({error.code})"
-            ) from None
+        """Another processor's output among the inputs, under any key: its signature (§6.2)
+        must verify against a processor of the replayed log, over the key the writer sealed
+        (the lease's, or under a grant the one ``writtenBy`` repeats) and ``content`` (an
+        asset's header, an annotation's payload). Anyone can seal a key to the epoch key, the
+        server included (YGG1 §2.2, §2.3), and a grant says only that a member passed a key on
+        (``trust.check_written_by``; per-job access since WP-107, threat-model limit 20)."""
+        check_written_by(self.runner.context.state, obj, output_type, object_id, content, revision)
 
     def parameters(self) -> tuple[dict[str, Any], str]:
         granted = self.lease.get("parameters")
@@ -623,8 +608,9 @@ class _Run:
             mode = access.get("mode")
             if mode is not None and header.key_mode != mode:
                 raise TrustError(f"asset {asset_id} has another key mode than its key")
-            if mode == "sealed":
-                # A processor's output: trusted only with its signature over this header.
+            if header.key_mode == "sealed":
+                # A processor's output (the key mode every chunk's AAD binds), granted or not:
+                # trusted only with its signature over this header.
                 self.check_written_by(obj, "asset", asset_id, header.raw, 0)
 
         def fresh() -> tuple[Any, AssetDecryptor]:
@@ -704,9 +690,18 @@ class _Run:
                 writer = "processor" if actor.get("kind") == "processor" else "member"
                 key = self.object_key(envelope["id"], obj["key"], kind, writer)
                 sealed = _unb64(obj["payload"])
-                if obj["key"].get("mode") == "sealed":
+                if writer == "processor":
                     self.check_written_by(
                         obj, "annotation-payload", envelope["id"], sealed, int(envelope["revision"])
+                    )
+                else:
+                    # Its author's signature (YGG1 1.7 §6.5; WP-107): the server cannot pass an
+                    # annotation of its own, or another member's, off as this author's.
+                    check_member_signature(
+                        self.runner.context.state,
+                        self.runner.project,
+                        obj,
+                        key_epoch=int(obj["key"]["epoch"]),
                     )
                 payload = self.open_payload(key, envelope, sealed)
                 annotations.append(Annotation(envelope, json.loads(payload)))

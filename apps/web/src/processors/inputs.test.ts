@@ -83,21 +83,20 @@ async function project() {
     const encMeta = { enc: toBase64(enc), epoch: 1, keyMode: "derived", revision: 0 };
     return { id, encMeta, deletedAt: null, ...extra };
   };
-  /** A member's annotation on a series, bound to it. */
-  const annotation = (series: { id: string }, ids: object) => {
+  /** A member's annotation on a series, bound to it and signed by its author (YGG1 §6.5). */
+  const annotation = async (series: { id: string }, ids: object) => {
     const id = uuidv7();
     const target = { kind: "series", id: series.id };
-    const context = {
-      type: "annotation-payload",
+    const signed = await keys.sealAnnotation(
       projectId,
-      targetKind: "series",
-      targetId: series.id,
-      task: "finding@1",
-    } as BoundContext;
-    const enc = sealBoundObject(
-      deriveObjectKey(secret, id),
+      {
+        annotationId: id,
+        revision: 1,
+        context: { targetKind: "series", targetId: series.id, task: "finding@1" },
+        consensus: null,
+        derivedFrom: [],
+      },
       encoder.encode('{"body":{"choice":"lesion"}}'),
-      { context, objectId: id, revision: 1 },
     );
     return {
       id,
@@ -106,8 +105,14 @@ async function project() {
       type: "ygg.classification.single@1",
       status: "submitted",
       target,
-      provenance: { actor: { kind: "user", id: uuidv7() }, method: "manual" },
-      payload: { enc: toBase64(enc), epoch: 1, keyMode: "derived", sealedKey: null },
+      provenance: { actor: { kind: "user", id: bundle.userId }, method: "manual" },
+      payload: {
+        enc: toBase64(signed.sealed),
+        epoch: 1,
+        keyMode: "derived",
+        sealedKey: null,
+        signedBy: { user: bundle.userId, signature: toBase64(signed.signedBy.signature) },
+      },
       assets: [],
       deletedAt: null,
       ...ids,
@@ -145,8 +150,15 @@ describe("job inputs", () => {
       state: "complete",
       role: "source",
     });
-    const finding = annotation(series, { patientId: mine.id, seriesId: series.id });
-    const otherFinding = annotation(otherSeries, { patientId: other.id, seriesId: otherSeries.id });
+    const finding = await annotation(series, { patientId: mine.id, seriesId: series.id });
+    const otherFinding = await annotation(otherSeries, {
+      patientId: other.id,
+      seriesId: otherSeries.id,
+    });
+    // A finding whose signature the server dropped (WP-100's follow-up, WP-107): not granted.
+    const unsigned = await annotation(series, { patientId: mine.id, seriesId: series.id });
+    const { signedBy: _dropped, ...unsignedPayload } = unsigned.payload;
+    unsigned.payload = unsignedPayload as typeof unsigned.payload;
 
     // The server lists the other patient's study, series, image and annotation as this
     // patient's, with their parent columns rewritten to match.
@@ -168,7 +180,7 @@ describe("job inputs", () => {
     );
     routes.set(
       `${P}/annotations patientId=${mine.id}`,
-      page([finding, { ...otherFinding, patientId: mine.id }]),
+      page([finding, unsigned, { ...otherFinding, patientId: mine.id }]),
     );
     routes.set(`${P}/assets seriesId=${otherSeries.id}`, page([otherImage]));
     // What a reader of the other annotation's target finds when it walks up.
@@ -190,6 +202,7 @@ describe("job inputs", () => {
         { kind: "study", id: otherStudy.id, reason: "authentication-failed" },
         { kind: "asset", id: otherImage.id, reason: "authentication-failed" },
         { kind: "annotation", id: otherFinding.id, reason: "outside-target" },
+        { kind: "annotation", id: unsigned.id, reason: "author-unverified" },
       ]),
     );
 

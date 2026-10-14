@@ -5,8 +5,10 @@
  * annotation ID, the revision, the target and the task ref (specs/ygg1 §4.1, YGG1 1.1), sealed
  * under the current epoch.
  */
+
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import type { AnnotationPayload, ConsensusRule } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import type { Authorship } from "../crypto/data.ts";
@@ -281,8 +283,19 @@ export function isProblem(error: unknown, ...slugs: string[]): error is ApiError
 }
 
 /**
- * Runs a write that seals under the current epoch; after `stale-epoch` (the project's key
- * rotated), re-reads the keys and runs it once more, sealing again.
+ * Whether a write failed because the project's key moved on: the server refused the epoch
+ * (`stale-epoch`), or the worker saw objects of a later epoch than its verified log (WP-107,
+ * `epoch-behind`). Either way the keys are read again before the write is retried.
+ */
+export function isStaleEpoch(error: unknown): boolean {
+  return (
+    isProblem(error, "stale-epoch") || (error instanceof RpcError && error.code === "epoch-behind")
+  );
+}
+
+/**
+ * Runs a write that seals under the current epoch; after `stale-epoch` or `epoch-behind` (the
+ * project's key rotated), re-reads the keys and runs it once more, sealing again.
  */
 async function sealed<T>(
   queryClient: QueryClient,
@@ -292,7 +305,7 @@ async function sealed<T>(
   try {
     return await write();
   } catch (error) {
-    if (!isProblem(error, "stale-epoch")) throw error;
+    if (!isStaleEpoch(error)) throw error;
     await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
     return write();
   }

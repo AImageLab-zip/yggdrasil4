@@ -2174,6 +2174,7 @@
           "project.quotas",
           "project.delete",
           "project.purge",
+          "project.end-notice",
           "member.invite",
           "member.key",
           "member.role",
@@ -2254,7 +2255,8 @@
           "plugin.add",
           "plugin.enable",
           "plugin.disable",
-          "plugin.remove"
+          "plugin.remove",
+          "instance.terms-notice"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -2399,8 +2401,26 @@
             "title": "Keyssince",
             "type": "string"
           },
+          "live": {
+            "description": "Whether it was seen within the last few minutes: false means it stopped (or cannot reach\nthis server), so new exports would wait.",
+            "title": "Live",
+            "type": "boolean"
+          },
           "publicKeys": {
             "$ref": "#/components/schemas/ProcessorPublicKeys"
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last asked for work or renewed a lease (WP-107); null before its first claim.",
+            "title": "Seen"
           },
           "version": {
             "title": "Version",
@@ -2413,7 +2433,9 @@
           "descriptorBytes",
           "version",
           "keysSince",
-          "announced"
+          "announced",
+          "seen",
+          "live"
         ],
         "title": "BundledWorkerOut",
         "type": "object"
@@ -2740,6 +2762,11 @@
         "additionalProperties": false,
         "description": "The signed-in superadmin's own console settings and counts.",
         "properties": {
+          "requestDigest": {
+            "description": "Those emails come as one daily digest instead of one per request (WP-107).",
+            "title": "Requestdigest",
+            "type": "boolean"
+          },
           "requestNotices": {
             "description": "Emailed when a verified project request arrives.",
             "title": "Requestnotices",
@@ -2753,6 +2780,7 @@
         },
         "required": [
           "requestNotices",
+          "requestDigest",
           "unreadRequests"
         ],
         "title": "ConsoleSettings",
@@ -2761,6 +2789,18 @@
       "ConsoleSettingsChange": {
         "additionalProperties": false,
         "properties": {
+          "requestDigest": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One daily digest instead of one email per request (WP-107).",
+            "title": "Requestdigest"
+          },
           "requestNotices": {
             "anyOf": [
               {
@@ -3416,6 +3456,22 @@
           "epoch"
         ],
         "title": "EncryptedText",
+        "type": "object"
+      },
+      "EndNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "endsOn": {
+            "description": "The day the project ends (its data is then deleted): today or later, within two years.",
+            "format": "date",
+            "title": "Endson",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endsOn"
+        ],
+        "title": "EndNotice",
         "type": "object"
       },
       "EntityObject": {
@@ -5283,7 +5339,7 @@
                 "type": "null"
               }
             ],
-            "description": "The privacy notice on the instance's landing site, or null when it has none.",
+            "description": "The privacy notice (`YGG_PRIVACY_URL`, else on the instance's landing site), or null when\nit has none.",
             "title": "Privacyurl"
           },
           "projectRequests": {
@@ -5300,7 +5356,7 @@
                 "type": "null"
               }
             ],
-            "description": "The terms of use on the instance's landing site, or null when it has none.",
+            "description": "The terms of use (`YGG_TERMS_URL`, else on the instance's landing site), or null when it\nhas none.",
             "title": "Termsurl"
           }
         },
@@ -6806,6 +6862,17 @@
             "maxItems": 10000,
             "title": "Revisions",
             "type": "array"
+          },
+          "surveyed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Surveyed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The survey the client based it on (WP-107), checked before anything is migrated."
           }
         },
         "title": "Migration",
@@ -7047,6 +7114,21 @@
           "after"
         ],
         "title": "NextItem",
+        "type": "object"
+      },
+      "NoticeSent": {
+        "additionalProperties": false,
+        "properties": {
+          "recipients": {
+            "description": "How many people the notice is emailed to.",
+            "title": "Recipients",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recipients"
+        ],
+        "title": "NoticeSent",
         "type": "object"
       },
       "OtpPurpose": {
@@ -11011,6 +11093,33 @@
         "title": "Support",
         "type": "string"
       },
+      "Surveyed": {
+        "additionalProperties": false,
+        "description": "What the publishing client surveyed before it chose the migration (WP-107; threat-model\nlimit 12): the tasks whose annotations it read for what the version removes or changes, and\nthe SHA-256 of `\"<annotation ID>:<revision>\\n\"` for each of their live annotations, in ID\norder. The server recomputes it under the project lock and refuses the version when an\nannotation was written, revised or deleted since (`survey-stale`), so nothing written after\nthe survey is orphaned silently.",
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks",
+          "digest"
+        ],
+        "title": "Surveyed",
+        "type": "object"
+      },
       "Target": {
         "additionalProperties": false,
         "description": "What an annotation is about (`target` in specs/common).",
@@ -11127,6 +11236,36 @@
           "mine"
         ],
         "title": "TaskProgress",
+        "type": "object"
+      },
+      "TermsNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "effectiveOn": {
+            "description": "The day the new terms apply: at least 30 days ahead, unless `requiredByLaw`.",
+            "format": "date",
+            "title": "Effectiveon",
+            "type": "string"
+          },
+          "requiredByLaw": {
+            "default": false,
+            "description": "The law requires the change sooner than 30 days (the terms allow it).",
+            "title": "Requiredbylaw",
+            "type": "boolean"
+          },
+          "summary": {
+            "description": "What changes, in a few lines: the email quotes it (instance metadata, no patient data).",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "effectiveOn",
+          "summary"
+        ],
+        "title": "TermsNotice",
         "type": "object"
       },
       "TokenResponse": {
@@ -11443,6 +11582,19 @@
             "format": "uuid",
             "title": "Processor",
             "type": "string"
+          },
+          "sealedKey": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the reader's key is a grant (since contracts 1.27.0): the key the processor sealed\nand signed, which the grant replaces, so the reader can verify the signature (YGG1 \u00a76.3).",
+            "title": "Sealedkey"
           },
           "signature": {
             "contentEncoding": "base64",
@@ -13216,6 +13368,70 @@
         ]
       }
     },
+    "/v1/admin/projects/{project_id}/end-notice": {
+      "post": {
+        "description": "Email the project's active admins that it ends on `endsOn`, so that they can export what\nthey need first (the terms' promise). Audited `project.end-notice` in the project's chain\nand the instance's.",
+        "operationId": "admin_send_end_notice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndNotice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Send End Notice",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/projects/{project_id}/quotas": {
       "patch": {
         "description": "Change a project's storage (assets and export archives), member and processor quotas.",
@@ -13339,6 +13555,58 @@
           }
         },
         "summary": "Change Status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/terms-notice": {
+      "post": {
+        "description": "Email the admins of every project that the terms of use change on\n`effectiveOn`, with `summary` (the terms' promise). Audited `instance.terms-notice`.",
+        "operationId": "admin_send_terms_notice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsNotice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Send Terms Notice",
         "tags": [
           "admin"
         ]

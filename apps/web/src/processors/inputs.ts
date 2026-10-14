@@ -252,6 +252,7 @@ export async function jobInputs(
   async function derivedAsset(
     assetId: string,
     inside: (kind: RowKind, id: string) => Promise<boolean>,
+    writer?: string,
   ): Promise<string | null> {
     let asset: RowsOf["asset"];
     try {
@@ -271,7 +272,7 @@ export async function jobInputs(
       if (!(await inside(parentKind, parent))) return "outside-target";
     } else {
       // A processor's: its output signature over this sealed key and its header (R1-L7).
-      const refused = await checkOutputs(projectId, [asset], worker, headerOf);
+      const refused = await checkOutputs(projectId, [asset], worker, headerOf, writer);
       const reason = refused.get(assetId);
       if (reason) return reason;
     }
@@ -369,17 +370,25 @@ export async function jobInputs(
       candidates.length > 0
         ? await worker.openAnnotations(projectId, candidates.map(encryptedPayload))
         : [];
-    const accepted: { row: Schemas["AnnotationOut"]; payload: unknown }[] = [];
+    const accepted: { row: Schemas["AnnotationOut"]; payload: unknown; signer?: string }[] = [];
     for (const [i, annotation] of candidates.entries()) {
       const result = opened[i];
       if (!result || "error" in result) {
         const reason = result && "error" in result ? result.error : "?";
         leftOut.push({ kind: "annotation", id: annotation.id, reason });
+      } else if (result.authorship && !result.authorship.verified) {
+        // A member's revision its writer did not sign (YGG1 1.7 §6.5; WP-100's follow-up): not
+        // granted, as exports leave it out, and the processor would refuse it.
+        leftOut.push({ kind: "annotation", id: annotation.id, reason: "author-unverified" });
       } else if (
         annotation.target.kind !== "annotation" &&
         (await within(annotation.target.kind, annotation.target.id))
       ) {
-        accepted.push({ row: annotation, payload: result.payload });
+        accepted.push({
+          row: annotation,
+          payload: result.payload,
+          ...(result.signer !== undefined && { signer: result.signer }),
+        });
       } else {
         leftOut.push({ kind: "annotation", id: annotation.id, reason: "outside-target" });
       }
@@ -390,7 +399,7 @@ export async function jobInputs(
         ({ row }) => row.type === requirement.type && statuses.includes(row.status),
       );
       if (found.length === 0) throw new MissingAnnotation(requirement.type);
-      for (const { row: annotation, payload } of found) {
+      for (const { row: annotation, payload, signer } of found) {
         add("annotation", annotation.id, annotation.payload);
         for (const assetId of annotation.assets) {
           // Only an asset the verified payload itself names: the list is a plaintext column.
@@ -398,7 +407,7 @@ export async function jobInputs(
             leftOut.push({ kind: "asset", id: assetId, reason: "outside-target" });
             continue;
           }
-          const reason = await derivedAsset(assetId, within);
+          const reason = await derivedAsset(assetId, within, signer);
           if (reason) leftOut.push({ kind: "asset", id: assetId, reason });
         }
       }

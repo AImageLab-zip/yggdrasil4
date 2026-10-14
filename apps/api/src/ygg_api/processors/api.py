@@ -272,6 +272,9 @@ class WrittenBy(ApiModel):
     signature: Base64Bytes
     statement_hash: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
     """The SHA-256 of the writing job's statement, for a version 2 signature."""
+    sealed_key: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """When the reader's key is a grant (since contracts 1.27.0): the key the processor sealed
+    and signed, which the grant replaces, so the reader can verify the signature (YGG1 §6.3)."""
 
 
 class EntityObject(ApiModel):
@@ -597,6 +600,7 @@ async def input_objects(
                     processor=asset.creator_processor_id,
                     signature=asset.signature,
                     statement_hash=asset.statement_hash,
+                    sealed_key=asset.sealed_key if given[asset.id].grant is not None else None,
                 )
                 if asset.key_mode is KeyMode.SEALED
                 and asset.creator_processor_id is not None
@@ -672,6 +676,9 @@ async def input_objects(
                         processor=writer,
                         signature=revision.signature,
                         statement_hash=revision.statement_hash,
+                        sealed_key=revision.sealed_key
+                        if given[annotation.id].grant is not None
+                        else None,
                     )
                     if revision.key_mode is KeyMode.SEALED
                     and writer is not None

@@ -26,7 +26,7 @@ test("register a passkey, then sign in with it", async ({ page }) => {
   const passkey = page.locator('[data-guide="passkey"]');
   await expect(passkey).toHaveCount(1);
   await expect(passkey).toContainText("E2E authenticator");
-  await expect(passkey).toContainText("Can unlock keys");
+  await expect(passkey).toContainText("Unlocks keys");
 
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -135,7 +135,7 @@ test("a passkey without PRF added on the Passkeys page says it does not unlock",
       "Passkey added. It signs in, but it does not unlock your keys: the authenticator has no PRF support.",
     ),
   ).toBeVisible();
-  await expect(page.locator('[data-guide="passkey"]')).not.toContainText("Can unlock keys");
+  await expect(page.locator('[data-guide="passkey"]')).not.toContainText("Unlocks keys");
   await accountMenu(page, email, "Security");
   await expect(page.locator('[data-guide="key-slot"]').first()).toBeVisible();
   await expect(passkeySlots(page)).toHaveCount(0);
@@ -158,4 +158,15 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   await expect(page.getByText("they were locked", { exact: false })).toBeVisible();
   await notice.getByRole("link", { name: "Unlock your keys" }).click();
   await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+
+  // WP-107: once the keys are unlocked, that passkey gains its key slot from the Passkeys page.
+  await page.getByRole("button", { name: "Unlock with this device" }).click();
+  await accountMenu(page, email, "Passkeys");
+  const passkey = page.locator('[data-guide="passkey"]');
+  await expect(passkey).toContainText("Supports unlocking");
+  await passkey.getByRole("button", { name: "Unlock keys with it" }).click();
+  await expect(page.getByText("This passkey now unlocks your keys.")).toBeVisible();
+  await expect(passkey).toContainText("Unlocks keys");
+  await accountMenu(page, email, "Security");
+  await expect(passkeySlots(page)).toHaveCount(1);
 });

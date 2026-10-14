@@ -25,11 +25,30 @@ const messages = defineMessages({
     id: "authorship.noAccept",
     defaultMessage: "It cannot be accepted.",
   },
+  earlierKey: { id: "authorship.earlierKey", defaultMessage: "Signed with an earlier key" },
+  earlierKeyText: {
+    id: "authorship.earlierKeyText",
+    defaultMessage:
+      "Its author signed it with keys they have since replaced or no longer hold (they started over, or left the project). It verifies for the key epoch it was written in.",
+  },
 });
 
-/** "Author not verified" for a member's annotation whose signature fails; nothing otherwise. */
+/**
+ * "Author not verified" for a member's annotation whose signature fails; "Signed with an earlier
+ * key" for one that verifies under a key the log retired (YGG1 §6.5; WP-107); nothing otherwise.
+ */
 export function AuthorBadge({ item }: { item: OpenedAnnotation }) {
   const intl = useIntl();
+  const authorship = item.authorship;
+  if (authorship?.verified && !authorship.current) {
+    return (
+      <Badge tone="neutral" data-guide="annotation-author-earlier-key">
+        <span title={intl.formatMessage(messages.earlierKeyText)}>
+          {intl.formatMessage(messages.earlierKey)}
+        </span>
+      </Badge>
+    );
+  }
   if (!authorUnverified(item)) return null;
   return (
     <Badge tone="error" data-guide="annotation-author-unverified">

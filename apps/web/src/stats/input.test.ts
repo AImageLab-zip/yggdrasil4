@@ -117,6 +117,25 @@ describe("the statistics' input", () => {
     ).toBeUndefined();
   });
 
+  it("leaves out a revision its author did not sign (WP-107)", () => {
+    const [grade] = tasks;
+    const item = opened("grade", "ygg.classification.ordinal@1", { level: "g2" });
+    expect(
+      statsOpinion(
+        { ...item, authorship: { verified: false, reason: "unsigned" } },
+        grade,
+        registry,
+      ),
+    ).toBeUndefined();
+    expect(
+      statsOpinion(
+        { ...item, authorship: { verified: true, signer: "u1", current: true } },
+        grade,
+        registry,
+      ),
+    ).toMatchObject({ value: "g2" });
+  });
+
   it("marks a consensus and a processor's proposal", () => {
     const [grade] = tasks;
     const consensus = statsOpinion(

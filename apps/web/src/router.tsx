@@ -3,6 +3,7 @@
  * file. Every page is a lazily imported chunk (`lazyRouteComponent`); the shell stays in the
  * entry chunk.
  */
+
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -15,6 +16,7 @@ import {
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
+import { parseJobsSearch } from "./processors/search.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
 import { isStep, type StepId } from "./wizard/steps.ts";
@@ -122,6 +124,8 @@ const membersRoute = createRoute({
 const processorsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/processors",
+  validateSearch: parseJobsSearch,
+
   component: lazyRouteComponent(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
 });
 
@@ -146,6 +150,13 @@ const statisticsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/statistics",
   component: lazyRouteComponent(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
+});
+
+/** A project's key changes, for every member (WP-107). */
+const keyChangesRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/key-changes",
+  component: lazyRouteComponent(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage"),
 });
 
 /** Annotations and answers manifest edits archived (WP-95). */
@@ -314,6 +325,7 @@ const routeTree = rootRoute.addChildren([
       snapshotsRoute,
       statisticsRoute,
       archiveRoute,
+      keyChangesRoute,
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,

@@ -6,7 +6,7 @@
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
-import { type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
+import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import type { DatasetRows, StatsInput, StatsOpinion, StatsTask, TaskKind } from "./compute.ts";
@@ -51,7 +51,14 @@ export function statsOpinion(
   registry: PluginRegistry,
 ): StatsOpinion | undefined {
   const { row, body, payload } = opened;
-  if (!task || row.deletedAt !== null || !OPINION.has(row.status) || body === undefined) {
+  if (
+    !task ||
+    row.deletedAt !== null ||
+    !OPINION.has(row.status) ||
+    body === undefined ||
+    // Its writer did not sign it (YGG1 1.7 §6.5): not counted as its author's opinion.
+    authorUnverified(opened)
+  ) {
     return undefined;
   }
   const type = registry.annotationType(row.type);

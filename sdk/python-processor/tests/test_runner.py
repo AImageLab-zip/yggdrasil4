@@ -22,6 +22,7 @@ from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
 from yggdrasil_processor import Job, Runner
 from yggdrasil_processor.crypto import (
     HEADER_BYTES,
+    AnnotationSignature,
     BoundContext,
     Output,
     Ygg1Error,
@@ -30,6 +31,7 @@ from yggdrasil_processor.crypto import (
     random_object_key,
     seal_bound_object,
     seal_key,
+    sign_annotation,
     sign_output,
     uuid7,
     verify_output,
@@ -794,3 +796,150 @@ def test_a_processors_sealed_input_needs_its_signature(tmp_path: Path) -> None:
             error = fake.errors[job]
             message = fake.opened(error["id"], error["content"], "job-log")["message"]
             assert ("without its signature" if case == "unsigned" else "signed it") in message
+
+
+# --- Signed inputs under per-job access (WP-107; threat-model limit 20) -------------------------
+
+
+@pytest.mark.parametrize("case", ["unsigned", "no-sealed-key", "forged", "signed"])
+def test_a_granted_processor_output_needs_its_signature(tmp_path: Path, case: str) -> None:
+    """A per-job processor reads another processor's output (a derived asset) through a key the
+    member granted, which replaces the sealed key the writer signed. Since contracts 1.27.0 the
+    lease repeats that sealed key in ``writtenBy``: the runner verifies the output signature over
+    it and the header, then opens the content with the grant. Without the signature or the
+    sealed key, or signed by another key, the job fails."""
+    fake = FakeApi(access="per-job")
+    job = fake.add_job(b"real")
+    lease = fake.queue[-1]
+    obj = next(o for o in lease["objects"] if o["kind"] == "asset")
+    key = random_object_key()
+    container = b"".join(
+        encrypt_asset(
+            key,
+            obj["id"],
+            epoch=1,
+            key_mode="sealed",
+            plaintext_length=len(b"PROCESSOR OUTPUT"),
+            source=[b"PROCESSOR OUTPUT"],
+        )
+    )
+    fake.objects[obj["url"]] = container
+    sealed = seal_key(
+        bytes(fake.epochs[1].public_key), key, purpose="object-key", subject_id=obj["id"], epoch=1
+    )
+    del obj["meta"], obj["metaRevision"]  # a processor's output carries no metadata
+    obj.update(
+        size=len(container),
+        sha256=hashlib.sha256(container).hexdigest(),
+        key=fake.grant(obj["id"], key),
+    )
+    output = Output(
+        processor_id=fake.processor_id,
+        type="asset",
+        object_id=obj["id"],
+        epoch=1,
+        sealed_key=sealed,
+        content=container[:HEADER_BYTES],
+    )
+    seed = random_object_key() if case == "forged" else fake.keys.ed25519_seed
+    if case != "unsigned":
+        obj["writtenBy"] = {
+            "processor": fake.processor_id,
+            "signature": base64.b64encode(sign_output(seed, fake.root, output)).decode(),
+        }
+        if case != "no-sealed-key":
+            obj["writtenBy"]["sealedKey"] = base64.b64encode(sealed).decode()
+    lease["statement"] = fake.job_statement(lease)
+    read: list[bytes] = []
+
+    def function(j: Job) -> None:
+        (series,) = j.targets_as("series")
+        read.append(series.assets[0].read_bytes())
+
+    run(runner(fake, function, tmp_path).run(max_jobs=1))
+    if case == "signed":
+        assert read == [b"PROCESSOR OUTPUT"] and fake.status[job] == "succeeded"
+        return
+    assert read == [] and fake.status[job] == "failed"
+    error = fake.errors[job]
+    message = fake.opened(error["id"], error["content"], "job-log")["message"]
+    expected = {
+        "unsigned": "without its signature",
+        "no-sealed-key": "without the key it signed",
+        "forged": "signed it",
+    }[case]
+    assert expected in message
+
+
+@pytest.mark.parametrize("access", ["per-job", "full-project"])
+@pytest.mark.parametrize("case", ["unsigned", "another-author", "forged", "signed"])
+def test_a_members_annotation_input_needs_its_authors_signature(
+    tmp_path: Path, access: str, case: str
+) -> None:
+    """WP-100's follow-up, done in WP-107: a member's annotation among a job's inputs must carry
+    its writer's annotation signature (YGG1 1.7 §6.5), verified against the replayed log, so a
+    server cannot pass one of its own, or another member's, off as this author's."""
+    fake = FakeApi(access=access)
+    job = fake.add_job(b"real")
+    lease = fake.queue[-1]
+    series = next(o for o in lease["objects"] if o["kind"] == "series")
+    annotation = uuid7()
+    author = fake.admin_id if case != "another-author" else uuid7()
+    envelope = {
+        "id": annotation,
+        "revision": 1,
+        "type": "note",
+        "task": "note@3",
+        "target": {"kind": "series", "id": series["id"]},
+        "provenance": {"actor": {"kind": "user", "id": author}, "method": "manual"},
+        "status": "submitted",
+        "created": "2026-10-08T10:00:00.000Z",
+        "modified": "2026-10-08T10:00:00.000Z",
+    }
+    key, access_ = fake.object_key(annotation, "derived")
+    context = BoundContext.annotation_payload(fake.project, "series", series["id"], "note@3")
+    payload = seal_bound_object(
+        key,
+        json.dumps({"body": {"text": "a reader's note"}}).encode(),
+        context,
+        object_id=annotation,
+        revision=1,
+    )
+    obj: dict[str, Any] = {
+        "kind": "annotation",
+        "envelope": envelope,
+        "payload": base64.b64encode(payload).decode(),
+        "key": access_,
+    }
+    if case != "unsigned":
+        seed = random_object_key() if case == "forged" else bytes(fake.admin)
+        signature = sign_annotation(
+            seed,
+            AnnotationSignature(
+                fake.root, fake.admin_id, author, annotation, 1, 1, context, None, (), payload
+            ),
+        )
+        obj["signedBy"] = {
+            "user": fake.admin_id,
+            "signature": base64.b64encode(signature).decode(),
+        }
+    lease["objects"].append(obj)
+    lease["statement"] = fake.job_statement(lease)
+    notes: list[str] = []
+
+    def function(j: Job) -> None:
+        notes.extend(a.payload["body"]["text"] for a in j.annotations)
+
+    run(runner(fake, function, tmp_path).run(max_jobs=1))
+    if case == "signed":
+        assert notes == ["a reader's note"] and fake.status[job] == "succeeded"
+        return
+    assert notes == [] and fake.status[job] == "failed"
+    error = fake.errors[job]
+    message = fake.opened(error["id"], error["content"], "job-log")["message"]
+    expected = {
+        "unsigned": "carries no member's signature",
+        "another-author": "not by its writer",
+        "forged": "does not verify",
+    }[case]
+    assert expected in message

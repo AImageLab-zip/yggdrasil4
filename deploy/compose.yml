@@ -49,6 +49,9 @@ x-api-env: &api-env
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
   # The web app links the terms of use and the privacy notice on it (WP-54).
   YGG_SITE_URL: ${YGG_SITE_URL:-}
+  # The institution's own legal texts elsewhere, linked instead of the site's (WP-107).
+  YGG_TERMS_URL: ${YGG_TERMS_URL:-}
+  YGG_PRIVACY_URL: ${YGG_PRIVACY_URL:-}
   YGG_MAX_REQUEST_BYTES: ${YGG_MAX_REQUEST_BYTES:-}
   # No colon: unset takes the default, set but empty keeps everything (WP-54).
   YGG_TOMBSTONE_RETENTION_DAYS: ${YGG_TOMBSTONE_RETENTION_DAYS-90}

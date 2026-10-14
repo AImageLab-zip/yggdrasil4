@@ -16,8 +16,8 @@ the project existed) are only reported in the log: nothing here proves they are 
 
 **The sweep** (`purge_sweep`, every 15 minutes) keeps storage in line with the rows:
 
-- derived assets that no revision of a live annotation references (a superseded processor
-  result, a labelmap save that never became a revision) are tombstoned once they are a day old
+- complete derived assets that no revision of a live annotation references (a superseded
+  processor result, a labelmap save that never became a revision) are tombstoned once a day old
   and no unfinished job wrote them, under each project's row lock (WP-40);
 - pending assets whose last upload URLs were issued more than `pending_asset_ttl_seconds` ago
   (a day by default) are abandoned uploads: they are tombstoned, which frees their quota;
@@ -235,6 +235,9 @@ async def tombstone_orphans(db: AsyncSession, now: datetime | None = None) -> in
     )
     orphaned = (
         Asset.role == AssetRole.DERIVED,
+        # Complete ones only (WP-107): a pending upload is the abandoned-upload rule's, which
+        # goes by when its URLs were last issued, so an old slot its creator re-issues is kept.
+        Asset.state == AssetState.COMPLETE,
         Asset.deleted_at.is_(None),
         Asset.created_at < moment - ORPHAN_AFTER,
         ~referenced(Asset.id),

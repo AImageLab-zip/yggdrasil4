@@ -517,7 +517,11 @@ async function matchSnapshot(
         leftOut.push({ kind: "annotation", id: row.id, reason: "author-unverified" });
         return;
       }
-      matched.push({ row, payload: result.payload });
+      matched.push({
+        row,
+        payload: result.payload,
+        ...(result.signer !== undefined && { signer: result.signer }),
+      });
     });
   }
   return { matched, leftOut };

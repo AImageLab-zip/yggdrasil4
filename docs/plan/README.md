@@ -230,7 +230,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [101](wp-101-observability.md) | Observability (item 16) | 79 | S | done |
 | [103](wp-103-plugin-catalog.md) | Plugin API publication and plugin catalog (Phase 3 list: plugin catalog) | 101 | M | done-with-followups |
 | [106](wp-106-followups-annotation-viewer.md) | Follow-ups: annotation, viewer and ingest (after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest) | 103 | L | done-with-followups |
-| [107](wp-107-followups-platform.md) | Follow-ups: security, storage, export, keys and console (after-G2 list (later-phases.md): Security and the format; Storage and export; Processors; Keys and console) | 106 | L | todo |
+| [107](wp-107-followups-platform.md) | Follow-ups: security, storage, export, keys and console (after-G2 list (later-phases.md): Security and the format; Storage and export; Processors; Keys and console) | 106 | L | done-with-followups |
 | [80](wp-80-italian-ui.md) | Italian UI, last: every text of the app, emails and landing site (item 22) | 107 | M | todo |
 
 #### Owner's actions (no WPs)

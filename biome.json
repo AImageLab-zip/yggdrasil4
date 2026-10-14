@@ -27,7 +27,17 @@
   },
   "linter": {
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@yggdrasil/crypto/testing": "Pre-1.1 objects for regression tests only: application code never imports @yggdrasil/crypto/testing (CLAUDE.md)."
+            }
+          }
+        }
+      }
     }
   },
   "assist": {
@@ -45,6 +55,16 @@
           "correctness": {
             "noUnusedImports": "off",
             "noUnusedVariables": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "**/tests/**", "**/e2e/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
           }
         }
       }

@@ -61,7 +61,7 @@ import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
-import { isProblem, type OpenedAnnotation, type Target } from "./api.ts";
+import { isProblem, isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import {
   decodeLabelmapDraft,
@@ -217,7 +217,7 @@ export function apiIo(queryClient: QueryClient, projectId: string): LabelmapIo {
       try {
         return await attempt(assetId);
       } catch (error) {
-        if (!isProblem(error, "stale-epoch")) throw error;
+        if (!isStaleEpoch(error)) throw error;
         await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
         // A slot may be left under the first ID: the second attempt takes a new one.
         return attempt(uuidv7());

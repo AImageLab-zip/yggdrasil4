@@ -540,6 +540,23 @@ describe("forgetting a project", () => {
     expect(back?.since("patient")).toBeUndefined();
     expect(back?.minRevision(row)).toBe(3);
   });
+
+  it("forgets the projects the list no longer names (WP-107)", async () => {
+    const { keys, bundle } = await member();
+    const listed = await ProjectLog.create(person());
+    await listed.admit(bundle);
+    const left = await ProjectLog.create(person());
+    await left.admit(bundle);
+    for (const log of [listed, left]) {
+      await sync(keys, log);
+      expect(await keys.saveIndex(log.projectId, new Uint8Array(64))).toBeGreaterThan(0);
+    }
+    expect(await keys.forgetUnlisted([listed.projectId])).toEqual([left.projectId]);
+    expect(await keys.logCursor(left.projectId)).toBe(0);
+    expect(await keys.logCursor(listed.projectId)).toBeGreaterThan(0);
+    // Forgotten once: its floors-only snapshot is not forgotten again.
+    expect(await keys.forgetUnlisted([listed.projectId])).toEqual([]);
+  });
 });
 
 /** A member whose identity the test knows, unlocked in a worker with its device key. */

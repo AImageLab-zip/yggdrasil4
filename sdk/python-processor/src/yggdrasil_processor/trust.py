@@ -26,13 +26,18 @@ from typing import Any
 
 from .crypto import (
     ROOT_BYTES,
+    AnnotationSignature,
+    BoundContext,
     EpochEntry,
     LogState,
+    Output,
     ProcessorEntry,
     Ygg1Error,
     record_hash,
     replay_log,
+    verify_annotation,
     verify_epoch_record,
+    verify_output,
 )
 from .keys import ProcessorKeys
 
@@ -42,6 +47,8 @@ __all__ = [
     "Verified",
     "check_context",
     "check_manifest",
+    "check_member_signature",
+    "check_written_by",
     "parse_root",
     "sync_log",
 ]
@@ -53,6 +60,109 @@ _FORMAT = "yggdrasil-processor-trust"
 
 class TrustError(Exception):
     """The log, the registration or the epoch does not verify. Do not process anything."""
+
+
+def _unb64(text: str) -> bytes:
+    return base64.b64decode(text, validate=True)
+
+
+def check_written_by(
+    state: LogState,
+    obj: dict[str, Any],
+    output_type: str,
+    object_id: str,
+    content: bytes,
+    revision: int,
+) -> None:
+    """Another processor's output among the inputs: its signature (YGG1 §6.2) must verify
+    against a processor of the replayed log, over the key the writer sealed and ``content`` (an
+    asset's header, an annotation's sealed payload). Anyone can seal a key to the epoch key, the
+    server included (§2.3), and a member's grant replaces the sealed key, so neither proves who
+    wrote the object.
+
+    The sealed key is the lease's own (full-project access) or, for a granted key (per-job
+    access, exports), the one ``writtenBy`` repeats (contracts 1.27.0, YGG1 §6.3 "Processors'
+    outputs under a grant"): once the signature verifies, opening the signed content with the
+    granted key shows that the member granted the key the processor sealed, since only that key
+    authenticates what the processor wrote (threat-model limit 20, closed in WP-107)."""
+    access = obj["key"]
+    written = obj.get("writtenBy")
+    if not isinstance(written, dict):
+        raise TrustError(f"{output_type} {object_id}: a processor's output without its signature")
+    sealed = access.get("sealedKey") if "grant" not in access else written.get("sealedKey")
+    if not isinstance(sealed, str):
+        raise TrustError(
+            f"{output_type} {object_id}: a processor's output without the key it signed"
+        )
+    statement = written.get("statementHash")
+    try:
+        verify_output(
+            state,
+            Output(
+                processor_id=str(written["processor"]),
+                type=output_type,
+                object_id=object_id,
+                epoch=int(access["epoch"]),
+                sealed_key=_unb64(sealed),
+                content=content,
+                revision=revision,
+                statement_hash=None if statement is None else _unb64(statement),
+            ),
+            _unb64(written["signature"]),
+        )
+    except Ygg1Error as error:
+        raise TrustError(
+            f"{output_type} {object_id}: no processor of the signed log signed it ({error.code})"
+        ) from None
+
+
+def check_member_signature(
+    state: LogState, project: str, obj: dict[str, Any], *, key_epoch: int
+) -> None:
+    """A member's annotation revision must carry the annotation signature (YGG1 1.7 §6.5) of who
+    the envelope says wrote it (``migratedBy``, an admin of the log, else the author; anyone for
+    a consensus), verified against the replayed log, so the server cannot pass one member's
+    annotation off as another's, or one of its own making as a member's."""
+    envelope = obj["envelope"]
+    annotation_id = str(envelope["id"])
+    signed = obj.get("signedBy")
+    if not isinstance(signed, dict):
+        raise TrustError(f"annotation {annotation_id} carries no member's signature")
+    provenance = envelope["provenance"]
+    signer = str(signed["user"])
+    author = str(provenance["actor"]["id"])
+    migrated_by = provenance.get("migratedBy")
+    expected = str(migrated_by or author)
+    if envelope.get("consensus") is None and signer != expected:
+        raise TrustError(
+            f"annotation {annotation_id} is signed by {signer}, not by its writer {expected}"
+        )
+    if migrated_by is not None and signer not in state.admins():
+        raise TrustError(f"annotation {annotation_id} was migrated by someone not an admin")
+    target = envelope["target"]
+    try:
+        verify_annotation(
+            state,
+            AnnotationSignature(
+                state.root,
+                signer,
+                author,
+                annotation_id,
+                int(envelope["revision"]),
+                key_epoch,
+                BoundContext.annotation_payload(
+                    project, target["kind"], target["id"], envelope["task"]
+                ),
+                envelope.get("consensus"),
+                tuple(str(item) for item in provenance.get("derivedFrom", ())),
+                _unb64(obj["payload"]),
+            ),
+            _unb64(signed["signature"]),
+        )
+    except Ygg1Error as error:
+        raise TrustError(
+            f"the signature of annotation {annotation_id} does not verify ({error.code})"
+        ) from None
 
 
 @dataclass(frozen=True)

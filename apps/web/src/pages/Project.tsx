@@ -21,6 +21,7 @@ import {
   BarChart3,
   Camera,
   Cpu,
+  KeyRound,
   PackageOpen,
   PanelsTopLeft,
   Settings2,
@@ -64,6 +65,7 @@ const route = getRouteApi("/app/keys/projects/$projectId");
 
 const messages = defineMessages({
   back: { id: "project.back", defaultMessage: "Projects" },
+  keyChanges: { id: "project.keyChanges", defaultMessage: "Key changes" },
   notFound: {
     id: "project.notFound",
     defaultMessage: "No such project, or you are not an active member of it.",
@@ -476,6 +478,17 @@ export function ProjectPage() {
           >
             <Users aria-hidden />
             <FormattedMessage {...messages.members} />
+          </Link>
+        )}
+        {!data.membership?.permissions.includes("members.manage") && data.epoch > 0 && (
+          <Link
+            to="/projects/$projectId/key-changes"
+            params={{ projectId }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-key-changes"
+          >
+            <KeyRound aria-hidden />
+            <FormattedMessage {...messages.keyChanges} />
           </Link>
         )}
         {hasData && (data.manifestVersion ?? 0) > 0 && (

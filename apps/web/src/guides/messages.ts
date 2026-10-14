@@ -247,6 +247,31 @@ const pageTours = defineMessages({
     defaultMessage:
       "Choose two snapshots: what the later one added, removed or holds at another revision, by kind and by task.",
   },
+  "guide.keyChanges.page": {
+    id: "guide.keyChanges.page",
+    defaultMessage:
+      "Who holds this project's key, and every change to it, from the signed history your browser verified. The server cannot add, hide or reorder these without your browser raising an alert.",
+  },
+  "guide.keyChanges.list": {
+    id: "guide.keyChanges.list",
+    defaultMessage:
+      "Each change names the admin who signed it. A key change for someone you work with is worth a safety code comparison with them; ask an admin if one surprises you.",
+  },
+  "guide.console.projects.terms": {
+    id: "guide.console.projects.terms",
+    defaultMessage:
+      "When the terms of use change, email every project's admins from here, at least 30 days before the change applies, as the terms promise.",
+  },
+  "guide.console.project.end": {
+    id: "guide.console.project.end",
+    defaultMessage:
+      "Before a project ends, tell its admins the day, so that they can export what they need. The email goes from here; deleting the project is a separate step.",
+  },
+  "guide.console.requests.digest": {
+    id: "guide.console.requests.digest",
+    defaultMessage:
+      "Many requests? Get one email a day listing those that arrived since the last one, instead of one each.",
+  },
   "guide.archive.page": {
     id: "guide.archive.page",
     defaultMessage:

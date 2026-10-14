@@ -34,7 +34,7 @@ import {
   useIntl,
 } from "react-intl";
 import { StatTile } from "../admin/charts.tsx";
-import { type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
+import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { consensusOf, opinionsOf } from "../annotate/consensus.ts";
 import { apiIo, labelmapTasks } from "../annotate/labelmaps.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -57,6 +57,12 @@ import type {
 import { statsInput } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
+
+const unverifiedMessage = defineMessage<{ count: number }>({
+  id: "stats.unverified",
+  defaultMessage:
+    "{count, plural, one {# annotation is} other {# annotations are}} left out: {count, plural, one {its author's signature does} other {their authors' signatures do}} not verify.",
+});
 
 const messages = defineMessages({
   filters: { id: "stats.filters", defaultMessage: "Filters" },
@@ -278,6 +284,11 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
   }, [site, modality, taskFilter, reader, from, to]);
   const filtered = Object.keys(filters).length > 0;
 
+  // A member's revision its writer did not sign (YGG1 1.7 §6.5) is no one's opinion here.
+  const unverified = useMemo(
+    () => (annotations.data ?? []).filter(authorUnverified).length,
+    [annotations.data],
+  );
   const [masks, setMasks] = useState<readonly MaskOverlap[]>([]);
   const input = useMemo(() => {
     if (!index.data || !annotations.data) return undefined;
@@ -567,6 +578,11 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       {failure && (
         <p role="alert" className="text-sm text-error-fg">
           {failure}
+        </p>
+      )}
+      {unverified > 0 && (
+        <p className="text-sm text-warn-fg" data-guide="stats-unverified">
+          {intl.formatMessage(unverifiedMessage, { count: unverified })}
         </p>
       )}
       {independentHidden && (

@@ -32,6 +32,14 @@
           "message": "guide.console.projects.health"
         }
       ]
+    },
+    {
+      "anchor": "console-terms-notice",
+      "body": [
+        {
+          "message": "guide.console.projects.terms"
+        }
+      ]
     }
   ]
 }

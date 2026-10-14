@@ -104,11 +104,17 @@ class RequestIdMiddleware:
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         status = 500
+        trace_id: str | None = None
 
         async def send_with_id(message: Message) -> None:
-            nonlocal status
+            nonlocal status, trace_id
             if message["type"] == "http.response.start":
                 status = message["status"]
+                # The request's span is current here, not once the app returned (WP-107): the
+                # access line carries its trace ID like the request's other lines.
+                context = trace.get_current_span().get_span_context()
+                if context.is_valid:
+                    trace_id = trace.format_trace_id(context.trace_id)
                 headers = [(k, v) for k, v in message.get("headers", []) if k != b"x-request-id"]
                 headers.append((b"x-request-id", request_id.encode()))
                 message["headers"] = headers
@@ -128,6 +134,7 @@ class RequestIdMiddleware:
                     "path": path,
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                    **({"trace_id": trace_id} if trace_id else {}),
                 },
             )
             request_id_var.reset(token)

@@ -73,6 +73,26 @@ export interface Survey {
   readonly patients: readonly PatientUse[];
   /** Patients' metadata that could not be read while the draft removes or changes form fields. */
   readonly unreadablePatients: number;
+  /**
+   * What was surveyed, for the server to check under its lock when the version is published
+   * (WP-107): an annotation of these tasks written or revised since makes it refuse
+   * (`survey-stale`), so the admin surveys again. Null when no task was surveyed.
+   */
+  readonly surveyed: Schemas["Surveyed"] | null;
+}
+
+/** `Surveyed.digest`: SHA-256 of `"<id>:<revision>\n"` per live annotation, in ID order. */
+export async function surveyedDigest(
+  rows: readonly { readonly id: string; readonly revision: number }[],
+): Promise<string> {
+  const lines = [...rows]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((row) => `${row.id}:${row.revision}\n`)
+    .join("");
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(lines)),
+  );
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** The admin's choice per group key: the ID to map to, or null to archive. */
@@ -164,8 +184,10 @@ async function surveyTask(
   whole: GroupReason | undefined,
   removal: Removal | undefined,
   targets: readonly string[],
+  listed: { id: string; revision: number }[],
 ): Promise<AnnotationUse[]> {
   const rows = await taskAnnotations(projectId, taskId);
+  listed.push(...rows.map(({ id, revision }) => ({ id, revision })));
   if (rows.length === 0) return [];
   const base = { holder: "task" as const, holderId: taskId, type };
   if (whole || removal?.kind === "unknown") {
@@ -221,6 +243,7 @@ export async function surveyUses(
   const after = tasksOf(draft);
 
   const annotations: AnnotationUse[] = [];
+  const listed: { id: string; revision: number }[] = [];
   const taskIds = new Set([
     ...whole.keys(),
     ...removals.filter((r) => r.holder === "task").map((r) => r.id),
@@ -239,6 +262,7 @@ export async function surveyUses(
         whole.get(taskId),
         removal,
         targets,
+        listed,
       )),
     );
   }
@@ -281,7 +305,15 @@ export async function surveyUses(
       if (fields.size > 0) patients.push({ entry, fields });
     }
   }
-  return { groups: [...groups.byKey.values()], annotations, patients, unreadablePatients };
+  const surveyed =
+    taskIds.size > 0 ? { tasks: [...taskIds], digest: await surveyedDigest(listed) } : null;
+  return {
+    groups: [...groups.byKey.values()],
+    annotations,
+    patients,
+    unreadablePatients,
+    surveyed,
+  };
 }
 
 /** Whether `body` is valid for `plugin` under `config` (schema and the type's own checks). */
@@ -403,7 +435,12 @@ export async function buildMigration(
     });
   }
   return {
-    migration: { archive: [...archive], revisions, patients },
+    migration: {
+      archive: [...archive],
+      revisions,
+      patients,
+      surveyed: survey.surveyed,
+    },
     counts: { migrated: revisions.length, archived: archive.size, patients: patients.length },
   };
 }

@@ -21,6 +21,7 @@ import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import {
   cancelExport,
+  draftInProgress,
   type ExportRow,
   type ExportStatus,
   exportErrorQuery,
@@ -92,6 +93,11 @@ const messages = defineMessages({
       "Its creation was interrupted before it started. Deleting it lets you start the export again.",
   },
   failed: { id: "export.list.failedDetails", defaultMessage: "The worker reported:" },
+});
+
+const creatingMessage = defineMessage({
+  id: "export.state.creating",
+  defaultMessage: "Being created",
 });
 
 const statusMessages = defineMessages<ExportStatus>({
@@ -312,6 +318,8 @@ export function ExportsList({ project }: { project: Project }) {
           )}
           {rows.map((row) => {
             const unfinished = UNFINISHED.has(row.status);
+            // A draft another tab (or this one) is still filling (WP-107), not an interrupted one.
+            const creating = draftInProgress(row);
             const name = names.get(row.worker) ?? row.worker.slice(0, 8);
             const linkable =
               row.status === "ready" && row.destination === "host" && row.link !== null;
@@ -337,8 +345,8 @@ export function ExportsList({ project }: { project: Project }) {
                     )}
                   </span>
                 </div>
-                <Badge tone={TONES[row.status]} data-guide="export-status">
-                  {intl.formatMessage(statusMessages[row.status])}
+                <Badge tone={creating ? "info" : TONES[row.status]} data-guide="export-status">
+                  {intl.formatMessage(creating ? creatingMessage : statusMessages[row.status])}
                 </Badge>
                 {row.operatorVisible && (
                   <Badge tone="warn" data-guide="export-operator-visible">
@@ -416,7 +424,7 @@ export function ExportsList({ project }: { project: Project }) {
                       <FormattedMessage {...messages.cancel} />
                     </Button>
                   )}
-                  {row.status === "draft" && (
+                  {row.status === "draft" && !creating && (
                     <Button
                       onPress={() => setAction({ kind: "delete", row })}
                       data-guide="export-delete"

@@ -69,6 +69,8 @@ class AuditAction(StrEnum):
     PROJECT_QUOTAS = "project.quotas"
     PROJECT_DELETE = "project.delete"
     PROJECT_PURGE = "project.purge"
+    PROJECT_END_NOTICE = "project.end-notice"
+    """A superadmin emailed the project's admins that it ends on a date (WP-107)."""
     MEMBER_INVITE = "member.invite"
     MEMBER_KEY = "member.key"
     MEMBER_ROLE = "member.role"
@@ -165,6 +167,8 @@ class AuditAction(StrEnum):
     PLUGIN_ENABLE = "plugin.enable"
     PLUGIN_DISABLE = "plugin.disable"
     PLUGIN_REMOVE = "plugin.remove"
+    INSTANCE_TERMS_NOTICE = "instance.terms-notice"
+    """A superadmin emailed every project's admins that the terms of use change (WP-107)."""
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")

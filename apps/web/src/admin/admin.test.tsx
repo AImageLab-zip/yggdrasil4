@@ -189,3 +189,37 @@ describe("project requests", () => {
     expect(requestedModalities([], "x".repeat(150))[0]).toHaveLength(100);
   });
 });
+
+describe("the instance audit table (WP-107)", () => {
+  it("names an account that is an event's object by its email", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { AuditTable } = await import("./AuditTable.tsx");
+    const user = "00000000-0000-7000-8000-0000000000aa";
+    const client = new QueryClient();
+    client.setQueryData(["admin", "actor", user], "reader@example.org");
+    const event = {
+      id: "e1",
+      seq: 1,
+      action: "user.identity-reset",
+      actorId: null,
+      objectId: user,
+      occurredAt: "2026-10-14T10:00:00Z",
+      hasReason: false,
+    };
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages}>
+          <AuditTable
+            label="Audit"
+            events={[event as never]}
+            hasMore={false}
+            loadMore={() => undefined}
+            loadingMore={false}
+            guide="audit"
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("reader@example.org")).toBeTruthy();
+  });
+});

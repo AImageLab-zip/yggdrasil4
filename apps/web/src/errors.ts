@@ -81,6 +81,11 @@ const messages = defineMessages({
     defaultMessage:
       "Verification failed: the data does not match this project's signed history or keys.",
   },
+  epochBehind: {
+    id: "errors.epochBehind",
+    defaultMessage:
+      "This project's key changed, but the server has not shown this browser the change yet. Nothing is saved to the server under the old key; your work stays on this device until the change arrives.",
+  },
   rotationPending: {
     id: "errors.rotationPending",
     defaultMessage:
@@ -266,6 +271,7 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
     if (error.code === "log-alert") return intl.formatMessage(messages.logAlert);
     if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);
     if (error.code === "rotation-pending") return intl.formatMessage(messages.rotationPending);
+    if (error.code === "epoch-behind") return intl.formatMessage(messages.epochBehind);
     if (error.code === "manifest-mismatch") return intl.formatMessage(messages.manifestMismatch);
     if (error.code === "mask") return intl.formatMessage(pixelMessages.mask);
     if (["rejected", "malformed", "authentication-failed"].includes(error.code)) {

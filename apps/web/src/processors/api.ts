@@ -201,6 +201,44 @@ export const jobParametersQuery = (projectId: string, job: JobDetail) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * Whether a job's statement verifies (YGG1 1.3 §6.3; review finding R2-I1): signed by a member of
+ * the verified log, the job's creator, for the targets and parameters the server lists, which
+ * the page shows. `verified: false` carries why.
+ */
+export const jobStatementQuery = (projectId: string, job: JobDetail) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "jobs", job.id, "statement", job.updated],
+    queryFn: async ({ client }): Promise<{ verified: boolean; reason?: string }> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const result = await keyWorker().checkJobStatement(
+        projectId,
+        {
+          id: job.id,
+          processorId: job.processor,
+          targets: job.targets.map(({ kind, id }) => ({ kind, id })),
+          parameters: job.parameters
+            ? {
+                id: job.parameters.id,
+                epoch: job.parameters.epoch,
+                ciphertext: fromBase64(job.parameters.ciphertext),
+              }
+            : null,
+        },
+        job.statement
+          ? {
+              statement: fromBase64(job.statement.statement),
+              signature: fromBase64(job.statement.signature),
+            }
+          : null,
+      );
+      if ("error" in result) return { verified: false, reason: result.error };
+      if (result.signer !== job.createdBy) return { verified: false, reason: "not-the-creator" };
+      return { verified: true };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
 /** A job's log lines and failure details, opened in the worker. */
 export const jobLogQuery = (projectId: string, job: JobDetail) =>
   queryOptions({

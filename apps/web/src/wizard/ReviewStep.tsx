@@ -381,6 +381,16 @@ function Publish({ wizard }: { wizard: WizardState }) {
         // removes or changes are migrated or archived first (WP-95).
         const found = await surveyUses(queryClient, project.id, wizard.base, wizard.text, registry);
         if (!nothingToMigrate(found)) return found;
+        // Nothing to migrate: the server still checks that nothing was written since (WP-107).
+        await publish(
+          queryClient,
+          project.id,
+          wizard.text,
+          version,
+          wizard.encryptText,
+          found.surveyed ? { surveyed: found.surveyed } : undefined,
+        );
+        return null;
       }
       await publish(queryClient, project.id, wizard.text, version, wizard.encryptText);
       return null;

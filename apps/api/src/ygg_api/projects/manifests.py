@@ -546,6 +546,9 @@ async def publish_manifest(
         stored = await db.get_one(ManifestVersion, (project.id, latest))
         previous = json.loads(stored.document)
     migration = body.migration or Migration()
+    if migration.surveyed is not None:
+        # Before anything is archived or migrated: the survey must still hold (WP-107).
+        await annotation_migration.check_survey(db, project, migration.surveyed)
     if migration.archive or migration.revisions or migration.patients:
         if not latest:
             raise ProblemError(

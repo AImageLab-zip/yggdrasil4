@@ -30,6 +30,7 @@ import {
   type ProjectStatus,
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
+import { TermsNotice } from "./TermsNotice.tsx";
 import { useSettled } from "./UsersPage.tsx";
 
 const messages = defineMessages({
@@ -170,9 +171,14 @@ export function AdminProjectsPage() {
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="admin-projects">
-      <h2 id="admin-projects" className="text-lg font-semibold">
-        <FormattedMessage {...messages.heading} />
-      </h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="admin-projects" className="text-lg font-semibold">
+          <FormattedMessage {...messages.heading} />
+        </h2>
+        <div className="ms-auto">
+          <TermsNotice />
+        </div>
+      </div>
       <div className="flex flex-wrap items-end gap-3">
         <TextField
           label={intl.formatMessage(messages.filter)}

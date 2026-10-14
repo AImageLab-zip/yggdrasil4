@@ -32,6 +32,14 @@
           "message": "guide.console.project.audit"
         }
       ]
+    },
+    {
+      "anchor": "console-end-notice",
+      "body": [
+        {
+          "message": "guide.console.project.end"
+        }
+      ]
     }
   ]
 }

@@ -12,28 +12,47 @@ WP-106 and WP-107 close the feature and bug items below; the deployment and CI i
 
 Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing lives only there. Each item names the WP whose notes give the detail. None blocks G2; the review may reorder them. Gotchas (how things work) stay in the handoff notes.
 
-**Security and the format**
+**Security and the format** (WP-107: each item done or dropped)
 
-- Reviewer question 13: derive a separate HMAC key from `K` for `parametersHash` if the reviewers prefer (a vector change; WP-50).
-- Clients refusing to write under an epoch older than one seen elsewhere (L19, threat model limit 17; WP-50).
-- The SDK verifies no output signature of processor-written inputs (another processor's accepted proposals and masks): an additive `signature` on lease objects (limit 20; WP-49, WP-65).
-- Badges and the jobs list name processors from the server's copy (limit 11; WP-48).
-- The manifest edit check is not atomic with publishing (limit 12; WP-62): since WP-95 the uses found are migrated or archived in the publishing transaction, but an option, level or label used by an annotation written after the survey is still orphaned silently.
-- A lint rule keeping `@yggdrasil/crypto/testing` out of application code (the invariant is not enforced; WP-50).
-- Kept key versions (`restore-keys`) have a count limit (five) and no age limit (WP-43).
-- Sign-in: stored addresses that fail the strict grammar are only reported by migration `0015`, and `ygg-admin` cannot address them; code requests for absent accounts keep the address in `otp_challenges` and the job's arguments until their purge (an HMAC there if that matters); no test covers a real IPv6 client or a host without the userland proxy; spec §9 still says 6 digits (arch §15 records the deviation) (WP-44).
-- A deployment that replaces Caddy's S3 site must send the same inert headers; nothing checks it (WP-38). Upgrading `@cornerstonejs/dicom-image-loader` means re-making its patch and running the decode matrix (WP-38, WP-69).
+- Reviewer question 13: a separate HMAC key for `parametersHash` — **dropped:** the pre-review's answer (G2-I1) found reusing `K` acceptable, and YGG1 §4.2 already says the next format version that changes the parameters derives `K_h`; a vector change alone is not worth a format version.
+- Clients refusing to write under an epoch older than one seen elsewhere (L19, limit 17) — **done (WP-107):** the crypto worker remembers the highest epoch of any object it was asked to open and refuses to seal under an older one (`epoch-behind`); writes read the keys again and retry, and work stays in its device draft meanwhile. What it compares with is what the same server showed this tab (limit 17 says so).
+- The SDK verifies no output signature of processor-written inputs (limit 20) — **done (WP-107, contracts 1.27.0):** `writtenBy.sealedKey` repeats the key the writer signed when the reader's key is a grant; per-job processors and export workers verify the signature, then open the signed content with the granted key (YGG1 §6.3, "Processors' outputs under a grant"). With WP-100's follow-up: processors verify members' annotation signatures (`signedBy`) as export workers do (`trust.check_member_signature`).
+- Badges and the jobs list name processors from the server's copy (limit 11) — **done (WP-107):** names come from the verified descriptor everywhere (`processors/names.tsx` `useVerifiedDescriptors`, `registeredName`; export workers too), else "Processor <entry> (descriptor not verified)".
+- The manifest edit check is not atomic with publishing (limit 12) — **done (WP-107):** the client sends what it surveyed (`Migration.surveyed`: the tasks and a digest of their live annotations' IDs and revisions); the server recomputes it under the project lock and refuses a stale survey (409 `survey-stale`).
+- A lint rule keeping `@yggdrasil/crypto/testing` out of application code — **done (WP-107):** Biome `noRestrictedImports`, off in test files.
+- Kept key versions (`restore-keys`) have a count limit and no age limit — **dropped:** the five versions exist to undo a mistaken change, which an age limit would make impossible after a holiday; their count bounds storage, and limit 22 already says a kept copy opens with the old secret.
+- Sign-in: stored addresses failing the strict grammar — **dropped:** migration `0015` reported none on any development database and no installation holds real accounts; addresses of absent accounts in `otp_challenges` and job arguments — **dropped:** they live until the challenge purge (minutes to a day), and an HMAC would hide only what the operator receives in the same request; real IPv6 clients and hosts without the userland proxy — deployment (deferred with the release work); spec §9's 6 digits — **done (WP-107):** spec says 8.
+- Caddy's inert headers for a replaced S3 site, and the DICOM image loader's patch on upgrade — deployment and maintenance notes (deferred with the release work; architecture §4.7 and §17 keep them).
 
-**Storage and export**
+**Storage and export** (WP-107: each item done or dropped)
 
-- The orphan sweep selects by `created_at`, so an old pending derived asset can be tombstoned while its creator re-issues the slot: restrict it to complete assets (WP-40).
-- Orphan derived assets (an upload that completed before a revision named it) are never purged (WP-51, WP-52).
-- An input deleted after its export started fails the export when a later lease rewrites a part that held it (WP-54d).
-- The exports list shows a draft another tab is still creating as "Interrupted"; grants list every row of a very large project instead of listing by ID (WP-54f).
-- A liveness hint on `GET /v1/export-worker` (WP-54e).
-- Export tables use the latest exported manifest version's clinical form; encrypted names of older manifest versions appear as IDs; an E2E of region tasks' tables (WP-54g). Asset-level masks are exported without a grid check (WP-57).
-- The privacy notice's DPO items (the DPO, providers, retention, legal bases) are edited in `privacy.mdx`, not build settings like the terms' operator; make them settings if other institutions' installations need it (10 October 2026).
-- Legal texts elsewhere than the landing site (`YGG_TERMS_URL`, `YGG_PRIVACY_URL`), and the notices the terms promise (before a project ends, terms changes) sent by the platform rather than by hand (WP-54).
+- The orphan sweep selects by `created_at` — **done (WP-107):** it tombstones complete derived assets only; pending ones are the abandoned-upload rule's (by when their URLs were last issued).
+- Orphan derived assets are never purged — **done earlier:** `tombstone_orphans` (WP-40) tombstones every complete derived asset no kept revision names a day after it was made, whoever wrote it; checked again in WP-107 (`test_sweep_purges_tombstones_orphans_and_stale_uploads`).
+- An input deleted after its export started fails the export when a later lease rewrites a part — **dropped:** re-packaging would either export data deleted since (against the deletion) or need replacing a stored part; the failure says to start a new export, which is the right outcome.
+- The exports list shows a draft another tab is creating as "Interrupted" — **done (WP-107):** a draft changed in the last two minutes shows "Being created", without Delete, and the list polls; grants list every row of a very large project — **done (WP-107):** up to 300 chosen patients, studies or series are read by ID.
+- A liveness hint on `GET /v1/export-worker` — **done (WP-107):** `seen` and `live` (claims and lease renewals stamp `bundled_export_worker.seen_at`); the workers panel shows "Not running" when it is not live.
+- Export tables use the latest exported manifest version's clinical form; older versions' encrypted names appear as IDs — **dropped:** the current manifest is the only version the verified log vouches for (G2-M7), as the Archive page does; an E2E of region tasks' tables — **dropped:** `tables.py`'s unit tests cover their rows. Asset-level masks without a grid check — **done (WP-107):** a single-frame image's mask must lie on its pixel grid (DICOM Columns × Rows, a picture's stored size).
+- The privacy notice's DPO items as settings — **dropped in favour of the next item:** an institution whose notice differs publishes its own and sets `YGG_PRIVACY_URL`.
+- Legal texts elsewhere than the landing site — **done (WP-107):** `YGG_TERMS_URL`, `YGG_PRIVACY_URL`; the notices the terms promise — **done (WP-107):** the console's "Announce the end" (a project's admins) and "Announce a terms change" (every project's admins, at least 30 days ahead unless the law requires sooner), emailed by the platform and audited (`project.end-notice`, `instance.terms-notice`).
+
+**Processors** (WP-107)
+
+- TotalSegmentator on a body CT and a GPU — owner's action (dataset and machine); `MPLCONFIGDIR` — **done (WP-107)**; job list filters in the URL — **done (WP-107)**.
+- `--jobs` above 1 runs synchronous functions in threads — **dropped:** documented in the SDK README, which is the fix (a function with global state guards it).
+
+**Keys and console** (WP-107)
+
+- A passkey without a key slot — **done (WP-107):** the Passkeys page offers "Unlock keys with it" for a PRF passkey without a slot (while the keys are unlocked); the badge says "Unlocks keys" only for a passkey that has a slot, "Supports unlocking" otherwise.
+- Non-admin members had no page listing the key changes — **done (WP-107):** `/projects/<id>/key-changes`, linked from the project page; projects that leave the list keep their cache — **done (WP-107):** the Projects page forgets the kept index of projects it no longer lists (`forgetUnlisted`; floors, roots and heads stay).
+- A digest of project request notices — **done (WP-107):** a superadmin may get one daily digest instead; user objects shown by short ID in the instance audit — **done (WP-107):** named by email; `ygg-admin reset-identity --remove-passkeys` — **done (WP-107).**
+
+**Follow-ups of later WPs taken up in WP-107**
+
+- WP-100: processors verify members' signatures of their inputs — **done**; statistics and job inputs leave unverified authors out — **done** (statistics say how many); a mark for revisions verified under a retired key — **done** ("Signed with an earlier key"); signed review verdicts — **dropped:** a status is the server's word by design (spec §6), and a verdict signature would be a new YGG1 message, records and checks in every reader for a column the threat model already lists (limit 19).
+- WP-96: verifying a snapshot statement against the signer's historical keys, and an export worker verifying the statement — **dropped:** a snapshot whose signer changed keys is re-made by an admin (YGG1 §6.4 says so), and the export worker would need every entry to recompute the digest while deletions legitimately remove some.
+- WP-101: the access log line's trace ID — **done**; storage client spans — **dropped** until latency analysis needs them; dashboards — the operator's.
+- WP-103: the production smoke loading a catalog plugin — deployment and CI (deferred with the release work).
+- G2 review round 2, R2-I1 — **done (WP-107):** the jobs panel verifies a job's statement against what the server lists (targets, parameters, creator) before showing them, and says when it does not; R2-I2 — **done (WP-107):** a processor's derived asset named by a processor's payload must be signed by that payload's processor.
 
 **Annotation** (WP-106: each item done or dropped)
 
@@ -56,17 +75,6 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 - Merging series across studies — **done (WP-106):** the Merge menu lists the patient's other studies' series; across patients — **dropped:** it would file one patient's images under another; giving both the same pseudonym files them as one patient. Header-only review of NIfTI and NRRD — **done (WP-106):** the review reads headers (a gzipped NIfTI inflated only that far); trailing bytes after compressed or text data are removed at upload without being listed. Matching re-uploads from another device by the server's asset metadata — **done (WP-106) for DICOM:** a series holding some of the instances (by remapped SOP Instance UID) is adopted and only the missing instances go; other formats keep no identity in their metadata and still make new series, and the `ygg` command line does not adopt.
 - De-identification: a cleaned DS/IS kept from UN may be reformatted — **done (WP-106):** kept as its text; AT values read as UN are dropped under Retain Safe Private — **done (WP-106):** kept as tags. Codes in walked (not cleaned) sequences are still removed, and implicit VR private sequences read as UN dropped — **dropped:** removal is the conservative side, nothing reads them, and walking a UN value as items would need an implicit VR parser of our own (WP-72).
 - The wizard preview has samples only for `ygg.volume@1` and `ygg.image2d@1`; plugins could declare their own — **done (WP-106):** `ModalityPlugin.previewSamples` (plugin API 1.1.0); meshes and signals have samples too.
-
-**Processors**
-
-- TotalSegmentator on a public body CT and on a GPU (needs a dataset download: the owner's call); `MPLCONFIGDIR` for the image's Matplotlib warning; job list filters in the URL (WP-65).
-- `--jobs` above 1 runs synchronous functions in threads: functions with global state must guard it (documented; WP-64).
-
-**Keys and console**
-
-- A passkey registered while the keys were locked (or before WP-53) has no key slot, and no page turns a PRF passkey into one; the "Can unlock keys" badge means "has PRF" (WP-53).
-- Non-admin members have no page listing the project's key changes; projects that leave the list without being visited keep their cache (WP-74).
-- A digest of project request notices; user objects shown by short ID in the instance audit; `ygg-admin reset-identity --remove-passkeys` if operators ask (WP-75).
 
 **Deployment and CI**
 
