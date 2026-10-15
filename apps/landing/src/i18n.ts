@@ -75,9 +75,19 @@ const en = {
     preReleaseText:
       "Until an external cryptography review has passed, use only public or synthetic data.",
     shotAlt:
-      "The Yggdrasil workspace on a synthetic contrast CT: the worklist on the left, axial, sagittal and coronal views with crosshairs on a liver lesion and a processor's liver segmentation in green, and the task panel with the proposal to accept or reject.",
+      "A looping video of the Yggdrasil viewer on public data: a chest CT in axial, sagittal and coronal views, swept through the lungs with a processor's lung segmentation in green and blue; its volume rendering turning; a glioblastoma MRI in four sequences scrolled through the tumour; and a dermoscopy lesion outlined point by point with the polygon tool.",
     caption:
-      "The workspace on synthetic anatomy: a contrast CT with a processor's liver segmentation waiting for review.",
+      "The viewer on public data: a CT with a processor's lung segmentation, its volume rendering, a four-sequence brain MRI, and a lesion outlined by hand.",
+    credits: "Images from public research datasets:",
+    datasets: [
+      {
+        name: "LIDC-IDRI",
+        href: "https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX",
+        licence: "CC BY 3.0",
+      },
+      { name: "UPENN-GBM", href: "https://doi.org/10.7937/TCIA.709X-DN49", licence: "CC BY 4.0" },
+      { name: "ISIC Archive", href: "https://www.isic-archive.com/", licence: "CC0" },
+    ],
   },
   privacy: {
     title: "We store data we cannot read",
@@ -111,7 +121,7 @@ const en = {
     browserText:
       "Identifying tags are removed and the patient gets a pseudonym. You review what changes, then every file is encrypted with the project's key.",
     browserSummary: [
-      "PatientName and PatientID are replaced by the pseudonym LIV-014.",
+      "PatientName and PatientID are replaced by the pseudonym CHE-014.",
       "PatientBirthDate and StudyDate are emptied; InstitutionName is removed.",
       "The image and the remaining tags are encrypted with the project's key.",
     ],
@@ -119,7 +129,7 @@ const en = {
     serverText:
       "Ciphertext only. The server sees sizes, counts and timing, never names, pixels or annotations.",
     readable: "Readable",
-    readableValue: "1 series, 128 files, 16.8 MB, uploaded 14:02",
+    readableValue: "1 series, 133 files, 70.0 MB, uploaded 14:02",
     notReadable: "Not readable",
     notReadableValue: "Patient, images, annotations, forms",
   },
@@ -130,22 +140,22 @@ const en = {
       collect: {
         name: "Collect",
         text: "Drop files or folders. The browser groups them into patients, studies and series, removes identifying metadata, shows you what it removed, then encrypts and uploads.",
-        alt: "The upload review for one CT series of 128 files: the patient's name and ID are replaced by the pseudonym LIV-014, four UIDs are replaced and the study date is emptied.",
+        alt: "The upload review for one CT series of 133 files: the patient's name and ID are replaced by the pseudonym CHE-014, seven UIDs are replaced, the study and acquisition dates are emptied and 15 other fields are removed.",
       },
       view: {
         name: "View",
         text: "Volumes open in multiplanar views with crosshairs, a volume rendering and hanging protocols; 2D images and forms open beside them. Decryption happens in the browser.",
-        alt: "The workspace with a synthetic brain MRI study: its four sequences, T1, T1c, T2 and FLAIR, in a two by two grid, each showing a tumour with oedema, and the tumour segmentation task.",
+        alt: "The workspace with a public brain MRI study of a glioblastoma: its four sequences, T1, T1c, T2 and FLAIR, in a two by two grid, each showing a tumour with oedema, and the tumour segmentation task.",
       },
       annotate: {
         name: "Annotate",
         text: "The project's tasks sit next to the image: choices, scales, measurements, shapes and segmentations, each with its guideline. Work saves itself, and reviewers accept or correct it.",
-        alt: "A synthetic photo of a pigmented skin lesion with its outline drawn as a polygon, and the task panel showing the outline submitted.",
+        alt: "A dermoscopy image of a pigmented skin lesion with its outline drawn as a polygon, and the task panel listing the outline.",
       },
       process: {
         name: "Process",
         text: "Processors, your models on your machines, claim jobs over HTTPS, decrypt only the inputs they are granted, and post results as proposals for people to review.",
-        alt: "The Processors page: a registered liver segmentation processor with per-job access, and its job on a CT series, succeeded.",
+        alt: "The Processors page: a registered lung segmentation processor with per-job access, and its job on a CT series, succeeded.",
       },
       export: {
         name: "Export",
@@ -156,27 +166,27 @@ const en = {
   },
   modalities: {
     title: "Modalities and annotation types",
-    lede: "Modalities and annotation types are plugins with a public contract, so new ones do not change the core. These pictures are the app on synthetic anatomy.",
+    lede: "Modalities and annotation types are plugins with a public contract, so new ones do not change the core. These pictures are the app on public research data.",
     shots: {
       ctMpr: {
         title: "CT in three planes",
-        text: "A contrast CT of the chest and abdomen, crosshairs on a liver lesion, a processor's liver segmentation overlaid.",
-        alt: "Axial, sagittal and coronal views of a synthetic contrast CT, with the liver shown in green and a lesion in red.",
+        text: "A chest CT, crosshairs in the right lung, a processor's lung segmentation overlaid.",
+        alt: "Axial, sagittal and coronal views of a chest CT, with the right lung shown in green and the left in blue.",
       },
       ct3d: {
         title: "Volume rendering",
-        text: "The same CT rendered in 3D: bones and contrast-filled vessels.",
-        alt: "A volume rendering of the synthetic CT showing the spine, ribs and contrast-filled heart and aorta.",
+        text: "The same CT rendered in 3D.",
+        alt: "A volume rendering of the chest CT showing the spine and ribs.",
       },
       brainGrid: {
         title: "Brain MRI, four sequences",
         text: "T1, T1 with contrast, T2 and FLAIR side by side, navigation linked.",
-        alt: "Four synthetic brain MRI sequences in a two by two grid, each showing a tumour with oedema in the right hemisphere.",
+        alt: "Four brain MRI sequences of a glioblastoma in a two by two grid, each showing the tumour and its oedema.",
       },
       photo: {
-        title: "Clinical photos",
-        text: "Photos and other 2D images, with shapes drawn on them.",
-        alt: "A synthetic photo of a pigmented skin lesion with its outline.",
+        title: "Photos and dermoscopy",
+        text: "Photos, dermoscopy and other 2D images, with shapes drawn on them.",
+        alt: "A dermoscopy image of a pigmented skin lesion with its outline.",
       },
     },
     modalitiesTitle: "Modalities",
@@ -303,9 +313,19 @@ const it: Dictionary = {
     preReleaseText:
       "Finché una revisione crittografica esterna non sarà superata, usa solo dati pubblici o sintetici.",
     shotAlt:
-      "L'area di lavoro di Yggdrasil su una TC con contrasto sintetica: la worklist a sinistra, le viste assiale, sagittale e coronale con il mirino su una lesione epatica e la segmentazione del fegato di un processore in verde, e il pannello dell'attività con la proposta da accettare o rifiutare.",
+      "Un video in loop del visualizzatore di Yggdrasil su dati pubblici: una TC del torace nelle viste assiale, sagittale e coronale, percorsa attraverso i polmoni con la segmentazione dei polmoni di un processore in verde e blu; il suo rendering volumetrico che ruota; una RM cerebrale di un glioblastoma in quattro sequenze, scorsa attraverso il tumore; e una lesione dermatoscopica contornata punto per punto con lo strumento poligono.",
     caption:
-      "L'area di lavoro su anatomia sintetica: una TC con contrasto con la segmentazione del fegato di un processore in attesa di revisione.",
+      "Il visualizzatore su dati pubblici: una TC con la segmentazione dei polmoni di un processore, il suo rendering volumetrico, una RM cerebrale in quattro sequenze e una lesione contornata a mano.",
+    credits: "Immagini da dataset di ricerca pubblici:",
+    datasets: [
+      {
+        name: "LIDC-IDRI",
+        href: "https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX",
+        licence: "CC BY 3.0",
+      },
+      { name: "UPENN-GBM", href: "https://doi.org/10.7937/TCIA.709X-DN49", licence: "CC BY 4.0" },
+      { name: "ISIC Archive", href: "https://www.isic-archive.com/", licence: "CC0" },
+    ],
   },
   privacy: {
     title: "Conserviamo dati che non possiamo leggere",
@@ -339,7 +359,7 @@ const it: Dictionary = {
     browserText:
       "I tag identificativi vengono rimossi e il paziente riceve uno pseudonimo. Rivedi cosa cambia, poi ogni file viene cifrato con la chiave del progetto.",
     browserSummary: [
-      "PatientName e PatientID sono sostituiti dallo pseudonimo LIV-014.",
+      "PatientName e PatientID sono sostituiti dallo pseudonimo CHE-014.",
       "PatientBirthDate e StudyDate vengono svuotati; InstitutionName viene rimosso.",
       "L'immagine e i tag rimanenti vengono cifrati con la chiave del progetto.",
     ],
@@ -347,7 +367,7 @@ const it: Dictionary = {
     serverText:
       "Solo dati cifrati. Il server vede dimensioni, conteggi e tempi, mai nomi, pixel o annotazioni.",
     readable: "Leggibile",
-    readableValue: "1 serie, 128 file, 16,8 MB, caricata alle 14:02",
+    readableValue: "1 serie, 133 file, 70,0 MB, caricata alle 14:02",
     notReadable: "Non leggibile",
     notReadableValue: "Paziente, immagini, annotazioni, moduli",
   },
@@ -358,22 +378,22 @@ const it: Dictionary = {
       collect: {
         name: "Raccogli",
         text: "Trascina file o cartelle. Il browser li raggruppa in pazienti, studi e serie, rimuove i metadati identificativi, ti mostra cosa ha rimosso, poi cifra e carica.",
-        alt: "La revisione del caricamento di una serie TC di 128 file: il nome e l'ID del paziente sono sostituiti dallo pseudonimo LIV-014, quattro UID sono sostituiti e la data dello studio è svuotata.",
+        alt: "La revisione del caricamento di una serie TC di 133 file: il nome e l'ID del paziente sono sostituiti dallo pseudonimo CHE-014, sette UID sono sostituiti, le date dello studio e dell'acquisizione sono svuotate e altri 15 campi sono rimossi.",
       },
       view: {
         name: "Visualizza",
         text: "I volumi si aprono in viste multiplanari con mirino, un rendering volumetrico e hanging protocol; immagini 2D e moduli si aprono accanto. La decifratura avviene nel browser.",
-        alt: "L'area di lavoro con uno studio RM cerebrale sintetico: le sue quattro sequenze, T1, T1c, T2 e FLAIR, in una griglia due per due, ognuna con un tumore con edema, e l'attività di segmentazione del tumore.",
+        alt: "L'area di lavoro con uno studio RM cerebrale pubblico di un glioblastoma: le sue quattro sequenze, T1, T1c, T2 e FLAIR, in una griglia due per due, ognuna con un tumore con edema, e l'attività di segmentazione del tumore.",
       },
       annotate: {
         name: "Annota",
         text: "Le attività del progetto stanno accanto all'immagine: scelte, scale, misure, forme e segmentazioni, ognuna con le sue linee guida. Il lavoro si salva da solo, e i revisori lo accettano o lo correggono.",
-        alt: "Una foto sintetica di una lesione cutanea pigmentata con il contorno tracciato come poligono, e il pannello dell'attività che mostra il contorno inviato.",
+        alt: "Un'immagine dermatoscopica di una lesione cutanea pigmentata con il contorno tracciato come poligono, e il pannello dell'attività che elenca il contorno.",
       },
       process: {
         name: "Elabora",
         text: "I processori, i tuoi modelli sulle tue macchine, prendono in carico i job via HTTPS, decifrano solo gli input a cui hanno accesso e pubblicano i risultati come proposte da revisionare.",
-        alt: "La pagina Processori: un processore di segmentazione del fegato registrato con accesso per singolo job, e il suo job su una serie TC, completato.",
+        alt: "La pagina Processori: un processore di segmentazione dei polmoni registrato con accesso per singolo job, e il suo job su una serie TC, completato.",
       },
       export: {
         name: "Esporta",
@@ -384,27 +404,27 @@ const it: Dictionary = {
   },
   modalities: {
     title: "Modalità e tipi di annotazione",
-    lede: "Modalità e tipi di annotazione sono plugin con un contratto pubblico, quindi aggiungerne di nuovi non cambia il nucleo. Queste immagini sono l'app su anatomia sintetica.",
+    lede: "Modalità e tipi di annotazione sono plugin con un contratto pubblico, quindi aggiungerne di nuovi non cambia il nucleo. Queste immagini sono l'app su dati di ricerca pubblici.",
     shots: {
       ctMpr: {
         title: "TC in tre piani",
-        text: "Una TC con contrasto di torace e addome, mirino su una lesione epatica, la segmentazione del fegato di un processore sovrapposta.",
-        alt: "Viste assiale, sagittale e coronale di una TC con contrasto sintetica, con il fegato in verde e una lesione in rosso.",
+        text: "Una TC del torace, mirino nel polmone destro, la segmentazione dei polmoni di un processore sovrapposta.",
+        alt: "Viste assiale, sagittale e coronale di una TC del torace, con il polmone destro in verde e il sinistro in blu.",
       },
       ct3d: {
         title: "Rendering volumetrico",
-        text: "La stessa TC resa in 3D: ossa e vasi riempiti di contrasto.",
-        alt: "Un rendering volumetrico della TC sintetica che mostra la colonna vertebrale, le costole, il cuore e l'aorta riempiti di contrasto.",
+        text: "La stessa TC resa in 3D.",
+        alt: "Un rendering volumetrico della TC del torace che mostra la colonna vertebrale e le costole.",
       },
       brainGrid: {
         title: "RM cerebrale, quattro sequenze",
         text: "T1, T1 con contrasto, T2 e FLAIR affiancate, con navigazione collegata.",
-        alt: "Quattro sequenze RM cerebrali sintetiche in una griglia due per due, ognuna con un tumore con edema nell'emisfero destro.",
+        alt: "Quattro sequenze RM cerebrali di un glioblastoma in una griglia due per due, ognuna con il tumore e il suo edema.",
       },
       photo: {
-        title: "Foto cliniche",
-        text: "Foto e altre immagini 2D, con forme disegnate sopra.",
-        alt: "Una foto sintetica di una lesione cutanea pigmentata con il suo contorno.",
+        title: "Foto e dermatoscopie",
+        text: "Foto, dermatoscopie e altre immagini 2D, con forme disegnate sopra.",
+        alt: "Un'immagine dermatoscopica di una lesione cutanea pigmentata con il suo contorno.",
       },
     },
     modalitiesTitle: "Modalità",

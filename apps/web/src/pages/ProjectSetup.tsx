@@ -351,7 +351,7 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
         <FormattedMessage {...messages.back} />
       </Link>
       <header className="flex flex-wrap items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-1.5">
           <h1 className="text-2xl font-semibold">
             <FormattedMessage {...titleMessage} values={{ title: project.title }} />
           </h1>

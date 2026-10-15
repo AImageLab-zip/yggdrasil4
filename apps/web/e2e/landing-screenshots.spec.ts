@@ -1,38 +1,45 @@
 /**
- * The landing page's pictures (WP-109, spec §16): the workspace on synthetic anatomy
- * (`scripts/seed/anatomy.ts`), captured from the E2E stack, never from real patient data.
+ * The landing page's pictures and its hero video (WP-109, spec §16), captured from the E2E stack
+ * on public research data whose licences allow reuse, credited on the page (`hero.credits` in
+ * `apps/landing/src/i18n.ts`):
  *
- * A fresh project gets a contrast CT, a four-sequence brain MRI and a skin photo, uploaded
- * through the real ingest (the CT's review screen is one picture) or the API (the photo); a
- * registered processor proposes a liver segmentation. The spec then writes WebP files to
- * `apps/landing/src/assets/screenshots/` (ImageMagick's `magick` converts them). It only runs when
- * asked:
+ * - `ct/LIDC-IDRI-0001/`: a chest CT of TCIA's LIDC-IDRI (CC BY 3.0,
+ *   https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX);
+ * - `mr-brain/UPENN-GBM-00003/{t1,t1post,t2,flair}/`: a glioblastoma MRI of TCIA's UPENN-GBM
+ *   (CC BY 4.0, https://doi.org/10.7937/TCIA.709X-DN49);
+ * - `dermatology/ISIC_0000002/ISIC_0000002.jpg`: a dermoscopy image of the ISIC Archive (CC0).
  *
- *   YGG_LANDING_SCREENSHOT=1 pnpm --filter @yggdrasil/web exec playwright test landing-screenshots
+ * `YGG_LANDING_DATA` names the folder that holds them, in that layout (the MRI's sequences are
+ * filed as one study first: the collection files them under a study each). A fresh project gets the
+ * CT and the MRI through the real ingest (the CT's review screen is one picture) and the photo
+ * through the API; a registered processor proposes the lungs (derived by `landing-data.py`). The
+ * hero's video is four shots of the viewer, recorded frame by frame and cross-faded by ffmpeg: the
+ * CT swept through with the proposal, its volume rendering turned, the MRI scrolled through the
+ * tumour, and the lesion outlined with the polygon tool (along `landing-data.py`'s outline). The
+ * spec writes the video (WebM and MP4) and WebP pictures (converted by ImageMagick's `magick`) to
+ * `apps/landing/src/assets/screenshots/`. It only runs when asked:
+ *
+ *   YGG_LANDING_SCREENSHOT=1 YGG_LANDING_DATA=<folder> \
+ *     pnpm --filter @yggdrasil/web exec playwright test landing-screenshots
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { VolumeGeometry } from "@yggdrasil/specs";
 import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
-import {
-  brainMr,
-  CHEST_CT,
-  chestCt,
-  chestCtVolume,
-  chestSegment,
-  LESION_PHOTO,
-  lesionOutline,
-  lesionPhoto,
-} from "../../../scripts/seed/anatomy.ts";
-import { newUid, synthPng } from "../../../scripts/seed/synthetic.ts";
 import { FreshProject } from "./fresh.ts";
 import { operatorSql, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { volumeLoaded } from "./phantom.ts";
-import { enableViewerHooks, volumeHook } from "./viewer.ts";
+import { enableViewerHooks, viewerHook, volumeHook } from "./viewer.ts";
 
 const OUTPUT = new URL("../../landing/src/assets/screenshots/", import.meta.url).pathname;
-const TITLE = "Showcase: synthetic anatomy";
+const ROOT = new URL("../../../", import.meta.url).pathname;
+const DATA = process.env.YGG_LANDING_DATA ?? "";
+const CT = `${DATA}/ct/LIDC-IDRI-0001`;
+const BRAIN = `${DATA}/mr-brain/UPENN-GBM-00003`;
+const PHOTO = `${DATA}/dermatology/ISIC_0000002/ISIC_0000002.jpg`;
+const TITLE = "Showcase: public research data";
 const LABELMAP = "ygg.segmentation.labelmap@1";
 const POLYGON = "ygg.geometry.polygon@1";
 
@@ -65,7 +72,7 @@ const MANIFEST = JSON.stringify({
     {
       id: "photo",
       plugin: "ygg.image2d@1",
-      name: "Clinical photo",
+      name: "Dermoscopy",
       formats: ["png", "jpeg"],
       deid: { profile: "strip-metadata" },
       layout: "single",
@@ -82,20 +89,20 @@ const MANIFEST = JSON.stringify({
       config: {
         options: [
           { id: "normal", name: "Normal" },
-          { id: "focal", name: "Focal liver lesion" },
+          { id: "nodule", name: "Pulmonary nodule" },
         ],
       },
     },
     {
-      id: "liver",
-      name: "Liver segmentation",
+      id: "lungs",
+      name: "Lung segmentation",
       type: LABELMAP,
       level: "series",
       modality: "ct",
       config: {
         labels: [
-          { id: "liver", name: "Liver", color: "#30A46C" },
-          { id: "lesion", name: "Lesion", color: "#E5484D" },
+          { id: "right", name: "Right lung", color: "#30A46C" },
+          { id: "left", name: "Left lung", color: "#0091FF" },
         ],
       },
     },
@@ -123,27 +130,27 @@ const MANIFEST = JSON.stringify({
   ],
   processors: [
     {
-      id: "liver-seg",
+      id: "lung-seg",
       trigger: "manual",
       access: "per-job",
-      outputs: [{ output: "liver", task: "liver" }],
+      outputs: [{ output: "lungs", task: "lungs" }],
     },
   ],
 });
 
 const DESCRIPTOR = {
-  id: "ygg.liver-seg",
+  id: "ygg.lung-seg",
   version: "1.0.0",
-  name: "Liver segmentation",
+  name: "Lung segmentation",
   inputs: { level: "series", modalities: ["ygg.volume@1"] },
-  outputs: [{ id: "liver", type: LABELMAP, labels: ["liver", "lesion"] }],
+  outputs: [{ id: "lungs", type: LABELMAP, labels: ["right", "left"] }],
   triggers: ["manual"],
   access: "per-job",
 };
 
 test.skip(
-  !process.env.YGG_LANDING_SCREENSHOT,
-  "set YGG_LANDING_SCREENSHOT=1 to refresh the pictures",
+  !process.env.YGG_LANDING_SCREENSHOT || !DATA,
+  "set YGG_LANDING_SCREENSHOT=1 and YGG_LANDING_DATA to refresh the pictures",
 );
 
 test.use({ viewport: { width: 1600, height: 1000 }, colorScheme: "dark" });
@@ -188,13 +195,110 @@ async function picture(
 /** The page's main column, under the header (which names the test account). */
 const COLUMN: Clip = { x: 320, y: 56, width: 960, height: 760 };
 
-/** Writes `files` under the test's output directory and returns their paths. */
-function written(dir: string, prefix: string, files: Uint8Array[]): string[] {
-  return files.map((bytes, i) => {
-    const path = `${dir}/${prefix}-${String(i).padStart(3, "0")}.dcm`;
-    writeFileSync(path, bytes);
-    return path;
-  });
+/** The files in `folder`, sorted. */
+function files(folder: string): string[] {
+  return readdirSync(folder)
+    .sort()
+    .map((name) => `${folder}/${name}`);
+}
+
+/** Runs a command of `landing-data.py` and returns what it printed. */
+function landingData(...args: string[]): string {
+  return execFileSync(
+    "uv",
+    ["run", "--with", "scipy", "python", "apps/web/e2e/landing-data.py", ...args],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+}
+
+/** One shot of the hero's video: a folder of PNG frames `000.png`…, at 30 per second. */
+interface Shot {
+  readonly dir: string;
+  frames: number;
+}
+
+/**
+ * Starts shot `name` of the hero's video, in the workspace's viewer region, and returns a function
+ * that takes a frame once the viewer has drawn (held for `repeat` frames).
+ */
+async function record(
+  page: Page,
+  shots: Shot[],
+  dir: string,
+  name: string,
+): Promise<(repeat?: number, settle?: number) => Promise<void>> {
+  const shot: Shot = { dir: `${dir}/${name}`, frames: 0 };
+  mkdirSync(shot.dir, { recursive: true });
+  shots.push(shot);
+  const clip = (await page.getByRole("main", { name: "Viewer" }).boundingBox()) ?? undefined;
+  const file = (n: number) => `${shot.dir}/${String(n).padStart(3, "0")}.png`;
+  return async (repeat = 1, settle = 80) => {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await page.waitForTimeout(settle);
+    const first = file(shot.frames);
+    await page.screenshot({ path: first, clip });
+    shot.frames++;
+    for (let i = 1; i < repeat; i++) copyFileSync(first, file(shot.frames++));
+  };
+}
+
+/** Where a cosine sweep of `amplitude` steps is at frame `frame` of `frames`: 0, out, back to 0. */
+const sweep = (amplitude: number, frames: number, frame: number) =>
+  Math.round((amplitude * (1 - Math.cos((2 * Math.PI * frame) / frames))) / 2);
+
+/**
+ * Encodes `shots` as the hero's looping video, cross-faded one into the next and the last back
+ * into the first frame, so the loop has no seam: `<name>.webm` (VP9) and `<name>.mp4` (H.264, for
+ * Safari), with the first frame as its poster (`<name>.webp`).
+ */
+function montage(shots: readonly Shot[], name: string): void {
+  const FADE = 0.5;
+  const [first] = shots;
+  if (!first) throw new Error("no shots");
+  const [w, h] = execFileSync("magick", ["identify", "-format", "%w %h", `${first.dir}/000.png`], {
+    encoding: "utf8",
+  })
+    .split(" ")
+    .map((n) => Math.floor(Number(n) / 2) * 2);
+  const durations = [...shots.map(({ frames }) => frames / 30), FADE + 0.1];
+  const inputs = [
+    ...shots.flatMap(({ dir }) => ["-framerate", "30", "-i", `${dir}/%03d.png`]),
+    ...["-framerate", "30", "-loop", "1", "-t", String(FADE + 0.1), "-i", `${first.dir}/000.png`],
+  ];
+  const filters = durations.map(
+    (_, i) => `[${i}:v]scale=${w}:${h}:flags=lanczos,setsar=1,format=yuv420p[s${i}]`,
+  );
+  let last = "s0";
+  let end = durations[0] ?? 0;
+  for (let i = 1; i < durations.length; i++) {
+    const offset = end - FADE;
+    filters.push(
+      `[${last}][s${i}]xfade=transition=fade:duration=${FADE}:offset=${offset.toFixed(3)}[x${i}]`,
+    );
+    last = `x${i}`;
+    end = offset + (durations[i] ?? 0);
+  }
+  filters.push(`[${last}]trim=end=${(end - 0.1).toFixed(3)}[out]`);
+  const encode = (codec: string[], file: string) =>
+    execFileSync("ffmpeg", [
+      "-y",
+      ...inputs,
+      ...["-filter_complex", filters.join(";"), "-map", "[out]", "-an", "-r", "30"],
+      ...codec,
+      `${OUTPUT}${file}`,
+    ]);
+  encode(["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-row-mt", "1"], `${name}.webm`);
+  encode(
+    ["-c:v", "libx264", "-crf", "26", "-preset", "veryslow", "-movflags", "+faststart"],
+    `${name}.mp4`,
+  );
+  execFileSync("magick", [
+    `${first.dir}/000.png`,
+    ...["-strip", "-quality", "80", "-define", "webp:method=6"],
+    `${OUTPUT}${name}.webp`,
+  ]);
 }
 
 /** Uploads `paths` (one patient) through the upload page, naming the patient `pseudonym`. */
@@ -229,7 +333,12 @@ async function upload(
   }
   await beforeStart?.();
   await page.locator('[data-guide="upload-start"]').click();
-  await expect(status).toHaveText("Upload complete.", { timeout: 180_000 });
+  await expect(status).toHaveAttribute("data-phase", /done|stopped/, { timeout: 300_000 });
+  if ((await status.getAttribute("data-phase")) === "stopped") {
+    throw new Error(
+      `upload of ${pseudonym} stopped: ${await page.locator('[data-guide="upload-progress"]').innerText()}`,
+    );
+  }
 }
 
 /** Opens the workspace with every patient and study expanded. */
@@ -278,45 +387,38 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
 
   const { project, sites } = await FreshProject.createActive("showcase", MANIFEST, ["Modena"]);
   operatorSql("UPDATE projects SET title = %s WHERE id = %s", [TITLE, project.id]);
-  await project.registerProcessor("liver-seg", DESCRIPTOR);
+  await project.registerProcessor("lung-seg", DESCRIPTOR);
 
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
 
   await test.step("upload the CT; the review screen shows what de-identification removed", async () => {
-    const ct = chestCt("Rossi^Maria", {
-      patientId: "MRN-0042-7781",
-      studyUid: newUid(),
-      studyDate: "20260312",
-    });
-    await upload(page, project, written(dir, "ct", ct.files), "LIV-014", async () => {
+    await upload(page, project, files(CT), "CHE-014", async () => {
       await noTour(page);
       await picture(page, "upload-review", dir, { clip: { ...COLUMN, y: 330, height: 520 } });
     });
   });
 
   await test.step("upload the brain MRI", async () => {
-    const studyUid = newUid();
-    const files = (
-      [
-        ["t1", "AX T1"],
-        ["t1c", "AX T1C POST"],
-        ["t2", "AX T2"],
-        ["flair", "AX T2 FLAIR"],
-      ] as const
-    ).flatMap(
-      ([sequence, description]) =>
-        brainMr("Bianchi^Luca", sequence, {
-          description,
-          studyUid,
-          patientId: "MRN-0042-9120",
-          studyDate: "20260407",
-        }).files,
+    const study = `${dir}/brain`;
+    landingData(
+      "one-study",
+      study,
+      `${BRAIN}/t1=AX T1`,
+      `${BRAIN}/t1post=AX T1C POST`,
+      `${BRAIN}/t2=SAG T2`,
+      `${BRAIN}/flair=AX FLAIR`,
     );
-    await upload(page, project, written(dir, "brain", files), "NEU-007");
+    await upload(
+      page,
+      project,
+      [0, 1, 2, 3].flatMap((i) => files(`${study}/${i}`)),
+      "NEU-007",
+    );
   });
 
-  await test.step("the photo and its outline, through the API", async () => {
+  let photoSeries = "";
+  await test.step("the dermoscopy image, through the API", async () => {
     const created = await project.createSeries(
       sites.get("Modena") ?? "",
       "DER-031",
@@ -325,48 +427,41 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
       undefined,
       {
         study: { timepoint: "baseline", label: "baseline" },
-        series: { description: "Pigmented lesion, left shoulder" },
+        series: { description: "Pigmented lesion, dermoscopy" },
       },
     );
-    const asset = await project.uploadAsset(created.series, lesionPhoto(), {
+    const [width, height] = execFileSync("magick", ["identify", "-format", "%w %h", PHOTO], {
+      encoding: "utf8",
+    })
+      .split(" ")
+      .map(Number);
+    await project.uploadAsset(created.series, readFileSync(PHOTO), {
       kind: "asset",
-      format: "png",
-      mediaType: "image/png",
-      image: { width: LESION_PHOTO.width, height: LESION_PHOTO.height },
+      format: "jpeg",
+      mediaType: "image/jpeg",
+      image: { width: width ?? 0, height: height ?? 0 },
     });
-    await project.annotate(
-      "outline@1",
-      POLYGON,
-      { kind: "asset", id: asset },
-      {
-        body: { label: "lesion" },
-        selector: { space: "pixel", geometry: { type: "Polygon", coordinates: [lesionOutline()] } },
-      },
-    );
+    photoSeries = created.series;
   });
 
   await openWorkspace(page, project);
-  await page.locator('[data-guide="worklist-series"]').filter({ hasText: /chest/ }).click();
+  await page
+    .locator('[data-guide="worklist-series"]')
+    .filter({ hasText: /images/ })
+    .first()
+    .click();
   await noTour(page);
   await volumeLoaded(page);
   const ctId = new URL(page.url()).searchParams.get("item") ?? "";
+  const geometry = (await project.seriesMeta(ctId)).geometry as VolumeGeometry;
 
-  await test.step("a processor proposes the liver and the lesion", async () => {
-    const meta = await project.seriesMeta(ctId);
-    const geometry = meta.geometry as Parameters<typeof indexToWorld>[0];
-    const [I, J, K] = geometry.dimensions;
-    const voxels = new Uint8Array(I * J * K);
-    for (let k = 0; k < K; k++) {
-      for (let j = 0; j < J; j++) {
-        for (let i = 0; i < I; i++) {
-          const [x, y, z] = indexToWorld(geometry, [i, j, k]);
-          voxels[i + I * (j + J * k)] = chestSegment(x, y, z);
-        }
-      }
-    }
+  await test.step("a processor proposes the lungs", async () => {
+    writeFileSync(`${dir}/geometry.json`, JSON.stringify(geometry));
+    landingData("lungs", CT, `${dir}/geometry.json`, `${dir}/lungs.raw`);
+    const voxels = new Uint8Array(readFileSync(`${dir}/lungs.raw`));
     await project.propose(
       testInfo.outputPath("proposal.json"),
-      "liver@1",
+      "lungs@1",
       LABELMAP,
       ctId,
       await writeLabelmap({ geometry, voxels }),
@@ -374,8 +469,8 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
         body: {
           mask: { asset: assetId, encoding: "nifti+gzip" },
           segments: [
-            { value: 1, label: "liver" },
-            { value: 2, label: "lesion" },
+            { value: 1, label: "right" },
+            { value: 2, label: "left" },
           ],
         },
         selector: { space: "voxel", frameOfReference: "series" },
@@ -384,23 +479,50 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
   });
 
   const viewer = page.locator('[data-guide="volume-viewer"]');
-  await test.step("the CT in MPR, crosshairs on the liver lesion, the proposal shown", async () => {
+  const shots: Shot[] = [];
+  // A point in the right lung, a little above the middle of the lungs.
+  const [I, J, K] = geometry.dimensions;
+  const target: [number, number, number] = [
+    ...indexToWorld(geometry, [I * 0.32, J * 0.45, K * 0.62]),
+  ];
+  await test.step("the CT in MPR, crosshairs in the right lung, the proposal shown", async () => {
     await page.reload();
     await unlockWithDeviceKey(page, project.admin.device).catch(() => undefined);
     await volumeLoaded(page);
     // A press near a reference line drags it, so each click lands away from them: first the
-    // axial plane down to the lesion from the coronal view, then the other two from the axial.
+    // axial plane down to the target from the coronal view, then the other two from the axial.
     const hook = volumeHook(page, ctId);
-    await crosshairsAt(page, ctId, "coronal", [-60, (await hook.focalPoint("coronal"))[1], -82]);
-    await expect.poll(async () => (await hook.focalPoint("axial"))[2]).toBeCloseTo(-82, -1);
-    await crosshairsAt(page, ctId, "axial", [-82, -20, -82]);
-    await expect.poll(async () => (await hook.focalPoint("sagittal"))[0]).toBeCloseTo(-82, -1);
-    const proposal = page.locator('[data-guide="task-liver"] [data-guide="labelmap-proposal"]');
+    await crosshairsAt(page, ctId, "coronal", [
+      target[0],
+      (await hook.focalPoint("coronal"))[1],
+      target[2],
+    ]);
+    await expect.poll(async () => (await hook.focalPoint("axial"))[2]).toBeCloseTo(target[2], -1);
+    await crosshairsAt(page, ctId, "axial", target);
+    await expect
+      .poll(async () => (await hook.focalPoint("sagittal"))[0])
+      .toBeCloseTo(target[0], -1);
+    const proposal = page.locator('[data-guide="task-lungs"] [data-guide="labelmap-proposal"]');
     await proposal.locator('[data-guide="labelmap-proposal-show"]').click();
     await page.mouse.move(0, 0);
     await page.waitForTimeout(1500);
-    await picture(page, "workspace-ct", dir);
     await picture(page, "ct-mpr", dir, { clip: (await viewer.boundingBox()) ?? undefined });
+  });
+
+  await test.step("video: the axial view swept up through the lungs and back", async () => {
+    const frame = await record(page, shots, dir, "ct");
+    const [x, y] = await volumeHook(page, ctId).clientPoint("axial", target);
+    await page.mouse.move(x, y);
+    // A wheel notch moves one slice; up is towards the head.
+    const FRAMES = 120;
+    for (let index = 0; index < FRAMES; index++) {
+      const step = sweep(40, FRAMES, index) - (index === 0 ? 0 : sweep(40, FRAMES, index - 1));
+      for (let notch = 0; notch < Math.abs(step); notch++) {
+        await page.mouse.wheel(0, -Math.sign(step) * 100);
+      }
+      await frame();
+    }
+    await page.mouse.move(0, 0);
   });
 
   await test.step("the CT with a volume rendering", async () => {
@@ -410,6 +532,21 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
     await page.waitForTimeout(6000);
     await page.mouse.move(0, 0);
     await picture(page, "ct-3d", dir, { clip: await quarter(viewer, 1, 1) });
+  });
+
+  await test.step("video: the volume rendering turned", async () => {
+    const frame = await record(page, shots, dir, "ct-3d");
+    const box = await quarter(viewer, 1, 1);
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x - 120, y);
+    await page.mouse.down();
+    // A drag rotates the camera; the software renderer takes a while per frame.
+    for (let index = 0; index < 90; index++) {
+      await page.mouse.move(x - 120 + index * 3, y, { steps: 2 });
+      await frame(1, 250);
+    }
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
   });
 
   await test.step("the brain MRI in its four-sequence hanging protocol", async () => {
@@ -425,23 +562,80 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
       await expect(cell.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
         "data-loaded",
         "true",
-        { timeout: 60_000 },
+        { timeout: 300_000 },
       );
     }
     await noTour(page);
+    // Up from the middle slice to the tumour, 24 mm higher; the cells follow the T1's slice.
+    const t1 = (await protocol.locator('[data-guide="hanging-cell"]').first().boundingBox()) ?? {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    };
+    await page.mouse.move(t1.x + t1.width / 2, t1.y + t1.height / 2);
+    for (let notch = 0; notch < 24; notch++) await page.mouse.wheel(0, -100);
+    await page.mouse.move(0, 0);
     await page.waitForTimeout(1500);
     await picture(page, "workspace-brain", dir);
     await picture(page, "brain-grid", dir, { clip: (await protocol.boundingBox()) ?? undefined });
   });
 
-  await test.step("the skin photo with its outline", async () => {
+  await test.step("video: the four sequences scrolled through the tumour", async () => {
+    const t1 = page.locator('[data-guide="hanging-cell"]').first();
+    const box = (await t1.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let notch = 0; notch < 12; notch++) await page.mouse.wheel(0, 100);
+    const frame = await record(page, shots, dir, "mri");
+    const FRAMES = 90;
+    for (let index = 0; index < FRAMES; index++) {
+      const step = sweep(26, FRAMES, index) - (index === 0 ? 0 : sweep(26, FRAMES, index - 1));
+      for (let notch = 0; notch < Math.abs(step); notch++) {
+        await page.mouse.wheel(0, -Math.sign(step) * 100);
+      }
+      await frame(1, 150);
+    }
+    await page.mouse.move(0, 0);
+  });
+
+  await test.step("video: the lesion outlined with the polygon tool", async () => {
     await openWorkspace(page, project);
     await page
       .locator('[data-guide="worklist-series"]')
-      .filter({ hasText: /lesion/ })
+      .filter({ hasText: /dermoscopy/ })
       .click();
     await noTour(page);
-    await page.waitForTimeout(3000);
+    await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
+      "data-state",
+      "ready",
+      { timeout: 30_000 },
+    );
+    await page.waitForTimeout(1000);
+    const frame = await record(page, shots, dir, "photo");
+    await frame(12);
+    const hook = viewerHook(page, photoSeries);
+    const ring = (JSON.parse(landingData("outline", PHOTO, "48")) as [number, number][]).slice(
+      0,
+      -1,
+    );
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("g");
+    for (const vertex of ring) {
+      const [x, y] = await hook.clientPointOfImage(vertex);
+      await page.mouse.click(x, y);
+      await frame(2);
+    }
+    await page.keyboard.press("Enter");
+    await page.mouse.move(0, 0);
+    await expect(page.locator('[data-guide="save-state"]').first()).toHaveText(
+      "All changes saved.",
+      { timeout: 30_000 },
+    );
+    await frame(36);
+    montage(shots, "hero");
+  });
+
+  await test.step("the skin photo with its outline", async () => {
     await picture(page, "workspace-photo", dir);
     // The photo alone: the viewer letterboxes it at its 4:3 aspect.
     const box = await page.locator('[data-guide="stack-viewer"]').boundingBox();
@@ -486,21 +680,13 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
   }
 
   await test.step("a slice of the CT, for the privacy diagram", async () => {
-    const { size, slices, thickness } = CHEST_CT;
-    const voxels = chestCtVolume();
-    const k = Math.round(-82 / thickness + slices / 2);
-    const grey = (hu: number) =>
-      Math.max(0, Math.min(255, Math.round(((hu - 40) / 400 + 0.5) * 255)));
-    const png = synthPng({ width: size, height: size, colourType: 0, bitDepth: 8 }, (x, y) => [
-      grey(voxels[(k * size + y) * size + x] ?? -1024),
-    ]);
-    writeFileSync(`${dir}/ct-slice.png`, png);
+    landingData("slice", CT, String(target[2]), `${dir}/ct-slice.png`);
     execFileSync("magick", [
       `${dir}/ct-slice.png`,
       "-gravity",
       "center",
       "-crop",
-      "220x220+0-6",
+      "420x420+0-10",
       "-resize",
       "208x",
       "-quality",

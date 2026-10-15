@@ -17,8 +17,8 @@ const m = t(Astro.props.lang).flow;
 
 /** What PS3.15 Annex E does to a few of the file's tags: `after` is the new value or the action. */
 const tags: { tag: string; value: string; after?: string }[] = [
-  { tag: "PatientName", value: "Rossi^Maria", after: "LIV-014" },
-  { tag: "PatientID", value: "MRN-0042-7781", after: "LIV-014" },
+  { tag: "PatientName", value: "Rossi^Maria", after: "CHE-014" },
+  { tag: "PatientID", value: "MRN-0042-7781", after: "CHE-014" },
   { tag: "PatientBirthDate", value: "19610402", after: m.emptied },
   { tag: "InstitutionName", value: m.institution, after: m.removed },
   { tag: "StudyDate", value: "20260312", after: m.emptied },

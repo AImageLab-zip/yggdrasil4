@@ -462,138 +462,140 @@ export function ProjectPage() {
         <ArrowLeft aria-hidden className="size-4" />
         <FormattedMessage {...messages.back} />
       </Link>
-      <header className="flex flex-wrap items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <header className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <h1 className="text-2xl font-semibold">{data.title}</h1>
           <span className="font-mono text-xs text-fg-muted">{data.slug}</span>
           {data.summary && <p className="text-sm">{data.summary}</p>}
           <ProjectBadges project={data} />
         </div>
-        {data.membership?.permissions.includes("members.manage") && (
-          <Link
-            to="/projects/$projectId/members"
-            params={{ projectId }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-members"
-          >
-            <Users aria-hidden />
-            <FormattedMessage {...messages.members} />
-          </Link>
-        )}
-        {!data.membership?.permissions.includes("members.manage") && data.epoch > 0 && (
-          <Link
-            to="/projects/$projectId/key-changes"
-            params={{ projectId }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-key-changes"
-          >
-            <KeyRound aria-hidden />
-            <FormattedMessage {...messages.keyChanges} />
-          </Link>
-        )}
-        {hasData && (data.manifestVersion ?? 0) > 0 && (
-          <Link
-            to="/projects/$projectId/processors"
-            params={{ projectId }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-processors"
-          >
-            <Cpu aria-hidden />
-            <FormattedMessage {...messages.processors} />
-          </Link>
-        )}
-        {hasData && (data.manifestVersion ?? 0) > 0 && (
-          <Link
-            to="/projects/$projectId/statistics"
-            params={{ projectId }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-statistics"
-          >
-            <BarChart3 aria-hidden />
-            <FormattedMessage {...messages.statistics} />
-          </Link>
-        )}
-        {hasData && (data.manifestVersion ?? 0) > 1 && (
-          <Link
-            to="/projects/$projectId/archive"
-            params={{ projectId }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-archive"
-          >
-            <Archive aria-hidden />
-            <FormattedMessage {...messages.archive} />
-          </Link>
-        )}
-        {data.membership?.permissions.includes("data.export") && (
-          <Link
-            to="/projects/$projectId/export"
-            params={{ projectId }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-export"
-          >
-            <PackageOpen aria-hidden />
-            <FormattedMessage {...messages.export} />
-          </Link>
-        )}
-        {data.membership?.permissions.includes("data.export") &&
-          (data.manifestVersion ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {data.membership?.permissions.includes("members.manage") && (
             <Link
-              to="/projects/$projectId/snapshots"
+              to="/projects/$projectId/members"
               params={{ projectId }}
               className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-snapshots"
+              data-guide="project-members"
             >
-              <Camera aria-hidden />
-              <FormattedMessage {...messages.snapshots} />
+              <Users aria-hidden />
+              <FormattedMessage {...messages.members} />
             </Link>
           )}
-        {hasData && (
-          <Link
-            to="/projects/$projectId/workspace"
-            params={{ projectId }}
-            className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
-            data-guide="project-workspace"
-          >
-            <PanelsTopLeft aria-hidden />
-            <FormattedMessage {...messages.workspace} />
-          </Link>
-        )}
-        {data.status === "active" &&
-          data.manifestVersion !== null &&
-          data.membership?.permissions.includes("data.upload") && (
+          {!data.membership?.permissions.includes("members.manage") && data.epoch > 0 && (
             <Link
-              to="/projects/$projectId/upload"
+              to="/projects/$projectId/key-changes"
               params={{ projectId }}
               className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-upload"
+              data-guide="project-key-changes"
             >
-              <Upload aria-hidden />
-              <FormattedMessage {...messages.upload} />
+              <KeyRound aria-hidden />
+              <FormattedMessage {...messages.keyChanges} />
             </Link>
           )}
-        {canSetUp && (
-          <Link
-            to="/projects/$projectId/setup"
-            params={{ projectId }}
-            className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
-            data-guide="project-setup"
-          >
-            <Settings2 aria-hidden />
-            <FormattedMessage {...messages.setUp} />
-          </Link>
-        )}
-        {canEditManifest && (
-          <Link
-            to="/projects/$projectId/setup"
-            params={{ projectId }}
-            search={{ step: "review" }}
-            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-            data-guide="project-manifest"
-          >
-            <Settings2 aria-hidden />
-            <FormattedMessage {...messages.manifest} />
-          </Link>
-        )}
+          {hasData && (data.manifestVersion ?? 0) > 0 && (
+            <Link
+              to="/projects/$projectId/processors"
+              params={{ projectId }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-processors"
+            >
+              <Cpu aria-hidden />
+              <FormattedMessage {...messages.processors} />
+            </Link>
+          )}
+          {hasData && (data.manifestVersion ?? 0) > 0 && (
+            <Link
+              to="/projects/$projectId/statistics"
+              params={{ projectId }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-statistics"
+            >
+              <BarChart3 aria-hidden />
+              <FormattedMessage {...messages.statistics} />
+            </Link>
+          )}
+          {hasData && (data.manifestVersion ?? 0) > 1 && (
+            <Link
+              to="/projects/$projectId/archive"
+              params={{ projectId }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-archive"
+            >
+              <Archive aria-hidden />
+              <FormattedMessage {...messages.archive} />
+            </Link>
+          )}
+          {data.membership?.permissions.includes("data.export") && (
+            <Link
+              to="/projects/$projectId/export"
+              params={{ projectId }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-export"
+            >
+              <PackageOpen aria-hidden />
+              <FormattedMessage {...messages.export} />
+            </Link>
+          )}
+          {data.membership?.permissions.includes("data.export") &&
+            (data.manifestVersion ?? 0) > 0 && (
+              <Link
+                to="/projects/$projectId/snapshots"
+                params={{ projectId }}
+                className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+                data-guide="project-snapshots"
+              >
+                <Camera aria-hidden />
+                <FormattedMessage {...messages.snapshots} />
+              </Link>
+            )}
+          {hasData && (
+            <Link
+              to="/projects/$projectId/workspace"
+              params={{ projectId }}
+              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+              data-guide="project-workspace"
+            >
+              <PanelsTopLeft aria-hidden />
+              <FormattedMessage {...messages.workspace} />
+            </Link>
+          )}
+          {data.status === "active" &&
+            data.manifestVersion !== null &&
+            data.membership?.permissions.includes("data.upload") && (
+              <Link
+                to="/projects/$projectId/upload"
+                params={{ projectId }}
+                className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+                data-guide="project-upload"
+              >
+                <Upload aria-hidden />
+                <FormattedMessage {...messages.upload} />
+              </Link>
+            )}
+          {canSetUp && (
+            <Link
+              to="/projects/$projectId/setup"
+              params={{ projectId }}
+              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+              data-guide="project-setup"
+            >
+              <Settings2 aria-hidden />
+              <FormattedMessage {...messages.setUp} />
+            </Link>
+          )}
+          {canEditManifest && (
+            <Link
+              to="/projects/$projectId/setup"
+              params={{ projectId }}
+              search={{ step: "review" }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-manifest"
+            >
+              <Settings2 aria-hidden />
+              <FormattedMessage {...messages.manifest} />
+            </Link>
+          )}
+        </div>
       </header>
       <KeyNotice projectId={projectId} keys={keys.data} />
       <Tabs>
