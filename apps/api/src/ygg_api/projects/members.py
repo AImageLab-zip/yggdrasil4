@@ -310,6 +310,7 @@ async def invite(
         project_id=str(project.id),
         user_id=str(user.id),
         invitation_id=str(membership.invitation_id),
+        locale=auth.user.locale,
     )
     await audit.append(
         db,

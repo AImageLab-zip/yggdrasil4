@@ -58,6 +58,7 @@
     "@cornerstonejs/codec-openjpeg": "catalog:",
     "@cornerstonejs/codec-openjph": "catalog:",
     "@formatjs/cli": "catalog:",
+    "@formatjs/icu-messageformat-parser": "catalog:",
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@testing-library/dom": "catalog:",

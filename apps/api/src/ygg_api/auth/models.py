@@ -109,6 +109,10 @@ class User(IdMixin, TimestampMixin, Base):
     guide_news: Mapped[str | None] = mapped_column(String(64))
     """The last "what's new" entry this account saw; null before its first visit."""
 
+    locale: Mapped[str | None] = mapped_column(String(8))
+    """The account's interface and email language (``en``, ``it``; WP-80); null until chosen:
+    the web app then follows the browser."""
+
 
 class KeySlot(Base):
     """One way to open the key bundle (specs/ygg1 §11.2)."""

@@ -10,6 +10,7 @@ import { Button, Select, SelectItem, ToggleButton } from "@yggdrasil/ui";
 import { Check, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { selectKey } from "../i18n/index.ts";
 import { useAssist } from "./assist.ts";
 
 const messages = defineMessages({
@@ -46,10 +47,10 @@ const messages = defineMessages({
     defaultMessage: "The proposal cannot be kept now: open the mask for editing first.",
   },
 });
-const endedMessage = defineMessage<{ reason: string }>({
+const endedMessage = defineMessage<{ key: string; reason: string }>({
   id: "assist.status.ended",
   defaultMessage:
-    "The session ended ({reason, select, idle {idle} cancelled {cancelled} signed-out {signed out} processor-left {the processor left} lease-lost {the processor stopped} not-authentic {a message did not verify} other {{reason}}}).",
+    "The session ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {the processor left} leaseLost {the processor stopped} notAuthentic {a message did not verify} other {{reason}}}).",
 });
 const latencyMessage = defineMessage<{ ms: number }>({
   id: "assist.latency",
@@ -91,7 +92,10 @@ export function AssistPanel({ task, target, labels, canWrite, text }: AssistPane
     else if (status.kind === "waiting") line = intl.formatMessage(messages.waiting);
     else if (status.kind === "loading") line = intl.formatMessage(messages.loading);
     else if (status.kind === "ended")
-      line = intl.formatMessage(endedMessage, { reason: status.reason });
+      line = intl.formatMessage(endedMessage, {
+        key: selectKey(status.reason),
+        reason: status.reason,
+      });
     else if (!assist.clicking) line = intl.formatMessage(messages.paused);
     else if (assist.pending) line = intl.formatMessage(messages.pending);
     else line = intl.formatMessage(messages.ready);

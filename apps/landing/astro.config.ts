@@ -1,10 +1,13 @@
 import starlight from "@astrojs/starlight";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, passthroughImageService } from "astro/config";
-import { siteUrl, sourceFile, sourceUrl } from "./src/config.ts";
+import { siteUrl, sourceFile } from "./src/config.ts";
 
 // The landing page (`src/pages/index.astro`) and the docs (Starlight, under /docs/) are one static
-// site with no tracking: no cookies, no analytics, no third-party requests (spec §16).
+// site with no tracking: no cookies, no analytics, no third-party requests (spec §16). English is
+// at the root and Italian under /it/ (WP-80): Starlight's locales for the docs, `src/pages/it/`
+// with the strings of `src/i18n.ts` for the landing page and the security policy. A doc missing
+// from `src/content/docs/it/` falls back to the English page.
 export default defineConfig({
   site: siteUrl,
   trailingSlash: "always",
@@ -13,6 +16,11 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Yggdrasil",
+      defaultLocale: "root",
+      locales: {
+        root: { label: "English", lang: "en" },
+        it: { label: "Italiano", lang: "it" },
+      },
       description:
         "Collect, view, annotate and process medical images, de-identified and encrypted in the browser.",
       favicon: "/favicon.svg",
@@ -20,32 +28,75 @@ export default defineConfig({
       components: {
         SiteTitle: "./src/components/DocsSiteTitle.astro",
         Footer: "./src/components/DocsFooter.astro",
+        // The source link, labelled in the page's language (Starlight's `social` labels are not).
+        SocialIcons: "./src/components/DocsSocialIcons.astro",
       },
-      social: [{ icon: "github", label: "Source code", href: sourceUrl }],
       editLink: { baseUrl: sourceFile("apps/landing/") },
       sidebar: [
-        { label: "Overview", link: "/docs/" },
-        { label: "Install with Docker Compose", link: "/docs/install/" },
-        { label: "Privacy and security model", link: "/docs/privacy-security/" },
-        { label: "Annotating", link: "/docs/annotate/" },
-        { label: "Specifications", link: "/docs/specs/" },
-        { label: "Processor SDK quickstart", link: "/docs/processor-sdk/" },
+        { label: "Overview", translations: { it: "Panoramica" }, link: "/docs/" },
+        {
+          label: "Install with Docker Compose",
+          translations: { it: "Installazione con Docker Compose" },
+          link: "/docs/install/",
+        },
+        {
+          label: "Privacy and security model",
+          translations: { it: "Modello di privacy e sicurezza" },
+          link: "/docs/privacy-security/",
+        },
+        { label: "Annotating", translations: { it: "Annotare" }, link: "/docs/annotate/" },
+        { label: "Specifications", translations: { it: "Specifiche" }, link: "/docs/specs/" },
+        {
+          label: "Processor SDK quickstart",
+          translations: { it: "Guida rapida all'SDK dei processori" },
+          link: "/docs/processor-sdk/",
+        },
         {
           label: "Plugins",
+          translations: { it: "Plugin" },
           items: [
-            { label: "Plugins and the plugin catalog", link: "/docs/plugins/" },
-            { label: "Writing a task plugin", link: "/docs/task-plugin/" },
-            { label: "Writing a modality plugin", link: "/docs/modality-plugin/" },
+            {
+              label: "Plugins and the plugin catalog",
+              translations: { it: "I plugin e il catalogo dei plugin" },
+              link: "/docs/plugins/",
+            },
+            {
+              label: "Writing a task plugin",
+              translations: { it: "Scrivere un plugin di attività" },
+              link: "/docs/task-plugin/",
+            },
+            {
+              label: "Writing a modality plugin",
+              translations: { it: "Scrivere un plugin di modalità" },
+              link: "/docs/modality-plugin/",
+            },
           ],
         },
-        { label: "Bulk upload from the command line", link: "/docs/cli/" },
-        { label: "Exporting data", link: "/docs/export/" },
+        {
+          label: "Bulk upload from the command line",
+          translations: { it: "Caricamento massivo dalla riga di comando" },
+          link: "/docs/cli/",
+        },
+        {
+          label: "Exporting data",
+          translations: { it: "Esportare i dati" },
+          link: "/docs/export/",
+        },
         {
           label: "Policies",
+          translations: { it: "Politiche" },
           items: [
-            { label: "Security policy", link: "/security/" },
-            { label: "Privacy notice", link: "/privacy/" },
-            { label: "Terms of use", link: "/terms/" },
+            {
+              label: "Security policy",
+              translations: { it: "Politica di sicurezza" },
+              link: "/security/",
+            },
+            {
+              label: "Privacy notice",
+              translations: { it: "Informativa sulla privacy" },
+              link: "/privacy/",
+            },
+            { label: "Terms of use", translations: { it: "Condizioni d'uso" }, link: "/terms/" },
           ],
         },
       ],

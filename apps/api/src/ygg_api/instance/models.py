@@ -68,3 +68,5 @@ class ProjectRequest(IdMixin, TimestampMixin, Base):
         ForeignKey("projects.id", ondelete="SET NULL")
     )
     """The shell that approval created; null again if the project is deleted."""
+    locale: Mapped[str | None] = mapped_column(String(8))
+    """The language of the form it was sent from: the requester's emails use it (WP-80)."""

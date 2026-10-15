@@ -7,6 +7,8 @@
  * Drawing and editing shapes by keyboard alone is the second half of that pass, in
  * `shape-editing.spec.ts` (it needs a real volume to draw on).
  *
+ * The axe tests run twice: in English and in Italian (WP-80), the browser asking for Italian.
+ *
  * Other specs check the dialogs and states of each page; this one makes sure no route is left out.
  * The route list mirrors `src/router.tsx`: `ROUTES` must name each of its paths.
  */
@@ -93,6 +95,20 @@ test("the sweep names every route of the router", () => {
   expect(new Set(declared)).toEqual(new Set(ROUTES));
 });
 
+const LANGUAGES = ["en", "it"] as const;
+type Language = (typeof LANGUAGES)[number];
+const CATALOGS: Record<Language, Record<string, string>> = {
+  en: JSON.parse(readFileSync(new URL("../src/i18n/en.json", import.meta.url), "utf8")),
+  it: JSON.parse(readFileSync(new URL("../src/i18n/it.json", import.meta.url), "utf8")),
+};
+
+/** A plain message of `language`'s catalog, its `{name}` arguments filled in. */
+function textOf(language: Language, id: string, values: Record<string, string> = {}): string {
+  const text = CATALOGS[language][id];
+  if (text === undefined) throw new Error(`no message ${id}`);
+  return text.replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? `{${name}}`);
+}
+
 async function visit(page: Page, path: string, ready: Locator): Promise<void> {
   await page.goto(path);
   await expect(ready).toBeVisible({ timeout: 30_000 });
@@ -101,127 +117,187 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
 }
 
-test("axe on every signed-out route", async ({ page }) => {
-  await visit(page, "/sign-in", page.getByRole("heading", { name: "Sign in" }));
-  await visit(page, "/request", page.getByRole("heading", { name: "Request a project" }));
-  // An export link's page, for a link that is not known (export.spec.ts follows real ones).
-  await visit(
-    page,
-    `/download#ygx_${"A".repeat(43)}`,
-    page.locator('[data-guide="download-state"][data-state="unknown"]'),
-  );
-  // An unknown path inside the app.
-  await visit(page, "/no-such-page", page.getByRole("heading", { name: "Page not found" }));
-});
+for (const language of LANGUAGES) {
+  test.describe(language, () => {
+    const t = (id: string, values?: Record<string, string>) => textOf(language, id, values);
+    /** From the next page on, the app in `language` (as a choice made in this browser). */
+    const speak = async (page: Page) => {
+      if (language !== "en")
+        await page.addInitScript((locale) => localStorage.setItem("ygg-locale", locale), language);
+    };
 
-test("axe on every member route, with content", async ({ page }) => {
-  test.setTimeout(180_000);
-  const { project, sites } = await FreshProject.createActive("a11y", MANIFEST, ["Modena"]);
-  const site = sites.get("Modena") ?? "";
-  const { patient } = await project.createSeries(site, "A11Y-001", "ct", "ygg.volume@1");
-  await project.annotate(
-    "grade@1",
-    "ygg.classification.single@1",
-    { kind: "patient", id: patient },
-    {
-      body: { choice: "high" },
-    },
-  );
-  await signInWithOtp(page, project.admin.email);
-  await unlockWithDeviceKey(page, project.admin.device);
-  const base = `/projects/${project.id}`;
+    test(`axe on every signed-out route (${language})`, async ({ page }) => {
+      await speak(page);
+      await visit(page, "/sign-in", page.getByRole("heading", { name: t("signIn.title") }));
+      await expect(page.locator("html")).toHaveAttribute("lang", language);
+      await visit(page, "/request", page.getByRole("heading", { name: t("request.title") }));
+      // An export link's page, for a link that is not known (export.spec.ts follows real ones).
+      await visit(
+        page,
+        `/download#ygx_${"A".repeat(43)}`,
+        page.locator('[data-guide="download-state"][data-state="unknown"]'),
+      );
+      // An unknown path inside the app.
+      await visit(
+        page,
+        "/no-such-page",
+        page.getByRole("heading", { name: t("routes.notFoundTitle") }),
+      );
+    });
 
-  await visit(page, "/", page.getByRole("heading", { name: "Projects" }));
-  await visit(page, base, page.getByRole("heading", { name: project.title }));
-  await visit(
-    page,
-    `${base}/members`,
-    page.getByRole("grid", { name: "Project members" }).getByRole("row").nth(1),
-  );
-  await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
-  await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
-  await visit(page, `${base}/snapshots`, page.locator('[data-guide="snapshots-new"]'));
-  await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));
-  await visit(page, `${base}/archive`, page.getByText("No archived annotations."));
-  await visit(page, `${base}/key-changes`, page.locator('[data-guide="key-change"]').first());
-  await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="task-grade"]'));
-  await visit(page, `${base}/upload`, page.locator('[data-guide="upload-choose-files"]'));
-  await visit(
-    page,
-    `${base}/setup`,
-    page.getByRole("heading", { name: `Set up ${project.title}` }),
-  );
-  // The wizard's workspace preview (WP-73), open on the tasks step with its sample volume.
-  await page.locator('[data-guide="wizard-step-tasks"]').click();
-  await page.locator('[data-guide="workspace-preview-toggle"]').click();
-  await expect(
-    page.locator('[data-guide="workspace-preview-shell"] [data-guide="volume-viewer"]'),
-  ).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
-  await expect(page.locator('[data-guide="preview-task-grade"]')).toBeVisible();
-  await expectNoViolations(page);
-  await visit(page, "/devices", page.getByText("This device"));
-  await visit(page, "/passkeys", page.getByRole("heading", { name: "Passkeys" }));
-  await visit(page, "/security", page.locator('[data-guide="key-slot"]').first());
-});
+    test(`axe on every member route, with content (${language})`, async ({ page }) => {
+      test.setTimeout(180_000);
+      const { project, sites } = await FreshProject.createActive(`a11y-${language}`, MANIFEST, [
+        "Modena",
+      ]);
+      const site = sites.get("Modena") ?? "";
+      const { patient } = await project.createSeries(site, "A11Y-001", "ct", "ygg.volume@1");
+      await project.annotate(
+        "grade@1",
+        "ygg.classification.single@1",
+        { kind: "patient", id: patient },
+        {
+          body: { choice: "high" },
+        },
+      );
+      await signInWithOtp(page, project.admin.email);
+      await unlockWithDeviceKey(page, project.admin.device);
+      await speak(page);
+      const base = `/projects/${project.id}`;
 
-test("axe on every console route, with content", async ({ page }) => {
-  test.setTimeout(180_000);
-  const project = await FreshProject.create("a11y-console");
-  // A request to open, submitted as the form does.
-  const requester = uniqueEmail("a11y-requester");
-  const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
-  const asked = new Date(Date.now() - 1000);
-  await session.api.POST("/v1/auth/otp", { body: { email: requester, purpose: "verify-email" } });
-  const verified = ok(
-    await session.api.POST("/v1/auth/otp/verify", {
-      body: { email: requester, code: await readOtp(requester, asked), purpose: "verify-email" },
-    }),
-    "verifying the requester",
-  );
-  if (verified.purpose !== "verify-email") throw new Error("unexpected verification purpose");
-  const request = ok(
-    await session.api.POST("/v1/project-requests", {
-      body: {
-        verificationToken: verified.verificationToken,
-        requesterName: "Ada Access",
-        institution: "E2E Institute",
-        projectTitle: "Accessible requests",
-        summary: "Synthetic data only.",
-        modalities: ["CT"],
-        dataVolume: "1 patient",
-        annotators: 1,
-        ethics: "pending",
-        duration: "1 month",
-        support: "hosted",
-      },
-    }),
-    "submitting a request",
-  );
+      await visit(page, "/", page.getByRole("heading", { name: t("projects.title") }));
+      await expect(page.locator("html")).toHaveAttribute("lang", language);
+      await visit(page, base, page.getByRole("heading", { name: project.title }));
+      await visit(
+        page,
+        `${base}/members`,
+        page
+          .getByRole("grid", { name: t("members.tableLabel") })
+          .getByRole("row")
+          .nth(1),
+      );
+      await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
+      await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
+      await visit(page, `${base}/snapshots`, page.locator('[data-guide="snapshots-new"]'));
+      await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));
+      await visit(page, `${base}/archive`, page.getByText(t("archive.noAnnotations")));
+      await visit(page, `${base}/key-changes`, page.locator('[data-guide="key-change"]').first());
+      await visit(
+        page,
+        `${base}/workspace?item=${patient}`,
+        page.locator('[data-guide="task-grade"]'),
+      );
+      await visit(page, `${base}/upload`, page.locator('[data-guide="upload-choose-files"]'));
+      await visit(
+        page,
+        `${base}/setup`,
+        page.getByRole("heading", { name: t("projectSetup.title", { title: project.title }) }),
+      );
+      // The wizard's workspace preview (WP-73), open on the tasks step with its sample volume.
+      await page.locator('[data-guide="wizard-step-tasks"]').click();
+      await page.locator('[data-guide="workspace-preview-toggle"]').click();
+      await expect(
+        page.locator('[data-guide="workspace-preview-shell"] [data-guide="volume-viewer"]'),
+      ).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
+      await expect(page.locator('[data-guide="preview-task-grade"]')).toBeVisible();
+      await expectNoViolations(page);
+      await visit(page, "/devices", page.getByText(t("devices.thisDevice")));
+      await visit(page, "/passkeys", page.getByRole("heading", { name: t("passkeys.title") }));
+      await visit(page, "/security", page.locator('[data-guide="key-slot"]').first());
+    });
 
-  await signInAsSuperadmin(page);
-  await visit(page, "/admin/projects", page.getByRole("heading", { name: "Console" }));
-  await visit(
-    page,
-    `/admin/projects/${project.id}`,
-    page.getByRole("heading", { name: project.title }),
-  );
-  await visit(page, "/admin/health", page.getByRole("heading", { name: "Instance health" }));
-  await visit(page, "/admin/requests", page.getByRole("heading", { name: "Project requests" }));
-  await visit(
-    page,
-    `/admin/requests/${request.id}`,
-    page.getByRole("heading", { name: "Accessible requests" }),
-  );
-  await visit(page, "/admin/users", page.getByRole("heading", { name: "Users" }));
-  await visit(
-    page,
-    `/admin/users/${project.admin.userId}`,
-    page.getByRole("heading", { name: project.admin.email }),
-  );
-  await visit(page, "/admin/processors", page.getByRole("heading", { name: "Processors" }));
-  await visit(page, "/admin/plugins", page.getByRole("heading", { name: "Plugins" }));
-  await visit(page, "/admin/audit", page.getByRole("heading", { name: "Audit log" }));
-});
+    test(`axe on every console route, with content (${language})`, async ({ page }) => {
+      test.setTimeout(180_000);
+      const project = await FreshProject.create(`a11y-console-${language}`);
+      // A request to open, submitted as the form does.
+      const requester = uniqueEmail(`a11y-requester-${language}`);
+      const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
+      const asked = new Date(Date.now() - 1000);
+      await session.api.POST("/v1/auth/otp", {
+        body: { email: requester, purpose: "verify-email" },
+      });
+      const verified = ok(
+        await session.api.POST("/v1/auth/otp/verify", {
+          body: {
+            email: requester,
+            code: await readOtp(requester, asked),
+            purpose: "verify-email",
+          },
+        }),
+        "verifying the requester",
+      );
+      if (verified.purpose !== "verify-email") throw new Error("unexpected verification purpose");
+      const request = ok(
+        await session.api.POST("/v1/project-requests", {
+          body: {
+            verificationToken: verified.verificationToken,
+            requesterName: "Ada Access",
+            institution: "E2E Institute",
+            projectTitle: "Accessible requests",
+            summary: "Synthetic data only.",
+            modalities: ["CT"],
+            dataVolume: "1 patient",
+            annotators: 1,
+            ethics: "pending",
+            duration: "1 month",
+            support: "hosted",
+          },
+        }),
+        "submitting a request",
+      );
+
+      await signInAsSuperadmin(page);
+      await speak(page);
+      await visit(page, "/admin/projects", page.getByRole("heading", { name: t("admin.title") }));
+      await expect(page.locator("html")).toHaveAttribute("lang", language);
+      await visit(
+        page,
+        `/admin/projects/${project.id}`,
+        page.getByRole("heading", { name: project.title }),
+      );
+      await visit(
+        page,
+        "/admin/health",
+        page.getByRole("heading", { name: t("admin.health.heading") }),
+      );
+      await visit(
+        page,
+        "/admin/requests",
+        page.getByRole("heading", { name: t("admin.requests.heading") }),
+      );
+      await visit(
+        page,
+        `/admin/requests/${request.id}`,
+        page.getByRole("heading", { name: "Accessible requests" }),
+      );
+      await visit(
+        page,
+        "/admin/users",
+        page.getByRole("heading", { name: t("admin.users.heading") }),
+      );
+      await visit(
+        page,
+        `/admin/users/${project.admin.userId}`,
+        page.getByRole("heading", { name: project.admin.email }),
+      );
+      await visit(
+        page,
+        "/admin/processors",
+        page.getByRole("heading", { name: t("admin.catalog.heading") }),
+      );
+      await visit(
+        page,
+        "/admin/plugins",
+        page.getByRole("heading", { name: t("admin.plugins.heading") }),
+      );
+      await visit(
+        page,
+        "/admin/audit",
+        page.getByRole("heading", { name: t("admin.auditPage.heading") }),
+      );
+    });
+  });
+}
 
 /**
  * Presses Tab until `target` has the focus, as a keyboard user would reach it; fails if it

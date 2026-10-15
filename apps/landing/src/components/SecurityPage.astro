@@ -1,0 +1,40 @@
+---
+/**
+ * The security policy, rendered from the repository's SECURITY.md so it has one source. Its own
+ * title line is dropped: the page has one. The frame is in `lang`; the policy stays in English, the
+ * repository's language, and says so on the pages of other languages.
+ */
+import { createMarkdownProcessor } from "@astrojs/markdown-remark";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import policy from "../../../../SECURITY.md?raw";
+import { securityContact, sourceFile } from "../config.ts";
+import { type Lang, t } from "../i18n.ts";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const m = t(lang).security;
+const body = policy.replace(/^# .*\n/, "");
+const processor = await createMarkdownProcessor();
+const { code, metadata } = await processor.render(body);
+---
+
+<StarlightPage
+  frontmatter={{
+    title: m.title,
+    description: m.description,
+    editUrl: sourceFile("SECURITY.md"),
+  }}
+  headings={metadata.headings}
+>
+  <p>
+    {m.reportStart} <a href={securityContact}>{securityContact}</a>{m.reportMiddle}{" "}
+    <a href="/.well-known/security.txt">security.txt</a>.
+  </p>
+  {m.originalLanguage && <p>{m.originalLanguage}</p>}
+  <div lang={lang === "en" ? undefined : "en"}>
+    <Fragment set:html={code} />
+  </div>
+</StarlightPage>

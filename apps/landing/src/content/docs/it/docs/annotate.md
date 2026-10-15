@@ -1,0 +1,71 @@
+---
+title: Annotare
+description: Come il lavoro si salva da solo, come si risponde ad attività, forme, maschere e attività per regione, e come i revisori le accettano o le rifiutano.
+---
+
+Gli annotatori rispondono alle **attività** di un progetto nell'area di lavoro: la worklist a sinistra, le immagini al centro e il pannello delle attività a destra. Il manifest del progetto stabilisce quali attività esistono, a quale livello (paziente, studio, serie o immagine) e con quali etichette. La guida dell'area di lavoro (il pulsante **?**, o la proposta alla prima visita) illustra le attività dell'elemento a schermo, con le loro etichette e i loro tasti. Le serie mostrano una piccola miniatura nella worklist quando le loro immagini hanno potuto generare un'anteprima al caricamento, e le schede **Linea guida** di un'attività mostrano le indicazioni scritte dagli amministratori con immagini di esempio per ogni opzione o etichetta.
+
+## Il lavoro si salva da solo
+
+Non esiste un pulsante per salvare. Ogni risposta, forma e tratto di pennello viene salvato da solo, due volte:
+
+1. **Su questo dispositivo, subito**, cifrato con la chiave del progetto: un ricaricamento, una scheda chiusa, un crash del browser, una connessione persa, Blocca, l'uscita o una sessione scaduta non fanno perdere nulla.
+2. **Sul server, pochi secondi dopo**, cifrato allo stesso modo. Le bozze che il server non ha ancora ricevuto vengono inviate quando tornano la connessione o la sessione, la prossima volta che il progetto viene aperto su questo dispositivo.
+
+Il pannello delle attività segnala quando qualcosa non è ancora salvato. **Bozze non salvate** elenca ciò che è conservato solo su questo dispositivo, ciascuna con il motivo: il server l'ha rifiutata, la sua attività non è più nel manifest, è stata modificata altrove nel frattempo, oppure i tratti di maschera attendono che la loro serie venga aperta. Apri ti porta all'elemento; Copia e Scarta servono per ciò che non può più essere salvato.
+
+Le bozze sul dispositivo non lasciano mai il dispositivo in chiaro, e si aprono solo con la chiave del progetto. Una bozza scritta su un altro computer resta su quel computer finché non raggiunge il server.
+
+**Inviare non è salvare.** Le risposte restano bozze, salvate e visibili a te, finché non invii una sezione. L'invio cambia il loro stato in inviata, pronta per la revisione; i revisori poi le accettano o le rifiutano. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
+
+## Attività e risposte
+
+- **Classificazioni e valori:** fai clic su un'opzione o digita la risposta; i tasti numerici scelgono le opzioni dell'attività attiva.
+- **Le attività obbligatorie** vanno risposte prima che la loro sezione possa essere inviata. Alcune attività possono essere mostrate solo per certe risposte di un'altra attività.
+- **Elemento successivo** (il tasto indicato dalla guida) apre l'elemento successivo che richiede ancora le tue risposte, comprese le risposte obbligatorie per regione.
+
+## Forme
+
+Punti, riquadri e poligoni si disegnano sulle immagini: scegli l'etichetta, poi disegna. Un riquadro si trascina oppure si posiziona con due clic su angoli opposti; un poligono si traccia con un clic per vertice e si chiude sul primo vertice o con Enter.
+
+- **Modifica:** seleziona una forma, poi trascina una maniglia, oppure fai clic su una maniglia e poi sul punto di destinazione, oppure premi i tasti freccia (Shift sposta di più). La riga della forma nel pannello delle attività ne cambia l'etichetta.
+- **Fori:** seleziona un poligono, premi **Ritaglia un foro** e disegna il foro al suo interno.
+- Una forma in corso viene salvata come qualsiasi altro lavoro: dopo un ricaricamento è ancora lì.
+- **Annulla e ripeti** coprono disegno, modifica ed eliminazione.
+- **Immagini whole-slide** (vetrini di anatomia patologica: SVS, OME-TIFF, TIFF piramidale, immagini whole-slide DICOM) si aprono nel visualizzatore di vetrini: trascina per spostare la vista, scorri o usa il pinch per lo zoom, `=` e `-` per lo zoom e i tasti freccia per spostare la vista da tastiera, **R** per vedere l'intero vetrino. Vengono letti e decifrati solo i tile a schermo. Le forme sono disegnate e conservate alla piena risoluzione del vetrino, e misurate in millimetri quando lo scanner ha registrato la scala del vetrino. Un vetrino DICOM si carica come la sua cartella di istanze: i suoi livelli diventano una serie, e le sue immagini di etichetta e di panoramica vengono escluse, poiché mostrano l'etichetta del vetrino fisico. Una pila di piani (endomicroscopia confocale, piani focali o canali in un unico TIFF) mostra un piano alla volta: **Page Up** e **Page Down** passano dall'uno all'altro, e una forma appartiene al piano su cui è disegnata. I vetrini NDPI e MIRAX, e i vetrini TIFF con tile JPEG 2000, vanno prima convertiti in TIFF piramidale o OME-TIFF.
+- **Ecografie**, immagini statiche e cine loop (immagini DICOM a frame singolo e multiframe, o esportazioni MP4 e WebM), si aprono nel visualizzatore di immagini; un cine loop viene riprodotto nella barra del lettore video alla velocità registrata dallo scanner (**Spazio** avvia la riproduzione, ← e → passano tra i frame annotati da un'attività). Le forme disegnate all'interno di una regione calibrata dallo scanner (contorno tratteggiato) sono misurate in millimetri; altrove in pixel. Le maschere si dipingono frame per frame, come sui video.
+- **Mesh di superficie** (scansioni intraorali e altre scansioni 3D di superficie: STL, PLY e OBJ) si aprono nel visualizzatore di mesh: trascina per ruotare la mesh, trascina con il tasto destro o con Shift per spostare la vista, scorri o usa il pinch per lo zoom; i tasti freccia la ruotano, `=` e `-` fanno lo zoom, **R** la mostra di fronte. Un'attività a **punti** posiziona landmark dove fai clic sulla superficie (trascina quello selezionato per spostarlo). Un'attività a **regioni di mesh** dipinge regioni della superficie con un pennello: **Shift** cancella, **Ctrl** inizia una nuova regione, `[` e `]` ridimensionano il pennello. Le coordinate sono quelle del file stesso (di solito millimetri). Le nuvole di punti (mesh senza facce) non sono accettate: esportale prima di nuovo come mesh.
+- **Segnali** (registrazioni ECG ed EEG: forme d'onda DICOM, file EDF, EDF+ e BDF, record PhysioNet WFDB) si aprono nel visualizzatore di tracciati: una corsia per canale su una griglia ECG, con velocità della carta (`[` e `]`), guadagno (`=` e `−`) e filtri di visualizzazione (passa-alto, passa-basso, notch) nella barra degli strumenti; trascina o scorri per muoverti lungo la registrazione. Attiva un'etichetta con **Segna con**, poi trascina sul tracciato per segnare un intervallo o fai clic per segnare un evento (Alt: su un solo canale); trascina un bordo per spostarlo, Delete rimuove il segno selezionato. Senza puntatore, ← e → spostano il cursore, Shift+← → selezionano un intervallo, Enter lo segna. I segni si salvano automaticamente come qualsiasi risposta.
+
+## Maschere (mappe di etichette)
+
+Le attività di segmentazione si dipingono con un pennello:
+
+- **Modalità:** Dipingi, Soglia (dipinge solo entro un intervallo di intensità), Cancella e Accresci (riempie la regione entro l'intervallo a partire dal punto che premi). `[` e `]` cambiano il diametro del pennello, in millimetri.
+- **Volumi** (TC, RM, NIfTI, NRRD): dipingi su qualsiasi piano. **Interpola le slice** riempie le slice tra due slice che hai dipinto.
+- **Immagini singole** (fotografie, radiografie, una singola immagine DICOM): un'attività a livello di immagine dà a **ogni immagine la propria maschera**, dipinta nel visualizzatore di immagini. Su un'immagine senza spaziatura dei pixel il diametro del pennello è in pixel. L'interpolazione non si applica.
+- **Visualizzazione:** "Mostra la mia maschera" e l'opacità della maschera si trovano nel pannello delle attività.
+- **Tocco e stilo:** un dito o una penna disegnano e dipingono; due dita fanno zoom e spostano la vista. La pressione della penna imposta il diametro del pennello.
+
+## Attività per regione
+
+Un'**attività per regione** chiede qualcosa su ogni forma o su ogni maschera etichettata di un'altra attività, per esempio il tipo di ciascuna lesione che hai contornato. Seleziona una forma (o una maschera salvata): le sue attività per regione compaiono sotto di essa nel pannello delle attività. Un punto segnala una forma a cui manca ancora una risposta obbligatoria, e Invia chiede prima quelle risposte. Eliminare una forma elimina le sue risposte per regione.
+
+## Proposte dei processori
+
+Un processore (un modello eseguito dal progetto) può proporre risposte, forme e maschere. Compaiono sotto **Proposte dei processori** nell'attività. **Usa questa risposta** adotta una proposta come tua bozza; anche i revisori possono accettare o rifiutare direttamente le proposte. Il tuo browser verifica la firma di ogni proposta rispetto alla registrazione del processore prima di mostrarla: una proposta che non supera la verifica lo segnala e non può essere accettata.
+
+## Dettatura
+
+Quando il progetto associa un processore di trascrizione a un'attività a testo libero, l'attività mostra **Detta**. Attivala, poi tieni premuto **Tieni premuto per parlare** (o Spazio su di esso) mentre parli: il testo compare mentre parli, e quando rilasci ricevi il testo come proposta. **Tieni** lo aggiunge alla tua risposta, che si salva come il testo digitato e può essere modificata; **Scarta** lo elimina. Il browser chiede una sola volta l'accesso al microfono, che resta aperto solo mentre tieni premuto il pulsante.
+
+Il processore riceve la tua voce e nessun dato del progetto, e dichiara di non conservare alcun audio. Prima che tu registri, il pannello indica se l'attività conserva la tua voce: per impostazione predefinita si conserva solo il testo; un'attività impostata per conservare le registrazioni memorizza la registrazione di ogni dettatura tenuta, cifrata, insieme alla tua risposta, dove puoi riascoltarla, e la esporta.
+
+## Revisione
+
+I membri autorizzati a revisionare aprono **Revisione** nel pannello delle attività. Mostra le risposte, le forme e le maschere inviate da ogni lettore e le relative risposte per regione. **Accetta** o **Rifiuta** ciascuna; un rifiuto richiede un motivo, che viene cifrato e salvato mentre lo digiti, e un giudizio espresso offline viene inviato quando la connessione ritorna.
+
+## Approfondimenti
+
+- [Modello di privacy e sicurezza](/it/docs/privacy-security/): cosa il server può e non può vedere di questo lavoro.
+- [Esportare i dati](/it/docs/export/): come gli amministratori portano le annotazioni fuori dalla piattaforma.

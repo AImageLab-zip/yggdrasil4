@@ -1,0 +1,402 @@
+---
+/**
+ * The landing page (spec §16, WP-109): what Yggdrasil does, its privacy model as a picture, a tour
+ * of the workspace, the modalities, and who builds it. Every picture of the app is captured from
+ * the E2E stack on synthetic anatomy (`apps/web/e2e/landing-screenshots.spec.ts`), never from
+ * patient data. Rendered once per language (`src/pages/index.astro`, `src/pages/it/index.astro`),
+ * with the strings of `src/i18n.ts`.
+ */
+import citation from "../../../../CITATION.cff?raw";
+import { appUrl, institutionName, requestUrl, sourceFile, sourceUrl } from "../config.ts";
+import { donate, funders, lab, partners, sponsors, team } from "../data/people.ts";
+import { type Lang, localePath, t } from "../i18n.ts";
+import Landing from "../layouts/Landing.astro";
+import Lockup from "./Lockup.astro";
+import PrivacyFlow from "./PrivacyFlow.astro";
+import Section from "./Section.astro";
+import Shot from "./Shot.astro";
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const m = t(lang);
+const path = (p: string) => localePath(lang, p);
+
+const steps = [
+  { ...m.howItWorks.steps.collect, shot: "upload-review", themed: false },
+  { ...m.howItWorks.steps.view, shot: "workspace-brain", themed: false },
+  { ...m.howItWorks.steps.annotate, shot: "workspace-photo", themed: false },
+  { ...m.howItWorks.steps.process, shot: "processors", themed: true },
+  { ...m.howItWorks.steps.export, shot: "export", themed: true },
+];
+
+const modalityShots = [
+  { ...m.modalities.shots.ctMpr, shot: "ct-mpr", wide: true },
+  { ...m.modalities.shots.ct3d, shot: "ct-3d", wide: false },
+  { ...m.modalities.shots.brainGrid, shot: "brain-grid", wide: false },
+  { ...m.modalities.shots.photo, shot: "photo-view", wide: false },
+];
+
+const linkClass =
+  "text-ash-700 underline underline-offset-2 hover:text-ash-800 rounded-control focus-visible:focus-ring";
+const primaryButton =
+  "inline-flex h-11 items-center rounded-control border border-ash-600 bg-ash-600 px-5 font-medium text-on-fill hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring";
+const secondaryButton =
+  "inline-flex h-11 items-center rounded-control border border-line-strong bg-surface px-5 font-medium text-fg hover:bg-subtle focus-visible:focus-ring";
+const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-5";
+---
+
+<Landing lang={lang} title={m.meta.title} description={m.meta.description}>
+  <section aria-labelledby="hero-title" class="hero overflow-hidden border-b border-line bg-surface">
+    <div class="mx-auto grid max-w-6xl gap-12 px-4 pt-12 pb-16 sm:px-6 lg:grid-cols-[5fr_7fr] lg:items-center lg:pt-20 lg:pb-24">
+      <div class="flex flex-col gap-6">
+        <Lockup size="md" />
+        <h1 id="hero-title" class="display">
+          {m.hero.titleStart} <span class="whitespace-nowrap">{m.hero.titleNowrap}</span>{" "}
+          {m.hero.titleEnd}
+        </h1>
+        <p class="lede text-fg-muted">
+          {m.hero.lede}
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <a href={requestUrl} class={primaryButton}>{m.hero.request}</a>
+          <a href={appUrl} class={secondaryButton}>{m.hero.signIn}</a>
+          <a href={path("/docs/install/")} class:list={[linkClass, "ms-2"]}>{m.hero.selfHost}</a>
+        </div>
+        <p class="text-sm text-fg-muted">
+          {institutionName && m.hero.institution(institutionName)}
+          {m.hero.developedBy} <a href={lab.href} class={linkClass}>{lab.name}</a>{m.hero.university}
+        </p>
+        <p class="rounded-panel border border-warn bg-warn/10 px-4 py-3 text-sm">
+          <strong class="font-semibold">{m.hero.preRelease}</strong> {m.hero.preReleaseText}
+        </p>
+      </div>
+      <figure class="hero-shot flex flex-col gap-3">
+        <Shot
+          name="workspace-ct"
+          priority
+          class="frame"
+          sizes="(min-width: 72rem) 52rem, (min-width: 64rem) 58vw, 100vw"
+          alt={m.hero.shotAlt}
+        />
+        <figcaption class="text-sm text-fg-muted">
+          {m.hero.caption}
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <Section
+    id="privacy"
+    title={m.privacy.title}
+    lede={m.privacy.lede}
+  >
+    <PrivacyFlow lang={lang} />
+    <div class="mt-16 grid gap-10 lg:grid-cols-2">
+      <div class="flex flex-col gap-4">
+        <h3 class="text-lg font-semibold">{m.privacy.guaranteesTitle}</h3>
+        <ul class="flex list-disc flex-col gap-2 ps-5 text-fg-muted">
+          {m.privacy.guarantees.map((item) => <li>{item}</li>)}
+        </ul>
+        <p>
+          <a href={path("/docs/privacy-security/")} class={linkClass}>{m.privacy.modelLink}</a>
+        </p>
+      </div>
+      <div class="flex flex-col gap-4 rounded-panel border border-line bg-surface p-6">
+        <h3 class="text-lg font-semibold">{m.privacy.limitsTitle}</h3>
+        <ul class="flex list-disc flex-col gap-2 ps-5 text-sm text-fg-muted">
+          {m.privacy.limits.map((limit) => <li>{limit}</li>)}
+        </ul>
+      </div>
+    </div>
+  </Section>
+
+  <Section
+    id="how-it-works"
+    title={m.howItWorks.title}
+    tone="surface"
+    lede={m.howItWorks.lede}
+  >
+    <ol class="flex flex-col gap-16 lg:gap-24">
+      {
+        steps.map((step, index) => (
+          <li class="step grid items-center gap-6 lg:grid-cols-[2fr_3fr] lg:gap-12">
+            <div class="flex flex-col gap-3">
+              <p class="step-number" aria-hidden="true">
+                {index + 1}
+              </p>
+              <h3 class="heading">{step.name}</h3>
+              <p class="text-fg-muted">{step.text}</p>
+            </div>
+            <Shot
+              name={step.shot}
+              themed={step.themed}
+              class="frame shadow-overlay"
+              sizes="(min-width: 72rem) 40rem, (min-width: 64rem) 58vw, 100vw"
+              alt={step.alt}
+            />
+          </li>
+        ))
+      }
+    </ol>
+  </Section>
+
+  <Section
+    id="modalities"
+    title={m.modalities.title}
+    tone="lightbox"
+    lede={m.modalities.lede}
+  >
+    <div class="gallery grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {
+        modalityShots.map((item) => (
+          <figure class:list={["flex flex-col gap-3", item.wide && "md:col-span-2 lg:row-span-2"]}>
+            <Shot
+              name={item.shot}
+              class="gallery-image"
+              sizes={item.wide ? "(min-width: 72rem) 46rem, (min-width: 48rem) 100vw, 100vw" : "(min-width: 72rem) 22rem, (min-width: 48rem) 50vw, 100vw"}
+              alt={item.alt}
+            />
+            <figcaption class="flex flex-col">
+              <span class="font-semibold">{item.title}</span>
+              <span class="text-sm text-fg-muted">{item.text}</span>
+            </figcaption>
+          </figure>
+        ))
+      }
+      <div class="grid content-start gap-8 pt-2 sm:grid-cols-2 md:col-span-2 lg:col-span-2 lg:ps-6">
+        <div>
+          <h3 class="mb-4 text-lg font-semibold">{m.modalities.modalitiesTitle}</h3>
+          <dl class="grid gap-4">
+            {
+              m.modalities.modalities.map((item) => (
+                <div class="border-s-2 border-ash-500 ps-4">
+                  <dt class="font-semibold">{item.name}</dt>
+                  <dd class="text-sm text-fg-muted">{item.detail}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </div>
+        <div>
+          <h3 class="mb-4 text-lg font-semibold">{m.modalities.annotationsTitle}</h3>
+          <dl class="grid gap-4">
+            {
+              m.modalities.annotations.map((group) => (
+                <div class="border-s-2 border-ash-500 ps-4">
+                  <dt class="font-semibold">{group.name}</dt>
+                  <dd class="text-sm text-fg-muted">{group.types}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </div>
+      </div>
+    </div>
+  </Section>
+
+  <Section id="request" title={m.use.title}>
+    <div class="grid gap-6 lg:grid-cols-2">
+      <div class:list={[card, "gap-4 p-6"]}>
+        <h3 class="text-lg font-semibold">{m.use.requestTitle}</h3>
+        <p class="text-fg-muted">
+          {
+            [
+              m.use.requestText,
+              institutionName && m.use.requestInstitution(institutionName),
+              m.use.requestAgreed,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          }
+        </p>
+        <p class="text-fg-muted">
+          {m.use.requestForm}
+        </p>
+        <div class="mt-auto pt-2">
+          <a href={requestUrl} class={primaryButton}>{m.use.request}</a>
+        </div>
+      </div>
+      <div class:list={[card, "gap-4 p-6"]}>
+        <h3 class="text-lg font-semibold">{m.use.ownTitle}</h3>
+        <p class="text-fg-muted">
+          {m.use.ownText}
+        </p>
+        <div class="mt-auto pt-2">
+          <a href={path("/docs/install/")} class={secondaryButton}>{m.use.installGuide}</a>
+        </div>
+      </div>
+    </div>
+  </Section>
+
+  <Section id="open-source" title={m.openSource.title} tone="surface">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <a href={sourceUrl} class:list={[card, "bg-canvas hover:border-line-strong focus-visible:focus-ring"]}>
+        <span class="font-semibold">{m.openSource.source.title}</span>
+        <span class="text-sm text-fg-muted">{m.openSource.source.text}</span>
+      </a>
+      <a href={path("/docs/specs/")} class:list={[card, "bg-canvas hover:border-line-strong focus-visible:focus-ring"]}>
+        <span class="font-semibold">{m.openSource.specs.title}</span>
+        <span class="text-sm text-fg-muted">{m.openSource.specs.text}</span>
+      </a>
+      <a href={path("/docs/processor-sdk/")} class:list={[card, "bg-canvas hover:border-line-strong focus-visible:focus-ring"]}>
+        <span class="font-semibold">{m.openSource.sdk.title}</span>
+        <span class="text-sm text-fg-muted">{m.openSource.sdk.text}</span>
+      </a>
+      <a href={sourceFile("CONTRIBUTING.md")} class:list={[card, "bg-canvas hover:border-line-strong focus-visible:focus-ring"]}>
+        <span class="font-semibold">{m.openSource.contributing.title}</span>
+        <span class="text-sm text-fg-muted">{m.openSource.contributing.text}</span>
+      </a>
+    </div>
+  </Section>
+
+  <Section id="cite" title={m.cite.title}>
+    <div class="grid gap-6 lg:grid-cols-2">
+      <div class="flex flex-col gap-3 text-fg-muted">
+        <p>{m.cite.noPaper}</p>
+        <p>
+          {m.cite.metadataStart}{" "}
+          <a href={sourceFile("CITATION.cff")} class={linkClass}>CITATION.cff</a>{m.cite.metadataEnd}
+        </p>
+      </div>
+      <pre
+        class="overflow-x-auto rounded-panel border border-line bg-surface p-4 font-mono text-xs"
+        tabindex="0"
+        aria-label="CITATION.cff"><code>{citation}</code></pre>
+    </div>
+  </Section>
+
+  <Section id="team" title={m.team.title} tone="surface">
+    <div class="grid gap-10 lg:grid-cols-2">
+      <div class="flex flex-col gap-3">
+        <h3 class="text-lg font-semibold">{m.team.team}</h3>
+        <p class="text-fg-muted">
+          {m.team.developedBy} <a href={lab.href} class={linkClass}>{m.team.lab}</a>.
+        </p>
+        <ul class="flex flex-col gap-1">
+          {
+            team.map((person) => (
+              <li>
+                {person.href ? (
+                  <a href={person.href} class={linkClass}>
+                    {person.name}
+                  </a>
+                ) : (
+                  person.name
+                )}
+                <span class="text-fg-muted">, {m.team.roles[person.role]}</span>
+              </li>
+            ))
+          }
+        </ul>
+        {
+          partners.length > 0 && (
+            <>
+              <h3 class="mt-4 text-lg font-semibold">{m.team.partners}</h3>
+              <ul class="flex flex-wrap gap-4">
+                {partners.map((p) => (
+                  <li>
+                    <a href={p.href} class={linkClass}>
+                      {p.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        }
+      </div>
+      <div class="flex flex-col gap-3">
+        <h3 class="text-lg font-semibold">{m.team.sponsorsTitle}</h3>
+        <p class="text-fg-muted">
+          {m.team.sponsorsText}
+        </p>
+        {
+          sponsors.length > 0 && (
+            <ul class="flex flex-wrap gap-4">
+              {sponsors.map((s) => (
+                <li>
+                  <a href={s.href} class={linkClass}>
+                    {s.name}
+                  </a>
+                  <span class="text-sm text-fg-muted"> ({m.team.tiers[s.tier]})</span>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+        {
+          donate.length > 0 ? (
+            <ul class="flex flex-wrap gap-3">
+              {donate.map((d) => (
+                <li>
+                  <a href={d.href} class={secondaryButton}>
+                    {d.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="text-fg-muted">
+              {m.team.sponsorContact} <a href={lab.href} class={linkClass}>{lab.name}</a>.
+            </p>
+          )
+        }
+        {
+          funders.length > 0 && (
+            <>
+              <h3 class="mt-4 text-lg font-semibold">{m.team.fundedBy}</h3>
+              <ul class="flex flex-wrap gap-4">
+                {funders.map((f) => (
+                  <li>
+                    <a href={f.href} class={linkClass}>
+                      {f.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        }
+      </div>
+    </div>
+  </Section>
+</Landing>
+
+<style>
+  /* On wide screens the hero's picture runs past the column to the window's edge. */
+  @media (min-width: 64rem) {
+    .hero-shot {
+      margin-inline-end: calc(-1 * max(1.5rem, (100vw - 72rem) / 2 + 1.5rem));
+    }
+    .hero-shot :global(.frame) {
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+      border-inline-end: 0;
+    }
+    .step:nth-child(even) {
+      grid-template-columns: 3fr 2fr;
+    }
+    .step:nth-child(even) > :first-child {
+      order: 2;
+    }
+  }
+  .step-number {
+    color: var(--ygg-ash-600);
+    font-family: var(--ygg-font-mono);
+    font-size: var(--ygg-text-14);
+    font-weight: 500;
+  }
+  .gallery :global(.gallery-image) {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--ygg-radius-panel);
+    background: #000;
+  }
+  .gallery figure {
+    margin: 0;
+  }
+</style>

@@ -1,7 +1,8 @@
 ---
 /**
  * The landing page's document: one static page, no scripts, no cookies, no third-party requests.
- * The theme follows the system (the tokens' light-dark()).
+ * The theme follows the system (the tokens' light-dark()). `lang` picks the strings
+ * (`src/i18n.ts`), the links' language and the switch to the same page in the other language.
  */
 import "../styles/landing.css";
 import plexRegular from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url";
@@ -10,30 +11,48 @@ import Lockup from "../components/Lockup.astro";
 import SiteFooterLinks from "../components/SiteFooterLinks.astro";
 import { appUrl, requestUrl } from "../config.ts";
 import { lab } from "../data/people.ts";
+import { type Lang, languageNames, languages, localePath, t, translatePath } from "../i18n.ts";
 
 interface Props {
+  lang: Lang;
   title: string;
   description: string;
 }
 
-const { title, description } = Astro.props;
+const { lang, title, description } = Astro.props;
+const m = t(lang);
 const canonical = new URL(Astro.url.pathname, Astro.site);
+const alternates = languages.map((other) => ({
+  lang: other,
+  href: new URL(translatePath(Astro.url.pathname, other), Astro.site).href,
+}));
+const others = languages
+  .filter((other) => other !== lang)
+  .map((other) => ({
+    lang: other,
+    name: languageNames[other],
+    href: translatePath(Astro.url.pathname, other),
+  }));
 const nav = [
-  { href: "#privacy", label: "Privacy" },
-  { href: "#how-it-works", label: "How it works" },
-  { href: "#modalities", label: "Modalities" },
-  { href: "/docs/", label: "Docs" },
+  { href: "#privacy", label: m.layout.nav.privacy },
+  { href: "#how-it-works", label: m.layout.nav.howItWorks },
+  { href: "#modalities", label: m.layout.nav.modalities },
+  { href: localePath(lang, "/docs/"), label: m.layout.nav.docs },
 ];
+const switchClass =
+  "rounded-control text-fg-muted underline underline-offset-2 hover:text-fg focus-visible:focus-ring";
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={lang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {alternates.map((alt) => <link rel="alternate" hreflang={alt.lang} href={alt.href} />)}
+    <link rel="alternate" hreflang="x-default" href={alternates[0]?.href} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="no-referrer" />
@@ -45,14 +64,18 @@ const nav = [
     <a
       href="#main"
       class="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-10 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:focus-ring"
-      >Skip to content</a
+      >{m.layout.skip}</a
     >
     <header class="border-b border-line bg-surface">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
-        <a href="/" class="rounded-control no-underline focus-visible:focus-ring" aria-label="Yggdrasil by AImageLab, home">
+        <a
+          href={localePath(lang, "/")}
+          class="rounded-control no-underline focus-visible:focus-ring"
+          aria-label={m.layout.home}
+        >
           <Lockup size="md" />
         </a>
-        <nav aria-label="Main" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+        <nav aria-label={m.layout.mainNav} class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {
             nav.map((item) => (
               <a href={item.href} class="hidden rounded-control text-fg-muted hover:text-fg focus-visible:focus-ring md:inline">
@@ -60,15 +83,22 @@ const nav = [
               </a>
             ))
           }
+          {
+            others.map((other) => (
+              <a href={other.href} hreflang={other.lang} lang={other.lang} class={switchClass}>
+                {other.name}
+              </a>
+            ))
+          }
           <a
             href={appUrl}
             class="inline-flex h-9 items-center rounded-control border border-line-strong bg-surface px-3 font-medium text-fg hover:bg-subtle focus-visible:focus-ring"
-            >Sign in</a
+            >{m.layout.signIn}</a
           >
           <a
             href={requestUrl}
             class="inline-flex h-9 items-center rounded-control border border-ash-600 bg-ash-600 px-3 font-medium text-on-fill hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring"
-            >Request a project</a
+            >{m.layout.request}</a
           >
         </nav>
       </div>
@@ -81,10 +111,18 @@ const nav = [
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Lockup size="sm" />
           <span class="text-fg-muted">
-            Developed by <a href={lab.href} class="text-fg-muted underline underline-offset-2 hover:text-fg">AImageLab</a>
+            {m.layout.developedBy}{" "}
+            <a href={lab.href} class="text-fg-muted underline underline-offset-2 hover:text-fg">{lab.name}</a>
           </span>
+          {
+            others.map((other) => (
+              <a href={other.href} hreflang={other.lang} lang={other.lang} class={switchClass}>
+                {other.name}
+              </a>
+            ))
+          }
         </div>
-        <SiteFooterLinks />
+        <SiteFooterLinks lang={lang} />
       </div>
     </footer>
   </body>

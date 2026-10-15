@@ -35,6 +35,7 @@ from ygg_api.auth.sessions import AppSettings, Superadmin, client_network
 from ygg_api.auth.users import find_user, mailbox_key
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.i18n import Locale, catalog, pick
 from ygg_api.instance import notices
 from ygg_api.instance.models import EthicsStatus, ProjectRequest, RequestStatus, Support
 from ygg_api.projects.routes import CreateProject, Quotas, Slug, Summary, Title, create_shell
@@ -111,6 +112,8 @@ class ProjectRequestIn(ApiModel):
     """Expected duration, for example "2 years"."""
     support: Support
     """A project hosted by the operator, or support for an on-prem installation."""
+    locale: Locale | None = None
+    """The language of the form: replies are written in it (WP-80)."""
 
 
 class ProjectRequestReceipt(ApiModel):
@@ -160,17 +163,29 @@ async def submit_request(
 
 # --- Emails -----------------------------------------------------------------------------------
 
-_EMAILS = {
-    "ask": (
-        "More details needed: {title}",
-        "Thank you for requesting the Yggdrasil project “{title}”. Before we can decide, we "
-        "need a few more details:",
-    ),
-    "decline": (
-        "Project request declined: {title}",
-        "Thank you for requesting the Yggdrasil project “{title}”. We cannot offer it.",
-    ),
-}
+TEXTS = catalog(
+    "project-request",
+    {
+        "en": {
+            "ask.subject": "More details needed: {title}",
+            "ask.opening": "Thank you for requesting the Yggdrasil project “{title}”. Before we "
+            "can decide, we need a few more details:",
+            "decline.subject": "Project request declined: {title}",
+            "decline.opening": "Thank you for requesting the Yggdrasil project “{title}”. We "
+            "cannot offer it.",
+            "reply": "Reply to this email to answer.",
+        },
+        "it": {
+            "ask.subject": "Servono altri dettagli: {title}",
+            "ask.opening": "Grazie per aver richiesto il progetto Yggdrasil “{title}”. Prima di "
+            "decidere ci servono alcuni altri dettagli:",
+            "decline.subject": "Richiesta di progetto rifiutata: {title}",
+            "decline.opening": "Grazie per aver richiesto il progetto Yggdrasil “{title}”. Non "
+            "possiamo offrirlo.",
+            "reply": "Rispondi a questa email per dare seguito.",
+        },
+    },
+)
 
 
 @jobs.app.task(
@@ -178,11 +193,16 @@ _EMAILS = {
     retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
 )
 async def send_request_email(
-    to: str, kind: str, project_title: str, message: str, request_id: str | None = None
+    to: str,
+    kind: str,
+    project_title: str,
+    message: str,
+    request_id: str | None = None,
+    locale: str | None = None,
 ) -> None:
-    """Email a requester a superadmin's question or decision, unless the request is gone by
-    now (retention deleted it while the job waited; WP-40). Jobs queued before WP-40 name no
-    request and are sent as before."""
+    """Email a requester a superadmin's question or decision, in the language of their form,
+    unless the request is gone by now (retention deleted it while the job waited; WP-40). Jobs
+    queued before WP-40 name no request and are sent as before."""
     if request_id is not None:
         async with jobs.session() as db:
             row = await db.get(ProjectRequest, uuid.UUID(request_id))
@@ -190,15 +210,17 @@ async def send_request_email(
             logger.info("Project request email dropped: the request no longer exists")
             return
     settings = get_settings()
+    texts = TEXTS[pick(locale, settings.default_locale)]
     title = " ".join(project_title.split())  # No line breaks in headers.
-    subject, opening = (part.format(title=title) for part in _EMAILS[kind])
+    subject = texts[f"{kind}.subject"].format(title=title)
+    opening = texts[f"{kind}.opening"].format(title=title)
     quoted = f"\n\n{message}" if message else ""
-    text = f"{opening}{quoted}\n\nReply to this email to answer.\n"
+    text = f"{opening}{quoted}\n\n{texts['reply']}\n"
     page = f"<p>{html.escape(opening)}</p>"
     if message:
         paragraphs = (html.escape(p).replace("\n", "<br>") for p in message.split("\n\n"))
         page += "".join(f"<blockquote><p>{p}</p></blockquote>" for p in paragraphs)
-    page += "<p>Reply to this email to answer.</p>"
+    page += f"<p>{html.escape(texts['reply'])}</p>"
     await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
     logger.info("Project request email sent", extra={"kind": kind})
 
@@ -355,6 +377,7 @@ async def _reply(
         project_title=row.project_title,
         message=message or "",
         request_id=str(row.id),
+        locale=row.locale,
     )
 
 

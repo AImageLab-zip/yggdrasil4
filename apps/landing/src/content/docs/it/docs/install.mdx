@@ -1,0 +1,320 @@
+---
+title: Installazione con Docker Compose
+description: "Esegui un'istanza di Yggdrasil su una macchina; configura DNS, TLS, email e storage; crea il primo superamministratore; fanne il backup, aggiornala e verifica cosa esegui."
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { sourceFile, sourceUrl } from "../../../../config.ts";
+
+Yggdrasil gira su una macchina con Docker Compose. Ogni installazione appartiene a un'istituzione e contiene solo i progetti di quell'istituzione; ogni installazione esegue la stessa release, senza funzionalità chiuse.
+
+:::caution[Per ora solo dati sintetici]
+La cifratura non ha ancora avuto la revisione crittografica esterna. Fino ad allora, usa solo dati pubblici o sintetici su qualsiasi istanza.
+:::
+
+## Di cosa ha bisogno un'istanza
+
+- **Una macchina** (x86-64 o ARM a 64 bit: le immagini sono compilate per `linux/amd64` e `linux/arm64`) con Docker Engine e il plugin Compose. Minimo indicativo: 4 vCPU, 8 GB di RAM, più il disco per i dati cifrati.
+- **Due nomi host** che puntano a essa, tre con il sito di presentazione: l'app web (per esempio `ygg.example.org`), l'endpoint di storage verso cui caricano i browser, su un dominio a sé (`ygg-data.example.net`), e facoltativamente il sito di presentazione e la documentazione. Le passkey richiedono HTTPS su un nome host reale.
+- **Le porte 80 e 443** raggiungibili da internet, così Caddy può ottenere i certificati da Let's Encrypt.
+- **Un server SMTP** che invii dal tuo dominio. I codici di accesso, gli inviti e le risposte alle richieste di progetto viaggiano per email.
+
+I nomi `example.org` in questa pagina sono segnaposto: usa i tuoi.
+
+## Cosa gira
+
+`deploy/compose.yml` avvia questi container. Solo Caddy pubblica porte.
+
+| Servizio | Ruolo |
+| --- | --- |
+| `caddy` | TLS per ogni nome host, certificati inclusi; serve l'app web e il sito di presentazione; inoltra `/v1` e i link di esportazione (`/x/…`) all'API e l'host di storage a Garage (o a [un altro servizio S3](#s3-esterno)). Imposta gli header di sicurezza descritti sotto. |
+| `api` | Server FastAPI: metadati, chiavi cifrate, URL di storage prefirmati, accesso. Non vede mai dati in chiaro. |
+| `worker` | Job in background: email, lease scaduti dei processori, pulizia delle sessioni, storage dei progetti eliminati. |
+| `migrate` | Gira a ogni avvio: migrazioni del database, poi la chiave dell'API e il bucket (`YGG_S3_BUCKET`) su Garage (tramite l'API di amministrazione di Garage); poi le regole CORS e di lifecycle del bucket. I file cifrati stanno sotto `p/`, gli archivi di esportazione sotto `exports/`, dove ogni oggetto scade al massimo dopo 34 giorni, una rete di sicurezza dietro l'eliminazione alla scadenza di ogni esportazione. Poi termina. |
+| `postgres` | PostgreSQL 17: progetti, membri, righe di indice cifrate e il registro di audit. |
+| `garage` | [Garage](https://garagehq.deuxfleurs.fr), a nodo singolo: i file cifrati, e gli archivi di esportazione fino alla loro scadenza. |
+| `export-worker` | Il worker di esportazione del server ospitante (vedi [Worker di esportazione](#worker-di-esportazione)), che decifra ciò che gli amministratori del progetto gli concedono e lo impacchetta in `exports/`. Attivo per impostazione predefinita; puoi disattivarlo. |
+
+Il database e Garage stanno su una rete interna senza via d'uscita. Ogni container gira senza capability Linux, non può acquisire privilegi e ha un filesystem root in sola lettura; solo Garage gira come root (la sua immagine non ha altri utenti), e Caddy si lega alle porte 80 e 443 come utente ordinario. Nessun container ha un segreto nel proprio ambiente, dove `docker inspect` lo mostrerebbe: i segreti sono file (vedi [Configura](#3-configura)). L'API di amministrazione di Garage ascolta su un socket che solo `migrate` monta, e l'API di amministrazione di Caddy è disattivata. L'API si fida di `X-Forwarded-For` solo dalla rete di Caddy, quindi i limiti di frequenza e i registri di accesso vedono l'indirizzo che Caddy ha ricevuto; [Indirizzi dei client](#indirizzi-dei-client) spiega come fare in modo che sia quello del client.
+
+### Indirizzi dei client
+
+I limiti di accesso contano le richieste per client: un indirizzo IPv4, o l'intero `/64` di un client IPv6. Funzionano come previsto solo quando Caddy riceve l'indirizzo proprio di ciascun client:
+
+- **I client IPv4** su altri host mantengono il loro indirizzo: Docker li inoltra a Caddy con le sue regole NAT.
+- **I client IPv6** mantengono il loro solo se la rete di Compose ha IPv6. Senza, il proxy userland di Docker li inoltra a Caddy su IPv4, e ognuno di loro arriva come il gateway della rete, condividendo un unico limite. Avvia lo stack con l'overlay IPv6 (Docker 27 o successivo, IPv6 sull'host; `YGG_PROXY_SUBNET6` in `deploy/.env` ne imposta la subnet):
+
+  ```bash
+  docker compose -f deploy/compose.yml -f deploy/compose.ipv6.yml up -d --wait
+  ```
+
+  Oppure disattiva il proxy userland (`"userland-proxy": false` in `/etc/docker/daemon.json`, poi riavvia Docker). I client IPv6 allora non possono raggiungere affatto una rete solo IPv4, quindi pubblica un record `AAAA` solo con l'overlay.
+- **Le connessioni dall'host stesso**, o da container attraverso l'indirizzo dell'host, arrivano sempre come il gateway.
+- **Dietro un load balancer o un altro proxy**, Caddy vede solo il balancer. Caddy non si fida di alcun `X-Forwarded-For` che riceve; aggiungi gli indirizzi del balancer all'opzione globale `servers { trusted_proxies static … }` di `deploy/caddy/Caddyfile`, e assicurati che il balancer sostituisca l'header invece di inoltrare quello del client.
+
+Per verificare, accedi e apri **Dispositivi**: la rete della tua sessione dovrebbe essere la tua, non la rete del proxy (`172.30.36.0/24` a meno che `YGG_PROXY_SUBNET` non dica altro). I client dietro uno stesso NAT condividono un indirizzo qualunque cosa tu faccia; per questo le richieste di codici via email sono limitate anche per indirizzo e per rete, con un tetto più alto per indirizzo, così una rete non può esaurire il limite di un'altra.
+
+## Installazione
+
+### 1. Ottieni la release
+
+<Code
+  lang="bash"
+  code={`git clone ${sourceUrl} yggdrasil && cd yggdrasil
+git checkout vX.Y.Z      # the release you install`}
+/>
+
+### 2. DNS
+
+Fai puntare un record `A` (e `AAAA`, se l'host ha IPv6) per ogni nome host alla macchina. Caddy chiede un certificato a Let's Encrypt la prima volta che ciascun nome viene richiesto e lo rinnova da solo; per TLS non serve altro.
+
+Per un'istanza su una rete privata senza DNS pubblico, usa nomi sotto `.internal`: Caddy allora emette i certificati dalla propria autorità di certificazione, la cui radice (`/data/caddy/pki/authorities/local/root.crt` nel container `caddy`) deve essere considerata attendibile dal browser di ogni membro.
+
+### 3. Configura
+
+```bash
+deploy/init-env.sh        # writes deploy/.env, and deploy/secrets/ with fresh random secrets
+```
+
+Poi modifica `deploy/.env` (i suoi commenti spiegano ogni riga):
+
+- `YGG_APP_URL`: l'app web, per esempio `https://ygg.example.org`. L'API risponde sullo stesso host sotto `/v1`.
+- `YGG_WEBAUTHN_RP_ID`: il nome host dell'app, o un suo dominio padre. Le passkey sono legate a esso: cambiarlo in seguito invalida ogni passkey.
+- `YGG_S3_URL`: l'host di storage che i browser raggiungono, per esempio `https://ygg-data.example.net`. Mettilo su un dominio registrabile separato, mai su `YGG_WEBAUTHN_RP_ID` o su un nome sotto di esso: altrimenti una pagina servita dall'host di storage potrebbe chiedere le passkey dei tuoi utenti e impostare cookie per l'app. L'API si rifiuta di avviarsi con un host di storage sotto l'RP ID. Caddy serve ogni oggetto su di esso come download (un allegato `application/octet-stream` sotto una CSP sandbox).
+- `YGG_SITE_URL`: facoltativo, il sito di presentazione e la documentazione sul loro host. Se è impostato, l'app web collega le condizioni d'uso del sito (`/terms/`) e l'informativa privacy (`/privacy/`) dal suo footer, dalla pagina di accesso e dal modulo di richiesta; senza, l'app non mostra nessuno dei due link. Entrambe le pagine nominano il gestore dalle impostazioni di build qui sotto; senza di esse mostrano segnaposto e un banner di bozza.
+- `YGG_TERMS_URL`, `YGG_PRIVACY_URL`: facoltativi (https), dove la tua istituzione pubblica le proprie condizioni d'uso o la propria informativa privacy, per esempio un'informativa che il suo responsabile della protezione dei dati tiene insieme alle altre informative dell'istituzione. Se sono impostati, l'app collega lì invece che alla pagina del sito. Un'installazione la cui informativa privacy differisce dal modello fornito (il suo DPO, i fornitori, la conservazione e le basi giuridiche) pubblica la propria in questo modo invece di modificare `privacy.mdx`.
+- `YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL` e `YGG_OPERATOR_COURTS`: la tua istituzione, che gestisce questa installazione per i propri progetti: il nome, l'indirizzo postale, l'email di contatto e il foro competente per le condizioni d'uso (per esempio `Modena, Italy`). Le condizioni d'uso e l'informativa privacy del sito di presentazione la nominano; le immagini rilasciate non nominano alcun gestore.
+- `YGG_INSTITUTION_NAME`: l'istituzione che gestisce questa installazione, come la nomina l'app, per esempio `AImageLab, University of Modena and Reggio Emilia`. L'app web la mostra nell'intestazione, nella pagina di accesso e nel riquadro Informazioni, sul badge dei processori offerti dal tuo catalogo ("Offerto da …"), e ogni email termina con essa. Se non è impostata, l'app non nomina alcuna istituzione. L'API la legge all'avvio, quindi cambiarla lì richiede solo un riavvio; anche la pagina di presentazione la nomina, ed è compilata con essa come le impostazioni del gestore qui sopra. Qualunque cosa imposti, il footer accredita lo sviluppatore del software ("Sviluppato da AImageLab").
+- `YGG_TERMS_DATE`: la data (`YYYY-MM-DD`) da cui entrano in vigore le tue condizioni d'uso revisionate. Se non è impostata, le condizioni portano un banner "BOZZA, in attesa di revisione"; se è impostata, la build richiede le quattro impostazioni del gestore. L'informativa privacy resta una bozza qualunque cosa imposti: il responsabile della protezione dei dati, i fornitori e i periodi di conservazione sono segnaposto da compilare in base alla revisione del tuo DPO, nella tua copia di `apps/landing/src/content/docs/privacy.mdx`.
+- `YGG_ACME_EMAIL`: facoltativo, dove Let's Encrypt scrive riguardo ai tuoi certificati.
+- `YGG_SMTP_*`: il server SMTP: host, porta, `starttls` o `tls`, nome utente e mittente. La sua password va in `deploy/secrets/smtp_password`.
+- `YGG_API_IMAGE` e `YGG_WEB_IMAGE`: le immagini da eseguire (vedi il passo successivo).
+- `YGG_PROJECT_REQUESTS`: `false` se l'istanza non accetta richieste di progetto. Il modulo pubblico e il suo link scompaiono, e i superamministratori creano i progetti da sé.
+- `YGG_TOMBSTONE_RETENTION_DAYS` e `YGG_PROJECT_REQUEST_RETENTION_DAYS`: periodi di conservazione, 90 e 365 giorni per impostazione predefinita. Le righe eliminate sono conservate come tombstone con i loro metadati cifrati, così le app dei membri vengono a sapere delle eliminazioni; le richieste di progetto gestite conservano nome, istituzione ed email del richiedente. Un job giornaliero le elimina quel numero di giorni dopo l'eliminazione o la decisione; un'app che si è sincronizzata l'ultima volta prima di allora elenca di nuovo il progetto per intero. `0`, o la variabile impostata a un valore vuoto, le conserva per sempre. La tua informativa privacy indica questi periodi: se li cambi, cambia anche quella.
+
+`init-env.sh` scrive i segreti come file in `deploy/secrets/`: la password del database (`postgres_password`), il pepper dei codici di accesso (`auth_pepper`), la chiave segreta S3 dell'API (`s3_secret_access_key`; il suo ID è `YGG_S3_ACCESS_KEY_ID` in `deploy/.env`), e il segreto RPC e il token di amministrazione di Garage. Scrive anche `export_worker_token`, che il [worker di esportazione](#worker-di-esportazione) e l'API condividono. Crea due file vuoti da compilare se ti servono: `smtp_password`, e `metrics_token` (almeno 32 caratteri; permette a Prometheus di raccogliere `http://api:8000/metrics` sulla rete di Compose). Compose monta ogni file nei container che ne hanno bisogno, sotto `/run/secrets/`, così nessun segreto compare nell'ambiente di un container. La directory è accessibile solo al proprietario (modo 700) e i file sono leggibili da tutti (modo 644), perché ogni container li legge con il proprio utente: mantieni il modo della directory, oppure spostala altrove e imposta `YGG_SECRETS_DIR`. Non cambiare mai un segreto su un'istanza in esecuzione: se cambiano, la chiave S3 e la password del database chiudono l'API fuori dai suoi stessi dati. Fai il backup di `deploy/.env` e `deploy/secrets/` (vedi [Backup](#backup)).
+
+Ogni impostazione dell'API, con il suo valore predefinito, è documentata in <a href={sourceFile("apps/api/src/ygg_api/settings.py")}><code>apps/api/src/ygg_api/settings.py</code></a>; `deploy/compose.yml` passa quelle di cui un'istanza ha bisogno.
+
+### 4. Immagini
+
+Dalla prima release con tag in poi, ogni release pubblica tre immagini sul GitHub Container Registry, `yggdrasil-api`, `yggdrasil-web` e `yggdrasil-export-worker`, e ne elenca i digest nelle note di rilascio. Fissale per digest in `deploy/.env` (la terza è quella del [worker di esportazione](#worker-di-esportazione)):
+
+```bash
+YGG_API_IMAGE=ghcr.io/<owner>/yggdrasil-api:X.Y.Z@sha256:…
+YGG_WEB_IMAGE=ghcr.io/<owner>/yggdrasil-web:X.Y.Z@sha256:…
+YGG_EXPORT_WORKER_IMAGE=ghcr.io/<owner>/yggdrasil-export-worker:X.Y.Z@sha256:…
+```
+
+e scaricale con `docker compose -f deploy/compose.yml pull`.
+
+Oppure compilale dal checkout. Il sito di presentazione incorpora nelle sue pagine il proprio URL e quello dell'app, quindi compila tu l'immagine web ogni volta che servi il sito di presentazione:
+
+```bash
+export YGG_VERSION="$(git describe --tags | sed 's/^v//')" \
+  YGG_COMMIT="$(git rev-parse HEAD)" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+docker compose -f deploy/compose.yml build
+```
+
+`YGG_COMMIT` è ciò a cui il dialogo Informazioni dell'app rimanda come codice sorgente (AGPL §13). Una versione modificata deve rimandare al proprio sorgente: imposta anche `YGG_SOURCE_URL`.
+
+### 5. Avvia
+
+```bash
+docker compose -f deploy/compose.yml up -d --wait
+```
+
+Il primo avvio crea il database, il bucket e la sua chiave, esegue le migrazioni e ottiene i certificati. `--wait` ritorna quando ogni servizio è in salute. Apri `YGG_APP_URL`: la pagina di accesso dovrebbe caricarsi su HTTPS.
+
+## Il primo superamministratore
+
+I superamministratori approvano le richieste di progetto, creano i progetti, impostano le quote e gestiscono gli account. Non possono leggere i dati di un progetto a meno che un amministratore del progetto non li aggiunga come membri. Ogni superamministratore riceve un'email quando arriva una richiesta di progetto verificata; la pagina **Richieste** della console lo disattiva per il proprio account, e la sua navigazione conta le richieste che non ha ancora visto.
+
+```bash
+docker compose -f deploy/compose.yml exec api ygg-admin create-superadmin you@example.org
+```
+
+L'account accede con un codice via email, deve registrare una passkey, e da quel momento accede con la passkey. Preferisci una chiave di sicurezza hardware, e registrane una seconda come scorta. La pagina **Stato dell'istanza** della console controlla poi il database, lo storage, SMTP, il worker dei job e le migrazioni.
+
+## Catalogo dei processori
+
+La pagina **Processori** della console è il catalogo della tua installazione: i processori che offri ai tuoi progetti. Aggiungi il file descrittore di un processore (`descriptor.json`), facoltativamente con l'immagine container da eseguire, fissata per digest (`registry/name:tag@sha256:…`), e una nota su chi lo esegue e come ottenerlo (per esempio: esegui l'immagine da solo, o chiedici di eseguirlo per il tuo progetto). Gli amministratori del progetto lo aggiungono poi dal passaggio Processori della procedura guidata di configurazione invece di caricare il file, sotto il badge "Offerto da" e il tuo `YGG_INSTITUTION_NAME`.
+
+Una voce è un'offerta, non una verifica. Non contiene chiavi e non raggiunge alcun dato: ogni progetto registra comunque il processore nel browser di un amministratore con le chiavi pubbliche di chi lo esegue, e quella registrazione firmata si impegna sullo SHA-256 dei byte esatti del descrittore, che il processore e l'app di ogni membro controllano. Uno stesso descrittore può quindi essere eseguito da più istituzioni, ognuna con le proprie chiavi. **Ritira** smette di offrire una voce; i progetti che l'hanno registrata la mantengono. Ogni modifica è nel registro di audit dell'istanza.
+
+## Storage
+
+Il Garage incluso gira come un solo nodo con una copia di ogni oggetto, sui volumi `garage-data` e `garage-meta` di questa macchina. La sua configurazione è `deploy/garage/garage.prod.toml`: metadati LMDB con snapshot ogni sei ore, scritture sincronizzate su disco, nessuna compressione (ogni oggetto è testo cifrato).
+
+Per la ridondanza, fai il backup del bucket su un altro sito (vedi sotto), oppure esegui Garage come cluster di tre nodi in zone separate seguendo la guida di Garage stesso.
+
+### S3 esterno
+
+Un altro servizio S3 può sostituire Garage: uno che gestisci tu (SeaweedFS e RustFS sono stati provati) o quello di un fornitore. Richiede richieste path-style, URL prefirmati che firmino `Content-Length` e `x-amz-checksum-sha256` (il servizio deve verificare quel checksum a ogni caricamento), CORS sul bucket e regole di lifecycle filtrate per prefisso. La CI esegue i test dell'API (storage, caricamenti, esportazioni ed eliminazioni definitive inclusi) su [SeaweedFS](https://github.com/seaweedfs/seaweedfs) oltre che su Garage, e la suite smoke su uno stack che lo usa. Evita MinIO Community Edition, che è archiviato.
+
+Prima crea sul servizio il bucket e una chiave per l'istanza: la chiave deve poter leggere, scrivere, elencare ed eliminare oggetti, e impostare le regole CORS e di lifecycle del bucket (`migrate` le imposta a ogni avvio, come fa su Garage). Metti l'ID della chiave in `YGG_S3_ACCESS_KEY_ID` e il suo segreto in `deploy/secrets/s3_secret_access_key`, poi imposta in `deploy/.env`:
+
+- `YGG_S3_BUCKET`: il bucket.
+- `YGG_S3_ENDPOINT`: dove l'API, il worker dei job, `migrate` e il worker di esportazione raggiungono il servizio, per esempio `http://s3.internal:8333` o `https://s3.eu-central-1.example.net`.
+- `YGG_S3_REGION`: la regione per cui sono firmate le richieste (`us-east-1` se il servizio non ne ha).
+- `YGG_S3_URL` e `YGG_S3_UPSTREAM`, in uno di due modi:
+  - **Attraverso Caddy** (un servizio che gestisci tu): `YGG_S3_URL` resta il tuo host di storage (`https://ygg-data.example.net`), e `YGG_S3_UPSTREAM` è l'indirizzo del servizio come lo raggiunge Caddy (`s3.internal:8333`). Caddy inoltra l'header Host così com'è, quindi il servizio deve rispondere alle richieste per quel nome host su qualsiasi bucket path-style, come fanno i servizi self-hosted. I download mantengono gli header inerti di Caddy (un allegato `application/octet-stream` sotto una CSP sandbox).
+  - **Direttamente** (l'endpoint pubblico di un fornitore): `YGG_S3_URL` è l'endpoint che raggiungono i browser (`https://s3.eu-central-1.example.net`), sempre su un dominio separato dall'RP ID, e `YGG_S3_UPSTREAM=none`, così Caddy non serve alcun host di storage. I download prefirmati chiedono comunque `Content-Type: application/octet-stream` e `Content-Disposition: attachment`, ma la CSP sandbox e gli altri header dell'host di storage di Caddy ci sono solo se li aggiunge il fornitore.
+
+Poi avvia con il file di override, che lascia fuori Garage e permette ai servizi che parlano con lo storage di raggiungere il servizio su una rete con una via d'uscita (incluso il worker di esportazione, che su Garage raggiunge solo la porta S3):
+
+```bash
+docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --wait
+```
+
+Usa le stesse due opzioni `-f` per ogni comando `docker compose` successivo. Differenze riscontrate tra i servizi: SeaweedFS e RustFS verificano il checksum di ogni caricamento ma lo omettono dagli elenchi delle parti di un caricamento multipart, quindi lì l'API si affida a quella verifica; SeaweedFS elenca due volte una parte caricata due volte, e l'API tiene la più recente.
+
+## Backup
+
+Fai il backup di quattro cose: il database, il bucket (`YGG_S3_BUCKET`) senza il suo prefisso `exports/`, `deploy/.env` e `deploy/secrets/`. Non fare mai il backup né la replica di `exports/`. Il volume del worker di esportazione non ha bisogno di backup.
+
+```bash
+# The database, in PostgreSQL's custom format (consistent while the instance runs).
+docker compose -f deploy/compose.yml exec -T postgres pg_dump -U ygg -d ygg --format=custom > ygg-$(date +%F).dump
+
+# The bucket without exports/, copied with rclone over the compose network, using the API's key.
+set -a; . deploy/.env; set +a
+docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
+  -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
+  -e RCLONE_CONFIG_YGG_ENDPOINT=http://garage:3900 -e RCLONE_CONFIG_YGG_REGION=garage \
+  -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$YGG_S3_ACCESS_KEY_ID" \
+  -e RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY="$(cat deploy/secrets/s3_secret_access_key)" \
+  rclone/rclone:1 sync ygg:"$YGG_S3_BUCKET" /backup --exclude "exports/**"
+```
+
+Sostituisci `/backup` con qualsiasi remote di rclone (un altro bucket S3, SFTP) per tenere la copia fuori da questa macchina. Esegui entrambi a intervalli regolari, prima il dump: un oggetto che il dump non menziona è innocuo, una riga il cui oggetto manca no.
+
+Per ripristinare, avvia un'istanza nuova con gli stessi `deploy/.env` e `deploy/secrets/`, ferma `api`, `worker` ed `export-worker`, ripristina il dump (`pg_restore --clean --if-exists -U ygg -d ygg`), ricopia gli oggetti nel bucket con `rclone sync` nella direzione opposta, e riavvia tutto:
+
+```bash
+docker compose -f deploy/compose.yml up -d --wait
+docker compose -f deploy/compose.yml stop api worker export-worker
+docker compose -f deploy/compose.yml exec -T postgres pg_restore --clean --if-exists -U ygg -d ygg < ygg-2026-10-09.dump
+docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup … rclone/rclone:1 sync /backup ygg:"$YGG_S3_BUCKET"
+docker compose -f deploy/compose.yml up -d --wait
+docker compose -f deploy/compose.yml exec api ygg-admin sweep-exports
+```
+
+Il backup non contiene archivi di esportazione, quindi l'ultimo comando chiude le esportazioni che erano pronte quando è stato fatto: risultano scadute, con i file eliminati, e i loro link rispondono così, invece di puntare ad archivi che non esistono più (la pulizia periodica del worker fa lo stesso entro 15 minuti). Gli amministratori esportano di nuovo se serve.
+
+**Esercitati.** `deploy/restore-drill.sh` esegue l'intero ciclo su uno stack usa e getta su questa macchina (il file Compose di produzione, con TLS autofirmato su `*.ygg.localhost`): crea un progetto con un'immagine, un'annotazione e un'esportazione, fa il backup come sopra, distrugge lo stack e i suoi volumi, ripristina in uno nuovo, controlla che nessun archivio sia tornato e che l'esportazione risulti scaduta ed eliminata definitivamente, e fa accedere il membro con un codice via email su un browser che contiene la sua chiave del dispositivo, aprendo in un browser l'immagine e l'annotazione. Richiede un checkout con `pnpm install` e il Chromium di Playwright (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
+
+```bash
+deploy/restore-drill.sh
+```
+
+:::caution[Lascia fuori exports/]
+Il prefisso `exports/` del bucket contiene gli archivi di esportazione: zip in chiaro, non cifrati, dei dati e delle annotazioni che un amministratore del progetto ha scelto di esportare, che l'istanza elimina quando ogni esportazione scade (da 1 a 30 giorni) o viene revocata. È l'unico luogo in cui l'istanza conserva dati in chiaro. Un backup o una replica di esso conserverebbe quel testo in chiaro dopo che l'istanza lo ha eliminato, al di fuori della scadenza scelta dall'amministratore e dell'eliminazione promessa dall'informativa privacy. Copia il bucket oggetto per oggetto escludendo `exports/`, come sopra (`--exclude "exports/**"`), e applica lo stesso filtro a qualsiasi replica del bucket che configuri. Non usare snapshot dei volumi di Garage (`garage-data`, `garage-meta`) come backup: uno snapshot di volume non può escludere un prefisso. Il ripristino non ha bisogno di nulla da `exports/`: le esportazioni si rifanno a partire dai dati cifrati.
+:::
+
+:::danger[I backup non contengono chiavi]
+Ogni file e record in un backup è cifrato con chiavi che solo i dispositivi dei membri del progetto possiedono. Un backup ripristina un progetto solo finché i suoi membri possono ancora sbloccare le proprie chiavi. Se ogni amministratore di un progetto perde l'accesso alle proprie chiavi, i dati non possono essere recuperati da nessuno, gestore incluso. Ogni progetto ha bisogno di almeno due amministratori, e ogni membro dovrebbe tenere un secondo dispositivo attendibile o una passkey. L'unica modalità di recupero al lancio è la ricondivisione: un membro che ha perso le proprie chiavi ricomincia con chiavi nuove, e un amministratore condivide di nuovo con lui la chiave del progetto dopo aver confrontato un codice di sicurezza.
+:::
+
+## Worker di esportazione
+
+Gli amministratori del progetto esportano una parte scelta dei loro dati come job asincrono: il loro browser concede le chiavi degli oggetti esatti a un **worker di esportazione** registrato dal progetto, che li decifra, li impacchetta in uno zip e lo conserva fino alla scadenza. Un progetto può registrare un worker che la sua istituzione esegue su una propria macchina (l'host non possiede mai le chiavi di quel worker; vedi il README dell'SDK dei processori, "Export worker"), oppure **il worker di esportazione di questo server**, parte della piattaforma e attivo per impostazione predefinita.
+
+:::caution[Il gestore può vedere ciò che il worker incluso impacchetta]
+Il worker di esportazione incluso gira su questa macchina e decifra ogni esportazione che impacchetta. Chiunque controlli la macchina può vedere quei dati mentre vengono impacchettati, e l'archivio stesso è uno zip in chiaro nel prefisso `exports/` del bucket fino alla scadenza. Gli amministratori ne vengono informati prima di avviare un'esportazione su di esso, e il registro di audit del progetto registra `export.operator-visible`. Le tue condizioni d'uso devono dirlo; se non lo vuoi, disattivalo (vedi sotto) e i progetti useranno worker gestiti dalle istituzioni.
+:::
+
+Si avvia con il resto dello stack (fissa `YGG_EXPORT_WORKER_IMAGE` con le immagini rilasciate). Al primo avvio crea le proprie chiavi nel suo volume (`export-worker-state`) e ne annuncia le metà pubbliche all'API con il token in `deploy/secrets/export_worker_token`; gli amministratori del progetto lo registrano poi dal loro progetto, e lui impacchetta le esportazioni di ogni progetto che lo ha fatto. Raggiunge solo l'API e la porta S3 di Garage, su una propria rete interna, e scrive solo nello storage delle esportazioni dell'host. I suoi archivi contano nella quota di storage di ciascun progetto.
+
+Una release il cui worker scrive altri formati cambia il suo descrittore: dopo un aggiornamento di questo tipo, i progetti che avevano registrato la versione precedente vedono la registrazione come non aggiornata, le loro esportazioni in attesa vengono annullate, e un amministratore registra di nuovo il worker (le note di rilascio dicono quando). Come esportano gli amministratori, e cosa contiene l'archivio, è in [Esportare i dati](/it/docs/export/).
+
+Non fare il backup del suo volume. Se il volume va perso, il worker crea nuove chiavi al prossimo avvio: i progetti che avevano registrato quelle vecchie vedono la registrazione come non aggiornata, le loro esportazioni in attesa vengono annullate, e un amministratore registra di nuovo il worker. Per disattivarlo, imposta `YGG_EXPORT_WORKER_REPLICAS=0` in `deploy/.env` ed esegui `docker compose -f deploy/compose.yml up -d --wait`: Compose rimuove il suo container, e `0` lo mantiene disattivato negli aggiornamenti successivi. Le esportazioni già in coda su di esso allora attendono finché non torna a girare, o falliscono dopo il timeout di build, e gli amministratori vedono ancora il suo ultimo annuncio: annulla quelle esportazioni e revoca le sue registrazioni se resta disattivato. (Le versioni precedenti lo eseguivano solo con `COMPOSE_PROFILES=export-worker` in `deploy/.env`; quella riga non serve più e non ha effetto.)
+
+## Download delle esportazioni
+
+Un link di esportazione (`https://<app>/x/<token>`) funziona senza accesso, in un browser o dalla riga di comando. Un link può contenere più parti di archivio; ognuna è uno zip completo. Un browser apre la pagina del link dell'app, che elenca le parti con le loro dimensioni e i loro SHA-256, la scadenza e questi comandi; gli amministratori copiano i link dalla pagina Esportazione del progetto.
+
+```bash
+# One part: follow the redirect and save the archive (-C - resumes an interrupted download).
+curl -L -C - -o export.zip 'https://ygg.example.org/x/<token>'
+# Any number of parts: list their URLs as plain text, then save each under its own name
+# (export-<export ID>-part-0001.zip, …).
+curl -L --remote-name-all $(curl -fsS 'https://ygg.example.org/x/<token>?format=txt')
+# The same with xargs, one part at a time.
+curl -fsS 'https://ygg.example.org/x/<token>?format=txt' | xargs -n 1 curl -L -C - -O
+```
+
+Anche `curl -L -O` sul link stesso funziona per un'esportazione in una sola parte, ma dà al file il nome del token, che è il segreto del link. Senza `?format=txt`, un link a più parti risponde con un indice JSON con la dimensione e lo SHA-256 di ogni parte.
+
+Un amministratore può **proteggere un link con un codice**, che invia separatamente (per telefono, o su un canale diverso da quello del link). La pagina del link allora chiede il codice; curl lo invia nell'header `X-Ygg-Link-Code` a ogni richiesta, inclusa quella dell'elenco degli URL (mai nell'URL, così resta fuori dai log di accesso e dalla cronologia degli URL della shell):
+
+```bash
+curl -H 'X-Ygg-Link-Code: ABCDE-FGHJK-MNPQR-STVWX' -L -C - -o export.zip 'https://ygg.example.org/x/<token>'
+curl -H 'X-Ygg-Link-Code: ABCDE-FGHJK-MNPQR-STVWX' -L --remote-name-all \
+  $(curl -fsS -H 'X-Ygg-Link-Code: ABCDE-FGHJK-MNPQR-STVWX' 'https://ygg.example.org/x/<token>?format=txt')
+```
+
+Senza il codice un link protetto risponde 403. Dopo alcuni codici errati in un minuto, da una stessa rete o per uno stesso link, risponde 429 fino alla fine del minuto. curl invia l'header anche all'host di storage dopo il redirect; Garage lo ignora, e Caddy non tiene log di accesso.
+
+## Osservabilità
+
+L'API, il worker dei job e il worker di esportazione emettono tracce e metriche **OpenTelemetry** su OTLP/HTTP quando `YGG_OTEL_ENDPOINT` è impostato in `deploy/.env`; se è vuoto, non emettono nulla. L'API mantiene anche il suo endpoint Prometheus (`http://api:8000/metrics`, con il file `metrics_token`).
+
+- **Tracce:** uno span per richiesta API, con il nome del metodo e del template di route (`GET /v1/projects/{project_id}`) con l'ID dell'operazione e il codice di stato, e uno span figlio per istruzione del database con il suo verbo (`SELECT`); uno span per job in background con il nome del task, la coda e il tentativo; per il worker di esportazione, uno span per esportazione (il suo ID, la destinazione, l'esito, il numero di oggetti e di byte) con uno span per la pianificazione e uno per parte di archivio. Ogni richiesta avvia la propria traccia: l'API ignora gli header `traceparent` dei chiamanti.
+- **Metriche:** `http.server.request.duration` per metodo, template di route e stato; `ygg.jobs.duration` per task ed esito; `ygg.exports.duration` e `ygg.exports.input_bytes` per destinazione ed esito.
+- **Mai al loro interno:** corpi di richieste o risposte, query, header, percorsi con ID o token dei link di esportazione, argomenti dei job, messaggi di eccezione o stack trace (un errore registra solo la sua classe), nomi, dati decifrati o testo cifrato.
+
+Lo stack include un collector facoltativo. Avvialo con il profilo `otel` e fai puntare i servizi a esso:
+
+```bash
+# deploy/.env
+YGG_OTEL_ENDPOINT=http://otel-collector:4318
+
+docker compose -f deploy/compose.yml --profile otel up -d --wait
+```
+
+Riceve su una rete interna `telemetry`, raccoglie il `/metrics` dell'API con il token delle metriche e, per impostazione predefinita, registra solo un riepilogo di ciò che riceve (`docker compose -f deploy/compose.yml logs otel-collector`). Per inviare i dati al tuo backend di monitoraggio, copia `deploy/otel/collector.yaml`, aggiungi un exporter (come `otlp_http` con l'endpoint del tuo backend) alle sue pipeline, e imposta `YGG_OTEL_COLLECTOR_CONFIG` al percorso della copia. Tieni le credenziali del collector per quel backend in file che legge, non nel suo ambiente. I servizi rispettano anche le variabili standard `OTEL_*` (per esempio `OTEL_TRACES_SAMPLER=traceidratio` con `OTEL_TRACES_SAMPLER_ARG=0.1`) quando un override di Compose le aggiunge al loro ambiente. Un worker di esportazione gestito da un'istituzione invia a `OTEL_EXPORTER_OTLP_ENDPOINT` quando è installato l'extra `otel` (la sua immagine lo ha).
+
+## Aggiornamenti
+
+1. Leggi le note di rilascio, e fai un backup.
+2. `git fetch --tags && git checkout vX.Y.Z`, poi fissa i nuovi digest delle immagini (o ricompila), ed esegui `deploy/init-env.sh --missing` per aggiungere i file segreti di cui la nuova release ha bisogno (lascia gli altri come sono).
+3. `docker compose -f deploy/compose.yml pull` (o `build`), poi `docker compose -f deploy/compose.yml up -d --wait`.
+
+`migrate` gira prima che partano la nuova API e il nuovo worker; le migrazioni vanno solo in avanti, quindi tornare a una release precedente significa ripristinare il backup fatto prima dell'aggiornamento. Aggiorna una release alla volta quando le note lo chiedono.
+
+## Header di sicurezza
+
+Caddy invia, sull'host dell'app:
+
+- una Content Security Policy che consente script solo dall'origine dell'app stessa e dall'unica import map inline (tramite il suo hash), consente la compilazione WebAssembly (`'wasm-unsafe-eval'`, per i codec e la libreria crittografica) ma mai la valutazione di stringhe (`'unsafe-eval'`), permette all'app di connettersi solo a sé stessa e all'host di storage, e vieta l'inclusione in frame (`frame-ancestors 'none'`);
+- `Strict-Transport-Security` per due anni, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` e `Cross-Origin-Resource-Policy: same-origin`, e una `Permissions-Policy` che disattiva la fotocamera, la posizione e altre API del dispositivo e consente il microfono solo all'app stessa (i lettori dettano le didascalie, WP-92; il browser chiede comunque a ogni lettore).
+
+Ogni script e foglio di stile caricato dalla pagina dell'app porta un hash Subresource Integrity, e una import map elenca l'hash di ogni script che la pagina importa in seguito. I browser non controllano alcun hash per i web worker: i worker (tra cui il worker crittografico), i moduli che importano e i codec WebAssembly che scaricano sono coperti invece dal `SHA256SUMS` dell'immagine e dalla build riproducibile (vedi sotto). `/metrics`, `/docs` e `/openapi.json` dell'API non sono esposti; Prometheus raccoglie `http://api:8000/metrics` sulla rete di Compose con `YGG_METRICS_TOKEN`.
+
+## Verifica cosa esegui
+
+Poiché il server distribuisce l'app web, un gestore malintenzionato potrebbe modificarla. Le release rendono la cosa visibile:
+
+- **Immagini firmate.** Ogni immagine è firmata con Sigstore e porta un'attestazione di provenienza della build da GitHub Actions. Verifica entrambe rispetto al workflow di rilascio sul tag della release, non solo rispetto al repository: `cosign verify <image>@<digest> --certificate-identity https://github.com/<owner>/yggdrasil4/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com`, e `gh attestation verify oci://<image>@<digest> --repo <owner>/yggdrasil4 --cert-identity` con la stessa identità. Le note di rilascio riportano i comandi esatti.
+- **Build riproducibili.** La build di ogni immagine dipende solo dal commit, dalla versione e dall'ora del commit della release (e, per l'immagine web, dagli URL del sito di presentazione elencati nelle note di rilascio); le immagini di base, i lockfile e BuildKit sono fissati, e i timestamp dei layer sono l'ora del commit. La CI compila ogni immagine due volte da ogni commit e controlla che i digest coincidano (`deploy/reproducible.sh`, che elenca ogni file che differisce). Le note di rilascio elencano il digest dell'immagine per ogni piattaforma e il comando che le ricompila dal tag; confronta i digest che stampa. Più semplicemente, ricompila l'immagine web dal tag (passo 4) e confronta il suo `/etc/caddy/app-SHA256SUMS` con il `web-app-SHA256SUMS` della release: i file devono essere identici. Le immagini sono pubblicate per `linux/amd64` e `linux/arm64`; i file dell'app web sono gli stessi su entrambe.
+- **Cosa carica il browser.** Gli hash di integrità in `index.html` devono corrispondere a quei file; un browser rifiuta uno script di pagina che non corrisponde al suo hash. I web worker, i loro import e i codec WebAssembly non portano alcun hash che un browser controlli, quindi confrontali con `SHA256SUMS`, che elenca ogni file della build (la build dell'immagine fallisce se uno script o un codec non vi compare).
+
+## Provalo dal sorgente
+
+Per una valutazione su una macchina, con dati sintetici:
+
+<Code
+  lang="bash"
+  code={`git clone ${sourceUrl} yggdrasil && cd yggdrasil
+make setup     # Node 26, pnpm 12, uv and Docker are prerequisites
+make dev-up    # PostgreSQL, Garage and Mailpit on 127.0.0.1, then migrate
+make seed      # a demo project with synthetic CT, MR and photo data
+make dev-api   # the API on 127.0.0.1:8000
+make worker    # the background jobs
+make dev-web   # the web app on http://localhost:5173`}
+/>
+
+I servizi di sviluppo usano credenziali fisse e un catcher di posta (Mailpit su http://localhost:8025, dove arrivano i codici di accesso). Non esporli mai a una rete.
+
+Per provare lo stack di produzione stesso su una macchina, `make smoke` compila le immagini, avvia `deploy/compose.yml` con certificati autofirmati su `*.ygg.localhost` ed esegue i suoi controlli.

@@ -47,6 +47,8 @@ x-api-env: &api-env
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
   # The institution the app and emails name (WP-79).
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
+  # The language of emails to people who chose none (WP-80).
+  YGG_DEFAULT_LOCALE: ${YGG_DEFAULT_LOCALE:-en}
   # The web app links the terms of use and the privacy notice on it (WP-54).
   YGG_SITE_URL: ${YGG_SITE_URL:-}
   # The institution's own legal texts elsewhere, linked instead of the site's (WP-107).

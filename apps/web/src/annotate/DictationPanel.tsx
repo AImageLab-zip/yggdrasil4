@@ -12,6 +12,7 @@ import { Button, IconButton, Select, SelectItem, ToggleButton } from "@yggdrasil
 import { Check, Mic, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { selectKey } from "../i18n/index.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { useDictation } from "./dictation.ts";
 import {
@@ -56,15 +57,15 @@ const messages = defineMessages({
   play: { id: "dictation.play", defaultMessage: "Play" },
   stopPlaying: { id: "dictation.stopPlaying", defaultMessage: "Stop" },
 });
-const endedMessage = defineMessage<{ reason: string }>({
+const endedMessage = defineMessage<{ key: string; reason: string }>({
   id: "dictation.status.ended",
   defaultMessage:
-    "The session ended ({reason, select, idle {idle} cancelled {cancelled} signed-out {signed out} processor-left {the processor left} lease-lost {the processor stopped} not-authentic {a message did not verify} other {{reason}}}).",
+    "The session ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {the processor left} leaseLost {the processor stopped} notAuthentic {a message did not verify} other {{reason}}}).",
 });
-const errorMessage = defineMessage<{ message: string }>({
+const errorMessage = defineMessage<{ key: string; message: string }>({
   id: "dictation.error",
   defaultMessage:
-    "{message, select, mic-denied {The browser was not allowed to use the microphone.} mic-absent {No microphone was found.} mic-unsupported {This browser cannot record audio.} mic-failed {The microphone could not be opened.} other {The processor could not answer: {message}}}",
+    "{key, select, micDenied {The browser was not allowed to use the microphone.} micAbsent {No microphone was found.} micUnsupported {This browser cannot record audio.} micFailed {The microphone could not be opened.} other {The processor could not answer: {message}}}",
 });
 const keepFailedMessage = defineMessage<{ reason: string }>({
   id: "dictation.keepFailed",
@@ -183,7 +184,10 @@ export function DictationPanel({
     else if (status.kind === "waiting") line = intl.formatMessage(messages.waiting);
     else if (status.kind === "loading") line = intl.formatMessage(messages.loading);
     else if (status.kind === "ended")
-      line = intl.formatMessage(endedMessage, { reason: status.reason });
+      line = intl.formatMessage(endedMessage, {
+        key: selectKey(status.reason),
+        reason: status.reason,
+      });
     else if (dictation.talking) line = intl.formatMessage(messages.talking);
     else if (dictation.finishing) line = intl.formatMessage(messages.finishing);
     else line = intl.formatMessage(messages.ready);
@@ -292,7 +296,10 @@ export function DictationPanel({
           )}
           {dictation.error && (
             <p role="alert" className="text-xs text-error-fg" data-guide="dictation-error">
-              {intl.formatMessage(errorMessage, { message: dictation.error })}
+              {intl.formatMessage(errorMessage, {
+                key: selectKey(dictation.error),
+                message: dictation.error,
+              })}
             </p>
           )}
           {proposal && (

@@ -12,7 +12,7 @@ from fastapi.routing import APIRoute
 from ygg_api import __version__, db, health, jobs, telemetry
 from ygg_api.annotations import assignments, progress
 from ygg_api.annotations import routes as annotations
-from ygg_api.auth import approvals, guides, keys, otp, passkeys, sessions
+from ygg_api.auth import approvals, guides, keys, locale, otp, passkeys, sessions
 from ygg_api.auth.cookies import SessionCookieMiddleware
 from ygg_api.data import assets
 from ygg_api.data import routes as data
@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         keys.me_router,
         approvals.router,
         guides.router,
+        locale.router,
         keys.users_router,
         projects.router,
         log.router,

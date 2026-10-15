@@ -259,6 +259,8 @@ async def test_invite_keys_wrap_active(
         "project_id": str(ring.setup.id),
         "user_id": member["userId"],
         "invitation_id": str(invitation_id),
+        # The inviter's language, for an invitee who has chosen none (WP-80).
+        "locale": None,
     }
 
     # The invitee signs in: the invitation shows, the project does not yet.

@@ -7,14 +7,21 @@
  * supports them and motion is welcome, and otherwise show their end state.
  */
 import slice from "../assets/screenshots/ct-slice.webp";
+import { type Lang, t } from "../i18n.ts";
+
+interface Props {
+  lang: Lang;
+}
+
+const m = t(Astro.props.lang).flow;
 
 /** What PS3.15 Annex E does to a few of the file's tags: `after` is the new value or the action. */
 const tags: { tag: string; value: string; after?: string }[] = [
   { tag: "PatientName", value: "Rossi^Maria", after: "LIV-014" },
   { tag: "PatientID", value: "MRN-0042-7781", after: "LIV-014" },
-  { tag: "PatientBirthDate", value: "19610402", after: "emptied" },
-  { tag: "InstitutionName", value: "City General Hospital", after: "removed" },
-  { tag: "StudyDate", value: "20260312", after: "emptied" },
+  { tag: "PatientBirthDate", value: "19610402", after: m.emptied },
+  { tag: "InstitutionName", value: m.institution, after: m.removed },
+  { tag: "StudyDate", value: "20260312", after: m.emptied },
   { tag: "Modality", value: "CT" },
 ];
 
@@ -42,10 +49,10 @@ const hex = Array.from({ length: 7 }, () =>
 );
 ---
 
-<ol class="flow" aria-label="What happens to a file when it is uploaded">
+<ol class="flow" aria-label={m.label}>
   <li class="stage" data-stage="file">
-    <h3 class="stage-title">On your computer</h3>
-    <p class="stage-text">A CT series as the scanner wrote it: names and IDs in its headers.</p>
+    <h3 class="stage-title">{m.fileTitle}</h3>
+    <p class="stage-text">{m.fileText}</p>
     <div class="card" aria-hidden="true">
       <div class="thumb">
         <img src={slice.src} width={slice.width} height={slice.height} alt="" loading="lazy" />
@@ -63,11 +70,8 @@ const hex = Array.from({ length: 7 }, () =>
     </div>
   </li>
   <li class="stage" data-stage="browser">
-    <h3 class="stage-title">In your browser</h3>
-    <p class="stage-text">
-      Identifying tags are removed and the patient gets a pseudonym. You review what changes, then
-      every file is encrypted with the project's key.
-    </p>
+    <h3 class="stage-title">{m.browserTitle}</h3>
+    <p class="stage-text">{m.browserText}</p>
     <div class="card" aria-hidden="true">
       <div class="thumb">
         <img src={slice.src} width={slice.width} height={slice.height} alt="" loading="lazy" />
@@ -103,22 +107,17 @@ const hex = Array.from({ length: 7 }, () =>
       </dl>
     </div>
     <ul class="sr-only">
-      <li>PatientName and PatientID are replaced by the pseudonym LIV-014.</li>
-      <li>PatientBirthDate and StudyDate are emptied; InstitutionName is removed.</li>
-      <li>The image and the remaining tags are encrypted with the project's key.</li>
+      {m.browserSummary.map((line) => <li>{line}</li>)}
     </ul>
   </li>
   <li class="stage" data-stage="server">
-    <h3 class="stage-title">On the server</h3>
-    <p class="stage-text">
-      Ciphertext only. The server sees sizes, counts and timing, never names, pixels or
-      annotations.
-    </p>
+    <h3 class="stage-title">{m.serverTitle}</h3>
+    <p class="stage-text">{m.serverText}</p>
     <div class="card server" aria-hidden="true">
       <pre class="hex">{hex.map((line) => <span>{line}</span>)}</pre>
       <dl class="known">
-        <div><dt>Readable</dt><dd>1 series, 128 files, 16.8 MB, uploaded 14:02</dd></div>
-        <div><dt>Not readable</dt><dd>Patient, images, annotations, forms</dd></div>
+        <div><dt>{m.readable}</dt><dd>{m.readableValue}</dd></div>
+        <div><dt>{m.notReadable}</dt><dd>{m.notReadableValue}</dd></div>
       </dl>
     </div>
   </li>
@@ -146,11 +145,11 @@ const hex = Array.from({ length: 7 }, () =>
     gap: 0.5rem;
     counter-increment: stage;
   }
-  /* The arrow to the next stage: down on phones, right on wide screens. */
+  /* The arrow to the next stage: down on phones, toward the line's end on wide screens. */
   .stage:not(:last-child)::after {
     content: "";
     position: absolute;
-    left: 50%;
+    inset-inline-start: 50%;
     bottom: -2.1rem;
     width: 2px;
     height: 1.7rem;
@@ -158,13 +157,16 @@ const hex = Array.from({ length: 7 }, () =>
   }
   @media (min-width: 64rem) {
     .stage:not(:last-child)::after {
-      left: auto;
-      right: -2.6rem;
+      inset-inline-start: auto;
+      inset-inline-end: -2.6rem;
       bottom: auto;
       top: calc(50% + 2.5rem);
       width: 2.2rem;
       height: 2px;
       background: linear-gradient(90deg, var(--ygg-line-strong), var(--ygg-ash-600));
+    }
+    .stage:not(:last-child):dir(rtl)::after {
+      background: linear-gradient(270deg, var(--ygg-line-strong), var(--ygg-ash-600));
     }
   }
   .stage-title {

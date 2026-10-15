@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.auth.models import User
+from ygg_api.i18n import Locale, pick
 from ygg_api.schema import ApiModel
 
 # A strict subset of RFC 5322's addr-spec (review finding L13): a dot-atom local part and a host
@@ -88,6 +89,8 @@ class Me(ApiModel):
     """The identity keys and key bundle are set."""
     key_generation: int
     """Identities this account has had; it grows when keys are set after a reset."""
+    locale: Locale | None = None
+    """The interface and email language the account chose (WP-80); null: the browser's."""
     keys_replaced_at: datetime | None = None
     """When the account's keys were replaced (started over elsewhere, or reset by an operator)
     since this session began: the app shows a notice. Null otherwise, and in the session that
@@ -118,4 +121,5 @@ class Me(ApiModel):
             has_keys=user.x25519_public is not None,
             key_generation=user.key_generation,
             keys_replaced_at=replaced,
+            locale=pick(user.locale) if user.locale else None,
         )

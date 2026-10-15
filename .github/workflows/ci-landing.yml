@@ -52,6 +52,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome ci apps/landing
+      - run: node scripts/check-rtl.ts
       - run: pnpm --filter @yggdrasil/landing typecheck
       # astro build, then the link checker over dist/.
       - run: pnpm --filter @yggdrasil/landing test

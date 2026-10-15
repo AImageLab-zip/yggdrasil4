@@ -1,0 +1,502 @@
+/**
+ * The strings of the landing site's own pages (the landing page, the security policy's frame, the
+ * header and footer) in every language the site has (WP-80). The docs are Starlight content, one
+ * file per language under `src/content/docs/<locale>/`; Starlight's own interface strings come with
+ * Starlight.
+ *
+ * `en` is the source; every other language is typed `Dictionary`, so TypeScript fails on a missing
+ * or extra key. Translations follow the glossary in `docs/plan/wp-80-italian-ui.md`.
+ */
+
+export const languages = ["en", "it"] as const;
+export type Lang = (typeof languages)[number];
+
+/** Each language's name, in that language (the language switch). */
+export const languageNames: Record<Lang, string> = { en: "English", it: "Italiano" };
+
+/** A same-site path in `lang`: English at the root, every other language under `/<lang>/`. */
+export function localePath(lang: Lang, path: string): string {
+  return lang === "en" ? path : `/${lang}${path}`;
+}
+
+/** The language of a same-site path (`/it/…` is Italian, the rest English). */
+export function langOf(pathname: string): Lang {
+  return languages.find((lang) => lang !== "en" && pathname.startsWith(`/${lang}/`)) ?? "en";
+}
+
+/** The same page in `lang`, from a path in any language. */
+export function translatePath(pathname: string, lang: Lang): string {
+  const from = langOf(pathname);
+  const bare = from === "en" ? pathname : pathname.slice(from.length + 1);
+  return localePath(lang, bare);
+}
+
+const en = {
+  meta: {
+    title: "Yggdrasil by AImageLab: medical imaging, encrypted in the browser",
+    description:
+      "An open-source platform to collect, view, annotate, process and export medical images. Files are de-identified and encrypted in the browser, so the server stores data it cannot read.",
+  },
+  layout: {
+    skip: "Skip to content",
+    home: "Yggdrasil by AImageLab, home",
+    mainNav: "Main",
+    nav: {
+      privacy: "Privacy",
+      howItWorks: "How it works",
+      modalities: "Modalities",
+      docs: "Docs",
+    },
+    signIn: "Sign in",
+    request: "Request a project",
+    developedBy: "Developed by",
+  },
+  footer: {
+    label: "Site",
+    docs: "Docs",
+    status: "Status",
+    security: "Security policy",
+    privacy: "Privacy notice",
+    terms: "Terms of use",
+    source: "Source code (AGPL-3.0)",
+  },
+  hero: {
+    titleStart: "Medical images for research,",
+    titleNowrap: "de-identified",
+    titleEnd: "and encrypted in your browser.",
+    lede: "Yggdrasil is an open-source platform to collect, view, annotate, process and export imaging data. The server stores ciphertext: only the members of a project can read its images and annotations.",
+    request: "Request a project",
+    signIn: "Sign in",
+    selfHost: "Self-host it",
+    institution: (name: string) => `This installation is run by ${name}. `,
+    developedBy: "Developed by",
+    university: ", University of Modena and Reggio Emilia.",
+    preRelease: "Pre-release.",
+    preReleaseText:
+      "Until an external cryptography review has passed, use only public or synthetic data.",
+    shotAlt:
+      "The Yggdrasil workspace on a synthetic contrast CT: the worklist on the left, axial, sagittal and coronal views with crosshairs on a liver lesion and a processor's liver segmentation in green, and the task panel with the proposal to accept or reject.",
+    caption:
+      "The workspace on synthetic anatomy: a contrast CT with a processor's liver segmentation waiting for review.",
+  },
+  privacy: {
+    title: "We store data we cannot read",
+    lede: "Your files are de-identified and encrypted in your browser before anything is uploaded. Here is what happens to one CT series.",
+    guaranteesTitle: "What the design guarantees",
+    guarantees: [
+      "Identifying metadata is removed on your device before anything is uploaded: DICOM follows the PS3.15 Annex E profile; other formats lose their header text, embedded metadata and original file names.",
+      "Each project has its own key. Only members' devices hold it, unlocked by a known device or a passkey. Signing in with an email code never unlocks data.",
+      "Processors receive keys only for the inputs of their jobs, unless a project admin grants more, which every member sees.",
+      "The encryption format is published with test vectors and uses audited libraries only.",
+    ],
+    modelLink: "Read the privacy and security model",
+    limitsTitle: "The honest limits",
+    limits: [
+      "The operator sees sizes, counts, timing, modality types, task progress and the other metadata the specification lists, but not the content.",
+      "Identifying text burned into pixels, or a face in a head scan, is the uploader's to remove. The upload screen flags the known risks.",
+      "Exports leave the encryption on purpose: an export worker decrypts what an admin chose into a plain archive, kept until its link expires.",
+      "Every member of a project holds its key; a removed member may keep data they had already opened.",
+      "The server delivers the web app, so a malicious operator could ship altered code. Self-hosting removes that trust.",
+      "If every admin of a project loses access to their keys, nobody can recover the data, AImageLab included.",
+    ],
+  },
+  flow: {
+    label: "What happens to a file when it is uploaded",
+    institution: "City General Hospital",
+    emptied: "emptied",
+    removed: "removed",
+    fileTitle: "On your computer",
+    fileText: "A CT series as the scanner wrote it: names and IDs in its headers.",
+    browserTitle: "In your browser",
+    browserText:
+      "Identifying tags are removed and the patient gets a pseudonym. You review what changes, then every file is encrypted with the project's key.",
+    browserSummary: [
+      "PatientName and PatientID are replaced by the pseudonym LIV-014.",
+      "PatientBirthDate and StudyDate are emptied; InstitutionName is removed.",
+      "The image and the remaining tags are encrypted with the project's key.",
+    ],
+    serverTitle: "On the server",
+    serverText:
+      "Ciphertext only. The server sees sizes, counts and timing, never names, pixels or annotations.",
+    readable: "Readable",
+    readableValue: "1 series, 128 files, 16.8 MB, uploaded 14:02",
+    notReadable: "Not readable",
+    notReadableValue: "Patient, images, annotations, forms",
+  },
+  howItWorks: {
+    title: "How it works",
+    lede: "One project, five steps. A versioned manifest says which modalities the project accepts, which tasks its annotators see and which processors run; each page of the app has a guided tour.",
+    steps: {
+      collect: {
+        name: "Collect",
+        text: "Drop files or folders. The browser groups them into patients, studies and series, removes identifying metadata, shows you what it removed, then encrypts and uploads.",
+        alt: "The upload review for one CT series of 128 files: the patient's name and ID are replaced by the pseudonym LIV-014, four UIDs are replaced and the study date is emptied.",
+      },
+      view: {
+        name: "View",
+        text: "Volumes open in multiplanar views with crosshairs, a volume rendering and hanging protocols; 2D images and forms open beside them. Decryption happens in the browser.",
+        alt: "The workspace with a synthetic brain MRI study: its four sequences, T1, T1c, T2 and FLAIR, in a two by two grid, each showing a tumour with oedema, and the tumour segmentation task.",
+      },
+      annotate: {
+        name: "Annotate",
+        text: "The project's tasks sit next to the image: choices, scales, measurements, shapes and segmentations, each with its guideline. Work saves itself, and reviewers accept or correct it.",
+        alt: "A synthetic photo of a pigmented skin lesion with its outline drawn as a polygon, and the task panel showing the outline submitted.",
+      },
+      process: {
+        name: "Process",
+        text: "Processors, your models on your machines, claim jobs over HTTPS, decrypt only the inputs they are granted, and post results as proposals for people to review.",
+        alt: "The Processors page: a registered liver segmentation processor with per-job access, and its job on a CT series, succeeded.",
+      },
+      export: {
+        name: "Export",
+        text: "An export worker the project trusts decrypts what an admin chooses into open formats such as DICOM SEG, NIfTI, nnU-Net and COCO, with a dataset card, behind a link that expires.",
+        alt: "The Export page: this server's export worker registered, and the form to choose patients, tasks and labels for a new export.",
+      },
+    },
+  },
+  modalities: {
+    title: "Modalities and annotation types",
+    lede: "Modalities and annotation types are plugins with a public contract, so new ones do not change the core. These pictures are the app on synthetic anatomy.",
+    shots: {
+      ctMpr: {
+        title: "CT in three planes",
+        text: "A contrast CT of the chest and abdomen, crosshairs on a liver lesion, a processor's liver segmentation overlaid.",
+        alt: "Axial, sagittal and coronal views of a synthetic contrast CT, with the liver shown in green and a lesion in red.",
+      },
+      ct3d: {
+        title: "Volume rendering",
+        text: "The same CT rendered in 3D: bones and contrast-filled vessels.",
+        alt: "A volume rendering of the synthetic CT showing the spine, ribs and contrast-filled heart and aorta.",
+      },
+      brainGrid: {
+        title: "Brain MRI, four sequences",
+        text: "T1, T1 with contrast, T2 and FLAIR side by side, navigation linked.",
+        alt: "Four synthetic brain MRI sequences in a two by two grid, each showing a tumour with oedema in the right hemisphere.",
+      },
+      photo: {
+        title: "Clinical photos",
+        text: "Photos and other 2D images, with shapes drawn on them.",
+        alt: "A synthetic photo of a pigmented skin lesion with its outline.",
+      },
+    },
+    modalitiesTitle: "Modalities",
+    modalities: [
+      { name: "Volumes", detail: "CT, MRI, CBCT and PET/CT, from DICOM, NIfTI or NRRD" },
+      {
+        name: "2D images",
+        detail: "Radiographs, panoramic and cephalometric images, mammograms, photos",
+      },
+      { name: "Forms", detail: "Clinical forms for a patient or a visit, with or without images" },
+    ],
+    annotationsTitle: "Annotation types",
+    annotations: [
+      { name: "Classification", types: "Single and multiple choice, yes or no, ordinal scales" },
+      { name: "Values", types: "Free text, numbers with a unit" },
+      { name: "Geometry", types: "Points, boxes, polygons, in 2D and on volumes" },
+      {
+        name: "Segmentation",
+        types: "Labelmaps painted with brushes, thresholds and interpolation",
+      },
+    ],
+  },
+  use: {
+    title: "Use it",
+    requestTitle: "Request a project here",
+    requestText:
+      "Each installation belongs to one institution and holds only that institution's projects; partners from elsewhere join them as invited members.",
+    requestInstitution: (name: string) => `This one is run by ${name}.`,
+    requestAgreed: "Storage, members, processors and duration are agreed for each project.",
+    requestForm:
+      "The form asks about you, the project, its modalities, data volume, annotators, ethics approval and duration. Your email is verified with a code. Every project admin and uploader is responsible for the data they upload, including its de-identification and its legal basis.",
+    request: "Request a project",
+    ownTitle: "Run your own",
+    ownText:
+      "Another institution runs its own installation of the same release, with no closed features: one machine with Docker Compose, its own storage and its own keys. Its data never reaches this one.",
+    installGuide: "Read the install guide",
+  },
+  openSource: {
+    title: "Open source",
+    source: { title: "Source code", text: "AGPL-3.0 only. No CLA, no dual licensing." },
+    specs: {
+      title: "Specifications",
+      text: "Manifest, annotations, plugins, processors and the YGG1 format.",
+    },
+    sdk: { title: "Processor SDK", text: "Run your model on a project's data in Python." },
+    contributing: {
+      title: "Contributing",
+      text: "Contributions under the Developer Certificate of Origin.",
+    },
+  },
+  cite: {
+    title: "How to cite",
+    noPaper: "No paper describes Yggdrasil 4 yet. Until one does, cite the software.",
+    metadataStart: "The citation metadata is in",
+    metadataEnd: '; GitHub offers it in APA and BibTeX under "Cite this repository".',
+  },
+  team: {
+    title: "Team, partners and sponsors",
+    team: "Team",
+    developedBy: "Yggdrasil is developed by",
+    lab: "AImageLab, University of Modena and Reggio Emilia",
+    roles: { lead: "Lead developer", maintainer: "Maintainer" },
+    partners: "Partners",
+    sponsorsTitle: "Sponsors and funding",
+    sponsorsText:
+      "Donations and sponsorships fund development. Sponsors at the Supporter, Lab and Institution tiers are listed here and in the README, never inside the annotation workspace, and sponsorship confers no control over the roadmap.",
+    tiers: { Institution: "Institution", Lab: "Lab", Supporter: "Supporter" },
+    sponsorContact: "To sponsor the project, contact",
+    fundedBy: "Funded by",
+  },
+  security: {
+    title: "Security policy",
+    description: "How to report a vulnerability in Yggdrasil privately.",
+    reportStart: "Report vulnerabilities privately at",
+    reportMiddle: ". The same contact is in",
+    /** Shown where the policy below is in another language than the page; empty in English. */
+    originalLanguage: "",
+  },
+};
+
+export type Dictionary = typeof en;
+
+const it: Dictionary = {
+  meta: {
+    title: "Yggdrasil by AImageLab: imaging medico, cifrato nel browser",
+    description:
+      "Una piattaforma open source per raccogliere, visualizzare, annotare, elaborare ed esportare immagini mediche. I file sono de-identificati e cifrati nel browser, quindi il server conserva dati che non può leggere.",
+  },
+  layout: {
+    skip: "Vai al contenuto",
+    home: "Yggdrasil by AImageLab, pagina iniziale",
+    mainNav: "Principale",
+    nav: {
+      privacy: "Privacy",
+      howItWorks: "Come funziona",
+      modalities: "Modalità",
+      docs: "Documentazione",
+    },
+    signIn: "Accedi",
+    request: "Richiedi un progetto",
+    developedBy: "Sviluppato da",
+  },
+  footer: {
+    label: "Sito",
+    docs: "Documentazione",
+    status: "Stato del servizio",
+    security: "Politica di sicurezza",
+    privacy: "Informativa sulla privacy",
+    terms: "Condizioni d'uso",
+    source: "Codice sorgente (AGPL-3.0)",
+  },
+  hero: {
+    titleStart: "Immagini mediche per la ricerca,",
+    titleNowrap: "de-identificate",
+    titleEnd: "e cifrate nel tuo browser.",
+    lede: "Yggdrasil è una piattaforma open source per raccogliere, visualizzare, annotare, elaborare ed esportare dati di imaging. Il server conserva solo dati cifrati: soltanto i membri di un progetto possono leggerne le immagini e le annotazioni.",
+    request: "Richiedi un progetto",
+    signIn: "Accedi",
+    selfHost: "Installalo sul tuo server",
+    institution: (name: string) => `Questa installazione è gestita da ${name}. `,
+    developedBy: "Sviluppato da",
+    university: ", Università degli Studi di Modena e Reggio Emilia.",
+    preRelease: "Versione preliminare.",
+    preReleaseText:
+      "Finché una revisione crittografica esterna non sarà superata, usa solo dati pubblici o sintetici.",
+    shotAlt:
+      "L'area di lavoro di Yggdrasil su una TC con contrasto sintetica: la worklist a sinistra, le viste assiale, sagittale e coronale con il mirino su una lesione epatica e la segmentazione del fegato di un processore in verde, e il pannello dell'attività con la proposta da accettare o rifiutare.",
+    caption:
+      "L'area di lavoro su anatomia sintetica: una TC con contrasto con la segmentazione del fegato di un processore in attesa di revisione.",
+  },
+  privacy: {
+    title: "Conserviamo dati che non possiamo leggere",
+    lede: "I tuoi file vengono de-identificati e cifrati nel tuo browser prima di qualsiasi caricamento. Ecco cosa succede a una serie TC.",
+    guaranteesTitle: "Cosa garantisce l'architettura",
+    guarantees: [
+      "I metadati identificativi vengono rimossi sul tuo dispositivo prima di qualsiasi caricamento: per DICOM si segue il profilo PS3.15 Annex E; gli altri formati perdono il testo delle intestazioni, i metadati incorporati e i nomi originali dei file.",
+      "Ogni progetto ha la propria chiave. Solo i dispositivi dei membri la possiedono, sbloccata da un dispositivo noto o da una passkey. L'accesso con un codice via email non sblocca mai i dati.",
+      "I processori ricevono le chiavi solo per gli input dei propri job, a meno che un amministratore del progetto non conceda di più, e ogni membro lo vede.",
+      "Il formato di cifratura è pubblicato con vettori di test e usa solo librerie sottoposte ad audit.",
+    ],
+    modelLink: "Leggi il modello di privacy e sicurezza",
+    limitsTitle: "I limiti reali",
+    limits: [
+      "L'operatore vede dimensioni, conteggi, tempi, tipi di modalità, avanzamento delle attività e gli altri metadati elencati nella specifica, ma non il contenuto.",
+      "Il testo identificativo impresso nei pixel, o un volto in una scansione della testa, va rimosso da chi carica i dati. La schermata di caricamento segnala i rischi noti.",
+      "Le esportazioni escono dalla cifratura di proposito: un worker di esportazione decifra ciò che un amministratore ha scelto in un archivio in chiaro, conservato finché il suo link non scade.",
+      "Ogni membro di un progetto ne possiede la chiave; un membro rimosso può conservare i dati che aveva già aperto.",
+      "Il server distribuisce l'applicazione web, quindi un operatore malintenzionato potrebbe distribuire codice alterato. Installarla sul proprio server elimina questa fiducia.",
+      "Se tutti gli amministratori di un progetto perdono l'accesso alle proprie chiavi, nessuno può recuperare i dati, AImageLab compresa.",
+    ],
+  },
+  flow: {
+    label: "Cosa succede a un file quando viene caricato",
+    institution: "Ospedale Civile",
+    emptied: "svuotato",
+    removed: "rimosso",
+    fileTitle: "Sul tuo computer",
+    fileText: "Una serie TC così come l'ha scritta lo scanner: nomi e ID nelle intestazioni.",
+    browserTitle: "Nel tuo browser",
+    browserText:
+      "I tag identificativi vengono rimossi e il paziente riceve uno pseudonimo. Rivedi cosa cambia, poi ogni file viene cifrato con la chiave del progetto.",
+    browserSummary: [
+      "PatientName e PatientID sono sostituiti dallo pseudonimo LIV-014.",
+      "PatientBirthDate e StudyDate vengono svuotati; InstitutionName viene rimosso.",
+      "L'immagine e i tag rimanenti vengono cifrati con la chiave del progetto.",
+    ],
+    serverTitle: "Sul server",
+    serverText:
+      "Solo dati cifrati. Il server vede dimensioni, conteggi e tempi, mai nomi, pixel o annotazioni.",
+    readable: "Leggibile",
+    readableValue: "1 serie, 128 file, 16,8 MB, caricata alle 14:02",
+    notReadable: "Non leggibile",
+    notReadableValue: "Paziente, immagini, annotazioni, moduli",
+  },
+  howItWorks: {
+    title: "Come funziona",
+    lede: "Un progetto, cinque passaggi. Un manifest versionato stabilisce quali modalità accetta il progetto, quali attività vedono i suoi annotatori e quali processori vengono eseguiti; ogni pagina dell'app ha un tour guidato.",
+    steps: {
+      collect: {
+        name: "Raccogli",
+        text: "Trascina file o cartelle. Il browser li raggruppa in pazienti, studi e serie, rimuove i metadati identificativi, ti mostra cosa ha rimosso, poi cifra e carica.",
+        alt: "La revisione del caricamento di una serie TC di 128 file: il nome e l'ID del paziente sono sostituiti dallo pseudonimo LIV-014, quattro UID sono sostituiti e la data dello studio è svuotata.",
+      },
+      view: {
+        name: "Visualizza",
+        text: "I volumi si aprono in viste multiplanari con mirino, un rendering volumetrico e hanging protocol; immagini 2D e moduli si aprono accanto. La decifratura avviene nel browser.",
+        alt: "L'area di lavoro con uno studio RM cerebrale sintetico: le sue quattro sequenze, T1, T1c, T2 e FLAIR, in una griglia due per due, ognuna con un tumore con edema, e l'attività di segmentazione del tumore.",
+      },
+      annotate: {
+        name: "Annota",
+        text: "Le attività del progetto stanno accanto all'immagine: scelte, scale, misure, forme e segmentazioni, ognuna con le sue linee guida. Il lavoro si salva da solo, e i revisori lo accettano o lo correggono.",
+        alt: "Una foto sintetica di una lesione cutanea pigmentata con il contorno tracciato come poligono, e il pannello dell'attività che mostra il contorno inviato.",
+      },
+      process: {
+        name: "Elabora",
+        text: "I processori, i tuoi modelli sulle tue macchine, prendono in carico i job via HTTPS, decifrano solo gli input a cui hanno accesso e pubblicano i risultati come proposte da revisionare.",
+        alt: "La pagina Processori: un processore di segmentazione del fegato registrato con accesso per singolo job, e il suo job su una serie TC, completato.",
+      },
+      export: {
+        name: "Esporta",
+        text: "Un worker di esportazione di cui il progetto si fida decifra ciò che un amministratore sceglie in formati aperti come DICOM SEG, NIfTI, nnU-Net e COCO, con una dataset card, dietro un link che scade.",
+        alt: "La pagina Esportazione: il worker di esportazione di questo server registrato, e il modulo per scegliere pazienti, attività ed etichette per una nuova esportazione.",
+      },
+    },
+  },
+  modalities: {
+    title: "Modalità e tipi di annotazione",
+    lede: "Modalità e tipi di annotazione sono plugin con un contratto pubblico, quindi aggiungerne di nuovi non cambia il nucleo. Queste immagini sono l'app su anatomia sintetica.",
+    shots: {
+      ctMpr: {
+        title: "TC in tre piani",
+        text: "Una TC con contrasto di torace e addome, mirino su una lesione epatica, la segmentazione del fegato di un processore sovrapposta.",
+        alt: "Viste assiale, sagittale e coronale di una TC con contrasto sintetica, con il fegato in verde e una lesione in rosso.",
+      },
+      ct3d: {
+        title: "Rendering volumetrico",
+        text: "La stessa TC resa in 3D: ossa e vasi riempiti di contrasto.",
+        alt: "Un rendering volumetrico della TC sintetica che mostra la colonna vertebrale, le costole, il cuore e l'aorta riempiti di contrasto.",
+      },
+      brainGrid: {
+        title: "RM cerebrale, quattro sequenze",
+        text: "T1, T1 con contrasto, T2 e FLAIR affiancate, con navigazione collegata.",
+        alt: "Quattro sequenze RM cerebrali sintetiche in una griglia due per due, ognuna con un tumore con edema nell'emisfero destro.",
+      },
+      photo: {
+        title: "Foto cliniche",
+        text: "Foto e altre immagini 2D, con forme disegnate sopra.",
+        alt: "Una foto sintetica di una lesione cutanea pigmentata con il suo contorno.",
+      },
+    },
+    modalitiesTitle: "Modalità",
+    modalities: [
+      { name: "Volumi", detail: "TC, RM, CBCT e PET/TC, da DICOM, NIfTI o NRRD" },
+      {
+        name: "Immagini 2D",
+        detail: "Radiografie, ortopanoramiche e teleradiografie, mammografie, foto",
+      },
+      {
+        name: "Moduli",
+        detail: "Moduli clinici per un paziente o una visita, con o senza immagini",
+      },
+    ],
+    annotationsTitle: "Tipi di annotazione",
+    annotations: [
+      { name: "Classificazione", types: "Scelta singola e multipla, sì o no, scale ordinali" },
+      { name: "Valori", types: "Testo libero, numeri con unità di misura" },
+      { name: "Geometria", types: "Punti, riquadri, poligoni, in 2D e sui volumi" },
+      {
+        name: "Segmentazione",
+        types: "Mappe di etichette dipinte con pennelli, soglie e interpolazione",
+      },
+    ],
+  },
+  use: {
+    title: "Usalo",
+    requestTitle: "Richiedi un progetto qui",
+    requestText:
+      "Ogni installazione appartiene a una sola istituzione e ospita solo i progetti di quell'istituzione; i partner di altre sedi vi partecipano come membri invitati.",
+    requestInstitution: (name: string) => `Questa è gestita da ${name}.`,
+    requestAgreed:
+      "Spazio di archiviazione, membri, processori e durata vengono concordati per ogni progetto.",
+    requestForm:
+      "Il modulo chiede informazioni su di te, sul progetto, sulle sue modalità, sul volume di dati, sugli annotatori, sull'approvazione etica e sulla durata. La tua email viene verificata con un codice. Ogni amministratore di progetto e ogni persona che carica dati è responsabile dei dati che carica, inclusa la loro de-identificazione e la loro base giuridica.",
+    request: "Richiedi un progetto",
+    ownTitle: "Gestiscine uno tuo",
+    ownText:
+      "Un'altra istituzione gestisce la propria installazione della stessa release, senza funzioni chiuse: una macchina con Docker Compose, il proprio spazio di archiviazione e le proprie chiavi. I suoi dati non raggiungono mai questa.",
+    installGuide: "Leggi la guida all'installazione",
+  },
+  openSource: {
+    title: "Open source",
+    source: {
+      title: "Codice sorgente",
+      text: "Solo AGPL-3.0. Nessun CLA, nessuna doppia licenza.",
+    },
+    specs: {
+      title: "Specifiche",
+      text: "Manifest, annotazioni, plugin, processori e il formato YGG1.",
+    },
+    sdk: {
+      title: "SDK dei processori",
+      text: "Esegui il tuo modello sui dati di un progetto in Python.",
+    },
+    contributing: {
+      title: "Contribuire",
+      text: "Contributi secondo il Developer Certificate of Origin.",
+    },
+  },
+  cite: {
+    title: "Come citare",
+    noPaper:
+      "Nessun articolo descrive ancora Yggdrasil 4. Finché non ce n'è uno, cita il software.",
+    metadataStart: "I metadati di citazione sono in",
+    metadataEnd: '; GitHub li offre in formato APA e BibTeX sotto "Cite this repository".',
+  },
+  team: {
+    title: "Team, partner e sponsor",
+    team: "Team",
+    developedBy: "Yggdrasil è sviluppato da",
+    lab: "AImageLab, Università degli Studi di Modena e Reggio Emilia",
+    roles: { lead: "Sviluppatore principale", maintainer: "Manutentore" },
+    partners: "Partner",
+    sponsorsTitle: "Sponsor e finanziamenti",
+    sponsorsText:
+      "Donazioni e sponsorizzazioni finanziano lo sviluppo. Gli sponsor dei livelli Supporter, Lab e Institution sono elencati qui e nel README, mai nell'area di lavoro di annotazione, e la sponsorizzazione non dà alcun controllo sulla roadmap.",
+    tiers: { Institution: "Institution", Lab: "Lab", Supporter: "Supporter" },
+    sponsorContact: "Per sponsorizzare il progetto, contatta",
+    fundedBy: "Finanziato da",
+  },
+  security: {
+    title: "Politica di sicurezza",
+    description: "Come segnalare privatamente una vulnerabilità in Yggdrasil.",
+    reportStart: "Segnala le vulnerabilità privatamente a",
+    reportMiddle: ". Lo stesso contatto è in",
+    originalLanguage:
+      "La politica che segue è in inglese, la lingua del repository da cui proviene.",
+  },
+};
+
+const dictionaries: Record<Lang, Dictionary> = { en, it };
+
+/** The strings of `lang`. */
+export const t = (lang: Lang): Dictionary => dictionaries[lang];

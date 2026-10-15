@@ -75,6 +75,7 @@ jobs:
           git add --intent-to-add .
           git diff --exit-code
       - run: pnpm exec biome ci .
+      - run: node scripts/check-rtl.ts
       - run: pnpm typecheck
       - run: pnpm test
 

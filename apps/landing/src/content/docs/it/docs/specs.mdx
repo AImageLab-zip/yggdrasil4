@@ -1,0 +1,68 @@
+---
+title: Specifiche
+description: I contratti pubblici di Yggdrasil 4, i formati di cui altri strumenti hanno bisogno per interoperare con esso.
+---
+
+import { sourceFile } from "../../../../config.ts";
+
+I contratti sono JSON Schema (draft 2020-12) e documenti normativi. Sono la fonte di verità: il codice di Yggdrasil stesso è generato a partire da essi e testato su fixture condivise in TypeScript e Python. La versione 1 è stata congelata il 4 ottobre 2026 (tag `specs-v1.0.0`); il rilascio 1.1.0 (tag `specs-v1.1.0`, 7 ottobre 2026) aggiunge YGG1 1.1, che lega i dati cifrati al loro contesto e le chiavi e gli output dei processori al progetto reale. Le modifiche incompatibili richiedono una nuova versione major; le aggiunte sono rilasci minor.
+
+Inizia dalla <a href={sourceFile("specs/README.md")}>panoramica dei contratti</a>: identificatori, versionamento, convenzioni, condizioni show-if, testo cifrato del manifest e le regole che ogni validatore deve verificare oltre a JSON Schema.
+
+## Documenti
+
+| Documento | Che cosa definisce |
+| --- | --- |
+| <a href={sourceFile("specs/ygg1/README.md")}>Formato di cifratura YGG1</a> | Chiavi degli oggetti, il contenitore a blocchi per gli asset, gli oggetti piccoli, la sigillatura delle chiavi con HPKE, le chiavi di identità, i pacchetti di chiavi, le epoche del progetto, il registro firmato del progetto e i codici di sicurezza. Con vettori di test. |
+| <a href={sourceFile("specs/processor/api-v1.md")}>API HTTP dei processori v1</a> | Come un processore si registra, prende in carico i job, mantiene i lease, legge i suoi input, carica gli output e pubblica i risultati. |
+| <a href={sourceFile("specs/geometry/volume-v1.md")}>Geometria dei volumi v1</a> | Un'unica geometria canonica per ogni serie volumetrica da DICOM, NIfTI e NRRD, gli spazi di coordinate dei selettori e la struttura delle mappe di etichette. |
+
+## Schemi
+
+| Contratto | Schema |
+| --- | --- |
+| Manifest del progetto | <a href={sourceFile("specs/manifest/v1.schema.json")}>manifest/v1</a> |
+| Envelope dell'annotazione (visibile al server) | <a href={sourceFile("specs/annotation/envelope-v1.schema.json")}>annotation/envelope-v1</a> |
+| Payload dell'annotazione (corpo cifrato e selettore) | <a href={sourceFile("specs/annotation/payload-v1.schema.json")}>annotation/payload-v1</a> |
+| Selettori | <a href={sourceFile("specs/annotation/selectors-v1.schema.json")}>annotation/selectors-v1</a> |
+| Tipi di annotazione: corpo e configurazione dell'attività | <a href={sourceFile("specs/types/")}>types/</a> |
+| Descrittore di modalità | <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a> |
+| Descrittore del processore | <a href={sourceFile("specs/processor/descriptor-v1.schema.json")}>processor/descriptor-v1</a> |
+| Pacchetto di plugin (il catalogo dei plugin) | <a href={sourceFile("specs/plugin/package-v1.schema.json")}>plugin/package-v1</a> |
+| Payload dell'API dei processori | <a href={sourceFile("specs/processor/api/")}>processor/api/</a> |
+| Geometria dei volumi e mappe di etichette | <a href={sourceFile("specs/geometry/volume-v1.schema.json")}>geometry/volume-v1</a> |
+| Ricevuta di de-identificazione | <a href={sourceFile("specs/deid/receipt-v1.schema.json")}>deid/receipt-v1</a> |
+| Metadati delle entità (i metadati cifrati di pazienti, studi, serie e asset) | <a href={sourceFile("specs/data/entity-meta-v1.schema.json")}>data/entity-meta-v1</a> |
+| Tour delle guide nella pagina | <a href={sourceFile("specs/guides/tour-v1.schema.json")}>guides/tour-v1</a> |
+| Definizioni condivise | <a href={sourceFile("specs/common/v1.schema.json")}>common/v1</a> |
+
+I metadati di una serie contengono anche le calibrazioni e le trasformazioni di visualizzazione delle sue immagini (ritaglio, specchiatura e rotazione): i visualizzatori applicano una trasformazione alla camera, mentre l'immagine conservata e ogni forma restano nei pixel originali.
+
+I manifest di progetto iniziali si trovano in <a href={sourceFile("specs/templates/")}>templates/</a>.
+
+## Plugin
+
+Le modalità e i tipi di annotazione sono plugin; un'installazione ne aggiunge altri dal suo [catalogo dei plugin](/it/docs/plugins/). Un plugin di modalità acquisisce, de-identifica, normalizza e visualizza un tipo di dati, e si dichiara con un descrittore di modalità. Un tipo di annotazione definisce uno schema del corpo e uno schema di configurazione dell'attività. I tipi di annotazione integrati della versione 1:
+
+| Tipo | Corpo |
+| --- | --- |
+| `ygg.classification.single@1`, `ygg.classification.multi@1` | Una o più opzioni |
+| `ygg.classification.boolean@1` | Sì o no |
+| `ygg.classification.ordinal@1` | Un livello di una scala ordinata |
+| `ygg.value.text@1`, `ygg.value.number@1` | Testo libero, o un numero con un'unità facoltativa |
+| `ygg.geometry.point@1`, `ygg.geometry.box@1`, `ygg.geometry.polygon@1` | Una forma con etichetta, con la sua geometria nel selettore |
+| `ygg.segmentation.labelmap@1` | Un asset mappa di etichette e i suoi segmenti |
+
+I tipi di misura contengono una forma con etichetta e i valori misurati su di essa dal client del lettore, con le loro unità: `ygg.geometry.line@1`, `ygg.geometry.polyline@1`, `ygg.geometry.angle@1`, `ygg.geometry.cobb@1`, `ygg.geometry.bidirectional@1`, `ygg.geometry.ellipse@1`, `ygg.geometry.freehand@1`, `ygg.geometry.probe@1` e `ygg.geometry.oriented-box@1`.
+
+I tipi temporali marcano i frame di un video (frame contati da 0 nell'ordine di presentazione, con i loro tempi): `ygg.temporal.interval@1` contiene le sequenze di frame con etichetta di un lettore (fasi, eventi) e `ygg.temporal.frame-tag@1` i suoi singoli frame contrassegnati. Le forme su un video indicano il loro frame nel selettore `pixel`, e il `frameRate` di un'attività stabilisce quali frame annotano i lettori, per esempio uno al secondo.
+
+I tipi di segnale marcano una registrazione (ECG, EEG) in secondi dal primo campione: `ygg.signal.interval@1` contiene gli intervalli di tempo con etichetta di un lettore (onde, battiti, crisi) e `ygg.signal.event@1` i suoi istanti con etichetta (picchi R, spike), ciascuno eventualmente solo su alcuni canali.
+
+I tipi di riferimento puntano fuori dalla risposta: `ygg.ontology.term@1` sceglie termini dall'elenco di codici del progetto (SNOMED CT, RadLex o codici propri), `ygg.relation.link@1` collega due annotazioni con una relazione tipizzata (la stessa lesione in un altro momento) e `ygg.attachment.file@1` allega file come i referti PDF, ciascuno conservato come asset cifrato che non viene mai analizzato.
+
+## Validare i documenti
+
+- **TypeScript:** il pacchetto `@yggdrasil/specs` esporta `validate(id, data)` e i tipi generati.
+- **Python:** carica ogni schema in un `referencing.Registry` indicizzato per `$id` e valida con `jsonschema.Draft202012Validator`.
+- **Qualsiasi altro linguaggio:** qualsiasi validatore draft 2020-12 con espressioni regolari ECMA-262.

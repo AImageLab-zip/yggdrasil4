@@ -66,6 +66,7 @@ from ygg_api.auth.sessions import (
 from ygg_api.auth.users import Email, Me, mailbox_key
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.i18n import Locale, catalog, pick
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings, get_settings
 
@@ -107,42 +108,61 @@ def open_code(settings: Settings, to: str, purpose: str, sealed: str) -> str:
     return code.decode()
 
 
-_WORDING = {
-    OtpPurpose.SIGN_IN: ("Yggdrasil sign-in code", "sign-in code", "sign in"),
-    OtpPurpose.VERIFY_EMAIL: (
-        "Yggdrasil verification code",
-        "email verification code",
-        "verify this address",
-    ),
-}
+TEXTS = catalog(
+    "otp",
+    {
+        "en": {
+            "sign-in.subject": "Yggdrasil sign-in code",
+            "sign-in.intro": "Your sign-in code is",
+            "sign-in.outro": "It expires in {minutes} minutes. If you did not try to sign in, "
+            "ignore this email.",
+            "verify-email.subject": "Yggdrasil verification code",
+            "verify-email.intro": "Your email verification code is",
+            "verify-email.outro": "It expires in {minutes} minutes. If you did not try to verify "
+            "this address, ignore this email.",
+        },
+        "it": {
+            "sign-in.subject": "Codice di accesso a Yggdrasil",
+            "sign-in.intro": "Il tuo codice di accesso è",
+            "sign-in.outro": "Scade tra {minutes} minuti. Se non hai provato ad accedere, ignora "
+            "questa email.",
+            "verify-email.subject": "Codice di verifica Yggdrasil",
+            "verify-email.intro": "Il tuo codice di verifica dell'indirizzo email è",
+            "verify-email.outro": "Scade tra {minutes} minuti. Se non hai provato a verificare "
+            "questo indirizzo, ignora questa email.",
+        },
+    },
+)
 
 
 @jobs.app.task(
     name="auth.send_otp_email",
     retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
 )
-async def send_otp_email(to: str, purpose: str, sealed_code: str) -> None:
-    """Mail a code. A sign-in code is mailed only when the address has an account: the request
-    queued this job either way, so its answer and timing do not tell (review finding L15)."""
+async def send_otp_email(
+    to: str, purpose: str, sealed_code: str, locale: str | None = None
+) -> None:
+    """Mail a code, in the account's language, else the request's (WP-80). A sign-in code is
+    mailed only when the address has an account: the request queued this job either way, so
+    its answer and timing do not tell (review finding L15)."""
     settings = get_settings()
-    if OtpPurpose(purpose) is OtpPurpose.SIGN_IN:
-        async with jobs.session() as db:
-            if not await _has_account(db, to):
-                logger.info("Sign-in code not sent: no account", extra={"purpose": purpose})
-                return
+    async with jobs.session() as db:
+        account = (
+            await db.execute(select(User.id, User.locale).where(User.email == to))
+        ).one_or_none()
+    if OtpPurpose(purpose) is OtpPurpose.SIGN_IN and account is None:
+        logger.info("Sign-in code not sent: no account", extra={"purpose": purpose})
+        return
     code = open_code(settings, to, purpose, sealed_code)
-    subject, noun, action = _WORDING[OtpPurpose(purpose)]
-    minutes = settings.otp_ttl_seconds // 60
-    text = (
-        f"Your {noun} is\n\n    {code}\n\n"
-        f"It expires in {minutes} minutes. If you did not try to {action}, ignore this email.\n"
-    )
+    texts = TEXTS[pick(account.locale if account else None, locale, settings.default_locale)]
+    subject, intro = texts[f"{purpose}.subject"], texts[f"{purpose}.intro"]
+    outro = texts[f"{purpose}.outro"].format(minutes=settings.otp_ttl_seconds // 60)
+    text = f"{intro}\n\n    {code}\n\n{outro}\n"
     html = (
-        f"<p>Your {noun} is</p>"
+        f"<p>{intro}</p>"
         f'<p style="font-size:24px;font-family:monospace;letter-spacing:4px">'
         f"<strong>{code}</strong></p>"
-        f"<p>It expires in {minutes} minutes. "
-        f"If you did not try to {action}, ignore this email.</p>"
+        f"<p>{outro}</p>"
     )
     await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=html))
     logger.info("Code email sent", extra={"purpose": purpose})
@@ -151,6 +171,8 @@ async def send_otp_email(to: str, purpose: str, sealed_code: str) -> None:
 class OtpRequest(ApiModel):
     email: Email
     purpose: OtpPurpose
+    locale: Locale | None = None
+    """The page's language: the code email uses it unless the account chose one (WP-80)."""
 
 
 Code = Annotated[str, StringConstraints(pattern=rf"^[0-9]{{{CODE_DIGITS}}}$")]
@@ -236,13 +258,10 @@ async def request_code(
         to=body.email,
         purpose=body.purpose.value,
         sealed_code=seal_code(settings, body.email, body.purpose, code),
+        locale=body.locale,
     )
     await db.commit()
     return Response(status_code=202)
-
-
-async def _has_account(db: AsyncSession, email: str) -> bool:
-    return await db.scalar(select(User.id).where(User.email == email)) is not None
 
 
 @router.post("/verify")

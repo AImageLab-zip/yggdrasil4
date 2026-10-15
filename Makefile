@@ -59,9 +59,10 @@ gen: ## Regenerate code, YGG1 and volume geometry test vectors, de-identificatio
 	pnpm --filter @yggdrasil/api gen
 	pnpm --filter @yggdrasil/web messages
 
-lint: ## Lint and check formatting (JS/TS/JSON and Python), and the workflows' pinning and permissions
+lint: ## Lint and check formatting (JS/TS/JSON and Python), the workflows' pinning and permissions, and logical CSS (RTL)
 	pnpm lint
 	node scripts/check-workflows.ts
+	node scripts/check-rtl.ts
 	uv run ruff check
 	uv run ruff format --check
 

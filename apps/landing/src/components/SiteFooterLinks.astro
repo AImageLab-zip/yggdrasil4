@@ -1,21 +1,29 @@
 ---
 /**
  * The footer links of spec §16: docs, status page, security policy, privacy notice, plus the terms
- * of use (WP-54) and the source.
+ * of use (WP-54) and the source, in `lang`.
  */
 import { sourceUrl, statusUrl } from "../config.ts";
+import { type Lang, localePath, t } from "../i18n.ts";
 
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const m = t(lang).footer;
+const path = (p: string) => localePath(lang, p);
 const links = [
-  { href: "/docs/", label: "Docs" },
-  ...(statusUrl ? [{ href: statusUrl, label: "Status" }] : []),
-  { href: "/security/", label: "Security policy" },
-  { href: "/privacy/", label: "Privacy notice" },
-  { href: "/terms/", label: "Terms of use" },
-  { href: sourceUrl, label: "Source code (AGPL-3.0)" },
+  { href: path("/docs/"), label: m.docs },
+  ...(statusUrl ? [{ href: statusUrl, label: m.status }] : []),
+  { href: path("/security/"), label: m.security },
+  { href: path("/privacy/"), label: m.privacy },
+  { href: path("/terms/"), label: m.terms },
+  { href: sourceUrl, label: m.source },
 ];
 ---
 
-<nav aria-label="Site" class="footer-links">
+<nav aria-label={m.label} class="footer-links">
   <ul>
     {
       links.map((link) => (

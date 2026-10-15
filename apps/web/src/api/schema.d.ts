@@ -1160,6 +1160,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/locale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Locale
+         * @description Choose the account's language (an account setting: not audited). A superadmin's
+         *     passkey-less session may choose it too: it is the page it reads.
+         */
+        put: operations["me_set_locale"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/passkeys": {
         parameters: {
             query?: never;
@@ -6341,6 +6362,19 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** LocaleChange */
+        LocaleChange: {
+            /**
+             * Locale
+             * @description The language to use from now on; null forgets the choice (the browser's again).
+             */
+            locale: ("en" | "it") | null;
+        };
+        /** LocaleState */
+        LocaleState: {
+            /** Locale */
+            locale: ("en" | "it") | null;
+        };
         /** LogEntry */
         LogEntry: {
             /**
@@ -6474,6 +6508,11 @@ export interface components {
              *     started over.
              */
             keysReplacedAt?: string | null;
+            /**
+             * Locale
+             * @description The interface and email language the account chose (WP-80); null: the browser's.
+             */
+            locale?: ("en" | "it") | null;
             /**
              * Passkeyrequired
              * @description The session may only register a passkey: a superadmin signed in without one.
@@ -6750,6 +6789,11 @@ export interface components {
         OtpRequest: {
             /** Email */
             email: string;
+            /**
+             * Locale
+             * @description The page's language: the code email uses it unless the account chose one (WP-80).
+             */
+            locale?: ("en" | "it") | null;
             purpose: components["schemas"]["OtpPurpose"];
         };
         /** OtpVerify */
@@ -7396,6 +7440,11 @@ export interface components {
             ethics: components["schemas"]["EthicsStatus"];
             /** Institution */
             institution: string;
+            /**
+             * Locale
+             * @description The language of the form: replies are written in it (WP-80).
+             */
+            locale?: ("en" | "it") | null;
             /**
              * Modalities
              * @description Imaging modalities and formats (catalog names or free text); empty for forms only.
@@ -11565,6 +11614,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StoredKeys"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_set_locale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocaleChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocaleState"];
                 };
             };
             /** @description Client error */

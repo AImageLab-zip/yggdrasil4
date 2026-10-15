@@ -1002,10 +1002,10 @@ function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
       {edges &&
         (
           [
-            ["top", "left-1/2 top-2 -translate-x-1/2"],
-            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"],
-            ["left", "top-1/2 left-2 -translate-y-1/2"],
-            ["right", "top-1/2 right-2 -translate-y-1/2"],
+            ["top", "left-1/2 top-2 -translate-x-1/2"], // rtl: physical
+            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"], // rtl: physical
+            ["left", "top-1/2 left-2 -translate-y-1/2"], // rtl: physical
+            ["right", "top-1/2 right-2 -translate-y-1/2"], // rtl: physical
           ] as const
         ).map(([edge, place]) => (
           <span

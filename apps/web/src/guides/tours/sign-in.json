@@ -24,6 +24,14 @@
           "message": "guide.signIn.request"
         }
       ]
+    },
+    {
+      "anchor": "sign-in-language",
+      "body": [
+        {
+          "message": "guide.signIn.language"
+        }
+      ]
     }
   ]
 }

@@ -32,6 +32,8 @@ import { instanceQuery } from "../api/instance.ts";
 import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { currentLocale } from "../i18n/index.ts";
+import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
 import { LegalLink, LegalLinks, useLegalLinks } from "../shell/LegalLinks.tsx";
@@ -237,6 +239,7 @@ function Shell({ children }: { children: ReactNode }) {
         <LegalLinks />
         <DevelopedBy />
         <div className="flex gap-2">
+          <LanguageButton guide="request-language" />
           <GuideButton />
           <AboutButton />
         </div>
@@ -307,6 +310,7 @@ export function RequestProjectPage() {
             ethics: fields.ethics ?? "pending",
             duration: fields.duration.trim(),
             support: fields.support ?? "hosted",
+            locale: currentLocale(),
           },
         }),
       ),
@@ -323,7 +327,11 @@ export function RequestProjectPage() {
   });
   const requestCode = useMutation({
     mutationFn: async () =>
-      unwrap(await api.POST("/v1/auth/otp", { body: { email, purpose: "verify-email" } })),
+      unwrap(
+        await api.POST("/v1/auth/otp", {
+          body: { email, purpose: "verify-email", locale: currentLocale() },
+        }),
+      ),
   });
   const verifyCode = useMutation({
     mutationFn: async (value: string) =>

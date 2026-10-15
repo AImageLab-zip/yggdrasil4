@@ -25,6 +25,7 @@ from ygg_api.auth.models import User, UserStatus
 from ygg_api.auth.sessions import Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.i18n import catalog, format_date, pick
 from ygg_api.projects.models import Membership, MembershipState, Project
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings, get_settings
@@ -34,6 +35,34 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 SEND_TASK = "instance.send_legal_notice"
+
+TEXTS = catalog(
+    "legal-notices",
+    {
+        "en": {
+            "end.subject": "Your project ends on {when}: {name}",
+            "end.ends": "The project “{name}” ends on {when}. Its data is then deleted for good.",
+            "end.export": "Export what you need before then (the project's Export page).",
+            "terms.subject": "The terms of use change on {when}",
+            "terms.change": "The terms of use of this service change on {when}.",
+            "terms.what": "What changes: {summary}",
+            "terms.link": "The terms of use: {link}",
+            "why": "You get this email as an admin of a project on this service.",
+        },
+        "it": {
+            "end.subject": "Il tuo progetto termina il {when}: {name}",
+            "end.ends": "Il progetto “{name}” termina il {when}. I suoi dati vengono poi eliminati "
+            "definitivamente.",
+            "end.export": "Esporta ciò che ti serve prima di allora (pagina Esportazione del "
+            "progetto).",
+            "terms.subject": "Le condizioni d'uso cambiano il {when}",
+            "terms.change": "Le condizioni d'uso di questo servizio cambiano il {when}.",
+            "terms.what": "Che cosa cambia: {summary}",
+            "terms.link": "Le condizioni d'uso: {link}",
+            "why": "Ricevi questa email come amministratore di un progetto su questo servizio.",
+        },
+    },
+)
 TERMS_NOTICE_DAYS = 30
 """How long before a terms change applies its notice must go out (terms of use, "Changes")."""
 MAX_AHEAD = timedelta(days=2 * 366)
@@ -160,11 +189,14 @@ async def send_legal_notice(
     """One notice to one person, unless their account is no longer active (or, for an end
     notice, the project is gone or they are no longer its admin)."""
     async with jobs.session() as db:
-        to = await db.scalar(
-            select(User.email).where(
-                User.id == uuid.UUID(user_id), User.status == UserStatus.ACTIVE
+        recipient = (
+            await db.execute(
+                select(User.email, User.locale).where(
+                    User.id == uuid.UUID(user_id), User.status == UserStatus.ACTIVE
+                )
             )
-        )
+        ).one_or_none()
+        to, chosen = recipient if recipient else (None, None)
         title = None
         if kind == "end" and project_id is not None:
             found = (
@@ -184,21 +216,23 @@ async def send_legal_notice(
         logger.info("Legal notice dropped: the recipient or the project is gone")
         return
     settings = get_settings()
-    when = date.fromisoformat(day).strftime("%-d %B %Y")
+    locale = pick(chosen, settings.default_locale)
+    texts = TEXTS[locale]
+    when = format_date(date.fromisoformat(day), locale)
     link = terms_url(settings)
     if kind == "end":
         name = " ".join((title or "").split())
-        subject = f"Your project ends on {when}: {name}"
-        lines = [
-            f"The project “{name}” ends on {when}. Its data is then deleted for good.",
-            "Export what you need before then (the project's Export page).",
-        ]
+        subject = texts["end.subject"].format(when=when, name=name)
+        lines = [texts["end.ends"].format(name=name, when=when), texts["end.export"]]
     else:
-        subject = f"The terms of use change on {when}"
-        lines = [f"The terms of use of this service change on {when}.", f"What changes: {summary}"]
+        subject = texts["terms.subject"].format(when=when)
+        lines = [
+            texts["terms.change"].format(when=when),
+            texts["terms.what"].format(summary=summary),
+        ]
     if link:
-        lines.append(f"The terms of use: {link}")
-    lines.append("You get this email as an admin of a project on this service.")
+        lines.append(texts["terms.link"].format(link=link))
+    lines.append(texts["why"])
     text = "\n\n".join(lines) + "\n"
     page = "".join(f"<p>{html.escape(line)}</p>" for line in lines)
     await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))

@@ -6368,6 +6368,57 @@
         "title": "Liveness",
         "type": "object"
       },
+      "LocaleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The language to use from now on; null forgets the choice (the browser's again).",
+            "title": "Locale"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "title": "LocaleChange",
+        "type": "object"
+      },
+      "LocaleState": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "title": "LocaleState",
+        "type": "object"
+      },
       "LogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -6563,6 +6614,22 @@
             ],
             "description": "When the account's keys were replaced (started over elsewhere, or reset by an operator)\nsince this session began: the app shows a notice. Null otherwise, and in the session that\nstarted over.",
             "title": "Keysreplacedat"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The interface and email language the account chose (WP-80); null: the browser's.",
+            "title": "Locale"
           },
           "passkeyRequired": {
             "description": "The session may only register a passkey: a superadmin signed in without one.",
@@ -7145,6 +7212,22 @@
           "email": {
             "title": "Email",
             "type": "string"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page's language: the code email uses it unless the account chose one (WP-80).",
+            "title": "Locale"
           },
           "purpose": {
             "$ref": "#/components/schemas/OtpPurpose"
@@ -8402,6 +8485,22 @@
             "minLength": 1,
             "title": "Institution",
             "type": "string"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The language of the form: replies are written in it (WP-80).",
+            "title": "Locale"
           },
           "modalities": {
             "description": "Imaging modalities and formats (catalog names or free text); empty for forms only.",
@@ -15410,6 +15509,58 @@
           }
         },
         "summary": "Start Over",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/locale": {
+      "put": {
+        "description": "Choose the account's language (an account setting: not audited). A superadmin's\npasskey-less session may choose it too: it is the page it reads.",
+        "operationId": "me_set_locale",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocaleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocaleState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Set Locale",
         "tags": [
           "me"
         ]

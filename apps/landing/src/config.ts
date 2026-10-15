@@ -57,7 +57,16 @@ export const operator = {
   courts: text("YGG_OPERATOR_COURTS") ?? "[PLACEHOLDER: the courts with jurisdiction]",
 };
 
-function termsDate(): string | undefined {
+/** `operator` for the Italian pages: the same settings, the placeholders in Italian. */
+export const operatorIt = {
+  name:
+    text("YGG_OPERATOR") ?? "[SEGNAPOSTO: il gestore, l'istituzione che gestisce questo servizio]",
+  address: text("YGG_OPERATOR_ADDRESS") ?? "[SEGNAPOSTO: l'indirizzo del gestore]",
+  email: text("YGG_OPERATOR_EMAIL"),
+  courts: text("YGG_OPERATOR_COURTS") ?? "[SEGNAPOSTO: il foro competente]",
+};
+
+function termsDate(locale: string): string | undefined {
   const value = text("YGG_TERMS_DATE");
   if (!value) return undefined;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
@@ -70,8 +79,11 @@ function termsDate(): string | undefined {
     "YGG_OPERATOR_COURTS",
   ].filter((name) => !text(name));
   if (missing.length > 0) throw new Error(`YGG_TERMS_DATE needs ${missing.join(", ")}`);
-  return new Date(value).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
+  return new Date(value).toLocaleDateString(locale, { dateStyle: "long", timeZone: "UTC" });
 }
 
 /** The day the terms of use took effect ("10 October 2026"), or undefined while they are a draft. */
-export const termsInForce = termsDate();
+export const termsInForce = termsDate("en-GB");
+
+/** `termsInForce` for the Italian pages ("10 ottobre 2026"). */
+export const termsInForceIt = termsDate("it-IT");

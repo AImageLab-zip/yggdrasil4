@@ -11,6 +11,8 @@ import { meQuery, signInWithPasskey } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { currentLocale } from "../i18n/index.ts";
+import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
 import { LegalLinks } from "../shell/LegalLinks.tsx";
@@ -64,7 +66,11 @@ export function SignInPage() {
 
   const requestCode = useMutation({
     mutationFn: async () =>
-      unwrap(await api.POST("/v1/auth/otp", { body: { email, purpose: "sign-in" } })),
+      unwrap(
+        await api.POST("/v1/auth/otp", {
+          body: { email, purpose: "sign-in", locale: currentLocale() },
+        }),
+      ),
   });
   const verifyCode = useMutation({
     mutationFn: async (value: string) =>
@@ -221,6 +227,7 @@ export function SignInPage() {
         <LegalLinks />
         <DevelopedBy />
         <div className="flex gap-2">
+          <LanguageButton guide="sign-in-language" />
           <GuideButton />
           <AboutButton />
         </div>

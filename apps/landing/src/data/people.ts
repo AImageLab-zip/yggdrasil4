@@ -5,9 +5,12 @@
  * the annotation workspace.
  */
 
+import type { Dictionary } from "../i18n.ts";
+
 export interface Person {
   name: string;
-  role: string;
+  /** The role, translated on the page (`team.roles` in `src/i18n.ts`). */
+  role: keyof Dictionary["team"]["roles"];
   /** A public profile, e.g. the person's GitHub page. */
   href?: string;
 }
@@ -23,12 +26,13 @@ export type SponsorTier = "Institution" | "Lab" | "Supporter";
 
 /** The maintainers, as listed in GOVERNANCE.md. */
 export const team: Person[] = [
-  { name: "Lorenzo", role: "Lead developer", href: "https://github.com/lorenzobrg" },
-  { name: "Omar Carpentiero", role: "Maintainer", href: "https://github.com/homarone00" },
+  { name: "Lorenzo", role: "lead", href: "https://github.com/lorenzobrg" },
+  { name: "Omar Carpentiero", role: "maintainer", href: "https://github.com/homarone00" },
 ];
 
+/** The lab; its name, which names the university too, is translated (`team.lab`). */
 export const lab: Organisation = {
-  name: "AImageLab, University of Modena and Reggio Emilia",
+  name: "AImageLab",
   href: "https://aimagelab.unimore.it",
 };
 

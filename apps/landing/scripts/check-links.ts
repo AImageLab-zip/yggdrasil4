@@ -6,15 +6,19 @@
  * - Other links must be absolute `https:` URLs (or the configured local defaults, `http:` on
  *   localhost). They are not fetched: the check runs offline and must not depend on other sites.
  *
- * - The legal texts (`/terms/`, `/privacy/`) must show their draft banner until it is removed
- *   on purpose, with this check.
+ * - Every page names its language (`<html lang>`): `it` under `/it/`, `en` elsewhere (WP-80). A
+ *   link from an Italian page to another page of the site stays in Italian (`/it/…`), except the
+ *   language switch (`hreflang`) and a link to the same page in English (a translation's
+ *   original).
+ * - The legal texts (`/terms/`, `/privacy/`, in each language) must show their draft banner until
+ *   it is removed on purpose, with this check.
  *
  * Exits with status 1 and lists every broken link.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { JSDOM } from "jsdom";
-import { termsInForce } from "../src/config.ts";
+import { termsInForce, termsInForceIt } from "../src/config.ts";
 
 const dist = new URL("../dist/", import.meta.url).pathname;
 const SITE = "http://site.invalid";
@@ -84,6 +88,11 @@ function urls(element: Element, attribute: string): string[] {
 for (const file of files) {
   const document = load(file);
   const base = new URL(pagePath(file), SITE);
+  const italian = pagePath(file).startsWith("/it/");
+  const lang = document.documentElement.getAttribute("lang");
+  if (lang !== (italian ? "it" : "en")) {
+    problems.push(`${pagePath(file)}: <html lang="${lang}">, expected ${italian ? "it" : "en"}`);
+  }
   for (const [selector, attribute] of ATTRIBUTES) {
     for (const [element, raw] of [...document.querySelectorAll(selector)].flatMap((element) =>
       urls(element, attribute).map((url) => [element, url] as const),
@@ -113,6 +122,16 @@ for (const file of files) {
         problems.push(`${where}: ${url.pathname} does not exist`);
         continue;
       }
+      if (
+        italian &&
+        selector === "a[href]" &&
+        url.pathname.endsWith("/") &&
+        !url.pathname.startsWith("/it/") &&
+        !element.hasAttribute("hreflang") &&
+        `/it${url.pathname}` !== pagePath(file)
+      ) {
+        problems.push(`${where}: an Italian page links to the English ${url.pathname}`);
+      }
       const id = decodeURIComponent(url.hash.slice(1));
       if (id && found.endsWith(".html") && !load(found).getElementById(id)) {
         problems.push(`${where}: no element #${id} in ${url.pathname}`);
@@ -127,6 +146,8 @@ for (const file of files) {
 for (const [path, draft] of [
   ["/terms/", !termsInForce],
   ["/privacy/", true],
+  ["/it/terms/", !termsInForceIt],
+  ["/it/privacy/", true],
 ] as const) {
   const file = target(path);
   if (!file) {
@@ -139,7 +160,8 @@ for (const [path, draft] of [
   }
   if (
     !draft &&
-    (page.querySelector("[data-legal-draft]") || page.body.textContent?.includes("PLACEHOLDER"))
+    (page.querySelector("[data-legal-draft]") ||
+      /PLACEHOLDER|SEGNAPOSTO/.test(page.body.textContent ?? ""))
   ) {
     problems.push(`${path}: in force, but still a draft banner or a placeholder`);
   }

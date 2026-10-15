@@ -27,6 +27,7 @@ from ygg_api import jobs, mail
 from ygg_api.auth.models import User, UserStatus
 from ygg_api.auth.sessions import Superadmin
 from ygg_api.db import Session
+from ygg_api.i18n import Locale, catalog, pick
 from ygg_api.instance.models import ProjectRequest, RequestStatus
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings, get_settings
@@ -37,6 +38,44 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 NOTIFY_TASK = "instance.notify_request"
 SEND_TASK = "instance.send_request_notice"
+
+TEXTS = catalog(
+    "request-notices",
+    {
+        "en": {
+            "subject": "New project request: {title}",
+            "arrived": "A new project request arrived: “{title}”, from {who}.",
+            "open": "Open it in the console:",
+            "why": "You get these emails as a superadmin of this instance. Turn them off on the "
+            "console's Requests page.",
+            "digest.subject": "Project requests: {count}",
+            "digest.count.one": "{count} new project request",
+            "digest.count.other": "{count} new project requests",
+            "digest.arrived": "{count} arrived since your last digest and are still pending:",
+            "digest.line": "“{title}”, from {who}",
+            "digest.more": "…and {more} more.",
+            "digest.open": "Open the inbox in the console:",
+            "digest.why": "You get this digest once a day as a superadmin of this instance. "
+            "Change it on the console's Requests page.",
+        },
+        "it": {
+            "subject": "Nuova richiesta di progetto: {title}",
+            "arrived": "È arrivata una nuova richiesta di progetto: “{title}”, da {who}.",
+            "open": "Aprila nella console:",
+            "why": "Ricevi queste email come superamministratore di questa istanza. Disattivale "
+            "nella pagina Richieste della console.",
+            "digest.subject": "Richieste di progetto: {count}",
+            "digest.count.one": "{count} nuova richiesta di progetto",
+            "digest.count.other": "{count} nuove richieste di progetto",
+            "digest.arrived": "{count} dal tuo ultimo riepilogo, ancora in attesa:",
+            "digest.line": "“{title}”, da {who}",
+            "digest.more": "…e altre {more}.",
+            "digest.open": "Apri la casella delle richieste nella console:",
+            "digest.why": "Ricevi questo riepilogo una volta al giorno come superamministratore "
+            "di questa istanza. Modificalo nella pagina Richieste della console.",
+        },
+    },
+)
 
 
 # --- Jobs -------------------------------------------------------------------------------------
@@ -73,30 +112,28 @@ async def send_request_notice(user_id: str, request_id: str) -> None:
     want notices (opted out, suspended or no longer a superadmin)."""
     async with jobs.session() as db:
         row = await db.get(ProjectRequest, uuid.UUID(request_id))
-        to = await db.scalar(
-            select(User.email).where(User.id == uuid.UUID(user_id), *_recipients())
-        )
-    if row is None or to is None:
+        found = (
+            await db.execute(
+                select(User.email, User.locale).where(User.id == uuid.UUID(user_id), *_recipients())
+            )
+        ).one_or_none()
+    if row is None or found is None:
         logger.info("Request notice dropped: the request or the recipient's opt-in is gone")
         return
+    to, chosen = found
     settings = get_settings()
+    texts = TEXTS[pick(chosen, settings.default_locale)]
     url = f"{settings.web_origins[0]}/admin/requests/{row.id}"
     title = " ".join(row.project_title.split())  # No line breaks in headers.
     who = f"{row.requester_name} ({row.institution}, {row.email})"
-    text = (
-        f"A new project request arrived: “{title}”, from {who}.\n\n"
-        f"Open it in the console: {url}\n\n"
-        "You get these emails as a superadmin of this instance. Turn them off on the console's "
-        "Requests page.\n"
-    )
+    arrived = texts["arrived"].format(title=title, who=who)
+    text = f"{arrived}\n\n{texts['open']} {url}\n\n{texts['why']}\n"
     page = (
-        f"<p>A new project request arrived: <strong>{html.escape(title)}</strong>, from "
-        f"{html.escape(who)}.</p>"
-        f'<p>Open it in the console: <a href="{html.escape(url)}">{html.escape(url)}</a></p>'
-        "<p>You get these emails as a superadmin of this instance. Turn them off on the "
-        "console's Requests page.</p>"
+        f"<p>{html.escape(arrived)}</p>"
+        f'<p>{html.escape(texts["open"])} <a href="{html.escape(url)}">{html.escape(url)}</a></p>'
+        f"<p>{html.escape(texts['why'])}</p>"
     )
-    subject = f"New project request: {title}"
+    subject = texts["subject"].format(title=title)
     await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
     logger.info("Request notice sent")
 
@@ -123,11 +160,13 @@ async def send_digests(db: AsyncSession, settings: Settings) -> int:
     recipients = list(
         (
             await db.execute(
-                select(User.id, User.email, User.request_digest_at).where(*_recipients(digest=True))
+                select(User.id, User.email, User.locale, User.request_digest_at).where(
+                    *_recipients(digest=True)
+                )
             )
         ).all()
     )
-    for user_id, to, since in recipients:
+    for user_id, to, chosen, since in recipients:
         query = select(ProjectRequest).where(ProjectRequest.status == RequestStatus.PENDING)
         if since is not None:
             query = query.where(ProjectRequest.created_at > since)
@@ -138,41 +177,50 @@ async def send_digests(db: AsyncSession, settings: Settings) -> int:
         await db.commit()
         if not rows:
             continue
-        await mail.send(settings, _digest(settings, to, rows))
+        await mail.send(
+            settings, _digest(settings, to, pick(chosen, settings.default_locale), rows)
+        )
         sent += 1
     logger.info("Request digests sent", extra={"digests": sent})
     return sent
 
 
-def _digest(settings: Settings, to: str, rows: list[ProjectRequest]) -> EmailMessage:
+def _digest(
+    settings: Settings, to: str, locale: Locale, rows: list[ProjectRequest]
+) -> EmailMessage:
+    texts = TEXTS[locale]
     inbox = f"{settings.web_origins[0]}/admin/requests"
     shown = rows[:DIGEST_LIMIT]
     lines = [
-        f"- “{' '.join(row.project_title.split())}”, from {row.requester_name} "
-        f"({row.institution}, {row.email})"
+        texts["digest.line"].format(
+            title=" ".join(row.project_title.split()),
+            who=f"{row.requester_name} ({row.institution}, {row.email})",
+        )
         for row in shown
     ]
     more = len(rows) - len(shown)
-    count = f"{len(rows)} new project request{'s' if len(rows) > 1 else ''}"
+    count = texts["digest.count.one" if len(rows) == 1 else "digest.count.other"].format(
+        count=len(rows)
+    )
+    arrived = texts["digest.arrived"].format(count=count)
+    tail = texts["digest.more"].format(more=more) if more else ""
     text = (
-        f"{count} arrived since your last digest and are still pending:\n\n"
-        + "\n".join(lines)
-        + (f"\n…and {more} more." if more else "")
-        + f"\n\nOpen the inbox in the console: {inbox}\n\n"
-        "You get this digest once a day as a superadmin of this instance. Change it on the "
-        "console's Requests page.\n"
+        f"{arrived}\n\n"
+        + "\n".join(f"- {line}" for line in lines)
+        + (f"\n{tail}" if tail else "")
+        + f"\n\n{texts['digest.open']} {inbox}\n\n{texts['digest.why']}\n"
     )
     page = (
-        f"<p>{html.escape(count)} arrived since your last digest and are still pending:</p><ul>"
-        + "".join(f"<li>{html.escape(line[2:])}</li>" for line in lines)
+        f"<p>{html.escape(arrived)}</p><ul>"
+        + "".join(f"<li>{html.escape(line)}</li>" for line in lines)
         + "</ul>"
-        + (f"<p>…and {more} more.</p>" if more else "")
-        + f'<p>Open the inbox in the console: <a href="{html.escape(inbox)}">'
+        + (f"<p>{html.escape(tail)}</p>" if tail else "")
+        + f'<p>{html.escape(texts["digest.open"])} <a href="{html.escape(inbox)}">'
         f"{html.escape(inbox)}</a></p>"
-        "<p>You get this digest once a day as a superadmin of this instance. Change it on the "
-        "console's Requests page.</p>"
+        f"<p>{html.escape(texts['digest.why'])}</p>"
     )
-    return mail.message(settings, to=to, subject=f"Project requests: {count}", text=text, html=page)
+    subject = texts["digest.subject"].format(count=count)
+    return mail.message(settings, to=to, subject=subject, text=text, html=page)
 
 
 # --- Routes -----------------------------------------------------------------------------------

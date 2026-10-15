@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev --host 127.0.0.1",
-    "build": "astro build",
+    "build": "astro build && node scripts/pagefind-stable.ts",
     "preview": "astro preview --host 127.0.0.1",
     "typecheck": "astro check",
-    "test": "astro build && node scripts/check-links.ts",
+    "test": "astro build && node scripts/pagefind-stable.ts && node scripts/check-links.ts",
     "a11y": "node scripts/check-a11y.ts"
   },
   "dependencies": {

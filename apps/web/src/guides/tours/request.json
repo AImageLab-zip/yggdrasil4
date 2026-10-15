@@ -32,6 +32,14 @@
           "message": "guide.request.responsibility"
         }
       ]
+    },
+    {
+      "anchor": "request-language",
+      "body": [
+        {
+          "message": "guide.request.language"
+        }
+      ]
     }
   ]
 }

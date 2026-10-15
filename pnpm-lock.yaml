@@ -215,6 +215,9 @@ catalogs:
     '@formatjs/cli':
       specifier: 6.16.32
       version: 6.16.32
+    '@formatjs/icu-messageformat-parser':
+      specifier: 3.5.20
+      version: 3.5.20
     '@hpke/chacha20poly1305':
       specifier: 1.8.0
       version: 1.8.0
@@ -621,6 +624,9 @@ importers:
       '@formatjs/cli':
         specifier: 'catalog:'
         version: 6.16.32
+      '@formatjs/icu-messageformat-parser':
+        specifier: 'catalog:'
+        version: 3.5.20
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0

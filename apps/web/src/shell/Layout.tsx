@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleUser,
   KeyRound,
+  Languages,
   Lock,
   LogOut,
   MonitorSmartphone,
@@ -12,10 +13,12 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import type { Key } from "react-aria-components";
-import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery, signOut } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { GuideButton, GuideOffer } from "../guides/GuideContext.tsx";
+import { LOCALE_NAMES, useLocale } from "../i18n/index.ts";
+import { otherLocale, useChooseLocale } from "../i18n/LocaleSwitch.tsx";
 import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "./Credit.tsx";
@@ -33,8 +36,13 @@ const messages = defineMessages({
   console: { id: "shell.console", defaultMessage: "Console" },
 });
 
+const languageMessage = defineMessage<{ language: string }>({
+  id: "shell.language",
+  defaultMessage: "Change the language to {language}",
+});
+
 /**
- * The signed-in account's menu: devices, passkeys, security, lock and sign-out. `compact` shows an
+ * The signed-in account's menu: devices, passkeys, security, lock, the language and sign-out. `compact` shows an
  * icon in place of the email address.
  */
 export function AccountMenu({ compact = false }: { compact?: boolean }) {
@@ -43,8 +51,12 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const { data: keyStatus } = useQuery(keyStatusQuery);
+  const locale = useLocale();
+  const chooseLocale = useChooseLocale();
+  const nextLocale = otherLocale(locale);
 
   const onAction = async (key: Key) => {
+    if (key === "language") chooseLocale(nextLocale);
     if (key === "devices") await navigate({ to: "/devices" });
     if (key === "passkeys") await navigate({ to: "/passkeys" });
     if (key === "security") await navigate({ to: "/security" });
@@ -90,6 +102,15 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
             <FormattedMessage {...messages.lock} />
           </MenuItem>
         )}
+        <MenuItem
+          id="language"
+          data-guide="menu-language"
+          textValue={LOCALE_NAMES[nextLocale]}
+          aria-label={intl.formatMessage(languageMessage, { language: LOCALE_NAMES[nextLocale] })}
+        >
+          <Languages aria-hidden />
+          <span lang={nextLocale}>{LOCALE_NAMES[nextLocale]}</span>
+        </MenuItem>
         <MenuItem id="sign-out" data-guide="menu-sign-out">
           <LogOut aria-hidden />
           <FormattedMessage {...messages.signOut} />

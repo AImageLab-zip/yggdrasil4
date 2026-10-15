@@ -381,6 +381,11 @@ class Settings(BaseSettings):
         'badges ("Offered by …"), and emails name it; unset, the installation names no '
         "institution (WP-79).",
     )
+    default_locale: Literal["en", "it"] = Field(
+        "en",
+        description="The language of emails to people who have not chosen one in the app and "
+        "whose request named none (WP-80): `en` or `it`.",
+    )
     project_requests: bool = Field(
         True,
         description="Whether the public project request form is open. Turn it off on "

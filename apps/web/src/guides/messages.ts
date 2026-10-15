@@ -13,7 +13,8 @@ const pageTours = defineMessages({
   },
   "guide.app.account": {
     id: "guide.app.account",
-    defaultMessage: "Your account: devices, passkeys, security, locking the keys and signing out.",
+    defaultMessage:
+      "Your account: devices, passkeys, security, locking the keys, the language and signing out.",
   },
   "guide.app.about": {
     id: "guide.app.about",
@@ -378,6 +379,14 @@ const pageTours = defineMessages({
   "guide.signIn.request": {
     id: "guide.signIn.request",
     defaultMessage: "Lead a study and need a project? Request one.",
+  },
+  "guide.signIn.language": {
+    id: "guide.signIn.language",
+    defaultMessage: "The interface language. Once you sign in, your account keeps it.",
+  },
+  "guide.request.language": {
+    id: "guide.request.language",
+    defaultMessage: "The interface language. Replies to your request come in it.",
   },
   "guide.request.form": {
     id: "guide.request.form",

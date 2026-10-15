@@ -7,7 +7,8 @@ import { IntlProvider } from "react-intl";
 import { sessionEvents } from "./api/client.ts";
 import { meQuery } from "./auth/session.ts";
 import { followLocks, lockKeys } from "./crypto/keys.ts";
-import { locale, messages } from "./i18n/index.ts";
+import { messagesOf, useLocale } from "./i18n/index.ts";
+import { LocaleSync } from "./i18n/LocaleSwitch.tsx";
 import { createAppRouter } from "./router.tsx";
 import { toasts } from "./toasts.ts";
 
@@ -22,6 +23,7 @@ export function App() {
       }),
   );
   const [router] = useState(() => createAppRouter(queryClient));
+  const locale = useLocale();
 
   useEffect(() => {
     // The session ended under a signed-in page: drop everything and let the route guard send
@@ -45,9 +47,10 @@ export function App() {
   }, [queryClient, router]);
 
   return (
-    <IntlProvider locale={locale} defaultLocale="en" messages={messages}>
+    <IntlProvider locale={locale} defaultLocale="en" messages={messagesOf(locale)}>
       <I18nProvider locale={locale}>
         <QueryClientProvider client={queryClient}>
+          <LocaleSync />
           <RouterProvider router={router} />
           <ToastRegion queue={toasts} />
         </QueryClientProvider>

@@ -14,12 +14,41 @@ import procrastinate
 from sqlalchemy import select
 
 from ygg_api import jobs, mail
+from ygg_api.auth.models import User
+from ygg_api.i18n import catalog, pick
 from ygg_api.projects.models import Membership, MembershipState
 from ygg_api.settings import get_settings
 
 INVITATION_TASK = "projects.send_invitation_email"
 
 logger = logging.getLogger(__name__)
+
+TEXTS = catalog(
+    "invitation",
+    {
+        "en": {
+            "subject": "Invitation to {title}",
+            "invited": "You have been invited to the Yggdrasil project “{title}” as {role}.",
+            "sign-in": "Sign in at {url} with this email address. Once your keys are set up, a "
+            "project admin shares the project key with you.",
+            "ignore": "If you did not expect this, ignore this email.",
+            "role.admin": "admin",
+            "role.annotator": "annotator",
+            "role.viewer": "viewer",
+        },
+        "it": {
+            "subject": "Invito a {title}",
+            "invited": "Sei stato invitato al progetto Yggdrasil “{title}” come {role}.",
+            "sign-in": "Accedi su {url} con questo indirizzo email. Quando le tue chiavi saranno "
+            "configurate, un amministratore del progetto condividerà con te la chiave del "
+            "progetto.",
+            "ignore": "Se non te lo aspettavi, ignora questa email.",
+            "role.admin": "amministratore",
+            "role.annotator": "annotatore",
+            "role.viewer": "osservatore",
+        },
+    },
+)
 
 
 async def _still_invited(project_id: str, user_id: str, invitation_id: str | None) -> bool:
@@ -48,9 +77,11 @@ async def send_invitation_email(
     project_id: str | None = None,
     user_id: str | None = None,
     invitation_id: str | None = None,
+    locale: str | None = None,
 ) -> None:
     """Tell someone they were made a member of a project (invited, or named its first admin),
-    unless the project or the invitation is gone by now."""
+    unless the project or the invitation is gone by now. In the invitee's language, else the
+    inviter's (``locale``; WP-80)."""
     if (
         project_id is not None
         and user_id is not None
@@ -58,21 +89,18 @@ async def send_invitation_email(
     ):
         logger.info("Invitation email dropped: the invitation no longer exists")
         return
+    async with jobs.session() as db:
+        chosen = await db.scalar(select(User.locale).where(User.email == to))
     settings = get_settings()
+    texts = TEXTS[pick(chosen, locale, settings.default_locale)]
     url = settings.web_origins[0]
-    text = (
-        f"You have been invited to the Yggdrasil project “{project_title}” as {role}.\n\n"
-        f"Sign in at {url} with this email address. Once your keys are set up, a project admin "
-        "shares the project key with you.\n\n"
-        "If you did not expect this, ignore this email.\n"
-    )
-    page = (
-        f"<p>You have been invited to the Yggdrasil project "
-        f"<strong>{html.escape(project_title)}</strong> as {html.escape(role)}.</p>"
-        f'<p>Sign in at <a href="{html.escape(url)}">{html.escape(url)}</a> with this email '
-        "address. Once your keys are set up, a project admin shares the project key with you.</p>"
-        "<p>If you did not expect this, ignore this email.</p>"
-    )
-    subject = "Invitation to " + " ".join(project_title.split())  # No line breaks in headers.
+    title = " ".join(project_title.split())  # No line breaks in headers.
+    shown_role = texts.get(f"role.{role}", role)
+    invited = texts["invited"].format(title=title, role=shown_role)
+    sign_in = texts["sign-in"].format(url=url)
+    text = f"{invited}\n\n{sign_in}\n\n{texts['ignore']}\n"
+    linked = texts["sign-in"].format(url=f'<a href="{html.escape(url)}">{html.escape(url)}</a>')
+    page = f"<p>{html.escape(invited)}</p><p>{linked}</p><p>{html.escape(texts['ignore'])}</p>"
+    subject = texts["subject"].format(title=title)
     await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
     logger.info("Invitation email sent")
