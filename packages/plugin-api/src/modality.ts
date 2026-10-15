@@ -188,8 +188,16 @@ export interface PixelPreview {
 
 export interface ScanResult {
   readonly series: readonly ScannedSeries[];
-  /** Files the plugin accepted by their first bytes but cannot ingest, with a short code. */
-  readonly rejected: readonly { readonly file: number; readonly code: string }[];
+  /**
+   * Files the plugin accepted by their first bytes but cannot ingest, with a short code and,
+   * since 1.2.0, what the reader said (`detail`: English, for the host's logs, never shown as a
+   * translated message).
+   */
+  readonly rejected: readonly {
+    readonly file: number;
+    readonly code: string;
+    readonly detail?: string;
+  }[];
 }
 
 /**

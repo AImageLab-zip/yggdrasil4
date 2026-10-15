@@ -230,7 +230,13 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-guide="upload-choose-folder"]').click();
     await (await chooser).setFiles(root);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} files`);
+    // A hundred files take longer than the default wait to scan when other specs run alongside.
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+      `${files.length} files`,
+      {
+        timeout: 60_000,
+      },
+    );
     await expect(page.locator('[data-guide="upload-rejected"]')).toHaveCount(0);
     const cards = page.locator('[data-guide="upload-patient"]');
     await expect(cards).toHaveCount(6);

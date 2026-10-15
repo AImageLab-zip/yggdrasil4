@@ -289,21 +289,44 @@ function scanOf(structure: DicomAssetStructure): AssetReview["scan"] {
     : undefined;
 }
 
+/** A file left out (`ScanResult.rejected`): the code, and what reading it threw (`detail`). */
+interface Problem {
+  readonly code: RejectCode;
+  /** Why, in the reader's words, for logs (not translated): absent when the code says it all. */
+  readonly detail?: string;
+}
+
+/**
+ * What reading a file threw, for logs: a de-identification error's message, or the name and
+ * message of any other error, marked `unexpected` (a defect in a reader, or a read that failed),
+ * so a log tells a file the readers refuse from a failure that is not the file's.
+ */
+function errorDetail(error: unknown): string {
+  if (error instanceof DeidError) return error.message;
+  if (error instanceof Error) return `unexpected ${error.name}: ${error.message}`;
+  return `unexpected ${String(error)}`;
+}
+
+/** The problem of a file whose reading threw `error`: `code` if `unsupported`, else unreadable. */
+function problemOf(error: unknown, unsupported: boolean, code: RejectCode): Problem {
+  return { code: unsupported ? code : "unreadable", detail: errorDetail(error) };
+}
+
 /** Why a recording is not ingested, if it is not: a form not read, or not valid. */
-function signalProblem(read: () => unknown | Promise<unknown>): Promise<RejectCode | undefined> {
+function signalProblem(read: () => unknown | Promise<unknown>): Promise<Problem | undefined> {
   return (async () => {
     try {
       await read();
       return undefined;
     } catch (error) {
-      return error instanceof UnsupportedSignal ? "signal-format" : "unreadable";
+      return problemOf(error, error instanceof UnsupportedSignal, "signal-format");
     }
   })();
 }
 
 /** Why a TIFF file is not ingested as a slide, if it is not: unreadable, or of a form not read. */
-async function slideProblem(file: File): Promise<RejectCode | undefined> {
-  if (/\.ndpi$/i.test(file.name)) return "slide-format";
+async function slideProblem(file: File): Promise<Problem | undefined> {
+  if (/\.ndpi$/i.test(file.name)) return { code: "slide-format", detail: "Hamamatsu NDPI" };
   try {
     await readSlide({
       size: file.size,
@@ -311,7 +334,7 @@ async function slideProblem(file: File): Promise<RejectCode | undefined> {
     });
     return undefined;
   } catch (error) {
-    return error instanceof UnsupportedSlide ? "slide-format" : "unreadable";
+    return problemOf(error, error instanceof UnsupportedSlide, "slide-format");
   }
 }
 
@@ -319,12 +342,14 @@ async function slideProblem(file: File): Promise<RejectCode | undefined> {
  * Why a DICOM whole-slide image's instance (Modality SM) is not ingested, from its header: a
  * label, overview or thumbnail picture, a form viewers do not show, or an unreadable header.
  */
-async function dicomSlideProblem(header: Uint8Array): Promise<RejectCode | undefined> {
+async function dicomSlideProblem(header: Uint8Array): Promise<Problem | undefined> {
   try {
     const level = await readDicomSlide(bufferSource(header), { header: true });
-    return level.flavor === "VOLUME" || level.flavor === "OTHER" ? undefined : "slide-label";
+    return level.flavor === "VOLUME" || level.flavor === "OTHER"
+      ? undefined
+      : { code: "slide-label" };
   } catch (error) {
-    return error instanceof UnsupportedSlide ? "slide-format" : "unreadable";
+    return problemOf(error, error instanceof UnsupportedSlide, "slide-format");
   }
 }
 
@@ -625,7 +650,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     },
 
     async scan(entries, progress) {
-      const rejected: { file: number; code: RejectCode }[] = [];
+      const rejected: ({ file: number } & Problem)[] = [];
       const dicom = new Map<string, { info: DicomFileInfo; files: number[]; bytes: number }>();
       const order = new Map<number, number>();
       const attributes = new Map<number, Readonly<Record<string, string>>>();
@@ -645,6 +670,10 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       for (const [index, file] of files.entries()) {
         try {
           await scanFile(index, file);
+        } catch (error) {
+          // A read that fails (a file changed or removed on disk) or a reader's defect leaves
+          // this file out, not the whole scan.
+          rejected.push({ file: index, code: "unreadable", detail: errorDetail(error) });
         } finally {
           // The host counts files done for the scan's progress.
           progress?.postMessage(index);
@@ -688,21 +717,21 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         if (format === "edf") {
           // The header is read now (and checked against the file's size), so recordings no
           // viewer shows are refused before the review.
-          const code = await signalProblem(async () => {
+          const problem = await signalProblem(async () => {
             const length = edfHeaderBytes(head.subarray(0, 256));
             readEdfHeader(await readStart(index, length), file.size);
           });
-          if (code) {
-            rejected.push({ file: index, code });
+          if (problem) {
+            rejected.push({ file: index, ...problem });
             return;
           }
         }
         if (format === "tiff") {
           // A slide's pyramid is read now (its directories, by range), so slides no viewer
           // shows are refused before the review (WP-88).
-          const code = await slideProblem(file);
-          if (code) {
-            rejected.push({ file: index, code });
+          const problem = await slideProblem(file);
+          if (problem) {
+            rejected.push({ file: index, ...problem });
             return;
           }
         }
@@ -710,8 +739,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           // A mesh is read whole now, so files no viewer shows are refused before the review.
           try {
             readMesh(await read(index), format);
-          } catch {
-            rejected.push({ file: index, code: "mesh-format" });
+          } catch (error) {
+            rejected.push({ file: index, code: "mesh-format", detail: errorDetail(error) });
             return;
           }
         }
@@ -726,8 +755,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         let info: DicomFileInfo;
         try {
           info = fileInfo(readPart10(await readHeader(index, head), true).dict);
-        } catch {
-          rejected.push({ file: index, code: "unreadable" });
+        } catch (error) {
+          rejected.push({ file: index, code: "unreadable", detail: errorDetail(error) });
           return;
         }
         if (!config.dicomModalities.includes(info.modality ?? "")) {
@@ -738,19 +767,19 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           // A whole-slide image's instance: its pictures of the glass slide are left out, and
           // levels no viewer shows are refused before the review (WP-88).
           const flavor = info.attributes.ImageType?.split("\\")[2]?.trim().toUpperCase() ?? "";
-          const code = ["LABEL", "OVERVIEW", "THUMBNAIL"].includes(flavor)
-            ? "slide-label"
+          const problem: Problem | undefined = ["LABEL", "OVERVIEW", "THUMBNAIL"].includes(flavor)
+            ? { code: "slide-label" }
             : await dicomSlideProblem(await readHeader(index, head));
-          if (code) {
-            rejected.push({ file: index, code });
+          if (problem) {
+            rejected.push({ file: index, ...problem });
             return;
           }
         }
         if (signals) {
           // A waveform is read whole now (they are small), so ones no viewer shows are refused.
-          const code = await signalProblem(async () => readWaveform(await readDicom(index)));
-          if (code) {
-            rejected.push({ file: index, code });
+          const problem = await signalProblem(async () => readWaveform(await readDicom(index)));
+          if (problem) {
+            rejected.push({ file: index, ...problem });
             return;
           }
         }
@@ -785,8 +814,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           const header = await readStart(index, NRRD_HEADER_BYTES);
           encoding = nrrdEncoding(header);
           dataNames = nrrdDataFiles(header);
-        } catch {
-          rejected.push({ file: index, code: "unreadable" });
+        } catch (error) {
+          rejected.push({ file: index, code: "unreadable", detail: errorDetail(error) });
           continue;
         }
         const folder = folderOf(path);
@@ -843,7 +872,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         } catch (error) {
           rejected.push({
             file: index,
-            code: error instanceof UnsupportedSignal ? "signal-format" : "unreadable",
+            ...problemOf(error, error instanceof UnsupportedSignal, "signal-format"),
           });
           continue;
         }
@@ -857,11 +886,11 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         }
         const files = data as number[];
         // The signal files must hold samples: a record of none is not one.
-        const code = await signalProblem(() =>
+        const problem = await signalProblem(() =>
           wfdbFrames(header, new Map(names.map((name, i) => [name, fileAt(files[i] ?? -1).size]))),
         );
-        if (code) {
-          for (const file of [index, ...files]) rejected.push({ file, code });
+        if (problem) {
+          for (const file of [index, ...files]) rejected.push({ file, ...problem });
           continue;
         }
         singles.push({ file: index, format: "wfdb", files: [index, ...files], split: true });

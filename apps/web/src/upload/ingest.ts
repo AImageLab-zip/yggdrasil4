@@ -37,9 +37,23 @@ export interface HostScan {
   /**
    * Files a plugin accepted but could not ingest, with its code (`RejectCode` of
    * `@yggdrasil/ingest` for the built-in plugins), and DICOM files of a Modality no plugin of the
-   * manifest takes (`modality`).
+   * manifest takes (`modality`); `detail` is what the plugin's reader said, for the log.
    */
-  readonly rejected: { readonly file: File; readonly code: string }[];
+  readonly rejected: { readonly file: File; readonly code: string; readonly detail?: string }[];
+}
+
+/**
+ * Logs the files a scan leaves out, with each one's code and the reader's detail: the review
+ * shows a translated reason per code, the console why each file got it. A failure that is not
+ * the file's (`unexpected`: a reader's defect, or a read that failed) is logged as an error.
+ */
+function logRejected(rejected: readonly { path: string; code: string; detail?: string }[]): void {
+  if (rejected.length === 0) return;
+  console.warn(`${rejected.length} file(s) left out of the upload:`, rejected);
+  for (const { path, code, detail } of rejected) {
+    if (detail?.startsWith("unexpected "))
+      console.error(`Reading ${path} failed (${code}): ${detail}`);
+  }
 }
 
 interface PoolWorker {
@@ -190,6 +204,7 @@ export class IngestHost {
     const routed = new Map<string, UploadFile[]>();
     const unrecognized: File[] = [];
     const rejected: HostScan["rejected"] = [];
+    const log: { path: string; code: string; detail?: string }[] = [];
     let unrouted = 0;
     let scanned = 0;
     const report = () => onProgress?.(unrouted + scanned, files.length);
@@ -205,6 +220,7 @@ export class IngestHost {
       } else if (ref.unrouted === "format") unknown.push(upload);
       else {
         rejected.push({ file: upload.file, code: ref.unrouted });
+        log.push({ path: upload.path, code: ref.unrouted });
         unrouted++;
         report();
       }
@@ -247,11 +263,14 @@ export class IngestHost {
       for (const scanned of result.series) {
         series.push(planSeries(ref, scanned));
       }
-      for (const { file, code } of result.rejected) {
+      for (const { file, code, detail } of result.rejected) {
         const rejectedFile = own[file];
-        if (rejectedFile) rejected.push({ file: rejectedFile.file, code });
+        if (!rejectedFile) continue;
+        rejected.push({ file: rejectedFile.file, code, ...(detail ? { detail } : {}) });
+        log.push({ path: rejectedFile.path, code, ...(detail ? { detail } : {}) });
       }
     }
+    logRejected(log);
     return { series, unrecognized, rejected };
   }
 

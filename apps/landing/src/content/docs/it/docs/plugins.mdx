@@ -48,7 +48,7 @@ Il catalogo contiene una voce per ogni ID e versione di pacchetto. Abilitare una
 
 ## L'API dei plugin e le sue versioni
 
-L'API dei plugin è il pacchetto `@yggdrasil/plugin-api` (<a href={sourceFile("packages/plugin-api/README.md")}>il suo README</a>), con un proprio versionamento semantico: `PLUGIN_API_VERSION`, attualmente **1.0.0**. Un plugin indica in `apiVersion` la versione per cui è stato compilato; un'app lo carica quando la sua API dei plugin ha la stessa major e almeno quella minor. Una release minor si limita ad aggiungere al contratto; una release major lo rompe, e i plugin vengono ricompilati per essa.
+L'API dei plugin è il pacchetto `@yggdrasil/plugin-api` (<a href={sourceFile("packages/plugin-api/README.md")}>il suo README</a>), con un proprio versionamento semantico: `PLUGIN_API_VERSION`, attualmente **1.2.0**. Un plugin indica in `apiVersion` la versione per cui è stato compilato; un'app lo carica quando la sua API dei plugin ha la stessa major e almeno quella minor. Una release minor si limita ad aggiungere al contratto; una release major lo rompe, e i plugin vengono ricompilati per essa.
 
 ## Aggiungere un plugin a un'installazione
 

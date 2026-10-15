@@ -247,6 +247,28 @@ function pickSite(
   throw new UsageError(`Name the site with --site: ${sites.map((s) => s.name).join(", ")}.`);
 }
 
+/** Why a file is left out, by its code (`RejectCode`, or the host's own; the web review says the same). */
+const REJECT_REASONS: Readonly<Record<string, string>> = {
+  format: "not of a format this project takes",
+  "no-entry": "no entry of the manifest takes its format",
+  unreadable: "not a valid file of its format",
+  "not-part10": "named as DICOM, but not a DICOM file",
+  "too-large": "larger than 2 GiB, the most de-identification holds",
+  modality: "a DICOM Modality no modality of this project takes",
+  duplicate: "the same DICOM instance as another file",
+  "nrrd-data": "an NRRD header or data file without its other half in the folder",
+  "nrrd-bzip2": "an NRRD in bzip2, which is not read: save it raw or gzip",
+  "nifti-pair": "a NIfTI .hdr or .img without its other half in the folder",
+  avi: "an AVI video: convert it to MP4 or WebM",
+  "slide-format": "a slide in a form not read: convert it to a pyramidal TIFF with JPEG tiles",
+  "slide-label": "a slide's label, overview or thumbnail picture, left out on purpose",
+  "mesh-format": "not a surface mesh this app reads",
+  "signal-format": "a recording in a form not read: convert it to continuous EDF or WFDB format 16",
+  "wfdb-data": "a WFDB header or signal file without its other half in the folder",
+};
+
+const rejectReason = (code: string) => REJECT_REASONS[code] ?? code;
+
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -303,8 +325,13 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
     for (const { path } of scan.unrecognized) out.debug(`  not taken: ${path}`);
   }
   if (scan.rejected.length > 0) {
-    out.info(`${plural(scan.rejected.length, "file")} could not be read, left out:`);
-    for (const { file, code } of scan.rejected) out.info(`  ${file.path}: ${code}`);
+    out.info(`${plural(scan.rejected.length, "file")} left out:`);
+    for (const { file, code, detail } of scan.rejected) {
+      out.info(`  ${file.path}: ${rejectReason(code)}${detail ? ` (${detail})` : ""}`);
+    }
+    if (scan.rejected.some(({ detail }) => detail?.startsWith("unexpected "))) {
+      out.info("Files marked unexpected failed for a reason that is not the file's: report them.");
+    }
   }
 
   const index = await project.index();

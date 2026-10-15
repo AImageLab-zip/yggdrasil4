@@ -63,8 +63,15 @@ export interface HostScan {
   readonly series: HostSeries[];
   /** Files no plugin of the manifest takes. */
   readonly unrecognized: UploadFile[];
-  /** Files a plugin took but cannot ingest, with a code (`RejectCode`, or the host's own). */
-  readonly rejected: { readonly file: UploadFile; readonly code: string }[];
+  /**
+   * Files a plugin took but cannot ingest, with a code (`RejectCode`, or the host's own) and
+   * what the plugin's reader said (`detail`).
+   */
+  readonly rejected: {
+    readonly file: UploadFile;
+    readonly code: string;
+    readonly detail?: string;
+  }[];
 }
 
 export class IngestHost {
@@ -118,7 +125,7 @@ export class IngestHost {
     this.pipelines.clear();
     const routed = new Map<string, UploadFile[]>();
     const unrecognized: UploadFile[] = [];
-    const rejected: { file: UploadFile; code: string }[] = [];
+    const rejected: { file: UploadFile; code: string; detail?: string }[] = [];
     let done = 0;
     for (const upload of files) {
       const ref = await this.route(upload);
@@ -152,9 +159,10 @@ export class IngestHost {
       for (const scanned of result.series) {
         series.push({ key: `${ref} ${scanned.key}`, plugin: ref, scanned });
       }
-      for (const { file, code } of result.rejected) {
+      for (const { file, code, detail } of result.rejected) {
         const rejectedFile = own[file];
-        if (rejectedFile) rejected.push({ file: rejectedFile, code });
+        if (rejectedFile)
+          rejected.push({ file: rejectedFile, code, ...(detail ? { detail } : {}) });
       }
     }
     return { series, unrecognized, rejected };

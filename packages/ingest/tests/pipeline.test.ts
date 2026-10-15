@@ -239,6 +239,35 @@ describe("volume ingest", () => {
     ]);
     expect(rejected).toEqual([]);
   });
+  it("leaves out a file whose read fails, with what the reader said, and scans the rest", async () => {
+    /** A file the disk no longer gives: removed or changed after it was chosen. */
+    class Gone extends File {
+      override slice(): Blob {
+        const blob = new Blob();
+        blob.arrayBuffer = () =>
+          Promise.reject(new DOMException("The file changed", "NotReadableError"));
+        return blob;
+      }
+    }
+    const broken = new Uint8Array(140);
+    broken.set(ascii("DICM"), 128);
+    broken.set([0x02, 0x00, 0x10, 0x00, 0xff, 0xff, 0xff, 0x7f], 132);
+    const list = [
+      { file: new Gone([t1a as Uint8Array<ArrayBuffer>], "gone.dcm"), path: "gone.dcm" },
+      file("broken.dcm", broken),
+      ...files.slice(0, 2),
+    ];
+    const { series, rejected } = await opened(volume(), [brain], list);
+    expect(series).toHaveLength(1);
+    expect(rejected).toEqual([
+      {
+        file: 0,
+        code: "unreadable",
+        detail: "unexpected NotReadableError: The file changed",
+      },
+      { file: 1, code: "unreadable", detail: expect.stringMatching(/^(?!unexpected )/) },
+    ]);
+  });
 });
 
 describe("image ingest", () => {
@@ -784,7 +813,9 @@ describe("surface meshes (WP-90)", () => {
         file("PT-1/points.ply", cloud),
       ],
     );
-    expect(rejected).toEqual([{ file: 3, code: "mesh-format" }]);
+    expect(rejected).toEqual([
+      { file: 3, code: "mesh-format", detail: "The PLY has no faces (a point cloud?)" },
+    ]);
     expect(series.map(({ format, riskFlags, modality }) => [format, riskFlags, modality])).toEqual([
       ["stl", ["surface"], "scan"],
       ["ply", ["surface"], "scan"],
@@ -850,7 +881,7 @@ describe("signals (WP-91)", () => {
     expect(rejected).toEqual([
       { file: 5, code: "wfdb-data" },
       { file: 6, code: "wfdb-data" },
-      { file: 7, code: "signal-format" },
+      { file: 7, code: "signal-format", detail: "Multi-segment WFDB records are not read" },
     ]);
     expect(series.map(({ format, assets, modality }) => [format, assets, modality])).toEqual([
       ["dicom", [[3]], "ecg"],
