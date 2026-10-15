@@ -12,7 +12,8 @@ import { openSeries } from "./phantom.ts";
 
 // The `ygg` command line (WP-98): signed in by email code and approved from a trusted browser,
 // it de-identifies, encrypts and uploads a folder of DICOM files; an interrupted upload resumes
-// without duplicates, and the result opens in the web app like a browser's upload.
+// without duplicates, and the result opens in the web app like a browser's upload. Running it
+// again sends only files it has not stored, with its kept state or without (WP-106 matching).
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const MAIN = join(ROOT, "apps/cli/src/main.ts");
@@ -125,17 +126,21 @@ test("the ygg command line uploads a folder that opens in the web app, resuming 
   const configDir = testInfo.outputPath("config");
   const folder = testInfo.outputPath("dataset");
   mkdirSync(join(folder, "batch-1"), { recursive: true });
+  // Thirteen slices, the last one added to the folder after the upload finished.
   const ct = ctSeries(REAL_NAME, {
-    slices: 12,
+    slices: 13,
     size: 32,
     description: "CHEST CT",
     patientId: REAL_ID,
     studyUid: newUid(),
     studyDate: "20240301",
   });
-  ct.files.forEach((bytes, i) => {
+  const slice = (i: number) => {
+    const bytes = ct.files[i];
+    if (!bytes) throw new Error(`no slice ${i}`);
     writeFileSync(join(folder, "batch-1", `slice-${String(i).padStart(2, "0")}.dcm`), bytes);
-  });
+  };
+  for (let i = 0; i < 12; i++) slice(i);
   writeFileSync(join(folder, ".DS_Store"), "hidden");
   const mapping = testInfo.outputPath("mapping.csv");
 
@@ -171,7 +176,7 @@ test("the ygg command line uploads a folder that opens in the web app, resuming 
   // Run again: the same rows, only the rest of the files.
   const second = upload();
   expect(await second.code()).toBe(0);
-  expect(second.text).toContain("Resuming the interrupted upload of this folder.");
+  expect(second.text).toContain("Continuing the earlier upload of this folder");
   expect(second.text).toContain("CHEST CT: 12 of 12 files stored");
   expect(second.text).toContain("Uploaded 1 series.");
 
@@ -217,6 +222,31 @@ test("the ygg command line uploads a folder that opens in the web app, resuming 
   await page.goto("/");
   await openSeries(page, project);
   await expect(page.locator('[data-guide="worklist-patient"]')).toContainText("CLI-0001");
+
+  // Run again: everything is stored, nothing is sent.
+  const again = upload();
+  expect(await again.code()).toBe(0);
+  expect(again.text).toContain("Nothing new to upload: 1 series already stored, not sent again.");
+  // Without the kept state, the stored instances are found by their remapped UIDs.
+  const restarted = upload("--restart");
+  expect(await restarted.code()).toBe(0);
+  expect(restarted.text).toContain("Nothing new to upload: 1 series already stored");
+  // A file added to the folder goes into the same series, alone.
+  slice(12);
+  const added = upload();
+  expect(await added.code()).toBe(0);
+  expect(added.text).toContain("CHEST CT: 13 of 13 files stored");
+  expect(added.text).toContain("Uploaded 1 series.");
+  const after13 = (await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? [];
+  expect(after13.filter((row) => !row.deletedAt)).toHaveLength(1);
+  expect(after13[0]?.assetCount).toBe(13);
+  const meta13 = openRowMeta(
+    project.id,
+    secret,
+    "series",
+    after13[0] as NonNullable<(typeof after13)[0]>,
+  );
+  expect(meta13.geometry?.dimensions).toEqual([32, 32, 13]);
 
   // Signed out, the machine stays trusted; `--forget` deletes its key.
   const out = new Ygg(["logout", "--forget"], configDir);

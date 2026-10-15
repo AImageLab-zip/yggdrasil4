@@ -27,6 +27,7 @@ import {
   type StudyMeta,
   validate,
 } from "@yggdrasil/specs";
+import type { SealedMeta } from "@yggdrasil/upload/layout";
 import { ApiError, type Schemas, type Session, unwrap } from "./api.ts";
 import { fromBase64, sameBytes, sha256Hex, toBase64, toHex } from "./bytes.ts";
 import { type Pin, readPin, writePin } from "./config.ts";
@@ -74,7 +75,10 @@ export interface SeriesEntry {
   readonly id: string;
   readonly studyId: string;
   readonly modality: string;
+  readonly plugin: string;
+  readonly assetCount: number;
   readonly meta: SeriesMeta;
+  readonly revision: number;
 }
 
 /** The decrypted rows an upload needs: existing patients by pseudonym, their studies and series. */
@@ -396,9 +400,44 @@ export class Project {
         index.unreadable++;
         continue;
       }
-      index.series.set(row.id, { id: row.id, studyId: row.studyId, modality: row.modality, meta });
+      index.series.set(row.id, {
+        id: row.id,
+        studyId: row.studyId,
+        modality: row.modality,
+        plugin: row.plugin,
+        assetCount: row.assetCount,
+        meta,
+        revision: row.encMeta.revision,
+      });
     }
     return index;
+  }
+
+  /**
+   * A series' complete source assets with their decrypted metadata, as the web app reads them for
+   * a re-upload (WP-106). Only rows filed under this series, opened against it: one its writer
+   * sealed under another series does not open, and is left out like any that does not.
+   */
+  async storedAssets(seriesId: string): Promise<SealedMeta[]> {
+    const assets: SealedMeta[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = unwrap(
+        await this.session.api.GET("/v1/projects/{project_id}/assets", {
+          params: {
+            path: { project_id: this.id },
+            query: { seriesId, role: "source", limit: ROW_PAGE, ...(cursor ? { cursor } : {}) },
+          },
+        }),
+      );
+      for (const row of page.items) {
+        if (row.seriesId !== seriesId || row.state !== "complete" || row.deletedAt) continue;
+        const meta = this.openMeta(row.id, "asset", seriesId, row.encMeta);
+        if (meta?.kind === "asset") assets.push({ id: row.id, meta });
+      }
+      cursor = page.next ?? undefined;
+    } while (cursor);
+    return assets;
   }
 }
 

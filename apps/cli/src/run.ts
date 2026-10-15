@@ -7,9 +7,11 @@
  * interruption returns the same row. Assets go in batches; a batch keeps its sealed sources in
  * memory until it is complete. Assets are known by their identity (WP-71): a DICOM instance's
  * remapped SOP Instance UID, else the SHA-256 of its de-identified bytes. The run's state without
- * plaintext (`snapshot`) is kept on disk (`state.ts`) before each batch is sent, so running the
- * command again maps the same files to the rows and assets already written and uploads only the
- * others. Plaintext never outlives its batch and never touches the disk.
+ * plaintext (`snapshot`) is kept on disk (`state.ts`) before each batch is sent, and after the
+ * upload finishes, so running the command again maps the same files to the rows and assets already
+ * written and uploads only the others; rows deleted since are written again. Without the kept
+ * state, DICOM series go into the patient's stored series that hold their instances (WP-106).
+ * Plaintext never outlives its batch and never touches the disk.
  */
 import {
   CHUNK_SIZE,
@@ -96,6 +98,11 @@ export class UploadRun {
   /** The identity of asset `<series key>@<index>` in this run's files; never kept. */
   readonly identities = new Map<string, string>();
   readonly identified = new Set<string>();
+  /**
+   * Plan series that go into a series the server already held (a re-upload without this run's
+   * kept state, WP-106), by plan key: their row is that series', not one this run created.
+   */
+  readonly adopted = new Set<string>();
 
   id(key: string): string {
     let id = this.ids.get(key);
@@ -104,6 +111,55 @@ export class UploadRun {
       this.ids.set(key, id);
     }
     return id;
+  }
+
+  /** Whether `id` is a row ID this run assigned (to write it, or adopted). */
+  owns(id: string): boolean {
+    return [...this.ids.values()].includes(id);
+  }
+
+  /** Plan series `key` goes into the existing series row `id`, which this run did not write. */
+  adopt(key: string, id: string): void {
+    this.ids.set(`series:${key}`, id);
+    this.written.add(`series:${key}`);
+    this.adopted.add(key);
+  }
+
+  /**
+   * Forgets the rows an earlier run wrote that the server no longer holds (deleted since; `index`
+   * holds the project's live rows), with everything stored under them, so that their plan
+   * patients, studies and series are written again under new IDs.
+   */
+  forgetMissing(index: ProjectIndex): void {
+    const live = (key: string, id: string | undefined) => {
+      if (id === undefined) return false;
+      if (key.startsWith("patient:")) return index.patients.has(id);
+      if (key.startsWith("study:")) return index.studies.has(id);
+      return index.series.has(id);
+    };
+    for (const key of [...this.written]) {
+      if (!/^(?:patient|study|series):/.test(key)) continue;
+      // A patient that existed before the run has no ID here: it is found by pseudonym again.
+      if (live(key, this.ids.get(key))) continue;
+      this.written.delete(key);
+      this.ids.delete(key);
+      if (!key.startsWith("series:")) continue;
+      const series = key.slice("series:".length);
+      const prefix = `${series}#`;
+      for (const asset of [...this.complete]) {
+        if (asset.startsWith(prefix)) this.complete.delete(asset);
+      }
+      for (const map of [this.assetMetas, this.assetIds, this.pending]) {
+        for (const asset of [...map.keys()]) if (asset.startsWith(prefix)) map.delete(asset);
+      }
+      this.written.delete(`geometry:${series}`);
+      this.written.delete(`thumbnail:${series}`);
+      this.finished.delete(series);
+      this.uploaded.delete(series);
+      this.adopted.delete(series);
+      this.batches.delete(series);
+      this.identified.delete(series);
+    }
   }
 
   /** The run as JSON to keep: batches in flight count as pending. */
@@ -128,6 +184,7 @@ export class UploadRun {
       assetIds: [...this.assetIds],
       pending: [...pending],
       uploaded: [...this.uploaded],
+      adopted: [...this.adopted],
     };
   }
 
@@ -142,13 +199,22 @@ export class UploadRun {
     for (const [key, id] of snapshot.assetIds) run.assetIds.set(key, id);
     for (const [key, id] of snapshot.pending) run.pending.set(key, id);
     for (const [key, rows] of snapshot.uploaded) run.uploaded.set(key, rows);
+    for (const key of snapshot.adopted ?? []) run.adopted.add(key);
     return run;
   }
 }
 
 export interface RunEvents {
-  /** A series' state: `done` with its asset count, `failed` with the error. */
-  readonly series?: (series: PlanSeries, state: "done" | "failed", detail?: unknown) => void;
+  /**
+   * A series' state: `done` with its asset count; `stored` when the server already held all its
+   * files (an earlier run's, or a series this run adopted whole) and none was sent; `failed` with
+   * the error.
+   */
+  readonly series?: (
+    series: PlanSeries,
+    state: "done" | "stored" | "failed",
+    detail?: unknown,
+  ) => void;
   /** A batch of a series' assets is stored: `complete` of `total`. */
   readonly progress?: (series: PlanSeries, complete: number, total: number) => void;
   readonly patientFailed?: (patient: PlanPatient, error: unknown) => void;
@@ -167,6 +233,12 @@ export interface RunDeps {
   readonly save: () => Promise<void>;
   /** Assets per batch (`BATCH_ASSETS` by default). */
   readonly batchAssets?: number;
+  /**
+   * The complete assets of a series on the server, with their decrypted metadata: a re-upload
+   * without this run's kept state finds the DICOM instances already stored by them (WP-106).
+   * Without it, such a re-upload makes new series.
+   */
+  readonly storedAssets?: (seriesId: string) => Promise<readonly SealedMeta[]>;
 }
 
 function isSlug(error: unknown, ...slugs: string[]): error is ApiError {
@@ -386,7 +458,17 @@ export async function runUpload(
       return key !== undefined && run.complete.has(key);
     };
     const completeCount = () => scanned.assets.filter((_, i) => isComplete(i)).length;
-    if (run.finished.has(series.key)) return;
+    const prefix = `${series.key}#`;
+    if (run.finished.has(series.key)) {
+      // Finished by an earlier run: stored, unless the folder now holds files it did not store.
+      const stored = [...run.complete].filter((key) => key.startsWith(prefix)).length;
+      if (stored >= total) {
+        events.series?.(series, "stored", total);
+        return;
+      }
+      run.finished.delete(series.key);
+      run.written.delete(`geometry:${series.key}`);
+    }
     const entry = deps.entries.get(series.modality);
     if (!entry) throw new Error(`no modality entry ${series.modality}`);
     const owner = await patientOnce(patient);
@@ -398,7 +480,6 @@ export async function runUpload(
     };
     // Assets an earlier run uploaded: DICOM instances are known by their remapped UIDs without
     // de-identifying them again; other files once prepared, by their bytes' hash.
-    const prefix = `${series.key}#`;
     if (
       !run.identified.has(series.key) &&
       [...run.complete, ...run.assetIds.keys()].some((key) => key.startsWith(prefix))
@@ -409,14 +490,18 @@ export async function runUpload(
       });
       run.identified.add(series.key);
     }
-    const described = await host.describe(series, context);
-    const studyId = await studyOnce(patient, study, owner.id, async () => ({
-      kind: "study",
-      ...described.study,
-      timepoint: study.timepoint,
-    }));
     const seriesKey = `series:${series.key}`;
+    if (!run.written.has(seriesKey)) await adoptStored(series, owner.id, context);
+    const described = await host.describe(series, context);
     const seriesId = run.id(seriesKey);
+    const adopted = run.adopted.has(series.key);
+    const studyId =
+      (adopted && index.series.get(seriesId)?.studyId) ||
+      (await studyOnce(patient, study, owner.id, async () => ({
+        kind: "study",
+        ...described.study,
+        timepoint: study.timepoint,
+      })));
     if (!run.written.has(seriesKey)) {
       const meta: SeriesMeta = defined({ ...described.meta, sequence: series.sequence });
       await write(async () =>
@@ -439,6 +524,7 @@ export async function runUpload(
 
     const next = () => scanned.assets.findIndex((_, i) => !isComplete(i));
     let resealed = 0;
+    let sentAny = false;
     while (next() !== -1) {
       let batch = run.batches.get(series.key);
       if (!batch) {
@@ -496,6 +582,7 @@ export async function runUpload(
           continue;
         }
         for (const key of batch.keys) run.complete.add(key);
+        sentAny = true;
       }
       run.batches.delete(series.key);
       await deps.save();
@@ -520,15 +607,19 @@ export async function runUpload(
         const meta = key === undefined ? undefined : run.assetMetas.get(key);
         return meta ? [meta] : [];
       });
-      const layout = seriesLayout(metas);
-      if (layout.geometry || layout.volumes) {
-        const meta: SeriesMeta = defined({
-          ...described.meta,
-          sequence: series.sequence,
-          ...layout,
-        });
-        // The series was created at revision 0 (by this run, or by its earlier attempt).
-        await rewriteSeries(seriesId, studyId, meta, 1);
+      if (adopted) await writeAdoptedLayout(seriesId, metas);
+      else {
+        const layout = seriesLayout(metas);
+        if (layout.geometry || layout.volumes) {
+          const meta: SeriesMeta = defined({
+            ...described.meta,
+            sequence: series.sequence,
+            ...layout,
+          });
+          // The series was created at revision 0 (by this run, or by its earlier attempt); one
+          // that gained files since an earlier run finished is rewritten over the stored one.
+          await rewriteSeries(seriesId, studyId, meta, 1);
+        }
       }
       run.written.add(geometryKey);
     }
@@ -540,7 +631,88 @@ export async function runUpload(
     run.finished.add(series.key);
     run.uploaded.set(series.key, { patientId: owner.id, studyId, seriesId });
     await deps.save();
-    events.series?.(series, "done", total);
+    // A series adopted whole gained nothing.
+    events.series?.(series, adopted && !sentAny ? "stored" : "done", total);
+  }
+
+  /**
+   * A re-upload without this run's kept state (from another machine, after `--restart`, or by an
+   * older version of this command; WP-106): when an existing series of the patient, of the same
+   * modality entry and plugin, holds some of the DICOM instances of `series` (by remapped SOP
+   * Instance UID, read from its assets' decrypted metadata), `series` goes into it: its instances
+   * already stored count as uploaded, and only the others are sent. Other formats have no
+   * identity in their metadata, so they make new series.
+   */
+  async function adoptStored(
+    series: PlanSeries,
+    patientId: string,
+    context: IngestContext,
+  ): Promise<void> {
+    const { scanned } = series;
+    if (!deps.storedAssets || scanned.format !== "dicom") return;
+    const candidates = index
+      .studiesOf(patientId)
+      .flatMap((study) => index.seriesOf(study.id))
+      .filter(
+        (row) =>
+          row.modality === series.modality &&
+          row.plugin === series.plugin &&
+          row.assetCount > 0 &&
+          !run.owns(row.id),
+      );
+    if (candidates.length === 0) return;
+    if (!run.identified.has(series.key)) {
+      const uids = await host.identify(series, context);
+      uids.forEach((uid, i) => {
+        if (uid) run.identities.set(`${series.key}@${i}`, `uid:${uid}`);
+      });
+      run.identified.add(series.key);
+    }
+    const wanted = new Set(
+      scanned.assets.flatMap((_, i) => run.identities.get(`${series.key}@${i}`) ?? []),
+    );
+    if (wanted.size === 0) return;
+    for (const candidate of candidates) {
+      const stored = await deps.storedAssets(candidate.id);
+      signal.throwIfAborted();
+      const held = stored.flatMap((asset) => {
+        const uid = asset.meta.dicom?.sopInstanceUid;
+        return uid && wanted.has(`uid:${uid}`) ? [{ key: `${series.key}#uid:${uid}`, asset }] : [];
+      });
+      if (held.length === 0) continue;
+      run.adopt(series.key, candidate.id);
+      // The series keeps its thumbnail.
+      run.written.add(`thumbnail:${series.key}`);
+      for (const { key, asset } of held) {
+        run.complete.add(key);
+        run.assetIds.set(key, asset.id);
+        run.assetMetas.set(key, asset);
+      }
+      await deps.save();
+      return;
+    }
+  }
+
+  /**
+   * The geometry and volumes of a series this run adopted, from all its DICOM instances (those
+   * it held before and those uploaded now), written over its metadata when they changed.
+   */
+  async function writeAdoptedLayout(
+    seriesId: string,
+    uploaded: readonly SealedMeta[],
+  ): Promise<void> {
+    const existing = index.series.get(seriesId);
+    if (!existing || !deps.storedAssets) return;
+    const all = new Map<string, SealedMeta>();
+    for (const asset of await deps.storedAssets(seriesId)) {
+      if (asset.meta.format === "dicom") all.set(asset.id, asset);
+    }
+    for (const asset of uploaded) all.set(asset.id, asset);
+    const layout = seriesLayout([...all.values()]);
+    const before = { geometry: existing.meta.geometry, volumes: existing.meta.volumes };
+    if (JSON.stringify(before) === JSON.stringify({ ...before, ...layout })) return;
+    const meta: SeriesMeta = defined({ ...existing.meta, ...layout });
+    await rewriteSeries(seriesId, existing.studyId, meta, existing.revision + 1);
   }
 
   /**
@@ -614,6 +786,9 @@ export async function runUpload(
       if (!(error instanceof ApiError && error.status === 404)) throw error;
     }
   }
+
+  // Rows an earlier run wrote and someone deleted since are written again.
+  run.forgetMissing(index);
 
   // Assets of batches that were in flight when an earlier run stopped: complete on the server,
   // they count as uploaded; otherwise they are tombstoned and go again under new IDs.

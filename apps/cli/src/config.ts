@@ -9,6 +9,7 @@
  *   store keeps them; `docs/architecture.md` §4.5);
  * - `uploads/`: kept uploads, sealed under a key derived from the identity (`state.ts`).
  */
+import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -40,10 +41,13 @@ interface Credentials {
   readonly current?: { readonly server: string; readonly email: string };
 }
 
-/** Writes `text` to `name` in the config directory, readable by the user only, atomically. */
+/**
+ * Writes `text` to `name` in the config directory, readable by the user only, atomically. Each
+ * write has a temporary file of its own, so writes of the same file at once do not collide.
+ */
 export async function writePrivate(path: string, text: string | Uint8Array): Promise<void> {
   await mkdir(join(path, ".."), { recursive: true, mode: 0o700 });
-  const temporary = `${path}.${process.pid}.tmp`;
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temporary, text, { mode: 0o600 });
   await chmod(temporary, 0o600);
   await rename(temporary, path);
