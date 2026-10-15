@@ -53,7 +53,9 @@ Il comando non compila i moduli clinici: i nuovi pazienti ricevono un modulo vuo
 
 ## Caricamenti interrotti
 
-Interrompi un caricamento con Ctrl+C, o perdi la connessione: esegui di nuovo lo stesso comando e riprende da dove si era fermato. I file già conservati non vengono inviati di nuovo; gli altri vengono de-identificati e cifrati di nuovo. Ciò che il caricamento ha scritto finora viene conservato, cifrato con le tue chiavi, in `~/.config/yggdrasil/uploads/`. `--restart` lo dimentica e ricomincia da capo.
+Interrompi un caricamento con Ctrl+C, o perdi la connessione: esegui di nuovo lo stesso comando e riprende da dove si era fermato. I file già conservati non vengono inviati di nuovo; gli altri vengono de-identificati e cifrati di nuovo. Ciò che il caricamento ha scritto viene conservato, cifrato con le tue chiavi, in `~/.config/yggdrasil/uploads/`, anche dopo la fine: eseguire di nuovo il comando sulla stessa cartella invia solo i file che non ha conservato, come quelli aggiunti nel frattempo, e scrive di nuovo ciò che qualcuno ha eliminato dal progetto.
+
+`--restart` dimentica ciò che i caricamenti precedenti della cartella hanno conservato e ricomincia da capo. Le istanze DICOM che le serie del paziente contengono già non vengono comunque inviate di nuovo: sono riconosciute dai loro UID de-identificati, anche quando la cartella è stata caricata da un altro computer o dall'app web. Gli altri formati non hanno nulla con cui confrontarli, quindi senza lo stato conservato creano nuove serie.
 
 ## Che cosa verifica
 

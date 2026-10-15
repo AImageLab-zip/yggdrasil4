@@ -52,7 +52,8 @@ Upload options:
   --include-flagged    upload series whose pixels may hold identifying text (checked by you)
   --skip-flagged       leave such series out
   --dry-run            scan and plan only; nothing is sent
-  --restart            forget an interrupted upload of this folder and start over
+  --restart            forget what earlier uploads of this folder stored and start over
+                       (DICOM instances the project holds are still not sent again)
   --batch <n>          assets sealed and sent per batch (default 32)
 
 Common options:
@@ -60,7 +61,8 @@ Common options:
   --email <address>    the account (default: the last one signed in)
   --verbose            more detail
 
-Run the same upload command again to resume an interrupted upload.`;
+Run the same upload command again to resume an interrupted upload; after it finished,
+it sends only files it has not stored (new ones).`;
 
 class UsageError extends Error {}
 
@@ -438,11 +440,11 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
     });
     if (kept.siteId !== site.id || changed) {
       throw new UsageError(
-        "An interrupted upload of this folder used another site or other pseudonyms: " +
+        "An earlier upload of this folder used another site or other pseudonyms: " +
           "upload with those, or start over with --restart.",
       );
     }
-    out.info("Resuming the interrupted upload of this folder.");
+    out.info("Continuing the earlier upload of this folder: what it stored is not sent again.");
   }
   if (plan.assigned.size > 0) {
     // The mapping file keeps new pseudonyms before any row is written under them.
@@ -473,6 +475,8 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
   // For tests: stops after this many batches, as Ctrl+C would (the E2E suite's resume check).
   const stopAfter = Number(process.env.YGG_CLI_INTERRUPT_AFTER_BATCHES) || undefined;
   let batches = 0;
+  let sent = 0;
+  let stored = 0;
   try {
     const { failed } = await runUpload(
       patients,
@@ -487,6 +491,7 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
         uidSecret,
         save,
         ...(batch ? { batchAssets: batch } : {}),
+        storedAssets: (seriesId) => project.storedAssets(seriesId),
       },
       {
         progress: (item, complete, total) => {
@@ -494,8 +499,13 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
           if (++batches === stopAfter) interrupt();
         },
         series: (item, state, detail) => {
-          if (state === "done") out.info(`${item.scanned.label}: done`);
-          else out.info(`${item.scanned.label}: failed: ${describe(detail)}`);
+          if (state === "done") {
+            sent++;
+            out.info(`${item.scanned.label}: done`);
+          } else if (state === "stored") {
+            stored++;
+            out.debug(`${item.scanned.label}: already stored`);
+          } else out.info(`${item.scanned.label}: failed: ${describe(detail)}`);
         },
         patientFailed: (patient, error) =>
           out.info(`patient ${patient.pseudonym}: failed: ${describe(error)}`),
@@ -506,8 +516,15 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
       out.info(`${plural(failed, "part")} failed. Run the same command again to retry them.`);
       return 1;
     }
-    await state.discard();
-    out.info(`Uploaded ${plural(series.length, "series", "series")}.`);
+    // Kept, so that running the command again sends only files it has not stored.
+    await save();
+    const already =
+      stored > 0 ? ` ${plural(stored, "series", "series")} already stored, not sent again.` : "";
+    out.info(
+      sent > 0
+        ? `Uploaded ${plural(sent, "series", "series")}.${already}`
+        : `Nothing new to upload:${already}`,
+    );
     return 0;
   } catch (error) {
     if (controller.signal.aborted) {

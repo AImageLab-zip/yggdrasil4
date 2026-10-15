@@ -1,7 +1,8 @@
 /**
  * Kept uploads: what an upload has written so far, so that running the same command again after
- * an interruption (Ctrl+C, a crash, a lost connection) goes on where it stopped. One file per
- * server, account, project and folder under the config directory's `uploads/`, sealed as a
+ * an interruption (Ctrl+C, a crash, a lost connection) goes on where it stopped, and after it
+ * finished sends only files it has not stored yet. One file per server, account, project and
+ * folder under the config directory's `uploads/`, sealed as a
  * `draft-store` small object (specs/ygg1 §10.2) under the key derived from the identity, as the
  * web app keeps its kept uploads. It holds row and asset IDs, asset identities (remapped SOP
  * Instance UIDs or SHA-256 digests of de-identified bytes) and their de-identified metadata, and
@@ -28,6 +29,8 @@ export interface RunSnapshot {
   readonly assetIds: readonly (readonly [string, string])[];
   readonly pending: readonly (readonly [string, string])[];
   readonly uploaded: readonly (readonly [string, UploadedSeriesRows])[];
+  /** Absent in uploads kept before WP-106's re-upload matching reached the command line. */
+  readonly adopted?: readonly string[];
 }
 
 /** A kept upload: where it goes and how far it got. */
@@ -46,6 +49,9 @@ export interface KeptUpload {
 
 /** The file of one upload. */
 export class UploadState {
+  /** Writes in the order `save` was called, so an older snapshot never lands after a newer one. */
+  private writes: Promise<void> = Promise.resolve();
+
   private constructor(
     readonly path: string,
     private readonly key: Uint8Array,
@@ -80,16 +86,21 @@ export class UploadState {
     }
   }
 
-  async save(kept: Omit<KeptUpload, "kind">): Promise<void> {
+  save(kept: Omit<KeptUpload, "kind">): Promise<void> {
     const plaintext = new TextEncoder().encode(JSON.stringify({ kind: KIND, ...kept }));
     const sealed = sealSmallObject(this.key, plaintext, {
       type: "draft-store",
       objectId: this.projectId,
     });
-    await writePrivate(this.path, sealed);
+    // A failed write does not stop the later ones; its caller still sees the failure.
+    const write = this.writes.then(() => writePrivate(this.path, sealed));
+    this.writes = write.catch(() => undefined);
+    return write;
   }
 
-  async discard(): Promise<void> {
-    await rm(this.path, { force: true });
+  discard(): Promise<void> {
+    const write = this.writes.then(() => rm(this.path, { force: true }));
+    this.writes = write.catch(() => undefined);
+    return write;
   }
 }

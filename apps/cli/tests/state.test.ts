@@ -1,9 +1,17 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateIdentity, ready, uuidv7 } from "@yggdrasil/crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { findAccount, readPin, removeAccount, saveAccount, writePin } from "../src/config.ts";
+import {
+  findAccount,
+  readPin,
+  removeAccount,
+  saveAccount,
+  writePin,
+  writePrivate,
+} from "../src/config.ts";
+import { ProjectIndex } from "../src/project.ts";
 import { UploadRun } from "../src/run.ts";
 import { UploadState } from "../src/state.ts";
 
@@ -46,6 +54,13 @@ describe("credentials", () => {
     );
     expect((await findAccount("https://ygg.example.org"))?.email).toBe("ada@example.org");
     expect(readFileSync(path, "utf8")).not.toContain("bruno");
+  });
+
+  it("writes the same file many times at once without collisions", async () => {
+    const path = join(dir, "busy", "file.txt");
+    await Promise.all(Array.from({ length: 20 }, (_, i) => writePrivate(path, `write ${i}`)));
+    expect(readFileSync(path, "utf8")).toMatch(/^write \d+$/);
+    expect(readdirSync(join(dir, "busy"))).toEqual(["file.txt"]);
   });
 
   it("pins a project's log per server and account", async () => {
@@ -100,5 +115,84 @@ describe("kept uploads", () => {
 
     await state.discard();
     expect(await state.load()).toBeUndefined();
+  });
+
+  it("writes saves in the order they were made, the last one kept", async () => {
+    const identity = generateIdentity();
+    const projectId = uuidv7();
+    const state = await UploadState.of(identity, uuidv7(), "https://s", projectId, "/data/c");
+    const kept = (siteId: string) => ({
+      server: "https://s",
+      projectId,
+      folder: "/data/c",
+      siteId,
+      pseudonyms: [],
+      timepoints: [],
+      run: new UploadRun().snapshot(),
+    });
+    await Promise.all(Array.from({ length: 20 }, (_, i) => state.save(kept(`site-${i}`))));
+    expect((await state.load())?.siteId).toBe("site-19");
+  });
+});
+
+describe("upload runs", () => {
+  const index = (rows: { patients?: string[]; studies?: string[]; series?: string[] }) => {
+    const out = new ProjectIndex();
+    for (const id of rows.patients ?? []) out.patients.set(id, { id } as never);
+    for (const id of rows.studies ?? []) out.studies.set(id, { id } as never);
+    for (const id of rows.series ?? []) out.series.set(id, { id } as never);
+    return out;
+  };
+
+  it("forgets rows deleted since an earlier run, with what was stored under them", () => {
+    const run = new UploadRun();
+    const patient = run.id("patient:file:A");
+    const study = run.id("study:file:A/s1");
+    const kept = run.id("series:k1");
+    run.id("series:k2");
+    for (const key of ["patient:file:A", "study:file:A/s1", "series:k1", "series:k2"]) {
+      run.written.add(key);
+    }
+    // A patient that existed before the run, found by pseudonym: no ID of the run's.
+    run.written.add("patient:file:B");
+    for (const series of ["k1", "k2"]) {
+      run.written.add(`geometry:${series}`);
+      run.written.add(`thumbnail:${series}`);
+      run.complete.add(`${series}#uid:1`);
+      run.assetIds.set(`${series}#uid:1`, uuidv7());
+      run.finished.add(series);
+      run.uploaded.set(series, {
+        patientId: patient,
+        studyId: study,
+        seriesId: run.id(`series:${series}`),
+      });
+    }
+
+    run.forgetMissing(index({ patients: [patient], studies: [study], series: [kept] }));
+
+    expect(run.id("patient:file:A")).toBe(patient);
+    expect(run.id("series:k1")).toBe(kept);
+    expect(run.finished.has("k1")).toBe(true);
+    expect(run.complete.has("k1#uid:1")).toBe(true);
+    // k2 was deleted: written again under a new ID, its asset sent again.
+    expect(run.written.has("series:k2")).toBe(false);
+    expect(run.written.has("geometry:k2")).toBe(false);
+    expect(run.written.has("thumbnail:k2")).toBe(false);
+    expect(run.finished.has("k2")).toBe(false);
+    expect(run.uploaded.has("k2")).toBe(false);
+    expect(run.complete.has("k2#uid:1")).toBe(false);
+    expect(run.assetIds.has("k2#uid:1")).toBe(false);
+    // The pre-existing patient is looked up by pseudonym again.
+    expect(run.written.has("patient:file:B")).toBe(false);
+  });
+
+  it("keeps adopted series across a snapshot", () => {
+    const run = new UploadRun();
+    const id = uuidv7();
+    run.adopt("k1", id);
+    const restored = UploadRun.restore(run.snapshot());
+    expect(restored.adopted.has("k1")).toBe(true);
+    expect(restored.owns(id)).toBe(true);
+    expect(restored.written.has("series:k1")).toBe(true);
   });
 });

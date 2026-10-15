@@ -53,7 +53,9 @@ Clinical forms are not filled by the command: new patients get an empty form, wh
 
 ## Interrupted uploads
 
-Stop an upload with Ctrl+C, or lose the connection: run the same command again and it goes on where it stopped. Files already stored are not sent again; the rest are de-identified and encrypted again. What the upload has written so far is kept, encrypted under your keys, in `~/.config/yggdrasil/uploads/`. `--restart` forgets it and starts over.
+Stop an upload with Ctrl+C, or lose the connection: run the same command again and it goes on where it stopped. Files already stored are not sent again; the rest are de-identified and encrypted again. What the upload has written is kept, encrypted under your keys, in `~/.config/yggdrasil/uploads/`, also after it finished: running the command again on the same folder sends only files it has not stored, such as files added since, and writes again what someone deleted from the project in the meantime.
+
+`--restart` forgets what the folder's earlier uploads stored and starts over. DICOM instances the patient's series already hold are still not sent again: they are found by their de-identified UIDs, also when the folder was uploaded from another computer or from the web app. Other formats carry nothing to match on, so without the kept state they make new series.
 
 ## What it checks
 
