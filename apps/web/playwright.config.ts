@@ -14,6 +14,8 @@ const root = new URL("../..", import.meta.url).pathname;
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
+  // Keep browser tests from overwhelming shared CI hosts and local desktops.
+  workers: 4,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   // Twice Playwright's defaults: on a loaded machine (CI runners, or many local workers each

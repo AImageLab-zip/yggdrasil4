@@ -17,6 +17,10 @@
  *   (spec §16, WP-79). The landing page's hero names it; unset, it names no institution.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
  *   with a "DRAFT, pending review" banner; set, every operator setting is required.
+ * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's
+ *   data protection officer, each with an optional `_IT` variant for the Italian page.
+ *   `YGG_PRIVACY_DATE` (YYYY-MM-DD) puts the notice in force and requires every one of them and
+ *   every operator setting; unset, the notice is a draft with placeholders and a banner.
  */
 
 function url(name: string, fallback: string): string {
@@ -66,24 +70,110 @@ export const operatorIt = {
   courts: text("YGG_OPERATOR_COURTS") ?? "[SEGNAPOSTO: il foro competente]",
 };
 
-function termsDate(locale: string): string | undefined {
-  const value = text("YGG_TERMS_DATE");
+/** The date setting `name` as a long date in `locale`, once every setting in `required` is set. */
+function inForce(name: string, required: readonly string[], locale: string): string | undefined {
+  const value = text(name);
   if (!value) return undefined;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
-    throw new Error(`YGG_TERMS_DATE: "${value}" is not a YYYY-MM-DD date`);
+    throw new Error(`${name}: "${value}" is not a YYYY-MM-DD date`);
   }
-  const missing = [
-    "YGG_OPERATOR",
-    "YGG_OPERATOR_ADDRESS",
-    "YGG_OPERATOR_EMAIL",
-    "YGG_OPERATOR_COURTS",
-  ].filter((name) => !text(name));
-  if (missing.length > 0) throw new Error(`YGG_TERMS_DATE needs ${missing.join(", ")}`);
+  const missing = required.filter((setting) => !text(setting));
+  if (missing.length > 0) throw new Error(`${name} needs ${missing.join(", ")}`);
   return new Date(value).toLocaleDateString(locale, { dateStyle: "long", timeZone: "UTC" });
 }
 
+const OPERATOR_SETTINGS = [
+  "YGG_OPERATOR",
+  "YGG_OPERATOR_ADDRESS",
+  "YGG_OPERATOR_EMAIL",
+  "YGG_OPERATOR_COURTS",
+] as const;
+
 /** The day the terms of use took effect ("10 October 2026"), or undefined while they are a draft. */
-export const termsInForce = termsDate("en-GB");
+export const termsInForce = inForce("YGG_TERMS_DATE", OPERATOR_SETTINGS, "en-GB");
 
 /** `termsInForce` for the Italian pages ("10 ottobre 2026"). */
-export const termsInForceIt = termsDate("it-IT");
+export const termsInForceIt = inForce("YGG_TERMS_DATE", OPERATOR_SETTINGS, "it-IT");
+
+/**
+ * The privacy notice's details: each setting, with its placeholder in English and in Italian.
+ * They are the operator's, from its data protection officer's review; the software ships none.
+ */
+const privacySettings = {
+  dpo: [
+    "YGG_PRIVACY_DPO",
+    "the DPO's name or office, and email address",
+    "nome o ufficio dell'RPD e indirizzo email",
+  ],
+  basisResearch: [
+    "YGG_PRIVACY_BASIS_RESEARCH",
+    "the legal basis, for example Art. 6(1)(e) and 9(2)(j), scientific research in the public interest",
+    "la base giuridica, per esempio art. 6, par. 1, lett. e) e art. 9, par. 2, lett. j), ricerca scientifica nel pubblico interesse",
+  ],
+  basisAccounts: [
+    "YGG_PRIVACY_BASIS_ACCOUNTS",
+    "the legal basis, for example Art. 6(1)(b), performance of the terms of use",
+    "la base giuridica, per esempio art. 6, par. 1, lett. b), esecuzione delle condizioni d'uso",
+  ],
+  basisRequests: [
+    "YGG_PRIVACY_BASIS_REQUESTS",
+    "the legal basis, for example Art. 6(1)(b), steps taken at your request before an agreement",
+    "la base giuridica, per esempio art. 6, par. 1, lett. b), misure precontrattuali adottate su tua richiesta",
+  ],
+  basisSecurity: [
+    "YGG_PRIVACY_BASIS_SECURITY",
+    "the legal basis, for example Art. 6(1)(f) legitimate interest, or 6(1)(e) for a public body",
+    "la base giuridica, per esempio art. 6, par. 1, lett. f), legittimo interesse, oppure art. 6, par. 1, lett. e), per un ente pubblico",
+  ],
+  accountRetention: [
+    "YGG_PRIVACY_ACCOUNT_RETENTION",
+    "how long an unused account is kept, and how to ask for its deletion",
+    "per quanto tempo è conservato un account inutilizzato e come chiederne la cancellazione",
+  ],
+  logRetention: [
+    "YGG_PRIVACY_LOG_RETENTION",
+    "log retention, for example 30 days",
+    "conservazione dei log, per esempio 30 giorni",
+  ],
+  backupRetention: [
+    "YGG_PRIVACY_BACKUP_RETENTION",
+    "backup retention, for example 90 days",
+    "conservazione dei backup, per esempio 90 giorni",
+  ],
+  hosting: [
+    "YGG_PRIVACY_HOSTING",
+    "the infrastructure provider, for example the operator's own data centre",
+    "il fornitore dell'infrastruttura, per esempio il data center del gestore",
+  ],
+  emailProvider: ["YGG_PRIVACY_EMAIL_PROVIDER", "the SMTP provider", "il fornitore SMTP"],
+} as const;
+
+type PrivacyDetails = Record<keyof typeof privacySettings, string>;
+
+function privacyDetails(italian: boolean): PrivacyDetails {
+  return Object.fromEntries(
+    Object.entries(privacySettings).map(([key, [name, en, it]]) => [
+      key,
+      italian
+        ? (text(`${name}_IT`) ?? text(name) ?? `[SEGNAPOSTO: ${it}]`)
+        : (text(name) ?? `[PLACEHOLDER: ${en}]`),
+    ]),
+  ) as PrivacyDetails;
+}
+
+/** The privacy notice's details, or the placeholders an operator fills in. */
+export const privacy = privacyDetails(false);
+
+/** `privacy` for the Italian pages: the `_IT` settings, else the English ones. */
+export const privacyIt = privacyDetails(true);
+
+const PRIVACY_REQUIRED = [
+  ...OPERATOR_SETTINGS,
+  ...Object.values(privacySettings).map(([name]) => name),
+];
+
+/** The day the privacy notice took effect, or undefined while it is a draft. */
+export const privacyInForce = inForce("YGG_PRIVACY_DATE", PRIVACY_REQUIRED, "en-GB");
+
+/** `privacyInForce` for the Italian pages. */
+export const privacyInForceIt = inForce("YGG_PRIVACY_DATE", PRIVACY_REQUIRED, "it-IT");

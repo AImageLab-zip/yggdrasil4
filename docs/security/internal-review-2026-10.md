@@ -5,7 +5,7 @@ This is the internal review run before the package goes to the external reviewer
 - **Revision:** `main` @ `a308485` (wp-37).
 - **Date:** 6 October 2026.
 - **Resolution:** every finding's resolution (the work package, and the test that proves the fix or the limit that documents it) is in the table at the end, added in WP-50.
-- **Mode:** read-only. No repository file was changed. Findings were confirmed with throwaway probes run against the dev compose services (Postgres, Garage, Mailpit) and the real code; the probes were not committed. Each Phase 1b work package that fixes a finding turns its probe into a regression test (`docs/plan/README.md`, Phase 1b).
+- **Mode:** read-only. No repository file was changed. Findings were confirmed with throwaway probes run against the dev compose services (Postgres, Garage, Mailpit) and the real code; the probes were not committed. Each Phase 1b work package that fixes a finding turns its probe into a regression test.
 - **Passes:** five reviewers (sign-in and sessions, cryptography, authorization, input handling, web), then a consolidation that re-ran the key probes. "The input reviewer" is the input-handling pass.
 - **Paths:** `apps/api/src/ygg_api/` is abbreviated when a path starts with a module of the API (`data/assets.py`, `auth/otp.py`, …).
 - **Known limits:** documented limits (threat-model §5) are not reported again, unless the documentation understates them.
@@ -504,7 +504,7 @@ Site scoping is the only barrier there is (limit 6).
 
 ## Tracking and resolution
 
-Each finding was fixed, or recorded as a documented limit, by a Phase 1b work package before gate G2 (`docs/plan/README.md`). The **Resolution** column names the test that proves a fix (Python tests as `file::function`, Vitest and Playwright tests as `file › "title"`; paths from the repository root) or the section that documents a limit ("threat model" is [threat-model.md](threat-model.md), "arch" is `docs/architecture.md`). Recorded in WP-50, after WP-38 to WP-49 had landed.
+Each finding was fixed, or recorded as a documented limit, by a Phase 1b work package before gate G2. The **Resolution** column names the test that proves a fix (Python tests as `file::function`, Vitest and Playwright tests as `file › "title"`; paths from the repository root) or the section that documents a limit ("threat model" is [threat-model.md](threat-model.md), "arch" is `docs/architecture.md`). Recorded in WP-50, after WP-38 to WP-49 had landed.
 
 | Finding | Work package | Resolution |
 | --- | --- | --- |

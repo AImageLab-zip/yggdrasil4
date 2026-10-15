@@ -1,16 +1,8 @@
 # Brand notes
 
-The visual board linked from spec §17 could not be read when WP-06 ran (the artifact was not shared with the session). These assets are drawn from the §17 text; reconcile them with the board when it is available.
-
 ## Logo
 
-`logo.svg` is a symmetric node graph on a 24-unit grid:
-
-- a root node (12, 17.5), a trunk up to a smaller junction node (12, 11);
-- three branches ending in nodes, the contributing labs: (4.5, 5.5), (12, 3.5), (19.5, 5.5);
-- two short roots without nodes, the shared foundation: to (8.5, 21) and (15.5, 21).
-
-Strokes are 2 units with round caps, nodes have radius 2.25 (1.75 for the junction), so it reads at 16 px. The colour is `ash-600` (#12715B; #3FB894 on dark). `Logo` in `packages/ui/src/components/Logo.tsx` draws the same paths in `currentColor`: change both together.
+The mark is the tree of life inside an eye. `logo.png` is the original (owner, 15 October 2026); `logo.svg` is its outline traced into one filled path (potrace), on a 985 × 568 view box, in `ash-600` (#12715B; #3FB894 on dark). `Logo` in `packages/ui/src/components/Logo.tsx` draws the same path in `currentColor`, sized by its height: change both together. The favicons of the web app and the landing site serve `logo.svg`.
 
 ## Lockup
 

@@ -144,13 +144,14 @@ export function Layout() {
       >
         <FormattedMessage {...messages.skipToContent} />
       </a>
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4 sm:gap-4">
+      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2 sm:gap-4 sm:px-4">
         <Link
           to="/"
           aria-label={intl.formatMessage(messages.home)}
           className="rounded-control outline-none focus-visible:focus-ring"
         >
-          <Logo size={24} />
+          {/* Smaller on a phone, where the bar has no pixel to spare. */}
+          <Logo size={24} className="max-sm:h-5 max-sm:w-auto" />
         </Link>
         <InstitutionName className="max-sm:hidden" />
         <div className="flex-1" />

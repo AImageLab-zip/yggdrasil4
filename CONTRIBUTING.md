@@ -16,16 +16,16 @@ make check    # what CI runs: lint, type-check, tests
 
 ## Workflow
 
-- Work is organised in work packages (WPs) listed in [docs/plan/README.md](docs/plan/README.md). One WP is one branch (`wp/NN-short-name`) and one pull request.
+- One change is one branch and one pull request. What is open is listed in [docs/status.md](docs/status.md).
 - A pull request merges (squash) only when CI is green. Never merge a red build.
-- Keep pull requests focused on their WP. Record deviations from the plan or from `docs/architecture.md` in the WP's handoff notes, with the reason.
+- Keep pull requests focused. A change to a decision in `docs/architecture.md` edits it in the same pull request, with the reason.
 
 ## Developer Certificate of Origin
 
 Every commit must be signed off, certifying the [Developer Certificate of Origin](https://developercertificate.org/):
 
 ```bash
-git commit -s -m "wp-07: add OTP sign-in screen"
+git commit -s -m "auth: add OTP sign-in screen"
 ```
 
 This appends `Signed-off-by: Your Name <you@example.org>`. CI rejects pull requests with unsigned commits. In this project "signed" always means this DCO sign-off; GPG signatures are optional. There is no CLA: contributions are licensed under AGPL-3.0-only.

@@ -94,7 +94,7 @@ git archive --format=tar.gz --prefix=yggdrasil-g2-review-1/ g2-review-1 \
 sha256sum yggdrasil-g2-review-1.tar.gz    # send the hash with the archive, by another channel
 ```
 
-Keep the archive and its SHA-256 with the review's records (for example attached to a draft GitHub release or a private issue for the review), so that findings can always be read against exactly what was sent. The archive is the whole repository at that commit (AGPL-3.0); the documents above say where to start. Findings are reported privately as `SECURITY.md` describes, and each one is tracked to a fix or an accepted, documented limit before G2 is marked passed in `docs/plan/README.md`.
+Keep the archive and its SHA-256 with the review's records (for example attached to a draft GitHub release or a private issue for the review), so that findings can always be read against exactly what was sent. The archive is the whole repository at that commit (AGPL-3.0); the documents above say where to start. Findings are reported privately as `SECURITY.md` describes, and each one is tracked to a fix or an accepted, documented limit before G2 is marked passed.
 
 ## Running everything
 

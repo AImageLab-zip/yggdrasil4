@@ -1,29 +1,38 @@
 ---
 title: Informativa sulla privacy
-description: Bozza dell'informativa sulla privacy di questo servizio Yggdrasil e di questo sito web, in attesa di revisione da parte del responsabile della protezione dei dati.
-banner:
-  content: <strong data-legal-draft>BOZZA, in attesa di revisione</strong> da parte del responsabile della protezione dei dati. Il testo tra [parentesi quadre] è un segnaposto che il gestore compila.
+description: Informativa sulla privacy di questo servizio Yggdrasil e di questo sito web.
 ---
 
+import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../../components/OperatorEmail.astro";
-import { operatorIt as operator } from "../../../config.ts";
+import {
+  operatorIt as operator,
+  privacyIt as privacy,
+  privacyInForceIt as privacyInForce,
+} from "../../../config.ts";
 
 :::note[Traduzione]
 Questa è una traduzione. In caso di divergenza prevale la [versione inglese](/privacy/).
 :::
 
-:::caution[BOZZA, in attesa di revisione]
-Questa informativa è una bozza, da sottoporre alla revisione del responsabile della protezione dei dati (RPD/DPO). Non è in vigore finché il gestore non l'ha revisionata, non ha compilato ogni segnaposto tra [parentesi quadre] e non ha rimosso questo avviso. Fino ad allora, usa su questo servizio solo dati pubblici o sintetici.
-:::
+{!privacyInForce && (
+  <Aside type="caution" title="BOZZA, in attesa di revisione">
+    <strong data-legal-draft>BOZZA, in attesa di revisione.</strong> Questa informativa non è in
+    vigore su questa installazione. Il testo tra [parentesi quadre] è un segnaposto: il gestore lo
+    imposta, a partire dalla revisione del proprio responsabile della protezione dei dati, quando
+    compila questo sito (le impostazioni `YGG_OPERATOR_*` e `YGG_PRIVACY_*`), poi
+    `YGG_PRIVACY_DATE`. Fino ad allora, usa su questo servizio solo dati pubblici o sintetici.
+  </Aside>
+)}
 
 Questa informativa spiega come sono trattati i dati personali dal servizio Yggdrasil a cui questo sito web rimanda ("il servizio") e da questo sito web, ai sensi del Regolamento (UE) 2016/679 (Regolamento generale sulla protezione dei dati, GDPR). Le [condizioni d'uso](/it/terms/) del servizio indicano chi è responsabile dei dati caricati.
 
 ## Chi tratta i tuoi dati
 
 - **Gestore del servizio:** {operator.name}, {operator.address}, contatto <OperatorEmail />. Il gestore offre il servizio per i propri progetti di ricerca; altre istituzioni gestiscono le proprie installazioni, che non contengono nessuno dei suoi dati.
-- **Responsabile della protezione dei dati (RPD/DPO):** [SEGNAPOSTO: nome o ufficio dell'RPD e indirizzo email].
-- **Dati dei progetti.** Per i dati caricati in un progetto (immagini, annotazioni, schede cliniche e relativi metadati), **il gestore è il titolare del trattamento**: stabilisce le finalità e i mezzi del trattamento dei dati dei propri progetti. I dati conferiti da un'istituzione partner sono disciplinati da un accordo tra quell'istituzione e il gestore. [SEGNAPOSTO: l'RPD conferma questi ruoli e il modello di accordo con i partner.]
-- **Dati di account, di accesso e delle richieste.** Per i dati delle persone che usano il servizio (account, accessi, richieste di progetto) e per questo sito web, il titolare del trattamento è il gestore. [SEGNAPOSTO: l'RPD conferma.]
+- **Responsabile della protezione dei dati (RPD/DPO):** {privacy.dpo}.
+- **Dati dei progetti.** Per i dati caricati in un progetto (immagini, annotazioni, schede cliniche e relativi metadati), **il gestore è il titolare del trattamento**: stabilisce le finalità e i mezzi del trattamento dei dati dei propri progetti. I dati conferiti da un'istituzione partner sono disciplinati da un accordo tra quell'istituzione e il gestore.
+- **Dati di account, di accesso e delle richieste.** Per i dati delle persone che usano il servizio (account, accessi, richieste di progetto) e per questo sito web, il titolare del trattamento è il gestore.
 
 ## Quali dati sono trattati
 
@@ -44,10 +53,10 @@ Questa informativa spiega come sono trattati i dati personali dal servizio Yggdr
 
 | Finalità | Dati | Base giuridica |
 | --- | --- | --- |
-| Svolgimento dei progetti di ricerca del gestore | Dati dei progetti e relativi metadati | [SEGNAPOSTO per l'RPD, per esempio art. 6, par. 1, lett. e) e art. 9, par. 2, lett. j), ricerca scientifica nel pubblico interesse] |
-| Gestione del tuo account: accesso, sessioni, chiavi, inviti | Dati dell'account | [SEGNAPOSTO per l'RPD, per esempio art. 6, par. 1, lett. b), esecuzione delle condizioni d'uso] |
-| Gestione delle richieste di progetto | Dati delle richieste | [SEGNAPOSTO per l'RPD, per esempio art. 6, par. 1, lett. b), misure precontrattuali adottate su tua richiesta] |
-| Sicurezza: limiti di frequenza, registro di audit, indagini sugli abusi | Dati dell'account, registro di audit, log del server | [SEGNAPOSTO per l'RPD, per esempio art. 6, par. 1, lett. f), legittimo interesse, oppure art. 6, par. 1, lett. e), per un ente pubblico] |
+| Svolgimento dei progetti di ricerca del gestore | Dati dei progetti e relativi metadati | {privacy.basisResearch} |
+| Gestione del tuo account: accesso, sessioni, chiavi, inviti | Dati dell'account | {privacy.basisAccounts} |
+| Gestione delle richieste di progetto | Dati delle richieste | {privacy.basisRequests} |
+| Sicurezza: limiti di frequenza, registro di audit, indagini sugli abusi | Dati dell'account, registro di audit, log del server | {privacy.basisSecurity} |
 
 Nessuna decisione che ti riguarda è presa con mezzi automatizzati. Il gestore non vende dati e non usa i dati dei progetti per finalità proprie.
 
@@ -57,25 +66,25 @@ Nessuna decisione che ti riguarda è presa con mezzi automatizzati. Il gestore n
 | --- | --- |
 | Dati dei progetti | Finché gli amministratori del progetto non li eliminano, oppure finché il progetto termina e il gestore li elimina. L'eliminazione di un progetto distrugge le sue chiavi sul server, quindi i suoi dati non possono più essere letti. |
 | Elementi eliminati (pazienti, studi, serie, file, annotazioni) | Le loro righe cifrate restano come marcatori per **90 giorni** dopo l'eliminazione, affinché le app dei membri ne vengano a conoscenza, e poi sono rimosse. |
-| Il tuo account | Finché sei membro di un progetto o hai un invito in sospeso, poi [SEGNAPOSTO: per quanto tempo è conservato un account inutilizzato e come chiederne la cancellazione]. |
+| Il tuo account | Finché sei membro di un progetto o hai un invito in sospeso, poi {privacy.accountRetention}. |
 | Sessioni | Una sessione termina dopo 14 giorni di inutilizzo, oppure quando esci o la revochi; le sessioni terminate sono rimosse 30 giorni dopo. |
 | Codici di accesso | 10 minuti, o fino al loro utilizzo. |
 | Richieste di progetto | Finché sono in sospeso; le richieste approvate e respinte sono rimosse **365 giorni** dopo la decisione. |
-| Registro di audit | Per la durata del progetto (è una catena di hash che i membri verificano), oppure del servizio per gli eventi relativi all'intera istanza. [SEGNAPOSTO per l'RPD: confermare.] |
+| Registro di audit | Per la durata del progetto (è una catena di hash che i membri verificano), oppure del servizio per gli eventi relativi all'intera istanza. |
 | Archivi di esportazione | Finché il link non scade (da 1 a 30 giorni dopo che l'archivio è pronto, a scelta dell'amministratore) o viene revocato; mai nei backup. |
-| Registrazioni dei download delle esportazioni | Insieme al record dell'esportazione, per la durata del progetto. [SEGNAPOSTO per l'RPD: confermare.] |
-| Log del server | [SEGNAPOSTO: conservazione dei log, per esempio 30 giorni.] |
-| Backup | Dump cifrati del database e copie dello storage, conservati [SEGNAPOSTO: periodo di conservazione dei backup]. I dati eliminati escono dai backup quando viene rimosso il backup più vecchio che li contiene. |
+| Registrazioni dei download delle esportazioni | Insieme al record dell'esportazione, per la durata del progetto. |
+| Log del server | {privacy.logRetention} |
+| Backup | Dump cifrati del database e copie dello storage, conservati per {privacy.backupRetention}. I dati eliminati escono dai backup quando viene rimosso il backup più vecchio che li contiene. |
 
 ## Chi li riceve
 
-- **Hosting:** il servizio è ospitato su [SEGNAPOSTO: il fornitore dell'infrastruttura, per esempio il data center del gestore], nell'Unione europea.
-- **Email:** i codici di accesso, gli inviti e le risposte alle richieste sono inviati tramite [SEGNAPOSTO: il fornitore SMTP], che vede l'indirizzo del destinatario e il messaggio.
+- **Hosting:** il servizio è ospitato su {privacy.hosting}, nell'Unione europea.
+- **Email:** i codici di accesso, gli inviti e le risposte alle richieste sono inviati tramite {privacy.emailProvider}, che vede l'indirizzo del destinatario e il messaggio.
 - **Processori scelti da un progetto:** gli amministratori di un progetto possono registrare servizi di elaborazione, che ricevono le chiavi dei soli dati necessari a ciascuna attività. Agiscono per conto del gestore.
 - **Chiunque possieda un link di esportazione:** gli amministratori di un progetto decidono a chi dare il link di un'esportazione (e il suo codice, se lo proteggono con uno); chiunque lo possieda può scaricare l'archivio fino alla sua scadenza.
 - **Autorità**, quando la legge lo richiede.
 
-I dati restano nell'Unione europea. [SEGNAPOSTO per l'RPD: confermare che nessun fornitore trasferisce dati al di fuori dell'UE/SEE.]
+I dati restano nell'Unione europea.
 
 ## I tuoi diritti
 
@@ -95,10 +104,10 @@ L'app web usa solo **cookie strettamente necessari**: i cookie di sessione che t
 - **Nessun cookie e nessun tracciamento.** Questo sito web (la pagina principale e la documentazione) non imposta cookie, non esegue strumenti di analisi e non carica nulla da terze parti: font, script e ricerca sono serviti da questo sito.
 - **Il tuo browser conserva due preferenze.** La documentazione memorizza il tema di colore che scegli nel local storage del browser (`starlight-theme`) e lo stato del menu laterale nel suo session storage (`sl-sidebar-state`). Nessuna delle due viene inviata da nessuna parte.
 - **La ricerca avviene nel tuo browser.** La casella di ricerca scarica un indice di queste pagine e lo consulta localmente; ciò che digiti non viene inviato.
-- **Log del server.** Come qualsiasi server web, quello che distribuisce questo sito riceve il tuo indirizzo IP, la pagina richiesta e lo user agent del tuo browser. Sono conservati [SEGNAPOSTO: conservazione dei log].
+- **Log del server.** Come qualsiasi server web, quello che distribuisce questo sito riceve il tuo indirizzo IP, la pagina richiesta e lo user agent del tuo browser. Sono conservati per {privacy.logRetention}.
 
 Il modo in cui la piattaforma stessa protegge i dati, e ciò che il suo gestore può vedere, è descritto nel [modello di privacy e sicurezza](/it/docs/privacy-security/).
 
 ## Modifiche
 
-Il gestore annuncia le modifiche a questa informativa su questa pagina. *Versione: bozza, [SEGNAPOSTO: data di entrata in vigore].*
+Il gestore annuncia le modifiche a questa informativa su questa pagina. {privacyInForce ? <em>Versione 1.0, in vigore dal {privacyInForce}.</em> : <em>Versione 1.0, bozza.</em>}

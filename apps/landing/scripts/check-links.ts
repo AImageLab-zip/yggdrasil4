@@ -10,15 +10,16 @@
  *   link from an Italian page to another page of the site stays in Italian (`/it/…`), except the
  *   language switch (`hreflang`) and a link to the same page in English (a translation's
  *   original).
- * - The legal texts (`/terms/`, `/privacy/`, in each language) must show their draft banner until
- *   it is removed on purpose, with this check.
+ * - The legal texts (`/terms/`, `/privacy/`, in each language) show their draft banner until the
+ *   build puts them in force (`YGG_TERMS_DATE`, `YGG_PRIVACY_DATE`), and no banner or placeholder
+ *   after.
  *
  * Exits with status 1 and lists every broken link.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { JSDOM } from "jsdom";
-import { termsInForce, termsInForceIt } from "../src/config.ts";
+import { privacyInForce, privacyInForceIt, termsInForce, termsInForceIt } from "../src/config.ts";
 
 const dist = new URL("../dist/", import.meta.url).pathname;
 const SITE = "http://site.invalid";
@@ -141,13 +142,13 @@ for (const file of files) {
 }
 
 // The legal texts carry a draft banner until the operator's review: the terms of use until the
-// build sets `YGG_TERMS_DATE` (with every operator setting), the privacy notice always (its DPO
-// placeholders are filled in by hand). A text in force has no banner and no placeholder.
+// build sets `YGG_TERMS_DATE`, the privacy notice until it sets `YGG_PRIVACY_DATE` (each with the
+// settings it requires). A text in force has no banner and no placeholder.
 for (const [path, draft] of [
   ["/terms/", !termsInForce],
-  ["/privacy/", true],
+  ["/privacy/", !privacyInForce],
   ["/it/terms/", !termsInForceIt],
-  ["/it/privacy/", true],
+  ["/it/privacy/", !privacyInForceIt],
 ] as const) {
   const file = target(path);
   if (!file) {
@@ -155,7 +156,7 @@ for (const [path, draft] of [
     continue;
   }
   const page = load(file);
-  if (draft && !page.querySelector(".sl-banner [data-legal-draft], main [data-legal-draft]")) {
+  if (draft && !page.querySelector("main [data-legal-draft]")) {
     problems.push(`${path}: no "DRAFT, pending review" banner`);
   }
   if (

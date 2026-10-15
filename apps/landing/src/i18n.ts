@@ -5,7 +5,7 @@
  * Starlight.
  *
  * `en` is the source; every other language is typed `Dictionary`, so TypeScript fails on a missing
- * or extra key. Translations follow the glossary in `docs/plan/wp-80-italian-ui.md`.
+ * or extra key. Translations follow the glossary in `docs/i18n-glossary.md`.
  */
 
 export const languages = ["en", "it"] as const;

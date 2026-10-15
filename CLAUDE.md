@@ -8,20 +8,13 @@ Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, pr
 
 | Read | For |
 | --- | --- |
-| [docs/plan/README.md](docs/plan/README.md) | Work packages, their status, and the session protocol |
+| [docs/status.md](docs/status.md) | What is open: known limits and the owner's actions |
 | [docs/architecture.md](docs/architecture.md) | Binding technical decisions and recorded deviations from the spec. Do not relitigate them |
-| [docs/spec/yggdrasil-4-platform-specification.md](docs/spec/yggdrasil-4-platform-specification.md) | Product behaviour (source of truth). Read only the sections your WP cites |
+| [docs/spec/yggdrasil-4-platform-specification.md](docs/spec/yggdrasil-4-platform-specification.md) | Product behaviour (source of truth). Read only the sections your change touches |
 
-## Sessions
+## Workflow
 
-Work is split into work packages, **one per context-clean session**. Start one with `/wp` (next available WP) or `/wp NN`. In short:
-
-1. Orient on the WP file and its dependencies' handoff notes.
-2. Branch `wp/NN-slug`.
-3. Implement.
-4. Run `make check` and the WP's acceptance checks.
-5. Write the handoff notes and set the status.
-6. Open the PR, merge it once CI is green, and report the next WP.
+Every planned feature is built (Phases 0 to 2, 15 October 2026); the work packages and their plan are retired (git history keeps them). A change is one branch off `main`, `make check` (and the E2E specs it touches), and one PR, squash-merged once CI is green. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason; an item of `docs/status.md` that a change closes leaves the list.
 
 ## Layout
 
@@ -103,7 +96,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
 - **Members' small objects are context-bound** (YGG1 1.1, `docs/architecture.md` §4.4): the worker's `sealSmall(projectId, { context, objectId, revision })`, derived keys only, never `sealed`; an `enc_meta` rewrite carries the stored revision + 1.
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files. Validate with `validate()` from `@yggdrasil/specs` (standalone code): never compile schemas at runtime, the CSP forbids `eval`.
 - **Alembic history is linear.** Never edit a migration that is already on `main`.
-- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json` (built-in plugins' components included) and lists the IDs `src/i18n/it.json` lacks, and `pnpm test` fails on missing, unused or stale IDs in either catalog, or an Italian message whose arguments or cases differ (WP-80; glossary in `docs/plan/wp-80-italian-ui.md`). Emails are translated in the module that sends them (`ygg_api.i18n.catalog`), the landing site in `apps/landing/src/i18n.ts` and `src/content/docs/it/`. UI voice is short, literal and technical.
+- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json` (built-in plugins' components included) and lists the IDs `src/i18n/it.json` lacks, and `pnpm test` fails on missing, unused or stale IDs in either catalog, or an Italian message whose arguments or cases differ (WP-80; glossary in `docs/i18n-glossary.md`). Emails are translated in the module that sends them (`ygg_api.i18n.catalog`), the landing site in `apps/landing/src/i18n.ts` and `src/content/docs/it/`. UI voice is short, literal and technical.
 - **Layout is RTL-ready:** logical CSS only (`ms-`, `pe-`, `start-`, `text-start`, `inset-inline-*`); `node scripts/check-rtl.ts` (`make lint`) fails on a physical side unless the line ends with `rtl: physical`.
 - **Every page has a guide.** A page registers its tour with `usePageGuide` (`apps/web/src/guides/`; JSON tours in `guides/tours/`, their texts in `guides/messages.ts`). Tours point at `data-guide` anchors, so keep anchors stable; `tours.test.ts` fails on an anchor no source declares or an unknown message ID.
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
@@ -118,5 +111,5 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
 
 - **TypeScript:** strict mode, Biome formatting, named exports, no `any`. React components wrap React Aria for interactive controls.
 - **Python:** typed for `mypy --strict`, ruff, async database access. Errors are problem+json (raise `ProblemError`). Blocking I/O (boto3) runs in `asyncio.to_thread`. Enqueue jobs with `jobs.defer(session, task, …)` so they commit or roll back with the request.
-- **Commits:** subject `wp-NN: summary`, always `git commit -s`. "Signed" means the DCO sign-off, not GPG.
+- **Commits:** subject `area: summary` (`viewer: …`, `cli: …`), always `git commit -s`. "Signed" means the DCO sign-off, not GPG.
 - **Library versions:** check the installed library's types and docs before using an API; versions are recent and APIs change.

@@ -2,7 +2,7 @@
 
 **Yggdrasil by AImageLab** is an open-source, patient-centred platform to collect, view, annotate, process and export 2D and 3D medical images. Files are de-identified and end-to-end encrypted in the browser, so the hosting operator stores only ciphertext.
 
-> **Status: Phase 1b complete, awaiting the external cryptography review (gate G2).** Yggdrasil 4 is a from-scratch rewrite. Its MVP (Phase 1) and the pre-review hardening and completion (Phase 1b: the internal security review's fixes, YGG1 1.1, autosave everywhere, export, and the Phase 1 follow-ups) are built and tested end to end. Nothing here is ready for patient data: until the external cryptography review passes and its findings are fixed, only public or synthetic datasets may be used. The review package is in [docs/security/](docs/security/README.md); the next step is G2, which is in the owner's hands ([docs/plan/README.md](docs/plan/README.md), "Owner's actions").
+> **Status: feature complete, in a final human review before the first release.** Yggdrasil 4 is a from-scratch rewrite. Every planned feature is built and tested end to end, and the cryptography review (gate G2) passed on 10 October 2026 ([docs/security/](docs/security/README.md)). What remains open, known limits included, is in [docs/status.md](docs/status.md).
 
 ## How it works
 
@@ -40,7 +40,7 @@ make seed      # an encrypted demo project with synthetic images (after dev-up)
 make e2e       # the browser suite (after dev-up)
 ```
 
-The implementation plan and its progress are tracked in [docs/plan/README.md](docs/plan/README.md). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+What is open is tracked in [docs/status.md](docs/status.md). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 

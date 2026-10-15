@@ -16,7 +16,13 @@ const mark = { sm: 16, md: 24, lg: 40 }[size];
 ---
 
 <span class:list={["lockup", size, className]}>
-  <Logo class="mark" width={mark} height={mark} aria-hidden="true" role="presentation" />
+  <Logo
+    class="mark"
+    width={Math.round((mark * 985) / 568)}
+    height={mark}
+    aria-hidden="true"
+    role="presentation"
+  />
   <span class="words">
     <span class="name">Yggdrasil</span>
     <span class="by">by AImageLab</span>
@@ -35,9 +41,6 @@ const mark = { sm: 16, md: 24, lg: 40 }[size];
   .mark {
     flex-shrink: 0;
     color: var(--ygg-ash-600);
-  }
-  .mark :global(g[stroke]) {
-    stroke: currentColor;
   }
   .mark :global(g[fill]) {
     fill: currentColor;

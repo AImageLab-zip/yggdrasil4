@@ -11,6 +11,8 @@ if (!appUrl) throw new Error("run the production suite through deploy/smoke.sh")
 
 export default defineConfig({
   testDir: "e2e-prod",
+  // Match the development suite's concurrency cap on shared hosts.
+  workers: 4,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
