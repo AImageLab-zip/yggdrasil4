@@ -43,7 +43,7 @@ const languageMessage = defineMessage<{ language: string }>({
 
 /**
  * The signed-in account's menu: devices, passkeys, security, lock, the language and sign-out. `compact` shows an
- * icon in place of the email address.
+ * icon in place of the email address; so does a phone-width screen.
  */
 export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const intl = useIntl();
@@ -71,8 +71,10 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
   return (
     <MenuTrigger>
       <Button variant="ghost" data-guide="account-menu">
-        {compact && <CircleUser aria-hidden />}
-        <span className={compact ? "sr-only" : "max-w-40 truncate sm:max-w-60"}>{me.email}</span>
+        <CircleUser aria-hidden className={compact ? undefined : "sm:hidden"} />
+        <span className={compact ? "sr-only" : "max-sm:sr-only sm:max-w-60 sm:truncate"}>
+          {me.email}
+        </span>
         <ChevronDown aria-hidden />
       </Button>
       <Menu
@@ -142,7 +144,7 @@ export function Layout() {
       >
         <FormattedMessage {...messages.skipToContent} />
       </a>
-      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4 sm:gap-4">
         <Link
           to="/"
           aria-label={intl.formatMessage(messages.home)}
