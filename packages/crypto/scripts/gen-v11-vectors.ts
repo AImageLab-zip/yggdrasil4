@@ -691,7 +691,7 @@ modes.push({ kind: "asset", writer: "server", keyMode: "derived", error: "invali
 modes.push({ kind: "asset", writer: "member", keyMode: "random", error: "invalid-argument" });
 write("key-modes.json", {
   description:
-    "YGG1 1.1 key modes by writer (specs/ygg1 §2.3, §9.1): every object kind, writer and key mode, with the error a reader raises (null when the combination is valid).",
+    "YGG1 key modes by writer (specs/ygg1 §2.3, §9.1; 1.1, and since 1.8 a processor's series, a derived series): every object kind, writer and key mode, with the error a reader raises (null when the combination is valid).",
   cases: modes,
 });
 
@@ -1463,6 +1463,20 @@ for (const statement of [null, jobStatementHash]) {
     statementHash: statement,
   });
 }
+// YGG1 1.8: a derived series' metadata, and its asset's (under the asset's sealed key, beside the
+// container signature), signed as `entity-meta` at revision 0.
+await output("entity-meta-series-v2", {
+  type: "entity-meta",
+  objectId: "0190f8a6-5000-7000-8000-000000000004",
+  content: seeded("v1.8 output series meta", 140),
+  statementHash: jobStatementHash,
+});
+await output("entity-meta-asset-v2", {
+  type: "entity-meta",
+  objectId: outputAsset,
+  content: seeded("v1.8 output asset meta", 110),
+  statementHash: jobStatementHash,
+});
 // The removed processor's key signs an output sealed to epoch 3, after its removal at epoch 2.
 const afterRemoval: Output = {
   root,
@@ -1492,7 +1506,7 @@ const otherSealedKey = await sealKeyWithEphemeral(
 const assetSignature = fromHex(String(outputs[0]?.signature));
 write("output-signatures.json", {
   description:
-    "YGG1 processor output signatures (specs/ygg1 §6.2, §9.1): version 1 (1.1) and, with a `statementHash`, version 2 (1.3; the hash of statements.json's per-job statement). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to, in which the processor was removed at epoch 2; the positive outputs are sealed to epoch 2. A negative vector verifies `base` with overrides (`root` replaces the state's root; a `statementHash` of null verifies as version 1) and expects `error`.",
+    "YGG1 processor output signatures (specs/ygg1 §6.2, §9.1): version 1 (1.1) and, with a `statementHash`, version 2 (1.3; the hash of statements.json's per-job statement); since 1.8 also type `entity-meta` (a derived series' metadata and its asset's). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to, in which the processor was removed at epoch 2; the positive outputs are sealed to epoch 2. A negative vector verifies `base` with overrides (`root` replaces the state's root; a `statementHash` of null verifies as version 1) and expects `error`.",
   processorId: log.processor.processorId,
   processorSeed: toHex(processorKeys.ed25519.privateKey),
   processorPublicKey: toHex(processorKeys.ed25519.publicKey),
@@ -1568,6 +1582,36 @@ write("output-signatures.json", {
       base: "job-log-v2",
       statementHash: toHex(jobStatementHash.subarray(0, 31)),
       error: "invalid-argument",
+    },
+    {
+      name: "entity-meta-another-revision",
+      base: "entity-meta-series-v2",
+      revision: 1,
+      error: "authentication-failed",
+    },
+    {
+      name: "entity-meta-another-content",
+      base: "entity-meta-series-v2",
+      content: toHex(seeded("v1.8 operator series meta", 140)),
+      error: "authentication-failed",
+    },
+    {
+      name: "entity-meta-another-series",
+      base: "entity-meta-series-v2",
+      objectId: ids.other,
+      error: "authentication-failed",
+    },
+    {
+      name: "entity-meta-read-as-asset",
+      base: "entity-meta-asset-v2",
+      type: "asset",
+      error: "authentication-failed",
+    },
+    {
+      name: "asset-read-as-entity-meta",
+      base: "asset-v2",
+      type: "entity-meta",
+      error: "authentication-failed",
     },
     {
       name: "after-removal",

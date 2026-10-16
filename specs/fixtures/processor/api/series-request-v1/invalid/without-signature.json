@@ -1,0 +1,13 @@
+{
+  "lease": "0192f0c4-0009-7a51-9b3e-5c2a1f0e0009",
+  "series": [
+    {
+      "id": "0192f0c4-0014-7a51-9b3e-5c2a1f0e0014",
+      "output": "projection",
+      "source": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004",
+      "meta": "AmVudGl0eS1tZXRhLWNpcGhlcnRleHQtb2YtdGhlLXNlcmllcw==",
+      "epoch": 2,
+      "sealedKey": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+    }
+  ]
+}

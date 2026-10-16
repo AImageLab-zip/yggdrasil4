@@ -1,0 +1,9 @@
+{
+  "id": "ygg.threshold",
+  "version": "1.0.0",
+  "name": "Threshold segmentation",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [{ "id": "mask", "type": "ygg.segmentation.labelmap@1", "modality": "ygg.image2d@1" }],
+  "triggers": ["manual"],
+  "access": "per-job"
+}

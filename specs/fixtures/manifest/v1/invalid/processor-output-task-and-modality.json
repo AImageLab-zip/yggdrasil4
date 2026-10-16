@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    { "id": "cbct", "plugin": "ygg.volume@1" },
+    { "id": "panoramic", "plugin": "ygg.image2d@1" }
+  ],
+  "tasks": [
+    {
+      "id": "caries",
+      "name": "Caries",
+      "type": "ygg.classification.boolean@1",
+      "level": "series",
+      "modality": "panoramic"
+    }
+  ],
+  "processors": [
+    {
+      "id": "projection",
+      "trigger": "on-upload",
+      "access": "per-job",
+      "outputs": [{ "output": "projection", "task": "caries", "modality": "panoramic" }]
+    }
+  ]
+}

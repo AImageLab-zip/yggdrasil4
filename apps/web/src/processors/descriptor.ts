@@ -103,30 +103,55 @@ export type EntryProblem =
   | { readonly code: "unsupported-trigger" }
   | { readonly code: "invalid-binding"; readonly output: string; readonly task: string };
 
+/** A manifest modality entry, which a series output's binding names (contracts 1.28.0). */
+export interface ModalityRef {
+  readonly id: string;
+  readonly plugin: string;
+}
+
+/** Whether a descriptor output writes derived series rather than annotations (1.28.0). */
+export function isSeriesOutput(output: ProcessorDescriptor["outputs"][number]): boolean {
+  return output.kind === "series";
+}
+
 export function entryProblems(
   descriptor: ProcessorDescriptor,
   entry: ManifestProcessor | undefined,
   tasks: readonly TaskRef[],
+  modalities: readonly ModalityRef[] = [],
 ): EntryProblem[] {
   if (!entry) return [{ code: "not-in-manifest" }];
   const problems: EntryProblem[] = [];
   if (entry.access !== descriptor.access) problems.push({ code: "access-mismatch" });
   if (!descriptor.triggers.includes(entry.trigger)) problems.push({ code: "unsupported-trigger" });
   const types = new Map(tasks.map((task) => [task.id, task.type]));
+  const plugins = new Map(modalities.map((entry) => [entry.id, entry.plugin]));
   for (const binding of entry.outputs ?? []) {
     const output = descriptor.outputs.find((o) => o.id === binding.output);
-    if (!output || types.get(binding.task) !== output.type) {
-      problems.push({ code: "invalid-binding", output: binding.output, task: binding.task });
+    // A series output binds a modality entry of the plugin it produces, an annotation
+    // output a task of its type (registration.py).
+    const fits =
+      output !== undefined &&
+      (isSeriesOutput(output)
+        ? binding.modality !== undefined && plugins.get(binding.modality) === output.modality
+        : binding.task !== undefined && types.get(binding.task) === output.type);
+    if (!fits) {
+      problems.push({
+        code: "invalid-binding",
+        output: binding.output,
+        task: binding.task ?? binding.modality ?? "",
+      });
     }
   }
   return problems;
 }
 
-/** Tasks a descriptor output may be bound to: those of its type. */
+/** Tasks an annotation output may be bound to: those of its type (none for a series output). */
 export function bindable(
   output: ProcessorDescriptor["outputs"][number],
   tasks: readonly TaskRef[],
 ): TaskRef[] {
+  if (isSeriesOutput(output)) return [];
   return tasks.filter((task) => task.type === output.type);
 }
 
@@ -259,8 +284,9 @@ export function registrationProblems(
   entry: ManifestProcessor | undefined,
   tasks: readonly TaskRef[],
   confirmedFullProject: boolean,
+  modalities: readonly ModalityRef[] = [],
 ): RegistrationProblem[] {
-  const problems: RegistrationProblem[] = entryProblems(descriptor, entry, tasks);
+  const problems: RegistrationProblem[] = entryProblems(descriptor, entry, tasks, modalities);
   if (descriptor.access === "full-project" && !confirmedFullProject) {
     problems.push({ code: "confirm-full-project" });
   }

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:series-response:1",
+  "title": "SeriesResponse",
+  "description": "The derived series created (or found again, for a repeated request), in request order (since 1.28.0).",
+  "type": "object",
+  "required": ["series"],
+  "properties": {
+    "series": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "title": "CreatedSeries",
+        "type": "object",
+        "required": ["id", "study", "modality", "plugin"],
+        "properties": {
+          "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+          "study": {
+            "description": "The study it was created in: its source's.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+          },
+          "modality": {
+            "description": "Its modality entry: the one the manifest binds the output to.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+          },
+          "plugin": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

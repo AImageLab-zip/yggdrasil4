@@ -221,6 +221,7 @@ export function interactiveByTask(
         continue;
       }
       for (const binding of entry.outputs ?? []) {
+        if (binding.task === undefined) continue;
         const list = byTask.get(binding.task) ?? [];
         if (!list.some((p) => p.processor.id === processor.id))
           list.push({ processor, descriptor });

@@ -1,0 +1,16 @@
+{
+  "id": "ygg.projection",
+  "version": "1.0.0",
+  "name": "Volume projection",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "projection",
+      "kind": "series",
+      "modality": "ygg.image2d@1",
+      "type": "ygg.segmentation.labelmap@1"
+    }
+  ],
+  "triggers": ["manual"],
+  "access": "per-job"
+}

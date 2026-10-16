@@ -302,6 +302,7 @@ export function RegisterDialog({
   const [confirmedFull, setConfirmedFull] = useState(false);
   const root = useProjectRoot(projectId);
   const tasks = (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type }));
+  const modalities = manifest.modalities.map((m) => ({ id: m.id, plugin: m.plugin }));
   // The file chosen in the setup wizard for this entry, kept on this device: offered instead of
   // asking for it again, until the admin chooses or edits another.
   const kept = useQuery(keptDescriptorsQuery(projectId));
@@ -311,7 +312,7 @@ export function RegisterDialog({
       ? keptFor(
           kept.data,
           chosenEntry.id,
-          (d) => entryProblems(d.descriptor, chosenEntry, tasks).length === 0,
+          (d) => entryProblems(d.descriptor, chosenEntry, tasks, modalities).length === 0,
         )
       : undefined;
   // Else a descriptor the installation's catalog offers that fits the entry (WP-79): picked in
@@ -320,7 +321,7 @@ export function RegisterDialog({
   const catalogOffer =
     !offered && chosenEntry && catalog.data
       ? catalog.data.find(
-          (o) => entryProblems(o.parsed.descriptor, chosenEntry, tasks).length === 0,
+          (o) => entryProblems(o.parsed.descriptor, chosenEntry, tasks, modalities).length === 0,
         )
       : undefined;
   const suggestion: KeptDescriptor | OfferedProcessor | undefined = offered ?? catalogOffer;
@@ -352,14 +353,16 @@ export function RegisterDialog({
   const descriptor = parsed && !isProblem(parsed) ? parsed : null;
   const keys: PublicKeys | InputProblem | null = keysText.trim() ? parsePublicKeys(keysText) : null;
   const entry = entries.find((e) => e.id === chosen);
-  const problems = descriptor && entry ? entryProblems(descriptor.descriptor, entry, tasks) : [];
+  const problems =
+    descriptor && entry ? entryProblems(descriptor.descriptor, entry, tasks, modalities) : [];
   const full = descriptor?.descriptor.access === "full-project";
   const ready =
     descriptor &&
     keys &&
     !isProblem(keys) &&
     entry &&
-    registrationProblems(descriptor.descriptor, entry, tasks, confirmedFull).length === 0;
+    registrationProblems(descriptor.descriptor, entry, tasks, confirmedFull, modalities).length ===
+      0;
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -367,6 +370,7 @@ export function RegisterDialog({
       const registered = await register(queryClient, projectId, {
         entry,
         tasks,
+        modalities,
         descriptor,
         keys,
         confirmedFullProject: confirmedFull,

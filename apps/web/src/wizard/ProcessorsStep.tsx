@@ -141,6 +141,7 @@ function outputTask(
   descriptor: ProcessorDescriptor,
   entryId: string,
   output: ProcessorDescriptor["outputs"][number],
+  type: string,
 ): DraftTask {
   const id = freshId(
     `${entryId}-${output.id}`,
@@ -151,7 +152,7 @@ function outputTask(
     level === "series"
       ? draft.modalities.find((entry) => descriptor.inputs.modalities.includes(entry.plugin))?.id
       : undefined;
-  let config = initialConfig(output.type);
+  let config = initialConfig(type);
   if (config && "labels" in config) {
     const labels = output.labels ?? [output.id];
     config = {
@@ -165,7 +166,7 @@ function outputTask(
   return {
     id,
     name: `${descriptor.name}: ${output.id}`,
-    type: output.type,
+    type,
     level,
     ...(modality && { modality }),
     ...(config && { config }),
@@ -379,12 +380,18 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
       const outputs = entry.outputs ?? [];
       for (const output of descriptor.outputs) {
         if (outputs.some((binding) => binding.output === output.id)) continue;
+        // A series output (1.28.0) goes to a modality entry of the plugin it produces.
+        if (output.kind === "series") {
+          const entry = d.modalities.find((m) => m.plugin === output.modality);
+          if (entry) outputs.push({ output: output.id, modality: entry.id });
+          continue;
+        }
         // Several fitting tasks: the first, which the admin can change; none: a new task.
         const [first] = bindable(output, d.tasks);
         if (first) {
           outputs.push({ output: output.id, task: first.id });
-        } else if (registry.annotationType(output.type)) {
-          const task = outputTask(d, descriptor, id, output);
+        } else if (output.type !== undefined && registry.annotationType(output.type)) {
+          const task = outputTask(d, descriptor, id, output, output.type);
           d.tasks.push(task);
           outputs.push({ output: output.id, task: task.id });
           added++;

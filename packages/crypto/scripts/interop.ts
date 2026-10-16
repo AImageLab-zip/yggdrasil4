@@ -284,31 +284,33 @@ const bound = contexts.map((context, revision) => {
 
 const processor = generateIdentity().ed25519;
 const processorId = uuidv7();
-const outputs = (["asset", "annotation-payload", "job-log"] as const).map((type, i) => {
-  const output = {
-    processorId,
-    type,
-    objectId: uuidv7(),
-    revision: i,
-    epoch: 2 + i,
-    sealedKey: random(80),
-    content: random(37 + i),
-    statementHash: i % 2 ? random(32) : null,
-  };
-  return {
-    processorId,
-    publicKey: toHex(processor.publicKey),
-    root: toHex(root),
-    type,
-    objectId: output.objectId,
-    revision: output.revision,
-    epoch: output.epoch,
-    sealedKey: toHex(output.sealedKey),
-    content: toHex(output.content),
-    statementHash: output.statementHash ? toHex(output.statementHash) : null,
-    signature: toHex(signOutput(processor.privateKey, { ...output, root })),
-  };
-});
+const outputs = (["asset", "annotation-payload", "job-log", "entity-meta"] as const).map(
+  (type, i) => {
+    const output = {
+      processorId,
+      type,
+      objectId: uuidv7(),
+      revision: i,
+      epoch: 2 + i,
+      sealedKey: random(80),
+      content: random(37 + i),
+      statementHash: i % 2 ? random(32) : null,
+    };
+    return {
+      processorId,
+      publicKey: toHex(processor.publicKey),
+      root: toHex(root),
+      type,
+      objectId: output.objectId,
+      revision: output.revision,
+      epoch: output.epoch,
+      sealedKey: toHex(output.sealedKey),
+      content: toHex(output.content),
+      statementHash: output.statementHash ? toHex(output.statementHash) : null,
+      signature: toHex(signOutput(processor.privateKey, { ...output, root })),
+    };
+  },
+);
 
 const member = generateIdentity();
 const memberId = uuidv7();

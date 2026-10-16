@@ -128,6 +128,11 @@
         "patients": { "type": "integer", "minimum": 0 },
         "studies": { "type": "integer", "minimum": 0 },
         "series": { "type": "integer", "minimum": 0 },
+        "derivedSeries": {
+          "description": "Of `series`, the derived series a processor wrote (since 1.28.0, spec §10); absent means none.",
+          "type": "integer",
+          "minimum": 0
+        },
         "assets": {
           "description": "Originals (assets no exported annotation references).",
           "type": "integer",

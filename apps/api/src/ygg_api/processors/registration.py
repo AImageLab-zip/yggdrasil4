@@ -161,7 +161,9 @@ def manifest_entry(document: Any, entry_id: str) -> dict[str, Any] | None:
 
 def _check_entry(document: Any, body: RegistrationRequest) -> None:
     """The manifest enables the processor with the same access, a trigger the descriptor
-    supports, and bindings from the descriptor's outputs to tasks of the same type."""
+    supports, and bindings from the descriptor's annotation outputs to tasks of the same type
+    and from its series outputs (contracts 1.28.0) to modality entries of the plugin they
+    produce, which accept the formats both list."""
     entry = manifest_entry(document, body.processor)
     if entry is None:
         raise ProblemError(
@@ -180,9 +182,33 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
         )
     outputs = {output["id"]: output for output in descriptor["outputs"]}
     types = {task["id"]: task["type"] for task in document.get("tasks", [])}
+    modalities = {m["id"]: m for m in document.get("modalities", [])}
     for binding in entry.get("outputs", []):
         output = outputs.get(binding["output"])
-        if output is None or types.get(binding["task"]) != output["type"]:
+        if "modality" in binding:
+            modality = modalities.get(binding["modality"])
+            formats = set(output.get("formats", [])) if output is not None else set()
+            accepted = set(modality.get("formats", [])) if modality is not None else set()
+            if (
+                output is None
+                or output.get("kind") != "series"
+                or modality is None
+                or modality["plugin"] != output["modality"]
+                or (formats and accepted and not formats <= accepted)
+            ):
+                raise ProblemError(
+                    422,
+                    "invalid-binding",
+                    f"The manifest binds output {binding['output']!r} to modality entry "
+                    f"{binding['modality']!r}: the descriptor must define it as a series "
+                    "output of that entry's plugin, in formats the entry accepts.",
+                )
+            continue
+        if (
+            output is None
+            or output.get("kind", "annotation") != "annotation"
+            or types.get(binding["task"]) != output["type"]
+        ):
             raise ProblemError(
                 422,
                 "invalid-binding",

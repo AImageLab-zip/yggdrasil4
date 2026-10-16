@@ -1,0 +1,9 @@
+{
+  "kind": "series",
+  "description": "Panoramic projection",
+  "derivedFrom": {
+    "series": "0190f8a6-1000-7000-8000-000000000003",
+    "processor": "0190f8a6-4000-7000-8000-000000000001",
+    "job": "0190f8a6-5000-7000-8000-000000000010"
+  }
+}

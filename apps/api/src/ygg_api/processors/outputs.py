@@ -642,7 +642,7 @@ async def post_results(
         raise ProblemError(
             409, "not-in-manifest", "The current manifest no longer enables this processor."
         )
-    bound = {binding["task"] for binding in entry.get("outputs", [])}
+    bound = {binding["task"] for binding in entry.get("outputs", []) if "task" in binding}
     requested = {
         output.object_id: output
         for output in await db.scalars(

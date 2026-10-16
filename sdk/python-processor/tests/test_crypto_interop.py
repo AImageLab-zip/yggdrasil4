@@ -163,7 +163,7 @@ def test_python_and_typescript_interoperate() -> None:
     processor = ProcessorKeys.generate()
     processor_id = crypto.uuid7()
     outputs = []
-    for i, output_type in enumerate(["asset", "annotation-payload", "job-log"]):
+    for i, output_type in enumerate(["asset", "annotation-payload", "job-log", "entity-meta"]):
         output = crypto.Output(
             processor_id=processor_id,
             type=output_type,
@@ -267,7 +267,7 @@ def test_python_and_typescript_interoperate() -> None:
     assert out["opened"]["small"] == [p.hex() for p, _ in small]
     assert out["opened"]["sealedKeys"] == [k.hex() for k, _ in sealed_keys]
     assert out["opened"]["bound"] == [p.hex() for p, _ in bound]
-    assert out["opened"]["outputs"] == ["verified"] * 3
+    assert out["opened"]["outputs"] == ["verified"] * 4
     assert out["opened"]["statements"] == ["verified"] * 2
 
     # Python opens what TypeScript sealed.
@@ -340,7 +340,7 @@ def test_python_and_typescript_interoperate() -> None:
             ),
             bytes.fromhex(o["signature"]),
         )
-    assert len(fresh["outputs"]) == 3
+    assert len(fresh["outputs"]) == 4
     for st in fresh["statements"]:
         state = crypto.LogState(
             crypto.uuid7(),

@@ -353,19 +353,27 @@
     },
     "processorOutput": {
       "title": "ProcessorOutputBinding",
+      "description": "Binds an annotation output to a `task`, or (since 1.28.0) a series output to a `modality` entry, in which the processor's derived series are created.",
       "type": "object",
-      "required": ["output", "task"],
+      "required": ["output"],
       "properties": {
         "output": {
           "description": "Output ID from the processor descriptor.",
           "$ref": "urn:ygg:schema:common:1#/$defs/localId"
         },
         "task": {
-          "description": "Task ID in this manifest.",
+          "description": "Task ID in this manifest, for an annotation output.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "modality": {
+          "description": "Modality entry ID in this manifest, for a series output (since 1.28.0): its plugin is the one the output produces.",
           "$ref": "urn:ygg:schema:common:1#/$defs/localId"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "not": { "required": ["task", "modality"] },
+      "if": { "not": { "required": ["task"] } },
+      "then": { "required": ["modality"] }
     },
     "guides": {
       "title": "Guides",

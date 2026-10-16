@@ -348,9 +348,13 @@ def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[In
                 add([_problem([*path, "timepoints", t_index], "No such timepoint.", "unknown-ref")])
     for index, processor in enumerate(processors):
         for o_index, output in enumerate(processor.get("outputs", [])):
-            if output["task"] not in by_id:
+            if "task" in output and output["task"] not in by_id:
                 path = ["processors", index, "outputs", o_index, "task"]
                 add([_problem(path, "No such task.", "unknown-ref")])
+            # A series output names the modality entry of its derived series (1.28.0).
+            if "modality" in output and output["modality"] not in sequences:
+                path = ["processors", index, "outputs", o_index, "modality"]
+                add([_problem(path, "No such modality entry.", "unknown-ref")])
     for index, task in enumerate(tasks):
         # A relation task's `tasks` name the tasks whose annotations its links join (WP-84).
         if task["type"] != "ygg.relation.link@1":

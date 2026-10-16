@@ -30,7 +30,8 @@ export type Writer = "member" | "processor";
 const WRITERS: Readonly<Record<ObjectKind, readonly Writer[]>> = {
   patient: ["member"],
   study: ["member"],
-  series: ["member"],
+  // A processor's series is a derived series (YGG1 1.8): its metadata is sealed and signed.
+  series: ["member", "processor"],
   asset: ["member", "processor"],
   annotation: ["member", "processor"],
   "job-log": ["processor"],
@@ -60,8 +61,9 @@ export function checkKeyMode(kind: ObjectKind, writer: Writer, keyMode: KeyMode)
 }
 
 /** The types of objects a processor writes and signs (§6.2). */
-export type OutputType = "asset" | "annotation-payload" | "job-log";
-const OUTPUT_TYPES: readonly string[] = ["asset", "annotation-payload", "job-log"];
+export type OutputType = "asset" | "annotation-payload" | "job-log" | "entity-meta";
+/** `entity-meta` since YGG1 1.8: the metadata of a derived series and of its assets. */
+const OUTPUT_TYPES: readonly string[] = ["asset", "annotation-payload", "job-log", "entity-meta"];
 const OUTPUT_LABEL = ascii("YGG1-OUT");
 
 /** What a processor's output signature covers (§6.2). */
@@ -72,7 +74,7 @@ export interface Output {
   readonly processorId: string;
   readonly type: OutputType;
   readonly objectId: string;
-  /** The annotation revision for `annotation-payload`; 0 otherwise. */
+  /** The annotation revision for `annotation-payload`, the metadata revision for `entity-meta`; 0 otherwise. */
   readonly revision?: number;
   /** The epoch the key is sealed to. */
   readonly epoch: number;

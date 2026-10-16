@@ -129,12 +129,31 @@
     },
     "output": {
       "title": "ProcessorOutput",
-      "description": "One kind of result. A manifest binds each output ID to one of its tasks.",
+      "description": "One kind of result. A manifest binds each annotation output ID to one of its tasks, and each series output ID (since 1.28.0) to one of its modality entries.",
       "type": "object",
-      "required": ["id", "type"],
+      "required": ["id"],
       "properties": {
         "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
-        "type": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "kind": {
+          "description": "What the output is (since 1.28.0): `annotation` (the default), annotations of `type`; or `series`, new series of the modality plugin `modality` that the processor writes next to their source series (derived series, spec §10).",
+          "enum": ["annotation", "series"],
+          "default": "annotation"
+        },
+        "type": {
+          "description": "An annotation output's annotation type.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef"
+        },
+        "modality": {
+          "description": "A series output's modality plugin (since 1.28.0), for example `ygg.image2d@1`.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef"
+        },
+        "formats": {
+          "description": "A series output's format IDs of its modality plugin (since 1.28.0), for example `png` or `dicom`: what its assets' metadata names. Omitted means any.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        },
         "description": { "type": "string", "minLength": 1, "maxLength": 500 },
         "labels": {
           "description": "Label IDs the output writes; the bound task must define them.",
@@ -144,7 +163,16 @@
           "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "series" } } },
+      "then": {
+        "required": ["modality"],
+        "allOf": [{ "not": { "required": ["type"] } }, { "not": { "required": ["labels"] } }]
+      },
+      "else": {
+        "required": ["type"],
+        "allOf": [{ "not": { "required": ["modality"] } }, { "not": { "required": ["formats"] } }]
+      }
     }
   }
 }

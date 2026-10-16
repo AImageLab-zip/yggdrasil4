@@ -687,6 +687,10 @@ export interface SeriesMeta {
    */
   volumes?: [VolumeKey, VolumeKey, ...VolumeKey[]];
   /**
+   * A derived series' provenance (since 1.28.0, spec §10): the series it was derived from, and the processor and job that wrote it. Required in metadata a processor writes, which it signs (specs/ygg1 §6.2, type `entity-meta`); readers compare it with the row's plaintext columns and refuse it in a member's series.
+   */
+  derivedFrom?: SeriesDerivation;
+  /**
    * Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).
    *
    * @maxItems 4096
@@ -1092,6 +1096,23 @@ export interface SignalDataFile {
   file: SignalFileName;
 }
 /**
+ * Where a derived series came from (since 1.28.0).
+ */
+export interface SeriesDerivation {
+  /**
+   * The source series, in the same study.
+   */
+  series: Uuid;
+  /**
+   * The registration ID of the processor that wrote it.
+   */
+  processor: Uuid;
+  /**
+   * The job it was written for.
+   */
+  job: Uuid;
+}
+/**
  * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
  */
 export interface DeidReceipt {
@@ -1397,6 +1418,14 @@ export interface EntityObject {
    */
   metaRevision?: number;
   key: KeyAccess;
+  /**
+   * A derived series' source series (since 1.28.0; plaintext, spec §4). Its metadata's `derivedFrom` repeats it, signed.
+   */
+  derivedFrom?: Uuid;
+  /**
+   * A derived series (since 1.28.0): its processor's output signature over its metadata (specs/ygg1 §6.2, type `entity-meta`, YGG1 1.8).
+   */
+  writtenBy?: WrittenBy;
 }
 export interface GrantedKey {
   epoch: Epoch;
@@ -1456,7 +1485,7 @@ export interface AssetObject {
   writtenBy?: WrittenBy;
 }
 /**
- * For an object a processor wrote (a derived asset, a processor's annotation revision; since 1.4.0): its output signature (specs/ygg1 §6.2) and what a reader needs besides the object to rebuild the signed message. A processor MUST NOT trust a `sealed` input before this verifies against a processor of its replayed log (YGG1 §2.3), and MUST refuse a `sealed` input without it.
+ * For an object a processor wrote (a derived asset, a processor's annotation revision; since 1.4.0; since 1.28.0 a derived series and its assets): its output signature (specs/ygg1 §6.2) and what a reader needs besides the object to rebuild the signed message. A processor MUST NOT trust a `sealed` input before this verifies against a processor of its replayed log (YGG1 §2.3), and MUST refuse a `sealed` input without it.
  */
 export interface WrittenBy {
   /**
@@ -1472,6 +1501,10 @@ export interface WrittenBy {
    * Since 1.27.0, when the object's `key` is a grant (a per-job processor, an export worker): the key the writing processor sealed to the epoch and signed (YGG1 §6.2), which the grant replaces. The reader verifies the signature over it and the object's content, then opens the content with the granted key (YGG1 §6.3, "Processors' outputs under a grant").
    */
   sealedKey?: Base64;
+  /**
+   * For an asset of a derived series (since 1.28.0, YGG1 1.8): the processor's output signature over its `meta` (type `entity-meta`, under the same sealed key), which a reader verifies besides `signature` (type `asset`, over the container header).
+   */
+  metaSignature?: Ed25519Signature;
 }
 export interface AnnotationObject {
   kind: "annotation";
@@ -1698,15 +1731,22 @@ export interface ManifestProcessor {
    */
   outputs?: [ProcessorOutputBinding, ...ProcessorOutputBinding[]];
 }
+/**
+ * Binds an annotation output to a `task`, or (since 1.28.0) a series output to a `modality` entry, in which the processor's derived series are created.
+ */
 export interface ProcessorOutputBinding {
   /**
    * Output ID from the processor descriptor.
    */
   output: LocalId;
   /**
-   * Task ID in this manifest.
+   * Task ID in this manifest, for an annotation output.
    */
-  task: LocalId;
+  task?: LocalId;
+  /**
+   * Modality entry ID in this manifest, for a series output (since 1.28.0): its plugin is the one the output produces.
+   */
+  modality?: LocalId;
 }
 /**
  * Written guidance shown by the in-page guides. Walkthroughs themselves are generated from the manifest (spec §12).
@@ -1898,6 +1938,10 @@ export interface ExportCounts {
   patients: number;
   studies: number;
   series: number;
+  /**
+   * Of `series`, the derived series a processor wrote (since 1.28.0, spec §10); absent means none.
+   */
+  derivedSeries?: number;
   /**
    * Originals (assets no exported annotation references).
    */
@@ -2741,6 +2785,10 @@ export interface JobCreateRequest {
    */
   id?: Uuid;
   /**
+   * What started the job (since 1.28.0): `manual` (a member chose to run it) or `on-upload` (a client's on-upload trigger, after an upload or for a derived series). An `on-upload` job has exactly one target, and the server keeps one per processor and target, answering `job-exists` (409) to another.
+   */
+  trigger?: "manual" | "on-upload";
+  /**
    * Server ID of the registered processor.
    */
   processor: Uuid;
@@ -2818,6 +2866,10 @@ export interface Job {
    * Whether the job is an interactive session (since 1.10.0, `api-v1.md` §6).
    */
   session?: boolean;
+  /**
+   * What started the job (since 1.28.0): `manual` or `on-upload` (`job-create-request-v1`).
+   */
+  trigger?: "manual" | "on-upload";
   id: Uuid;
   processor: Uuid;
   status:
@@ -2834,7 +2886,7 @@ export interface Job {
    */
   targets: [Target, ...Target[]];
   /**
-   * Annotations and assets the job wrote.
+   * Annotations, assets and (since 1.28.0) derived series the job wrote.
    */
   outputs: Uuid[];
   created: Timestamp;
@@ -2865,7 +2917,7 @@ export interface Lease {
    */
   targets: [Target, ...Target[]];
   /**
-   * Task refs for each descriptor output bound in the manifest.
+   * Task refs for each annotation output bound in the manifest, and (since 1.28.0) the modality entry and plugin of each bound series output.
    */
   outputs: OutputTask[];
   /**
@@ -2883,7 +2935,15 @@ export interface Lease {
 }
 export interface OutputTask {
   output: LocalId;
-  task: TaskRef;
+  task?: TaskRef;
+  /**
+   * A series output's modality entry, in which its derived series are created (since 1.28.0).
+   */
+  modality?: LocalId;
+  /**
+   * That entry's modality plugin.
+   */
+  plugin?: PluginRef;
 }
 /**
  * `POST /v1/projects/{projectId}/processors`, sent by a project admin.
@@ -2975,11 +3035,28 @@ export interface ProcessorRequiredAnnotation {
   ];
 }
 /**
- * One kind of result. A manifest binds each output ID to one of its tasks.
+ * One kind of result. A manifest binds each annotation output ID to one of its tasks, and each series output ID (since 1.28.0) to one of its modality entries.
  */
 export interface ProcessorOutput {
   id: LocalId;
-  type: PluginRef;
+  /**
+   * What the output is (since 1.28.0): `annotation` (the default), annotations of `type`; or `series`, new series of the modality plugin `modality` that the processor writes next to their source series (derived series, spec §10).
+   */
+  kind?: "annotation" | "series";
+  /**
+   * An annotation output's annotation type.
+   */
+  type?: PluginRef;
+  /**
+   * A series output's modality plugin (since 1.28.0), for example `ygg.image2d@1`.
+   */
+  modality?: PluginRef;
+  /**
+   * A series output's format IDs of its modality plugin (since 1.28.0), for example `png` or `dicom`: what its assets' metadata names. Omitted means any.
+   *
+   * @minItems 1
+   */
+  formats?: [LocalId, ...LocalId[]];
   description?: string;
   /**
    * Label IDs the output writes; the bound task must define them.
@@ -3072,6 +3149,68 @@ export interface ResultsResponse {
   annotations: [AnnotationEnvelope, ...AnnotationEnvelope[]];
 }
 /**
+ * `POST /v1/processors/{processorId}/jobs/{jobId}/series` (since 1.28.0): create derived series (spec §10), each next to its source series, in the modality entry the manifest binds the output to. The server takes the study, site, modality entry and plugin from the source and the binding, never from the request. A series stays pending, listed to nobody, until the job completes under this lease.
+ */
+export interface SeriesRequest {
+  /**
+   * Lease ID from the claim.
+   */
+  lease: Uuid;
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  series: [DerivedSeries, ...DerivedSeries[]];
+}
+export interface DerivedSeries {
+  /**
+   * Generated by the processor, because the ID is bound into the metadata.
+   */
+  id: Uuid;
+  /**
+   * A `series` output of the processor's descriptor, bound in the manifest to a modality entry.
+   */
+  output: LocalId;
+  /**
+   * The series it is derived from: one of the job's targets, or a series inside one.
+   */
+  source: Uuid;
+  /**
+   * Its metadata (`data/entity-meta-v1` `SeriesMeta`, with `derivedFrom` naming the source, this processor and this job), a YGG1 `entity-meta` small object bound to the project, kind `series` and the source's study, at revision 0.
+   */
+  meta: Base64;
+  epoch: Epoch;
+  /**
+   * The series' random key sealed to the epoch public key.
+   */
+  sealedKey: Base64;
+  /**
+   * The processor's output signature over `meta` (specs/ygg1 §6.2, type `entity-meta`, version 2, YGG1 1.8).
+   */
+  signature: Ed25519Signature;
+}
+/**
+ * The derived series created (or found again, for a repeated request), in request order (since 1.28.0).
+ */
+export interface SeriesResponse {
+  /**
+   * @minItems 1
+   */
+  series: [CreatedSeries, ...CreatedSeries[]];
+}
+export interface CreatedSeries {
+  id: Uuid;
+  /**
+   * The study it was created in: its source's.
+   */
+  study: Uuid;
+  /**
+   * Its modality entry: the one the manifest binds the output to.
+   */
+  modality: LocalId;
+  plugin: PluginRef;
+}
+/**
  * `GET /v1/processors/{processorId}/log?after={seq}`: the project's signed membership log, so the processor can follow admin changes from the keys it pinned at registration.
  */
 export interface SignedLogPage {
@@ -3149,6 +3288,14 @@ export interface UploadAsset {
    * The processor's output signature (specs/ygg1 §6.2, type `asset`; content the container's 37-byte header). Optional in this schema so that version 1.0 documents stay valid; required by YGG1 1.1.
    */
   signature?: Ed25519Signature;
+  /**
+   * Since 1.28.0, for an asset of a derived series: its metadata (`data/entity-meta-v1` `AssetMeta`), a YGG1 `entity-meta` small object under the asset's key, bound to the derived series (`target`, a series this job created under this lease) at revision 0. The server files the asset as a source asset of that series.
+   */
+  meta?: Base64;
+  /**
+   * With `meta`: the processor's output signature over it (specs/ygg1 §6.2, type `entity-meta`, YGG1 1.8).
+   */
+  metaSignature?: Ed25519Signature;
 }
 /**
  * One slot per requested asset, in request order.

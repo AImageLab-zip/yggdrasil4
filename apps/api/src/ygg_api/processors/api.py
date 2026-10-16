@@ -372,8 +372,12 @@ type InputObject = EntityObject | AssetObject | AnnotationObject
 
 class OutputTask(ApiModel):
     output: str
-    task: str
-    """`task@manifestVersion`."""
+    task: Annotated[str | None, Field(exclude_if=is_none)] = None
+    """An annotation output's `task@manifestVersion`."""
+    modality: Annotated[str | None, Field(exclude_if=is_none)] = None
+    """A series output's modality entry (contracts 1.28.0), where its derived series go."""
+    plugin: Annotated[str | None, Field(exclude_if=is_none)] = None
+    """That entry's modality plugin."""
 
 
 class LeaseOut(ApiModel):
@@ -756,8 +760,7 @@ async def _try_claim(
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     entry = manifest_entry(document, processor.entry_id) or {}
     outputs = [
-        OutputTask(output=b["output"], task=f"{b['task']}@{project.manifest_version}")
-        for b in entry.get("outputs", [])
+        _output_task(document, b, project.manifest_version or 0) for b in entry.get("outputs", [])
     ]
     await audit.append(
         db,
@@ -783,6 +786,19 @@ async def _try_claim(
         else SignedStatement(statement=job.statement, signature=job.statement_signature),
         objects=objects,
         session=job.session,
+    )
+
+
+def _output_task(document: Any, binding: dict[str, Any], version: int) -> OutputTask:
+    """A lease's view of an output binding: a task ref, or a series output's modality entry
+    and its plugin (contracts 1.28.0)."""
+    if "task" in binding:
+        return OutputTask(output=binding["output"], task=f"{binding['task']}@{version}")
+    plugins = {m["id"]: m["plugin"] for m in document.get("modalities", [])}
+    return OutputTask(
+        output=binding["output"],
+        modality=binding["modality"],
+        plugin=plugins.get(binding["modality"], ""),
     )
 
 

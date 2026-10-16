@@ -63,7 +63,8 @@ export interface DraftProcessor {
   name?: Name;
   trigger: "manual" | "on-upload" | "interactive";
   access: "per-job" | "full-project";
-  outputs?: { output: string; task: string }[];
+  /** An annotation output names a `task`, a series output (1.28.0) a `modality` entry. */
+  outputs?: { output: string; task?: string; modality?: string }[];
 }
 
 export interface Draft {

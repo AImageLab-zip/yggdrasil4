@@ -734,7 +734,7 @@ class _Run:
             if series is not None:
                 series.assets.append(asset)
         await self.parallel(downloads)
-        outputs = {o["output"]: o["task"] for o in self.lease["outputs"]}
+        outputs = {o["output"]: o["task"] for o in self.lease["outputs"] if "task" in o}
         scratch = self.work / "scratch"
         scratch.mkdir()
         return Job(

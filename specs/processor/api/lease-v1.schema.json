@@ -40,17 +40,30 @@
       "items": { "$ref": "urn:ygg:schema:common:1#/$defs/target" }
     },
     "outputs": {
-      "description": "Task refs for each descriptor output bound in the manifest.",
+      "description": "Task refs for each annotation output bound in the manifest, and (since 1.28.0) the modality entry and plugin of each bound series output.",
       "type": "array",
       "items": {
         "title": "OutputTask",
         "type": "object",
-        "required": ["output", "task"],
+        "required": ["output"],
         "properties": {
           "output": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
-          "task": { "$ref": "urn:ygg:schema:common:1#/$defs/taskRef" }
+          "task": { "$ref": "urn:ygg:schema:common:1#/$defs/taskRef" },
+          "modality": {
+            "description": "A series output's modality entry, in which its derived series are created (since 1.28.0).",
+            "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+          },
+          "plugin": {
+            "description": "That entry's modality plugin.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef"
+          }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": { "required": ["task"] },
+        "then": {
+          "allOf": [{ "not": { "required": ["modality"] } }, { "not": { "required": ["plugin"] } }]
+        },
+        "else": { "required": ["modality", "plugin"] }
       }
     },
     "parameters": {
@@ -163,7 +176,15 @@
           "$ref": "urn:ygg:schema:common:1#/$defs/base64"
         },
         "metaRevision": { "$ref": "#/$defs/metaRevision" },
-        "key": { "$ref": "#/$defs/keyAccess" }
+        "key": { "$ref": "#/$defs/keyAccess" },
+        "derivedFrom": {
+          "description": "A derived series' source series (since 1.28.0; plaintext, spec §4). Its metadata's `derivedFrom` repeats it, signed.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "writtenBy": {
+          "description": "A derived series (since 1.28.0): its processor's output signature over its metadata (specs/ygg1 §6.2, type `entity-meta`, YGG1 1.8).",
+          "$ref": "#/$defs/writtenBy"
+        }
       },
       "additionalProperties": false
     },
@@ -233,7 +254,7 @@
     },
     "writtenBy": {
       "title": "WrittenBy",
-      "description": "For an object a processor wrote (a derived asset, a processor's annotation revision; since 1.4.0): its output signature (specs/ygg1 §6.2) and what a reader needs besides the object to rebuild the signed message. A processor MUST NOT trust a `sealed` input before this verifies against a processor of its replayed log (YGG1 §2.3), and MUST refuse a `sealed` input without it.",
+      "description": "For an object a processor wrote (a derived asset, a processor's annotation revision; since 1.4.0; since 1.28.0 a derived series and its assets): its output signature (specs/ygg1 §6.2) and what a reader needs besides the object to rebuild the signed message. A processor MUST NOT trust a `sealed` input before this verifies against a processor of its replayed log (YGG1 §2.3), and MUST refuse a `sealed` input without it.",
       "type": "object",
       "required": ["processor", "signature"],
       "properties": {
@@ -249,6 +270,10 @@
         "sealedKey": {
           "description": "Since 1.27.0, when the object's `key` is a grant (a per-job processor, an export worker): the key the writing processor sealed to the epoch and signed (YGG1 §6.2), which the grant replaces. The reader verifies the signature over it and the object's content, then opens the content with the granted key (YGG1 §6.3, \"Processors' outputs under a grant\").",
           "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        "metaSignature": {
+          "description": "For an asset of a derived series (since 1.28.0, YGG1 1.8): the processor's output signature over its `meta` (type `entity-meta`, under the same sealed key), which a reader verifies besides `signature` (type `asset`, over the container header).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/ed25519Signature"
         }
       },
       "additionalProperties": false

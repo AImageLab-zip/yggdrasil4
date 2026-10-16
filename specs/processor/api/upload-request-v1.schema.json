@@ -40,8 +40,17 @@
           "signature": {
             "description": "The processor's output signature (specs/ygg1 §6.2, type `asset`; content the container's 37-byte header). Optional in this schema so that version 1.0 documents stay valid; required by YGG1 1.1.",
             "$ref": "urn:ygg:schema:common:1#/$defs/ed25519Signature"
+          },
+          "meta": {
+            "description": "Since 1.28.0, for an asset of a derived series: its metadata (`data/entity-meta-v1` `AssetMeta`), a YGG1 `entity-meta` small object under the asset's key, bound to the derived series (`target`, a series this job created under this lease) at revision 0. The server files the asset as a source asset of that series.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+          },
+          "metaSignature": {
+            "description": "With `meta`: the processor's output signature over it (specs/ygg1 §6.2, type `entity-meta`, YGG1 1.8).",
+            "$ref": "urn:ygg:schema:common:1#/$defs/ed25519Signature"
           }
         },
+        "dependentRequired": { "meta": ["metaSignature"], "metaSignature": ["meta"] },
         "additionalProperties": false
       }
     }

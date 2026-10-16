@@ -27,6 +27,7 @@ import { verifiedTaskTypes } from "../projects/published.ts";
 import {
   checkServedDescriptor,
   type DescriptorCheck,
+  type ModalityRef,
   type ParsedDescriptor,
   ProcessorTrustError,
   type PublicKeys,
@@ -352,6 +353,8 @@ export interface Registration {
   readonly entry: ManifestProcessor;
   /** The manifest's tasks, which the entry's bindings must fit. */
   readonly tasks: readonly TaskRef[];
+  /** The manifest's modality entries, which a series output's binding names (1.28.0). */
+  readonly modalities?: readonly ModalityRef[];
   /** The descriptor file the admin chose: its access, hash and document are what is signed. */
   readonly descriptor: ParsedDescriptor;
   readonly keys: PublicKeys;
@@ -376,9 +379,15 @@ export interface Registered {
 export async function register(
   queryClient: QueryClient,
   projectId: string,
-  { entry, tasks, descriptor, keys, confirmedFullProject }: Registration,
+  { entry, tasks, modalities = [], descriptor, keys, confirmedFullProject }: Registration,
 ): Promise<Registered> {
-  const problems = registrationProblems(descriptor.descriptor, entry, tasks, confirmedFullProject);
+  const problems = registrationProblems(
+    descriptor.descriptor,
+    entry,
+    tasks,
+    confirmedFullProject,
+    modalities,
+  );
   if (problems.some((problem) => problem.code === "confirm-full-project")) {
     throw new ProcessorTrustError(
       "confirmation-required",

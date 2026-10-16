@@ -1,5 +1,5 @@
 {
-  "description": "YGG1 1.1 key modes by writer (specs/ygg1 §2.3, §9.1): every object kind, writer and key mode, with the error a reader raises (null when the combination is valid).",
+  "description": "YGG1 key modes by writer (specs/ygg1 §2.3, §9.1; 1.1, and since 1.8 a processor's series, a derived series): every object kind, writer and key mode, with the error a reader raises (null when the combination is valid).",
   "cases": [
     {
       "kind": "patient",
@@ -71,7 +71,7 @@
       "kind": "series",
       "writer": "processor",
       "keyMode": "sealed",
-      "error": "rejected"
+      "error": null
     },
     {
       "kind": "asset",

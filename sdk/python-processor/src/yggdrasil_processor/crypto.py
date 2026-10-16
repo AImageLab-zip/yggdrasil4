@@ -1727,7 +1727,8 @@ Writer = Literal["member", "processor"]
 _WRITERS: dict[str, frozenset[str]] = {
     "patient": frozenset({"member"}),
     "study": frozenset({"member"}),
-    "series": frozenset({"member"}),
+    # A processor's series is a derived series (YGG1 1.8): its metadata is sealed and signed.
+    "series": frozenset({"member", "processor"}),
     "asset": frozenset({"member", "processor"}),
     "annotation": frozenset({"member", "processor"}),
     "job-log": frozenset({"processor"}),
@@ -1762,8 +1763,9 @@ def check_key_mode(kind: str, writer: str, key_mode: str) -> None:
 # Processor output signatures (§6.2, YGG1 1.1; version 2 of the message binds the statement the
 # output was written under, YGG1 1.3).
 
-OutputType = Literal["asset", "annotation-payload", "job-log"]
-_OUTPUT_TYPES = frozenset({"asset", "annotation-payload", "job-log"})
+OutputType = Literal["asset", "annotation-payload", "job-log", "entity-meta"]
+# `entity-meta` since YGG1 1.8: the metadata of a derived series and of its assets.
+_OUTPUT_TYPES = frozenset({"asset", "annotation-payload", "job-log", "entity-meta"})
 _OUTPUT_LABEL = b"YGG1-OUT"
 SIGNATURE_BYTES = 64
 
@@ -1775,7 +1777,7 @@ class Output:
     processor_id: str
     """The processor's registration ID."""
     type: str
-    """``asset``, ``annotation-payload`` or ``job-log``."""
+    """``asset``, ``annotation-payload``, ``job-log`` or (YGG1 1.8) ``entity-meta``."""
     object_id: str
     epoch: int
     """The epoch the key is sealed to."""
@@ -1784,7 +1786,8 @@ class Output:
     content: bytes
     """The container header (37 bytes) of an asset, the sealed small object otherwise."""
     revision: int = 0
-    """The annotation revision for ``annotation-payload``; 0 otherwise."""
+    """The annotation revision for ``annotation-payload``, the metadata revision for
+    ``entity-meta``; 0 otherwise."""
     statement_hash: bytes | None = None
     """``H(statement)`` of the job or export statement the output was written under (§6.3, YGG1
     1.3): the message is then version 2. None for a version 1 output (before 1.3)."""

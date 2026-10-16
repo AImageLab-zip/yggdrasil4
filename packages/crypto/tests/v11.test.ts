@@ -340,10 +340,19 @@ describe("key modes (§2.3)", () => {
       expect(() => checkKeyMode(kind, "member", "sealed")).toThrow(
         expect.objectContaining({ code: "rejected" }),
       );
+    }
+    for (const kind of ["patient", "study", "manifest-text"] as const) {
       expect(() => checkKeyMode(kind, "processor", "sealed")).toThrow(
         expect.objectContaining({ code: "rejected" }),
       );
     }
+  });
+
+  test("YGG1 1.8: a processor's series (a derived series) is sealed, never derived", () => {
+    expect(() => checkKeyMode("series", "processor", "sealed")).not.toThrow();
+    expect(() => checkKeyMode("series", "processor", "derived")).toThrow(
+      expect.objectContaining({ code: "rejected" }),
+    );
   });
 });
 

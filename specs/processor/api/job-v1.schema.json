@@ -11,6 +11,11 @@
       "type": "boolean",
       "default": false
     },
+    "trigger": {
+      "description": "What started the job (since 1.28.0): `manual` or `on-upload` (`job-create-request-v1`).",
+      "enum": ["manual", "on-upload"],
+      "default": "manual"
+    },
     "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
     "processor": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
     "status": {
@@ -31,7 +36,7 @@
       "items": { "$ref": "urn:ygg:schema:common:1#/$defs/target" }
     },
     "outputs": {
-      "description": "Annotations and assets the job wrote.",
+      "description": "Annotations, assets and (since 1.28.0) derived series the job wrote.",
       "type": "array",
       "uniqueItems": true,
       "items": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" }

@@ -7267,19 +7267,49 @@
       "OutputTask": {
         "additionalProperties": false,
         "properties": {
+          "modality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A series output's modality entry (contracts 1.28.0), where its derived series go.",
+            "title": "Modality"
+          },
           "output": {
             "title": "Output",
             "type": "string"
           },
+          "plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That entry's modality plugin.",
+            "title": "Plugin"
+          },
           "task": {
-            "description": "`task@manifestVersion`.",
-            "title": "Task",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An annotation output's `task@manifestVersion`.",
+            "title": "Task"
           }
         },
         "required": [
-          "output",
-          "task"
+          "output"
         ],
         "title": "OutputTask",
         "type": "object"

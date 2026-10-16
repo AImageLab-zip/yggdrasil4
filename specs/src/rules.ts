@@ -251,8 +251,13 @@ export function manifestRuleProblems(
   }
   for (const [index, processor] of processors.entries()) {
     for (const [o, output] of (processor.outputs ?? []).entries()) {
-      if (!byId.has(output.task)) {
-        add([problem(["processors", index, "outputs", o, "task"], "unknown-ref", "No such task.")]);
+      const path = ["processors", index, "outputs", o];
+      if (output.task !== undefined && !byId.has(output.task)) {
+        add([problem([...path, "task"], "unknown-ref", "No such task.")]);
+      }
+      // A series output's binding names the modality entry its derived series go to (1.28.0).
+      if (output.modality !== undefined && !sequences.has(output.modality)) {
+        add([problem([...path, "modality"], "unknown-ref", "No such modality entry.")]);
       }
     }
   }

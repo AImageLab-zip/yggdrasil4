@@ -1,5 +1,5 @@
 {
-  "description": "YGG1 processor output signatures (specs/ygg1 §6.2, §9.1): version 1 (1.1) and, with a `statementHash`, version 2 (1.3; the hash of statements.json's per-job statement). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to, in which the processor was removed at epoch 2; the positive outputs are sealed to epoch 2. A negative vector verifies `base` with overrides (`root` replaces the state's root; a `statementHash` of null verifies as version 1) and expects `error`.",
+  "description": "YGG1 processor output signatures (specs/ygg1 §6.2, §9.1): version 1 (1.1) and, with a `statementHash`, version 2 (1.3; the hash of statements.json's per-job statement); since 1.8 also type `entity-meta` (a derived series' metadata and its asset's). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to, in which the processor was removed at epoch 2; the positive outputs are sealed to epoch 2. A negative vector verifies `base` with overrides (`root` replaces the state's root; a `statementHash` of null verifies as version 1) and expects `error`.",
   "processorId": "0190f8a5-5000-7000-8000-000000000001",
   "processorSeed": "7e8910d4261aa24984d1fdcacc5ed57b61db5ed9e31d77519b02e1c6266e95e3",
   "processorPublicKey": "c2a6a89e6600171afe9a050b994e9ee62e6439abcc38ae8c7cc3f38605a84f14",
@@ -76,6 +76,30 @@
       "statementHash": "45db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5a5",
       "message": "594747312d4f555402c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a550007000800000000000000145db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5a5076a6f622d6c6f670190f8a6500070008000000000000003000000000000000277eb277164d972d09fbc5d4325e192f4644b5606c09e2f5947b3b10d838b321195a6d27f31f433ffc2c56facdc5c1f5ed44f0ccbaa54152bb944d72c121eca2efcc20986ee5828118518ec904f3873f52de51734ded680baefb17701c73b396740a76e3efdb04f7c3b411896a16d6a69",
       "signature": "a3f7a0eddef096eb29e15ce427727849e53005bffd41be2530e3fe4d722e429681bdc5f6f21f3d9706657a8d6d429aa11bf2bebddb68b687343fdbfa9b883c04"
+    },
+    {
+      "name": "entity-meta-series-v2",
+      "type": "entity-meta",
+      "objectId": "0190f8a6-5000-7000-8000-000000000004",
+      "revision": 0,
+      "epoch": 2,
+      "sealedKey": "2f3ee4b1e0ebefe1736c3d982ad62d74fc491911c8dd3448d08f9219cb50565b1c6d40642a42129c08309642af4d05f69ad7f28b5441f7600885a2f6af0698e11858ce90578efc307c460c94bf546971",
+      "content": "163dcfbd41dee4842eaf04440de02bd680ab6df8c1c9e7ab5660a76036f4c0dd06532d55535d7d0a9fb91ce8bebd4dd6226d25ca4e5aba3be9b481894ca9bb65d249e0d90731bd5d47b7c53aebb1534cf2925c8152e4ce9fbda6b27322cab27014f54f946b07052468bbceff29dd94a20a4e67b2d2e6b66ab500f531b1d75f1e3b63d0eafe4ae33400c703b2",
+      "statementHash": "45db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5a5",
+      "message": "594747312d4f555402c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a550007000800000000000000145db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5a50b656e746974792d6d6574610190f8a650007000800000000000000400000000000000022f3ee4b1e0ebefe1736c3d982ad62d74fc491911c8dd3448d08f9219cb50565b1c6d40642a42129c08309642af4d05f69ad7f28b5441f7600885a2f6af0698e11858ce90578efc307c460c94bf54697157f5cdd0c6184260b6d86ddcc6ae320da0f0d60d0c084b7dfd5c114958256e27",
+      "signature": "bfc5b05cb32483f98010448e2331cfd1f64ec7c6b2361feea5e252140a391ac0ccd4ad5a4f4f164c1d10de24f67cc5476e12e02af78dfb0b16f6bc09045e3a03"
+    },
+    {
+      "name": "entity-meta-asset-v2",
+      "type": "entity-meta",
+      "objectId": "0190f8a6-5000-7000-8000-000000000001",
+      "revision": 0,
+      "epoch": 2,
+      "sealedKey": "9edd483a6f275ffffa58f6a8b8cff542a33e8f63918f3615c9c3152cb08dcf5a51b2dac451a9e8ab4158ecc6bc4bb3d48d28edb68b4a2b909354e7105b6d8aa53963fe9d3606958b349a8112cf50b248",
+      "content": "056c33894a18a82008a14f65948300084c93a1a2b8f89f5f617174ed4c4bcc08154812eb7bb89167552cac4811b85c9598854bcfac2cdc329b9d5912f1b0752d32eadf22021e01335f64e71192fcd255136ffc8c5ed92e0e5acf58142c543df1b2d4b281cd13dd9c49327c7bad7d",
+      "statementHash": "45db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5a5",
+      "message": "594747312d4f555402c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a550007000800000000000000145db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5a50b656e746974792d6d6574610190f8a650007000800000000000000100000000000000029edd483a6f275ffffa58f6a8b8cff542a33e8f63918f3615c9c3152cb08dcf5a51b2dac451a9e8ab4158ecc6bc4bb3d48d28edb68b4a2b909354e7105b6d8aa53963fe9d3606958b349a8112cf50b2481a2163f997cfd07eafe1e3f8730ab62a4e9684c7c7c5fa1c0a23e20cb370208e",
+      "signature": "3bdcf24ad1c7e412d8496dc29980af564d96a8a9c4b44ee01f3682a4970bb7e611bf172c1e745d93176ba271088896f29ffb5453149b032065e249b42dd4be07"
     }
   ],
   "negative": [
@@ -168,6 +192,36 @@
       "base": "job-log-v2",
       "statementHash": "45db3dac582d2c0a72828594a194728a8bc4f2e1c17dcf973671a68076c6c5",
       "error": "invalid-argument"
+    },
+    {
+      "name": "entity-meta-another-revision",
+      "base": "entity-meta-series-v2",
+      "revision": 1,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "entity-meta-another-content",
+      "base": "entity-meta-series-v2",
+      "content": "f633a7d089e573f958adb7663e3937cb1abd842dd0fdccc45d38b28e3efd0fb73b4d41430661344e21a9d6c6c1e4e782aed992e284abb324fcd4ea06b7d4729175f419d3383a200d3cf39124e0aee50f3012c32c33f97990b6ed5aac731825d0a8c6a1da05d97a9e148f4dbd4d80318c3b3cf1a151e84a6293af87ee3ab01ff47bb354355fdd96b52d4d8064",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "entity-meta-another-series",
+      "base": "entity-meta-series-v2",
+      "objectId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "entity-meta-read-as-asset",
+      "base": "entity-meta-asset-v2",
+      "type": "asset",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "asset-read-as-entity-meta",
+      "base": "asset-v2",
+      "type": "entity-meta",
+      "error": "authentication-failed"
     },
     {
       "name": "after-removal",

@@ -6806,13 +6806,23 @@ export interface components {
         };
         /** OutputTask */
         OutputTask: {
+            /**
+             * Modality
+             * @description A series output's modality entry (contracts 1.28.0), where its derived series go.
+             */
+            modality?: string | null;
             /** Output */
             output: string;
             /**
-             * Task
-             * @description `task@manifestVersion`.
+             * Plugin
+             * @description That entry's modality plugin.
              */
-            task: string;
+            plugin?: string | null;
+            /**
+             * Task
+             * @description An annotation output's `task@manifestVersion`.
+             */
+            task?: string | null;
         };
         /** PartChunk */
         PartChunk: {

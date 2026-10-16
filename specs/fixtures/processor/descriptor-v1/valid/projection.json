@@ -1,0 +1,18 @@
+{
+  "id": "ygg.projection",
+  "version": "1.0.0",
+  "name": "Volume projection",
+  "description": "Projects a volume to a 2D image: a derived series of projection radiography.",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "projection",
+      "kind": "series",
+      "modality": "ygg.image2d@1",
+      "formats": ["png"],
+      "description": "The projection, one PNG image."
+    }
+  ],
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

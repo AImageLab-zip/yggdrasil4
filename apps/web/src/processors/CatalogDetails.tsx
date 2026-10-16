@@ -161,7 +161,10 @@ export function DescriptorDetails({
           <ul>
             {descriptor.outputs.map((output) => (
               <li key={output.id}>
-                {intl.formatMessage(outputMessage, { id: output.id, type: output.type })}
+                {intl.formatMessage(outputMessage, {
+                  id: output.id,
+                  type: output.type ?? output.modality ?? "",
+                })}
                 {output.labels && (
                   <>
                     {", "}

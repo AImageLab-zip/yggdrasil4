@@ -36,6 +36,27 @@
       },
       "additionalProperties": false
     },
+    "derivation": {
+      "title": "SeriesDerivation",
+      "description": "Where a derived series came from (since 1.28.0).",
+      "type": "object",
+      "required": ["series", "processor", "job"],
+      "properties": {
+        "series": {
+          "description": "The source series, in the same study.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "processor": {
+          "description": "The registration ID of the processor that wrote it.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "job": {
+          "description": "The job it was written for.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        }
+      },
+      "additionalProperties": false
+    },
     "archivedAnswer": {
       "title": "ArchivedAnswer",
       "type": "object",
@@ -114,6 +135,10 @@
           "minItems": 2,
           "maxItems": 4096,
           "items": { "$ref": "#/$defs/volumeKey" }
+        },
+        "derivedFrom": {
+          "description": "A derived series' provenance (since 1.28.0, spec §10): the series it was derived from, and the processor and job that wrote it. Required in metadata a processor writes, which it signs (specs/ygg1 §6.2, type `entity-meta`); readers compare it with the row's plaintext columns and refuse it in a member's series.",
+          "$ref": "#/$defs/derivation"
         },
         "calibrations": {
           "description": "Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).",
