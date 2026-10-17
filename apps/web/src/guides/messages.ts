@@ -1046,6 +1046,11 @@ const generated = defineMessages({
     id: "guide.workspace.submit",
     defaultMessage: "Submit sends a section's answers for review. Until then they stay drafts.",
   },
+  "guide.workspace.autoSubmit": {
+    id: "guide.workspace.autoSubmit",
+    defaultMessage:
+      "Answers save as you work, and each is submitted for review as soon as it is complete. Editing a submitted answer revises it.",
+  },
   "guide.workspace.next": {
     id: "guide.workspace.next",
     defaultMessage: "Next item ({key}) opens the next item that still needs your answers.",

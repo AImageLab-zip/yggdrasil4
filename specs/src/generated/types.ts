@@ -1568,6 +1568,10 @@ export interface ManifestSettings {
    * Ethics approval reference.
    */
   ethicsReference?: Name;
+  /**
+   * How readers' answers become submitted. `auto` (the default when omitted): an answer is submitted as soon as it is complete and valid, through autosave, with no Submit button. `explicit`: readers press Submit, for blinded multi-reader studies where readers must not see others' answers before they commit to theirs (since 1.30.0).
+   */
+  submission?: "auto" | "explicit";
 }
 /**
  * A modality plugin enabled for the project. A plugin may appear in several entries (for example CT and MRI through one volume plugin); tasks bind to the entry `id`.

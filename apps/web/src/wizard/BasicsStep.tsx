@@ -1,11 +1,21 @@
 /**
  * Step 1, basics (spec §11 step 2): the project's public fields, its encrypted protocol and
- * notes, its sites, and the manifest settings (retention period, ethics approval reference).
+ * notes, its sites, and the manifest settings (retention period, ethics approval reference, how
+ * answers are submitted).
  * The text fields autosave (`basics.ts`, WP-52): there is no Save button.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
-import { Button, Checkbox, IconButton, NumberField, TextArea, TextField } from "@yggdrasil/ui";
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  NumberField,
+  Radio,
+  RadioGroup,
+  TextArea,
+  TextField,
+} from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
 import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
@@ -80,6 +90,23 @@ const messages = defineMessages({
     defaultMessage: "How long data is kept after the project ends; 1 to 1200 months.",
   },
   ethics: { id: "wizard.basics.ethics", defaultMessage: "Ethics approval reference" },
+  submissionTitle: { id: "wizard.basics.submissionTitle", defaultMessage: "Submission" },
+  submission: { id: "wizard.basics.submission", defaultMessage: "How answers are submitted" },
+  submissionAuto: {
+    id: "wizard.basics.submissionAuto",
+    defaultMessage:
+      "Automatic: each answer is submitted as soon as it is complete and valid, with no Submit button.",
+  },
+  submissionExplicit: {
+    id: "wizard.basics.submissionExplicit",
+    defaultMessage:
+      "Submit button: for blinded multi-reader studies, since readers see others' answers only after they submit theirs.",
+  },
+  submissionText: {
+    id: "wizard.basics.submissionText",
+    defaultMessage:
+      "Either way answers save as readers work. A reader who edits a submitted answer revises it; a reviewer's verdict then starts over.",
+  },
   textTitle: { id: "wizard.basics.textTitle", defaultMessage: "Manifest text" },
   textPlain: {
     id: "wizard.basics.textPlain",
@@ -408,7 +435,8 @@ function Settings({ wizard }: { wizard: WizardState }) {
     typeof settings.retentionMonths === "number" ? settings.retentionMonths : Number.NaN;
   const ethics = typeof settings.ethicsReference === "string" ? settings.ethicsReference : "";
   const encryptedEthics = typeof settings.ethicsReference === "object";
-  const setSetting = (key: "retentionMonths" | "ethicsReference", value: unknown) =>
+  const submission = settings.submission === "explicit" ? "explicit" : "auto";
+  const setSetting = (key: "retentionMonths" | "ethicsReference" | "submission", value: unknown) =>
     wizard.setText(
       editManifest(wizard.text, (draft) => {
         const next = { ...((draft.settings as Record<string, unknown> | undefined) ?? {}) };
@@ -419,28 +447,46 @@ function Settings({ wizard }: { wizard: WizardState }) {
       }),
     );
   return (
-    <Section title={intl.formatMessage(messages.settingsTitle)} guide="wizard-settings">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.settingsText} />
-      </p>
-      <NumberField
-        label={intl.formatMessage(messages.retention)}
-        description={intl.formatMessage(messages.retentionText)}
-        value={retention}
-        onChange={(value) => setSetting("retentionMonths", Number.isNaN(value) ? undefined : value)}
-        minValue={1}
-        maxValue={1200}
-        step={1}
-        isDisabled={wizard.readOnly}
-      />
-      <TextField
-        label={intl.formatMessage(messages.ethics)}
-        value={ethics}
-        onChange={(value) => setSetting("ethicsReference", value || undefined)}
-        maxLength={200}
-        isDisabled={wizard.readOnly || encryptedEthics}
-      />
-    </Section>
+    <>
+      <Section title={intl.formatMessage(messages.settingsTitle)} guide="wizard-settings">
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.settingsText} />
+        </p>
+        <NumberField
+          label={intl.formatMessage(messages.retention)}
+          description={intl.formatMessage(messages.retentionText)}
+          value={retention}
+          onChange={(value) =>
+            setSetting("retentionMonths", Number.isNaN(value) ? undefined : value)
+          }
+          minValue={1}
+          maxValue={1200}
+          step={1}
+          isDisabled={wizard.readOnly}
+        />
+        <TextField
+          label={intl.formatMessage(messages.ethics)}
+          value={ethics}
+          onChange={(value) => setSetting("ethicsReference", value || undefined)}
+          maxLength={200}
+          isDisabled={wizard.readOnly || encryptedEthics}
+        />
+      </Section>
+      <Section title={intl.formatMessage(messages.submissionTitle)} guide="wizard-submission">
+        <RadioGroup
+          label={intl.formatMessage(messages.submission)}
+          description={intl.formatMessage(messages.submissionText)}
+          value={submission}
+          // Automatic is the default: the manifest names only the explicit mode.
+          onChange={(value) => setSetting("submission", value === "explicit" ? value : undefined)}
+          isDisabled={wizard.readOnly}
+          data-guide="wizard-submission-mode"
+        >
+          <Radio value="auto">{intl.formatMessage(messages.submissionAuto)}</Radio>
+          <Radio value="explicit">{intl.formatMessage(messages.submissionExplicit)}</Radio>
+        </RadioGroup>
+      </Section>
+    </>
   );
 }
 

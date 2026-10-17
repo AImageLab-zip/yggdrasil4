@@ -16,12 +16,12 @@ The task panel says when something is not saved yet. **Drafts not saved** lists 
 
 Device drafts never leave the device unencrypted, and they open only with the project key. A draft written on another computer is on that computer until it reaches the server.
 
-**Submit is not Save.** Answers stay drafts, saved and visible to you, until you submit a section. Submitting changes their status to submitted, ready for review; reviewers then accept or reject them. Every change, before or after submitting, is kept as a new revision.
+**Submitting.** By default each answer is submitted, ready for review, as soon as it is complete and valid: there is no Submit button, and editing a submitted answer revises it (a reviewer's verdict then starts over). Projects that run blinded multi-reader studies choose a **Submit** button instead: answers stay drafts, saved and visible to you, until you submit a section, and you see the other readers' answers only after submitting yours. Reviewers then accept or reject submitted answers. Every change, before or after submitting, is kept as a new revision.
 
 ## Tasks and answers
 
 - **Classifications and values:** click an option or type the answer; number keys pick options of the focused task.
-- **Required tasks** must be answered before their section can be submitted. Tasks may be shown only for some answers of another task.
+- **Required tasks** must be answered before their section can be submitted (with the Submit button) or before the item is done. Tasks may be shown only for some answers of another task.
 - **Next item** (the key the guide names) opens the next item that still needs your answers, required region answers included.
 
 ## Shapes

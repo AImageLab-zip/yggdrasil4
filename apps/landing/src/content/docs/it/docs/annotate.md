@@ -16,12 +16,12 @@ Il pannello delle attività segnala quando qualcosa non è ancora salvato. **Boz
 
 Le bozze sul dispositivo non lasciano mai il dispositivo in chiaro, e si aprono solo con la chiave del progetto. Una bozza scritta su un altro computer resta su quel computer finché non raggiunge il server.
 
-**Inviare non è salvare.** Le risposte restano bozze, salvate e visibili a te, finché non invii una sezione. L'invio cambia il loro stato in inviata, pronta per la revisione; i revisori poi le accettano o le rifiutano. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
+**Invio.** Per impostazione predefinita ogni risposta viene inviata, pronta per la revisione, appena è completa e valida: non c'è un pulsante Invia, e modificare una risposta inviata la revisiona (il verdetto di un revisore ricomincia da capo). I progetti che conducono studi in cieco con più lettori scelgono invece un pulsante **Invia**: le risposte restano bozze, salvate e visibili a te, finché non invii una sezione, e vedi le risposte degli altri lettori solo dopo aver inviato le tue. I revisori poi accettano o rifiutano le risposte inviate. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
 
 ## Attività e risposte
 
 - **Classificazioni e valori:** fai clic su un'opzione o digita la risposta; i tasti numerici scelgono le opzioni dell'attività attiva.
-- **Le attività obbligatorie** vanno risposte prima che la loro sezione possa essere inviata. Alcune attività possono essere mostrate solo per certe risposte di un'altra attività.
+- **Le attività obbligatorie** vanno risposte prima che la loro sezione possa essere inviata (con il pulsante Invia) o che l'elemento sia completo. Alcune attività possono essere mostrate solo per certe risposte di un'altra attività.
 - **Elemento successivo** (il tasto indicato dalla guida) apre l'elemento successivo che richiede ancora le tue risposte, comprese le risposte obbligatorie per regione.
 
 ## Forme

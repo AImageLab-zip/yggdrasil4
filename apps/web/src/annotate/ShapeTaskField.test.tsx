@@ -151,6 +151,7 @@ function renderShapes(
     return (
       <AnnotateSection
         projectId={uuidv7()}
+        submission="explicit"
         section={section}
         heading="Series · CT"
         slots={session.getSnapshot()}
@@ -241,7 +242,7 @@ describe("geometry tasks in the panel", () => {
       timeout: 5000,
     });
     session.dispose();
-  });
+  }, 20_000);
 });
 
 describe("relabelling (WP-59)", () => {

@@ -223,6 +223,18 @@ describe("generated tours", () => {
     );
   });
 
+  it("tell readers how answers are submitted: automatically, or with Submit", () => {
+    const auto = readable(workspaceTour({ ...options, manifest: brain }));
+    expect(auto.find((line) => line.startsWith("save-state"))).toContain(
+      "submitted for review as soon as it is complete",
+    );
+    expect(auto.some((line) => line.startsWith("submit-tasks"))).toBe(false);
+    const explicit = { ...brain, settings: { submission: "explicit" as const } };
+    const lines = readable(workspaceTour({ ...options, manifest: explicit }));
+    expect(lines.some((line) => line.startsWith("submit-tasks"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("save-state"))).toBe(false);
+  });
+
   it("tell viewers they only read, and leave out submitting and the queue", () => {
     const lines = readable(workspaceTour({ ...options, manifest: brain, canWrite: false }));
     expect(lines.some((line) => line.includes("not change them"))).toBe(true);

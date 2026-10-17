@@ -30,6 +30,10 @@
         "ethicsReference": {
           "description": "Ethics approval reference.",
           "$ref": "urn:ygg:schema:common:1#/$defs/name"
+        },
+        "submission": {
+          "description": "How readers' answers become submitted. `auto` (the default when omitted): an answer is submitted as soon as it is complete and valid, through autosave, with no Submit button. `explicit`: readers press Submit, for blinded multi-reader studies where readers must not see others' answers before they commit to theirs (since 1.30.0).",
+          "enum": ["auto", "explicit"]
         }
       },
       "additionalProperties": false

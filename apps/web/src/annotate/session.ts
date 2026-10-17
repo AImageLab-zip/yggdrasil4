@@ -378,6 +378,10 @@ export class AnnotationSession {
   private readonly sketchTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The keys locked: nothing is written or scheduled any more. */
   private closed = false;
+  /** The manifest's submission mode (spec §6): `auto` submits complete answers as they save. */
+  private auto = false;
+  /** Slots whose answer is complete and valid now, as their section judged it (auto mode). */
+  private readonly complete = new Set<string>();
   /** Whether this browser keeps drafts; the labelmap store reports to it too. */
   readonly device = new DeviceDrafts();
 
@@ -743,10 +747,36 @@ export class AnnotationSession {
     );
   }
 
-  /** Saves a slot's unsaved value to the server now (a draft revision unless `status`). */
+  /**
+   * How answers become submitted (manifest `settings.submission`, spec §6): with `auto`, a save of
+   * a slot its section marked complete is a submitted revision; with `explicit`, saves are drafts
+   * until the reader presses Submit.
+   */
+  setSubmission(mode: "auto" | "explicit"): void {
+    this.auto = mode === "auto";
+  }
+
+  /** Whether slot `key`'s answer is complete and valid now (auto submission). */
+  markComplete(key: string, complete: boolean): void {
+    if (complete) this.complete.add(key);
+    else this.complete.delete(key);
+  }
+
+  /** Whether the auto mode submits slot `key` when it saves: complete, and not rejected as is. */
+  autoSubmits(key: string): boolean {
+    const state = this.slots.get(key);
+    if (!this.auto || !state || !this.complete.has(key)) return false;
+    // A rejected answer is resubmitted once the reader changed it, never as it stands.
+    return state.dirty || state.server?.status !== "rejected";
+  }
+
+  /**
+   * Saves a slot's unsaved value to the server now: a revision of `status`, by default a draft,
+   * or a submitted one when the auto mode submits it (`autoSubmits`).
+   */
   saveServer(
     key: string,
-    status: "draft" | "submitted" = "draft",
+    status?: "draft" | "submitted",
     options: WriteOptions = {},
   ): Promise<void> {
     const running = this.inflight.get(key);
@@ -758,13 +788,15 @@ export class AnnotationSession {
 
   private async write(
     key: string,
-    status: "draft" | "submitted",
+    requested: "draft" | "submitted" | undefined,
     options: WriteOptions,
   ): Promise<void> {
     clearTimeout(this.serverTimers.get(key));
     this.serverTimers.delete(key);
     const state = this.slots.get(key);
     if (!state || state.conflict || this.closed) return;
+    // Decided when the write starts, on the value it sends.
+    const status = requested ?? (this.autoSubmits(key) ? "submitted" : "draft");
     const resubmit = status === "submitted" && state.server?.status === "rejected";
     if (!state.dirty && !resubmit) return;
     const { value, info } = state;
@@ -1106,7 +1138,7 @@ export class AnnotationSession {
   async flush(options: WriteOptions = {}): Promise<void> {
     this.flushLocal();
     const keys = [...this.slots].filter(([, s]) => s.dirty && !s.conflict).map(([key]) => key);
-    await Promise.all(keys.map((key) => this.saveServer(key, "draft", options)));
+    await Promise.all(keys.map((key) => this.saveServer(key, undefined, options)));
   }
 
   /**

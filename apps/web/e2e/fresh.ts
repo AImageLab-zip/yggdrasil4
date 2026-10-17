@@ -158,6 +158,21 @@ export class Account {
 }
 
 /** A keyed project with one admin, driven from Node as that admin's client. */
+/**
+ * The suite's specs were written for the Submit button: a manifest of theirs that names no
+ * submission mode keeps it (`settings.submission: "explicit"`), while the app's default, automatic
+ * submission (the owner's review, 16 October 2026), is exercised by the specs that ask for it
+ * (`"auto"`) and by the seeded and wizard-made projects.
+ */
+export function withSubmission(manifest: string): string {
+  const parsed = JSON.parse(manifest) as { settings?: { submission?: string } };
+  if (parsed.settings?.submission !== undefined) return manifest;
+  return JSON.stringify({
+    ...parsed,
+    settings: { ...parsed.settings, submission: "explicit" },
+  });
+}
+
 export class FreshProject {
   readonly id: string;
   readonly title: string;
@@ -208,11 +223,12 @@ export class FreshProject {
       sites.set(name, site.id);
     }
     await project.replay();
-    const sha256 = createHash("sha256").update(manifest, "utf8").digest();
+    const text = withSubmission(manifest);
+    const sha256 = createHash("sha256").update(text, "utf8").digest();
     ok(
       await api.POST("/v1/projects/{project_id}/manifests", {
         params: project.params,
-        body: { manifest, record: project.sign({ type: "manifest", version: 1, sha256 }) },
+        body: { manifest: text, record: project.sign({ type: "manifest", version: 1, sha256 }) },
       }),
       "publishing the manifest",
     );
@@ -1198,9 +1214,10 @@ export class FreshProject {
     );
   }
 
-  /** Publishes `manifest` (exact JSON text) as manifest version `version`. */
-  async publish(manifest: string, version: number): Promise<void> {
+  /** Publishes `json` (exact JSON text, but for `withSubmission`) as manifest version `version`. */
+  async publish(json: string, version: number): Promise<void> {
     await this.replay();
+    const manifest = withSubmission(json);
     const sha256 = createHash("sha256").update(manifest, "utf8").digest();
     ok(
       await this.admin.session.api.POST("/v1/projects/{project_id}/manifests", {

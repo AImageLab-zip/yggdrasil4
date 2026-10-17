@@ -169,6 +169,8 @@ function renderSection(
     annotations?: OpenedAnnotation[];
     canReview?: boolean;
     onVerdict?: OnVerdict;
+    /** The manifest's submission mode; these tests press Submit unless they say `auto`. */
+    submission?: "auto" | "explicit";
   } = {},
 ) {
   const Host = () => {
@@ -187,6 +189,7 @@ function renderSection(
     return (
       <AnnotateSection
         projectId={uuidv7()}
+        submission={extra.submission ?? "explicit"}
         section={section}
         heading="Series · CT"
         slots={slots}
@@ -245,6 +248,30 @@ describe("AnnotateSection", () => {
     await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(2));
     expect(api.create).toHaveBeenCalledTimes(2);
     expect(api.create.mock.calls.map((call) => call[3])).toEqual(["submitted", "submitted"]);
+    session.dispose();
+  });
+
+  it("auto submission: a complete answer is submitted as it saves, with no Submit button", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api, {
+      localMs: 10,
+      serverMs: 50,
+      retryMs: 50,
+      maxRetryMs: 200,
+    });
+    session.setSubmission("auto");
+    session.load(slotsOf(manifest, [section]), new Map(), []);
+    renderSection(session, { submission: "auto" });
+    const user = userEvent.setup();
+
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: /Lesion/ }));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    expect(api.create.mock.calls[0]?.[3]).toBe("submitted");
+    // An edit of the submitted answer stays submitted: a submitted revision.
+    await user.click(screen.getByRole("radio", { name: /Normal/ }));
+    await waitFor(() => expect(api.revise).toHaveBeenCalledTimes(1));
+    expect(api.revise.mock.calls[0]?.[3]).toBe("submitted");
     session.dispose();
   });
 

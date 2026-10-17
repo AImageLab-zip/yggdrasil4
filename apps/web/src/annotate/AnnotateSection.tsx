@@ -254,6 +254,12 @@ export interface AnnotateSectionProps {
   attach?: (file: File) => Promise<StoredFile>;
   /** Where dictation recordings on the section's target are filed (WP-92). */
   recordParent?: AssetParent;
+  /**
+   * How answers become submitted (manifest `settings.submission`, spec §6): `auto` (the default)
+   * submits each complete, valid answer as it saves, with no Submit button; `explicit` waits for
+   * the reader's Submit.
+   */
+  submission?: "auto" | "explicit";
 }
 
 export function AnnotateSection({
@@ -284,6 +290,7 @@ export function AnnotateSection({
   regionTasks = () => [],
   attach,
   recordParent,
+  submission = "auto",
 }: AnnotateSectionProps) {
   const intl = useIntl();
   // The panel's services, with file storage on this section's target.
@@ -373,6 +380,9 @@ export function AnnotateSection({
   );
   const resolved = resolveFields(section.tasks, values, registry, context);
   const visible = resolved.filter((field) => field.visible);
+  // A task of a type this app cannot show (a plugin not installed, a withdrawn type such as
+  // relations) is not the reader's to answer: it neither blocks Submit nor counts as unanswered.
+  const answerable = visible.filter(({ problem }) => problem?.code !== "config");
   // Shapes and masks first: a region answer's annotation must be on the server before it.
   const toSubmit = [
     ...visible.flatMap(({ field }) => slotsOfTask(field as Task)),
@@ -398,8 +408,8 @@ export function AnnotateSection({
   const done = (state: SlotState | undefined) =>
     state?.server?.status === "submitted" || state?.server?.status === "accepted";
   const allSubmitted =
-    visible.length > 0 &&
-    visible.every(({ field }) => {
+    answerable.length > 0 &&
+    answerable.every(({ field }) => {
       const task = field as Task;
       if (isFramed(task)) {
         const answered = framesOf(task).filter(([, state]) => state.value !== undefined);
@@ -435,6 +445,66 @@ export function AnnotateSection({
     }
   }
 
+  /**
+   * Auto submission (spec §6): which of the section's slots hold a complete answer. A form task's
+   * answer is complete when it is given and valid (no problem: required, bounds, the type's
+   * rules); a shape, a mask (saved: its body names the mask) or a video frame's mask once it
+   * exists; a region answer when given and valid. Tasks hidden by show-if are never complete, so
+   * their answers stay drafts.
+   */
+  const auto = submission === "auto";
+  const ready = new Set<string>();
+  if (auto) {
+    for (const { field, problem } of answerable) {
+      const task = field as Task;
+      const form = !isShape(task) && !isFramed(task) && !labelmaps.tasks.has(task.id);
+      if (form && problem) continue;
+      for (const [key, state] of slotsOfTask(task)) {
+        if (state.value !== undefined) ready.add(key);
+      }
+    }
+    for (const parent of parents) {
+      for (const { field, visible, problem } of regionFields(
+        regionTasks(parent.taskId),
+        slots,
+        parent,
+        registry,
+        context,
+      )) {
+        const key = slotKey(field.id, parent.id);
+        if (visible && !problem && slots.get(key)?.value !== undefined) ready.add(key);
+      }
+    }
+  }
+  const ownKeys = [
+    ...section.tasks.flatMap((task) => slotsOfTask(task).map(([key]) => key)),
+    ...regionSlots.map(([key]) => key),
+  ];
+  // The session decides each save's status from this (`autoSubmits`); a saved draft that is
+  // complete now is submitted at once.
+  const promote = [...ready].filter((key) => {
+    const state = slots.get(key);
+    return state?.server?.status === "draft" && !state.dirty && !state.saving && editable(state);
+  });
+  const readyKey = [...ready].sort().join("|");
+  useEffect(() => {
+    for (const key of ownKeys) session.markComplete(key, ready.has(key));
+  }, [readyKey, ownKeys.join("|")]);
+  const promoteKey = promote.join("|");
+  useEffect(() => {
+    if (!auto || !canWrite || promote.length === 0) return;
+    session.submit(promote).catch(() => {
+      // A failed submission stays a draft; the slot says why, and the next save tries again.
+    });
+  }, [promoteKey]);
+  // A save that submitted an answer: others' opinions may show now (independent tasks).
+  const submittedCount = states.filter((state) => done(state)).length;
+  const [seenSubmitted, setSeenSubmitted] = useState(submittedCount);
+  useEffect(() => {
+    if (auto && submittedCount > seenSubmitted) onSubmitted();
+    setSeenSubmitted(submittedCount);
+  }, [submittedCount]);
+
   const submit = async () => {
     setSubmitError(null);
     if (masks) {
@@ -443,7 +513,7 @@ export function AnnotateSection({
       void store.flush(maskKeys);
       return;
     }
-    if (visible.some(({ problem }) => problem)) {
+    if (answerable.some(({ problem }) => problem)) {
       setShowMissing(true);
       setSubmitError(intl.formatMessage(messages.missing));
       return;
@@ -485,6 +555,16 @@ export function AnnotateSection({
     }
   }, [queued, masks, maskError]);
 
+  /**
+   * A task's card in the panel: bordered and spaced apart from the next, so it is plain where one
+   * annotation ends and the next starts; the task the number keys go to is outlined.
+   */
+  const taskCard = (isActive: boolean) =>
+    cn(
+      "relative flex flex-col gap-2 rounded-panel border bg-surface p-3",
+      isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
+    );
+
   /** A task answered as a field: its value, status, review, proposals and conflict. */
   const fieldBlock = (
     key: string,
@@ -492,6 +572,7 @@ export function AnnotateSection({
     values: Readonly<Record<string, unknown>>,
     context: FieldContext,
     targetId: string,
+    nested = false,
   ): ReactNode => {
     const state = slots.get(key);
     const status = state?.server?.status;
@@ -500,10 +581,14 @@ export function AnnotateSection({
     return (
       <div
         key={key}
-        className={cn(
-          "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
-          active === key ? "border-ash-500" : "border-transparent",
-        )}
+        className={
+          nested
+            ? cn(
+                "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
+                active === key ? "border-ash-500" : "border-transparent",
+              )
+            : taskCard(active === key)
+        }
         data-guide={`task-${task.id}`}
         data-active={active === key || undefined}
         onFocusCapture={() => hasKeys && onActivate(key)}
@@ -536,7 +621,8 @@ export function AnnotateSection({
           projectId={projectId}
         />
         {status && (
-          <div className="flex items-center gap-2">
+          // On a task's card the status sits on its top border, beside the task's name.
+          <div className={nested ? "flex items-center gap-2" : "absolute -top-2.5 end-3"}>
             <Badge tone={statusTones[status]} data-guide="annotation-status">
               {intl.formatMessage(statusMessages[status])}
             </Badge>
@@ -589,7 +675,7 @@ export function AnnotateSection({
         {resolveFields(tasks, regionValues, registry, inner)
           .filter((field) => field.visible)
           .map(({ field }) =>
-            fieldBlock(slotKey(field.id, id), field as Task, regionValues, inner, id),
+            fieldBlock(slotKey(field.id, id), field as Task, regionValues, inner, id, true),
           )}
       </section>
     );
@@ -600,7 +686,7 @@ export function AnnotateSection({
   return (
     <AnnotationServicesContext.Provider value={services}>
       <section
-        className="flex flex-col gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0"
+        className="flex flex-col gap-4 border-t border-line pt-3 first:border-t-0 first:pt-0"
         data-guide={`task-section-${section.level}`}
       >
         <h3 className="text-sm font-semibold">{heading}</h3>
@@ -623,10 +709,7 @@ export function AnnotateSection({
             return (
               <div
                 key={key}
-                className={cn(
-                  "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
-                  active === key ? "border-ash-500" : "border-transparent",
-                )}
+                className={taskCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
@@ -684,10 +767,7 @@ export function AnnotateSection({
             return (
               <div
                 key={key}
-                className={cn(
-                  "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
-                  active === key ? "border-ash-500" : "border-transparent",
-                )}
+                className={taskCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
@@ -766,23 +846,25 @@ export function AnnotateSection({
             >
               {saveState(states, masks)}
             </p>
-            <Button
-              variant="primary"
-              onPress={() => void submit()}
-              // Hidden tasks' drafts alone still make Submit worth pressing: it deletes them.
-              isDisabled={
-                submitting ||
-                queued ||
-                (toSubmit.length === 0 && toWithdraw.length === 0 && masks === null)
-              }
-              data-guide="submit-tasks"
-            >
-              <FormattedMessage
-                {...(allSubmitted && toSubmit.length === 0 && toWithdraw.length === 0
-                  ? messages.submitted
-                  : messages.submit)}
-              />
-            </Button>
+            {!auto && (
+              <Button
+                variant="primary"
+                onPress={() => void submit()}
+                // Hidden tasks' drafts alone still make Submit worth pressing: it deletes them.
+                isDisabled={
+                  submitting ||
+                  queued ||
+                  (toSubmit.length === 0 && toWithdraw.length === 0 && masks === null)
+                }
+                data-guide="submit-tasks"
+              >
+                <FormattedMessage
+                  {...(allSubmitted && toSubmit.length === 0 && toWithdraw.length === 0
+                    ? messages.submitted
+                    : messages.submit)}
+                />
+              </Button>
+            )}
           </div>
         )}
         {submitError && (

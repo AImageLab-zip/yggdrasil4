@@ -356,6 +356,9 @@ export function TaskPanel({
   // Members who do not review see the readers' opinions of a task with several readers (WP-81):
   // an annotator those of the items they submitted, a viewer all (the server decides).
   const seesOpinions = (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1);
+  // How answers become submitted (spec §6): automatically unless the manifest asks for Submit.
+  const submission = manifest?.settings?.submission === "explicit" ? "explicit" : "auto";
+  useEffect(() => session.setSubmission(submission), [session, submission]);
   const patientId = opened.patient?.id;
   const series = opened.series;
   const assets = useQuery({
@@ -1063,6 +1066,7 @@ export function TaskPanel({
         {sections.map((section) => (
           <AnnotateSection
             key={`${section.level}-${section.target.id}`}
+            submission={submission}
             projectId={project.id}
             section={section}
             heading={heading(section)}

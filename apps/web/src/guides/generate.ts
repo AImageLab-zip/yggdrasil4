@@ -319,7 +319,12 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       ...(canWrite ? [] : [message("workspace.readOnly")]),
     ]),
     ...perTask,
-    ...(canWrite ? step("submit-tasks", [message("workspace.submit")]) : []),
+    // Explicit submission has a Submit button; automatic submission tells where answers stand.
+    ...(canWrite
+      ? manifest.settings?.submission === "explicit"
+        ? step("submit-tasks", [message("workspace.submit")])
+        : step("save-state", [message("workspace.autoSubmit")])
+      : []),
     ...(canWrite
       ? step("next-item", [message("workspace.next", { key: NEXT_KEY.toUpperCase() })])
       : []),

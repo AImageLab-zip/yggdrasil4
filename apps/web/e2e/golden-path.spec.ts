@@ -338,7 +338,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
   });
 
   let seriesId = "";
-  await test.step("annotates: a classification, a box and a labelmap, then submits", async () => {
+  await test.step("annotates: a classification, a box and a labelmap, submitted as they are complete", async () => {
     seriesId = await openSeries(requester, projectId);
     const panel = requester.locator('[data-guide="workspace-task-panel"]');
     const patient = panel.locator('[data-guide="task-section-patient"]');
@@ -400,9 +400,9 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     }
     await expectNoViolations(requester);
 
-    await patient.locator('[data-guide="submit-tasks"]').click();
+    // Automatic submission (the default): no Submit button, complete answers are submitted.
+    await expect(panel.locator('[data-guide="submit-tasks"]')).toHaveCount(0);
     await expect(patient.locator('[data-guide="annotation-status"]')).toHaveText(["Submitted"]);
-    await series.locator('[data-guide="submit-tasks"]').click();
     await expect(
       series.locator('[data-guide="task-extent"] [data-guide="annotation-status"]'),
     ).toHaveText("Submitted");
