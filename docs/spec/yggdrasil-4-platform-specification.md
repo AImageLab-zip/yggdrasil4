@@ -598,6 +598,8 @@ Visual board: [Yggdrasil — Brand & UI sketch](https://claude.ai/artifact/2jktu
 | `guide-amber` | #F5A524 | #F5A524 | Walkthrough highlight and focus ring only |
 | Status | #1F9D55 ok, #D98E04 warn, #D93F3F error, #2F6FDB info | Same hues, lighter steps | Messages and badges |
 
+**Theme**: the app follows the system's light or dark setting unless the account menu sets Light or Dark (System is the default); each browser keeps its choice. The landing site follows the system.
+
 **Annotation label palette**: 12 saturated hues ordered for maximum separation on grey-scale images, avoiding red/green as the first pair: #E5484D, #0091FF, #FFB224, #8E4EC6, #30A46C, #F76808, #E93D82, #12A594, #FFE629, #5EB0EF, #A18072, #7CE2FE. Projects can override per label.
 
 **Type and layout**

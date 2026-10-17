@@ -4,6 +4,10 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { loadCatalogPlugins } from "./catalogPlugins.ts";
 import { registry } from "./plugins.ts";
+import { applyTheme } from "./theme.ts";
+
+// The theme chosen in this browser is on <html> before anything renders (no inline script: CSP).
+applyTheme();
 
 const root = document.getElementById("root");
 if (!root) {

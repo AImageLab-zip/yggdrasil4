@@ -30,6 +30,42 @@ test("devices page and About dialog have no axe violations", async ({ page }) =>
   await expectNoViolations(page);
 });
 
+test("the theme chosen in the account menu overrides the system's and survives a reload", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  await setUpKeys(page);
+  const html = page.locator("html");
+  await expect(html).not.toHaveAttribute("data-theme", /./);
+  const canvas = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).backgroundColor.replace(/\s/g, ""),
+    );
+  const light = await canvas();
+
+  await page.getByRole("button", { name: email }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitemradio", { name: "System" })).toBeChecked();
+  await menu.getByRole("menuitemradio", { name: "Dark" }).click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  expect(await canvas()).not.toBe(light);
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expectNoViolations(page);
+  // The sweep left the system in dark: back to light, which the dark choice still overrides.
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await canvas()).not.toBe(light);
+
+  await page.getByRole("button", { name: email }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "Dark" })).toBeChecked();
+  await menu.getByRole("menuitemradio", { name: "System" }).click();
+  await expect(html).not.toHaveAttribute("data-theme", /./);
+  expect(await canvas()).toBe(light);
+});
+
 test("key setup, unlock and security pages have no axe violations", async ({ page }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);

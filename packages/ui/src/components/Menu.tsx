@@ -1,10 +1,16 @@
+import { Check } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import {
+  Header,
   Popover,
   type PopoverProps,
   Menu as RACMenu,
   MenuItem as RACMenuItem,
   type MenuItemProps as RACMenuItemProps,
   type MenuProps as RACMenuProps,
+  MenuSection as RACMenuSection,
+  type MenuSectionProps as RACMenuSectionProps,
+  Separator,
 } from "react-aria-components";
 import { cn, type GuideProps, withClassName } from "../cn.ts";
 import { overlayClasses } from "./fields.ts";
@@ -32,11 +38,13 @@ export interface MenuItemProps<T> extends RACMenuItemProps<T>, GuideProps {
 export function MenuItem<T extends object>({
   danger = false,
   className,
+  children,
   ...props
 }: MenuItemProps<T>) {
   return (
     <RACMenuItem
       {...props}
+      textValue={props.textValue ?? (typeof children === "string" ? children : undefined)}
       className={withClassName(
         className,
         cn(
@@ -44,6 +52,45 @@ export function MenuItem<T extends object>({
           danger ? "text-error-fg" : "text-fg",
         ),
       )}
-    />
+    >
+      {(renderProps) => (
+        <>
+          {renderProps.selectionMode !== "none" && (
+            <Check aria-hidden className={renderProps.isSelected ? undefined : "invisible"} />
+          )}
+          {typeof children === "function" ? children(renderProps) : children}
+        </>
+      )}
+    </RACMenuItem>
+  );
+}
+
+export interface MenuSectionProps<T> extends Omit<RACMenuSectionProps<T>, "children">, GuideProps {
+  /** The section's visible heading, which names it. */
+  title: string;
+  children: ReactNode;
+}
+
+/**
+ * A titled group of a menu's items, after a separator. With `selectionMode`, its items show a
+ * check when selected (a choice among options, such as the theme).
+ */
+export function MenuSection<T extends object>({
+  title,
+  className,
+  children,
+  ...props
+}: MenuSectionProps<T>) {
+  const id = useId();
+  return (
+    <>
+      <Separator className="my-1 border-t border-line" />
+      <RACMenuSection {...props} aria-labelledby={id} className={className}>
+        <Header id={id} className="px-control-x py-1 text-xs font-semibold text-fg-muted">
+          {title}
+        </Header>
+        {children}
+      </RACMenuSection>
+    </>
   );
 }

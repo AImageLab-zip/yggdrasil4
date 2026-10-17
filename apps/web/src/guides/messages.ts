@@ -14,7 +14,7 @@ const pageTours = defineMessages({
   "guide.app.account": {
     id: "guide.app.account",
     defaultMessage:
-      "Your account: devices, passkeys, security, locking the keys, the language and signing out.",
+      "Your account: devices, passkeys, security, locking the keys, the language, signing out and the theme (system, light or dark).",
   },
   "guide.app.about": {
     id: "guide.app.about",

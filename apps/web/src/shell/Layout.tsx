@@ -1,6 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
-import { Button, buttonClasses, Lockup, Logo, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import {
+  Button,
+  buttonClasses,
+  Lockup,
+  Logo,
+  Menu,
+  MenuItem,
+  MenuSection,
+  MenuTrigger,
+} from "@yggdrasil/ui";
 import {
   ChevronDown,
   CircleUser,
@@ -20,6 +29,7 @@ import { GuideButton, GuideOffer } from "../guides/GuideContext.tsx";
 import { LOCALE_NAMES, useLocale } from "../i18n/index.ts";
 import { otherLocale, useChooseLocale } from "../i18n/LocaleSwitch.tsx";
 import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
+import { chooseTheme, THEMES, type Theme, useTheme } from "../theme.ts";
 import { AboutButton } from "./AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "./Credit.tsx";
 import { LegalLinks } from "./LegalLinks.tsx";
@@ -34,6 +44,13 @@ const messages = defineMessages({
   lock: { id: "shell.lock", defaultMessage: "Lock" },
   signOut: { id: "shell.signOut", defaultMessage: "Sign out" },
   console: { id: "shell.console", defaultMessage: "Console" },
+  theme: { id: "shell.theme", defaultMessage: "Theme" },
+});
+
+const themeNames = defineMessages({
+  system: { id: "shell.theme.system", defaultMessage: "System" },
+  light: { id: "shell.theme.light", defaultMessage: "Light" },
+  dark: { id: "shell.theme.dark", defaultMessage: "Dark" },
 });
 
 const languageMessage = defineMessage<{ language: string }>({
@@ -42,7 +59,7 @@ const languageMessage = defineMessage<{ language: string }>({
 });
 
 /**
- * The signed-in account's menu: devices, passkeys, security, lock, the language and sign-out. `compact` shows an
+ * The signed-in account's menu: devices, passkeys, security, lock, the language, sign-out and the theme. `compact` shows an
  * icon in place of the email address; so does a phone-width screen.
  */
 export function AccountMenu({ compact = false }: { compact?: boolean }) {
@@ -54,6 +71,7 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const locale = useLocale();
   const chooseLocale = useChooseLocale();
   const nextLocale = otherLocale(locale);
+  const theme = useTheme();
 
   const onAction = async (key: Key) => {
     if (key === "language") chooseLocale(nextLocale);
@@ -117,6 +135,24 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
           <LogOut aria-hidden />
           <FormattedMessage {...messages.signOut} />
         </MenuItem>
+        <MenuSection
+          title={intl.formatMessage(messages.theme)}
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[`theme-${theme}`]}
+          onSelectionChange={(keys) => {
+            const [key] = [...(keys === "all" ? [] : keys)];
+            const next = String(key ?? "").replace(/^theme-/, "");
+            if (THEMES.includes(next as Theme)) chooseTheme(next as Theme);
+          }}
+          data-guide="menu-theme"
+        >
+          {THEMES.map((id) => (
+            <MenuItem key={id} id={`theme-${id}`} textValue={intl.formatMessage(themeNames[id])}>
+              <FormattedMessage {...themeNames[id]} />
+            </MenuItem>
+          ))}
+        </MenuSection>
       </Menu>
     </MenuTrigger>
   );

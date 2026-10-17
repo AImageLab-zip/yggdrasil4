@@ -48,6 +48,8 @@ export {
   MenuItem,
   type MenuItemProps,
   type MenuProps,
+  MenuSection,
+  type MenuSectionProps,
   MenuTrigger,
 } from "./components/Menu.tsx";
 export { Meter, type MeterProps, type MeterTone, meterTone } from "./components/Meter.tsx";
