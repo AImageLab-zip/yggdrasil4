@@ -186,3 +186,28 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
   await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
   expect((await exported()).equals(Buffer.from(text))).toBe(true);
 });
+
+test("a shell shows its setup and members only; other pages say to finish setup first", async ({
+  browser,
+}) => {
+  const project = await FreshProject.createShell("setup-first");
+  const page = await openWizard(browser, project);
+  await page.goto(`/projects/${project.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: project.title })).toBeVisible();
+  await expect(page.locator('[data-guide="project-setup"]')).toBeVisible();
+  await expect(page.locator('[data-guide="project-members"]')).toBeVisible();
+  for (const anchor of ["export", "snapshots", "workspace", "upload", "processors"]) {
+    await expect(page.locator(`[data-guide="project-${anchor}"]`)).toHaveCount(0);
+  }
+  for (const path of ["export", "workspace", "upload", "statistics", "key-changes"]) {
+    await page.goto(`/projects/${project.id}/${path}`);
+    await expect(page.getByRole("heading", { name: "Finish setup first" })).toBeVisible();
+    await expect(page.getByText("log was not verified")).toHaveCount(0);
+  }
+  await page.getByRole("link", { name: "Set up the project" }).click();
+  await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+  await page.goto(`/projects/${project.id}/members`);
+  await expect(page.getByRole("grid", { name: "Project members" })).toBeVisible();
+  await expect(page.getByText("log was not verified")).toHaveCount(0);
+  await expectNoViolations(page);
+});

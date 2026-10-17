@@ -13,14 +13,34 @@ import {
   Outlet,
   redirect,
 } from "@tanstack/react-router";
+import type { ComponentType } from "react";
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
 import { parseJobsSearch } from "./processors/search.ts";
+import type { ProjectStatus } from "./projects/data.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
+
+/**
+ * A project page that needs an active project: while the project is still set up (spec §8), the
+ * page shows "Finish setup first" instead (`setupGated`). Key changes need a genesis record only.
+ */
+function gatedPage<K extends string>(
+  load: () => Promise<Record<K, ComponentType>>,
+  name: K,
+  statuses?: ReadonlySet<ProjectStatus>,
+) {
+  return lazyRouteComponent(async () => {
+    // The gate imports the project data module, which the entry chunk must not load eagerly.
+    const [{ setupGated }, page] = await Promise.all([import("./projects/SetupFirst.tsx"), load()]);
+    return { [name]: setupGated(page[name], statuses) } as Record<K, ComponentType>;
+  }, name);
+}
+
+const SHELL: ReadonlySet<ProjectStatus> = new Set(["shell"]);
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -126,7 +146,7 @@ const processorsRoute = createRoute({
   path: "projects/$projectId/processors",
   validateSearch: parseJobsSearch,
 
-  component: lazyRouteComponent(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
+  component: gatedPage(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
 });
 
 /** A project's exports, for admins (spec §14); `snapshot` opens a new export of one (WP-96). */
@@ -135,35 +155,35 @@ const exportRoute = createRoute({
   path: "projects/$projectId/export",
   validateSearch: (search: Record<string, unknown>): { snapshot?: string } =>
     typeof search.snapshot === "string" ? { snapshot: search.snapshot } : {},
-  component: lazyRouteComponent(() => import("./pages/Export.tsx"), "ExportPage"),
+  component: gatedPage(() => import("./pages/Export.tsx"), "ExportPage"),
 });
 
 /** A project's dataset snapshots, for admins (WP-96). */
 const snapshotsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/snapshots",
-  component: lazyRouteComponent(() => import("./pages/Snapshots.tsx"), "SnapshotsPage"),
+  component: gatedPage(() => import("./pages/Snapshots.tsx"), "SnapshotsPage"),
 });
 
 /** A project's statistics, computed in the browser (WP-82). */
 const statisticsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/statistics",
-  component: lazyRouteComponent(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
+  component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
 });
 
 /** A project's key changes, for every member (WP-107). */
 const keyChangesRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/key-changes",
-  component: lazyRouteComponent(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage"),
+  component: gatedPage(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage", SHELL),
 });
 
 /** Annotations and answers manifest edits archived (WP-95). */
 const archiveRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/archive",
-  component: lazyRouteComponent(() => import("./pages/Archive.tsx"), "ArchivePage"),
+  component: gatedPage(() => import("./pages/Archive.tsx"), "ArchivePage"),
 });
 
 /**
@@ -188,14 +208,14 @@ const workspaceRoute = createRoute({
       ...(form && { form }),
     };
   },
-  component: lazyRouteComponent(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
+  component: gatedPage(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
 });
 
 /** Uploading data to a project (spec §7). */
 const uploadRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/upload",
-  component: lazyRouteComponent(() => import("./pages/Upload.tsx"), "UploadPage"),
+  component: gatedPage(() => import("./pages/Upload.tsx"), "UploadPage"),
 });
 
 const projectSetupRoute = createRoute({

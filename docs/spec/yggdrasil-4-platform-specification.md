@@ -393,6 +393,8 @@ There are no passwords and nothing else to remember. **Signing in takes an email
 8. **Guides**: review auto-generated walkthroughs; add written annotation guidelines per task.
 9. **Review and publish**: a summary plus the manifest JSON, downloadable as a reusable template.
 
+Until the project is active (section 8), it offers only its home, Members and the wizard; any other project page, reached by its address, says to finish the setup first and links to it.
+
 After data exists, the manifest is still editable, but changes are versioned and checked: removing a label that 120 annotations use is blocked unless the admin archives or migrates them.
 
 **Manifest excerpt**

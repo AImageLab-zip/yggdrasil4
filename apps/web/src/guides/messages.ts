@@ -248,6 +248,16 @@ const pageTours = defineMessages({
     defaultMessage:
       "Choose two snapshots: what the later one added, removed or holds at another revision, by kind and by task.",
   },
+  "guide.setupFirst.page": {
+    id: "guide.setupFirst.page",
+    defaultMessage:
+      "This page works once the project is active. Until then, a project has only its home, its members and its setup.",
+  },
+  "guide.setupFirst.links": {
+    id: "guide.setupFirst.links",
+    defaultMessage:
+      "Admins continue the setup from here; the project home lists what is still missing.",
+  },
   "guide.keyChanges.page": {
     id: "guide.keyChanges.page",
     defaultMessage:

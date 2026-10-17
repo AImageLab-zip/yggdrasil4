@@ -1,0 +1,21 @@
+{
+  "id": "setup-first",
+  "steps": [
+    {
+      "anchor": "setup-first",
+      "body": [
+        {
+          "message": "guide.setupFirst.page"
+        }
+      ]
+    },
+    {
+      "anchor": "setup-first-links",
+      "body": [
+        {
+          "message": "guide.setupFirst.links"
+        }
+      ]
+    }
+  ]
+}

@@ -37,6 +37,7 @@ import setupProcessors from "./tours/setup.processors.json";
 import setupReview from "./tours/setup.review.json";
 import setupStructure from "./tours/setup.structure.json";
 import setupTasks from "./tours/setup.tasks.json";
+import setupFirst from "./tours/setup-first.json";
 import signIn from "./tours/sign-in.json";
 import snapshots from "./tours/snapshots.json";
 import statistics from "./tours/statistics.json";
@@ -75,6 +76,7 @@ export const TOURS = {
   projects: projects as Tour,
   request: request as Tour,
   security: security as Tour,
+  "setup-first": setupFirst as Tour,
   "setup.basics": setupBasics as Tour,
   "setup.guides": setupGuides as Tour,
   "setup.keys": setupKeys as Tour,

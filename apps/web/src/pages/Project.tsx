@@ -525,7 +525,7 @@ export function ProjectPage() {
               <FormattedMessage {...messages.archive} />
             </Link>
           )}
-          {data.membership?.permissions.includes("data.export") && (
+          {hasData && data.membership?.permissions.includes("data.export") && (
             <Link
               to="/projects/$projectId/export"
               params={{ projectId }}
@@ -536,7 +536,8 @@ export function ProjectPage() {
               <FormattedMessage {...messages.export} />
             </Link>
           )}
-          {data.membership?.permissions.includes("data.export") &&
+          {hasData &&
+            data.membership?.permissions.includes("data.export") &&
             (data.manifestVersion ?? 0) > 0 && (
               <Link
                 to="/projects/$projectId/snapshots"
