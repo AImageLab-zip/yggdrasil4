@@ -1,5 +1,9 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.3.0 (17 October 2026)
+
+- **`ModalityPlugin.layoutsFor`** (optional): the layouts that can show a series of the given assets. The viewer shell's layout switch offers only those and falls back to the first when the manifest's layout is not among them. The built-in volume plugin leaves out `stack` for NIfTI and NRRD series, which the stack viewer cannot show.
+
 ## 1.2.0 (15 October 2026)
 
 - **`ScanResult.rejected[].detail`** (optional): what the plugin's reader said about a file it leaves out, in English, for the host's logs. The web app logs each left-out file with it, and the `ygg` command line prints it next to the reason; the built-in plugins give it whenever reading a file threw, and mark an error that is not a de-identification error `unexpected` (a defect, or a read that failed).

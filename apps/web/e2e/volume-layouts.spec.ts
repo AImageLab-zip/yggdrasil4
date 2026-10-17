@@ -1,0 +1,57 @@
+/**
+ * Layouts suited to the series (plugin API 1.3.0, `layoutsFor`): a NIfTI volume is one file the
+ * stack viewer cannot page through, so its series offers no `stack` layout, and a manifest entry
+ * whose default layout is `stack` opens it in the first layout that suits it (MPR).
+ */
+import { gzipSync } from "node:zlib";
+import { expect, test } from "@playwright/test";
+import { orientationPhantom } from "../../../scripts/seed/synthetic.ts";
+import { FreshProject } from "./fresh.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "mr",
+      plugin: "ygg.volume@1",
+      name: "MR",
+      formats: ["dicom", "nifti"],
+      deid: { profile: "ps3.15-basic" },
+      layout: "stack",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [],
+});
+
+test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+
+test("a NIfTI series offers no stack layout and opens in MPR", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { project, sites } = await FreshProject.createActive("layouts", MANIFEST, ["Modena"]);
+  const { series } = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "LAY-001",
+    "mr",
+    "ygg.volume@1",
+  );
+  await project.uploadAsset(series, gzipSync(orientationPhantom("sform-las")), {
+    kind: "asset",
+    format: "nifti",
+    mediaType: "application/gzip",
+  });
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await unlockHere(page);
+
+  const viewer = page.locator('[data-guide="volume-viewer"]');
+  await expect(viewer).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+  await expect(viewer).toHaveAttribute("data-layout", "mpr");
+  const layouts = page.locator('[data-guide="viewer-layouts"]');
+  await expect(layouts.getByRole("radio")).toHaveText(["mpr", "plane", "mpr-3d"]);
+  await expect(page.locator('[data-guide="stack-viewer"]')).toHaveCount(0);
+  await expect(page.getByText(/This viewer shows DICOM/)).toHaveCount(0);
+});

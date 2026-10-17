@@ -25,6 +25,13 @@ export interface ModalityPlugin {
   readonly ingest?: () => Worker;
   /** Viewer components by layout ID from `descriptor.layouts` (WP-20, WP-23). */
   readonly viewers?: Readonly<Record<string, ComponentType<ViewerProps>>>;
+  /**
+   * The layouts that can show a series of these assets (since 1.3.0), from `descriptor.layouts`:
+   * the viewer shell offers only those, and falls back to the first when the manifest's layout is
+   * not one of them (a stack of 2D images cannot show a NIfTI volume). Without it, or while a
+   * series has no assets yet, every layout with a viewer is offered.
+   */
+  readonly layoutsFor?: (assets: readonly ViewerAsset[]) => readonly string[];
   /** Hanging protocols by ID from `descriptor.hangingProtocols` (WP-24). */
   readonly hangingProtocols?: Readonly<Record<string, HangingProtocol>>;
   /** Format adapters for export. Export is Phase 2; nothing implements this yet. */

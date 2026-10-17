@@ -3,7 +3,7 @@
  * the page chrome; a plugin renders these components from inside its viewer and they appear in
  * the shell's zones (through portals, so they keep the plugin's React context).
  */
-import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
 import { type ReactNode, useId, useState } from "react";
@@ -70,9 +70,15 @@ export function SidePanel({ title, children, "data-guide": guide }: SidePanelPro
   );
 }
 
-/** The layouts of `plugin` that it has a viewer component for, in descriptor order. */
-export function viewerLayouts(plugin: ModalityPlugin): string[] {
-  return (plugin.descriptor.layouts ?? []).filter((layout) => plugin.viewers?.[layout]);
+/**
+ * The layouts of `plugin` that it has a viewer component for, in descriptor order; with the
+ * series' `assets`, only those the plugin says can show them (`layoutsFor`).
+ */
+export function viewerLayouts(plugin: ModalityPlugin, assets?: readonly ViewerAsset[]): string[] {
+  const all = (plugin.descriptor.layouts ?? []).filter((layout) => plugin.viewers?.[layout]);
+  if (!assets?.length || !plugin.layoutsFor) return all;
+  const suited = new Set(plugin.layoutsFor(assets));
+  return all.filter((layout) => suited.has(layout));
 }
 
 export interface ViewerSlotProps {
@@ -105,7 +111,7 @@ export function ViewerSlot({
 }: ViewerSlotProps) {
   const intl = useIntl();
   const { shared } = useViewerCell();
-  const layouts = viewerLayouts(plugin);
+  const layouts = viewerLayouts(plugin, data.assets);
   const [chosen, setChosen] = useState<string>();
   const layout = [chosen, preferred, layouts[0]].find(
     (candidate) => candidate !== undefined && layouts.includes(candidate),

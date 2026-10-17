@@ -26,6 +26,11 @@ export const volume: ModalityPlugin = {
       name: "ygg.volume ingest",
     }),
   viewers: { mpr: VolumeViewer, stack: StackViewer, plane: VolumeViewer, "mpr-3d": VolumeViewer },
+  // The stack viewer shows DICOM slices; a NIfTI or NRRD file is one volume it cannot page through.
+  layoutsFor: (assets) =>
+    (descriptor.layouts ?? []).filter(
+      (layout) => layout !== "stack" || assets.every(({ meta }) => meta.format === "dicom"),
+    ),
   previewSamples: volumeSamples,
   hangingProtocols: {
     single: { rows: 1, columns: 1, cells: [{}] },

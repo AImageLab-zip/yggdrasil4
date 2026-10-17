@@ -373,6 +373,36 @@ describe("ViewerSlot", () => {
     expect(document.querySelector('[data-guide="points-tools"]')).toBeNull();
   });
 
+  test("offers only the layouts the plugin says suit the series' assets", () => {
+    const suited: ModalityPlugin = {
+      ...plugin,
+      layoutsFor: (assets) =>
+        assets.every(({ meta }) => meta.format === "dicom") ? ["mpr", "stack"] : ["mpr"],
+    };
+    const asset = (format: string) => ({
+      id: format,
+      meta: { kind: "asset" as const, format, mediaType: "application/octet-stream" },
+    });
+    const slot = (format: string) => (
+      <Shell>
+        <ViewerSlot
+          plugin={suited}
+          target={{ kind: "series", id: "s1" }}
+          data={{ ...NO_DATA, assets: [asset(format)] }}
+          layout="stack"
+          fallback="none"
+        />
+      </Shell>
+    );
+    const { rerender } = renderShell(slot("dicom"));
+    expect(screen.getByRole("main").textContent).toContain("stack viewer");
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["mpr", "stack"]);
+    // A NIfTI file: no stack, and the manifest's stack falls back to the first suited layout.
+    rerender(<IntlProvider locale="en">{slot("nifti")}</IntlProvider>);
+    expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
+    expect(screen.getByRole("main").textContent).toContain("mpr viewer");
+  });
+
   test("falls back to the first layout, and to the fallback without viewers", () => {
     const single: ModalityPlugin = {
       descriptor: descriptor(["single"]),
