@@ -40,7 +40,7 @@ from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects import log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
-from ygg_api.projects.models import LogRecord, ManifestVersion, Project
+from ygg_api.projects.models import LogRecord, ManifestVersion, Project, Site
 from ygg_api.schema import ApiModel
 
 MAX_MANIFEST_CHARS = 1_000_000
@@ -544,6 +544,13 @@ async def publish_manifest(
     if problems := schema_problems(document):
         raise _invalid(problems)
     latest = project.manifest_version or 0
+    if not latest and not await db.scalar(
+        select(func.count()).select_from(Site).where(Site.project_id == project.id)
+    ):
+        # Every upload names a site (spec §11): a project without one could never take data.
+        raise ProblemError(
+            409, "site-required", "Add at least one site before publishing the first manifest."
+        )
     problems = rule_problems(document, latest_version=latest, epoch=project.epoch)
     previous = None
     if latest:

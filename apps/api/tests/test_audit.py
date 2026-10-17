@@ -51,7 +51,7 @@ async def test_chains_verify(
     superadmin: httpx2.AsyncClient,
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
-    setup = await new_project()
+    setup = await new_project(site=False)
     reason = EncryptedText(enc=b"\x02" * 40, id=uuid.uuid7(), epoch=1)
     async with sessionmaker() as db:
         await audit.append(

@@ -95,7 +95,7 @@ async def test_non_members_see_nothing(new_project: NewProject, sign_in: SignIn)
 async def test_admin_updates_public_and_encrypted_fields(
     new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
-    setup = await new_project()
+    setup = await new_project(site=False)
     changed = await setup.admin.patch(setup.url, json={"title": "New", "summary": "S"})
     assert changed.status_code == 200
     assert (changed.json()["title"], changed.json()["summary"]) == ("New", "S")
@@ -127,7 +127,7 @@ async def test_admin_declares_before_keying(
     sign_in: SignIn,
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
-    setup = await new_project(genesis=False)
+    setup = await new_project(genesis=False, site=False)
     url = f"{setup.url}/declarations"
     both = {"anonymization": True, "unrecoverableData": True}
     for partial in ({"anonymization": True}, {**both, "unrecoverableData": False}, {}):
@@ -202,7 +202,7 @@ async def test_status_gates_routes(
 async def test_sites(
     new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
-    setup = await new_project()
+    setup = await new_project(site=False)
     sites = f"{setup.url}/sites"
     modena = (await setup.admin.post(sites, json={"name": "Modena"})).json()
     assert modena["name"] == "Modena" and modena["contact"] is None
@@ -238,7 +238,7 @@ async def test_sites(
     assert (await setup.admin.delete(f"{sites}/{bologna_id}")).status_code == 404
 
     # A site of another project is not found here.
-    other = await new_project()
+    other = await new_project(site=False)
     foreign = (await other.admin.post(f"{other.url}/sites", json={"name": "Elsewhere"})).json()
     assert (
         await setup.admin.patch(f"{sites}/{foreign['id']}", json={"name": "x"})

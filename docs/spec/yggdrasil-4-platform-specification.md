@@ -387,14 +387,14 @@ The manifest entry of a processor picks one of the triggers its descriptor suppo
 **The wizard writes the manifest, and the manifest decides everything users will see.** Each step edits one part of the manifest, with a live preview of the resulting upload form and viewer. Admins can also start from a template or import a manifest JSON.
 
 1. **Request and approval** (hosted): the requester fills in the landing-page form, a superadmin approves, and the requester becomes project admin. On-prem, a superadmin creates projects directly.
-2. **Basics**: name, public summary, sites, retention period, ethics approval reference, the anonymization declaration, and an acknowledgement that data is unrecoverable if every admin loses access (section 8). The project keypair is generated here, in the admin's browser.
+2. **Basics**: name, public summary, sites (a project resource, not part of the manifest: saved as soon as they change, with no new version; every upload names its site, so publishing the first version needs at least one, which the server checks too), retention period, ethics approval reference, the anonymization declaration, and an acknowledgement that data is unrecoverable if every admin loses access (section 8). The project keypair is generated here, in the admin's browser.
 3. **Data structure**: patient-level clinical form (form builder), study timepoints (baseline, follow-up, post-op), and required series per study ("each study needs T1, T1c, T2, FLAIR").
 4. **Modalities**: pick from the catalog, grouped by category, with search. Per modality: accepted formats, de-identification options, default layout and hanging protocol.
 5. **Annotation tasks**: add tasks from the annotation-type catalog, bind each to a modality and level, define labels (name, colour, ontology code, example images), required or optional, readers per item, review workflow, show-if rules.
 6. **Processors** (optional, editable later): add an entry from a descriptor file or pick one the installation's catalog offers (section 10), set triggers and access; register it once the manifest is published.
 7. **Members**: invite by email, assign roles, scope to sites.
 8. **Guides**: review auto-generated walkthroughs; add written annotation guidelines per task.
-9. **Review and publish**: a summary plus the manifest JSON, downloadable as a reusable template.
+9. **Review and publish**: a summary plus the manifest JSON, downloadable as a reusable template. A missing site blocks the first version; a missing ethics approval reference or a manifest without annotation tasks are warnings only.
 
 Until the project is active (section 8), it offers only its home, Members and the wizard; any other project page, reached by its address, says to finish the setup first and links to it.
 

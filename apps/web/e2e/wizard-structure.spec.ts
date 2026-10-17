@@ -483,6 +483,10 @@ test("with the switch on, names are published encrypted and members read them", 
   await page.getByRole("button", { name: "Start from a template" }).click();
   await page.getByRole("menuitem", { name: "Dermatology photo classification" }).click();
   await toggle(page.locator("main"), "Encrypt names and guidelines with the project key", true);
+  // The first version needs a site.
+  await page.getByRole("textbox", { name: "New site" }).fill("Modena");
+  await page.getByRole("button", { name: "Add site" }).click();
+  await expect(page.locator('[data-guide="wizard-site"]')).toHaveText("Modena");
 
   await goToStep(page, "keys", "Declarations and keys");
   for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {

@@ -105,6 +105,17 @@ const messages = defineMessages({
   },
   site: { id: "upload.site", defaultMessage: "Site" },
   pickSite: { id: "upload.pickSite", defaultMessage: "Choose the site this data comes from." },
+  noSites: {
+    id: "upload.noSites",
+    defaultMessage:
+      "The project has no site yet, and every upload names the site its data comes from. Ask a project admin to add one.",
+  },
+  noSitesAdmin: {
+    id: "upload.noSitesAdmin",
+    defaultMessage:
+      "The project has no site yet, and every upload names the site its data comes from. Add one in the setup's Basics step; it applies at once, with no new manifest version.",
+  },
+  addSite: { id: "upload.addSite", defaultMessage: "Add a site in Basics" },
   files: { id: "upload.files", defaultMessage: "Files" },
   drop: { id: "upload.drop", defaultMessage: "Drop files or folders here." },
   dropLabel: { id: "upload.dropLabel", defaultMessage: "Files to upload" },
@@ -480,6 +491,26 @@ function ProjectUpload({ project }: { project: Project }) {
       <p role="status" className="text-sm text-fg-muted">
         <FormattedMessage {...messages.loading} />
       </p>
+    );
+  } else if (sites.data.length === 0) {
+    // Every upload names its site: without one there is nothing to pick.
+    const canSetUp = !!project.membership?.permissions.includes("manifest.edit");
+    body = (
+      <div className="flex flex-col items-start gap-2" data-guide="upload-no-sites">
+        <p role="status" className="text-sm">
+          <FormattedMessage {...(canSetUp ? messages.noSitesAdmin : messages.noSites)} />
+        </p>
+        {canSetUp && (
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: project.id }}
+            search={{ step: "basics" }}
+            className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...messages.addSite} />
+          </Link>
+        )}
+      </div>
     );
   } else {
     body = (

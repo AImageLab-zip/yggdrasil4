@@ -274,7 +274,9 @@ async def new_project(
     sign_in: SignIn,
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> NewProject:
-    async def run(*, genesis: bool = True, **fields: Any) -> ProjectSetup:
+    async def run(*, genesis: bool = True, site: bool = True, **fields: Any) -> ProjectSetup:
+        """A project with its genesis record and, unless `site` is false, a site named "Main"
+        (publishing the first manifest needs one)."""
         admin, signed_in = await sign_in()
         admin_id = uuid.UUID(signed_in["user"]["id"])
         body = {
@@ -305,6 +307,9 @@ async def new_project(
             )
             posted = await admin.post(f"{setup.url}/genesis", json=record)
             assert posted.status_code == 201, posted.text
+        if site:
+            added = await admin.post(f"{setup.url}/sites", json={"name": "Main"})
+            assert added.status_code == 201, added.text
         return setup
 
     return run

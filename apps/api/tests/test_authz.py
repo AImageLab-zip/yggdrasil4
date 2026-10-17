@@ -264,7 +264,7 @@ async def test_site_scope(
 async def test_state_transitions(
     new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
-    setup = await new_project()
+    setup = await new_project(site=False)
     S = ProjectStatus
 
     async def move(to: ProjectStatus, *, instance: bool = False) -> str:

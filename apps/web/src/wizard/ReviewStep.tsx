@@ -88,7 +88,22 @@ const messages = defineMessages({
   toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
   unchanged: {
     id: "wizard.review.unchanged",
-    defaultMessage: "The draft does not change the published version yet.",
+    defaultMessage:
+      "The draft does not change the published manifest yet. Sites are not part of it: changes to them already apply.",
+  },
+  siteNeeded: {
+    id: "wizard.review.siteNeeded",
+    defaultMessage: "Add at least one site: every upload names the site its data comes from.",
+  },
+  siteFirst: { id: "wizard.review.siteFirst", defaultMessage: "Add a site first." },
+  noEthics: {
+    id: "wizard.review.noEthics",
+    defaultMessage: "No ethics approval reference. Add it if the project has one.",
+  },
+  noTasks: {
+    id: "wizard.review.noTasks",
+    defaultMessage:
+      "No annotation tasks: members can upload and view data, with nothing to annotate yet.",
   },
   checking: {
     id: "wizard.review.checking",
@@ -315,8 +330,47 @@ function Changes({ wizard }: { wizard: WizardState }) {
   );
 }
 
+/**
+ * Whether the first version still waits for a site (spec §11): every upload names one, so the
+ * server refuses to publish version 1 of a project without sites.
+ */
+function useSiteNeeded(wizard: WizardState): boolean {
+  const sites = useQuery({ ...sitesQuery(wizard.project.id), enabled: !wizard.published });
+  return !wizard.published && sites.data?.length === 0;
+}
+
+/** Things worth a second look that do not block publishing. */
+function Warnings({ wizard }: { wizard: WizardState }) {
+  const manifest = parseManifest(wizard.text);
+  const settings = (manifest?.settings ?? {}) as Record<string, unknown>;
+  const tasks = Array.isArray(manifest?.tasks) ? manifest.tasks.length : 0;
+  const warnings = [
+    ...(settings.ethicsReference === undefined ? [["noEthics", "basics"] as const] : []),
+    ...(tasks === 0 ? [["noTasks", "tasks"] as const] : []),
+  ];
+  if (warnings.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-1 text-sm" data-guide="wizard-warnings">
+      {warnings.map(([warning, step]) => (
+        <li key={warning} className="flex flex-wrap gap-x-2 text-warn-fg">
+          <FormattedMessage {...messages[warning]} />
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: wizard.project.id }}
+            search={{ step }}
+            className="rounded-control underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...stepMessages[step]} />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Problems({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
+  const siteNeeded = useSiteNeeded(wizard);
   // Refusals of an earlier attempt are listed with the publish button.
   const problems = wizard.problems.filter(blocksPublishing);
   const byStep = STEPS.map((step) => ({
@@ -325,6 +379,20 @@ function Problems({ wizard }: { wizard: WizardState }) {
   })).filter(({ step, count }) => count > 0 && step !== "review");
   return (
     <Section title={intl.formatMessage(messages.problemsTitle)} guide="wizard-problems">
+      {siteNeeded && (
+        <p className="flex flex-wrap gap-x-2 text-sm text-error-fg" data-guide="wizard-site-needed">
+          <FormattedMessage {...messages.siteNeeded} />
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: wizard.project.id }}
+            search={{ step: "basics" }}
+            className="rounded-control underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...stepMessages.basics} />
+          </Link>
+        </p>
+      )}
+      <Warnings wizard={wizard} />
       {problems.length === 0 ? (
         <Notice tone="ok">
           <FormattedMessage {...messages.noProblems} />
@@ -404,6 +472,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const ready = (wizard.published || wizard.declared) && project.epoch > 0;
   const unchanged =
     wizard.editing && wizard.base !== undefined && !hasChanges(wizard.base, wizard.text);
+  const siteNeeded = useSiteNeeded(wizard);
   return (
     <Section title={intl.formatMessage(messages.publishTitle)} guide="wizard-publish">
       {wizard.readOnly ? (
@@ -425,6 +494,11 @@ function Publish({ wizard }: { wizard: WizardState }) {
               <FormattedMessage {...messages.fixFirst} />
             </p>
           )}
+          {ready && blocking.length === 0 && siteNeeded && (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.siteFirst} />
+            </p>
+          )}
           {unchanged && (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.unchanged} />
@@ -442,7 +516,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
           )}
           <Button
             variant="primary"
-            isDisabled={!ready || blocking.length > 0 || unchanged}
+            isDisabled={!ready || blocking.length > 0 || unchanged || siteNeeded}
             isPending={send.isPending}
             onPress={() => send.mutate()}
             data-guide="manifest-publish"

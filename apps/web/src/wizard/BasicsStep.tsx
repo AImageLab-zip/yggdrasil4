@@ -73,9 +73,12 @@ const messages = defineMessages({
   sitesText: {
     id: "wizard.basics.sitesText",
     defaultMessage:
-      "Centres that contribute data. Members can be limited to one site; site names are plaintext.",
+      "Centres that contribute data. Every upload names its site, so the first version needs at least one. Members can be limited to one site; site names are plaintext. Sites are saved as soon as you add or remove them, and need no new manifest version.",
   },
-  noSites: { id: "wizard.basics.noSites", defaultMessage: "No sites yet." },
+  noSites: {
+    id: "wizard.basics.noSites",
+    defaultMessage: "No sites yet. Add at least one before publishing.",
+  },
   siteName: { id: "wizard.basics.siteName", defaultMessage: "New site" },
   addSite: { id: "wizard.basics.addSite", defaultMessage: "Add site" },
   settingsTitle: { id: "wizard.basics.settingsTitle", defaultMessage: "Retention and ethics" },

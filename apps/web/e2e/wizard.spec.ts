@@ -143,6 +143,64 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expect(events.getByRole("row").filter({ hasText: "project.declare" })).toContainText("You");
 });
 
+test("the first version needs a site; ethics and tasks are warnings; upload explains a missing site", async ({
+  browser,
+}) => {
+  const project = await FreshProject.createShell("sites");
+  const page = await openWizard(browser, project);
+  await page.getByRole("button", { name: "Start from a template" }).click();
+  await page.getByRole("menuitem", { name: "Clinical forms only" }).click();
+  // Basics counts the missing site.
+  await expect(page.locator('[data-guide="wizard-step-basics"]')).toContainText(/Basics1 /);
+  await goToStep(page, "keys", "Declarations and keys");
+  for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
+    await page.getByText(name).click();
+  }
+  await page.getByRole("button", { name: "Record declarations" }).click();
+  await page.getByRole("button", { name: "Create the project key" }).click();
+  await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
+
+  await goToStep(page, "review", "Review and publish");
+  await expect(page.locator('[data-guide="wizard-site-needed"]')).toContainText(
+    "Add at least one site",
+  );
+  await expect(page.locator('[data-guide="wizard-warnings"]')).toContainText(
+    "No ethics approval reference",
+  );
+  await expect(page.getByRole("button", { name: "Publish version 1" })).toBeDisabled();
+  await expectNoViolations(page);
+  await page.locator('[data-guide="wizard-site-needed"]').getByRole("link").click();
+  await expect(page.locator('[data-guide="wizard-sites"]')).toContainText("need no new manifest");
+  await page.getByRole("textbox", { name: "New site" }).fill("Modena");
+  await page.getByRole("button", { name: "Add site" }).click();
+  await expect(page.locator('[data-guide="wizard-site"]')).toHaveText("Modena");
+  await goToStep(page, "review", "Review and publish");
+  await expect(page.locator('[data-guide="wizard-site-needed"]')).toHaveCount(0);
+  // Warnings do not block publishing.
+  await expect(page.getByRole("button", { name: "Publish version 1" })).toBeEnabled();
+
+  // An active project whose only site is gone: the upload page says why and where to add one.
+  const { project: active, sites } = await FreshProject.createActive(
+    "no-sites",
+    templateText("forms-only"),
+    ["Gone"],
+  );
+  const deleted = await active.admin.session.api.DELETE(
+    "/v1/projects/{project_id}/sites/{site_id}",
+    { params: { path: { project_id: active.id, site_id: sites.get("Gone") ?? "" } } },
+  );
+  expect(deleted.response.status).toBe(204);
+  const admin = await newPage(browser);
+  await signInWithOtp(admin, active.admin.email);
+  await unlockWithDeviceKey(admin, active.admin.device);
+  await admin.goto(`/projects/${active.id}/upload`);
+  await expect(admin.locator('[data-guide="upload-no-sites"]')).toContainText(
+    "The project has no site yet",
+  );
+  await admin.getByRole("link", { name: "Add a site in Basics" }).click();
+  await expect(admin.locator('[data-guide="wizard-sites"]')).toBeVisible();
+});
+
 test("an imported manifest validates and exports byte for byte", async ({ browser }) => {
   const project = await FreshProject.createShell("template");
   const page = await openWizard(browser, project);

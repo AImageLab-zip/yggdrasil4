@@ -101,6 +101,20 @@ def test_rules_beyond_json_schema(path: Path) -> None:
     assert found == {(p["pointer"], p["code"]) for p in fixture["problems"]}
 
 
+async def test_the_first_version_needs_a_site(new_project: NewProject) -> None:
+    setup = await new_project(site=False)
+    text = json.dumps(manifest(1))
+    refused = await setup.admin.post(
+        f"{setup.url}/manifests", json=publication(setup, text, advance=False)
+    )
+    assert (refused.status_code, problem_type(refused)) == (409, "site-required")
+    # The refusal appended nothing: the same record goes through once a site exists.
+    assert [e["type"] for e in (await setup.admin.get(f"{setup.url}/log")).json()] == ["genesis"]
+    assert (await setup.admin.post(f"{setup.url}/sites", json={"name": "Modena"})).is_success
+    published = await setup.admin.post(f"{setup.url}/manifests", json=publication(setup, text))
+    assert published.status_code == 201, published.text
+
+
 async def test_publish_versions_with_exact_bytes(new_project: NewProject) -> None:
     setup = await new_project()
     # Odd whitespace and non-ASCII text survive byte for byte.

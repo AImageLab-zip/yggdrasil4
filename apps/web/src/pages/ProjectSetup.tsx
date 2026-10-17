@@ -18,7 +18,7 @@ import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { type Project, projectQuery } from "../projects/data.ts";
+import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { toasts } from "../toasts.ts";
@@ -113,13 +113,17 @@ function isDone(step: StepId, wizard: WizardState): boolean {
 
 function StepNav({ wizard, current }: { wizard: WizardState; current: StepId }) {
   const intl = useIntl();
+  // The first version needs a site (spec §11): Basics counts it until there is one.
+  const sites = useQuery({ ...sitesQuery(wizard.project.id), enabled: !wizard.published });
+  const siteNeeded = !wizard.published && sites.data?.length === 0;
   return (
     <nav aria-label={intl.formatMessage(messages.steps)} className="md:w-60 md:shrink-0">
       <ol className="flex flex-col gap-0.5" data-guide="wizard-steps">
         {STEPS.map((step, index) => {
           const problems = wizard.readOnly
             ? 0
-            : wizard.problems.filter((p) => stepOf(p.pointer) === step).length;
+            : wizard.problems.filter((p) => stepOf(p.pointer) === step).length +
+              (step === "basics" && siteNeeded ? 1 : 0);
           return (
             <li key={step}>
               <Link
