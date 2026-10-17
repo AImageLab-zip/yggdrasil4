@@ -31,7 +31,7 @@ import {
 import { DescriptorDetails, DetailsDisclosure, OfferedBadge } from "./CatalogDetails.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
-import { AccessBadge } from "./ProcessorBadges.tsx";
+import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
 import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
 
 const messages = defineMessages({
@@ -115,11 +115,6 @@ const describedMessage = defineMessage<{ name: string; version: string }>({
 const entryMessage = defineMessage<{ id: string }>({
   id: "processors.panel.entry",
   defaultMessage: "Entry {id}",
-});
-const triggerMessages = defineMessages({
-  manual: { id: "processors.trigger.manual", defaultMessage: "Run manually" },
-  "on-upload": { id: "processors.trigger.onUpload", defaultMessage: "Runs on upload" },
-  interactive: { id: "processors.trigger.interactive", defaultMessage: "AI assist in tasks" },
 });
 const titleMessage = defineMessage<{ action: string; name: string }>({
   id: "processors.panel.actionTitle",
@@ -404,7 +399,7 @@ export function ProcessorsPanel({
                 </div>
                 <AccessBadge access={processor.access} />
                 {entry ? (
-                  <Badge>{intl.formatMessage(triggerMessages[entry.trigger])}</Badge>
+                  <TriggerBadge trigger={entry.trigger} />
                 ) : (
                   isActive && (
                     <Badge tone="warn">{intl.formatMessage(messages.notInManifest)}</Badge>
@@ -450,7 +445,7 @@ export function ProcessorsPanel({
                 {intl.formatMessage(entryMessage, { id: entry.id })}
               </span>
               <AccessBadge access={entry.access} />
-              <Badge>{intl.formatMessage(triggerMessages[entry.trigger])}</Badge>
+              <TriggerBadge trigger={entry.trigger} />
               <Badge tone="warn">{intl.formatMessage(messages.awaiting)}</Badge>
               {canManage && manifest && (
                 <Button

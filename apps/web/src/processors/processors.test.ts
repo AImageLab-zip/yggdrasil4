@@ -76,7 +76,7 @@ describe("descriptors", () => {
     const entry = newEntry(threshold, "threshold", tasks);
     expect(entry).toEqual({
       id: "threshold",
-      trigger: "manual",
+      trigger: "on-upload",
       access: "per-job",
       outputs: [{ output: "mask", task: "mask" }],
     });

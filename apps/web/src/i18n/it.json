@@ -2473,6 +2473,8 @@
   "upload.pixels.title": "Controlla i pixel: trova il testo e mascheralo",
   "upload.pixels.top": "Alto",
   "upload.pixels.width": "Larghezza",
+  "upload.processors.willRun": "{count, plural, one {Questo processore viene eseguito} other {Questi processori vengono eseguiti}} sui nuovi dati appena caricati: {names}.",
+  "upload.processors.wontRun": "{names} {count, plural, one {viene eseguito} other {vengono eseguiti}} sui nuovi dati, ma il tuo ruolo non esegue processori: con questo caricamento {count, plural, one {non parte} other {non partono}}. Chiedi a un amministratore di {count, plural, one {eseguirlo} other {eseguirli}}.",
   "upload.rejected": "Non è stato possibile leggere {count, plural, one {# file} other {# file}}: {names}",
   "upload.rejectedAvi": "{count, plural, one {# file è un video AVI} other {# file sono video AVI}}, che questa app non accetta. Converti prima in MP4 o WebM (per esempio con FFmpeg), poi carica: {names}",
   "upload.rejectedBzip2": "{count, plural, one {# file NRRD usa} other {# file NRRD usano}} la compressione bzip2, che questa app non può leggere. Salva il volume con codifica raw o gzip: {names}",

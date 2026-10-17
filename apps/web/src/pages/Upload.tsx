@@ -79,6 +79,7 @@ import {
   type SeriesProgress,
   UploadRun,
 } from "../upload/run.ts";
+import { UploadProcessors } from "../upload/UploadProcessors.tsx";
 import { manifestQuery } from "../wizard/setup.ts";
 import { openedManifestQuery } from "../wizard/text.ts";
 
@@ -943,6 +944,8 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           </Select>
         )}
       </section>
+
+      {editing && <UploadProcessors project={project} manifest={manifest} />}
 
       {(editing || needsFiles) && (
         <section className="flex flex-col gap-2" aria-labelledby="upload-files">

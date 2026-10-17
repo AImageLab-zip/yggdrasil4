@@ -116,6 +116,10 @@ async function visit(page: Page, _project: FreshProject, path: string) {
 async function uploadPhantom(page: Page, project: FreshProject, paths: string[]) {
   await visit(page, project, `/projects/${project.id}`);
   await page.locator('[data-guide="project-upload"]').click();
+  // Before anything is uploaded, the page says which processors run on the new data.
+  await expect(page.locator('[data-guide="upload-processors"]')).toContainText(
+    "Threshold segmentation",
+  );
   const chooser = page.waitForEvent("filechooser");
   await page.locator('[data-guide="upload-choose-files"]').click();
   await (await chooser).setFiles(paths);
@@ -180,7 +184,7 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   await expect(row.locator('[data-guide="processor-name"]')).toBeVisible();
   await expect(row.locator('[data-guide="processor-descriptor-alert"]')).toHaveCount(0);
   await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Active");
-  await expect(row).toContainText("Runs on upload");
+  await expect(row.locator('[data-guide="processor-trigger"]')).toHaveText("Runs on upload");
   await expect(row.locator('[data-guide="processor-access"]')).toHaveText("Per-job access");
   return { processorId, token, root };
 }
@@ -421,7 +425,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   );
   const card = page.locator('[data-guide="wizard-processor"]');
   await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
-  await card.getByText("On upload: the uploader's app runs it on new series").click();
+  // The descriptor runs manually or on upload: the entry runs on upload unless changed.
   await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
   await expectNoViolations(page);
 
@@ -683,7 +687,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   );
   const card = page.locator('[data-guide="wizard-processor"]');
   await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
-  await card.getByText("On upload: the uploader's app runs it on new series").click();
+  await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
   await page.locator('[data-guide="wizard-step-review"]').click();
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(

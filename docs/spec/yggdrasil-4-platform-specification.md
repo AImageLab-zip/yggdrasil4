@@ -351,6 +351,8 @@ There are no passwords and nothing else to remember. **Signing in takes an email
 - `triggers`: manual, on upload, on annotation submitted, on schedule, or after another processor (simple chaining).
 - `access`: `per-job` (default, only input keys) or `full-project`.
 
+The manifest entry of a processor picks one of the triggers its descriptor supports; an entry added from a descriptor runs on upload whenever the descriptor allows it (the owner, 16 Oct 2026). The Processors page shows each processor's trigger, and the upload page names, before an upload, the processors that will run on the new data, or warns an uploader who may not run processors that they will not start.
+
 **Job lifecycle**
 
 1. A trigger creates a job. The triggering client re-seals the input data keys to the processor's public key.

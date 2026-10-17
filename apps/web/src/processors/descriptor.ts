@@ -156,8 +156,9 @@ export function bindable(
 }
 
 /**
- * A new entry for `descriptor`: its access, the first trigger it supports, and each output bound
- * to the only task of its type (outputs with several or no candidates are left unbound).
+ * A new entry for `descriptor`: its access, its trigger (on upload when it supports it, else
+ * manual, else interactive), and each output bound to the only task of its type (outputs with
+ * several or no candidates are left unbound).
  */
 export function newEntry(
   descriptor: ProcessorDescriptor,
@@ -169,11 +170,12 @@ export function newEntry(
     const [only, ...others] = bindable(output, tasks);
     if (only && others.length === 0) outputs.push({ output: output.id, task: only.id });
   }
-  // An interactive processor (WP-86) is used from its tasks: its entry says so.
-  const trigger = descriptor.triggers.includes("manual")
-    ? "manual"
-    : descriptor.triggers.includes("on-upload")
-      ? "on-upload"
+  // New data is processed as it arrives whenever the processor can be (the owner's review,
+  // 16 October 2026); an interactive processor (WP-86) is used from its tasks.
+  const trigger = descriptor.triggers.includes("on-upload")
+    ? "on-upload"
+    : descriptor.triggers.includes("manual")
+      ? "manual"
       : "interactive";
   const [first, ...rest] = outputs;
   return { id, trigger, access: descriptor.access, ...(first && { outputs: [first, ...rest] }) };
