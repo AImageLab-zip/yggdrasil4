@@ -36,7 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { Calibration } from "./Calibration.tsx";
-import { renderingEngine, startCornerstone } from "./engine.ts";
+import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { FrameLoadError, imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
@@ -254,6 +254,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     // by index when this stack or the viewer that moved has no patient geometry.
     const planes = stackPlanes(assets, images);
     let leave = () => {};
+    let unfollow = () => {};
     const listeners: [EventTarget, string, EventListener][] = [];
     const listen = (on: EventTarget, type: string, listener: EventListener) => {
       on.addEventListener(type, listener);
@@ -301,6 +302,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         type: Enums.ViewportType.STACK,
         defaultOptions: { background: [0, 0, 0] },
       });
+      unfollow = followSize(host);
       // Cornerstone makes the element focusable and cancels every key typed into it; the viewer's
       // keys are the shell's shortcuts (spec §12), so the element never takes the focus.
       host.removeAttribute("tabindex");
@@ -613,6 +615,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       setCines(null);
       presentRef.current = () => {};
       leave();
+      unfollow();
       setShapeView(null);
       setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);

@@ -25,6 +25,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { CheatSheet } from "./CheatSheet.tsx";
 import { ShellContext, type ShellContextValue, useShell, useShortcut, useUndo } from "./context.ts";
 import { COMPACT_QUERY, matchesNow, NARROW_QUERY, useMediaQuery } from "./media.ts";
+import { PanelHandle, TASKS_WIDTH, usePanelWidth, WORKLIST_WIDTH } from "./panels.tsx";
 import { ShortcutRegistry } from "./shortcuts.ts";
 import { UndoStack } from "./undo.ts";
 
@@ -37,6 +38,8 @@ const messages = defineMessages({
   hideWorklist: { id: "viewerShell.hideWorklist", defaultMessage: "Hide the worklist" },
   showTasks: { id: "viewerShell.showTasks", defaultMessage: "Show the task panel" },
   hideTasks: { id: "viewerShell.hideTasks", defaultMessage: "Hide the task panel" },
+  resizeWorklist: { id: "viewerShell.resizeWorklist", defaultMessage: "Worklist width" },
+  resizeTasks: { id: "viewerShell.resizeTasks", defaultMessage: "Task panel width" },
   focusMode: { id: "viewerShell.focusMode", defaultMessage: "Focus mode" },
   exitFocusMode: { id: "viewerShell.exitFocusMode", defaultMessage: "Exit focus mode" },
   shortcuts: { id: "viewerShell.shortcuts", defaultMessage: "Keyboard shortcuts" },
@@ -170,6 +173,12 @@ export function WorkspaceShell({
   // On a tablet in portrait the worklist starts hidden: the viewer needs the width.
   const [worklistOpen, setWorklistOpen] = useState(() => !matchesNow(NARROW_QUERY));
   const [tasksOpen, setTasksOpen] = useState(true);
+  // A panel once open keeps its place when it closes: the viewer keeps its size and the freed
+  // space stays empty until the panel opens again (the owner's review, 16 October 2026). A
+  // worklist that starts hidden (a tablet in portrait) leaves the viewer its width.
+  const [worklistPlaced, setWorklistPlaced] = useState(worklistOpen);
+  const [worklistWidth, setWorklistWidth] = usePanelWidth(WORKLIST_WIDTH);
+  const [tasksWidth, setTasksWidth] = usePanelWidth(TASKS_WIDTH);
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [cheatSheet, setCheatSheet] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
@@ -247,7 +256,10 @@ export function WorkspaceShell({
               )}
               aria-expanded={worklistOpen}
               aria-controls={worklistId}
-              onPress={() => setWorklistOpen((open) => !open)}
+              onPress={() => {
+                setWorklistOpen(!worklistOpen);
+                setWorklistPlaced(true);
+              }}
               data-guide="toggle-worklist"
             />
           )}
@@ -300,15 +312,33 @@ export function WorkspaceShell({
         </header>
         <div className="flex min-h-0 flex-1">
           {!compact && (
-            <Aside
-              id={worklistId}
-              aria-label={intl.formatMessage(messages.worklist)}
-              hidden={focusMode || !worklistOpen}
-              className="flex w-72 shrink-0 flex-col border-e border-line bg-surface"
-              data-guide="workspace-worklist"
+            <div
+              hidden={focusMode || !worklistPlaced}
+              className="relative shrink-0"
+              style={{ width: worklistWidth }}
+              data-guide="worklist-place"
             >
-              {worklist}
-            </Aside>
+              <Aside
+                id={worklistId}
+                aria-label={intl.formatMessage(messages.worklist)}
+                hidden={focusMode || !worklistOpen}
+                className="flex h-full flex-col border-e border-line bg-surface"
+                data-guide="workspace-worklist"
+              >
+                {worklist}
+              </Aside>
+              {worklistOpen && (
+                <PanelHandle
+                  side="start"
+                  label={intl.formatMessage(messages.resizeWorklist)}
+                  controls={worklistId}
+                  bounds={WORKLIST_WIDTH}
+                  width={worklistWidth}
+                  onWidth={setWorklistWidth}
+                  data-guide="resize-worklist"
+                />
+              )}
+            </div>
           )}
           <Main
             aria-label={intl.formatMessage(messages.viewer)}
@@ -341,15 +371,33 @@ export function WorkspaceShell({
             <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
           </Main>
           {!compact && (
-            <Aside
-              id={tasksId}
-              aria-label={intl.formatMessage(messages.tasks)}
-              hidden={focusMode || !tasksOpen}
-              className="flex w-80 shrink-0 flex-col overflow-y-auto border-s border-line bg-surface"
-              data-guide="workspace-task-panel"
+            <div
+              hidden={focusMode}
+              className="relative shrink-0"
+              style={{ width: tasksWidth }}
+              data-guide="task-panel-place"
             >
-              {taskZone}
-            </Aside>
+              <Aside
+                id={tasksId}
+                aria-label={intl.formatMessage(messages.tasks)}
+                hidden={focusMode || !tasksOpen}
+                className="flex h-full flex-col overflow-y-auto border-s border-line bg-surface"
+                data-guide="workspace-task-panel"
+              >
+                {taskZone}
+              </Aside>
+              {tasksOpen && (
+                <PanelHandle
+                  side="end"
+                  label={intl.formatMessage(messages.resizeTasks)}
+                  controls={tasksId}
+                  bounds={TASKS_WIDTH}
+                  width={tasksWidth}
+                  onWidth={setTasksWidth}
+                  data-guide="resize-tasks"
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

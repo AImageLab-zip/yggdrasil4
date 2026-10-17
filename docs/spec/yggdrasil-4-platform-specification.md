@@ -425,7 +425,7 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 
 ## 12. Viewers, annotation UX and in-page guides
 
-**The image owns the screen.** The workspace has four zones: a thin top bar (project, patient, progress, guide button), a collapsible worklist on the left, the viewer in the centre, and a collapsible task panel on the right. One key (`F`) hides everything except the viewer and a floating tool palette. The viewer canvas always sits on a dark neutral surface, whatever the app theme, because grey-scale images read best on dark backgrounds.
+**The image owns the screen.** The workspace has four zones: a thin top bar (project, patient, progress, guide button), a collapsible worklist on the left, the viewer in the centre, and a collapsible task panel on the right. Both panels are resized by dragging their inner edge (or with the arrow keys on it), and each browser remembers their widths; a closed panel leaves its place empty, so the viewer keeps its size. One key (`F`) hides everything except the viewer and a floating tool palette. The viewer follows any change of its size without distorting the image. The viewer canvas always sits on a dark neutral surface, whatever the app theme, because grey-scale images read best on dark backgrounds.
 
 **Annotation workflow**
 

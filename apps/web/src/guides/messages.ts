@@ -991,7 +991,7 @@ const generated = defineMessages({
   "guide.workspace.worklist": {
     id: "guide.workspace.worklist",
     defaultMessage:
-      "Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it.",
+      "Patients, studies and series, with a thumbnail of each series that has one. Search by pseudonym and pick one to open it. Drag the panel's edge to resize it.",
   },
   "guide.workspace.viewer": {
     id: "guide.workspace.viewer",

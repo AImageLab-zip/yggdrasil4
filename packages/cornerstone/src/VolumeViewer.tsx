@@ -61,7 +61,7 @@ import {
 } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { AssistOverlay } from "./AssistOverlay.tsx";
-import { renderingEngine, startCornerstone } from "./engine.ts";
+import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import {
   add,
   dicomVolume,
@@ -558,6 +558,7 @@ function VolumeViews({
     };
     let volume: Volume | undefined;
     let leave = () => {};
+    const unfollow: (() => void)[] = [];
 
     (async () => {
       await startCornerstone();
@@ -582,6 +583,7 @@ function VolumeViews({
             orientation: (key === "plane" ? "axial" : key) as Enums.OrientationAxis,
           },
         });
+        unfollow.push(followSize(element));
         // Cornerstone makes the element focusable and cancels every key typed into it; the
         // viewer's keys are the shell's shortcuts (spec §12).
         element.removeAttribute("tabindex");
@@ -598,6 +600,7 @@ function VolumeViews({
           defaultOptions: { background: [0, 0, 0], orientation: Enums.OrientationAxis.CORONAL },
         });
         element.removeAttribute("tabindex");
+        unfollow.push(followSize(element));
         rendering = engine.getViewport(renderingId) as Types.IVolumeViewport;
       }
       await setVolumesForViewports(
@@ -864,6 +867,7 @@ function VolumeViews({
       setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
       leave();
+      for (const stop of unfollow) stop();
       exposeVolume(target.id, null);
       session.current = null;
       void startCornerstone().then(() => {

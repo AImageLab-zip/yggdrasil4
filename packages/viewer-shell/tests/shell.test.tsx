@@ -160,6 +160,36 @@ describe("WorkspaceShell", () => {
     expect(zone("workspace-task-panel")?.hidden).toBe(true);
   });
 
+  test("panels resize from their inner edge and keep their place when closed", async () => {
+    localStorage.clear();
+    renderShell(<Shell />);
+    const edge = screen.getByRole("separator", { name: "Worklist width" });
+    expect(edge.getAttribute("aria-valuenow")).toBe("288");
+    expect(edge.getAttribute("aria-controls")).toBe(zone("workspace-worklist")?.id);
+    edge.focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(edge.getAttribute("aria-valuenow")).toBe("320");
+    expect(zone("worklist-place")?.style.width).toBe("320px");
+    await userEvent.keyboard("{End}");
+    expect(edge.getAttribute("aria-valuenow")).toBe(edge.getAttribute("aria-valuemax"));
+    await userEvent.keyboard("{Home}");
+    expect(edge.getAttribute("aria-valuenow")).toBe(edge.getAttribute("aria-valuemin"));
+    // The task panel sits at the end: ArrowLeft widens it.
+    const tasks = screen.getByRole("separator", { name: "Task panel width" });
+    tasks.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(tasks.getAttribute("aria-valuenow")).toBe("336");
+    expect(localStorage.getItem("ygg-workspace-tasks-width")).toBe("336");
+
+    // Closed, a panel leaves its space empty: the viewer keeps its size.
+    await userEvent.click(screen.getByRole("button", { name: "Hide the task panel" }));
+    expect(zone("workspace-task-panel")?.hidden).toBe(true);
+    expect(zone("task-panel-place")?.hidden).toBe(false);
+    expect(zone("task-panel-place")?.style.width).toBe("336px");
+    expect(screen.queryByRole("separator", { name: "Task panel width" })).toBeNull();
+    await expectNoAxeViolations();
+  });
+
   test("F hides everything but the viewer and a floating tool palette", async () => {
     renderShell(<Shell />);
     await userEvent.keyboard("f");
