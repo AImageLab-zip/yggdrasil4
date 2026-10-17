@@ -14,6 +14,7 @@ Yggdrasil 4 è un software in pre-release. Finché una revisione esterna della s
 - [Installazione con Docker Compose](/it/docs/install/): cosa serve a un'istanza e come avviarne una.
 - [Modello di privacy e sicurezza](/it/docs/privacy-security/): cosa è cifrato, chi detiene le chiavi e cosa può ancora vedere il gestore.
 - [Annotare](/it/docs/annotate/): come il lavoro si salva da solo e come funzionano attività, forme, maschere, attività per regione e revisioni.
+- [Formati supportati](/it/docs/formats/): quali file accetta ogni modalità, come sono riconosciuti e cosa convertire prima.
 - [Specifiche](/it/docs/specs/): i contratti pubblici per manifest, annotazioni, plugin, processori e il formato di cifratura YGG1.
 - [Guida rapida all'SDK dei processori](/it/docs/processor-sdk/): esegui il tuo modello sui dati di un progetto con Python.
 - [Plugin e catalogo dei plugin](/it/docs/plugins/): aggiungi plugin di modalità e tipi di annotazione a un'installazione, e scrivi i tuoi.

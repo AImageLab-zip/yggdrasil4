@@ -5473,6 +5473,18 @@
             "title": "Projectrequests",
             "type": "boolean"
           },
+          "siteUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null\nwhen the instance has none: the app links help pages there.",
+            "title": "Siteurl"
+          },
           "termsUrl": {
             "anyOf": [
               {
@@ -5490,7 +5502,8 @@
           "projectRequests",
           "termsUrl",
           "privacyUrl",
-          "institutionName"
+          "institutionName",
+          "siteUrl"
         ],
         "title": "InstanceInfo",
         "type": "object"

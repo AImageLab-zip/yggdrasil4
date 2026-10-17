@@ -72,6 +72,9 @@ class InstanceInfo(ApiModel):
     institution_name: str | None
     """The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
     names none (WP-79)."""
+    site_url: str | None
+    """The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null
+    when the instance has none: the app links help pages there."""
 
 
 info_router = APIRouter(prefix="/instance", tags=["requests"])
@@ -87,6 +90,7 @@ async def instance_info(settings: AppSettings) -> InstanceInfo:
         terms_url=settings.terms_url or (f"{site}/terms/" if site else None),
         privacy_url=settings.privacy_url or (f"{site}/privacy/" if site else None),
         institution_name=settings.institution_name,
+        site_url=site,
     )
 
 

@@ -4,6 +4,7 @@ import { decryptAsset, deriveObjectKey, epochSecret, ready } from "@yggdrasil/cr
 import { validate } from "@yggdrasil/specs";
 import { type StubHeader, stubFile } from "../src/upload/stub/stub.ts";
 import { expectNoViolations } from "./axe.ts";
+import { SITE_URL } from "./env.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
 import {
   accountMenu,
@@ -116,6 +117,11 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await expect(page.getByRole("heading", { name: "Upload data" })).toBeVisible();
   // The project has one site: it is chosen.
   await expect(page.locator('[data-guide="upload-site"]')).toContainText("Modena");
+  // The help links the landing site's Supported formats page.
+  await expect(page.locator('[data-guide="upload-formats"] a')).toHaveAttribute(
+    "href",
+    `${SITE_URL}/docs/formats/`,
+  );
 
   // Files: grouped into patients and series by the ingest workers; the text file is not taken.
   await choose(page, "upload-choose-files", [...paths, notes]);

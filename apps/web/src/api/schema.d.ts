@@ -5917,6 +5917,12 @@ export interface components {
              */
             projectRequests: boolean;
             /**
+             * Siteurl
+             * @description The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null
+             *     when the instance has none: the app links help pages there.
+             */
+            siteUrl: string | null;
+            /**
              * Termsurl
              * @description The terms of use (`YGG_TERMS_URL`, else on the instance's landing site), or null when it
              *     has none.

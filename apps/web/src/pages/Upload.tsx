@@ -23,6 +23,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
+import { useDocsLink } from "../api/instance.ts";
 import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
@@ -116,6 +117,12 @@ const messages = defineMessages({
       "An upload to this project stopped before it was complete. Choose the same files again to continue it: only what is missing is uploaded.",
   },
   discard: { id: "upload.discard", defaultMessage: "Discard this upload" },
+  formatsHelp: {
+    id: "upload.formatsHelp",
+    defaultMessage: "Which files can I upload?",
+  },
+  formatsLink: { id: "upload.formatsLink", defaultMessage: "Supported formats" },
+  newTab: { id: "upload.newTab", defaultMessage: "(opens in a new tab)" },
   noIngest: {
     id: "upload.noIngest",
     defaultMessage:
@@ -531,6 +538,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const queryClient = useQueryClient();
   const membership = project.membership;
   const fixedSite = membership?.siteId ?? undefined;
+  const formatsUrl = useDocsLink("formats/");
   // An upload a Lock interrupted in this tab resumes here (`upload/interrupted.ts`).
   const [restored] = useState(() => interruptedUpload(project.id));
   // Otherwise an upload a reload or a crash stopped continues once its files are picked again.
@@ -968,6 +976,20 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
           ) : (
             <p className="text-sm text-fg-muted" data-guide="upload-no-ingest">
               <FormattedMessage {...messages.noIngest} />
+            </p>
+          )}
+          {host.acceptsFiles && formatsUrl && (
+            <p className="text-sm text-fg-muted" data-guide="upload-formats">
+              <FormattedMessage {...messages.formatsHelp} />{" "}
+              <a
+                href={formatsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+              >
+                <FormattedMessage {...messages.formatsLink} />
+                <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
+              </a>
             </p>
           )}
           {scanning && (

@@ -45,6 +45,11 @@ export default defineConfig({
           link: "/docs/privacy-security/",
         },
         { label: "Annotating", translations: { it: "Annotare" }, link: "/docs/annotate/" },
+        {
+          label: "Supported formats",
+          translations: { it: "Formati supportati" },
+          link: "/docs/formats/",
+        },
         { label: "Specifications", translations: { it: "Specifiche" }, link: "/docs/specs/" },
         {
           label: "Processor SDK quickstart",

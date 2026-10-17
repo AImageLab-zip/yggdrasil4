@@ -44,6 +44,7 @@ function withInstance(institutionName: string | null): QueryClient {
     termsUrl: null,
     privacyUrl: null,
     institutionName,
+    siteUrl: null,
   });
   return client;
 }

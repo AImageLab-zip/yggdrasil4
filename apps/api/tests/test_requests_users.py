@@ -194,6 +194,7 @@ async def test_the_instance_links_its_legal_texts_on_the_landing_site(
         app.dependency_overrides.pop(get_app_settings)
     assert info["termsUrl"] == "https://www.ygg.example.org/terms/"
     assert info["privacyUrl"] == "https://www.ygg.example.org/privacy/"
+    assert info["siteUrl"] == "https://www.ygg.example.org"
 
     # WP-107: an institution that publishes its own texts elsewhere links them instead.
     app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
@@ -222,6 +223,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
         "termsUrl": None,
         "privacyUrl": None,
         "institutionName": None,
+        "siteUrl": None,
     }
     token = await verification_token(client, queued_code, new_email())
 
@@ -234,6 +236,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
             "termsUrl": None,
             "privacyUrl": None,
             "institutionName": None,
+            "siteUrl": None,
         }
         closed = await client.post("/v1/project-requests", json=form(token))
         assert (closed.status_code, problem_type(closed)) == (404, "requests-closed")
