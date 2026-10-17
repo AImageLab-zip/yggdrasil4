@@ -267,7 +267,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await page.reload();
     await unlockAgain(page, project);
     await axialThroughCentre(page, seriesId);
-    const item = organ.locator('[data-guide="labelmap-proposal"]');
+    const item = organ.locator('[data-guide="proposal"]');
     await expect(item).toContainText("Threshold 1.0.0");
     expect((await maskAt(page, seriesId, ANTERIOR))[3]).toBe(0);
     await item.locator('[data-guide="labelmap-proposal-show"]').click();
@@ -348,7 +348,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await page.reload();
     await unlockAgain(page, project);
     await axialThroughCentre(page, seriesId);
-    const item = tumour.locator('[data-guide="labelmap-proposal"]');
+    const item = tumour.locator('[data-guide="proposal"]');
     await item.locator('[data-guide="labelmap-proposal-show"]').click();
     await expect(item.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
       "The saved mask cannot be read (format).",

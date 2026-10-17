@@ -764,6 +764,7 @@ export function AnnotateSection({
           if (mask) {
             const maskServer = slots.get(key)?.server;
             const maskRow = maskServer ? mine.get(maskServer.id) : undefined;
+            const proposals = processorProposals(annotations, task.id, section.target.id);
             return (
               <div
                 key={key}
@@ -784,7 +785,22 @@ export function AnnotateSection({
                   required={required}
                   missing={showMissing && problem?.code === "required"}
                   active={active === key}
-                  proposals={processorProposals(annotations, task.id, section.target.id)}
+                  proposals={proposals}
+                  renderProposals={(extra) => (
+                    <Proposals
+                      task={task}
+                      proposals={proposals}
+                      registry={registry}
+                      withBodies={false}
+                      canReview={canReview}
+                      canWrite={canWrite}
+                      taskName={taskName(task)}
+                      onAdopt={() => {}}
+                      onVerdict={onVerdict}
+                      reviews={reviews}
+                      {...extra}
+                    />
+                  )}
                   text={(name) => (typeof name === "string" ? name : "…")}
                   {...(isFramed(task) && {
                     frame: section.frames?.get(task.id) ?? null,
@@ -814,18 +830,6 @@ export function AnnotateSection({
                   guideline={guidelines?.[task.id]}
                   text={shown}
                   projectId={projectId}
-                />
-                <Proposals
-                  task={task}
-                  proposals={processorProposals(annotations, task.id, section.target.id)}
-                  registry={registry}
-                  withBodies={false}
-                  canReview={canReview}
-                  canWrite={canWrite}
-                  taskName={taskName(task)}
-                  onAdopt={() => {}}
-                  onVerdict={onVerdict}
-                  reviews={reviews}
                 />
                 {maskRow?.row.status === "rejected" && (
                   <ReviewReason projectId={projectId} row={maskRow.row} />

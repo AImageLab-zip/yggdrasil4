@@ -196,7 +196,7 @@ test("TotalSegmentator on a real CT: run, show and accept its proposal", async (
   await test.step("show the proposal in the workspace and accept it", async () => {
     await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
     const task = page.locator('[data-guide="task-structures"]');
-    const item = task.locator('[data-guide="labelmap-proposal"]');
+    const item = task.locator('[data-guide="proposal"]');
     await expect(item).toContainText(`${descriptor.name} ${descriptor.version}`, {
       timeout: 120_000,
     });

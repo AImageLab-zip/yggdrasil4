@@ -53,7 +53,7 @@ Un'**attività per regione** chiede qualcosa su ogni forma o su ogni maschera et
 
 ## Proposte dei processori
 
-Un processore (un modello eseguito dal progetto) può proporre risposte, forme e maschere. Compaiono sotto **Proposte dei processori** nell'attività. **Usa questa risposta** adotta una proposta come tua bozza; anche i revisori possono accettare o rifiutare direttamente le proposte. Il tuo browser verifica la firma di ogni proposta rispetto alla registrazione del processore prima di mostrarla: una proposta che non supera la verifica lo segnala e non può essere accettata.
+Un processore (un modello eseguito dal progetto) può proporre risposte, forme e maschere. Compaiono sotto **Proposte dei processori** nell'attività. Ogni proposta è una scheda: **Usa questa risposta** la adotta come tua bozza (per una maschera, **Mostra** la disegna e **Parti da questa** la copia nella tua maschera); anche i revisori possono accettare o rifiutare direttamente le proposte. Una proposta accettata o rifiutata si riduce a una riga, e **Cambia** la riapre per un altro verdetto. Il tuo browser verifica la firma di ogni proposta rispetto alla registrazione del processore prima di mostrarla: una proposta che non supera la verifica lo segnala e non può essere accettata.
 
 ## Dettatura
 

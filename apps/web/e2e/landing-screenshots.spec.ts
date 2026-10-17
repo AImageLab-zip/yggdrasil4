@@ -502,7 +502,7 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
     await expect
       .poll(async () => (await hook.focalPoint("sagittal"))[0])
       .toBeCloseTo(target[0], -1);
-    const proposal = page.locator('[data-guide="task-lungs"] [data-guide="labelmap-proposal"]');
+    const proposal = page.locator('[data-guide="task-lungs"] [data-guide="proposal"]');
     await proposal.locator('[data-guide="labelmap-proposal-show"]').click();
     await page.mouse.move(0, 0);
     await page.waitForTimeout(1500);

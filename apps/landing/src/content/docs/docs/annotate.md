@@ -53,7 +53,7 @@ A **region task** asks about each shape or each labelled mask of another task, f
 
 ## Processor proposals
 
-A processor (a model the project runs) may propose answers, shapes and masks. They appear under **Processor proposals** in the task. **Use this answer** takes a proposal over as your own draft; reviewers can also accept or reject proposals directly. Your browser checks each proposal's signature against the processor's registration before showing it: one that does not verify says so and cannot be accepted.
+A processor (a model the project runs) may propose answers, shapes and masks. They appear under **Processor proposals** in the task. Each proposal is one card: **Use this answer** takes it over as your own draft (for a mask, **Show** draws it and **Start from this** copies it into your mask); reviewers can also accept or reject proposals directly. A proposal once accepted or rejected folds to one line, and **Change** reopens it for another verdict. Your browser checks each proposal's signature against the processor's registration before showing it: one that does not verify says so and cannot be accepted.
 
 ## Dictation
 

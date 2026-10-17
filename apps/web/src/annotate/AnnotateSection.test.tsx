@@ -394,6 +394,43 @@ describe("AnnotateSection", () => {
     session.dispose();
   });
 
+  it("folds a decided proposal to one line; Change reopens it for another verdict", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    session.load(slotsOf(manifest, [section]), new Map(), []);
+    const proposal = {
+      row: {
+        id: uuidv7(),
+        task: "finding@1",
+        target: section.target,
+        status: "accepted",
+        deletedAt: null,
+        provenance: { actor: { kind: "processor", id: "classifier", version: "2.0.0" } },
+      },
+      body: { choice: "lesion" },
+    } as unknown as OpenedAnnotation;
+    const onVerdict = vi.fn<OnVerdict>(async () => "sent");
+    renderSection(session, { annotations: [proposal], canReview: true, onVerdict });
+    const user = userEvent.setup();
+
+    const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
+    expect(item.dataset.collapsed).toBeDefined();
+    expect(within(item).getByText("Accepted")).toBeTruthy();
+    expect(within(item).queryByRole("button", { name: "Use this answer" })).toBeNull();
+    expect(within(item).queryByRole("button", { name: "Reject" })).toBeNull();
+    await expectNoAxeViolations();
+
+    await user.click(within(item).getByRole("button", { name: "Change" }));
+    const open = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
+    expect(open.dataset.collapsed).toBeUndefined();
+    // Decided: the reader no longer takes it over, but a reviewer can turn the verdict.
+    expect(within(open).queryByRole("button", { name: "Use this answer" })).toBeNull();
+    await user.click(within(open).getByRole("button", { name: "Reject" }));
+    await user.click(await screen.findByRole("button", { name: "Reject", hidden: false }));
+    await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "rejected"));
+    session.dispose();
+  });
+
   it("shows a proposal that does not verify as such, and it cannot be accepted (M2)", async () => {
     const api = backend();
     const session = new AnnotationSession(api);

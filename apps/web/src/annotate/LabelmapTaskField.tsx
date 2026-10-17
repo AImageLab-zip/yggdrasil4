@@ -3,7 +3,8 @@
  * B arms the task), the brush's mode (paint, threshold, erase, grow), its diameter in millimetres
  * and the value range of the threshold brush and of region growing, slice
  * interpolation, and how far the reader's mask is saved. Processor proposals for the target can
- * be shown in the viewer and taken as the start of the reader's own mask. The mask itself is
+ * be shown in the viewer and taken as the start of the reader's own mask, in the task's one
+ * proposal list (`Proposals`), next to their verdicts. The mask itself is
  * painted in the volume viewer. Masks of asset-level tasks lie on one image (WP-57) and are
  * painted in the stack viewer (WP-58), with the brush sized in millimetres, or in pixels on
  * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
@@ -21,13 +22,14 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { MODE_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import type { ProposalsProps } from "./Proposals.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import { statusMessages, statusTones } from "./status.ts";
 
@@ -109,7 +111,6 @@ const messages = defineMessages({
   unsaved: { id: "labelmap.unsaved", defaultMessage: "Mask not saved yet." },
   kept: { id: "labelmap.kept", defaultMessage: "Mask kept on this device, not saved yet." },
   saved: { id: "labelmap.saved", defaultMessage: "Mask saved." },
-  proposals: { id: "labelmap.proposals", defaultMessage: "Proposals" },
   show: { id: "labelmap.show", defaultMessage: "Show" },
   edit: { id: "labelmap.edit", defaultMessage: "Start from this" },
   changed: {
@@ -138,10 +139,6 @@ const unreadable = defineMessage<{ code: string }>({
 const unreadableOffline = defineMessage({
   id: "labelmap.unreadableOffline",
   defaultMessage: "The saved mask cannot be downloaded while offline. It is tried again.",
-});
-const unverifiable = defineMessage({
-  id: "labelmap.proposalUnverifiable",
-  defaultMessage: "This proposal cannot be decrypted or verified as its processor's.",
 });
 const onFrame = defineMessage<{ frame: number }>({
   id: "labelmap.onFrame",
@@ -177,6 +174,11 @@ export interface LabelmapTaskFieldProps {
   active: boolean;
   /** Processor proposals of the task on the target. */
   proposals: readonly OpenedAnnotation[];
+  /**
+   * The task's proposal list (one card per proposal, with its verdicts), given the field's own
+   * controls of each: Show, Start from this, and the segments of one shown.
+   */
+  renderProposals: (extra: Pick<ProposalsProps, "actions" | "details">) => ReactNode;
   text: (name: Name) => string;
   /**
    * A video's frames' masks (WP-87): the annotated frame on screen, whose mask `slotKey` is, or
@@ -200,6 +202,7 @@ export function LabelmapTaskField({
   missing,
   active,
   proposals,
+  renderProposals,
   text,
   frame,
   frames = [],
@@ -562,84 +565,62 @@ export function LabelmapTaskField({
           </div>
         </div>
       )}
-      {proposals.length > 0 && (
-        <section className="flex flex-col gap-1" data-guide="labelmap-proposals">
-          <h4 className="text-xs font-semibold">{intl.formatMessage(messages.proposals)}</h4>
-          <ul className="flex flex-col gap-1">
-            {proposals.map((proposal) => {
-              const actor = proposal.row.provenance.actor;
-              const name = actor.kind === "processor" ? proposer(proposal) : actor.id;
-              const isShown = labelmaps.shown.has(proposal.row.id);
-              return (
-                <li
-                  key={proposal.row.id}
-                  className="flex flex-wrap items-center gap-2 rounded-control border border-line px-2 py-1 text-xs"
-                  data-guide="labelmap-proposal"
-                  data-proposal={proposal.row.id}
+      {renderProposals({
+        actions: (proposal, { decided }) => {
+          const actor = proposal.row.provenance.actor;
+          const name = actor.kind === "processor" ? proposer(proposal) : actor.id;
+          return (
+            <>
+              <ToggleButton
+                isSelected={labelmaps.shown.has(proposal.row.id)}
+                onChange={() => labelmaps.toggle(proposal.row.id)}
+                isDisabled={!on || proposal.body === undefined}
+                aria-label={intl.formatMessage(showProposal, { name })}
+                className="px-2 text-xs"
+                data-guide="labelmap-proposal-show"
+              >
+                {intl.formatMessage(messages.show)}
+              </ToggleButton>
+              {!decided && writable && state?.value === undefined && !working?.dirty && (
+                <Button
+                  onPress={() => {
+                    setStartError(null);
+                    labelmaps
+                      .start(slotKey, proposal)
+                      .catch((error: unknown) => setStartError(errorMessage(intl, error)));
+                  }}
+                  isDisabled={proposal.body === undefined}
+                  data-guide="labelmap-proposal-edit"
                 >
-                  <span className="min-w-0 flex-1 truncate">{name}</span>
-                  <Badge tone={statusTones[proposal.row.status]}>
-                    {intl.formatMessage(statusMessages[proposal.row.status])}
-                  </Badge>
-                  <ToggleButton
-                    isSelected={isShown}
-                    onChange={() => labelmaps.toggle(proposal.row.id)}
-                    isDisabled={!on || proposal.body === undefined}
-                    aria-label={intl.formatMessage(showProposal, { name })}
-                    className="px-2 text-xs"
-                    data-guide="labelmap-proposal-show"
-                  >
-                    {intl.formatMessage(messages.show)}
-                  </ToggleButton>
-                  {isShown && proposal.body !== undefined && (
-                    <div className="basis-full">
-                      {segmentList(proposal.body, "labelmap-proposal-segments")}
-                    </div>
-                  )}
-                  {proposal.body === undefined && (
-                    <p
-                      role="alert"
-                      className="basis-full text-error-fg"
-                      data-guide="labelmap-proposal-unverifiable"
-                    >
-                      {intl.formatMessage(unverifiable)}
-                    </p>
-                  )}
-                  {labelmaps.unreadable(proposal.row.id) && (
-                    <p
-                      role="alert"
-                      className="basis-full text-error-fg"
-                      data-guide="labelmap-proposal-unreadable"
-                    >
-                      {intl.formatMessage(unreadable, {
-                        code: labelmaps.unreadable(proposal.row.id) ?? "",
-                      })}
-                    </p>
-                  )}
-                  {writable && state?.value === undefined && !working?.dirty && (
-                    <Button
-                      onPress={() => {
-                        setStartError(null);
-                        labelmaps
-                          .start(slotKey, proposal)
-                          .catch((error: unknown) => setStartError(errorMessage(intl, error)));
-                      }}
-                      isDisabled={proposal.body === undefined}
-                      data-guide="labelmap-proposal-edit"
-                    >
-                      {intl.formatMessage(messages.edit)}
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {startError && (
-            <p role="alert" className="text-xs text-error-fg">
-              {startError}
-            </p>
-          )}
-        </section>
+                  {intl.formatMessage(messages.edit)}
+                </Button>
+              )}
+            </>
+          );
+        },
+        details: (proposal) => (
+          <>
+            {labelmaps.shown.has(proposal.row.id) &&
+              proposal.body !== undefined &&
+              segmentList(proposal.body, "labelmap-proposal-segments")}
+            {labelmaps.unreadable(proposal.row.id) && (
+              <p
+                role="alert"
+                className="text-xs text-error-fg"
+                data-guide="labelmap-proposal-unreadable"
+              >
+                {intl.formatMessage(unreadable, {
+                  code: labelmaps.unreadable(proposal.row.id) ?? "",
+                })}
+              </p>
+            )}
+          </>
+        ),
+      })}
+      {startError && (
+        <p role="alert" className="text-xs text-error-fg">
+          {startError}
+        </p>
       )}
     </div>
   );

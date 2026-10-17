@@ -242,7 +242,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   await viewerState(page);
   expect(new URL(page.url()).searchParams.get("item")).toBe(series);
   const field = page.locator('[data-guide="task-lesion"]');
-  const proposals = field.locator('[data-guide="labelmap-proposal"]');
+  const proposals = field.locator('[data-guide="proposal"]');
 
   await test.step("the task offers the brush on the image, and lists the proposals", async () => {
     await expect(field.locator('[data-guide="labelmap-labels"]')).toContainText(
