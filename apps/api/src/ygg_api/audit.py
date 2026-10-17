@@ -97,6 +97,9 @@ class AuditAction(StrEnum):
     SERIES_CREATE = "series.create"
     SERIES_UPDATE = "series.update"
     SERIES_DELETE = "series.delete"
+    SERIES_CHAIN = "series.chain"
+    """A member's client started the on-upload processors of a derived series (architecture
+    §39)."""
     ASSET_UPLOAD = "asset.upload"
     ASSET_DELETE = "asset.delete"
     EXAMPLE_UPLOAD = "example.upload"

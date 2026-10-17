@@ -1668,6 +1668,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/processors/{processor_id}/jobs/{job_id}/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Series
+         * @description Create derived series (architecture §39): each next to its source, in the modality
+         *     entry the manifest binds the output to, pending until the job completes under this lease.
+         *     A repeated identical series is returned as it is.
+         */
+        post: operations["processor_create_series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/processors/{processor_id}/jobs/{job_id}/uploads": {
         parameters: {
             query?: never;
@@ -1723,7 +1745,8 @@ export interface paths {
         put?: never;
         /**
          * Complete
-         * @description End a `running` or `uploading` job as `succeeded`; repeating it returns the job.
+         * @description End a `running` or `uploading` job as `succeeded`; repeating it returns the job. The
+         *     derived series written under this lease become ready (architecture §39).
          */
         post: operations["processor_complete"];
         delete?: never;
@@ -2972,13 +2995,36 @@ export interface paths {
         post?: never;
         /**
          * Delete Series
-         * @description Tombstone a series with its assets and annotations.
+         * @description Tombstone a series with its assets and annotations, and the series derived from it
+         *     (and from those) with theirs: a derivative of deleted data goes with it (§39).
          */
         delete: operations["data_delete_series"];
         options?: never;
         head?: never;
         /** Update Series */
         patch: operations["data_update_series"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/series/{series_id}/chained": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chain Series
+         * @description Record that the caller's client started the on-upload processors of a derived series
+         *     (chaining, architecture §39), which then leaves `chain=pending` listings; repeating it
+         *     changes nothing.
+         */
+        post: operations["data_chain_series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects/{project_id}/sites": {
@@ -4209,6 +4255,12 @@ export interface components {
              */
             id: string;
             /**
+             * Metasignature
+             * @description For an asset of a derived series (YGG1 1.8, architecture §39): the processor's output
+             *     signature over `encMeta` (type `entity-meta`), under the same sealed key.
+             */
+            metaSignature?: string | null;
+            /**
              * Patientid
              * @description An attachment's patient, when it is filed under one (WP-84).
              */
@@ -4300,7 +4352,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -4624,6 +4676,23 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** CreatedSeries */
+        CreatedSeries: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Modality */
+            modality: string;
+            /** Plugin */
+            plugin: string;
+            /**
+             * Study
+             * Format: uuid
+             */
+            study: string;
+        };
         /**
          * Declarations
          * @description What a project admin declares before keying a project (spec §7, §8).
@@ -4665,6 +4734,41 @@ export interface components {
              * @constant
              */
             mode: "derived";
+        };
+        /** DerivedSeriesIn */
+        DerivedSeriesIn: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             * @description Generated by the processor: it is bound into the metadata.
+             */
+            id: string;
+            /**
+             * Meta
+             * @description Its `entity-meta` small object, bound to the project, `series` and the source's study
+             *     at revision 0, with `derivedFrom` naming the source, the processor and the job.
+             */
+            meta: string;
+            /**
+             * Output
+             * @description A `series` output of the descriptor, bound to a modality entry in the manifest.
+             */
+            output: string;
+            /** Sealedkey */
+            sealedKey: string;
+            /**
+             * Signature
+             * @description The output signature over `meta` (YGG1 1.8, type `entity-meta`).
+             */
+            signature: string;
+            /**
+             * Source
+             * Format: uuid
+             * @description The series it derives from: one of the job's targets or inside one.
+             */
+            source: string;
         };
         /** DescriptorRef */
         DescriptorRef: {
@@ -4922,6 +5026,11 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
+             * Derivedfrom
+             * @description A derived series' source (contracts 1.28.0), which its metadata repeats, signed.
+             */
+            derivedFrom?: string | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -4954,6 +5063,8 @@ export interface components {
              * @description The site the row belongs to (plaintext, spec §4): the dataset card counts per site.
              */
             site?: string | null;
+            /** @description A derived series: its processor's signature over `meta` (YGG1 1.8). */
+            writtenBy?: components["schemas"]["WrittenBy"] | null;
         };
         /**
          * Envelope
@@ -5927,6 +6038,11 @@ export interface components {
             statement: components["schemas"]["SignedStatement"];
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
+            /**
+             * @description What started it (contracts 1.28.0): an `on-upload` job has one target, and the server
+             *     keeps one per processor and target (409 `job-exists`).
+             */
+            trigger?: components["schemas"]["JobTrigger"] | null;
         };
         /** JobDetail */
         JobDetail: {
@@ -5992,6 +6108,11 @@ export interface components {
             status: components["schemas"]["JobStatus"];
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
+            /**
+             * @description What started it (contracts 1.28.0).
+             * @default manual
+             */
+            trigger: components["schemas"]["JobTrigger"];
             /**
              * Updated
              * Format: date-time
@@ -6134,6 +6255,11 @@ export interface components {
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
             /**
+             * @description What started it (contracts 1.28.0).
+             * @default manual
+             */
+            trigger: components["schemas"]["JobTrigger"];
+            /**
              * Updated
              * Format: date-time
              */
@@ -6166,6 +6292,12 @@ export interface components {
             id: string;
             kind: components["schemas"]["TargetKind"];
         };
+        /**
+         * JobTrigger
+         * @description What started a job (contracts 1.28.0).
+         * @enum {string}
+         */
+        JobTrigger: "manual" | "on-upload";
         KeyAccess: components["schemas"]["GrantedKey"] | components["schemas"]["DerivedKey"] | components["schemas"]["SealedKey"];
         /** KeyGrant */
         KeyGrant: {
@@ -7333,6 +7465,11 @@ export interface components {
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
             /**
+             * @description What started it (contracts 1.28.0).
+             * @default manual
+             */
+            trigger: components["schemas"]["JobTrigger"];
+            /**
              * Updated
              * Format: date-time
              */
@@ -8125,6 +8262,11 @@ export interface components {
              */
             assetCount: number;
             /**
+             * Chainedat
+             * @description For a derived series: when its on-upload processors were started.
+             */
+            chainedAt?: string | null;
+            /**
              * Createdat
              * Format: date-time
              */
@@ -8138,21 +8280,48 @@ export interface components {
              * @description Set on tombstones, which only lists with `updatedSince` return.
              */
             deletedAt: string | null;
+            /**
+             * Derivedfrom
+             * @description For a derived series (architecture §39): its source series, which its signed
+             *     metadata's `derivedFrom` must repeat.
+             */
+            derivedFrom?: string | null;
             encMeta: components["schemas"]["EncMeta"];
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Job
+             * @description For a derived series: the job that wrote it.
+             */
+            job?: string | null;
             /** Modality */
             modality: string;
             /** Plugin */
             plugin: string;
             /**
+             * Processor
+             * @description For a derived series: the registration ID of the processor that wrote it.
+             */
+            processor?: string | null;
+            /**
+             * Signature
+             * @description For a derived series: the processor's output signature over `encMeta` (YGG1 1.8,
+             *     type `entity-meta`), which members' clients verify before they open it.
+             */
+            signature?: string | null;
+            /**
              * Siteid
              * Format: uuid
              */
             siteId: string;
+            /**
+             * Statementhash
+             * @description For a derived series: the SHA-256 of its job's statement, which the signature binds.
+             */
+            statementHash?: string | null;
             /**
              * Studyid
              * Format: uuid
@@ -8175,6 +8344,27 @@ export interface components {
             items: components["schemas"]["SeriesOut"][];
             /** Next */
             next: string | null;
+        };
+        /**
+         * SeriesRequest
+         * @description `urn:ygg:schema:processor:api:series-request:1`.
+         */
+        SeriesRequest: {
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /** Series */
+            series: components["schemas"]["DerivedSeriesIn"][];
+        };
+        /**
+         * SeriesResponse
+         * @description `urn:ygg:schema:processor:api:series-response:1`, in request order.
+         */
+        SeriesResponse: {
+            /** Series */
+            series: components["schemas"]["CreatedSeries"][];
         };
         /** SeriesUpdate */
         SeriesUpdate: {
@@ -8883,6 +9073,18 @@ export interface components {
              */
             id: string;
             /**
+             * Meta
+             * @description For an asset of a derived series (contracts 1.28.0): its `entity-meta` small object,
+             *     bound to the series (`target`, one this job created under this lease); the asset is then
+             *     a source asset of that series.
+             */
+            meta?: string | null;
+            /**
+             * Metasignature
+             * @description With `meta`: the output signature over it (YGG1 1.8, type `entity-meta`).
+             */
+            metaSignature?: string | null;
+            /**
              * Sealedkey
              * @description The asset's random key sealed to the epoch public key.
              */
@@ -8999,6 +9201,12 @@ export interface components {
          *     only once this verifies against a processor of its replayed log (§2.3).
          */
         WrittenBy: {
+            /**
+             * Metasignature
+             * @description For an asset of a derived series (contracts 1.28.0, YGG1 1.8): the signature over its
+             *     `meta` (type `entity-meta`), besides `signature` over its container header.
+             */
+            metaSignature?: string | null;
             /**
              * Processor
              * Format: uuid
@@ -12692,6 +12900,51 @@ export interface operations {
             };
         };
     };
+    processor_create_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     processor_request_uploads: {
         parameters: {
             query?: never;
@@ -15980,6 +16233,8 @@ export interface operations {
         parameters: {
             query?: {
                 studyId?: string | null;
+                /** @description `pending`: only derived series whose on-upload processors were not started yet (architecture §39). */
+                chain?: "pending" | null;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;
@@ -16169,6 +16424,47 @@ export interface operations {
                 "application/json": components["schemas"]["SeriesUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_chain_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

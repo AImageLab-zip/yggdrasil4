@@ -20,6 +20,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 from pydantic import Field
 from sqlalchemy import insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -36,6 +37,7 @@ from ygg_api.processors.models import (
     JobInput,
     JobLog,
     JobStatus,
+    JobTrigger,
     Processor,
     ProcessorAccess,
     ProcessorKind,
@@ -85,6 +87,9 @@ class JobCreateRequest(ApiModel):
     """The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` and its
     statement are bound to it."""
     processor: uuid.UUID
+    trigger: Annotated[JobTrigger | None, Field(exclude_if=is_none)] = None
+    """What started it (contracts 1.28.0): an `on-upload` job has one target, and the server
+    keeps one per processor and target (409 `job-exists`)."""
     targets: Annotated[list[JobTarget], Field(min_length=1, max_length=MAX_TARGETS)]
     grants: Annotated[list[KeyGrant], Field(max_length=inputs.MAX_INPUTS)] | None = None
     """One per input object for per-job access; absent for full-project access."""
@@ -210,6 +215,27 @@ def _check_grants(
 router = APIRouter(prefix="/projects/{project_id}/jobs", tags=["jobs"])
 
 
+async def _check_not_triggered(
+    db: AsyncSession, processor_id: uuid.UUID, target_id: uuid.UUID
+) -> None:
+    """409 `job-exists` when the processor already has an on-upload job on the target
+    (architecture §39): a resumed upload, two tabs or two members chaining the same derived
+    series start it once. The partial unique index settles a race."""
+    existing = await db.scalar(
+        select(Job.id).where(
+            Job.processor_id == processor_id,
+            Job.trigger == JobTrigger.ON_UPLOAD,
+            Job.trigger_target_id == target_id,
+        )
+    )
+    if existing is not None:
+        raise ProblemError(
+            409,
+            "job-exists",
+            f"The processor already has an on-upload job on this target: {existing}.",
+        )
+
+
 @router.post("", status_code=201)
 async def create_job(
     body: JobCreateRequest,
@@ -237,6 +263,15 @@ async def create_job(
         )
     if len({(t.kind, t.id) for t in body.targets}) != len(body.targets):
         raise ProblemError(422, "duplicate-target", "Name each target once.")
+    trigger_target: uuid.UUID | None = None
+    trigger = body.trigger or JobTrigger.MANUAL
+    if trigger is JobTrigger.ON_UPLOAD:
+        if len(body.targets) != 1 or body.session:
+            raise ProblemError(
+                422, "trigger-target", "An on-upload job runs on one target and is no session."
+            )
+        trigger_target = body.targets[0].id
+        await _check_not_triggered(db, processor.id, trigger_target)
     _check_session(processor, body)
     full = processor.access is ProcessorAccess.FULL_PROJECT
     if full and body.grants is not None:
@@ -273,9 +308,17 @@ async def create_job(
         statement=body.statement.statement,
         statement_signature=body.statement.signature,
         session=bool(body.session),
+        trigger=trigger,
+        trigger_target_id=trigger_target,
     )
     db.add(job)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Another client's on-upload job of this processor on this target committed first.
+        raise ProblemError(
+            409, "job-exists", "The processor already has an on-upload job on this target."
+        ) from None
     if needed:
         await db.execute(
             insert(JobInput),

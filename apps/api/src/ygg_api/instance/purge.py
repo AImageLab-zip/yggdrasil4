@@ -47,7 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit, jobs
 from ygg_api.annotations.service import referenced
 from ygg_api.audit import AuditEvent
-from ygg_api.data.models import Asset, AssetRole, AssetState
+from ygg_api.data.models import Asset, AssetRole, AssetState, Series
 from ygg_api.db import locked_now
 from ygg_api.exports.sweep import project_exports_prefix
 from ygg_api.processors.models import FINAL, Job, JobOutput, OutputKind
@@ -59,6 +59,9 @@ ORPHAN_AFTER = timedelta(days=1)
 """How old an unreferenced derived asset must be before the sweep tombstones it: its upload,
 completion and the revision naming it normally follow each other within seconds."""
 STALE_UPLOAD_AFTER = timedelta(days=1)
+STALE_SERIES_AFTER = timedelta(days=1)
+"""A derived series still pending this long after it was written, whose job ended or moved
+to another lease, is tombstoned (architecture §39)."""
 """Multipart uploads older than this are aborted (the bucket lifecycle rule's age)."""
 URL_MARGIN = timedelta(minutes=1)
 PURGE_BATCH = 500
@@ -294,6 +297,50 @@ async def tombstone_abandoned(
     return len(rows)
 
 
+async def tombstone_stale_series(db: AsyncSession, now: datetime | None = None) -> int:
+    """Tombstone derived series still pending `STALE_SERIES_AFTER` after they were written
+    whose job did not succeed under the lease that wrote them (it failed, was cancelled or
+    expired, or lost that lease), with their assets: nothing makes them ready any more. Each
+    is audited `series.delete` with no actor; the caller commits."""
+    moment = now or _now()
+    stale = (
+        select(Series.id)
+        .join(JobOutput, JobOutput.object_id == Series.id)
+        .join(Job, Job.id == JobOutput.job_id)
+        .where(
+            Series.pending.is_(True),
+            Series.deleted_at.is_(None),
+            Series.created_at < moment - STALE_SERIES_AFTER,
+            JobOutput.kind == OutputKind.SERIES,
+            (Job.status.in_(FINAL)) | (Job.lease_id != JobOutput.lease_id),
+        )
+    )
+    rows = (
+        await db.execute(
+            update(Series)
+            .where(Series.id.in_(stale))
+            .values(deleted_at=moment, updated_at=func.now())
+            .returning(Series.id, Series.project_id, Series.site_id)
+        )
+    ).all()
+    if rows:
+        await db.execute(
+            update(Asset)
+            .where(Asset.series_id.in_([row[0] for row in rows]), Asset.deleted_at.is_(None))
+            .values(deleted_at=moment, updated_at=func.now())
+        )
+    for series_id, project_id, site_id in sorted(rows, key=lambda row: (row[1], row[0])):
+        await audit.append(
+            db,
+            audit.AuditAction.SERIES_DELETE,
+            actor_id=None,
+            object_id=series_id,
+            project_id=project_id,
+            site_id=site_id,
+        )
+    return len(rows)
+
+
 async def _audit_deletions(
     db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID, uuid.UUID | None]]
 ) -> None:
@@ -374,6 +421,7 @@ async def purge_sweep(context: JobContext, timestamp: int) -> None:
     async with jobs.session() as db:
         orphans = await tombstone_orphans(db)
         abandoned = await tombstone_abandoned(db, settings)
+        stale_series = await tombstone_stale_series(db)
         await db.commit()
         purged = await purge_assets(db, storage, upload_grace(settings))
         aborted = await abort_stale_uploads(db, storage)
@@ -383,12 +431,13 @@ async def purge_sweep(context: JobContext, timestamp: int) -> None:
         include_cancelled=True,
         include_aborted=True,
     )
-    if orphans or abandoned or purged or aborted:
+    if orphans or abandoned or stale_series or purged or aborted:
         logger.info(
             "Purge sweep",
             extra={
                 "orphans": orphans,
                 "abandoned": abandoned,
+                "stale_series": stale_series,
                 "purged": purged,
                 "uploads_aborted": aborted,
             },

@@ -19,6 +19,7 @@ from ygg_api.processors.models import (
     Job,
     JobOutput,
     JobStatus,
+    JobTrigger,
     Processor,
     ProcessorAccess,
     ProcessorStatus,
@@ -139,6 +140,8 @@ class JobOut(ApiModel):
     updated: datetime
     session: bool = False
     """An interactive session (WP-86, `api-v1.md` §6)."""
+    trigger: JobTrigger = JobTrigger.MANUAL
+    """What started it (contracts 1.28.0)."""
 
     @classmethod
     def fields_of(cls, row: Job, outputs: Sequence[uuid.UUID] = ()) -> dict[str, Any]:
@@ -151,6 +154,7 @@ class JobOut(ApiModel):
             "created": utc(row.created_at),
             "updated": utc(row.updated_at),
             "session": row.session,
+            "trigger": row.trigger,
         }
 
     @classmethod

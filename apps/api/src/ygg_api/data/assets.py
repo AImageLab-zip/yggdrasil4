@@ -60,7 +60,7 @@ from ygg_api.annotations import service as annotations
 from ygg_api.annotations.models import Annotation
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
-from ygg_api.data.routes import Reader
+from ygg_api.data.routes import Reader, derived_series
 from ygg_api.data.rows import (
     Cursor,
     EncMeta,
@@ -68,12 +68,14 @@ from ygg_api.data.rows import (
     RowOut,
     UpdatedSince,
     existing,
+    not_in_pending_series,
     page,
     scoped,
 )
 from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.exports import quota as export_quota
+from ygg_api.processors.schema import is_none
 from ygg_api.projects.authz import Permission, ProjectAccess, require
 from ygg_api.projects.epochs import check_current
 from ygg_api.projects.models import Project
@@ -218,6 +220,9 @@ class AssetOut(RowOut):
     statement_hash: Base64Bytes | None
     """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
     that wrote it, which its signature (version 2, specs/ygg1 §6.2) binds."""
+    meta_signature: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """For an asset of a derived series (YGG1 1.8, architecture §39): the processor's output
+    signature over `encMeta` (type `entity-meta`), under the same sealed key."""
 
     @classmethod
     def of(cls, row: Asset) -> AssetOut:
@@ -233,6 +238,7 @@ class AssetOut(RowOut):
             role=row.role,
             signature=row.signature,
             statement_hash=row.statement_hash,
+            meta_signature=row.meta_signature,
         )
 
 
@@ -406,7 +412,7 @@ async def finish_upload(storage: Storage, row: Asset) -> Refusal | None:
     return None
 
 
-async def _count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
+async def count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
     """Count a complete asset in (or out of) its series, unless it is derived."""
     if row.role is not AssetRole.SOURCE:
         return
@@ -424,7 +430,7 @@ async def _count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
 def readable(access: ProjectAccess) -> Select[Asset]:
     """Assets of the project the caller may read: its site scope's, and the project's example
     images (WP-94), which belong to no site."""
-    query = select(Asset).where(Asset.project_id == access.project.id)
+    query = select(Asset).where(Asset.project_id == access.project.id, not_in_pending_series())
     if access.site_scope is not None:
         query = query.where(
             or_(Asset.site_id == access.site_scope, Asset.role == AssetRole.EXAMPLE)
@@ -525,6 +531,14 @@ async def request_slots(
             if parent is None or not isinstance(parent, kind):
                 what = {"seriesId": "series", "studyId": "study", "patientId": "patient"}[member]
                 raise _bad(index, member, f"unknown-{what}", f"No such {what} in this project.")
+            # A derived series' content is its processor's (architecture §39); members file
+            # only their annotations' derived assets (masks) under it.
+            if (
+                isinstance(parent, Series)
+                and parent.derived
+                and asset.role is not AssetRole.DERIVED
+            ):
+                raise derived_series()
             site_id = parent.site_id
         found = await existing(
             db,
@@ -603,7 +617,7 @@ async def complete_asset(
         raise over_quota(access.project, used, row.size)
     row.state = AssetState.COMPLETE
     row.upload_id = None
-    await _count_in_series(db, row, +1)
+    await count_in_series(db, row, +1)
     await audit.append(
         db,
         audit.AuditAction.EXAMPLE_UPLOAD
@@ -708,7 +722,7 @@ async def delete_asset(
                 else Permission.PROCESSORS_MANAGE
             )
     if row.state is AssetState.COMPLETE:
-        await _count_in_series(db, row, -1)
+        await count_in_series(db, row, -1)
     # Taken after the project lock, so the purge waits for URLs issued while this waited.
     row.deleted_at = await locked_now(db)
     await annotations.tombstone(db, Annotation.asset_id == row.id, at=row.deleted_at)

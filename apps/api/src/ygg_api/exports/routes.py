@@ -467,7 +467,11 @@ async def locate(
     model = models[kind]
     entities = await db.execute(
         select(model.id, model.epoch).where(
-            model.project_id == project_id, model.id.in_(ids), model.deleted_at.is_(None)
+            model.project_id == project_id,
+            model.id.in_(ids),
+            model.deleted_at.is_(None),
+            # A pending derived series is nobody's yet (architecture §39).
+            *([Series.pending.is_(False)] if model is Series else []),
         )
     )
     return {row_id: (epoch, 0, None) for row_id, epoch in entities}

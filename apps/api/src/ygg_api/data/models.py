@@ -27,6 +27,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -138,7 +139,23 @@ class Series(EncryptedRow, Base):
     de-identified DICOM header."""
 
     __tablename__ = "series"
-    __table_args__ = _row_args("series", ("study_id", "studies"))
+    __table_args__ = (
+        *_row_args("series", ("study_id", "studies")),
+        # A derived series (architecture §39) names its source, job and processor; only
+        # a derived series is ever pending.
+        CheckConstraint(
+            "(derived_from_series_id IS NULL) = (job_id IS NULL)"
+            " AND (derived_from_series_id IS NULL) = (creator_processor_id IS NULL)"
+            " AND (derived_from_series_id IS NOT NULL OR NOT pending)",
+            name="derived",
+        ),
+        # The purge's work list: derived series still pending, by age.
+        Index(
+            "ix_series_pending",
+            "created_at",
+            postgresql_where="pending AND deleted_at IS NULL",
+        ),
+    )
 
     study_id: Mapped[uuid.UUID] = mapped_column(index=True)
     modality: Mapped[str] = mapped_column(String(64))
@@ -152,6 +169,32 @@ class Series(EncryptedRow, Base):
     deid_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The de-identification receipt (spec §7): profile, options and tool versions; plaintext.
     Its format is WP-17's and WP-18's."""
+    derived_from_series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    """For a derived series (architecture §39; plaintext, spec §4): the series a processor
+    derived it from, in the same study. Its signed metadata's `derivedFrom` repeats it."""
+    job_id: Mapped[uuid.UUID | None]
+    """For a derived series: the job that wrote it."""
+    creator_processor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("processors.id", ondelete="CASCADE")
+    )
+    """For a derived series: the processor that wrote it, whose signature its metadata
+    carries."""
+    pending: Mapped[bool] = mapped_column(default=False, server_default=false())
+    """A derived series whose job has not succeeded under the lease that wrote it: listed to
+    nobody. The job's completion makes it ready; the purge removes it otherwise."""
+    signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """For a derived series: the processor's output signature over its metadata (YGG1 1.8,
+    type `entity-meta`)."""
+    statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """For a derived series: the SHA-256 of its job's statement, which the signature binds."""
+    chained_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When a member's client started the on-upload processors of this derived series
+    (chaining, architecture §39); null until then."""
+
+    @property
+    def derived(self) -> bool:
+        """Whether a processor wrote this series (a derived series)."""
+        return self.derived_from_series_id is not None
 
 
 class Asset(EncryptedRow, Base):
@@ -241,6 +284,9 @@ class Asset(EncryptedRow, Base):
     statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
     that wrote it, which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
+    meta_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """For an asset of a derived series (YGG1 1.8): the processor's output signature over its
+    `enc_meta` (type `entity-meta`), besides `signature` over its container header."""
 
     @property
     def parent_id(self) -> uuid.UUID:

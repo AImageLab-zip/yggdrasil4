@@ -26,7 +26,7 @@ from typing import Annotated, Any, Literal, Protocol
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field
-from sqlalchemy import ScalarResult, select, tuple_
+from sqlalchemy import ScalarResult, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -42,7 +42,7 @@ from ygg_api.annotations.routes import Archive, Provenance, archive_of, provenan
 from ygg_api.annotations.service import MemberSignature
 from ygg_api.annotations.service import Target as AnnotationTarget
 from ygg_api.auth.sessions import AppSettings
-from ygg_api.data.models import Asset, AssetState, KeyMode, Patient, Series, Study
+from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, Series, Study
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.exports import instance
@@ -53,7 +53,9 @@ from ygg_api.processors.models import (
     InputKind,
     Job,
     JobInput,
+    JobOutput,
     JobStatus,
+    OutputKind,
     Processor,
     ProcessorKind,
     ProcessorStatus,
@@ -275,6 +277,9 @@ class WrittenBy(ApiModel):
     sealed_key: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
     """When the reader's key is a grant (since contracts 1.27.0): the key the processor sealed
     and signed, which the grant replaces, so the reader can verify the signature (YGG1 §6.3)."""
+    meta_signature: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """For an asset of a derived series (contracts 1.28.0, YGG1 1.8): the signature over its
+    `meta` (type `entity-meta`), besides `signature` over its container header."""
 
 
 class EntityObject(ApiModel):
@@ -292,6 +297,10 @@ class EntityObject(ApiModel):
     meta_revision: int
     """The revision `meta` is bound to (YGG1 1.1), with the project, the kind and `parent`."""
     key: KeyAccess
+    derived_from: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+    """A derived series' source (contracts 1.28.0), which its metadata repeats, signed."""
+    written_by: Annotated[WrittenBy | None, Field(exclude_if=is_none)] = None
+    """A derived series: its processor's signature over `meta` (YGG1 1.8)."""
 
 
 class AssetObject(ApiModel):
@@ -582,6 +591,7 @@ async def input_objects(
                     meta=row.enc_meta,
                     meta_revision=row.meta_revision,
                     key=_key(row.epoch, row.key_mode, row.sealed_key, given[row.id]),
+                    **_derived(row, given[row.id]),
                 )
             )
 
@@ -605,6 +615,7 @@ async def input_objects(
                     signature=asset.signature,
                     statement_hash=asset.statement_hash,
                     sealed_key=asset.sealed_key if given[asset.id].grant is not None else None,
+                    meta_signature=asset.meta_signature,
                 )
                 if asset.key_mode is KeyMode.SEALED
                 and asset.creator_processor_id is not None
@@ -789,6 +800,23 @@ async def _try_claim(
     )
 
 
+def _derived(row: Patient | Study | Series, given: Any) -> dict[str, Any]:
+    """A derived series' source and its processor's signature, for an entity object."""
+    if not isinstance(row, Series) or row.derived_from_series_id is None:
+        return {}
+    if row.creator_processor_id is None or row.signature is None:
+        return {"derived_from": row.derived_from_series_id}
+    return {
+        "derived_from": row.derived_from_series_id,
+        "written_by": WrittenBy(
+            processor=row.creator_processor_id,
+            signature=row.signature,
+            statement_hash=row.statement_hash,
+            sealed_key=row.sealed_key if given.grant is not None else None,
+        ),
+    }
+
+
 def _output_task(document: Any, binding: dict[str, Any], version: int) -> OutputTask:
     """A lease's view of an output binding: a task ref, or a series output's modality entry
     and its plugin (contracts 1.28.0)."""
@@ -918,11 +946,13 @@ async def heartbeat(
 async def complete(
     job_id: uuid.UUID, body: CompleteRequest, caller: ProcessorCaller, db: Session
 ) -> JobOut:
-    """End a `running` or `uploading` job as `succeeded`; repeating it returns the job."""
+    """End a `running` or `uploading` job as `succeeded`; repeating it returns the job. The
+    derived series written under this lease become ready (architecture §39)."""
     job = await leased(db, caller, job_id, body.lease, ended=JobStatus.SUCCEEDED)
     if job.status is JobStatus.CLAIMED:
         raise ProblemError(409, "job-status", "Report the job running before completing it.")
     if job.status is not JobStatus.SUCCEEDED:
+        await ready_series(db, job, body.lease)
         job.status = JobStatus.SUCCEEDED
         await audit.append(
             db,
@@ -935,6 +965,48 @@ async def complete(
         await db.commit()
         await db.refresh(job)
     return await JobOut.load(db, job)
+
+
+async def ready_series(db: AsyncSession, job: Job, lease: uuid.UUID) -> None:
+    """At the job's completion under ``lease``: the derived series it wrote under it become
+    ready, each with at least one complete asset and none pending (409 `series-incomplete`
+    otherwise). Those of other leases stay pending, for the purge."""
+    ids = list(
+        await db.scalars(
+            select(JobOutput.object_id).where(
+                JobOutput.job_id == job.id,
+                JobOutput.kind == OutputKind.SERIES,
+                JobOutput.lease_id == lease,
+            )
+        )
+    )
+    if not ids:
+        return
+    rows = list(
+        await db.scalars(
+            select(Series).where(
+                Series.id.in_(ids), Series.deleted_at.is_(None), Series.pending.is_(True)
+            )
+        )
+    )
+    for row in rows:
+        states = list(
+            await db.scalars(
+                select(Asset.state).where(
+                    Asset.series_id == row.id,
+                    Asset.role == AssetRole.SOURCE,
+                    Asset.deleted_at.is_(None),
+                )
+            )
+        )
+        if not states or AssetState.PENDING in states:
+            raise ProblemError(
+                409,
+                "series-incomplete",
+                f"Derived series {row.id} needs its assets uploaded and complete first.",
+            )
+        row.pending = False
+        row.updated_at = func.now()
 
 
 @router.post("/jobs/{job_id}:fail")

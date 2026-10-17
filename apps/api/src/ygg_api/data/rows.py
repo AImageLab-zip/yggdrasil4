@@ -21,10 +21,11 @@ from typing import Annotated, Any, Self
 
 from fastapi import Depends, Query, Request
 from pydantic import Field, model_validator
-from sqlalchemy import Select, select, tuple_
+from sqlalchemy import Select, exists, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from ygg_api.data.models import EncryptedRow, KeyMode, ScopedRow
+from ygg_api.data.models import Asset, EncryptedRow, KeyMode, ScopedRow, Series
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.authz import ProjectAccess
 from ygg_api.projects.epochs import SealedKey, check_current
@@ -135,11 +136,27 @@ class RowOut(ApiModel):
 
 
 def scoped[R: ScopedRow](model: type[R], access: ProjectAccess) -> Select[R]:
-    """Rows of the project that the caller's site scope lets them see."""
+    """Rows of the project that the caller's site scope lets them see. A pending derived
+    series (architecture §39: its job has not succeeded yet), and the assets in it, are
+    nobody's to see."""
     query = select(model).where(model.project_id == access.project.id)
     if access.site_scope is not None:
         query = query.where(model.site_id == access.site_scope)
+    if model is Series:
+        query = query.where(Series.pending.is_(False))
+    elif model is Asset:
+        query = query.where(not_in_pending_series())
     return query
+
+
+def not_in_pending_series() -> Any:
+    """Assets outside any pending derived series."""
+    # An alias, so a query that already joins the asset's series still correlates on the asset.
+    held = aliased(Series)
+    return or_(
+        Asset.series_id.is_(None),
+        ~exists().where(held.id == Asset.series_id, held.pending.is_(True)),
+    )
 
 
 async def visible[R: ScopedRow](

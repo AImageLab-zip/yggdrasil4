@@ -9,7 +9,7 @@ their own site, and are audited. Reads need `data.read`.
 import json
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
 from pydantic import AfterValidator, Field, StringConstraints
@@ -36,9 +36,10 @@ from ygg_api.data.rows import (
 )
 from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.processors.schema import is_none
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import Site
-from ygg_api.schema import UUID7, ApiModel
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes
 
 # Patterns of `localId` and `pluginRef` in specs/common.
 LocalId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
@@ -144,6 +145,20 @@ class SeriesOut(RowOut):
     total_bytes: int
     """Their ciphertext bytes."""
     deid_receipt: dict[str, Any] | None
+    derived_from: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+    """For a derived series (architecture §39): its source series, which its signed
+    metadata's `derivedFrom` must repeat."""
+    job: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+    """For a derived series: the job that wrote it."""
+    processor: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+    """For a derived series: the registration ID of the processor that wrote it."""
+    signature: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """For a derived series: the processor's output signature over `encMeta` (YGG1 1.8,
+    type `entity-meta`), which members' clients verify before they open it."""
+    statement_hash: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """For a derived series: the SHA-256 of its job's statement, which the signature binds."""
+    chained_at: Annotated[datetime | None, Field(exclude_if=is_none)] = None
+    """For a derived series: when its on-upload processors were started."""
 
     @classmethod
     def of(cls, row: Series) -> SeriesOut:
@@ -155,6 +170,12 @@ class SeriesOut(RowOut):
             asset_count=row.asset_count,
             total_bytes=row.total_bytes,
             deid_receipt=row.deid_receipt,
+            derived_from=row.derived_from_series_id,
+            job=row.job_id,
+            processor=row.creator_processor_id,
+            signature=row.signature,
+            statement_hash=row.statement_hash,
+            chained_at=row.chained_at,
         )
 
 
@@ -221,6 +242,35 @@ async def _tombstone(
 
 def _studies_of(patient_id: uuid.UUID) -> Any:
     return select(Study.id).where(Study.patient_id == patient_id).scalar_subquery()
+
+
+def derived_series() -> ProblemError:
+    return ProblemError(
+        409,
+        "derived-series",
+        "A processor wrote this series: its metadata and source assets are its own; delete it "
+        "instead.",
+    )
+
+
+async def derivatives(db: AsyncSession, series_ids: list[uuid.UUID]) -> list[Series]:
+    """The live series derived from ``series_ids``, and from those in turn (architecture §39),
+    pending ones included."""
+    found: list[Series] = []
+    frontier, seen = list(series_ids), set(series_ids)
+    while frontier:
+        rows = list(
+            await db.scalars(
+                select(Series).where(
+                    Series.derived_from_series_id.in_(frontier), Series.deleted_at.is_(None)
+                )
+            )
+        )
+        rows = [row for row in rows if row.id not in seen]
+        seen.update(row.id for row in rows)
+        found += rows
+        frontier = [row.id for row in rows]
+    return found
 
 
 def _series_of_studies(study_ids: Any) -> Any:
@@ -444,6 +494,13 @@ async def list_series(
     db: Session,
     updated_since: UpdatedSince,
     study_id: Annotated[uuid.UUID | None, Query(alias="studyId")] = None,
+    chain: Annotated[
+        Literal["pending"] | None,
+        Query(
+            description="`pending`: only derived series whose on-upload processors were not "
+            "started yet (architecture §39)."
+        ),
+    ] = None,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> SeriesPage:
@@ -451,6 +508,8 @@ async def list_series(
     query = scoped(Series, access)
     if study_id is not None:
         query = query.where(Series.study_id == study_id)
+    if chain == "pending":
+        query = query.where(Series.derived_from_series_id.is_not(None), Series.chained_at.is_(None))
     rows, next_ = await page(db, query, Series, updated_since, cursor, limit)
     return SeriesPage(items=[SeriesOut.of(row) for row in rows], next=next_)
 
@@ -465,6 +524,8 @@ async def update_series(
     series_id: uuid.UUID, body: SeriesUpdate, access: Writer, auth: CurrentAuth, db: Session
 ) -> SeriesOut:
     row = await get_visible(db, Series, access, series_id, what="series")
+    if row.derived:
+        raise derived_series()
     if body.enc_meta is not None:
         body.enc_meta.store(row, access.project)
     if "deid_receipt" in body.model_fields_set:
@@ -479,12 +540,37 @@ async def update_series(
 async def delete_series(
     series_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
 ) -> Response:
-    """Tombstone a series with its assets and annotations."""
+    """Tombstone a series with its assets and annotations, and the series derived from it
+    (and from those) with theirs: a derivative of deleted data goes with it (§39)."""
     row = await get_visible(db, Series, access, series_id, what="series")
     moment = await locked_now(db)
-    await _tombstone(db, Asset, moment, Asset.series_id == row.id)
-    await _tombstone(db, Series, moment, Series.id == row.id)
-    await annotations.tombstone(db, Annotation.series_id == row.id, at=moment)
-    await _record(db, audit.AuditAction.SERIES_DELETE, auth, row)
+    gone = [row, *await derivatives(db, [row.id])]
+    ids = [series.id for series in gone]
+    await _tombstone(db, Asset, moment, Asset.series_id.in_(ids))
+    await _tombstone(db, Series, moment, Series.id.in_(ids))
+    await annotations.tombstone(db, Annotation.series_id.in_(ids), at=moment)
+    for series in gone:
+        await _record(db, audit.AuditAction.SERIES_DELETE, auth, series)
     await db.commit()
     return Response(status_code=204)
+
+
+@router.post("/series/{series_id}/chained")
+async def chain_series(
+    series_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.JOBS_RUN, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> SeriesOut:
+    """Record that the caller's client started the on-upload processors of a derived series
+    (chaining, architecture §39), which then leaves `chain=pending` listings; repeating it
+    changes nothing."""
+    row = await get_visible(db, Series, access, series_id, what="series")
+    if not row.derived:
+        raise ProblemError(409, "not-derived", "Only a derived series is chained.")
+    if row.chained_at is None:
+        row.chained_at = await locked_now(db)
+        await _record(db, audit.AuditAction.SERIES_CHAIN, auth, row)
+        await db.commit()
+        await db.refresh(row)
+    return SeriesOut.of(row)

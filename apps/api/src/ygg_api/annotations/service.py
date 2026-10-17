@@ -36,6 +36,7 @@ from ygg_api.annotations.models import (
     TargetKind,
 )
 from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, Series, Study
+from ygg_api.data.rows import not_in_pending_series
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects import log
 from ygg_api.projects.epochs import SealedKey, check_current
@@ -152,10 +153,15 @@ def _bad(pointer: str, slug: str, detail: str, status: int = 422) -> ProblemErro
 
 
 def in_scope[*Ts](query: Select[*Ts], model: Any, scope: Scope) -> Select[*Ts]:
-    """Live rows of ``model`` in the scope."""
+    """Live rows of ``model`` in the scope; never a pending derived series or its assets
+    (architecture §39)."""
     scoped = query.where(model.project_id == scope.project.id, model.deleted_at.is_(None))
     if scope.site is not None:
         scoped = scoped.where(model.site_id == scope.site)
+    if model is Series:
+        scoped = scoped.where(Series.pending.is_(False))
+    elif model is Asset:
+        scoped = scoped.where(not_in_pending_series())
     return scoped
 
 
@@ -178,7 +184,7 @@ async def _place(db: AsyncSession, scope: Scope, target: Target) -> Placement | 
                 await db.execute(
                     in_scope(select(Series, Study.patient_id), Series, scope)
                     .join(Study, Study.id == Series.study_id)
-                    .where(Series.id == target.id)
+                    .where(Series.id == target.id, Series.pending.is_(False))
                 )
             ).one_or_none()
             if series_row is None:
@@ -197,6 +203,7 @@ async def _place(db: AsyncSession, scope: Scope, target: Target) -> Placement | 
                         Asset.id == target.id,
                         Asset.role == AssetRole.SOURCE,
                         Asset.state == AssetState.COMPLETE,
+                        Series.pending.is_(False),
                     )
                 )
             ).one_or_none()

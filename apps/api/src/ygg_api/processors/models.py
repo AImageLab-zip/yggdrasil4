@@ -93,6 +93,17 @@ class InputKind(StrEnum):
 class OutputKind(StrEnum):
     ASSET = "asset"
     ANNOTATION = "annotation"
+    SERIES = "series"
+    """A derived series (architecture §39)."""
+
+
+class JobTrigger(StrEnum):
+    """What started a job (contracts 1.28.0)."""
+
+    MANUAL = "manual"
+    ON_UPLOAD = "on-upload"
+    """A client's on-upload trigger, after an upload or for a derived series: one job per
+    processor and target."""
 
 
 class Processor(TimestampMixin, Base):
@@ -163,6 +174,18 @@ class Job(IdMixin, TimestampMixin, Base):
         ),
         # Claims: a processor's queued jobs, oldest first.
         Index("ix_jobs_processor_id_status_id", "processor_id", "status", "id"),
+        one_of("trigger", JobTrigger),
+        CheckConstraint(
+            "(trigger = 'on-upload') = (trigger_target_id IS NOT NULL)", name="trigger_target"
+        ),
+        # One on-upload job per processor and target (architecture §39).
+        Index(
+            "uq_jobs_on_upload",
+            "processor_id",
+            "trigger_target_id",
+            unique=True,
+            postgresql_where="trigger = 'on-upload'",
+        ),
         Index("ix_jobs_project_id_id", "project_id", "id"),
     )
 
@@ -204,6 +227,12 @@ class Job(IdMixin, TimestampMixin, Base):
     socket ends a session whose member's socket stopped recording itself."""
     session_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When the session ended (either socket closed, idle, signed out, cancelled)."""
+    trigger: Mapped[JobTrigger] = mapped_column(
+        enum_column(JobTrigger), default=JobTrigger.MANUAL, server_default=JobTrigger.MANUAL.value
+    )
+    """What started it (plaintext, spec §4)."""
+    trigger_target_id: Mapped[uuid.UUID | None]
+    """An on-upload job's one target, unique per processor (architecture §39)."""
 
     @property
     def statement_hash(self) -> bytes | None:

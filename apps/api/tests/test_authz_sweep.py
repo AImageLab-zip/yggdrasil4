@@ -179,6 +179,7 @@ GATES: dict[str, GateSpec] = {
     "processor_fail": Gate.PROCESSOR,
     "processor_post_logs": Gate.PROCESSOR,
     "processor_post_results": Gate.PROCESSOR,
+    "processor_create_series": Gate.PROCESSOR,
     "processor_request_uploads": Gate.PROCESSOR,
     "processor_complete_uploads": Gate.PROCESSOR,
     # The export worker API (specs/export/api-v1.md): an export worker's token.
@@ -242,6 +243,8 @@ GATES: dict[str, GateSpec] = {
     "data_create_series": P.DATA_UPLOAD,
     "data_update_series": P.DATA_UPLOAD,
     "data_delete_series": P.DATA_UPLOAD,
+    # Recording that the caller's client started a derived series' on-upload jobs (§39).
+    "data_chain_series": P.JOBS_RUN,
     "data_list_assets": P.DATA_READ,
     "data_get_asset": P.DATA_READ,
     "data_download_assets": P.DATA_READ,
