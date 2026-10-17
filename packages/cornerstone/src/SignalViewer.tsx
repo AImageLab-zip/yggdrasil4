@@ -936,7 +936,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
             isDisabled={duration <= span}
             data-guide="signal-position-slider"
           >
-            <SliderTrack className="relative h-5 w-full before:absolute before:top-1/2 before:h-1 before:w-full before:-translate-y-1/2 before:rounded-full before:bg-subtle">
+            <SliderTrack className="relative h-5 w-full before:absolute before:top-1/2 before:h-0.5 before:w-full before:-translate-y-1/2 before:rounded-full before:bg-subtle">
               <SliderThumb className="top-1/2 size-4 rounded-full border border-line bg-fg outline-none focus-visible:focus-ring" />
             </SliderTrack>
           </Slider>

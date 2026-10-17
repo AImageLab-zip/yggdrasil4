@@ -170,7 +170,7 @@ export function VideoBar({ times, duration, frame, go, frameRate, controls, keys
         <SliderTrack className="relative h-5 w-full">
           <div
             aria-hidden
-            className="absolute top-1/2 h-1 w-full -translate-y-1/2 rounded-full bg-white/30"
+            className="absolute top-1/2 h-0.5 w-full -translate-y-1/2 rounded-full bg-white/30"
           />
           {frameRate && marks.length <= MAX_MARKS && count > 1 && (
             <div aria-hidden className="absolute inset-0" data-guide="video-marks">

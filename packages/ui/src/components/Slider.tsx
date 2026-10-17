@@ -55,9 +55,14 @@ export function Slider<T extends number | number[]>({
           <SliderTrack className="relative h-control w-full data-disabled:opacity-50">
             <div
               aria-hidden
-              className="absolute top-1/2 h-1.5 w-full -translate-y-1/2 rounded-full bg-bark-200"
+              className="absolute top-1/2 h-0.5 w-full -translate-y-1/2 rounded-full bg-bark-200"
             />
-            <SliderFill className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-ash-600" />
+            <SliderFill
+              // React Aria sizes the fill to the whole track (`height: 100%`): drop that so the
+              // fill is as thin as the track it covers.
+              style={({ defaultStyle }) => ({ ...defaultStyle, height: undefined })}
+              className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-ash-600"
+            />
             {state.values.map((_, index) => (
               <SliderThumb
                 // Thumbs are positional: their index is their identity.
