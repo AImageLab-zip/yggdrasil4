@@ -622,6 +622,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     labelmaps,
     shapes,
     canWrite: canWrite && mode === "annotate",
+    undo,
   });
   // Dictation (WP-92): transcription processors on the open series' free-text tasks.
   const dictation = useDictationHost({

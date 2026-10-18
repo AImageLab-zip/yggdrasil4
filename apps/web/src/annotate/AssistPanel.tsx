@@ -1,14 +1,14 @@
 /**
  * AI assist on a labelmap or polygon task (WP-86, spec §12): when an interactive processor is
- * bound to the task, the reader opens a session, clicks on a slice of the open series and keeps
- * or discards each mask it proposes. Kept masks are the reader's own work: painted on their mask
- * (labelmap) or added as a polygon, undoable and autosaved. Shows where the session stands and
- * how long the last result took.
+ * bound to the task, the reader opens a session and clicks on a slice of the open series. Each
+ * result is applied at once as the reader's own work, painted on their mask (labelmap) or added
+ * as a polygon, one undoable change that autosaves; more clicks on the slice refine it in place,
+ * and Undo (or mod+z) discards it. Shows where the session stands and how long the last result
+ * took.
  */
 import type { Name, Target, Task } from "@yggdrasil/specs";
 import { Button, Select, SelectItem, ToggleButton } from "@yggdrasil/ui";
-import { Check, Sparkles, X } from "lucide-react";
-import { useState } from "react";
+import { Sparkles, Undo2 } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { selectKey } from "../i18n/index.ts";
 import { useAssist } from "./assist.ts";
@@ -20,7 +20,7 @@ const messages = defineMessages({
   grants: {
     id: "assist.grants",
     defaultMessage:
-      "A session grants the processor the keys of this series only; what it returns is a proposal.",
+      "A session grants the processor the keys of this series only; each result is applied to your work at once, and Undo discards it.",
   },
   starting: { id: "assist.status.starting", defaultMessage: "Starting a session…" },
   waiting: {
@@ -39,12 +39,13 @@ const messages = defineMessages({
   resume: { id: "assist.resume", defaultMessage: "Click to prompt" },
   pending: { id: "assist.pending", defaultMessage: "Asking the processor…" },
   empty: { id: "assist.empty", defaultMessage: "The processor found nothing there." },
-  keep: { id: "assist.keep", defaultMessage: "Keep" },
-  discard: { id: "assist.discard", defaultMessage: "Discard" },
+  undo: { id: "assist.undo", defaultMessage: "Undo" },
   stop: { id: "assist.stop", defaultMessage: "End session" },
-  notKept: {
-    id: "assist.notKept",
-    defaultMessage: "The proposal cannot be kept now: open the mask for editing first.",
+  opening: { id: "assist.opening", defaultMessage: "Opening your mask to apply the result…" },
+  locked: {
+    id: "assist.locked",
+    defaultMessage:
+      "The result is not applied: this mask cannot change now (accepted, or a version conflict to settle). It is shown as a preview.",
   },
 });
 const endedMessage = defineMessage<{ key: string; reason: string }>({
@@ -56,9 +57,9 @@ const latencyMessage = defineMessage<{ ms: number }>({
   id: "assist.latency",
   defaultMessage: "Last result in {ms, number} ms",
 });
-const proposalMessage = defineMessage<{ slice: number }>({
-  id: "assist.proposal",
-  defaultMessage: "Proposal on slice {slice, number}",
+const appliedMessage = defineMessage<{ slice: number }>({
+  id: "assist.applied",
+  defaultMessage: "Applied on slice {slice, number}; click again to refine.",
 });
 const errorMessage = defineMessage<{ message: string }>({
   id: "assist.error",
@@ -77,14 +78,13 @@ export interface AssistPanelProps {
 export function AssistPanel({ task, target, labels, canWrite, text }: AssistPanelProps) {
   const intl = useIntl();
   const assist = useAssist();
-  const [notKept, setNotKept] = useState(false);
   const processors = assist?.processorsFor(task.id) ?? [];
   if (!assist || !canWrite || target.kind !== "series" || processors.length === 0) return null;
   const on = assist.on?.taskId === task.id ? assist.on : null;
   const first = processors[0];
   const firstLabel = labels[0];
   if (!first || !firstLabel) return null;
-  const { status, proposal } = assist;
+  const { status, proposal, result } = assist;
 
   let line: string | null = null;
   if (on && status) {
@@ -100,7 +100,6 @@ export function AssistPanel({ task, target, labels, canWrite, text }: AssistPane
     else if (assist.pending) line = intl.formatMessage(messages.pending);
     else line = intl.formatMessage(messages.ready);
   }
-  const empty = proposal !== null && !proposal.mask.some((value) => value !== 0);
 
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line p-2" data-guide="assist">
@@ -183,39 +182,31 @@ export function AssistPanel({ task, target, labels, canWrite, text }: AssistPane
           {intl.formatMessage(errorMessage, { message: assist.error })}
         </p>
       )}
-      {on && proposal && (
-        <div className="flex flex-wrap items-center gap-2" data-guide="assist-proposal">
-          <span className="text-xs">
-            {empty
+      {on && proposal && result && (
+        <div
+          className="flex flex-wrap items-center gap-2"
+          data-guide="assist-proposal"
+          data-result={result}
+        >
+          <span
+            role={result === "locked" ? "alert" : "status"}
+            className={result === "locked" ? "text-xs text-error-fg" : "text-xs"}
+          >
+            {result === "empty"
               ? intl.formatMessage(messages.empty)
-              : intl.formatMessage(proposalMessage, { slice: proposal.slice })}
+              : result === "opening"
+                ? intl.formatMessage(messages.opening)
+                : result === "locked"
+                  ? intl.formatMessage(messages.locked)
+                  : intl.formatMessage(appliedMessage, { slice: proposal.slice })}
           </span>
-          {!empty && (
-            <Button
-              variant="primary"
-              onPress={() => setNotKept(!assist.keep())}
-              data-guide="assist-keep"
-            >
-              <Check aria-hidden />
-              <FormattedMessage {...messages.keep} />
+          {result === "applied" && (
+            <Button variant="ghost" onPress={assist.undo} data-guide="assist-undo">
+              <Undo2 aria-hidden />
+              <FormattedMessage {...messages.undo} />
             </Button>
           )}
-          <Button
-            onPress={() => {
-              setNotKept(false);
-              assist.discard();
-            }}
-            data-guide="assist-discard"
-          >
-            <X aria-hidden />
-            <FormattedMessage {...messages.discard} />
-          </Button>
         </div>
-      )}
-      {on && proposal && notKept && (
-        <p role="alert" className="text-xs text-error-fg" data-guide="assist-not-kept">
-          <FormattedMessage {...messages.notKept} />
-        </p>
       )}
       {on && assist.latency !== null && (
         <p className="text-xs text-fg-muted" data-guide="assist-latency">

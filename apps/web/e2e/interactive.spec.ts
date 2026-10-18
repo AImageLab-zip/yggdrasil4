@@ -4,8 +4,9 @@
  *
  * The reader opens a session from a labelmap task, clicks on the orientation phantom's right
  * marker on the axial slice through its centre and gets a mask of that slice back (sealed both
- * ways under the session key; the server relays ciphertext), keeps it (painted on their mask,
- * autosaved), then does the same on a polygon task, whose kept outline is a polygon of theirs.
+ * ways under the session key; the server relays ciphertext), applied at once (painted on their
+ * mask, autosaved); a second click refines it in place, so one undo (the panel's, or mod+z)
+ * discards it. On a polygon task the applied outline is a polygon of theirs.
  * Ending the session completes the job.
  */
 import { type ChildProcess, spawn } from "node:child_process";
@@ -72,7 +73,9 @@ const RIGHT: Point3 = [-35, 0, 0];
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
-test("AI assist: click, receive a mask, keep it, autosave", async ({ page }, testInfo) => {
+test("AI assist: click, the mask is applied at once, refined in place, undone", async ({
+  page,
+}, testInfo) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -144,40 +147,61 @@ test("AI assist: click, receive a mask, keep it, autosave", async ({ page }, tes
       await expectNoViolations(page);
     });
 
-    await test.step("click on the marker: a mask comes back as a proposal", async () => {
+    await test.step("click on the marker: the mask is applied at once and autosaved", async () => {
       const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
       await page.mouse.click(x, y);
       await expect(page.locator('[data-guide="assist-point"]').first()).toBeVisible();
-      await expect(assist.locator('[data-guide="assist-proposal"]')).toContainText(
-        "Proposal on slice",
-        { timeout: 30_000 },
-      );
+      const result = assist.locator('[data-guide="assist-proposal"]');
+      await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
+      await expect(result).toContainText("Applied on slice");
       await expect(assist.locator('[data-guide="assist-latency"]')).toHaveText(
         /^Last result in [\d,]+ ms$/,
       );
-      // The proposal is drawn over the marker, not yet the reader's mask.
       await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
-      await expect(organ.locator('[data-guide="labelmap-save-state"]')).toHaveCount(0);
-      await expectNoViolations(page);
-    });
-
-    await test.step("keep it: the reader's mask, autosaved", async () => {
-      await assist.locator('[data-guide="assist-keep"]').click();
-      await expect(assist.locator('[data-guide="assist-proposal"]')).toHaveCount(0);
       await expect(organ.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
         timeout: 30_000,
       });
       await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
         timeout: 20_000,
       });
-      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
       const [saved] = (await project.annotations(seriesId)).filter(({ row }) =>
         row.task.startsWith("organ@"),
       );
       expect(saved?.row.provenance.actor.kind).toBe("user");
+      await expectNoViolations(page);
     });
 
-    await test.step("on a polygon task, the kept outline is a polygon of the reader's", async () => {
+    await test.step("another click refines it in place: one undo discards it", async () => {
+      const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
+      await page.mouse.click(x + 2, y);
+      await expect(page.locator('[data-guide="assist-point"]')).toHaveCount(2);
+      await expect(assist.locator('[data-guide="assist-status"]')).toHaveText(
+        "Click inside the object on a slice; Shift-click outside it.",
+        { timeout: 30_000 },
+      );
+      const result = assist.locator('[data-guide="assist-proposal"]');
+      await expect(result).toHaveAttribute("data-result", "applied");
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      // The refined result replaced the first one: a single undo clears the marker.
+      await result.locator('[data-guide="assist-undo"]').click();
+      await expect(result).toHaveCount(0);
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
+      // A new click applies again, and mod+z discards it as well.
+      await page.mouse.click(x, y);
+      await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
+      await expect(result).toHaveCount(0);
+      // Applied once more, it is what the reader keeps.
+      await page.mouse.click(x, y);
+      await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
+      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
+        timeout: 20_000,
+      });
+    });
+
+    await test.step("on a polygon task, the applied outline is a polygon of the reader's", async () => {
       const outline = page.locator('[data-guide="task-outline"]');
       const panel = outline.locator('[data-guide="assist"]');
       await panel.locator('[data-guide="assist-toggle"]').click();
@@ -188,8 +212,11 @@ test("AI assist: click, receive a mask, keep it, autosave", async ({ page }, tes
       );
       const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
       await page.mouse.click(x, y);
-      await expect(panel.locator('[data-guide="assist-keep"]')).toBeVisible({ timeout: 30_000 });
-      await panel.locator('[data-guide="assist-keep"]').click();
+      await expect(panel.locator('[data-guide="assist-proposal"]')).toHaveAttribute(
+        "data-result",
+        "applied",
+        { timeout: 30_000 },
+      );
       await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
         timeout: 20_000,
       });

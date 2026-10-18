@@ -173,6 +173,18 @@ describe("UndoStack", () => {
     expect(stack.getState()).toBe(before);
   });
 
+  test("latest is the command undo would revert", () => {
+    const stack = new UndoStack();
+    expect(stack.latest()).toBeUndefined();
+    const a = { label: "a", undo: noop, redo: noop };
+    const b = { label: "b", undo: noop, redo: noop };
+    stack.push(a);
+    stack.push(b);
+    expect(stack.latest()).toBe(b);
+    stack.undo();
+    expect(stack.latest()).toBe(a);
+  });
+
   test("clear forgets everything and notifies once", () => {
     const stack = new UndoStack();
     const listener = vi.fn();

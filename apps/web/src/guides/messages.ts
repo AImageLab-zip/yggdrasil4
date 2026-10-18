@@ -963,7 +963,7 @@ const generated = defineMessages({
   "guide.task.assist": {
     id: "guide.task.assist",
     defaultMessage:
-      "AI assist opens a session with an interactive processor: click inside the object on a slice (Shift-click outside it), then keep or discard each mask it proposes. Kept masks are yours and save as you go.",
+      "AI assist opens a session with an interactive processor: click inside the object on a slice (Shift-click outside it). Each mask it returns is applied to your work at once and saves as you go; click again to refine it, Undo to discard it.",
   },
   "guide.task.dictation": {
     id: "guide.task.dictation",

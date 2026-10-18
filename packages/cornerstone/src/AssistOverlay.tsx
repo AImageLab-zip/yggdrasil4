@@ -94,11 +94,12 @@ function Assist({
   if (active && geometry && normal && focal) {
     const axis = axisAcross(geometry.direction, vec(normal));
     const slice = Math.round(worldToIndex(geometry, vec(focal))[axis] ?? Number.NaN);
-    for (const point of layer.points) {
+    for (const [order, point] of layer.points.entries()) {
       if (point.axis !== axis || point.index[axis] !== slice) continue;
       const world = indexToWorld(geometry, vec(point.index));
       const [x, y] = view.viewport.worldToCanvas([world[0], world[1], world[2]]);
-      marks.push({ x, y, positive: point.positive, key: point.index.join(",") });
+      // The same voxel can be clicked twice: the order keeps the keys apart.
+      marks.push({ x, y, positive: point.positive, key: `${order}:${point.index.join(",")}` });
     }
   }
   return (

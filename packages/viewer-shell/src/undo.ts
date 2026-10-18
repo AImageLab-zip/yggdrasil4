@@ -64,6 +64,14 @@ export class UndoStack {
   }
 
   /**
+   * The command `undo()` would revert, so that a change can tell whether it is still the latest
+   * (AI assist replaces its own latest result in place).
+   */
+  latest(): UndoCommand | undefined {
+    return this.done.at(-1);
+  }
+
+  /**
    * Reverts the latest change and returns it, or undefined when there is none. If its `undo`
    * throws, the stack is left as it was and the error propagates.
    */
