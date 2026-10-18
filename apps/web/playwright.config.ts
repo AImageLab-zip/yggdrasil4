@@ -43,7 +43,7 @@ export default defineConfig({
   webServer: [
     {
       name: "api",
-      command: `apps/web/e2e/api.sh ${API_PORT} ${WEB_URL}`,
+      command: `apps/web/e2e/api.sh ${API_PORT}`,
       cwd: root,
       env: apiEnv,
       url: `http://127.0.0.1:${API_PORT}/v1/health`,
@@ -71,7 +71,11 @@ export default defineConfig({
     },
     {
       name: "web",
-      command: "pnpm exec vite",
+      // Without TurboFan's fast API calls: Node 26's V8 aborts the process ("Lazy deopt after a
+      // fast API call with return value is unsupported") when an optimized Buffer.byteLength
+      // deoptimizes, which Vite's large module responses trigger mid-suite. NODE_OPTIONS refuses
+      // V8 flags, so the flag goes to this one process's node.
+      command: "node --no-turbo-fast-api-calls node_modules/vite/bin/vite.js",
       env: {
         YGG_WEB_PORT: String(WEB_PORT),
         YGG_API_URL: `http://127.0.0.1:${API_PORT}`,

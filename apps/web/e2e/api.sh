@@ -2,8 +2,7 @@
 # Prepares the E2E database and runs the API on it. Every run starts from a clean database
 # (dropped, created and migrated; the suite's `seed` project then seeds it), so projects and
 # accounts of earlier runs do not pile up (WP-53); `YGG_E2E_KEEP=1` keeps the existing one.
-# Settings come from the environment (e2e/env.ts) on top of deploy/dev.env. Usage: api.sh PORT
-# WEB_ORIGIN.
+# Settings come from the environment (e2e/env.ts) on top of deploy/dev.env. Usage: api.sh PORT.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 uv run python - <<'PY'
@@ -23,8 +22,8 @@ with psycopg.connect(admin, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}"')
 PY
 uv run ygg-admin migrate
-# The bucket is shared with the dev app: let both web origins read and write it.
-YGG_WEB_ORIGINS="[\"http://localhost:5173\",\"$2\"]" uv run ygg-admin storage-bootstrap
+# The suite's own bucket (ygg-e2e, created by `make dev-up`): CORS for its web origin.
+uv run ygg-admin storage-bootstrap
 # Forwarded headers are trusted from the Vite proxy only (127.0.0.1), which sets them itself.
 # Idle connections stay open well past Node fetch's 4 s keep-alive (whose timers tick once a
 # second): at uvicorn's default 5 s, a test's API client could reuse a socket the server was
