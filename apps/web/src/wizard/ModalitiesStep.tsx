@@ -466,7 +466,7 @@ function Catalog({ wizard }: { wizard: WizardState }) {
           <h4 className="text-sm font-semibold text-fg-muted">
             {intl.formatMessage(categoryMessages[category])}
           </h4>
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
             {plugins
               .filter((p) => p.descriptor.category === category)
               .map((plugin) => {
@@ -517,8 +517,14 @@ export function ModalitiesStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
       <ReadOnly wizard={wizard}>
-        <Entries wizard={wizard} />
-        <Catalog wizard={wizard} />
+        {/* Wide screens: the catalog on the start side, the project's modalities beside it and
+            sticky, so neither sinks as modalities are added. Narrow ones stack them. */}
+        <div className="flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-start">
+          <Catalog wizard={wizard} />
+          <div className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+            <Entries wizard={wizard} />
+          </div>
+        </div>
       </ReadOnly>
       <WorkspacePreview draft={readDraft(wizard.text)} />
     </div>

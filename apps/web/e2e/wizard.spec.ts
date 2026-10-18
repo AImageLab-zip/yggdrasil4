@@ -245,6 +245,32 @@ test("the wizard shows a problem once its field is left, in plain words, and all
   await expect(problems).toContainText("Add at least one modality.");
 });
 
+test("modalities: the catalog and the project's modalities side by side on wide screens", async ({
+  browser,
+}) => {
+  const project = await FreshProject.createShell("columns");
+  const page = await openWizard(browser, project);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToStep(page, "modalities", "Modalities");
+  const catalog = page.locator('[data-guide="wizard-modality-catalog"]');
+  const entries = page.locator('[data-guide="wizard-modality-entries"]');
+  const before = await catalog.boundingBox();
+  for (const name of ["Add Volumes", "Add 2D images"]) {
+    await page.getByRole("button", { name }).click();
+  }
+  await expect(entries.locator('[data-guide^="modality-entry-"]')).toHaveCount(2);
+  const [wide, list] = [await catalog.boundingBox(), await entries.boundingBox()];
+  // The catalog stays put on the start side; the modalities sit beside it.
+  expect(wide?.y).toBe(before?.y);
+  expect((list?.x ?? 0) > (wide?.x ?? 0) + (wide?.width ?? 0) - 1).toBe(true);
+  await expectNoViolations(page);
+
+  // On a phone they stack, the catalog first.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [narrow, stacked] = [await catalog.boundingBox(), await entries.boundingBox()];
+  expect((stacked?.y ?? 0) >= (narrow?.y ?? 0) + (narrow?.height ?? 0)).toBe(true);
+});
+
 test("an imported manifest validates and exports byte for byte", async ({ browser }) => {
   const project = await FreshProject.createShell("template");
   const page = await openWizard(browser, project);
