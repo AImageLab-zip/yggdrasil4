@@ -25285,8 +25285,9 @@ validate591.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 
 export const v109 = validate593;
 const schema213 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:api:manifest-version:1","title":"ExportManifestVersion","description":"`GET /v1/processors/{processorId}/exports/{exportId}/manifests/{version}?lease=` (WP-54d): a published manifest version of the export's project, which the worker copies into the archive (`project/manifest-v{n}.json`) when an exported annotation names it. The same shape as the processor context's `manifest`.","type":"object","required":["version","document"],"properties":{"version":{"$ref":"urn:ygg:schema:common:1#/$defs/manifestVersion"},"document":{"$ref":"urn:ygg:schema:manifest:1"},"text":{"description":"Since 1.3.0: the manifest's exact JSON text as published. The SHA-256 of its UTF-8 bytes is the one the signed log's `manifest` record of this version carries; processors and export workers check it, refuse a mismatch or a missing text, and use the document parsed from these bytes (review finding G2-M6). `document` is the same manifest, parsed by the server.","type":"string"}},"additionalProperties":false};
-const schema214 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:manifest:1","title":"Manifest","description":"Project manifest v1: the declarative configuration that generates a project's upload forms, worklists, viewers, task panels and guides (spec §1, §11). Rules that JSON Schema cannot express are listed in specs/README.md.","type":"object","required":["manifestVersion","modalities","tasks"],"properties":{"manifestVersion":{"$ref":"urn:ygg:schema:common:1#/$defs/manifestVersion"},"settings":{"$ref":"#/$defs/settings"},"modalities":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/modality"}},"structure":{"$ref":"#/$defs/structure"},"tasks":{"type":"array","items":{"$ref":"#/$defs/task"}},"processors":{"type":"array","items":{"$ref":"#/$defs/processor"}},"guides":{"$ref":"#/$defs/guides"}},"additionalProperties":false,"$defs":{"settings":{"title":"ManifestSettings","description":"Project-level settings. Name, public summary, protocol text and notes are project fields, not manifest fields.","type":"object","properties":{"retentionMonths":{"description":"How long data is kept after the project ends.","type":"integer","minimum":1,"maximum":1200},"ethicsReference":{"description":"Ethics approval reference.","$ref":"urn:ygg:schema:common:1#/$defs/name"},"submission":{"description":"How readers' answers become submitted. `auto` (the default when omitted): an answer is submitted as soon as it is complete and valid, through autosave, with no Submit button. `explicit`: readers press Submit, for blinded multi-reader studies where readers must not see others' answers before they commit to theirs (since 1.30.0).","enum":["auto","explicit"]}},"additionalProperties":false},"modality":{"title":"ManifestModality","description":"A modality plugin enabled for the project. A plugin may appear in several entries (for example CT and MRI through one volume plugin); tasks bind to the entry `id`.","type":"object","required":["id","plugin"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"plugin":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"formats":{"description":"Accepted format IDs, a subset of the plugin descriptor's formats. Omitted means all of them.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"sequences":{"description":"Named sequences or views expected in a study, for example T1, T1c, T2 and FLAIR.","type":"array","minItems":1,"items":{"$ref":"#/$defs/sequence"}},"deid":{"$ref":"#/$defs/deid"},"layout":{"description":"Default viewer layout ID, from the plugin descriptor.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"hangingProtocol":{"description":"Default hanging protocol ID, from the plugin.","$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"additionalProperties":false},"sequence":{"title":"Sequence","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"}},"additionalProperties":false},"deid":{"title":"DeidSettings","description":"De-identification profile and options (spec §7). IDs come from the plugin descriptor.","type":"object","required":["profile"],"properties":{"profile":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"options":{"type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false},"structure":{"title":"Structure","description":"Expected data structure: study timepoints, required series per study and the patient-level clinical form.","type":"object","properties":{"timepoints":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/timepoint"}},"requiredSeries":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/requiredSeries"}},"clinicalForm":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/formField"}}},"additionalProperties":false},"timepoint":{"title":"Timepoint","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"}},"additionalProperties":false},"requiredSeries":{"title":"RequiredSeries","description":"A series every study must contain: one of a modality entry, optionally of one sequence, optionally only at some timepoints.","type":"object","required":["modality"],"properties":{"modality":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"sequence":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"timepoints":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false},"formField":{"title":"FormField","description":"A clinical form field. Fields use the annotation-type vocabulary (type ref and task config), so one renderer serves forms and task panels.","type":"object","required":["id","name","type"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"type":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"},"config":{"description":"Type-specific configuration, validated against the type's config schema.","type":"object"},"required":{"type":"boolean","default":false},"showIf":{"$ref":"urn:ygg:schema:common:1#/$defs/condition"}},"additionalProperties":false,"allOf":[{"$ref":"#/$defs/configByType"}]},"task":{"title":"Task","description":"An annotation type configured for this project (spec §6).","type":"object","required":["id","name","type","level"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"type":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"},"level":{"description":"What one annotation of this task targets. `region` targets the annotations of the geometry or segmentation task named in `regionOf`.","enum":["patient","study","series","asset","region"]},"modality":{"description":"ID of the modality entry the task binds to. Required at the series and asset levels.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"frameRate":{"description":"Annotation frame rate of a task on videos: how many frames per second readers annotate. Frame k of the annotated frames is the first frame whose presentation time is at or after k / `frameRate` seconds; the player steps between them and shapes are drawn only on them. Every frame when absent.","type":"number","exclusiveMinimum":0,"maximum":1000},"regionOf":{"description":"ID of the task whose annotations a region-level task targets.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"config":{"description":"Type-specific configuration, validated against the type's config schema.","type":"object"},"required":{"type":"boolean","default":false},"readers":{"description":"Independent readers per item. Each reader keeps their own annotation.","type":"integer","minimum":1,"maximum":20,"default":1},"review":{"enum":["none","reviewer","adjudicator"],"default":"none"},"assignment":{"description":"Who annotates the task's items: `open`, any annotator until an item has `readers` annotators; `assigned`, only the members an admin assigned to the task (each still until the item has `readers`).","enum":["open","assigned"],"default":"open"},"independent":{"description":"Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.","type":"boolean","default":true},"consensus":{"description":"How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: a reviewer picks one annotation.","$ref":"urn:ygg:schema:common:1#/$defs/consensusRule"},"autoAccept":{"description":"Processor outputs for this task start as `accepted` instead of `proposal`.","type":"boolean","default":false},"showIf":{"$ref":"urn:ygg:schema:common:1#/$defs/condition"}},"additionalProperties":false,"allOf":[{"if":{"properties":{"level":{"enum":["series","asset"]}},"required":["level"]},"then":{"required":["modality"]}},{"if":{"properties":{"level":{"const":"region"}},"required":["level"]},"then":{"required":["regionOf"],"not":{"required":["modality"]}},"else":{"not":{"required":["regionOf"]}}},{"$ref":"#/$defs/configByType"}]},"configByType":{"description":"Validates `config` of the built-in types against their config schemas. Other types are checked by their plugin.","allOf":[{"if":{"properties":{"type":{"const":"ygg.classification.single@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.single:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.classification.multi@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.multi:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.classification.boolean@1"}}},"then":{"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.boolean:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.classification.ordinal@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.ordinal:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.value.number@1"}}},"then":{"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.value.number:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.value.text@1"}}},"then":{"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.value.text:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.geometry.point@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.geometry.point:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.geometry.box@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.geometry.box:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.geometry.polygon@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.geometry.polygon:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.segmentation.labelmap@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.segmentation.labelmap:config:1"}}}}]},"processor":{"title":"ManifestProcessor","description":"A processor enabled for the project (spec §10). Its descriptor, keys and token come with its signed registration.","type":"object","required":["id","trigger","access"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"trigger":{"description":"When jobs start: `manual` (a member runs it), `on-upload` (after an upload) or, since 1.10.0, `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).","enum":["manual","on-upload","interactive"]},"access":{"description":"`per-job`: only the inputs of each job are re-sealed to the processor. `full-project`: it receives epoch keys like a member; every member sees a badge.","enum":["per-job","full-project"]},"outputs":{"description":"Binds the descriptor's outputs to tasks of this manifest.","type":"array","minItems":1,"items":{"$ref":"#/$defs/processorOutput"}}},"additionalProperties":false},"processorOutput":{"title":"ProcessorOutputBinding","description":"Binds an annotation output to a `task`, or (since 1.28.0) a series output to a `modality` entry, in which the processor's derived series are created.","type":"object","required":["output"],"properties":{"output":{"description":"Output ID from the processor descriptor.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"task":{"description":"Task ID in this manifest, for an annotation output.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"modality":{"description":"Modality entry ID in this manifest, for a series output (since 1.28.0): its plugin is the one the output produces.","$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"additionalProperties":false,"not":{"required":["task","modality"]},"if":{"not":{"required":["task"]}},"then":{"required":["modality"]}},"guides":{"title":"Guides","description":"Written guidance shown by the in-page guides. Walkthroughs themselves are generated from the manifest (spec §12).","type":"object","properties":{"intro":{"$ref":"urn:ygg:schema:common:1#/$defs/text"},"tasks":{"description":"Annotation guidelines per task ID.","type":"object","propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"$ref":"urn:ygg:schema:common:1#/$defs/text"}}},"additionalProperties":false}}};
-const schema215 = {"title":"ManifestSettings","description":"Project-level settings. Name, public summary, protocol text and notes are project fields, not manifest fields.","type":"object","properties":{"retentionMonths":{"description":"How long data is kept after the project ends.","type":"integer","minimum":1,"maximum":1200},"ethicsReference":{"description":"Ethics approval reference.","$ref":"urn:ygg:schema:common:1#/$defs/name"},"submission":{"description":"How readers' answers become submitted. `auto` (the default when omitted): an answer is submitted as soon as it is complete and valid, through autosave, with no Submit button. `explicit`: readers press Submit, for blinded multi-reader studies where readers must not see others' answers before they commit to theirs (since 1.30.0).","enum":["auto","explicit"]}},"additionalProperties":false};
+const schema214 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:manifest:1","title":"Manifest","description":"Project manifest v1: the declarative configuration that generates a project's upload forms, worklists, viewers, task panels and guides (spec §1, §11). Rules that JSON Schema cannot express are listed in specs/README.md.","type":"object","required":["manifestVersion","modalities","tasks"],"properties":{"manifestVersion":{"$ref":"urn:ygg:schema:common:1#/$defs/manifestVersion"},"settings":{"$ref":"#/$defs/settings"},"modalities":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/modality"}},"structure":{"$ref":"#/$defs/structure"},"tasks":{"type":"array","items":{"$ref":"#/$defs/task"}},"processors":{"type":"array","items":{"$ref":"#/$defs/processor"}},"guides":{"$ref":"#/$defs/guides"}},"additionalProperties":false,"$defs":{"settings":{"title":"ManifestSettings","description":"Project-level settings. Name, public summary, protocol text and notes are project fields, not manifest fields.","type":"object","properties":{"retentionMonths":{"description":"How long data is kept after the project ends.","type":"integer","minimum":1,"maximum":1200},"ethicsReference":{"description":"Ethics approval reference.","$ref":"urn:ygg:schema:common:1#/$defs/name"},"submission":{"description":"How readers' answers become submitted. `auto` (the default when omitted): an answer is submitted as soon as it is complete and valid, through autosave, with no Submit button. `explicit`: readers press Submit, for blinded multi-reader studies where readers must not see others' answers before they commit to theirs (since 1.30.0).","enum":["auto","explicit"]},"pseudonymPattern":{"description":"Since 1.32.0: how the upload page generates the pseudonyms of patients the uploader leaves empty (they stay editable). Text, `{site}` (the site's code: its name in Latin letters and digits, upper case, at most 16 characters) and exactly one counter, `{n}` or `{n:W}` (zero-padded to W digits), which continues after the highest one the project's pseudonyms of that site have. Never patient data. Absent: `{site}-{n:4}`. No `\\`, `^`, `=`, control characters or spaces at either end, so that pseudonyms remain DICOM values.","type":"string","minLength":3,"maxLength":64,"pattern":"^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$"}},"additionalProperties":false},"modality":{"title":"ManifestModality","description":"A modality plugin enabled for the project. A plugin may appear in several entries (for example CT and MRI through one volume plugin); tasks bind to the entry `id`.","type":"object","required":["id","plugin"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"plugin":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"formats":{"description":"Accepted format IDs, a subset of the plugin descriptor's formats. Omitted means all of them.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"sequences":{"description":"Named sequences or views expected in a study, for example T1, T1c, T2 and FLAIR.","type":"array","minItems":1,"items":{"$ref":"#/$defs/sequence"}},"deid":{"$ref":"#/$defs/deid"},"layout":{"description":"Default viewer layout ID, from the plugin descriptor.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"hangingProtocol":{"description":"Default hanging protocol ID, from the plugin.","$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"additionalProperties":false},"sequence":{"title":"Sequence","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"}},"additionalProperties":false},"deid":{"title":"DeidSettings","description":"De-identification profile and options (spec §7). IDs come from the plugin descriptor.","type":"object","required":["profile"],"properties":{"profile":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"options":{"type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false},"structure":{"title":"Structure","description":"Expected data structure: study timepoints, required series per study and the patient-level clinical form.","type":"object","properties":{"timepoints":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/timepoint"}},"requiredSeries":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/requiredSeries"}},"clinicalForm":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/formField"}}},"additionalProperties":false},"timepoint":{"title":"Timepoint","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"}},"additionalProperties":false},"requiredSeries":{"title":"RequiredSeries","description":"A series every study must contain: one of a modality entry, optionally of one sequence, optionally only at some timepoints.","type":"object","required":["modality"],"properties":{"modality":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"sequence":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"timepoints":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false},"formField":{"title":"FormField","description":"A clinical form field. Fields use the annotation-type vocabulary (type ref and task config), so one renderer serves forms and task panels.","type":"object","required":["id","name","type"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"type":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"},"config":{"description":"Type-specific configuration, validated against the type's config schema.","type":"object"},"required":{"type":"boolean","default":false},"showIf":{"$ref":"urn:ygg:schema:common:1#/$defs/condition"}},"additionalProperties":false,"allOf":[{"$ref":"#/$defs/configByType"}]},"task":{"title":"Task","description":"An annotation type configured for this project (spec §6).","type":"object","required":["id","name","type","level"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"type":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"},"level":{"description":"What one annotation of this task targets. `region` targets the annotations of the geometry or segmentation task named in `regionOf`.","enum":["patient","study","series","asset","region"]},"modality":{"description":"ID of the modality entry the task binds to. Required at the series and asset levels.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"frameRate":{"description":"Annotation frame rate of a task on videos: how many frames per second readers annotate. Frame k of the annotated frames is the first frame whose presentation time is at or after k / `frameRate` seconds; the player steps between them and shapes are drawn only on them. Every frame when absent.","type":"number","exclusiveMinimum":0,"maximum":1000},"regionOf":{"description":"ID of the task whose annotations a region-level task targets.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"config":{"description":"Type-specific configuration, validated against the type's config schema.","type":"object"},"required":{"type":"boolean","default":false},"readers":{"description":"Independent readers per item. Each reader keeps their own annotation.","type":"integer","minimum":1,"maximum":20,"default":1},"review":{"enum":["none","reviewer","adjudicator"],"default":"none"},"assignment":{"description":"Who annotates the task's items: `open`, any annotator until an item has `readers` annotators; `assigned`, only the members an admin assigned to the task (each still until the item has `readers`).","enum":["open","assigned"],"default":"open"},"independent":{"description":"Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.","type":"boolean","default":true},"consensus":{"description":"How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: a reviewer picks one annotation.","$ref":"urn:ygg:schema:common:1#/$defs/consensusRule"},"autoAccept":{"description":"Processor outputs for this task start as `accepted` instead of `proposal`.","type":"boolean","default":false},"showIf":{"$ref":"urn:ygg:schema:common:1#/$defs/condition"}},"additionalProperties":false,"allOf":[{"if":{"properties":{"level":{"enum":["series","asset"]}},"required":["level"]},"then":{"required":["modality"]}},{"if":{"properties":{"level":{"const":"region"}},"required":["level"]},"then":{"required":["regionOf"],"not":{"required":["modality"]}},"else":{"not":{"required":["regionOf"]}}},{"$ref":"#/$defs/configByType"}]},"configByType":{"description":"Validates `config` of the built-in types against their config schemas. Other types are checked by their plugin.","allOf":[{"if":{"properties":{"type":{"const":"ygg.classification.single@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.single:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.classification.multi@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.multi:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.classification.boolean@1"}}},"then":{"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.boolean:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.classification.ordinal@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.classification.ordinal:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.value.number@1"}}},"then":{"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.value.number:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.value.text@1"}}},"then":{"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.value.text:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.geometry.point@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.geometry.point:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.geometry.box@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.geometry.box:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.geometry.polygon@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.geometry.polygon:config:1"}}}},{"if":{"properties":{"type":{"const":"ygg.segmentation.labelmap@1"}}},"then":{"required":["config"],"properties":{"config":{"$ref":"urn:ygg:schema:types:ygg.segmentation.labelmap:config:1"}}}}]},"processor":{"title":"ManifestProcessor","description":"A processor enabled for the project (spec §10). Its descriptor, keys and token come with its signed registration.","type":"object","required":["id","trigger","access"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"$ref":"urn:ygg:schema:common:1#/$defs/name"},"trigger":{"description":"When jobs start: `manual` (a member runs it), `on-upload` (after an upload) or, since 1.10.0, `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).","enum":["manual","on-upload","interactive"]},"access":{"description":"`per-job`: only the inputs of each job are re-sealed to the processor. `full-project`: it receives epoch keys like a member; every member sees a badge.","enum":["per-job","full-project"]},"outputs":{"description":"Binds the descriptor's outputs to tasks of this manifest.","type":"array","minItems":1,"items":{"$ref":"#/$defs/processorOutput"}}},"additionalProperties":false},"processorOutput":{"title":"ProcessorOutputBinding","description":"Binds an annotation output to a `task`, or (since 1.28.0) a series output to a `modality` entry, in which the processor's derived series are created.","type":"object","required":["output"],"properties":{"output":{"description":"Output ID from the processor descriptor.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"task":{"description":"Task ID in this manifest, for an annotation output.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"modality":{"description":"Modality entry ID in this manifest, for a series output (since 1.28.0): its plugin is the one the output produces.","$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"additionalProperties":false,"not":{"required":["task","modality"]},"if":{"not":{"required":["task"]}},"then":{"required":["modality"]}},"guides":{"title":"Guides","description":"Written guidance shown by the in-page guides. Walkthroughs themselves are generated from the manifest (spec §12).","type":"object","properties":{"intro":{"$ref":"urn:ygg:schema:common:1#/$defs/text"},"tasks":{"description":"Annotation guidelines per task ID.","type":"object","propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"$ref":"urn:ygg:schema:common:1#/$defs/text"}}},"additionalProperties":false}}};
+const schema215 = {"title":"ManifestSettings","description":"Project-level settings. Name, public summary, protocol text and notes are project fields, not manifest fields.","type":"object","properties":{"retentionMonths":{"description":"How long data is kept after the project ends.","type":"integer","minimum":1,"maximum":1200},"ethicsReference":{"description":"Ethics approval reference.","$ref":"urn:ygg:schema:common:1#/$defs/name"},"submission":{"description":"How readers' answers become submitted. `auto` (the default when omitted): an answer is submitted as soon as it is complete and valid, through autosave, with no Submit button. `explicit`: readers press Submit, for blinded multi-reader studies where readers must not see others' answers before they commit to theirs (since 1.30.0).","enum":["auto","explicit"]},"pseudonymPattern":{"description":"Since 1.32.0: how the upload page generates the pseudonyms of patients the uploader leaves empty (they stay editable). Text, `{site}` (the site's code: its name in Latin letters and digits, upper case, at most 16 characters) and exactly one counter, `{n}` or `{n:W}` (zero-padded to W digits), which continues after the highest one the project's pseudonyms of that site have. Never patient data. Absent: `{site}-{n:4}`. No `\\`, `^`, `=`, control characters or spaces at either end, so that pseudonyms remain DICOM values.","type":"string","minLength":3,"maxLength":64,"pattern":"^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$"}},"additionalProperties":false};
+const pattern48 = new RegExp("^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$", "u");
 
 function validate597(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -25300,7 +25301,7 @@ evaluated0.items = undefined;
 }
 if(data && typeof data == "object" && !Array.isArray(data)){
 for(const key0 in data){
-if(!(((key0 === "retentionMonths") || (key0 === "ethicsReference")) || (key0 === "submission"))){
+if(!((((key0 === "retentionMonths") || (key0 === "ethicsReference")) || (key0 === "submission")) || (key0 === "pseudonymPattern"))){
 const err0 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err0];
@@ -25365,14 +25366,59 @@ vErrors.push(err4);
 errors++;
 }
 }
-}
-else {
-const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.pseudonymPattern !== undefined){
+let data3 = data.pseudonymPattern;
+if(typeof data3 === "string"){
+if(func2(data3) > 64){
+const err5 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"};
 if(vErrors === null){
 vErrors = [err5];
 }
 else {
 vErrors.push(err5);
+}
+errors++;
+}
+if(func2(data3) < 3){
+const err6 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/minLength",keyword:"minLength",params:{limit: 3},message:"must NOT have fewer than 3 characters"};
+if(vErrors === null){
+vErrors = [err6];
+}
+else {
+vErrors.push(err6);
+}
+errors++;
+}
+if(!pattern48.test(data3)){
+const err7 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/pattern",keyword:"pattern",params:{pattern: "^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$"},message:"must match pattern \""+"^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$"+"\""};
+if(vErrors === null){
+vErrors = [err7];
+}
+else {
+vErrors.push(err7);
+}
+errors++;
+}
+}
+else {
+const err8 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(vErrors === null){
+vErrors = [err8];
+}
+else {
+vErrors.push(err8);
+}
+errors++;
+}
+}
+}
+else {
+const err9 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err9];
+}
+else {
+vErrors.push(err9);
 }
 errors++;
 }
@@ -29601,7 +29647,7 @@ validate696.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v114 = validate698;
 const schema242 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:api:registration-request:1","title":"ExportWorkerRegistrationRequest","description":"`POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.","type":"object","required":["descriptor","descriptorBytes","publicKeys","signed"],"properties":{"descriptor":{"$ref":"urn:ygg:schema:export:worker-descriptor:1"},"descriptorBytes":{"description":"The descriptor file's exact bytes (at most 64 KiB): their SHA-256 is the record's `descriptorSha256` and they parse to `descriptor`.","$ref":"urn:ygg:schema:common:1#/$defs/base64"},"publicKeys":{"title":"ExportWorkerPublicKeys","type":"object","required":["x25519","ed25519"],"properties":{"x25519":{"$ref":"urn:ygg:schema:common:1#/$defs/publicKey"},"ed25519":{"$ref":"urn:ygg:schema:common:1#/$defs/publicKey"}},"additionalProperties":false},"signed":{"description":"The admin-signed `processor` record (specs/ygg1 §13.3).","$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"}},"additionalProperties":false};
 const schema243 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:worker-descriptor:1","title":"ExportWorkerDescriptor","description":"Published with an export worker (spec §14, architecture §18): what it writes and where. Registered in a project inside an admin-signed `processor` record whose `descriptorSha256` commits to this file's exact bytes. Closed like the processor descriptor, so the signature binds the kind: neither descriptor passes for the other.","type":"object","required":["kind","id","version","name","formats","destinations"],"properties":{"kind":{"description":"Tells an export worker's descriptor from a processor's.","const":"export-worker"},"id":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},"version":{"$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":2000},"homepage":{"type":"string","maxLength":500,"pattern":"^https://[!-~]+$(?!\\n)"},"formats":{"description":"The formats it writes, for example `ygg-native`, `tables-csv`, `tables-parquet` and `nifti-labelmaps` (`specs/export/native-v1.md`); exporter plugins add more (§11: the standard formats `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`, since 1.23.0).","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"destinations":{"description":"Where it can store an archive: `host`, the hosting server's export storage behind a link; `worker`, the worker's own storage.","type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["host","worker"]}}},"additionalProperties":false};
-const pattern48 = new RegExp("^https://[!-~]+$(?!\\n)", "u");
+const pattern49 = new RegExp("^https://[!-~]+$(?!\\n)", "u");
 
 function validate699(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:export:worker-descriptor:1" */;
@@ -29794,7 +29840,7 @@ vErrors.push(err14);
 }
 errors++;
 }
-if(!pattern48.test(data5)){
+if(!pattern49.test(data5)){
 const err15 = {instancePath:instancePath+"/homepage",schemaPath:"#/properties/homepage/pattern",keyword:"pattern",params:{pattern: "^https://[!-~]+$(?!\\n)"},message:"must match pattern \""+"^https://[!-~]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err15];
@@ -35779,7 +35825,7 @@ export const v122 = validate370;
 
 export const v123 = validate785;
 const schema263 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:guides:tour:1","title":"Tour","description":"An in-page guide (spec §12): steps that each highlight one element of the page, found by its stable `data-guide` anchor. Built-in tours name their texts by message ID, so they can be translated; tours generated from a manifest add the manifest's own text.","type":"object","required":["id","steps"],"properties":{"id":{"description":"Stable ID of the tour, for example `projects` or `setup.tasks`.","type":"string","maxLength":128,"pattern":"^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"},"steps":{"type":"array","minItems":1,"maxItems":200,"items":{"$ref":"#/$defs/step"}}},"additionalProperties":false,"$defs":{"anchor":{"title":"TourAnchor","description":"The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.","type":"string","maxLength":200,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},"step":{"title":"TourStep","description":"One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.","type":"object","required":["anchor","body"],"properties":{"anchor":{"$ref":"#/$defs/anchor"},"within":{"description":"An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).","$ref":"#/$defs/anchor"},"title":{"$ref":"#/$defs/text"},"body":{"description":"Paragraphs, in order.","type":"array","minItems":1,"items":{"$ref":"#/$defs/text"}},"side":{"enum":["top","right","bottom","left"]},"align":{"enum":["start","center","end"]}},"additionalProperties":false},"text":{"title":"TourText","description":"A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).","oneOf":[{"$ref":"#/$defs/message"},{"$ref":"#/$defs/plainText"}]},"message":{"title":"TourMessage","type":"object","required":["message"],"properties":{"message":{"description":"A message ID of the app's catalogs, such as `guide.projects.list`.","type":"string","maxLength":200,"pattern":"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},"values":{"description":"The message's arguments.","type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]*$(?!\\n)"},"additionalProperties":{"type":["string","number"]}}},"additionalProperties":false},"plainText":{"title":"TourPlainText","type":"object","required":["text"],"properties":{"text":{"type":"string","minLength":1,"maxLength":20000}},"additionalProperties":false}}};
-const pattern53 = new RegExp("^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)", "u");
+const pattern54 = new RegExp("^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)", "u");
 const schema264 = {"title":"TourStep","description":"One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.","type":"object","required":["anchor","body"],"properties":{"anchor":{"$ref":"#/$defs/anchor"},"within":{"description":"An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).","$ref":"#/$defs/anchor"},"title":{"$ref":"#/$defs/text"},"body":{"description":"Paragraphs, in order.","type":"array","minItems":1,"items":{"$ref":"#/$defs/text"}},"side":{"enum":["top","right","bottom","left"]},"align":{"enum":["start","center","end"]}},"additionalProperties":false};
 const schema265 = {"title":"TourAnchor","description":"The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.","type":"string","maxLength":200,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"};
 
@@ -35832,8 +35878,8 @@ validate787.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 const schema266 = {"title":"TourText","description":"A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).","oneOf":[{"$ref":"#/$defs/message"},{"$ref":"#/$defs/plainText"}]};
 const schema267 = {"title":"TourMessage","type":"object","required":["message"],"properties":{"message":{"description":"A message ID of the app's catalogs, such as `guide.projects.list`.","type":"string","maxLength":200,"pattern":"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},"values":{"description":"The message's arguments.","type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]*$(?!\\n)"},"additionalProperties":{"type":["string","number"]}}},"additionalProperties":false};
-const pattern55 = new RegExp("^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)", "u");
-const pattern56 = new RegExp("^[a-z][A-Za-z0-9]*$(?!\\n)", "u");
+const pattern56 = new RegExp("^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)", "u");
+const pattern57 = new RegExp("^[a-z][A-Za-z0-9]*$(?!\\n)", "u");
 
 function validate791(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -35881,7 +35927,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-if(!pattern55.test(data0)){
+if(!pattern56.test(data0)){
 const err3 = {instancePath:instancePath+"/message",schemaPath:"#/properties/message/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err3];
@@ -35909,7 +35955,7 @@ if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 for(const key1 in data1){
 const _errs6 = errors;
 if(typeof key1 === "string"){
-if(!pattern56.test(key1)){
+if(!pattern57.test(key1)){
 const err5 = {instancePath:instancePath+"/values",schemaPath:"#/properties/values/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*$(?!\\n)"+"\"",propertyName:key1};
 if(vErrors === null){
 vErrors = [err5];
@@ -36324,7 +36370,7 @@ vErrors.push(err3);
 }
 errors++;
 }
-if(!pattern53.test(data0)){
+if(!pattern54.test(data0)){
 const err4 = {instancePath:instancePath+"/id",schemaPath:"#/properties/id/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err4];
@@ -36710,7 +36756,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-if(!pattern55.test(data0)){
+if(!pattern56.test(data0)){
 const err3 = {instancePath:instancePath+"/message",schemaPath:"#/properties/message/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err3];
@@ -36738,7 +36784,7 @@ if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 for(const key1 in data1){
 const _errs6 = errors;
 if(typeof key1 === "string"){
-if(!pattern56.test(key1)){
+if(!pattern57.test(key1)){
 const err5 = {instancePath:instancePath+"/values",schemaPath:"#/properties/values/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*$(?!\\n)"+"\"",propertyName:key1};
 if(vErrors === null){
 vErrors = [err5];
@@ -36904,7 +36950,7 @@ evaluated0.items = undefined;
 }
 if(data && typeof data == "object" && !Array.isArray(data)){
 for(const key0 in data){
-if(!(((key0 === "retentionMonths") || (key0 === "ethicsReference")) || (key0 === "submission"))){
+if(!((((key0 === "retentionMonths") || (key0 === "ethicsReference")) || (key0 === "submission")) || (key0 === "pseudonymPattern"))){
 const err0 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err0];
@@ -36969,14 +37015,59 @@ vErrors.push(err4);
 errors++;
 }
 }
-}
-else {
-const err5 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.pseudonymPattern !== undefined){
+let data3 = data.pseudonymPattern;
+if(typeof data3 === "string"){
+if(func2(data3) > 64){
+const err5 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"};
 if(vErrors === null){
 vErrors = [err5];
 }
 else {
 vErrors.push(err5);
+}
+errors++;
+}
+if(func2(data3) < 3){
+const err6 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/minLength",keyword:"minLength",params:{limit: 3},message:"must NOT have fewer than 3 characters"};
+if(vErrors === null){
+vErrors = [err6];
+}
+else {
+vErrors.push(err6);
+}
+errors++;
+}
+if(!pattern48.test(data3)){
+const err7 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/pattern",keyword:"pattern",params:{pattern: "^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$"},message:"must match pattern \""+"^(?! )(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*\\{n(?::[1-9])?\\}(?:[^\\\\^={}\\u0000-\\u001f\\u007f-\\u009f]|\\{site\\})*(?<! )$"+"\""};
+if(vErrors === null){
+vErrors = [err7];
+}
+else {
+vErrors.push(err7);
+}
+errors++;
+}
+}
+else {
+const err8 = {instancePath:instancePath+"/pseudonymPattern",schemaPath:"#/properties/pseudonymPattern/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(vErrors === null){
+vErrors = [err8];
+}
+else {
+vErrors.push(err8);
+}
+errors++;
+}
+}
+}
+else {
+const err9 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err9];
+}
+else {
+vErrors.push(err9);
 }
 errors++;
 }
@@ -39428,7 +39519,7 @@ validate871.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v143 = validate875;
 const schema287 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:modality:descriptor:1","title":"ModalityDescriptor","description":"Static description of a modality plugin (spec §5): what the wizard shows and what a manifest modality entry may choose.","type":"object","required":["id","version","name","category","coordinateSpaces","formats","annotationTypes"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},"version":{"description":"Plugin version. Manifests refer to the plugin as `id@<major>`.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"description":"English display name; the plugin supplies translations.","type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":1000},"icon":{"description":"Icon name from the design system's icon set (Lucide).","type":"string","pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"},"category":{"description":"Catalog group (spec §5).","enum":["volumetric-radiology","projection-radiography","clinical-photography","digital-pathology","video","ultrasound","surface-mesh","signals","ophthalmology","microscopy","forms"]},"keywords":{"description":"Search terms for the catalog, for example `CT` or `MRI`.","type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":50}},"coordinateSpaces":{"description":"Selector spaces the plugin's viewers expose. Empty for forms.","type":"array","uniqueItems":true,"items":{"enum":["pixel","voxel","patient-LPS","slide","media-time","signal","mesh"]}},"formats":{"description":"Input formats the plugin accepts. Empty for forms.","type":"array","items":{"$ref":"#/$defs/format"}},"deid":{"$ref":"#/$defs/deid"},"layouts":{"description":"Viewer layout IDs; the first is the default.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"hangingProtocols":{"description":"Hanging protocol IDs (multi-viewport layouts with series-assignment rules) a manifest entry may name; the first is the default.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"supportsSequences":{"description":"Studies may hold named sequences or views (manifest `sequences`).","type":"boolean","default":false},"annotationTypes":{"description":"Annotation types the plugin's viewers can draw or edit. Patient- and study-level types are always available and need not be listed.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}}},"additionalProperties":false,"$defs":{"format":{"title":"ModalityFormat","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"type":"string","minLength":1,"maxLength":100},"mediaTypes":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"}},"extensions":{"description":"File name extensions without the leading dot, for example `nii.gz`.","type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"}}},"additionalProperties":false},"deid":{"title":"ModalityDeid","description":"De-identification profiles and options the plugin implements (spec §7). Labels and defaults live in the plugin's option catalog.","type":"object","required":["profiles"],"properties":{"profiles":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"options":{"type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false}}};
 const schema288 = {"title":"ModalityFormat","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"type":"string","minLength":1,"maxLength":100},"mediaTypes":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"}},"extensions":{"description":"File name extensions without the leading dot, for example `nii.gz`.","type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"}}},"additionalProperties":false};
-const pattern62 = new RegExp("^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)", "u");
+const pattern64 = new RegExp("^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)", "u");
 
 function validate878(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -39586,7 +39677,7 @@ const len1 = data4.length;
 for(let i2=0; i2<len1; i2++){
 let data5 = data4[i2];
 if(typeof data5 === "string"){
-if(!pattern62.test(data5)){
+if(!pattern64.test(data5)){
 const err10 = {instancePath:instancePath+"/extensions/" + i2,schemaPath:"#/properties/extensions/items/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err10];
@@ -39805,7 +39896,7 @@ return errors === 0;
 }
 validate881.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const pattern60 = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)", "u");
+const pattern62 = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)", "u");
 
 function validate875(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:modality:descriptor:1" */;
@@ -39986,7 +40077,7 @@ errors++;
 if(data.icon !== undefined){
 let data4 = data.icon;
 if(typeof data4 === "string"){
-if(!pattern60.test(data4)){
+if(!pattern62.test(data4)){
 const err14 = {instancePath:instancePath+"/icon",schemaPath:"#/properties/icon/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err14];
@@ -40505,7 +40596,7 @@ const len1 = data4.length;
 for(let i2=0; i2<len1; i2++){
 let data5 = data4[i2];
 if(typeof data5 === "string"){
-if(!pattern62.test(data5)){
+if(!pattern64.test(data5)){
 const err10 = {instancePath:instancePath+"/extensions/" + i2,schemaPath:"#/properties/extensions/items/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err10];
@@ -40726,9 +40817,9 @@ validate890.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 
 export const v146 = validate893;
 const schema292 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:plugin:package:1","title":"PluginPackage","description":"The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module, and what the web app checks that module against before it loads it (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`.","type":"object","required":["id","version","name","apiVersion","module","integrity","provides"],"properties":{"id":{"description":"The package's ID: a namespaced plugin ID outside the reserved `ygg` namespace, usually the reverse domain of its author (`org.example.rating`).","allOf":[{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},{"not":{"pattern":"^ygg\\."}}]},"version":{"description":"The package's version. A catalog holds one entry per ID and version.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"description":"English display name, shown in the superadmin console.","type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":1000},"author":{"description":"Who wrote and maintains the plugin.","type":"string","minLength":1,"maxLength":200},"homepage":{"type":"string","maxLength":500,"pattern":"^https://[!-~]+$(?!\\n)"},"license":{"description":"The plugin's licence, as an SPDX expression.","type":"string","minLength":1,"maxLength":100},"apiVersion":{"description":"The version of the plugin API (`@yggdrasil/plugin-api`, `PLUGIN_API_VERSION`) the plugin is built against. A web app loads it when its own plugin API has the same major and at least this minor.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"module":{"description":"The file name of the plugin's ES module in the package, for people: the catalog stores and serves the module under its own URL.","type":"string","maxLength":100,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)"},"integrity":{"description":"Subresource Integrity of the module's exact bytes: `sha384-` and the base64 SHA-384. The catalog refuses a module that does not match, and browsers refuse to run one that does not.","type":"string","pattern":"^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"},"provides":{"description":"The modality plugins and annotation types the module registers, by ref (`id@major`).","type":"object","minProperties":1,"properties":{"modalities":{"type":"array","minItems":1,"maxItems":20,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}},"annotationTypes":{"type":"array","minItems":1,"maxItems":50,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}}},"additionalProperties":false}},"additionalProperties":false};
-const pattern65 = new RegExp("^ygg\\.", "u");
-const pattern67 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)", "u");
-const pattern68 = new RegExp("^sha384-[A-Za-z0-9+/]{64}$(?!\\n)", "u");
+const pattern67 = new RegExp("^ygg\\.", "u");
+const pattern69 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)", "u");
+const pattern70 = new RegExp("^sha384-[A-Za-z0-9+/]{64}$(?!\\n)", "u");
 
 function validate893(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:plugin:package:1" */;
@@ -40833,7 +40924,7 @@ errors = vErrors.length;
 const _errs5 = errors;
 const _errs6 = errors;
 if(typeof data0 === "string"){
-if(!pattern65.test(data0)){
+if(!pattern67.test(data0)){
 const err8 = {};
 if(vErrors === null){
 vErrors = [err8];
@@ -40991,7 +41082,7 @@ vErrors.push(err19);
 }
 errors++;
 }
-if(!pattern48.test(data5)){
+if(!pattern49.test(data5)){
 const err20 = {instancePath:instancePath+"/homepage",schemaPath:"#/properties/homepage/pattern",keyword:"pattern",params:{pattern: "^https://[!-~]+$(?!\\n)"},message:"must match pattern \""+"^https://[!-~]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err20];
@@ -41067,7 +41158,7 @@ vErrors.push(err25);
 }
 errors++;
 }
-if(!pattern67.test(data8)){
+if(!pattern69.test(data8)){
 const err26 = {instancePath:instancePath+"/module",schemaPath:"#/properties/module/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err26];
@@ -41092,7 +41183,7 @@ errors++;
 if(data.integrity !== undefined){
 let data9 = data.integrity;
 if(typeof data9 === "string"){
-if(!pattern68.test(data9)){
+if(!pattern70.test(data9)){
 const err28 = {instancePath:instancePath+"/integrity",schemaPath:"#/properties/integrity/pattern",keyword:"pattern",params:{pattern: "^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"},message:"must match pattern \""+"^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err28];
@@ -46345,7 +46436,7 @@ vErrors.push(err23);
 }
 errors++;
 }
-if(!pattern48.test(data9)){
+if(!pattern49.test(data9)){
 const err24 = {instancePath:instancePath+"/homepage",schemaPath:"#/properties/homepage/pattern",keyword:"pattern",params:{pattern: "^https://[!-~]+$(?!\\n)"},message:"must match pattern \""+"^https://[!-~]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err24];
@@ -46739,7 +46830,7 @@ validate993.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v167 = validate1019;
 const schema317 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:registration-response:1","title":"RegistrationResponse","description":"Response to a registration (201). The token is shown once.","type":"object","required":["processor","token"],"properties":{"processor":{"$ref":"urn:ygg:schema:processor:api:processor:1"},"token":{"$ref":"#/$defs/token"}},"additionalProperties":false,"$defs":{"token":{"title":"ProcessorToken","description":"Opaque bearer token scoped to one project and one processor. Stored hashed by the server.","type":"string","minLength":32,"maxLength":256,"pattern":"^[A-Za-z0-9_-]+$(?!\\n)"}}};
 const schema318 = {"title":"ProcessorToken","description":"Opaque bearer token scoped to one project and one processor. Stored hashed by the server.","type":"string","minLength":32,"maxLength":256,"pattern":"^[A-Za-z0-9_-]+$(?!\\n)"};
-const pattern70 = new RegExp("^[A-Za-z0-9_-]+$(?!\\n)", "u");
+const pattern72 = new RegExp("^[A-Za-z0-9_-]+$(?!\\n)", "u");
 
 function validate1021(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -46772,7 +46863,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern70.test(data)){
+if(!pattern72.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -46904,7 +46995,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern70.test(data)){
+if(!pattern72.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -47756,7 +47847,7 @@ validate1045.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const v173 = validate1050;
 const schema324 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:signed-log:1","title":"SignedLogPage","description":"`GET /v1/processors/{processorId}/log?after={seq}`: the project's signed membership log, so the processor can follow admin changes from the keys it pinned at registration.","type":"object","required":["entries"],"properties":{"entries":{"type":"array","items":{"title":"SignedLogEntry","type":"object","required":["seq","type","signed","created"],"properties":{"seq":{"type":"integer","minimum":1},"type":{"description":"Record type, as named in specs/ygg1.","type":"string","pattern":"^[a-z]+(?:-[a-z]+)*$(?!\\n)"},"signed":{"$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"},"created":{"$ref":"urn:ygg:schema:common:1#/$defs/timestamp"}},"additionalProperties":false}},"next":{"description":"Pass as `after` to read the next page; absent on the last page.","type":"integer","minimum":1}},"additionalProperties":false};
-const pattern72 = new RegExp("^[a-z]+(?:-[a-z]+)*$(?!\\n)", "u");
+const pattern74 = new RegExp("^[a-z]+(?:-[a-z]+)*$(?!\\n)", "u");
 
 function validate1050(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:processor:api:signed-log:1" */;
@@ -47879,7 +47970,7 @@ errors++;
 if(data1.type !== undefined){
 let data3 = data1.type;
 if(typeof data3 === "string"){
-if(!pattern72.test(data3)){
+if(!pattern74.test(data3)){
 const err9 = {instancePath:instancePath+"/entries/" + i0+"/type",schemaPath:"#/properties/entries/items/properties/type/pattern",keyword:"pattern",params:{pattern: "^[a-z]+(?:-[a-z]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z]+(?:-[a-z]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err9];
@@ -50677,7 +50768,7 @@ validate1095.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const v186 = validate1101;
 const schema339 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.attachment.file:body:1","title":"AttachmentFileBody","description":"Annotation body of `ygg.attachment.file@1`, carried in the encrypted payload: the files a reader attached to the target. Each file is an encrypted derived asset (spec §6: dense data lives in its own asset), filed under the target (its series, or for a patient or study target that row); its name and media type live here, not in the asset's metadata.","type":"object","required":["files"],"properties":{"files":{"type":"array","minItems":1,"maxItems":100,"items":{"title":"AttachedFile","type":"object","required":["asset","name","mediaType","size"],"properties":{"asset":{"description":"ID of the encrypted asset holding the file.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"name":{"description":"The file's name, without folders.","type":"string","minLength":1,"maxLength":255,"pattern":"^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"},"mediaType":{"description":"The file's media type (`application/octet-stream` when unknown).","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"size":{"description":"The file's size in bytes (plaintext).","type":"integer","minimum":0}},"additionalProperties":false}}},"additionalProperties":false};
-const pattern73 = new RegExp("^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
+const pattern75 = new RegExp("^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
 
 function validate1101(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.attachment.file:body:1" */;
@@ -50821,7 +50912,7 @@ vErrors.push(err10);
 }
 errors++;
 }
-if(!pattern73.test(data3)){
+if(!pattern75.test(data3)){
 const err11 = {instancePath:instancePath+"/files/" + i0+"/name",schemaPath:"#/properties/files/items/properties/name/pattern",keyword:"pattern",params:{pattern: "^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"},message:"must match pattern \""+"^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err11];
@@ -50945,7 +51036,7 @@ validate1101.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const v187 = validate1103;
 const schema340 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.attachment.file:config:1","title":"AttachmentFileConfig","description":"Task configuration of `ygg.attachment.file@1`: files (a report PDF, an archive, anything) attached to a target. Each file is stored as an encrypted derived asset like any other and is never parsed.","type":"object","properties":{"mediaTypes":{"description":"The media types readers may attach (`application/pdf`, or a whole type such as `image/*`); any file when absent.","type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)"}},"maxFiles":{"description":"How many files one reader may attach to a target (default 20).","type":"integer","minimum":1,"maximum":100}},"additionalProperties":false};
-const pattern75 = new RegExp("^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)", "u");
+const pattern77 = new RegExp("^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)", "u");
 
 function validate1103(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.attachment.file:config:1" */;
@@ -50998,7 +51089,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-if(!pattern75.test(data1)){
+if(!pattern77.test(data1)){
 const err3 = {instancePath:instancePath+"/mediaTypes/" + i0,schemaPath:"#/properties/mediaTypes/items/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err3];

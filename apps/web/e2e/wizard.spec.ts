@@ -47,6 +47,14 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await page.getByRole("textbox", { name: "New site" }).fill("Bologna");
   await page.getByRole("button", { name: "Add site" }).click();
   await expect(page.locator('[data-guide="wizard-site"]')).toHaveText("Bologna");
+  // The pseudonym pattern previews the first code at the first site; a refused one says why.
+  const preview = page.locator('[data-guide="wizard-pseudonym-preview"]');
+  await expect(preview).toHaveText("First pseudonym at Bologna: BOLOGNA-0001");
+  const pattern = page.getByRole("textbox", { name: "Pseudonym pattern" });
+  await pattern.fill("{site}-0001");
+  await expect(page.getByText("Use exactly one counter: {n} or {n:4}.")).toBeVisible();
+  await pattern.fill("STUDY-{site}-{n:3}");
+  await expect(preview).toHaveText("First pseudonym at Bologna: STUDY-BOLOGNA-001");
   // The protocol is encrypted: it waits for the project key.
   await expect(page.locator('[data-guide="wizard-private"]')).toContainText(
     "Available once the project key exists",
@@ -118,7 +126,11 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   const expected = `${JSON.stringify(
     {
       manifestVersion: 1,
-      settings: { retentionMonths: 120, ethicsReference: "CE 2026/42" },
+      settings: {
+        retentionMonths: 120,
+        ethicsReference: "CE 2026/42",
+        pseudonymPattern: "STUDY-{site}-{n:3}",
+      },
       modalities: forms.modalities,
       structure: forms.structure,
       tasks: forms.tasks,

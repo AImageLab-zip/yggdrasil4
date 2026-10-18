@@ -55,14 +55,17 @@ import {
   addedPatient,
   applyMapping,
   effectiveForm,
+  fixPseudonyms,
   hasSeries,
   included,
   mergeMapping,
   type PlanPatient,
   planFromScan,
   planProblems,
+  takenPseudonyms,
   takesDicom,
   unconfirmedSeries,
+  withGeneratedPseudonyms,
   withTimepoints,
 } from "../upload/plan.ts";
 import { type PixelServices, ReviewView, type SeriesReview } from "../upload/ReviewView.tsx";
@@ -135,6 +138,11 @@ const messages = defineMessages({
   },
   formatsLink: { id: "upload.formatsLink", defaultMessage: "Supported formats" },
   newTab: { id: "upload.newTab", defaultMessage: "(opens in a new tab)" },
+  renumbered: {
+    id: "upload.renumbered",
+    defaultMessage:
+      "Another upload took some of the generated pseudonyms meanwhile. They have the next numbers now: check them, then upload again.",
+  },
   noIngest: {
     id: "upload.noIngest",
     defaultMessage:
@@ -619,7 +627,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
         ? { text: intl.formatMessage(messages.kept), alert: false }
         : undefined,
   );
-  const [patients, setPlanPatients] = useState<PlanPatient[]>(() => [
+  const [planned, setPlanPatients] = useState<PlanPatient[]>(() => [
     ...(restored?.patients ?? kept?.patients ?? []),
   ]);
   // Every change of the plan keeps the studies' default timepoints up to date: they continue
@@ -628,6 +636,14 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     setPlanPatients((previous) => withTimepoints(update(previous), index, timepoints));
   const [mapping, setMapping] = useState<Mapping>(
     () => restored?.mapping ?? kept?.mapping ?? new Map(),
+  );
+  // Patients found in files without a pseudonym show one from the project's pattern, pre-filled
+  // and editable; it follows the site, the index and the plan until the upload starts.
+  const siteName = sites.find((site) => site.id === siteId)?.name;
+  const pattern = manifest.settings?.pseudonymPattern;
+  const patients = useMemo(
+    () => withGeneratedPseudonyms(planned, index, mapping, pattern, siteName),
+    [planned, index, mapping, pattern, siteName],
   );
   const [showProblems, setShowProblems] = useState(false);
   const [phase, setPhase] = useState<Phase>(restored?.run || kept ? "stopped" : "edit");
@@ -853,11 +869,31 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     const loaded = secret.current ?? (await loadSecret());
     if (!loaded) return;
     secret.current = loaded;
+    // Generated pseudonyms must still be free: another upload may have taken them meanwhile.
+    // The fresh index gives them the next numbers, which the uploader checks before uploading.
+    try {
+      const fresh = await queryClient.fetchQuery({
+        ...projectIndexQuery(project.id),
+        staleTime: 0,
+      });
+      if (takenPseudonyms(patients, fresh)) {
+        setNotice({ text: intl.formatMessage(messages.renumbered), alert: true });
+        setPhase("edit");
+        return;
+      }
+    } catch (error) {
+      setNotice({ text: errorMessage(intl, error), alert: true });
+      return;
+    }
+    // From here on they are the patients' pseudonyms, kept with the upload.
+    const fixed = fixPseudonyms(patients);
+    setPlanPatients(fixed);
+    latest.current = { ...latest.current, patients: fixed };
     const abort = new AbortController();
     controller.current = abort;
     setPhase("running");
     setFailed(0);
-    const plan = patients.map((patient) => ({ ...patient, form: effectiveForm(patient, index) }));
+    const plan = fixed.map((patient) => ({ ...patient, form: effectiveForm(patient, index) }));
     try {
       const result = await runUpload(
         plan,

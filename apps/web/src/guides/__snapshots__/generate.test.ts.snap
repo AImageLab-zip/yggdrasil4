@@ -3,7 +3,7 @@
 exports[`the brain-tumour-mri template > generates the upload tour > upload brain-tumour-mri 1`] = `
 [
   "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | Brain MRI: DICOM and NIfTI. | Brain MRI sequences: T1, T1 post-contrast, T2, and FLAIR. | A bar counts the files as they are scanned.",
-  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID. Left empty, it comes from the project's pattern; you can change it.",
   "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
   "upload-form | The clinical form: Age at diagnosis and IDH status.",
   "upload-timepoint | Each study's timepoint: Baseline and Follow-up.",
@@ -46,7 +46,7 @@ exports[`the brain-tumour-mri template > generates the workspace tour > workspac
 exports[`the dental-cbct template > generates the upload tour > upload dental-cbct 1`] = `
 [
   "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | CBCT: DICOM. | A bar counts the files as they are scanned.",
-  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID. Left empty, it comes from the project's pattern; you can change it.",
   "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
   "upload-timepoint | Each study's timepoint: Pre-operative and Post-operative.",
   "upload-study | Each study needs CBCT.",
@@ -90,7 +90,7 @@ exports[`the dental-cbct template > generates the workspace tour > workspace den
 exports[`the dermatology-photo template > generates the upload tour > upload dermatology-photo 1`] = `
 [
   "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | Clinical photo: PNG, JPEG, and HEIC. | A bar counts the files as they are scanned.",
-  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID. Left empty, it comes from the project's pattern; you can change it.",
   "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
   "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
   "upload-review | Review lists what de-identification removes from each series before anything is sent.",
@@ -128,7 +128,7 @@ exports[`the dermatology-photo template > generates the workspace tour > workspa
 exports[`the forms-only template > generates the upload tour > upload forms-only 1`] = `
 [
   "upload-add-patient | Add a patient for each record to enter.",
-  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID. Left empty, it comes from the project's pattern; you can change it.",
   "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
   "upload-form | The clinical form: Age, Smoker, and Pack-years.",
   "upload-timepoint | Each study's timepoint: Enrolment and 6 months.",

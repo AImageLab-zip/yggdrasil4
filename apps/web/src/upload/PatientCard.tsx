@@ -1,6 +1,7 @@
 /**
  * One patient of an upload plan: the real ID (kept on this device), the pseudonym the site
- * assigns, the series found in the files, and the clinical form.
+ * assigns or the project's pattern generates, the series found in the files, and the clinical
+ * form.
  */
 import type { FormField, ManifestModality, Structure } from "@yggdrasil/specs";
 import { Badge, Button, TextField } from "@yggdrasil/ui";
@@ -26,6 +27,10 @@ const messages = defineMessages({
   },
   noRealId: { id: "upload.patient.noRealId", defaultMessage: "The files name no patient." },
   pseudonym: { id: "upload.patient.pseudonym", defaultMessage: "Pseudonym" },
+  generated: {
+    id: "upload.patient.generated",
+    defaultMessage: "Generated from the project's pattern. You can change it.",
+  },
   existing: { id: "upload.patient.existing", defaultMessage: "Existing patient" },
   new: { id: "upload.patient.new", defaultMessage: "New patient" },
   formsOnly: { id: "upload.patient.formsOnly", defaultMessage: "No files: clinical form only." },
@@ -116,7 +121,14 @@ export function PatientCard({
           className="min-w-48 flex-1"
           label={intl.formatMessage(messages.pseudonym)}
           value={patient.pseudonym}
-          onChange={(pseudonym) => onChange((current) => ({ ...current, pseudonym }))}
+          description={
+            patient.pseudonymSource === "generated"
+              ? intl.formatMessage(messages.generated)
+              : undefined
+          }
+          onChange={(pseudonym) =>
+            onChange((current) => ({ ...current, pseudonym, pseudonymSource: "typed" }))
+          }
           isRequired
           isInvalid={!!pseudonymError}
           errorMessage={pseudonymError && intl.formatMessage(messages[pseudonymError])}

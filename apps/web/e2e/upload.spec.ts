@@ -135,7 +135,15 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await expect(patientCard(page, 0)).toContainText("CT · 3 files");
   await expect(patientCard(page, 0)).toContainText("Clinical photo · 1 file");
 
-  // A review attempt without pseudonyms marks them.
+  // Pseudonyms are pre-filled from the project's pattern (the default `{site}-{n:4}`), and stay
+  // editable; a pseudonym the uploader empties stays empty, and a review attempt marks it.
+  const pseudonymOf = (i: number) =>
+    patientCard(page, i).getByRole("textbox", { name: "Pseudonym" });
+  await expect(pseudonymOf(0)).toHaveValue("MODENA-0001");
+  await expect(pseudonymOf(1)).toHaveValue("MODENA-0002");
+  await expect(patientCard(page, 0)).toContainText("Generated from the project's pattern.");
+  await pseudonymOf(1).fill("");
+  await expect(pseudonymOf(1)).toHaveValue("");
   await page.locator('[data-guide="upload-review"]').click();
   await expect(page.locator('[data-guide="upload-status"]')).toHaveText(
     "Fix the marked fields before uploading.",

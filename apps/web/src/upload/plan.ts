@@ -1,11 +1,13 @@
 /**
  * What an upload will write (spec §7 steps 6–7): the scanned series grouped by source patient
- * and study, each patient with the pseudonym the uploader assigned and its clinical form.
- * Real patient IDs live here only on the device; rows carry pseudonyms.
+ * and study, each patient with the pseudonym the uploader assigned (or the project's pattern
+ * generated) and its clinical form. Real patient IDs live here only on the device; rows carry
+ * pseudonyms.
  */
 import { dicomPseudonym } from "@yggdrasil/deid";
 import type { PixelMask, PluginRegistry, ScannedSeries } from "@yggdrasil/plugin-api";
 import type { FormField, ManifestModality } from "@yggdrasil/specs";
+import { DEFAULT_PSEUDONYM_PATTERN, pseudonymGenerator } from "@yggdrasil/upload/pseudonym";
 import type { PatientEntry, ProjectIndex } from "../data/projectIndex.ts";
 import { resolveFields } from "../fields/check.ts";
 import { regroup } from "./grouping.ts";
@@ -84,6 +86,12 @@ export interface PlanPatient {
   /** The real patient ID: from the files, or typed by the uploader; may be empty. Never uploaded. */
   readonly sourceId: string;
   readonly pseudonym: string;
+  /**
+   * Where the pseudonym comes from: `generated` from the project's pattern (it follows the site,
+   * the index and the plan until the upload starts), `typed` by the uploader (kept, even empty);
+   * absent for one from the mapping file, a kept upload, or none yet.
+   */
+  readonly pseudonymSource?: "generated" | "typed";
   /** Clinical form values by field ID (bodies of the fields' types). */
   readonly form: Readonly<Record<string, unknown>>;
   /** Whether the uploader edited the form, which then rewrites an existing patient's. */
@@ -229,12 +237,81 @@ export function addedPatient(previous: readonly PlanPatient[]): PlanPatient {
   };
 }
 
-/** Fills in pseudonyms the mapping file knows, for patients that have none yet. */
+/** Fills in pseudonyms the mapping file knows, for patients that have none or a generated one. */
 export function applyMapping(patients: readonly PlanPatient[], mapping: Mapping): PlanPatient[] {
   return patients.map((patient) => {
     const known = patient.sourceId ? mapping.get(patient.sourceId.trim()) : undefined;
-    return known && patient.pseudonym.trim() === "" ? { ...patient, pseudonym: known } : patient;
+    if (!known) return patient;
+    if (patient.pseudonym.trim() !== "" && patient.pseudonymSource !== "generated") return patient;
+    const { pseudonymSource: _, ...rest } = patient;
+    return { ...rest, pseudonym: known };
   });
+}
+
+/** Whether the pattern generates this patient's pseudonym: one found in files, not yet named. */
+function takesGenerated(patient: PlanPatient): boolean {
+  if (isAdded(patient)) return false;
+  return (
+    patient.pseudonymSource === "generated" ||
+    (patient.pseudonymSource === undefined && patient.pseudonym.trim() === "")
+  );
+}
+
+/**
+ * Gives every patient found in files that has no pseudonym yet one from the project's pattern
+ * (`settings.pseudonymPattern`, else `{site}-{n:4}`), for the site the upload writes to: the
+ * next counters after the project's pseudonyms the index holds, the mapping file's and the
+ * plan's others. Generated pseudonyms are worked out again on every change, so they follow the
+ * site and the index (another upload that took a code meanwhile) until the upload starts
+ * ({@link fixPseudonyms}). Patients added by hand get none: their pseudonym is typed. Without a
+ * site, a pattern with `{site}` generates nothing.
+ */
+export function withGeneratedPseudonyms(
+  patients: readonly PlanPatient[],
+  index: ProjectIndex,
+  mapping: Mapping,
+  pattern: string | undefined,
+  siteName: string | undefined,
+): PlanPatient[] {
+  if (!patients.some(takesGenerated)) return [...patients];
+  const wanted = pattern ?? DEFAULT_PSEUDONYM_PATTERN;
+  const used = [
+    ...[...index.patients.values()].map((patient) => patient.meta.pseudonym),
+    ...mapping.values(),
+    ...patients.filter((patient) => !takesGenerated(patient)).map(({ pseudonym }) => pseudonym),
+  ];
+  const next =
+    siteName !== undefined || !wanted.includes("{site}")
+      ? pseudonymGenerator(wanted, siteName ?? "", used)
+      : undefined;
+  return patients.map((patient) => {
+    if (!takesGenerated(patient)) return patient;
+    const pseudonym = next?.() ?? "";
+    if (!pseudonym) {
+      if (patient.pseudonym === "" && patient.pseudonymSource === undefined) return patient;
+      const { pseudonymSource: _, ...rest } = patient;
+      return { ...rest, pseudonym: "" };
+    }
+    if (patient.pseudonym === pseudonym && patient.pseudonymSource === "generated") return patient;
+    return { ...patient, pseudonym, pseudonymSource: "generated" };
+  });
+}
+
+/** The plan with its generated pseudonyms fixed, as the upload starts: they change no more. */
+export function fixPseudonyms(patients: readonly PlanPatient[]): PlanPatient[] {
+  return patients.map((patient) => {
+    if (patient.pseudonymSource !== "generated") return patient;
+    const { pseudonymSource: _, ...rest } = patient;
+    return rest;
+  });
+}
+
+/** Patients whose generated pseudonym a patient of `index` has: another upload took the code. */
+export function takenPseudonyms(patients: readonly PlanPatient[], index: ProjectIndex): boolean {
+  return patients.some(
+    (patient) =>
+      patient.pseudonymSource === "generated" && !!existingPatient(index, patient.pseudonym),
+  );
 }
 
 /** The mapping file after this upload: `previous` plus every patient with a real ID. */

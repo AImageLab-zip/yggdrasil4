@@ -8,6 +8,7 @@
     "./container": "./src/container.ts",
     "./layout": "./src/layout.ts",
     "./mapping": "./src/mapping.ts",
+    "./pseudonym": "./src/pseudonym.ts",
     "./retry": "./src/retry.ts",
     "./structure": "./src/structure.ts",
     "./transfer": "./src/transfer.ts"

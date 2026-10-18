@@ -1140,7 +1140,9 @@ test("guides: the upload tour on an empty page shows an example patient for its 
   );
   expect(anchors.indexOf("upload-pseudonym")).toBeGreaterThan(anchors.indexOf("upload-drop"));
   const texts = steps.map((step) => step.text);
-  expect(texts).toContain("A pseudonym for each patient, never a real name or ID.");
+  expect(texts).toContain(
+    "A pseudonym for each patient, never a real name or ID. Left empty, it comes from the project's pattern; you can change it.",
+  );
   expect(texts).toContain("The clinical form: Sex and Age.");
   expect(texts.find((text) => text.startsWith("Drop files"))).toContain(
     "A bar counts the files as they are scanned.",

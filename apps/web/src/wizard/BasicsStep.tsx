@@ -16,6 +16,12 @@ import {
   TextArea,
   TextField,
 } from "@yggdrasil/ui";
+import {
+  DEFAULT_PSEUDONYM_PATTERN,
+  type PatternProblem,
+  parsePattern,
+  previewPseudonym,
+} from "@yggdrasil/upload/pseudonym";
 import { isTransient } from "@yggdrasil/upload/retry";
 import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
@@ -109,6 +115,34 @@ const messages = defineMessages({
     id: "wizard.basics.submissionText",
     defaultMessage:
       "Either way answers save as readers work. A reader who edits a submitted answer revises it; a reviewer's verdict then starts over.",
+  },
+  pseudonymsTitle: { id: "wizard.basics.pseudonymsTitle", defaultMessage: "Pseudonyms" },
+  pseudonymsText: {
+    id: "wizard.basics.pseudonymsText",
+    defaultMessage:
+      "Sites may type each patient's pseudonym at upload. Those left empty are generated from this pattern, pre-filled and editable. Never put patient data in it.",
+  },
+  pattern: { id: "wizard.basics.pattern", defaultMessage: "Pseudonym pattern" },
+  patternText: {
+    id: "wizard.basics.patternText",
+    defaultMessage:
+      "'{site}' is the site's name in capitals without spaces or accents (at most 16 characters); '{n}' is the next number, '{n:4}' the same with four digits. Include '{site}' when several sites upload: members limited to one site cannot see the others' pseudonyms. Empty: '{site}-{n:4}'.",
+  },
+  patternCounter: {
+    id: "wizard.basics.patternCounter",
+    defaultMessage: "Use exactly one counter: '{n}' or '{n:4}'.",
+  },
+  patternToken: {
+    id: "wizard.basics.patternToken",
+    defaultMessage: "Braces take only '{site}', '{n}' and '{n:1}' to '{n:9}'.",
+  },
+  patternCharacters: {
+    id: "wizard.basics.patternCharacters",
+    defaultMessage: "No \\, ^, = or spaces at either end: pseudonyms must stay DICOM values.",
+  },
+  patternLength: {
+    id: "wizard.basics.patternLength",
+    defaultMessage: "Pseudonyms take at most 64 characters, the site's code included.",
   },
   textTitle: { id: "wizard.basics.textTitle", defaultMessage: "Manifest text" },
   textPlain: {
@@ -493,6 +527,75 @@ function Settings({ wizard }: { wizard: WizardState }) {
   );
 }
 
+const patternProblems: Record<PatternProblem, keyof typeof messages> = {
+  counter: "patternCounter",
+  token: "patternToken",
+  characters: "patternCharacters",
+  length: "patternLength",
+};
+
+const patternPreview = defineMessage<{ site: string; first: string }>({
+  id: "wizard.basics.patternPreview",
+  defaultMessage: "First pseudonym at {site}: {first}",
+});
+
+const patternPreviewNoSite = defineMessage<{ first: string }>({
+  id: "wizard.basics.patternPreviewNoSite",
+  defaultMessage: "First pseudonym: {first}",
+});
+
+/** The pattern of generated pseudonyms (`settings.pseudonymPattern`), with a live preview. */
+function Pseudonyms({ wizard }: { wizard: WizardState }) {
+  const intl = useIntl();
+  const sites = useQuery(sitesQuery(wizard.project.id));
+  const manifest = parseManifest(wizard.text);
+  const settings = (manifest?.settings ?? {}) as Record<string, unknown>;
+  const pattern = typeof settings.pseudonymPattern === "string" ? settings.pseudonymPattern : "";
+  const parsed = parsePattern(pattern || DEFAULT_PSEUDONYM_PATTERN);
+  const site = sites.data?.[0]?.name;
+  const first = previewPseudonym(pattern || DEFAULT_PSEUDONYM_PATTERN, site ?? "");
+  // A site's code can make a pseudonym longer than the pattern: DICOM takes 64 characters.
+  const problem =
+    typeof parsed === "string" ? parsed : (first?.length ?? 0) > 64 ? "length" : undefined;
+  const setPattern = (value: string) =>
+    wizard.setText(
+      editManifest(wizard.text, (draft) => {
+        const next = { ...((draft.settings as Record<string, unknown> | undefined) ?? {}) };
+        if (value === "") delete next.pseudonymPattern;
+        else next.pseudonymPattern = value;
+        if (Object.keys(next).length > 0) draft.settings = next;
+        else delete draft.settings;
+      }),
+    );
+  return (
+    <Section title={intl.formatMessage(messages.pseudonymsTitle)} guide="wizard-pseudonyms">
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.pseudonymsText} />
+      </p>
+      <TextField
+        label={intl.formatMessage(messages.pattern)}
+        description={intl.formatMessage(messages.patternText)}
+        value={pattern}
+        placeholder={DEFAULT_PSEUDONYM_PATTERN}
+        onChange={setPattern}
+        maxLength={64}
+        isInvalid={!!problem}
+        errorMessage={problem && intl.formatMessage(messages[patternProblems[problem]])}
+        isDisabled={wizard.readOnly}
+        mono
+        data-guide="wizard-pseudonym-pattern"
+      />
+      {first && (
+        <p className="text-sm" role="status" data-guide="wizard-pseudonym-preview">
+          {site
+            ? intl.formatMessage(patternPreview, { site, first })
+            : intl.formatMessage(patternPreviewNoSite, { first })}
+        </p>
+      )}
+    </Section>
+  );
+}
+
 /** The project-level switch that encrypts the manifest's names and guidelines when published. */
 function ManifestText({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
@@ -534,6 +637,7 @@ export function BasicsStep({ wizard }: { wizard: WizardState }) {
       <PrivateDetails project={wizard.project} store={store} />
       <Sites project={wizard.project} />
       <Settings wizard={wizard} />
+      <Pseudonyms wizard={wizard} />
       <ManifestText wizard={wizard} />
     </div>
   );

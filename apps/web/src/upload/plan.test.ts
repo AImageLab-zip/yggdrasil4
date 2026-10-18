@@ -7,13 +7,16 @@ import {
   addedPatient,
   applyMapping,
   effectiveForm,
+  fixPseudonyms,
   mergeMapping,
   type PlanSeries,
   planFromScan,
   planProblems,
   planSeries,
+  takenPseudonyms,
   takesDicom,
   unconfirmedSeries,
+  withGeneratedPseudonyms,
   withTimepoints,
 } from "./plan.ts";
 
@@ -308,5 +311,93 @@ describe("default timepoints (WP-70)", () => {
       "late",
       "follow-up",
     ]);
+  });
+});
+
+describe("generated pseudonyms", () => {
+  const scan = () =>
+    planFromScan([
+      series("a", "MRN-1", "s1"),
+      series("b", "MRN-2", "s1"),
+      series("c", "MRN-3", "s1"),
+    ]);
+  const pseudonyms = (patients: readonly { pseudonym: string }[]) =>
+    patients.map(({ pseudonym }) => pseudonym);
+
+  it("pre-fill the empty ones from the pattern, after the site's highest counter", () => {
+    const index = indexWith("MODENA-0004", MODENA);
+    const typed = scan().map((patient, i) =>
+      i === 1
+        ? { ...patient, pseudonym: "MODENA-0009", pseudonymSource: "typed" as const }
+        : patient,
+    );
+    const filled = withGeneratedPseudonyms(typed, index, new Map(), undefined, "Modena");
+    expect(pseudonyms(filled)).toEqual(["MODENA-0010", "MODENA-0009", "MODENA-0011"]);
+    expect(filled.map(({ pseudonymSource }) => pseudonymSource)).toEqual([
+      "generated",
+      "typed",
+      "generated",
+    ]);
+    // Another site's code and the project's own pattern.
+    expect(
+      pseudonyms(withGeneratedPseudonyms(scan(), index, new Map(), "CT{n:3}", "Bologna")),
+    ).toEqual(["CT001", "CT002", "CT003"]);
+  });
+
+  it("follow the site, keep a typed empty field empty and leave added patients alone", () => {
+    const index = new ProjectIndex();
+    const first = withGeneratedPseudonyms(scan(), index, new Map(), undefined, "Modena");
+    const moved = withGeneratedPseudonyms(first, index, new Map(), undefined, "Bologna");
+    expect(pseudonyms(moved)).toEqual(["BOLOGNA-0001", "BOLOGNA-0002", "BOLOGNA-0003"]);
+    // No site yet: nothing for a pattern with {site}.
+    expect(
+      pseudonyms(withGeneratedPseudonyms(first, index, new Map(), undefined, undefined)),
+    ).toEqual(["", "", ""]);
+    const cleared = first.map((patient, i) =>
+      i === 0 ? { ...patient, pseudonym: "", pseudonymSource: "typed" as const } : patient,
+    );
+    const again = withGeneratedPseudonyms(
+      [...cleared, addedPatient(cleared)],
+      index,
+      new Map(),
+      undefined,
+      "Modena",
+    );
+    expect(pseudonyms(again)).toEqual(["", "MODENA-0001", "MODENA-0002", ""]);
+    const problems = planProblems(again, index, MODENA, [], registry);
+    expect(problems.filter(({ code }) => code === "pseudonym-missing")).toHaveLength(2);
+  });
+
+  it("skip the mapping file's pseudonyms, which replace generated ones", () => {
+    const index = new ProjectIndex();
+    const mapping = new Map([["MRN-2", "MODENA-0001"]]);
+    const filled = withGeneratedPseudonyms(scan(), index, mapping, undefined, "Modena");
+    expect(pseudonyms(filled)).toEqual(["MODENA-0002", "MODENA-0003", "MODENA-0004"]);
+    const mapped = applyMapping(filled, mapping);
+    expect(at(mapped, 1)).toMatchObject({ pseudonym: "MODENA-0001" });
+    expect(at(mapped, 1).pseudonymSource).toBeUndefined();
+    expect(
+      pseudonyms(withGeneratedPseudonyms(mapped, index, mapping, undefined, "Modena")),
+    ).toEqual(["MODENA-0002", "MODENA-0001", "MODENA-0003"]);
+  });
+
+  it("are fixed when the upload starts, and a code another upload took is noticed", () => {
+    const filled = withGeneratedPseudonyms(
+      scan(),
+      new ProjectIndex(),
+      new Map(),
+      undefined,
+      "Modena",
+    );
+    const fresh = indexWith("MODENA-0002", MODENA);
+    expect(takenPseudonyms(filled, fresh)).toBe(true);
+    expect(takenPseudonyms(filled, new ProjectIndex())).toBe(false);
+    const renumbered = withGeneratedPseudonyms(filled, fresh, new Map(), undefined, "Modena");
+    expect(pseudonyms(renumbered)).toEqual(["MODENA-0003", "MODENA-0004", "MODENA-0005"]);
+    const fixed = fixPseudonyms(renumbered);
+    expect(fixed.every(({ pseudonymSource }) => pseudonymSource === undefined)).toBe(true);
+    expect(
+      pseudonyms(withGeneratedPseudonyms(fixed, fresh, new Map(), undefined, "Bologna")),
+    ).toEqual(pseudonyms(renumbered));
   });
 });

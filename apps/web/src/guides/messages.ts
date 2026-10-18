@@ -1093,7 +1093,8 @@ const generated = defineMessages({
   },
   "guide.upload.pseudonym": {
     id: "guide.upload.pseudonym",
-    defaultMessage: "A pseudonym for each patient, never a real name or ID.",
+    defaultMessage:
+      "A pseudonym for each patient, never a real name or ID. Left empty, it comes from the project's pattern; you can change it.",
   },
   "guide.upload.mapping": {
     id: "guide.upload.mapping",
