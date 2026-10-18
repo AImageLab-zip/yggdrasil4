@@ -20,6 +20,7 @@ import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, onLock } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef } from "../crypto/service.ts";
 import { projectKeysQuery } from "../projects/data.ts";
+import { writtenByOf } from "./derived.ts";
 import { underParent } from "./verify.ts";
 
 export type AssetRow = Schemas["AssetOut"];
@@ -487,6 +488,7 @@ export const seriesAssetsQuery = (projectId: string, seriesId: string) =>
         id: row.id,
         parentId: seriesId,
         encMeta: row.encMeta,
+        writtenBy: writtenByOf(row),
       }));
       const opened =
         rows.length > 0 ? await keyWorker().openRows(projectId, "asset", encrypted) : [];

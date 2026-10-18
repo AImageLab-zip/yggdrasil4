@@ -10,6 +10,7 @@
  * Below them, the processors the installation's catalog offers (WP-79), which admins add to the
  * manifest in the setup wizard's Processors step.
  */
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Manifest } from "@yggdrasil/specs";
@@ -33,6 +34,7 @@ import { offeredProcessorsQuery } from "./catalog.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
 import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
 import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
+import { chainPendingQuery } from "./trigger.ts";
 
 const messages = defineMessages({
   title: { id: "processors.panel.title", defaultMessage: "Processors" },
@@ -319,6 +321,12 @@ function ShareKey({ project, processor }: { project: Project; processor: Process
   );
 }
 
+const chainPendingMessage = defineMessage<{ count: number }>({
+  id: "processors.chainPending",
+  defaultMessage:
+    "{count, plural, one {# derived series waits} other {# derived series wait}} for the processors that run on upload. They start when a member allowed to run processors opens the workspace.",
+});
+
 export function ProcessorsPanel({
   project,
   manifest,
@@ -331,6 +339,8 @@ export function ProcessorsPanel({
 }) {
   const intl = useIntl();
   const processors = useQuery(processorsQuery(project.id));
+  // Derived series whose on-upload processors no member's browser has started yet (§39).
+  const chainPending = useQuery(chainPendingQuery(project.id));
   const verifiedDescriptors = useVerifiedDescriptors(project.id);
   const [registering, setRegistering] = useState<{ entryId?: string } | null>(null);
   const [action, setAction] = useState<Action | null>(null);
@@ -357,6 +367,14 @@ export function ProcessorsPanel({
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.intro} />
       </p>
+      {(chainPending.data?.length ?? 0) > 0 && (
+        <p className="text-sm text-fg-muted" data-guide="processors-chain-pending">
+          <FormattedMessage
+            {...chainPendingMessage}
+            values={{ count: chainPending.data?.length ?? 0 }}
+          />
+        </p>
+      )}
       {processors.isError && (
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, processors.error)}

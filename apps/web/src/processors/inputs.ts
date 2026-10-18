@@ -33,6 +33,7 @@ import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
 import { checkOutputs, type HeaderOf } from "../data/assets.ts";
+import { writtenByOf } from "../data/derived.ts";
 import {
   fetchRow,
   PARENT_KIND,
@@ -233,7 +234,12 @@ export async function jobInputs(
     const opened = await worker.openRows(
       projectId,
       kind,
-      rows.map((row) => ({ id: row.id, parentId, encMeta: row.encMeta })),
+      rows.map((row) => ({
+        id: row.id,
+        parentId,
+        encMeta: row.encMeta,
+        writtenBy: writtenByOf(row),
+      })),
     );
     return rows.filter((row, i) => {
       const result = opened[i];

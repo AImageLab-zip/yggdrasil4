@@ -10,6 +10,7 @@ import { api, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { type AssetRow, assetLoader } from "./assets.ts";
+import { writtenByOf } from "./derived.ts";
 import { fetchRow, underParent } from "./verify.ts";
 
 /** A decrypted picture: its bytes and the metadata that says how to read them. */
@@ -28,7 +29,7 @@ async function readPicture(
   format: string,
 ): Promise<Picture | null> {
   const [opened] = await keyWorker().openRows(projectId, "asset", [
-    { id: row.id, parentId, encMeta: row.encMeta },
+    { id: row.id, parentId, encMeta: row.encMeta, writtenBy: writtenByOf(row) },
   ]);
   if (!opened || "error" in opened || opened.meta.kind !== "asset") return null;
   const meta = opened.meta;

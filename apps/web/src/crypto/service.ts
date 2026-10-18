@@ -1778,7 +1778,16 @@ export function createKeyService() {
       rows: readonly EncryptedRow[],
     ): Promise<OpenedRow[]> {
       const project = requireProject(projectId);
-      return openRows(projectId, kind, rows, (ref) => objectKey(projectId, project, ref));
+      return openRows(
+        projectId,
+        kind,
+        rows,
+        (ref) => objectKey(projectId, project, ref),
+        verifierOf(project),
+        // A derived series' (or its asset's) key, verified: grantable to a later job (§39).
+        (id, epoch, sealedKey, signer) =>
+          project.verifiedOutputs.set(outputKey(id, epoch, sealedKey), { signer, epoch }),
+      );
     },
 
     /**

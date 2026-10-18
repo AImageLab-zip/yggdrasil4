@@ -103,6 +103,23 @@ Il runner prende in carico job finché non viene fermato; `--once` termina dopo 
 
 Prima di decifrare o sigillare qualsiasi cosa, l'SDK riesegue il log firmato del progetto, verifica che la sua radice sia quella configurata, la fissa insieme alla testa più avanzata vista, e verifica che la registrazione indichi queste chiavi e esattamente questo descrittore. Le chiavi concesse al processore sono legate alla radice del progetto, quindi si aprono solo con la storia reale. Ogni output scritto dall'SDK (maschere, risultati, righe di log, dettagli dei fallimenti) è firmato con la chiave del processore; i browser dei membri verificano quella firma rispetto alla registrazione prima di mostrare o accettare l'output, e concedono a un job solo input che hanno verificato essere all'interno del suo target. Conserva lo stato di fiducia (`--state`) su uno storage persistente, per esempio un volume Docker. Gli input decifrati vengono scritti in una directory di lavoro che viene eliminata al termine del job, quindi esegui i processori su macchine ritenute affidabili per i dati del progetto.
 
+## Nuove serie
+
+Un processore può anche scrivere una **nuova serie** accanto a quella su cui ha girato, della stessa modalità o di un'altra: una panoramica proiettata da una CBCT, un volume ricampionato, un'immagine di un vetrino. Il suo descrittore dichiara un output `series` con il plugin di modalità che produce, e il manifest del progetto lega quell'output a una delle sue voci di modalità:
+
+```json
+{ "id": "projection", "kind": "series", "modality": "ygg.image2d@1", "formats": ["png"] }
+```
+
+```python
+def process(job: Job) -> None:
+    (series,) = job.targets_as("series")
+    derived = job.add_series(series, "projection", {"description": "Maximum-intensity projection"})
+    derived.add_asset(png_bytes, {"format": "png", "mediaType": "image/png", "image": {"width": w, "height": h}})
+```
+
+L'originale non viene mai modificato. La nuova serie è cifrata e firmata come ogni output, e i suoi metadati firmati indicano la serie di origine, il processore e il job, che i browser dei membri verificano. I membri la vedono quando il job è riuscito, nella worklist con il segno "Derivata" e nell'area di lavoro con un link alla serie di origine; si apre nel visualizzatore della sua modalità, riceve le attività di quella modalità ed è esportata come ogni serie. È un dato come gli altri, non una proposta: chi può eliminare serie la elimina, ed eliminare la serie di origine elimina anche lei. Anche i processori che girano al caricamento girano sulle nuove serie (concatenamento), avviati dal browser di un membro che può eseguire processori mentre l'area di lavoro è aperta; ciascuno gira una volta per serie, mai su una serie derivata da un proprio output. <a href={sourceFile("sdk/python-processor/examples/projection/")}>examples/projection</a> proietta così i volumi in immagini.
+
 ## Altro
 
 - Il <a href={sourceFile("sdk/python-processor/README.md")}>README dell'SDK</a> elenca ogni impostazione, codice di uscita e controllo.

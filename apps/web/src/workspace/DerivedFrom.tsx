@@ -1,0 +1,116 @@
+/**
+ * Where a derived series came from (spec §10, architecture §39): "Derived from {source} by
+ * {processor}", from its verified metadata only (the worker opened it after its processor's
+ * signature verified and its `derivedFrom` matched the row), with a link to the source. The
+ * processor is named from its verified descriptor (`useRegisteredNames`).
+ */
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { GitBranch } from "lucide-react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import type { ProjectIndex, SeriesEntry } from "../data/projectIndex.ts";
+import { processorsQuery } from "../processors/api.ts";
+import { useRegisteredNames } from "../processors/names.tsx";
+
+const messages = defineMessages({
+  badge: { id: "derived.badge", defaultMessage: "Derived" },
+  unavailable: { id: "derived.unavailable", defaultMessage: "a series that is not available" },
+  removed: { id: "derived.removed", defaultMessage: "a removed processor" },
+  open: { id: "derived.open", defaultMessage: "Open the source" },
+});
+const derivedMessage = defineMessage<{ source: string; processor: string }>({
+  id: "derived.from",
+  defaultMessage: "Derived from {source} by {processor}",
+});
+
+/** A series' name in lists: its description, else its modality entry. */
+export function seriesName(entry: SeriesEntry): string {
+  return entry.meta.description ?? entry.modality;
+}
+
+/** The processor that wrote derived series, named from its verified descriptor. */
+export function useDerivedNames(projectId: string, enabled = true): (id: string) => string {
+  const intl = useIntl();
+  const processors = useQuery({ ...processorsQuery(projectId), enabled });
+  const named = useRegisteredNames(projectId, enabled);
+  return (id) => {
+    const processor = processors.data?.find((p) => p.id === id);
+    return processor ? named(processor) : intl.formatMessage(messages.removed);
+  };
+}
+
+/** The worklist's mark of a derived series, with its provenance as the accessible text. */
+export function DerivedBadge({
+  index,
+  entry,
+  processorName,
+}: {
+  index: ProjectIndex;
+  entry: SeriesEntry;
+  processorName: (id: string) => string;
+}) {
+  const intl = useIntl();
+  const from = entry.meta.derivedFrom;
+  if (!from) return null;
+  const source = index.series.get(from.series);
+  const text = intl.formatMessage(derivedMessage, {
+    source: source ? seriesName(source) : intl.formatMessage(messages.unavailable),
+    processor: processorName(from.processor),
+  });
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-control border border-border px-1 text-xs text-fg-muted"
+      title={text}
+      data-guide="worklist-derived"
+    >
+      <GitBranch aria-hidden className="size-3" />
+      <span aria-hidden>
+        <FormattedMessage {...messages.badge} />
+      </span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+}
+
+/** The open series' provenance in the workspace, linking to its source when the index has it. */
+export function DerivedFrom({
+  projectId,
+  index,
+  entry,
+}: {
+  projectId: string;
+  index: ProjectIndex;
+  entry: SeriesEntry;
+}) {
+  const processorName = useDerivedNames(projectId);
+  const intl = useIntl();
+  const from = entry.meta.derivedFrom;
+  if (!from) return null;
+  const source = index.series.get(from.series);
+  const processor = processorName(from.processor);
+  return (
+    <span
+      className="flex min-w-0 items-center gap-1 truncate text-xs text-fg-muted"
+      data-guide="workspace-derived"
+    >
+      <GitBranch aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">
+        {intl.formatMessage(derivedMessage, {
+          source: source ? seriesName(source) : intl.formatMessage(messages.unavailable),
+          processor,
+        })}
+      </span>
+      {source && (
+        <Link
+          to="/projects/$projectId/workspace"
+          params={{ projectId }}
+          search={{ item: source.id }}
+          className="shrink-0 rounded-control underline outline-none focus-visible:focus-ring"
+          data-guide="workspace-derived-source"
+        >
+          <FormattedMessage {...messages.open} />
+        </Link>
+      )}
+    </span>
+  );
+}

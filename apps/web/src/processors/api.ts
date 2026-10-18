@@ -563,8 +563,11 @@ export async function runJob(
   targets: readonly JobTarget[],
   parameters: Readonly<Record<string, unknown>>,
   scope?: JobScope,
+  trigger?: "on-upload",
 ): Promise<Schemas["JobOut"]> {
-  const { job } = await createJob(queryClient, projectId, processor, targets, parameters, scope);
+  const { job } = await createJob(queryClient, projectId, processor, targets, parameters, scope, {
+    trigger,
+  });
   return job;
 }
 
@@ -586,7 +589,7 @@ export async function createJob(
   targets: readonly JobTarget[],
   parameters: Readonly<Record<string, unknown>>,
   scope?: JobScope,
-  { session = false }: { session?: boolean } = {},
+  { session = false, trigger }: { session?: boolean; trigger?: "on-upload" | undefined } = {},
 ): Promise<CreatedJob> {
   let sealedRef: { id: string; epoch: number } | undefined;
   const text = new TextEncoder().encode(JSON.stringify(parameters));
@@ -636,6 +639,8 @@ export async function createJob(
             signature: toBase64(statement.signature),
           },
           ...(session && { session: true }),
+          // One on-upload job per processor and target, kept by the server (§39).
+          ...(trigger && { trigger }),
         },
       }),
     );

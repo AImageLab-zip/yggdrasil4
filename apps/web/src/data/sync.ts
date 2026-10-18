@@ -9,6 +9,7 @@ import { transfer } from "@yggdrasil/plugin-api/rpc";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { projectKeysQuery } from "../projects/data.ts";
+import { writtenByOf } from "./derived.ts";
 import { type IndexedKind, type ListedRow, ProjectIndex } from "./projectIndex.ts";
 
 const PAGE = 1000;
@@ -73,6 +74,7 @@ async function syncKinds(projectId: string, index: ProjectIndex): Promise<boolea
           parentId: parentOf(row),
           encMeta: row.encMeta,
           minRevision: index.minRevision(row.id),
+          writtenBy: writtenByOf(row),
         }));
       const opened = live.length > 0 ? await worker.openRows(projectId, kind, live) : [];
       index.apply(kind, rows, opened);

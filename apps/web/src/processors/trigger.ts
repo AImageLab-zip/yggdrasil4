@@ -9,8 +9,10 @@
  * descriptor the admin signed (`verifiedDescriptor`), never from the server's copy (review
  * finding R1-M4): a processor whose descriptor does not check is reported as failed.
  */
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
+import { ApiError, api, unwrap } from "../api/client.ts";
+import type { ProjectIndex } from "../data/projectIndex.ts";
 import type { Project } from "../projects/data.ts";
 import type { UploadedSeries } from "../upload/run.ts";
 import { type Processor, processorsQuery, runJob, verifiedDescriptor } from "./api.ts";
@@ -100,12 +102,152 @@ export async function startUploadJobs(
     const parameters = initialValues(parameterForm(descriptor.parameters));
     for (const target of targets) {
       try {
-        await runJob(queryClient, project.id, processor, [target], parameters);
+        await runJob(
+          queryClient,
+          project.id,
+          processor,
+          [target],
+          parameters,
+          undefined,
+          "on-upload",
+        );
         started.set(name, (started.get(name) ?? 0) + 1);
       } catch (error) {
+        // Started already (a resumed upload): the server keeps one per target (§39).
+        if (alreadyStarted(error)) continue;
         if (!failed.has(name)) failed.set(name, error);
       }
     }
   }
   return { started, failed, notAllowed };
+}
+
+/** The server's answer to a second on-upload job of a processor on a target (architecture §39). */
+function alreadyStarted(error: unknown): boolean {
+  return error instanceof ApiError && error.slug === "job-exists";
+}
+
+const CHAIN_DEPTH = 16;
+
+/** Derived series whose on-upload processors were not started yet (`chain=pending`). */
+export const chainPendingQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "series", "chain-pending"],
+    queryFn: async () => {
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = unwrap(
+          await api.GET("/v1/projects/{project_id}/series", {
+            params: {
+              path: { project_id: projectId },
+              query: { chain: "pending", cursor, limit: 1000 },
+            },
+          }),
+        );
+        ids.push(...page.items.map((row) => row.id));
+        cursor = page.next ?? undefined;
+      } while (cursor);
+      return ids;
+    },
+    staleTime: 30_000,
+  });
+
+/** The manifest entries of the processors that wrote `seriesId` and the series it derives from. */
+function chainEntries(
+  index: ProjectIndex,
+  seriesId: string,
+  entryOf: ReadonlyMap<string, string>,
+): Set<string> {
+  const entries = new Set<string>();
+  let current = index.series.get(seriesId);
+  for (let step = 0; current && step < CHAIN_DEPTH; step++) {
+    const from = current.meta.derivedFrom;
+    if (!from) break;
+    const entry = entryOf.get(from.processor);
+    if (entry) entries.add(entry);
+    current = index.series.get(from.series);
+  }
+  return entries;
+}
+
+/**
+ * Chaining (architecture §39): starts the on-upload processors of each derived series not
+ * chained yet, as an upload does for new series, then records it chained. A processor whose
+ * entry already wrote a series of its derivation chain is skipped, so chains cannot loop; a job
+ * the server already holds (`job-exists`, another tab or member) counts as started. A series
+ * whose jobs could not all be created stays pending, for the next pass. Only series the index
+ * verified (their signed `derivedFrom`) are chained; nothing runs without `jobs.run`.
+ */
+export async function chainDerivedSeries(
+  queryClient: QueryClient,
+  project: Project,
+  manifest: Manifest | undefined,
+  index: ProjectIndex,
+): Promise<TriggerReport> {
+  const started = new Map<string, number>();
+  const failed = new Map<string, unknown>();
+  if (!project.membership?.permissions.includes("jobs.run")) {
+    return { started, failed, notAllowed: [] };
+  }
+  let pending: string[];
+  let processors: Processor[];
+  try {
+    pending = await queryClient.fetchQuery({ ...chainPendingQuery(project.id), staleTime: 0 });
+    if (pending.length === 0) return { started, failed, notAllowed: [] };
+    processors = await queryClient.fetchQuery({ ...processorsQuery(project.id), staleTime: 0 });
+  } catch (error) {
+    return { started, failed, notAllowed: [], error };
+  }
+  const entryOf = new Map(processors.map((p) => [p.id, p.processor]));
+  const fitting: { processor: Processor; descriptor: ProcessorDescriptor }[] = [];
+  for (const processor of onUploadProcessors(processors, manifest)) {
+    try {
+      const descriptor = await verifiedDescriptor(queryClient, project.id, processor);
+      if (descriptor.triggers.includes("on-upload") && descriptor.inputs.level === "series") {
+        fitting.push({ processor, descriptor });
+      }
+    } catch (error) {
+      failed.set(processor.processor, error);
+    }
+  }
+  for (const seriesId of pending) {
+    const entry = index.series.get(seriesId);
+    if (!entry?.meta.derivedFrom) continue;
+    const chain = chainEntries(index, seriesId, entryOf);
+    let complete = failed.size === 0;
+    for (const { processor, descriptor } of fitting) {
+      if (!descriptor.inputs.modalities.includes(entry.plugin)) continue;
+      if (chain.has(processor.processor)) continue;
+      const parameters = initialValues(parameterForm(descriptor.parameters));
+      try {
+        await runJob(
+          queryClient,
+          project.id,
+          processor,
+          [{ kind: "series", id: seriesId }],
+          parameters,
+          undefined,
+          "on-upload",
+        );
+        started.set(descriptor.name, (started.get(descriptor.name) ?? 0) + 1);
+      } catch (error) {
+        if (alreadyStarted(error)) continue;
+        complete = false;
+        if (!failed.has(descriptor.name)) failed.set(descriptor.name, error);
+      }
+    }
+    if (!complete) continue;
+    try {
+      unwrap(
+        await api.POST("/v1/projects/{project_id}/series/{series_id}/chained", {
+          params: { path: { project_id: project.id, series_id: seriesId } },
+        }),
+      );
+    } catch (error) {
+      if (!failed.has(seriesId)) failed.set(seriesId, error);
+    }
+  }
+  await queryClient.invalidateQueries({ queryKey: chainPendingQuery(project.id).queryKey });
+  return { started, failed, notAllowed: [] };
 }

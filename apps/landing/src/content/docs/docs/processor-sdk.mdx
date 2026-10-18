@@ -103,6 +103,23 @@ The runner claims jobs until it is stopped; `--once` exits after one job. `--job
 
 Before decrypting or sealing anything, the SDK replays the project's signed log, checks that its root is the configured one, pins it with the furthest head seen, and checks that the registration names these keys and the exact descriptor. Keys granted to the processor are bound to the project root, so they open only under the real history. Every output the SDK writes (masks, results, log lines, failure details) is signed with the processor's key; members' browsers check that signature against the registration before showing or accepting the output, and grant a job only inputs they verified to lie inside its target. Keep the trust state (`--state`) on persistent storage, such as a Docker volume. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
 
+## New series
+
+A processor can also write a **new series** next to the one it ran on, of the same modality or another: a panoramic radiograph projected from a CBCT, a resampled volume, a picture of a slide. Its descriptor declares a `series` output with the modality plugin it produces, and the project's manifest binds that output to one of its modality entries:
+
+```json
+{ "id": "projection", "kind": "series", "modality": "ygg.image2d@1", "formats": ["png"] }
+```
+
+```python
+def process(job: Job) -> None:
+    (series,) = job.targets_as("series")
+    derived = job.add_series(series, "projection", {"description": "Maximum-intensity projection"})
+    derived.add_asset(png_bytes, {"format": "png", "mediaType": "image/png", "image": {"width": w, "height": h}})
+```
+
+The original is never changed. The new series is encrypted and signed like every output, and its signed metadata names its source, the processor and the job, which members' browsers check. Members see it once the job succeeded, in the worklist with a "Derived" mark and in the workspace with a link to its source; it opens in its modality's viewer, gets that modality's tasks and is exported like any series. It is plain data, not a proposal: whoever may delete series deletes it, and deleting its source deletes it too. The processors that run on upload also run on new series (chaining), started by the browser of a member allowed to run processors while the workspace is open; each runs once per series, never on a series derived from its own output. <a href={sourceFile("sdk/python-processor/examples/projection/")}>examples/projection</a> projects volumes to pictures this way.
+
 ## More
 
 - The <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a> lists every setting, exit code and check.

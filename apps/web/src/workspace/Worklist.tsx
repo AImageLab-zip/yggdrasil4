@@ -18,6 +18,7 @@ import { Collection, type Key } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
+import { DerivedBadge } from "./DerivedFrom.tsx";
 import {
   type FormFilterControl,
   formPredicates,
@@ -141,6 +142,8 @@ export interface WorklistProps {
   form?: WorklistForm;
   /** A series' thumbnail (WP-94), drawn before its name; nothing when it has none. */
   thumbnail?: (seriesId: string) => ReactNode;
+  /** Names the processor of a derived series (architecture §39) by registration ID. */
+  processorName?: (registrationId: string) => string;
 }
 
 /** The worklist zone: search and site filter over the decrypted index, as a virtualized tree. */
@@ -156,6 +159,7 @@ export function Worklist({
   onRefresh,
   form,
   thumbnail,
+  processorName,
 }: WorklistProps) {
   const intl = useIntl();
   const { dismissPanels } = useShell();
@@ -243,6 +247,9 @@ export function Worklist({
           <span className="flex min-w-0 flex-1 items-center gap-2">
             {thumbnail?.(node.id)}
             <span className="truncate">{name}</span>
+            {processorName && (
+              <DerivedBadge index={index} entry={entry} processorName={processorName} />
+            )}
             <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
               {entry.modality}
             </span>

@@ -54,10 +54,12 @@ import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { RunProcessorButton } from "../processors/RunDialog.tsx";
+import { useChaining } from "../processors/useChaining.ts";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
+import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
@@ -435,6 +437,9 @@ function TopBar({
           {located.patient.meta.pseudonym}
         </span>
       )}
+      {index && located.series?.meta.derivedFrom && (
+        <DerivedFrom projectId={project.id} index={index} entry={located.series} />
+      )}
       <FullAccessBadges project={project} />
       <div className="flex-1" />
       <RunProcessorButton project={project} manifest={manifest} located={located} />
@@ -476,12 +481,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
   const manifest = usePublishedManifest(project);
+  // Derived series get their on-upload processors from members' browsers (chaining, §39).
+  useChaining(project, manifest, index.data);
   const entries = useMemo(
     (): ReadonlyMap<string, ManifestModality> =>
       new Map((manifest?.modalities ?? []).map((entry) => [entry.id, entry])),
     [manifest],
   );
   const [view, setView] = useState<WorklistView | null>(null);
+  const processorName = useDerivedNames(project.id);
   const formControls = useMemo(() => formFilterControls(manifest, registry), [manifest]);
   const formTypes = useMemo(() => fieldTypes(manifest, registry), [manifest]);
   const located = useMemo(() => (index.data ? locate(index.data, item) : {}), [index.data, item]);
@@ -757,6 +765,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         syncing={index.isFetching}
         onRefresh={() => void index.refetch()}
         thumbnail={(seriesId) => <SeriesThumbnail projectId={project.id} seriesId={seriesId} />}
+        processorName={processorName}
         form={{
           controls: formControls,
           types: formTypes,

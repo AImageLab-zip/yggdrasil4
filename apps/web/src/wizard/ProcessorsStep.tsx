@@ -95,7 +95,8 @@ const messages = defineMessages({
   outputs: { id: "wizard.processors.outputs", defaultMessage: "Outputs" },
   outputsText: {
     id: "wizard.processors.outputsText",
-    defaultMessage: "Each output writes proposals into a task of its type.",
+    defaultMessage:
+      "Each output writes proposals into a task of its type, or new series (derived from the series it ran on) into a modality entry of its plugin.",
   },
   catalogTitle: {
     id: "wizard.processors.catalogTitle",
@@ -133,6 +134,11 @@ const describedMessage = defineMessage<{ name: string; version: string }>({
 const entryTitle = defineMessage<{ id: string }>({
   id: "wizard.processors.entryTitle",
   defaultMessage: "Processor {id}",
+});
+
+const seriesOutputMessage = defineMessage<{ output: string; plugin: string }>({
+  id: "wizard.processors.seriesOutput",
+  defaultMessage: "Output {output}: new {plugin} series in",
 });
 
 /** A task for a descriptor output that no task of the manifest fits. */
@@ -241,6 +247,36 @@ function EntryCard({
           <legend className="text-sm font-medium">{intl.formatMessage(messages.outputs)}</legend>
           <p className="text-xs text-fg-muted">{intl.formatMessage(messages.outputsText)}</p>
           {outputs.map((binding, o) => {
+            if (binding.modality !== undefined) {
+              // A series output (derived series, §39): the modality entry its series go to.
+              const plugin = draft.modalities.find((m) => m.id === binding.modality)?.plugin;
+              const entries = plugin
+                ? draft.modalities.filter((m) => m.plugin === plugin)
+                : draft.modalities;
+              return (
+                <Select
+                  key={binding.output}
+                  label={intl.formatMessage(seriesOutputMessage, {
+                    output: binding.output,
+                    plugin: plugin ?? "?",
+                  })}
+                  value={binding.modality}
+                  onChange={(key) =>
+                    at((e) => {
+                      const target = e.outputs?.[o];
+                      if (target && key !== null) target.modality = String(key);
+                    })
+                  }
+                  data-guide="wizard-processor-series-output"
+                >
+                  {entries.map((modality) => (
+                    <SelectItem key={modality.id} id={modality.id}>
+                      {`${modality.name ? text(modality.name) : modality.id} (${modality.id})`}
+                    </SelectItem>
+                  ))}
+                </Select>
+              );
+            }
             const type = draft.tasks.find((t) => t.id === binding.task)?.type;
             const candidates = type ? draft.tasks.filter((t) => t.type === type) : draft.tasks;
             return (

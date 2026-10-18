@@ -278,6 +278,86 @@ describe("rows", () => {
   });
 });
 
+describe("derived series (YGG1 1.8)", () => {
+  it("opens a processor's series only with its signature and its signed provenance", async () => {
+    const project = await keyedProject();
+    const processor = await processorOf(project, "projection");
+    const [study, source, job] = [uuidv7(), uuidv7(), uuidv7()];
+    const id = uuidv7();
+    const key = randomObjectKey();
+    const sealedKey = await sealKey(project.epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: id,
+      epoch: 1,
+    });
+    const meta = {
+      kind: "series",
+      description: "MIP",
+      derivedFrom: { series: source, processor: processor.processorId, job },
+    } as const;
+    const context = {
+      type: "entity-meta",
+      projectId: project.projectId,
+      kind: "series",
+      parentId: study,
+    } as BoundContext;
+    const enc = sealBoundObject(key, encoder.encode(JSON.stringify(meta)), {
+      context,
+      objectId: id,
+    });
+    const signature = await processor.sign("entity-meta", id, 1, sealedKey, enc);
+    const writtenBy = {
+      processor: processor.processorId,
+      signature: toBase64(signature),
+      derivedFrom: source,
+      job,
+    };
+    const series: EncryptedRow = {
+      id,
+      parentId: study,
+      encMeta: {
+        enc: toBase64(enc),
+        epoch: 1,
+        keyMode: "sealed",
+        sealedKey: toBase64(sealedKey),
+        revision: 0,
+      },
+      writtenBy,
+    };
+    const { keys, projectId } = project;
+    expect(await keys.openRows(projectId, "series", [series])).toEqual([{ id, meta, revision: 0 }]);
+    // Its key is a verified output now: grantable to the next job (chaining).
+    const grantable = { id, epoch: 1, keyMode: "sealed" as const, sealedKey };
+    await expect(
+      keys.grantKeys(projectId, processor.processorId, [grantable]),
+    ).resolves.toHaveLength(1);
+    // The server lists another source, job or processor than the signed metadata names.
+    for (const changed of [{ derivedFrom: uuidv7() }, { job: uuidv7() }]) {
+      expect(
+        await keys.openRows(projectId, "series", [
+          { ...series, writtenBy: { ...writtenBy, ...changed } },
+        ]),
+      ).toEqual([{ id, error: "provenance-mismatch" }]);
+    }
+    // No signature claimed, a signature of another processor, or a forged one.
+    expect(await keys.openRows(projectId, "series", [{ ...series, writtenBy: null }])).toEqual([
+      { id, error: "rejected" },
+    ]);
+    const forger = await TestProcessor.register(new ProjectLog(projectId, person()));
+    const forged = await forger.sign("entity-meta", id, 1, sealedKey, enc);
+    expect(
+      await keys.openRows(projectId, "series", [
+        { ...series, writtenBy: { ...writtenBy, signature: toBase64(forged) } },
+      ]),
+    ).toEqual([{ id, error: "authentication-failed" }]);
+    // A member's series that names a derivation.
+    const member = row(project, meta, { parentId: study });
+    expect(await keys.openRows(projectId, "series", [member])).toEqual([
+      { id: member.id, error: "provenance-mismatch" },
+    ]);
+  });
+});
+
 describe("annotation payloads", () => {
   const PAYLOAD = { body: { label: "lesion" }, selector: { space: "pixel" } };
 

@@ -124,7 +124,33 @@ export interface EncryptedRow {
   };
   /** The highest metadata revision this reader verified for the row: a lower one is `rejected`. */
   readonly minRevision?: number;
+  /**
+   * For a row a processor wrote (YGG1 1.8, architecture §39): a derived series, with its
+   * source, job and processor as its plaintext columns name them, or an asset of one. Its
+   * `entity-meta` output signature must verify before the metadata is opened.
+   */
+  readonly writtenBy?: RowWriter | null;
 }
+
+/** Who the server says wrote a row's metadata: a processor, for a derived series' rows. */
+export interface RowWriter {
+  /** The processor's registration ID (a derived series' column; any for an asset). */
+  readonly processor?: string | null;
+  /** The output signature over the metadata (base64). */
+  readonly signature: string;
+  readonly statementHash?: string | null;
+  /** A derived series' source series, which its metadata's `derivedFrom` must repeat. */
+  readonly derivedFrom?: string | null;
+  readonly job?: string | null;
+}
+
+/** A processor's metadata that verified: who signed it, for the grants of a later job. */
+export type OnVerifiedRow = (
+  id: string,
+  epoch: number,
+  sealedKey: Uint8Array,
+  signer: string,
+) => void;
 
 /**
  * A row's decrypted metadata and its verified revision, or why it could not be read: a YGG1 code
@@ -154,21 +180,47 @@ export function errorCode(error: unknown): string {
 
 /**
  * Decrypts and validates the metadata of rows of one kind of project `projectId`; a bad row never
- * fails the others. Only members write metadata, so a `sealed` key is `rejected` (§2.3).
+ * fails the others. Members write metadata `derived`, so a `sealed` key is `rejected` (§2.3),
+ * except a processor's derived series and its assets (YGG1 1.8): their `entity-meta` signature
+ * must verify with `verify`, and a series' `derivedFrom` must repeat its columns
+ * (`provenance-mismatch`); a member's series that names a derivation is refused too.
  */
 export async function openRows(
   projectId: string,
   kind: RowKind,
   rows: readonly EncryptedRow[],
   keyOf: ObjectKeyOf,
+  verify?: VerifyOutput,
+  onVerified?: OnVerifiedRow,
 ): Promise<OpenedRow[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedRow[] = [];
-  for (const { id, parentId, encMeta, minRevision } of rows) {
+  for (const { id, parentId, encMeta, minRevision, writtenBy } of rows) {
     let key: Uint8Array | undefined;
     try {
       const { epoch, keyMode, sealedKey, revision } = encMeta;
-      checkKeyMode(kind, "member", keyMode);
+      const derived = keyMode === "sealed" && (kind === "series" || kind === "asset");
+      checkKeyMode(kind, derived ? "processor" : "member", keyMode);
+      if (derived) {
+        // A sealed key no processor claims is a key mode its writer does not use (§2.3).
+        if (!writtenBy || !verify || !sealedKey) {
+          throw new Ygg1Error("rejected", "sealed metadata that no processor claims");
+        }
+        const signer = verify(
+          {
+            type: "entity-meta",
+            objectId: id,
+            revision,
+            epoch,
+            sealedKey: fromBase64(sealedKey),
+            content: fromBase64(encMeta.enc),
+            statementHash: writtenBy.statementHash ? fromBase64(writtenBy.statementHash) : null,
+          },
+          fromBase64(writtenBy.signature),
+          writtenBy.processor ? (processorId) => processorId === writtenBy.processor : undefined,
+        );
+        onVerified?.(id, epoch, fromBase64(sealedKey), signer);
+      }
       const context: BoundContext = { type: "entity-meta", projectId, kind, parentId };
       key = await keyOf({
         id,
@@ -191,6 +243,8 @@ export async function openRows(
       }
       const result = validate(ENTITY_META, document);
       if (!result.ok || result.value.kind !== kind) opened.push({ id, error: "invalid-meta" });
+      else if (kind === "series" && !provenanceFits(result.value, keyMode === "sealed", writtenBy))
+        opened.push({ id, error: "provenance-mismatch" });
       else opened.push({ id, meta: result.value, revision });
     } catch (error) {
       opened.push({ id, error: errorCode(error) });
@@ -199,6 +253,22 @@ export async function openRows(
     }
   }
   return opened;
+}
+
+/**
+ * Whether a series' metadata names a derivation exactly when a processor signed it, and then
+ * the source, job and processor its row states (architecture §39).
+ */
+function provenanceFits(meta: EntityMeta, signed: boolean, writtenBy?: RowWriter | null): boolean {
+  const named = meta.kind === "series" ? meta.derivedFrom : undefined;
+  if (!signed) return named === undefined;
+  return (
+    named !== undefined &&
+    !!writtenBy &&
+    named.series === writtenBy.derivedFrom &&
+    named.job === writtenBy.job &&
+    named.processor === writtenBy.processor
+  );
 }
 
 /** An annotation revision's payload as the API lists it (bytes in base64). */
