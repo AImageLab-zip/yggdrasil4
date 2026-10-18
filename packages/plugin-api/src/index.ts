@@ -56,7 +56,11 @@ export {
   schemaCheck,
 } from "./host.ts";
 export { ingestClient, serveIngest } from "./ingest.ts";
-export { type PluginRuleProblem, pluginRuleProblems } from "./manifest-rules.ts";
+export {
+  keepsWithdrawnType,
+  type PluginRuleProblem,
+  pluginRuleProblems,
+} from "./manifest-rules.ts";
 export type {
   AcceptRule,
   AssetChange,

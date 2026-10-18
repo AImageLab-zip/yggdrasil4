@@ -27,10 +27,15 @@ const pointer = (path: readonly (string | number)[]): string =>
  * options, layout and hanging protocol come from its descriptor; series-, asset- and region-level
  * tasks use types their modality's descriptor lists. Plugins and types outside the `ygg`
  * namespace are left to their authors.
+ *
+ * `previous` is the project's latest published version (1.5.0): a task or clinical form field it
+ * already had with the same ID and type keeps a built-in type withdrawn since
+ * (`keepsWithdrawnType`); a new one is refused (`unknown-plugin`).
  */
 export function pluginRuleProblems(
   manifest: Manifest,
   registry: PluginRegistry,
+  previous?: Manifest,
 ): PluginRuleProblem[] {
   const problems: PluginRuleProblem[] = [];
   const add = (path: (string | number)[], code: PluginRuleProblem["code"], detail: string) =>
@@ -66,16 +71,16 @@ export function pluginRuleProblems(
     }
   }
 
-  const builtin = (path: (string | number)[], type: string): boolean => {
+  const builtin = (path: (string | number)[], type: string, kept: boolean): boolean => {
     if (!type.startsWith(BUILTIN)) return false;
     if (registry.annotationType(type)) return true;
-    add(path, "unknown-plugin", `No built-in annotation type ${type}.`);
+    if (!kept) add(path, "unknown-plugin", `No built-in annotation type ${type}.`);
     return false;
   };
   const tasks = new Map(manifest.tasks.map((task) => [task.id, task]));
   for (const [index, task] of manifest.tasks.entries()) {
     const path = ["tasks", index, "type"];
-    if (!builtin(path, task.type)) continue;
+    if (!builtin(path, task.type, keepsWithdrawnType("tasks", task, previous))) continue;
     // Patient- and study-level tasks fit every modality.
     const entry =
       task.level === "region"
@@ -90,7 +95,23 @@ export function pluginRuleProblems(
   }
   // Form fields fit every modality.
   for (const [index, field] of (manifest.structure?.clinicalForm ?? []).entries()) {
-    builtin(["structure", "clinicalForm", index, "type"], field.type);
+    const kept = keepsWithdrawnType("form", field, previous);
+    builtin(["structure", "clinicalForm", index, "type"], field.type, kept);
   }
   return problems;
+}
+
+/**
+ * Whether the `previous` published version already had `item` (a task, or a clinical form field)
+ * with the same ID and type: then the item may keep a built-in type withdrawn since (1.5.0).
+ * Such an item is grandfathered: its annotations stay as stored, and no new one is added.
+ */
+export function keepsWithdrawnType(
+  list: "tasks" | "form",
+  item: { readonly id: string; readonly type: string },
+  previous: Manifest | undefined,
+): boolean {
+  const items: readonly { id: string; type: string }[] =
+    (list === "tasks" ? previous?.tasks : previous?.structure?.clinicalForm) ?? [];
+  return items.some((old) => old.id === item.id && old.type === item.type);
 }

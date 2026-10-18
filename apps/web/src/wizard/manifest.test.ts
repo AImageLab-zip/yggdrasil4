@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkManifest, editManifest, emptyManifest, parseManifest, stepOf } from "./manifest.ts";
+import {
+  checkManifest,
+  editManifest,
+  emptyManifest,
+  parseManifest,
+  stepOf,
+  withdrawnTask,
+} from "./manifest.ts";
 import { STARTER_TEMPLATES } from "./templates.ts";
 
 const context = { latestVersion: 0, epoch: 0 };
@@ -76,6 +83,59 @@ describe("checkManifest", () => {
     expect(checkManifest(text, { latestVersion: 1, epoch: 0 })).toMatchObject([
       { source: "rule", code: "version", pointer: "/manifestVersion" },
     ]);
+  });
+});
+
+describe("withdrawn built-in types", () => {
+  // Relation links were withdrawn (contracts 1.31.0): a project that published such a task keeps it.
+  const links = {
+    id: "links",
+    name: "Same lesion",
+    type: "ygg.relation.link@1",
+    level: "patient",
+    config: { relations: [{ id: "same", name: "Same lesion as" }] },
+  };
+  const withTasks = (version: number, extra: Record<string, unknown>[]) =>
+    editManifest(template("forms-only"), (m) => {
+      m.manifestVersion = version;
+      m.tasks = [...(m.tasks as unknown[]), ...extra];
+    });
+  const published = withTasks(1, [links]);
+  const next = { latestVersion: 1, epoch: 0 };
+  const codes = (text: string, previous?: string) =>
+    checkManifest(text, next, previous).map((p) => [p.code, p.pointer]);
+
+  it("keep a task the published version had with the same type", () => {
+    const kept = withTasks(2, [{ ...links, name: "Same lesion (kept)" }]);
+    expect(codes(kept, published)).toEqual([]);
+    // Without the published version, the type is unknown, as on a first version.
+    expect(codes(kept)).toEqual([["unknown-plugin", "/tasks/3/type"]]);
+  });
+
+  it("refuse a new task of the type, under another ID or retyped", () => {
+    const added = withTasks(2, [links, { ...links, id: "links-2" }]);
+    expect(codes(added, published)).toEqual([["unknown-plugin", "/tasks/4/type"]]);
+    const retyped = editManifest(published, (m) => {
+      m.manifestVersion = 2;
+      const tasks = m.tasks as { id: string; type: string }[];
+      m.tasks = tasks.map((t) => (t.id === "links" ? t : { ...t, type: links.type }));
+    });
+    expect(codes(retyped, published)).toEqual([
+      ["unknown-plugin", "/tasks/0/type"],
+      ["unknown-plugin", "/tasks/1/type"],
+      ["unknown-plugin", "/tasks/2/type"],
+    ]);
+  });
+
+  it("mark the kept task read-only", () => {
+    expect(withdrawnTask(links, published)).toBe(true);
+    expect(withdrawnTask({ ...links, id: "links-2" }, published)).toBe(false);
+    expect(withdrawnTask(links, undefined)).toBe(false);
+    // A type this app knows is never withdrawn.
+    const grade = { id: "grade", type: "ygg.classification.single@1" };
+    expect(withdrawnTask(grade, withTasks(1, [{ ...grade, name: "G", level: "patient" }]))).toBe(
+      false,
+    );
   });
 });
 

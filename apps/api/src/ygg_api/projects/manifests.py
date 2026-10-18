@@ -7,7 +7,9 @@ hash covers the text's UTF-8 bytes (specs/ygg1 §13.3). The server checks, in or
 2. the record continues the log and passes its rules (409 when the head moved);
 3. the JSON Schema (errors carry the instance pointer and the failing keyword's schema path);
 4. the rules beyond JSON Schema in specs/README.md: unique IDs, references, show-if scope and
-   cycles, plugin IDs against the built-in descriptors, bounds and the version increment.
+   cycles, plugin IDs against the built-in descriptors (a task or form field of a withdrawn
+   built-in type only when the previous version had it with that type), bounds and the
+   version increment.
    Encrypted text must use an epoch the project has reached.
 5. ``orphan_problems``: tasks that annotations use are neither removed nor redefined (the
    options, levels and labels inside encrypted bodies are the clients' to check);
@@ -196,12 +198,28 @@ def _reaches(edges: Mapping[str, set[str]], start: str, target: str) -> bool:
     return False
 
 
+def withdrawn_kept(previous: Json | None) -> set[tuple[str, str, str]]:
+    """The (list, ID, type) of every task and clinical form field of the ``previous`` published
+    version. A built-in type withdrawn since stays valid for exactly these (rule 3): a new version
+    may keep such a task or field with its type, never add one."""
+    if not previous:
+        return set()
+    form = previous.get("structure", {}).get("clinicalForm", [])
+    return {
+        (where, item["id"], item["type"])
+        for where, items in (("tasks", previous.get("tasks", [])), ("form", form))
+        for item in items
+    }
+
+
 def _plugin_ids(
-    modalities: list[Json], tasks: list[Json], form: list[Json]
+    modalities: list[Json], tasks: list[Json], form: list[Json], previous: Json | None = None
 ) -> Iterator[InvalidParam]:
     """Rule 3: IDs a modality entry picks come from its descriptor, and the types of series-,
     asset- and region-level tasks are among the descriptor's `annotationTypes`. Refs in the
     reserved `ygg` namespace must name built-in plugins; other plugins are left to their authors.
+    A task or form field the ``previous`` version already had with the same type keeps a type
+    withdrawn since (grandfathered); a new one is refused.
     """
     descriptors = contracts.modality_descriptors()
     by_entry: dict[str, Json] = {}
@@ -236,14 +254,17 @@ def _plugin_ids(
                 yield _problem(pick_path, f"{plugin} has no {what} {value!r}.", "plugin-id")
 
     by_id = {task["id"]: task for task in tasks}
-    for list_path, items in ((["tasks"], tasks), (["structure", "clinicalForm"], form)):
+    kept = withdrawn_kept(previous)
+    lists = (("tasks", ["tasks"], tasks), ("form", ["structure", "clinicalForm"], form))
+    for where, list_path, items in lists:
         for index, item in enumerate(items):
             path = [*list_path, index, "type"]
             ref = item["type"]
             if not ref.startswith(_BUILTIN):
                 continue
             if not contracts.builtin_annotation_type(ref):
-                yield _problem(path, f"No built-in annotation type {ref}.", "unknown-plugin")
+                if (where, item["id"], ref) not in kept:
+                    yield _problem(path, f"No built-in annotation type {ref}.", "unknown-plugin")
                 continue
             level = item.get("level")
             if level in ("series", "asset"):
@@ -281,8 +302,11 @@ def _encrypted_epochs(value: Json, path: list[str | int]) -> Iterator[tuple[int,
             yield from _encrypted_epochs(item, [*path, index])
 
 
-def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[InvalidParam]:
-    """The manifest rules of specs/README.md for a schema-valid ``document``."""
+def rule_problems(
+    document: Json, *, latest_version: int, epoch: int, previous: Json | None = None
+) -> list[InvalidParam]:
+    """The manifest rules of specs/README.md for a schema-valid ``document``; ``previous`` is
+    the latest published version, if any (rule 3 keeps its tasks of withdrawn types)."""
     problems: list[InvalidParam] = []
     add = problems.extend
     modalities: list[Json] = document["modalities"]
@@ -362,7 +386,7 @@ def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[In
     add(_show_if(form, ["structure", "clinicalForm"], "form field"))
 
     # 3. Plugin IDs.
-    add(_plugin_ids(modalities, tasks, form))
+    add(_plugin_ids(modalities, tasks, form, previous))
 
     # Encrypted text needs a key the project has.
     for used, path in _encrypted_epochs(document, []):
@@ -543,11 +567,13 @@ async def publish_manifest(
         raise ProblemError(
             409, "site-required", "Add at least one site before publishing the first manifest."
         )
-    problems = rule_problems(document, latest_version=latest, epoch=project.epoch)
     previous = None
     if latest:
         stored = await db.get_one(ManifestVersion, (project.id, latest))
         previous = json.loads(stored.document)
+    problems = rule_problems(
+        document, latest_version=latest, epoch=project.epoch, previous=previous
+    )
     migration = body.migration or Migration()
     if migration.surveyed is not None:
         # Before anything is archived or migrated: the survey must still hold (WP-107).

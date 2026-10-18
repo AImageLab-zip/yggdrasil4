@@ -8,9 +8,10 @@
  * Checks: JSON, the manifest schema (`@yggdrasil/specs` standalone validators), then the client
  * manifest rules (`manifestRuleProblems`: rules 1, 2, 4, 5 and 7; `pluginRuleProblems` with the
  * built-in plugins: rule 3). The server checks them again, with rule 6 (orphans), when the
- * manifest is published.
+ * manifest is published. A task or form field the published version already had keeps a built-in
+ * type withdrawn since (`withdrawnTask`); a new one of that type is refused.
  */
-import { pluginRuleProblems } from "@yggdrasil/plugin-api";
+import { keepsWithdrawnType, pluginRuleProblems } from "@yggdrasil/plugin-api";
 import {
   type Manifest,
   type ManifestRuleContext,
@@ -103,8 +104,15 @@ export function editManifest(
   return serialize(manifest);
 }
 
-/** Every problem the client finds in the draft text. */
-export function checkManifest(text: string, context: ManifestRuleContext): DraftProblem[] {
+/**
+ * Every problem the client finds in the draft text. `previous` is the published version's text,
+ * if any: its tasks and form fields keep built-in types withdrawn since (rule 3).
+ */
+export function checkManifest(
+  text: string,
+  context: ManifestRuleContext,
+  previous?: string,
+): DraftProblem[] {
   let document: unknown;
   try {
     document = JSON.parse(text);
@@ -140,8 +148,32 @@ export function checkManifest(text: string, context: ManifestRuleContext): Draft
   const manifest = checked.value as Manifest;
   return [
     ...manifestRuleProblems(manifest, context),
-    ...pluginRuleProblems(manifest, registry),
+    ...pluginRuleProblems(manifest, registry, publishedManifest(previous)),
   ].map((problem) => ({ ...problem, source: "rule" }));
+}
+
+/** The published version's text as a manifest, when it parses as one. */
+function publishedManifest(text: string | undefined): Manifest | undefined {
+  if (text === undefined) return undefined;
+  const parsed = parseManifest(text);
+  return Array.isArray(parsed?.tasks) ? (parsed as unknown as Manifest) : undefined;
+}
+
+/**
+ * Whether `task` keeps a built-in type that was withdrawn (relation links, contracts 1.31.0):
+ * the type is in the reserved namespace, this app has no plugin for it, and the published
+ * version (`base`) had the task with that type. Such a task is grandfathered: the server accepts
+ * it unchanged in type, its annotations stay as stored, and the wizard shows it read-only.
+ */
+export function withdrawnTask(
+  task: { readonly id: string; readonly type: string },
+  base: string | undefined,
+): boolean {
+  return (
+    task.type.startsWith("ygg.") &&
+    registry.annotationType(task.type) === undefined &&
+    keepsWithdrawnType("tasks", task, publishedManifest(base))
+  );
 }
 
 /** Schema keywords from the most to the least telling; composite ones (`anyOf`, `if`) last. */

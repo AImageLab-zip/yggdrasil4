@@ -3116,6 +3116,7 @@
   "wizard.tasks.typeExample": "For example: {example}",
   "wizard.tasks.typeText": "Changing the type resets the configuration.",
   "wizard.tasks.typeUsed": "Annotations use this task, so its type cannot change.",
+  "wizard.tasks.withdrawn": "Type {type} was withdrawn. This task stays as published and its annotations stay readable and exportable, but it cannot be edited, and no new task can use this type. Remove it to archive its annotations.",
   "wizard.templates.brainTumourMri": "Brain tumour MRI segmentation",
   "wizard.templates.cancel": "Cancel",
   "wizard.templates.dentalCbct": "Dental CBCT",

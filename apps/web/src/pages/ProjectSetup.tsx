@@ -300,8 +300,8 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
       ? (opened.data?.encrypted ?? hasEncryptedText(exact ?? ""))
       : false;
   const checked = useMemo(
-    () => (readOnly ? [] : checkManifest(text, { latestVersion, epoch: project.epoch })),
-    [readOnly, text, latestVersion, project.epoch],
+    () => (readOnly ? [] : checkManifest(text, { latestVersion, epoch: project.epoch }, exact)),
+    [readOnly, text, latestVersion, project.epoch, exact],
   );
   const problems = useMemo(
     () => (refusal && refusal.text === text ? [...checked, ...refusal.problems] : checked),

@@ -1,0 +1,186 @@
+{
+  "rule": 3,
+  "description": "Withdrawn built-in types (ygg.relation.link@1 since contracts 1.31.0) stay valid for the tasks and clinical form fields that the previous published version (`previous`) already had with the same ID and type in the same list: such an item is kept (grandfathered) whatever else changes. A new task or field of a withdrawn type, a task retyped to one, and an item moved between the tasks and the clinical form are refused as unknown-plugin.",
+  "latestVersion": 1,
+  "epoch": 1,
+  "previous": {
+    "manifestVersion": 1,
+    "modalities": [
+      {
+        "id": "mri",
+        "plugin": "ygg.volume@1",
+        "name": "Brain MRI"
+      }
+    ],
+    "structure": {
+      "clinicalForm": [
+        {
+          "id": "history",
+          "name": "Linked history",
+          "type": "ygg.relation.link@1",
+          "config": {
+            "relations": [
+              {
+                "id": "same",
+                "name": "Same lesion as"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "links",
+        "name": "Same lesion",
+        "type": "ygg.relation.link@1",
+        "level": "patient",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as"
+            }
+          ]
+        }
+      },
+      {
+        "id": "moved",
+        "name": "Moved",
+        "type": "ygg.relation.link@1",
+        "level": "study",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as"
+            }
+          ]
+        }
+      },
+      {
+        "id": "grade",
+        "name": "Grade",
+        "type": "ygg.classification.boolean@1",
+        "level": "patient"
+      }
+    ]
+  },
+  "manifest": {
+    "manifestVersion": 2,
+    "modalities": [
+      {
+        "id": "mri",
+        "plugin": "ygg.volume@1",
+        "name": "Brain MRI"
+      }
+    ],
+    "structure": {
+      "clinicalForm": [
+        {
+          "id": "history",
+          "name": "Linked history (kept)",
+          "type": "ygg.relation.link@1",
+          "config": {
+            "relations": [
+              {
+                "id": "same",
+                "name": "Same lesion as"
+              }
+            ]
+          }
+        },
+        {
+          "id": "moved",
+          "name": "Moved",
+          "type": "ygg.relation.link@1",
+          "config": {
+            "relations": [
+              {
+                "id": "same",
+                "name": "Same lesion as"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "links",
+        "name": "Same lesion (kept)",
+        "type": "ygg.relation.link@1",
+        "level": "patient",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as"
+            }
+          ]
+        },
+        "required": false
+      },
+      {
+        "id": "links-2",
+        "name": "New links",
+        "type": "ygg.relation.link@1",
+        "level": "study",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as"
+            }
+          ]
+        }
+      },
+      {
+        "id": "grade",
+        "name": "Grade",
+        "type": "ygg.relation.link@1",
+        "level": "patient",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as"
+            }
+          ]
+        }
+      },
+      {
+        "id": "history",
+        "name": "History",
+        "type": "ygg.relation.link@1",
+        "level": "patient",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "problems": [
+    {
+      "pointer": "/tasks/1/type",
+      "code": "unknown-plugin"
+    },
+    {
+      "pointer": "/tasks/2/type",
+      "code": "unknown-plugin"
+    },
+    {
+      "pointer": "/tasks/3/type",
+      "code": "unknown-plugin"
+    },
+    {
+      "pointer": "/structure/clinicalForm/1/type",
+      "code": "unknown-plugin"
+    }
+  ]
+}

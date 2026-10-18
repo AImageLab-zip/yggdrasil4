@@ -1,5 +1,9 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.5.0 (18 October 2026)
+
+- **Withdrawn built-in types** (contracts 1.31.0's relations): `pluginRuleProblems` takes the project's latest published manifest as an optional `previous`; a task or clinical form field it already had with the same ID and type keeps a built-in type withdrawn since, and a new one is refused (`unknown-plugin`). `keepsWithdrawnType` tells the host's wizard which items are so kept.
+
 ## 1.4.0 (17 October 2026)
 
 - **`AnnotationTypePlugin.description`**, **`example`** and **`helpIds`** (all optional): what a task of the type records and an example of when to use it, in English, which the wizard shows in its "Add task" picker and task editor; `helpIds` names the host catalog messages that translate them (built-in types). Types built against earlier versions have none and are listed by name, as before.

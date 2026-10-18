@@ -7,6 +7,10 @@
  *
  * A task's type can change (WP-62) until annotations use it: then the server's rule 6 refuses
  * it, and the type select of a published task with live annotations is disabled.
+ *
+ * A published task whose built-in type was withdrawn since (relation links) is grandfathered: it
+ * shows read-only with a note, and may stay or be removed (its annotations archived), never
+ * edited; no new task can take the type.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -48,7 +52,7 @@ import {
   typeName,
   useText,
 } from "./items.tsx";
-import { parseManifest, problemsAt } from "./manifest.ts";
+import { parseManifest, problemsAt, withdrawnTask } from "./manifest.ts";
 import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
 import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
@@ -119,6 +123,12 @@ const messages = defineMessages({
   },
   taskType: { id: "wizard.tasks.taskType", defaultMessage: "Task type" },
   addTask: { id: "wizard.tasks.addTask", defaultMessage: "Add task" },
+});
+
+const withdrawnMessage = defineMessage<{ type: string }>({
+  id: "wizard.tasks.withdrawn",
+  defaultMessage:
+    "Type {type} was withdrawn. This task stays as published and its annotations stay readable and exportable, but it cannot be edited, and no new task can use this type. Remove it to archive its annotations.",
 });
 
 const typeMessages = defineMessages({
@@ -413,6 +423,13 @@ function TaskFields({
         };
   };
   const text = useText();
+  if (withdrawnTask(task, wizard.base)) {
+    return (
+      <Notice tone="warn" guide="task-withdrawn">
+        {intl.formatMessage(withdrawnMessage, { type: task.type })}
+      </Notice>
+    );
+  }
   const type = registry.annotationType(task.type);
   const levels = type ? LEVELS.filter((level) => type.levels.includes(level)) : LEVELS;
   const entries = entriesFor(draft, task.type);

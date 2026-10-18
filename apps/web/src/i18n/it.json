@@ -3116,6 +3116,7 @@
   "wizard.tasks.typeExample": "Per esempio: {example}",
   "wizard.tasks.typeText": "Cambiare il tipo reimposta la configurazione.",
   "wizard.tasks.typeUsed": "Ci sono annotazioni che usano questa attività, quindi il suo tipo non può cambiare.",
+  "wizard.tasks.withdrawn": "Il tipo {type} è stato ritirato. Questa attività resta come pubblicata e le sue annotazioni restano leggibili ed esportabili, ma non può essere modificata, e nessuna nuova attività può usare questo tipo. Rimuovila per archiviarne le annotazioni.",
   "wizard.templates.brainTumourMri": "Segmentazione RM di tumori cerebrali",
   "wizard.templates.cancel": "Annulla",
   "wizard.templates.dentalCbct": "CBCT dentale",

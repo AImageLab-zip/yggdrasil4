@@ -92,10 +92,16 @@ def test_rules_beyond_json_schema(path: Path) -> None:
     fixture = json.loads(path.read_text(encoding="utf-8"))
     assert path.name.startswith(f"{fixture['rule']}-")
     assert schema_problems(fixture["manifest"]) == []
+    # `previous`: the latest published version, for rule 3's withdrawn types.
+    previous = fixture.get("previous")
+    assert previous is None or schema_problems(previous) == []
     found = {
         (p.pointer.removeprefix("/manifest"), p.code)
         for p in rule_problems(
-            fixture["manifest"], latest_version=fixture["latestVersion"], epoch=fixture["epoch"]
+            fixture["manifest"],
+            latest_version=fixture["latestVersion"],
+            epoch=fixture["epoch"],
+            previous=previous,
         )
     }
     assert found == {(p["pointer"], p["code"]) for p in fixture["problems"]}

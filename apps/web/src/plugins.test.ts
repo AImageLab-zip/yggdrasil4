@@ -12,6 +12,8 @@ const specs = path.resolve(import.meta.dirname, "../../../specs");
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8")) as unknown;
 
 interface RuleFixture {
+  /** The latest published version, for withdrawn types. */
+  previous?: Manifest;
   manifest: Manifest;
   problems: { pointer: string; code: string }[];
 }
@@ -44,7 +46,7 @@ describe("built-in plugins", () => {
   });
 
   it.each(fixtures)("check rule 3: $file", ({ fixture }) => {
-    const found = pluginRuleProblems(fixture.manifest, registry);
+    const found = pluginRuleProblems(fixture.manifest, registry, fixture.previous);
     expect(found.map(key).sort()).toEqual(fixture.problems.map(key).sort());
   });
 

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
+import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import (  # noqa: F401
@@ -314,3 +315,74 @@ async def test_a_stale_survey_is_refused(lab: Lab) -> None:  # noqa: F811
     }
     published = await publish(lab, 3, renamed_options(), {"surveyed": fresh})
     assert published.status_code == 201, published.text
+
+
+RELATION = "ygg.relation.link@1"
+LINKS = {
+    "id": "links",
+    "name": "Same lesion",
+    "type": RELATION,
+    "level": "patient",
+    "config": {"relations": [{"id": "same", "name": "Same lesion as"}]},
+}
+
+
+async def test_tasks_of_withdrawn_types_are_grandfathered(
+    lab: Lab,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relations were withdrawn (contracts 1.31.0). A project that published a relation task
+    before keeps it in later versions; it cannot add one, and removing a used one still needs
+    its annotations archived (rule 6)."""
+    # Version 3 as published before the withdrawal, when the type was still built in.
+    builtin = contracts.builtin_annotation_type
+    monkeypatch.setattr(
+        contracts, "builtin_annotation_type", lambda ref: ref == RELATION or builtin(ref)
+    )
+    before = await publish(lab, 3, [*TASKS, LINKS])
+    assert before.status_code == 201, before.text
+    monkeypatch.undo()
+    assert not contracts.builtin_annotation_type(RELATION)
+
+    tree = await lab.tree()
+    body = {**lab.body("grade", "patient", tree.patient, version=3), "task": "links@3"}
+    created = await lab.post(lab.annotator.http, {**body, "type": RELATION})
+    assert created.status_code == 201, created.text
+    link = created.json()
+
+    # Kept with its type (its other members may change): version 4 publishes.
+    kept = [*TASKS, {**LINKS, "name": "Same lesion (withdrawn)", "required": False}]
+    published = await publish(lab, 4, kept)
+    assert published.status_code == 201, published.text
+    read = await lab.annotator.http.get(f"{lab.url}/annotations/{link['id']}")
+    assert read.status_code == 200 and read.json()["type"] == RELATION
+
+    # A new task of the withdrawn type, or a task retyped to it, is refused.
+    added = await publish(lab, 5, [*kept, {**LINKS, "id": "links-2", "level": "study"}])
+    assert (added.status_code, problem_type(added)) == (422, "manifest-invalid")
+    assert [(e["pointer"], e["code"]) for e in added.json()["errors"]] == [
+        (f"/manifest/tasks/{len(kept)}/type", "unknown-plugin")
+    ]
+    retyped = [
+        {**LINKS, "id": "visit", "level": "study"} if task["id"] == "visit" else task
+        for task in kept
+    ]
+    refused = await publish(lab, 5, retyped)
+    assert refused.status_code == 422
+    assert ("/manifest/tasks/1/type", "unknown-plugin") in [
+        (e["pointer"], e["code"]) for e in refused.json()["errors"]
+    ]
+
+    # Removing it while annotations use it is an orphan, as for any task, until they are archived.
+    orphaned = await publish(lab, 5, TASKS)
+    assert [(e["pointer"], e["code"]) for e in orphaned.json()["errors"]] == [
+        ("/manifest/tasks", "orphan")
+    ]
+    removed = await publish(lab, 5, TASKS, {"archive": [link["id"]]})
+    assert removed.status_code == 201, removed.text
+    archived = (await lab.admin.get(f"{lab.url}/annotations", params={"archived": True})).json()
+    assert [(item["id"], item["type"]) for item in archived["items"]] == [(link["id"], RELATION)]
+
+    # Once removed, it cannot come back.
+    again = await publish(lab, 6, [*TASKS, LINKS])
+    assert (again.status_code, problem_type(again)) == (422, "manifest-invalid")

@@ -80,7 +80,7 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
   const context = { latestVersion: project.manifestVersion ?? 0, epoch: project.epoch };
 
   const use = (text: string) => {
-    const problems = checkManifest(text, context);
+    const problems = checkManifest(text, context, wizard.base);
     if (problems.some((problem) => problem.source !== "rule")) {
       setRefused(problems);
       return;
