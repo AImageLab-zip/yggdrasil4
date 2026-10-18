@@ -48,7 +48,7 @@ The catalog holds one entry per package ID and version. Enabling a version disab
 
 ## The plugin API and its versions
 
-The plugin API is the package `@yggdrasil/plugin-api` (<a href={sourceFile("packages/plugin-api/README.md")}>its README</a>), versioned on its own with semantic versioning: `PLUGIN_API_VERSION`, now **1.2.0**. A plugin names the version it was built against in `apiVersion`; an app loads it when its own plugin API has the same major and at least that minor. A minor release only adds to the contract; a major release breaks it, and plugins are rebuilt against it.
+The plugin API is the package `@yggdrasil/plugin-api` (<a href={sourceFile("packages/plugin-api/README.md")}>its README</a>), versioned on its own with semantic versioning: `PLUGIN_API_VERSION`, now **1.4.0**. A plugin names the version it was built against in `apiVersion`; an app loads it when its own plugin API has the same major and at least that minor. A minor release only adds to the contract; a major release breaks it, and plugins are rebuilt against it.
 
 ## Adding a plugin to an installation
 

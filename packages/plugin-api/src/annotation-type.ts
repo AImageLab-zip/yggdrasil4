@@ -56,6 +56,27 @@ export const DEFAULT_KINDS: Readonly<Record<GeometryType, ShapeKind>> = {
   VertexSet: "mesh-region",
 };
 
+/** A catalog message: its ID and English text (what React Intl's `defineMessages` returns). */
+export interface HelpMessage {
+  readonly id: string;
+  readonly defaultMessage: string;
+}
+
+/**
+ * A type's `description`, `example` and `helpIds` from two catalog messages (1.4.0), so that the
+ * host translates them: `...typeHelp(messages.description, messages.example)`.
+ */
+export function typeHelp(
+  description: HelpMessage,
+  example: HelpMessage,
+): Required<Pick<AnnotationTypePlugin, "description" | "example" | "helpIds">> {
+  return {
+    description: description.defaultMessage,
+    example: example.defaultMessage,
+    helpIds: { description: description.id, example: example.id },
+  };
+}
+
 /** The value a show-if condition compares (`specs/README.md`, Show-if conditions). */
 export type ConditionValue = string | number | boolean | readonly string[];
 
@@ -69,6 +90,19 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly version: string;
   /** English display name; the plugin supplies translations. */
   readonly name: string;
+  /**
+   * What a task of the type records, in one or two English sentences, for the wizard's "Add
+   * task" picker and task editor (1.4.0). Optional: plugins built against older versions have
+   * none and are listed by name.
+   */
+  readonly description?: string;
+  /** A short English example of when to use the type, such as "Lung-RADS category" (1.4.0). */
+  readonly example?: string;
+  /**
+   * Catalog IDs under which the host's message catalogs translate `description` and `example`
+   * (1.4.0). Built-in types give them; a catalog plugin's texts stay English.
+   */
+  readonly helpIds?: { readonly description: string; readonly example: string };
   /** The body schema and its validator. */
   readonly body: SchemaCheck<Body>;
   /** The task-config schema and its validator. */

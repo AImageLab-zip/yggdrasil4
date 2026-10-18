@@ -9,6 +9,7 @@ export type {
   GuidelineExample,
   GuidelineItem,
   Guidelines,
+  HelpMessage,
   InputProps,
   LabelmapSegmentRef,
   LabelmapTool,
@@ -30,6 +31,7 @@ export {
   renamedSet,
   shapeKind,
   specsSchema,
+  typeHelp,
 } from "./annotation-type.ts";
 export {
   CONSENSUS_RULES,

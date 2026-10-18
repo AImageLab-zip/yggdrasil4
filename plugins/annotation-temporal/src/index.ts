@@ -12,6 +12,7 @@ import {
   type PayloadProblem,
   renamed,
   specsSchema,
+  typeHelp,
 } from "@yggdrasil/plugin-api";
 import type {
   SignalEventBody,
@@ -23,6 +24,7 @@ import type {
   TemporalIntervalBody,
   TemporalIntervalConfig,
 } from "@yggdrasil/specs";
+import { help } from "./help.ts";
 import { FrameTagInput, IntervalInput } from "./inputs.tsx";
 import { SignalEventInput, SignalIntervalInput } from "./signal.tsx";
 
@@ -37,6 +39,7 @@ export const temporalInterval: AnnotationTypePlugin<TemporalIntervalBody, Tempor
     id: "ygg.temporal.interval",
     version: "1.0.0",
     name: "Interval",
+    ...typeHelp(help.interval, help.intervalExample),
     body: specsSchema("urn:ygg:schema:types:ygg.temporal.interval:body:1"),
     config: specsSchema("urn:ygg:schema:types:ygg.temporal.interval:config:1"),
     levels: ["series", "asset"],
@@ -76,6 +79,7 @@ export const temporalFrameTag: AnnotationTypePlugin<TemporalFrameTagBody, Tempor
     id: "ygg.temporal.frame-tag",
     version: "1.0.0",
     name: "Frame tag",
+    ...typeHelp(help.frameTag, help.frameTagExample),
     body: specsSchema("urn:ygg:schema:types:ygg.temporal.frame-tag:body:1"),
     config: specsSchema("urn:ygg:schema:types:ygg.temporal.frame-tag:config:1"),
     levels: ["series", "asset"],
@@ -123,6 +127,7 @@ export const signalInterval: AnnotationTypePlugin<SignalIntervalBody, SignalInte
   id: "ygg.signal.interval",
   version: "1.0.0",
   name: "Signal interval",
+  ...typeHelp(help.signalInterval, help.signalIntervalExample),
   body: specsSchema("urn:ygg:schema:types:ygg.signal.interval:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.signal.interval:config:1"),
   levels: ["series"],
@@ -160,6 +165,7 @@ export const signalEvent: AnnotationTypePlugin<SignalEventBody, SignalEventConfi
   id: "ygg.signal.event",
   version: "1.0.0",
   name: "Signal event",
+  ...typeHelp(help.signalEvent, help.signalEventExample),
   body: specsSchema("urn:ygg:schema:types:ygg.signal.event:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.signal.event:config:1"),
   levels: ["series"],

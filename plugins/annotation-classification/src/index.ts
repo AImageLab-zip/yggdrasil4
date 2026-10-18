@@ -7,6 +7,7 @@ import {
   renamed,
   renamedSet,
   specsSchema,
+  typeHelp,
 } from "@yggdrasil/plugin-api";
 import type {
   ClassificationBooleanBody,
@@ -20,6 +21,7 @@ import type {
   Name,
 } from "@yggdrasil/specs";
 import { MultipleChoiceEditor, OrdinalScaleEditor, SingleChoiceEditor } from "./editors.tsx";
+import { help } from "./help.ts";
 import {
   MultipleChoiceInput,
   messages,
@@ -50,6 +52,7 @@ export const singleChoice: AnnotationTypePlugin<
   id: "ygg.classification.single",
   version: "1.0.0",
   name: "Single choice",
+  ...typeHelp(help.single, help.singleExample),
   body: specsSchema("urn:ygg:schema:types:ygg.classification.single:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.classification.single:config:1"),
   levels,
@@ -86,6 +89,7 @@ export const multipleChoice: AnnotationTypePlugin<
   id: "ygg.classification.multi",
   version: "1.0.0",
   name: "Multiple choice",
+  ...typeHelp(help.multi, help.multiExample),
   body: specsSchema("urn:ygg:schema:types:ygg.classification.multi:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.classification.multi:config:1"),
   levels,
@@ -129,6 +133,7 @@ export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, Classificati
   id: "ygg.classification.boolean",
   version: "1.0.0",
   name: "Yes or no",
+  ...typeHelp(help.boolean, help.booleanExample),
   body: specsSchema("urn:ygg:schema:types:ygg.classification.boolean:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.classification.boolean:config:1"),
   levels,
@@ -160,6 +165,7 @@ export const ordinalScale: AnnotationTypePlugin<
   id: "ygg.classification.ordinal",
   version: "1.0.0",
   name: "Ordinal scale",
+  ...typeHelp(help.ordinal, help.ordinalExample),
   body: specsSchema("urn:ygg:schema:types:ygg.classification.ordinal:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.classification.ordinal:config:1"),
   levels,

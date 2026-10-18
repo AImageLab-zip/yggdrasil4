@@ -1,5 +1,9 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.4.0 (17 October 2026)
+
+- **`AnnotationTypePlugin.description`**, **`example`** and **`helpIds`** (all optional): what a task of the type records and an example of when to use it, in English, which the wizard shows in its "Add task" picker and task editor; `helpIds` names the host catalog messages that translate them (built-in types). Types built against earlier versions have none and are listed by name, as before.
+
 ## 1.3.0 (17 October 2026)
 
 - **`ModalityPlugin.layoutsFor`** (optional): the layouts that can show a series of the given assets. The viewer shell's layout switch offers only those and falls back to the first when the manifest's layout is not among them. The built-in volume plugin leaves out `stack` for NIfTI and NRRD series, which the stack viewer cannot show.

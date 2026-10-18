@@ -48,7 +48,8 @@ const messages = defineMessages({
   cancel: { id: "wizard.templates.cancel", defaultMessage: "Cancel" },
 });
 
-const templateNames: Readonly<Record<string, MessageDescriptor>> = defineMessages({
+/** The starter templates' names (`templates.ts`). */
+export const templateNames: Readonly<Record<string, MessageDescriptor>> = defineMessages({
   "brain-tumour-mri": {
     id: "wizard.templates.brainTumourMri",
     defaultMessage: "Brain tumour MRI segmentation",

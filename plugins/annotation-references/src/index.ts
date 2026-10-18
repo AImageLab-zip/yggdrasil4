@@ -4,6 +4,7 @@
  * Attachments need the host's services (`useAnnotationServices`): file storage. (Links between
  * annotations, `ygg.relation.link`, were withdrawn on 16 October 2026.)
  */
+
 import {
   type AnnotationTypePlugin,
   itemGuidelines,
@@ -12,6 +13,7 @@ import {
   type PayloadProblem,
   renamedSet,
   specsSchema,
+  typeHelp,
 } from "@yggdrasil/plugin-api";
 import type {
   AttachmentFileBody,
@@ -21,6 +23,7 @@ import type {
 } from "@yggdrasil/specs";
 import { AttachmentEditor, AttachmentInput, MAX_FILES } from "./attachment.tsx";
 import { mediaTypeAccepted } from "./files.ts";
+import { help } from "./help.ts";
 import { OntologyTermEditor, OntologyTermInput } from "./ontology.tsx";
 
 const selector = { required: false };
@@ -30,6 +33,7 @@ export const ontologyTerm: AnnotationTypePlugin<OntologyTermBody, OntologyTermCo
   id: "ygg.ontology.term",
   version: "1.0.0",
   name: "Ontology term",
+  ...typeHelp(help.term, help.termExample),
   body: specsSchema("urn:ygg:schema:types:ygg.ontology.term:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.ontology.term:config:1"),
   levels: ["patient", "study", "series", "asset", "region"],
@@ -75,6 +79,7 @@ export const attachmentFile: AnnotationTypePlugin<AttachmentFileBody, Attachment
   id: "ygg.attachment.file",
   version: "1.0.0",
   name: "Attachment",
+  ...typeHelp(help.attachment, help.attachmentExample),
   body: specsSchema("urn:ygg:schema:types:ygg.attachment.file:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.attachment.file:config:1"),
   levels: ["patient", "study", "series", "asset"],

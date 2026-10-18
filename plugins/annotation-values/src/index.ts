@@ -5,6 +5,7 @@ import {
   median,
   type PayloadProblem,
   specsSchema,
+  typeHelp,
 } from "@yggdrasil/plugin-api";
 import type {
   ValueNumberBody,
@@ -13,6 +14,7 @@ import type {
   ValueTextConfig,
 } from "@yggdrasil/specs";
 import { NumberEditor, TextEditor } from "./editors.tsx";
+import { help } from "./help.ts";
 import { NumberInput, TextInput } from "./inputs.tsx";
 
 // Values answer about a whole target: any level, no selector geometry.
@@ -24,6 +26,7 @@ export const numberValue: AnnotationTypePlugin<ValueNumberBody, ValueNumberConfi
   id: "ygg.value.number",
   version: "1.0.0",
   name: "Number",
+  ...typeHelp(help.number, help.numberExample),
   body: specsSchema("urn:ygg:schema:types:ygg.value.number:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.value.number:config:1"),
   levels,
@@ -71,6 +74,7 @@ export const textValue: AnnotationTypePlugin<ValueTextBody, ValueTextConfig> = {
   id: "ygg.value.text",
   version: "1.0.0",
   name: "Free text",
+  ...typeHelp(help.text, help.textExample),
   body: specsSchema("urn:ygg:schema:types:ygg.value.text:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.value.text:config:1"),
   levels,

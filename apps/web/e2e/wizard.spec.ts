@@ -271,6 +271,31 @@ test("modalities: the catalog and the project's modalities side by side on wide 
   expect((stacked?.y ?? 0) >= (narrow?.y ?? 0) + (narrow?.height ?? 0)).toBe(true);
 });
 
+test("tasks: each type says what it records, and example tasks start from the templates", async ({
+  browser,
+}) => {
+  const project = await FreshProject.createShell("task-help");
+  const page = await openWizard(browser, project);
+  await goToStep(page, "tasks", "Annotation tasks");
+  const adder = page.locator('[data-guide="add-task"]');
+  await adder.getByRole("button", { name: /Task type$/ }).click();
+  await page.getByRole("option", { name: "Ordinal scale", exact: true }).click();
+  await expect(page.locator('[data-guide="add-task-help"]')).toContainText(
+    "One level of an ordered scale",
+  );
+  await expect(page.locator('[data-guide="add-task-help"]')).toContainText("For example: Likert");
+
+  await page.getByRole("button", { name: "Start from an example" }).click();
+  await page
+    .getByRole("menuitem", { name: /\(Dermatology photo classification\)$/ })
+    .first()
+    .click();
+  const card = page.locator('[data-guide="task-0"]');
+  await expect(card.getByRole("textbox", { name: "Name" }).first()).toHaveValue("Diagnosis");
+  await expect(card.locator('[data-guide="task-type-help"]')).toContainText("For example:");
+  await expectNoViolations(page);
+});
+
 test("an imported manifest validates and exports byte for byte", async ({ browser }) => {
   const project = await FreshProject.createShell("template");
   const page = await openWizard(browser, project);

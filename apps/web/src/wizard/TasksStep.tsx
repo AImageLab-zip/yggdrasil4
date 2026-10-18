@@ -16,14 +16,23 @@ import {
   Button,
   Checkbox,
   EmptyState,
+  Menu,
+  MenuItem,
+  MenuTrigger,
   NumberField,
   Select,
   SelectItem,
   TextArea,
 } from "@yggdrasil/ui";
-import { Plus } from "lucide-react";
+import { LayoutTemplate, Plus } from "lucide-react";
 import { useState } from "react";
-import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { api, unwrap } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import {
@@ -44,6 +53,9 @@ import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } f
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
 import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
+import { templateNames } from "./TemplateActions.tsx";
+import { TypeHelp } from "./TypeHelp.tsx";
+import { STARTER_TEMPLATES } from "./templates.ts";
 
 const messages = defineMessages({
   tasksTitle: { id: "wizard.tasks.tasksTitle", defaultMessage: "Tasks" },
@@ -55,8 +67,10 @@ const messages = defineMessages({
   none: { id: "wizard.tasks.none", defaultMessage: "No task yet." },
   noneNext: {
     id: "wizard.tasks.noneNext",
-    defaultMessage: "Pick a task type below and add it.",
+    defaultMessage: "Pick a task type below and add it, or start from an example task.",
   },
+  example: { id: "wizard.tasks.example", defaultMessage: "Start from an example" },
+  examples: { id: "wizard.tasks.examples", defaultMessage: "Example tasks" },
   noModalities: {
     id: "wizard.tasks.noModalities",
     defaultMessage: "Series and image tasks need a modality entry (step Modalities).",
@@ -247,6 +261,42 @@ function firstLevel(draft: Draft, type: AnnotationTypePlugin, ref: string): Task
   return levels[0] ?? "patient";
 }
 
+/**
+ * Tasks of the starter templates (spec §11), offered as examples where tasks are added: a copy
+ * joins the draft with a fresh ID, bound to this draft's modalities, without show-if conditions
+ * (they name the template's other items).
+ */
+const EXAMPLE_TASKS: readonly { key: string; template: string; task: DraftTask }[] =
+  STARTER_TEMPLATES.flatMap(({ id, text }) =>
+    ((parseManifest(text)?.tasks ?? []) as DraftTask[])
+      .filter((task) => registry.annotationType(task.type))
+      .map((task) => ({ key: `${id}/${task.id}`, template: id, task })),
+  );
+
+function addExample(draft: Draft, example: DraftTask): void {
+  const plugin = registry.annotationType(example.type);
+  if (!plugin) return;
+  const { showIf: _, ...rest } = structuredClone(example);
+  const task: DraftTask = {
+    ...rest,
+    id: freshId(
+      example.id,
+      draft.tasks.map((t) => t.id),
+    ),
+  };
+  bind(
+    draft,
+    task,
+    plugin.levels.includes(task.level) &&
+      (task.level !== "series" && task.level !== "asset"
+        ? true
+        : entriesFor(draft, task.type).length > 0)
+      ? task.level
+      : firstLevel(draft, plugin, task.type),
+  );
+  draft.tasks.push(task);
+}
+
 /** The task members whose problems show on their own field (server orphan refusals among them). */
 const FIELDS = ["name", "id", "type", "level", "modality", "regionOf"] as const;
 
@@ -331,6 +381,11 @@ function TypeField({
   );
 }
 
+const exampleMessage = defineMessage<{ task: string; template: string }>({
+  id: "wizard.tasks.exampleItem",
+  defaultMessage: "{task} ({template})",
+});
+
 const fieldPointer = (index: number, member: string) => `/tasks/${index}/${member}`;
 
 function TaskFields({
@@ -398,6 +453,7 @@ function TaskFields({
         error={fieldErrors("type")}
         onChange={(ref) => update((t, d) => retype(d, t, ref))}
       />
+      <TypeHelp type={registry.annotationType(task.type)} guide="task-type-help" />
       <div className="flex flex-wrap items-start gap-3" data-guide="task-binding">
         <Select
           label={intl.formatMessage(messages.level)}
@@ -742,6 +798,34 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
               <Plus aria-hidden />
               <FormattedMessage {...messages.addTask} />
             </Button>
+            <MenuTrigger>
+              <Button variant="ghost" data-guide="add-example-task">
+                <LayoutTemplate aria-hidden />
+                <FormattedMessage {...messages.example} />
+              </Button>
+              <Menu
+                aria-label={intl.formatMessage(messages.examples)}
+                onAction={(key) => {
+                  const example = EXAMPLE_TASKS.find((e) => e.key === key);
+                  if (example) edit((d) => addExample(d, example.task));
+                }}
+              >
+                {EXAMPLE_TASKS.map(({ key, task, template }) => {
+                  const named = templateNames[template];
+                  return (
+                    <MenuItem key={key} id={key}>
+                      {intl.formatMessage(exampleMessage, {
+                        task: typeof task.name === "string" ? task.name : task.id,
+                        template: named ? intl.formatMessage(named) : template,
+                      })}
+                    </MenuItem>
+                  );
+                })}
+              </Menu>
+            </MenuTrigger>
+            <div className="basis-full">
+              <TypeHelp type={registry.annotationType(type)} guide="add-task-help" />
+            </div>
           </div>
           <ProblemList
             problems={problemsAt(wizard.shown, "/tasks").filter(
