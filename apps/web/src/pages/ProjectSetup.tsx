@@ -44,6 +44,14 @@ import { STEPS, type StepId } from "../wizard/steps.ts";
 import { TasksStep } from "../wizard/TasksStep.tsx";
 import { TemplateActions } from "../wizard/TemplateActions.tsx";
 import { hasEncryptedText, openedManifestQuery } from "../wizard/text.ts";
+import {
+  addTouches,
+  editTouches,
+  leftPointers,
+  NOTHING_TOUCHED,
+  shownProblems,
+  type Touched,
+} from "../wizard/touched.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/setup");
 
@@ -93,9 +101,9 @@ const editingMessage = defineMessage<{ version: number; next: number }>({
     "You are editing version {next}, saved encrypted in this browser. Version {version} stays in force until you publish. Annotations and answers that use what you remove are mapped or archived when you publish.",
 });
 
-const problemsMessage = defineMessage<{ count: number }>({
-  id: "projectSetup.problems",
-  defaultMessage: "{count, plural, one {# problem} other {# problems}}",
+const toDoMessage = defineMessage<{ count: number }>({
+  id: "projectSetup.toDo",
+  defaultMessage: "{count, plural, one {# to do} other {# to do}}",
 });
 
 const stepNumberMessage = defineMessage<{ number: number; name: string }>({
@@ -150,8 +158,8 @@ function StepNav({ wizard, current }: { wizard: WizardState; current: StepId }) 
                   />
                 )}
                 {problems > 0 && step !== "review" && (
-                  <Badge tone="error">
-                    {intl.formatMessage(problemsMessage, { count: problems })}
+                  <Badge data-guide={`wizard-step-${step}-todo`}>
+                    {intl.formatMessage(toDoMessage, { count: problems })}
                   </Badge>
                 )}
               </Link>
@@ -299,6 +307,14 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     () => (refusal && refusal.text === text ? [...checked, ...refusal.problems] : checked),
     [checked, refusal, text],
   );
+  // Problems show at a field once it was edited or left, and everywhere once Review was reached.
+  const [touched, setTouched] = useState<Touched>(NOTHING_TOUCHED);
+  const [reviewed, setReviewed] = useState(false);
+  if (step === "review" && !reviewed) setReviewed(true);
+  const shown = useMemo(
+    () => shownProblems(problems, touched, reviewed || step === "review"),
+    [problems, touched, reviewed, step],
+  );
 
   const save = (manifest: string, encrypt: boolean) =>
     saveDraft(queryClient, project.id, { manifest, encryptText: encrypt }).catch((error: unknown) =>
@@ -313,10 +329,15 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     text,
     exact: readOnly ? (exact ?? text) : text,
     base,
-    setText: (next) => save(next, encryptText),
+    setText: (next) => {
+      setTouched((current) => addTouches(current, editTouches(text, next)));
+      return save(next, encryptText);
+    },
     encryptText,
     setEncryptText: (on) => save(text, on),
     problems,
+    shown,
+    touch: (pointers) => setTouched((current) => addTouches(current, pointers)),
     refuse: (refused) => setRefusal({ text, problems: refused }),
     published,
     editing,
@@ -374,7 +395,14 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
       {loaded && <EditBar wizard={wizard} />}
       <div className="flex flex-col gap-6 md:flex-row">
         <StepNav wizard={wizard} current={step} />
-        <main className="flex min-w-0 flex-1 flex-col gap-4" data-guide={`wizard-${step}`}>
+        <main
+          className="flex min-w-0 flex-1 flex-col gap-4"
+          data-guide={`wizard-${step}`}
+          onBlur={(event) => {
+            const left = leftPointers(event.target, event.relatedTarget);
+            if (left.size > 0) wizard.touch(left);
+          }}
+        >
           <h2 className="text-xl font-semibold">{intl.formatMessage(stepMessages[step])}</h2>
           {loaded ? (
             <StepBody wizard={wizard} step={step} />

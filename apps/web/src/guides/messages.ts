@@ -566,7 +566,7 @@ const pageTours = defineMessages({
   "guide.setup.steps": {
     id: "guide.setup.steps",
     defaultMessage:
-      "The steps of the setup. Each edits one part of the manifest; a badge counts its problems.",
+      "The steps of the setup. Each edits one part of the manifest; a badge counts what is left to do there. A field shows what it needs once you edit or leave it, and every step shows it all once you reach Review.",
   },
   "guide.setup.template": {
     id: "guide.setup.template",

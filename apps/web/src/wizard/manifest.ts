@@ -30,8 +30,11 @@ export interface DraftProblem {
    * use (options, levels, labels, form fields), counted before publishing (rule 6).
    */
   readonly source: "json" | "schema" | "rule" | "server" | "uses";
-  /** English detail from the validator. */
+  /** English detail from the validator, for logs and tests; the UI words problems itself. */
   readonly detail: string;
+  /** For schema problems: the keyword's limit (`minItems`, `maximum`, …) and the member it names. */
+  readonly limit?: number;
+  readonly member?: string;
   /** For `uses`: what is used, how often, and by what. */
   readonly uses?: DraftUses;
 }
@@ -110,29 +113,59 @@ export function checkManifest(text: string, context: ManifestRuleContext): Draft
   }
   const checked = validate("urn:ygg:schema:manifest:1", document);
   if (!checked.ok) {
-    const seen = new Set<string>();
-    const problems: DraftProblem[] = [];
+    // One problem per pointer, with the most telling keyword: an empty name fails `minLength`,
+    // the encrypted alternative's `type` and the `anyOf` around them, and only the first says why.
+    const best = new Map<string, DraftProblem>();
     for (const error of checked.errors) {
-      const missing = error.params as { missingProperty?: string; additionalProperty?: string };
-      const member = missing.missingProperty ?? missing.additionalProperty;
+      const params = error.params as {
+        missingProperty?: string;
+        additionalProperty?: string;
+        limit?: number;
+      };
+      const member = params.missingProperty ?? params.additionalProperty;
       const pointer = member === undefined ? error.instancePath : `${error.instancePath}/${member}`;
-      const key = `${pointer} ${error.keyword}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      problems.push({
+      const problem: DraftProblem = {
         pointer,
         code: error.keyword,
         source: "schema",
         detail: error.message ?? error.keyword,
-      });
+        ...(typeof params.limit === "number" && { limit: params.limit }),
+        ...(member !== undefined && { member }),
+      };
+      const kept = best.get(pointer);
+      if (!kept || rank(problem.code) < rank(kept.code)) best.set(pointer, problem);
     }
-    return problems;
+    return [...best.values()];
   }
   const manifest = checked.value as Manifest;
   return [
     ...manifestRuleProblems(manifest, context),
     ...pluginRuleProblems(manifest, registry),
   ].map((problem) => ({ ...problem, source: "rule" }));
+}
+
+/** Schema keywords from the most to the least telling; composite ones (`anyOf`, `if`) last. */
+const KEYWORDS = [
+  "required",
+  "additionalProperties",
+  "minItems",
+  "minLength",
+  "pattern",
+  "enum",
+  "const",
+  "maxLength",
+  "maxItems",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "uniqueItems",
+  "type",
+];
+
+function rank(keyword: string): number {
+  const index = KEYWORDS.indexOf(keyword);
+  return index === -1 ? KEYWORDS.length : index;
 }
 
 const STEP_OF_MEMBER: Readonly<Record<string, StepId>> = {

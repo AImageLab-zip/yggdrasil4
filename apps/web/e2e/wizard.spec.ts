@@ -201,6 +201,38 @@ test("the first version needs a site; ethics and tasks are warnings; upload expl
   await expect(admin.locator('[data-guide="wizard-sites"]')).toBeVisible();
 });
 
+test("the wizard shows a problem once its field is left, in plain words, and all at Review", async ({
+  browser,
+}) => {
+  const project = await FreshProject.createShell("touched");
+  const page = await openWizard(browser, project);
+  const problems = page.locator('[data-guide="manifest-problems"]');
+  // An empty draft lacks a modality: the step list counts it, nothing reads as an error.
+  await expect(page.locator('[data-guide="wizard-step-modalities-todo"]')).toHaveText("1 to do");
+  await goToStep(page, "modalities", "Modalities");
+  await expect(problems).toHaveCount(0);
+
+  // A new timepoint shows nothing until it is left.
+  await goToStep(page, "structure", "Data structure");
+  const timepoints = page.locator('[data-guide="wizard-timepoints"]');
+  await timepoints.getByRole("button", { name: "Add timepoint" }).click();
+  await expect(problems).toHaveCount(0);
+  await page.getByRole("heading", { level: 2, name: "Data structure" }).click();
+  await expect(timepoints.locator('[data-guide="manifest-problems"]')).toHaveText(
+    "Timepoint 1Give this timepoint a name.",
+  );
+  await expect(page.locator("#content")).not.toContainText("/structure");
+
+  // Review lists everything in words, and the steps then show it all.
+  await goToStep(page, "review", "Review and publish");
+  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText(
+    "Add at least one modality.",
+  );
+  await expect(page.locator('[data-guide="wizard-problems"]')).not.toContainText("schema");
+  await goToStep(page, "modalities", "Modalities");
+  await expect(problems).toContainText("Add at least one modality.");
+});
+
 test("an imported manifest validates and exports byte for byte", async ({ browser }) => {
   const project = await FreshProject.createShell("template");
   const page = await openWizard(browser, project);

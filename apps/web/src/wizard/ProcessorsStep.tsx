@@ -204,7 +204,8 @@ function EntryCard({
       count={count}
       onMove={(to) => edit((d) => d.processors && moveItem(d.processors, index, to))}
       onRemove={() => edit((d) => d.processors?.splice(index, 1))}
-      problems={problemsAt(wizard.problems, `/processors/${index}`)}
+      pointer={`/processors/${index}`}
+      problems={problemsAt(wizard.shown, `/processors/${index}`)}
     >
       <div className="flex flex-wrap gap-3">
         <IdField value={entry.id} onChange={(id) => at((e) => (e.id = id))} />
@@ -410,7 +411,12 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
       <ReadOnly wizard={wizard}>
-        <Section title={intl.formatMessage(messages.entriesTitle)} guide="wizard-processors">
+        <Section
+          title={intl.formatMessage(messages.entriesTitle)}
+          guide="wizard-processors"
+          pointer="/processors"
+          deep={false}
+        >
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.entriesText} />
           </p>

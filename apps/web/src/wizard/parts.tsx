@@ -37,6 +37,14 @@ export interface WizardState {
    * very text (`server` and `uses` problems, which do not block publishing it again).
    */
   readonly problems: readonly DraftProblem[];
+  /**
+   * The problems the steps show next to their fields and items: those of what the admin edited
+   * or left (`touched.ts`), or all of them once the admin reached Review. Review and the step
+   * list use `problems`.
+   */
+  readonly shown: readonly DraftProblem[];
+  /** Records that focus left the fields or items at `pointers` (`true`: deeply, `touched.ts`). */
+  readonly touch: (pointers: ReadonlyMap<string, boolean>) => void;
   /** Records the refusals of an attempt to publish the current text. */
   readonly refuse: (problems: readonly DraftProblem[]) => void;
   /** The project has a published manifest. */
@@ -78,16 +86,24 @@ export function Failure({ error }: { error: unknown }) {
 export function Section({
   title,
   guide,
+  pointer,
+  deep = true,
   children,
 }: {
   title: string;
   guide: string;
+  /** The part of the manifest the section edits: leaving it shows its problems (`touched.ts`). */
+  pointer?: string;
+  /** False for a list whose items are cards, which show their own problems once left. */
+  deep?: boolean;
   children: ReactNode;
 }) {
   return (
     <section
       className="flex flex-col gap-3 rounded-panel border border-line p-4"
       data-guide={guide}
+      data-pointer={pointer}
+      data-pointer-deep={pointer === undefined || deep ? undefined : "false"}
       aria-label={title}
     >
       <h3 className="text-base font-semibold">{title}</h3>

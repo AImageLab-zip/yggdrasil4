@@ -248,7 +248,7 @@ function firstLevel(draft: Draft, type: AnnotationTypePlugin, ref: string): Task
 }
 
 /** The task members whose problems show on their own field (server orphan refusals among them). */
-const FIELDS = ["type", "level", "modality", "regionOf"] as const;
+const FIELDS = ["name", "id", "type", "level", "modality", "regionOf"] as const;
 
 /** Gives `task` another type: its config starts again, and its level stays if the type has it. */
 function retype(draft: Draft, task: DraftTask, ref: string): void {
@@ -349,7 +349,7 @@ function TaskFields({
   const intl = useIntl();
   /** The problems of one member, as a field's validation state. */
   const fieldErrors = (member: (typeof FIELDS)[number]) => {
-    const found = problemsAt(wizard.problems, fieldPointer(index, member));
+    const found = problemsAt(wizard.shown, fieldPointer(index, member));
     return found.length === 0
       ? {}
       : {
@@ -368,6 +368,7 @@ function TaskFields({
       <div className="flex flex-wrap items-start gap-2">
         <NameField
           value={task.name}
+          error={fieldErrors("name").errorMessage}
           onChange={(name) =>
             update((t) => {
               t.name = name;
@@ -375,6 +376,7 @@ function TaskFields({
           }
         />
         <IdField
+          error={fieldErrors("id").errorMessage}
           value={task.id}
           onChange={(id) =>
             update((t, d) => {
@@ -630,7 +632,7 @@ function TaskFields({
       />
       <ProblemList
         problems={problemsAt(
-          wizard.problems,
+          wizard.shown,
           `/guides/tasks/${task.id.replaceAll("~", "~0").replaceAll("/", "~1")}`,
         )}
       />
@@ -664,7 +666,12 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
       <ReadOnly wizard={wizard}>
-        <Section title={intl.formatMessage(messages.tasksTitle)} guide="wizard-task-list">
+        <Section
+          title={intl.formatMessage(messages.tasksTitle)}
+          guide="wizard-task-list"
+          pointer="/tasks"
+          deep={false}
+        >
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.tasksText} />
           </p>
@@ -697,7 +704,8 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
                       if (removed) dropRefs(d, "task", removed.id);
                     })
                   }
-                  problems={problemsAt(wizard.problems, `/tasks/${index}`).filter(
+                  pointer={`/tasks/${index}`}
+                  problems={problemsAt(wizard.shown, `/tasks/${index}`).filter(
                     (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
                   )}
                 >
@@ -736,7 +744,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
             </Button>
           </div>
           <ProblemList
-            problems={problemsAt(wizard.problems, "/tasks").filter(
+            problems={problemsAt(wizard.shown, "/tasks").filter(
               (p) => !/^\/tasks\/[0-9]/.test(p.pointer),
             )}
           />

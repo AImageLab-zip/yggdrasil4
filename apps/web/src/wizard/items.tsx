@@ -102,11 +102,14 @@ export function NameField({
   onChange,
   label,
   isRequired = true,
+  error,
 }: {
   value: Name | undefined;
   onChange: (name: string) => void;
   label?: string;
   isRequired?: boolean;
+  /** What the manifest checks found at this field, in words, once it is shown (`touched.ts`). */
+  error?: string | undefined;
 }) {
   const intl = useIntl();
   const text = useText();
@@ -116,6 +119,8 @@ export function NameField({
       value={value === undefined ? "" : text(value)}
       onChange={onChange}
       isRequired={isRequired}
+      isInvalid={error !== undefined}
+      errorMessage={error}
       validationBehavior="aria"
       maxLength={200}
       className="min-w-40 flex-[2]"
@@ -123,19 +128,28 @@ export function NameField({
   );
 }
 
-export function IdField({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+export function IdField({
+  value,
+  onChange,
+  error,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  /** What the manifest checks found at this field (a duplicate ID), once it is shown. */
+  error?: string | undefined;
+}) {
   const intl = useIntl();
   const valid = LOCAL_ID.test(value);
   return (
     <TextField
       label={intl.formatMessage(messages.id)}
-      description={valid ? intl.formatMessage(messages.idHelp) : undefined}
+      description={valid && !error ? intl.formatMessage(messages.idHelp) : undefined}
       value={value}
       onChange={onChange}
       mono
       isRequired
-      isInvalid={!valid}
-      errorMessage={valid ? undefined : intl.formatMessage(messages.idInvalid)}
+      isInvalid={!valid || error !== undefined}
+      errorMessage={valid ? error : intl.formatMessage(messages.idInvalid)}
       validationBehavior="aria"
       maxLength={64}
       className="min-w-32 flex-1"
@@ -227,6 +241,7 @@ export function ItemCard({
   count,
   onMove,
   onRemove,
+  pointer,
   problems,
   children,
 }: {
@@ -236,6 +251,9 @@ export function ItemCard({
   count: number;
   onMove: (to: number) => void;
   onRemove: () => void;
+  /** The item in the manifest: leaving the card shows its problems (`touched.ts`). */
+  pointer: string;
+  /** The problems the card lists, those its fields do not show themselves. */
   problems: readonly DraftProblem[];
   children: ReactNode;
 }) {
@@ -244,6 +262,7 @@ export function ItemCard({
     <li
       className="flex flex-col gap-3 rounded-panel border border-line p-4"
       data-guide={guide}
+      data-pointer={pointer}
       aria-label={title}
     >
       <div className="flex items-center gap-2">
@@ -267,7 +286,7 @@ export function ItemCard({
         />
       </div>
       {children}
-      <ProblemList problems={problems} />
+      <ProblemList problems={problems} located={false} />
     </li>
   );
 }

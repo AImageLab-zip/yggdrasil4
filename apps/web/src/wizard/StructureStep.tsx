@@ -36,7 +36,7 @@ import {
   structureOf,
   useDraft,
 } from "./model.ts";
-import { ProblemList } from "./ProblemList.tsx";
+import { fieldError, ProblemList } from "./ProblemList.tsx";
 import { ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
@@ -93,6 +93,9 @@ const removeSeriesMessage = defineMessage<{ position: number }>({
 
 const ANY = "*any";
 
+/** Members of a clinical form field whose problems show at their own input. */
+const INLINE = ["name", "id"] as const;
+
 function Timepoints({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const text = useText();
@@ -108,7 +111,11 @@ function Timepoints({ wizard }: { wizard: WizardState }) {
       structureOf(d).timepoints = next;
     });
   return (
-    <Section title={intl.formatMessage(messages.timepointsTitle)} guide="wizard-timepoints">
+    <Section
+      title={intl.formatMessage(messages.timepointsTitle)}
+      guide="wizard-timepoints"
+      pointer="/structure/timepoints"
+    >
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.timepointsText} />
       </p>
@@ -121,7 +128,7 @@ function Timepoints({ wizard }: { wizard: WizardState }) {
         idPrefix="timepoint"
         addLabel={intl.formatMessage(messages.addTimepoint)}
       />
-      <ProblemList problems={problemsAt(wizard.problems, "/structure/timepoints")} />
+      <ProblemList problems={problemsAt(wizard.shown, "/structure/timepoints")} />
     </Section>
   );
 }
@@ -138,7 +145,12 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
       if (row) change(row);
     });
   return (
-    <Section title={intl.formatMessage(messages.seriesTitle)} guide="wizard-required-series">
+    <Section
+      title={intl.formatMessage(messages.seriesTitle)}
+      guide="wizard-required-series"
+      pointer="/structure/requiredSeries"
+      deep={false}
+    >
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.seriesText} />
       </p>
@@ -153,6 +165,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
                 key={index}
                 className="flex flex-wrap items-start gap-3 rounded-panel border border-line p-3"
                 data-guide="required-series"
+                data-pointer={`/structure/requiredSeries/${index}`}
                 aria-label={intl.formatMessage(seriesMessage, { position })}
               >
                 <Select
@@ -229,7 +242,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
                 />
                 <div className="basis-full">
                   <ProblemList
-                    problems={problemsAt(wizard.problems, `/structure/requiredSeries/${index}`)}
+                    problems={problemsAt(wizard.shown, `/structure/requiredSeries/${index}`)}
                   />
                 </div>
               </li>
@@ -261,7 +274,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
         </Button>
       )}
       <ProblemList
-        problems={problemsAt(wizard.problems, "/structure/requiredSeries").filter(
+        problems={problemsAt(wizard.shown, "/structure/requiredSeries").filter(
           (p) => !/^\/structure\/requiredSeries\/[0-9]/.test(p.pointer),
         )}
       />
@@ -335,7 +348,12 @@ function FormFields({ wizard }: { wizard: WizardState }) {
 
   return (
     <>
-      <Section title={intl.formatMessage(messages.formTitle)} guide="wizard-clinical-form">
+      <Section
+        title={intl.formatMessage(messages.formTitle)}
+        guide="wizard-clinical-form"
+        pointer="/structure/clinicalForm"
+        deep={false}
+      >
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.formText} />
         </p>
@@ -365,15 +383,25 @@ function FormFields({ wizard }: { wizard: WizardState }) {
                       d.structure?.clinicalForm?.splice(index, 1);
                     })
                   }
-                  problems={problemsAt(wizard.problems, `/structure/clinicalForm/${index}`)}
+                  pointer={`/structure/clinicalForm/${index}`}
+                  problems={problemsAt(wizard.shown, `/structure/clinicalForm/${index}`).filter(
+                    (p) =>
+                      !INLINE.some((m) => p.pointer === `/structure/clinicalForm/${index}/${m}`),
+                  )}
                 >
                   <div className="flex flex-wrap items-start gap-2">
                     <NameField
                       value={field.name}
+                      error={fieldError(
+                        intl,
+                        wizard.shown,
+                        `/structure/clinicalForm/${index}/name`,
+                      )}
                       onChange={(name) => update(index, (f) => (f.name = name))}
                     />
                     <IdField
                       value={field.id}
+                      error={fieldError(intl, wizard.shown, `/structure/clinicalForm/${index}/id`)}
                       onChange={(id) =>
                         edit((d) => {
                           const fields = d.structure?.clinicalForm ?? [];
@@ -428,7 +456,7 @@ function FormFields({ wizard }: { wizard: WizardState }) {
           </ol>
         )}
         <ProblemList
-          problems={problemsAt(wizard.problems, "/structure/clinicalForm").filter(
+          problems={problemsAt(wizard.shown, "/structure/clinicalForm").filter(
             (p) => !/^\/structure\/clinicalForm\/[0-9]/.test(p.pointer),
           )}
         />

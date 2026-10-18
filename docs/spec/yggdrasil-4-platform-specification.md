@@ -384,7 +384,7 @@ The manifest entry of a processor picks one of the triggers its descriptor suppo
 
 ## 11. Project creation wizard
 
-**The wizard writes the manifest, and the manifest decides everything users will see.** Each step edits one part of the manifest, with a live preview of the resulting upload form and viewer. Admins can also start from a template or import a manifest JSON.
+**The wizard writes the manifest, and the manifest decides everything users will see.** Each step edits one part of the manifest, with a live preview of the resulting upload form and viewer. Admins can also start from a template or import a manifest JSON. The step list counts what each step still needs; a field or item shows what it needs, in plain words next to it, once the admin has edited or left it, and every step shows it all once the admin has reached Review, which lists everything that blocks publishing.
 
 1. **Request and approval** (hosted): the requester fills in the landing-page form, a superadmin approves, and the requester becomes project admin. On-prem, a superadmin creates projects directly.
 2. **Basics**: name, public summary, sites (a project resource, not part of the manifest: saved as soon as they change, with no new version; every upload names its site, so publishing the first version needs at least one, which the server checks too), retention period, ethics approval reference, the anonymization declaration, and an acknowledgement that data is unrecoverable if every admin loses access (section 8). The project keypair is generated here, in the admin's browser.

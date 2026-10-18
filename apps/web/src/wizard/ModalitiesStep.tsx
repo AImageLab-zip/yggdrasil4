@@ -320,7 +320,12 @@ function Entries({ wizard }: { wizard: WizardState }) {
       if (entry) change(entry);
     });
   return (
-    <Section title={intl.formatMessage(messages.enabledTitle)} guide="wizard-modality-entries">
+    <Section
+      title={intl.formatMessage(messages.enabledTitle)}
+      guide="wizard-modality-entries"
+      pointer="/modalities"
+      deep={false}
+    >
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.enabledText} />
       </p>
@@ -354,7 +359,8 @@ function Entries({ wizard }: { wizard: WizardState }) {
                     if (removed) dropRefs(d, "modality", removed.id);
                   })
                 }
-                problems={problemsAt(wizard.problems, `/modalities/${index}`)}
+                pointer={`/modalities/${index}`}
+                problems={problemsAt(wizard.shown, `/modalities/${index}`)}
               >
                 <p className="font-mono text-xs text-fg-muted">
                   {intl.formatMessage(pluginMessage, { plugin: entry.plugin })}
@@ -412,7 +418,7 @@ function Entries({ wizard }: { wizard: WizardState }) {
         </ol>
       )}
       <ProblemList
-        problems={problemsAt(wizard.problems, "/modalities").filter(
+        problems={problemsAt(wizard.shown, "/modalities").filter(
           (p) => !/^\/modalities\/[0-9]/.test(p.pointer),
         )}
       />
