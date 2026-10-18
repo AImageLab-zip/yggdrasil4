@@ -397,6 +397,8 @@ The manifest entry of a processor picks one of the triggers its descriptor suppo
 
 Until the project is active (section 8), it offers only its home, Members and the wizard; any other project page, reached by its address, says to finish the setup first and links to it.
 
+While the project is not active, its home shows an activation checklist: manifest published, at least one site, project key created, a second admin holding the key, each with its state and a link to the step that does it. It goes away once the project is active.
+
 After data exists, the manifest is still editable, but changes are versioned and checked: removing a label that 120 annotations use is blocked unless the admin archives or migrates them.
 
 **Manifest excerpt**

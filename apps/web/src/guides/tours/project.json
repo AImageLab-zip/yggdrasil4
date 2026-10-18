@@ -10,6 +10,14 @@
       ]
     },
     {
+      "anchor": "activation-checklist",
+      "body": [
+        {
+          "message": "guide.project.activation"
+        }
+      ]
+    },
+    {
       "anchor": "log-alert",
       "body": [
         {

@@ -42,6 +42,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { projectRoleStep } from "../guides/generate.ts";
 import { TOURS } from "../guides/tours.ts";
+import { ActivationChecklist } from "../projects/ActivationChecklist.tsx";
 import {
   asHex,
   asText,
@@ -598,6 +599,7 @@ export function ProjectPage() {
           )}
         </div>
       </header>
+      <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />
       <Tabs>
         <TabList aria-label={intl.formatMessage(messages.sections)}>

@@ -296,6 +296,35 @@ test("tasks: each type says what it records, and example tasks start from the te
   await expectNoViolations(page);
 });
 
+test("the project home lists what activation still needs, until the project is active", async ({
+  browser,
+}) => {
+  const project = await FreshProject.createShell("activation");
+  const page = await openWizard(browser, project);
+  await page.goto(`/projects/${project.id}`);
+  const checklist = page.locator('[data-guide="activation-checklist"]');
+  await expect(checklist).toBeVisible();
+  for (const item of ["manifest", "site", "keys", "admin"]) {
+    await expect(checklist.locator(`[data-guide="activation-${item}"]`)).toContainText("To do");
+  }
+  await expectNoViolations(page);
+  await checklist.getByRole("link", { name: "Invite a second admin" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Members" })).toBeVisible();
+
+  // An active project has no checklist.
+  const { project: active } = await FreshProject.createActive(
+    "activated",
+    templateText("forms-only"),
+    ["Modena"],
+  );
+  const admin = await newPage(browser);
+  await signInWithOtp(admin, active.admin.email);
+  await unlockWithDeviceKey(admin, active.admin.device);
+  await admin.goto(`/projects/${active.id}`);
+  await expect(admin.getByRole("heading", { level: 1, name: active.title })).toBeVisible();
+  await expect(admin.locator('[data-guide="activation-checklist"]')).toHaveCount(0);
+});
+
 test("an imported manifest validates and exports byte for byte", async ({ browser }) => {
   const project = await FreshProject.createShell("template");
   const page = await openWizard(browser, project);

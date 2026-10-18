@@ -79,6 +79,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Every change to the project, in a hash chain the server cannot rewrite unnoticed.",
   },
+  "guide.project.activation": {
+    id: "guide.project.activation",
+    defaultMessage:
+      "What the project still needs before it is active, each with the setup step that does it. It goes away once two admins hold the project key.",
+  },
   "guide.project.logAlert": {
     id: "guide.project.logAlert",
     defaultMessage:
