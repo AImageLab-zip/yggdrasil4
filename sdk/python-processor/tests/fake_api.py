@@ -107,6 +107,8 @@ class FakeApi:
     lines: list[dict[str, Any]] = field(default_factory=list)
     uploaded: dict[str, dict[str, Any]] = field(default_factory=dict)
     results: list[dict[str, Any]] = field(default_factory=list)
+    series: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Derived series the processor created (contracts 1.28.0), by ID."""
     status: dict[str, str] = field(default_factory=dict)
     errors: dict[str, dict[str, Any]] = field(default_factory=dict)
     parameters_keys: dict[str, bytes] = field(default_factory=dict)
@@ -641,6 +643,24 @@ class FakeApi:
                     )
             self.status[job] = "uploading"
             return httpx2.Response(200, json={"slots": slots})
+        if name == "series":
+            for item in body["series"]:
+                if item["epoch"] != self.epoch:
+                    return problem(409, "epoch-mismatch")
+            created = []
+            for item in body["series"]:
+                self.series[item["id"]] = item
+                self.jobs_of[item["id"]] = job
+                created.append(
+                    {
+                        "id": item["id"],
+                        "study": uuid7(),
+                        "modality": "pano",
+                        "plugin": "ygg.image2d@1",
+                    }
+                )
+            self.status[job] = "uploading"
+            return httpx2.Response(200, json={"series": created})
         if name == "uploads-complete":
             for asset_id in body["assets"]:
                 container = self.objects.get(f"{STORAGE}/upload/{asset_id}", b"")

@@ -72,7 +72,13 @@ from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
 from ..telemetry import error_type, span
-from ..trust import TrustError, check_manifest, check_member_signature, check_written_by
+from ..trust import (
+    TrustError,
+    check_derivation,
+    check_manifest,
+    check_member_signature,
+    check_written_by,
+)
 from . import geojson, native, plugins, tables
 from .api import ExportApi
 from .labelmaps import frame_png, restrict
@@ -540,6 +546,23 @@ class _Export:
             return None
         kind, object_id = obj["kind"], obj["id"]
         parent = obj.get("parent")
+        # A derived series and its assets (YGG1 1.8, architecture §39): their processor's
+        # signature over the metadata, under the key it sealed, before it is opened.
+        found = obj.get("writtenBy")
+        written: dict[str, Any] = found if isinstance(found, dict) else {}
+        signed = (kind != "asset" and bool(written)) or "metaSignature" in written
+        if signed:
+            by = dict(written)
+            if kind == "asset":
+                by["signature"] = written["metaSignature"]
+            check_written_by(
+                self.worker.runner.context.state,
+                {**obj, "writtenBy": by},
+                "entity-meta",
+                str(object_id),
+                _unb64(obj["meta"]),
+                int(obj.get("metaRevision", 0)),
+            )
         try:
             plaintext = open_bound_object(
                 key,
@@ -556,6 +579,7 @@ class _Export:
         document = json.loads(plaintext)
         if not isinstance(document, dict) or document.get("kind") != kind:
             raise TrustError(f"the metadata of {kind} {object_id} is of another kind")
+        check_derivation(obj, document, signed)
         return document
 
     def payload(self, obj: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -790,6 +814,8 @@ class _Export:
                 log.warning("series %s: its geometry does not parse", obj["id"])
         if kind == "series":
             plan.modalities[str(obj.get("modality") or "unknown")] += 1
+            if isinstance(meta.get("derivedFrom"), dict):
+                plan.counts["derivedSeries"] += 1
             receipt = obj.get("deidReceipt")
             if isinstance(receipt, dict):
                 profile = {
@@ -1022,6 +1048,9 @@ class _Export:
                     document["modality"] = obj["modality"]
                 if obj.get("deidReceipt"):
                     document["deidReceipt"] = obj["deidReceipt"]
+                # A derived series' provenance, from its verified metadata (contracts 1.28.0).
+                if meta is not None and isinstance(meta.get("derivedFrom"), dict):
+                    document["derivedFrom"] = meta["derivedFrom"]
             document["meta"] = meta
             size, digest = stream.add(path, dumps(document))
             records.add(path, number, size, digest, "metadata")
@@ -1705,7 +1734,10 @@ class _Export:
 
     def counts(self, plan: _Plan) -> dict[str, int]:
         keys = ("patients", "studies", "series", "assets", "annotations", "derivedAssets")
-        return {key: plan.counts[key] for key in keys}
+        counts = {key: plan.counts[key] for key in keys}
+        if plan.counts["derivedSeries"]:
+            counts["derivedSeries"] = plan.counts["derivedSeries"]
+        return counts
 
     def project_info(self) -> dict[str, str]:
         given = self.lease.get("project") or {}

@@ -85,6 +85,7 @@ from .trust import (
     TrustError,
     Verified,
     check_context,
+    check_derivation,
     check_member_signature,
     check_written_by,
     sync_log,
@@ -120,6 +121,8 @@ metadata, an annotation's envelope names its author), and a processor's output m
 signature that verifies (§6.2) before its ``sealed`` key is used (YGG1 1.3; R1-M3)."""
 
 _BATCH = 50
+_BATCH_SERIES = 100
+"""Derived series per request (the API's limit)."""
 """Assets per upload request and annotations per results request."""
 _LOG_FLUSH_SECONDS = 2.0
 _EPOCH_RETRIES = 3
@@ -261,6 +264,9 @@ class _Sealed:
     sealed_key: str
     epoch: int
     signature: str
+    meta: str | None = None
+    """An asset of a derived series: its sealed metadata (YGG1 1.8)."""
+    meta_signature: str | None = None
 
 
 @dataclass
@@ -524,6 +530,26 @@ class _Run:
         (``trust.check_written_by``; per-job access since WP-107, threat-model limit 20)."""
         check_written_by(self.runner.context.state, obj, output_type, object_id, content, revision)
 
+    def check_meta_signature(self, obj: dict[str, Any]) -> None:
+        """A derived series' metadata, or one of its assets', must carry its processor's
+        `entity-meta` signature (YGG1 1.8 §6.2), under the key the processor sealed (the
+        container's, for an asset)."""
+        written = dict(obj.get("writtenBy") or {})
+        if obj["kind"] == "asset":
+            signature = written.get("metaSignature")
+            if signature is None:
+                raise TrustError(
+                    f"asset {obj['id']}: a derived series' asset without its signature"
+                )
+            written["signature"] = signature
+        self.check_written_by(
+            {**obj, "writtenBy": written},
+            "entity-meta",
+            str(obj["id"]),
+            _unb64(obj["meta"]),
+            int(obj.get("metaRevision", 0)),
+        )
+
     def parameters(self) -> tuple[dict[str, Any], str]:
         granted = self.lease.get("parameters")
         plaintext = b""
@@ -707,12 +733,25 @@ class _Run:
                 annotations.append(Annotation(envelope, json.loads(payload)))
                 continue
             # A source asset carries its metadata (members write it); a derived asset, a
-            # processor's output, does not.
-            writer = "member" if kind in _ENTITY_KINDS or obj.get("meta") else "processor"
+            # processor's output, does not. A derived series and its assets (YGG1 1.8) are a
+            # processor's, with signed metadata.
+            found = obj.get("writtenBy")
+            written: dict[str, Any] = found if isinstance(found, dict) else {}
+            derived_meta = (kind in _ENTITY_KINDS and bool(written)) or (
+                kind == "asset" and "metaSignature" in written
+            )
+            writer = (
+                "processor"
+                if derived_meta or not (kind in _ENTITY_KINDS or obj.get("meta"))
+                else "member"
+            )
             key = self.object_key(obj["id"], obj["key"], kind, writer)
             meta = None
             if obj.get("meta"):
+                if derived_meta:
+                    self.check_meta_signature(obj)
                 meta = json.loads(self.open_meta(key, obj))
+                check_derivation(obj, meta, derived_meta)
             if kind == "asset":
                 path = inputs / f"{obj['id']}{input_suffix(meta)}"
                 assets[obj["id"]] = Asset(obj["id"], obj["parent"], path, meta)
@@ -735,6 +774,11 @@ class _Run:
                 series.assets.append(asset)
         await self.parallel(downloads)
         outputs = {o["output"]: o["task"] for o in self.lease["outputs"] if "task" in o}
+        series_outputs = {
+            o["output"]: (str(o["modality"]), str(o["plugin"]))
+            for o in self.lease["outputs"]
+            if "modality" in o
+        }
         scratch = self.work / "scratch"
         scratch.mkdir()
         return Job(
@@ -744,6 +788,7 @@ class _Run:
             parameters=parameters,
             parameters_hash=parameters_hash,
             outputs=outputs,
+            series_outputs=series_outputs,
             descriptor=self.runner.descriptor,
             manifest=context.manifest,
             entities=entities,
@@ -757,7 +802,9 @@ class _Run:
     # --- Outputs ------------------------------------------------------------------------------
 
     def seal_asset(self, asset: OutputAsset, context: Context) -> _Sealed:
-        """Encrypts an output into a ciphertext file under a fresh key sealed to the epoch."""
+        """Encrypts an output into a ciphertext file under a fresh key sealed to the epoch; an
+        asset of a derived series also gets its metadata sealed under that key, bound to the
+        series, and signed (YGG1 1.8)."""
         key = random_object_key()
         path = self.work / "outputs" / f"{asset.id}.ygg1"
         path.parent.mkdir(exist_ok=True)
@@ -793,6 +840,21 @@ class _Run:
                 size += len(part)
                 out.write(part)
         sealed_key = context.seal_key(asset.id, key)
+        meta = meta_signature = None
+        if asset.meta is not None:
+            sealed_meta = seal_bound_object(
+                key,
+                json.dumps(asset.meta, separators=(",", ":")).encode(),
+                BoundContext.entity_meta(context.project, "asset", asset.target["id"]),
+                object_id=asset.id,
+                revision=0,
+            )
+            meta = _b64(sealed_meta)
+            meta_signature = _b64(
+                context.sign(
+                    "entity-meta", asset.id, sealed_key, sealed_meta, statement=self.statement
+                )
+            )
         return _Sealed(
             asset,
             path,
@@ -802,6 +864,8 @@ class _Run:
             context.epoch,
             # The header's hash is bound into every chunk under this key (§3.2, §6.2).
             _b64(context.sign("asset", asset.id, sealed_key, header, statement=self.statement)),
+            meta,
+            meta_signature,
         )
 
     async def upload(self, assets: list[OutputAsset]) -> None:
@@ -822,6 +886,11 @@ class _Run:
                         "epoch": s.epoch,
                         "sealedKey": s.sealed_key,
                         "signature": s.signature,
+                        **(
+                            {"meta": s.meta, "metaSignature": s.meta_signature}
+                            if s.meta is not None
+                            else {}
+                        ),
                     }
                     for s in sealed
                 ]
@@ -898,6 +967,53 @@ class _Run:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             raise
+
+    async def post_series(self, job: Job) -> None:
+        """Creates the job's derived series (architecture §39), before their assets are
+        uploaded: each one's metadata, with ``derivedFrom``, sealed under a fresh key bound to
+        the source's study and signed. Sealed again after an epoch change, under the same IDs."""
+        series = job.output_series
+        for start in range(0, len(series), _BATCH_SERIES):
+            batch = series[start : start + _BATCH_SERIES]
+            for attempt in range(_EPOCH_RETRIES):
+                context = self.runner.context
+                body = []
+                for s in batch:
+                    document = {
+                        "kind": "series",
+                        **s.meta,
+                        "derivedFrom": {
+                            "series": s.source.id,
+                            "processor": context.processor_id,
+                            "job": self.job_id,
+                        },
+                    }
+                    sealed = context.seal(
+                        s.id,
+                        json.dumps(document, separators=(",", ":")).encode(),
+                        BoundContext.entity_meta(context.project, "series", str(s.source.parent)),
+                        statement=self.statement,
+                    )
+                    body.append(
+                        {
+                            "id": s.id,
+                            "output": s.output,
+                            "source": s.source.id,
+                            "meta": sealed["ciphertext"],
+                            "epoch": sealed["epoch"],
+                            "sealedKey": sealed["sealedKey"],
+                            "signature": sealed["signature"],
+                        }
+                    )
+                try:
+                    await self.api.series(self.job_id, self.lease_id, body)
+                    break
+                except ApiError as error:
+                    self.guard(error)
+                    if error.slug == "epoch-mismatch" and attempt + 1 < _EPOCH_RETRIES:
+                        await self.runner.refresh()
+                        continue
+                    raise
 
     async def post_results(self, job: Job) -> None:
         annotations = job.output_annotations
@@ -1220,14 +1336,18 @@ class Runner:
             run.check()
             # The server cannot read payloads: nothing is uploaded unless every one is valid.
             job.check_outputs()
+            # A derived series' files are assets too (architecture §39).
+            uploads = [*job.output_assets, *(a for s in job.output_series for a in s.assets)]
+            series = f"{len(job.output_series)} derived series, " if job.output_series else ""
             run.add_line(
                 {
                     "level": "info",
-                    "message": f"uploading {len(job.output_assets)} assets and "
+                    "message": f"uploading {series}{len(uploads)} assets and "
                     f"{len(job.output_annotations)} results",
                 }
             )
-            await run.upload(job.output_assets)
+            await run.post_series(job)
+            await run.upload(uploads)
             await run.post_results(job)
             run.check()
         except StopJob:

@@ -156,6 +156,49 @@ class OutputAsset:
     id: str
     target: dict[str, str]
     source: Path | bytes
+    meta: dict[str, Any] | None = None
+    """For an asset of a derived series: its ``AssetMeta`` (`data/entity-meta-v1`), which the
+    runner seals under the asset's key, bound to the series, and signs (YGG1 1.8)."""
+
+
+@dataclass
+class DerivedSeries:
+    """A new series this job writes next to ``source`` (architecture §39), in the modality
+    entry the manifest binds ``output`` to. Add its files with :meth:`add_asset`; after the
+    function returns, the runner creates it, uploads them and completes the job, and members
+    see it once the job succeeded."""
+
+    id: str
+    output: str
+    source: Entity
+    meta: dict[str, Any]
+    """Its ``SeriesMeta`` but ``kind`` and ``derivedFrom``, which the runner adds."""
+    modality: str
+    """The modality plugin it is a series of (``ygg.image2d@1``)."""
+    formats: frozenset[str] | None
+    """The format IDs the descriptor's output declares, if any."""
+    assets: list[OutputAsset] = field(default_factory=list)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    @property
+    def target(self) -> dict[str, str]:
+        return {"kind": "series", "id": self.id}
+
+    def add_asset(self, source: Path | bytes | bytearray, meta: Mapping[str, Any]) -> str:
+        """A file of the series: ``source`` with its ``AssetMeta`` (``format``, ``mediaType``,
+        and the structure the format needs, such as ``image`` for a PNG). Returns its ID.
+        Raises ``ValueError`` for metadata that names no format or another than declared."""
+        document = {key: value for key, value in dict(meta).items() if key != "kind"}
+        fmt, media = document.get("format"), document.get("mediaType")
+        if not isinstance(fmt, str) or not isinstance(media, str):
+            raise ValueError("an asset of a derived series needs `format` and `mediaType`")
+        if self.formats is not None and fmt not in self.formats:
+            raise ValueError(f"output {self.output!r} writes {sorted(self.formats)}, not {fmt!r}")
+        data: Path | bytes = Path(source) if isinstance(source, Path) else bytes(source)
+        asset = OutputAsset(uuid7(), self.target, data, {"kind": "asset", **document})
+        with self._lock:
+            self.assets.append(asset)
+        return asset.id
 
 
 @dataclass
@@ -193,6 +236,7 @@ class Job:
         parameters_hash: str,
         outputs: Mapping[str, str],
         descriptor: Mapping[str, Any],
+        series_outputs: Mapping[str, tuple[str, str]] | None = None,
         manifest: Mapping[str, Any],
         entities: Mapping[str, Entity],
         assets: Mapping[str, Asset],
@@ -210,6 +254,8 @@ class Job:
         self.parameters_hash = parameters_hash
         self.output_tasks = dict(outputs)
         """Output ID → the task ref it is bound to (``mask@3``)."""
+        self.series_outputs = dict(series_outputs or {})
+        """Series output ID → the modality entry and plugin it is bound to (contracts 1.28.0)."""
         self.descriptor = descriptor
         self.manifest = manifest
         self.entities = dict(entities)
@@ -222,6 +268,7 @@ class Job:
         self._lock = threading.Lock()
         self.output_assets: list[OutputAsset] = []
         self.output_annotations: list[OutputAnnotation] = []
+        self.output_series: list[DerivedSeries] = []
 
     # --- Inputs ---------------------------------------------------------------------------
 
@@ -257,7 +304,7 @@ class Job:
 
     def output_type(self, output: str) -> str:
         for entry in self.descriptor.get("outputs", []):
-            if entry.get("id") == output:
+            if entry.get("id") == output and "type" in entry:
                 return str(entry["type"])
         raise KeyError(f"output {output!r} is not in the descriptor")
 
@@ -304,6 +351,45 @@ class Job:
         with self._lock:
             self.output_assets.append(asset)
         return asset.id
+
+    def add_series(
+        self, source: Entity, output: str, meta: Mapping[str, Any] | None = None
+    ) -> DerivedSeries:
+        """A new series of ``output`` (a ``series`` output of the descriptor) next to the
+        series ``source``, in its study (architecture §39); ``meta`` is its ``SeriesMeta``
+        (``description``, ``header``, …) without ``kind`` and ``derivedFrom``, which name the
+        source, this processor and this job. Add its files to the returned series."""
+        if source.kind != "series" or source.parent is None:
+            raise ValueError("a derived series derives from a series")
+        declared = next(
+            (
+                o
+                for o in self.descriptor.get("outputs", [])
+                if o.get("id") == output and o.get("kind") == "series"
+            ),
+            None,
+        )
+        if declared is None:
+            raise KeyError(f"output {output!r} is not a series output of the descriptor")
+        if output not in self.series_outputs:
+            raise KeyError(f"output {output!r} is not bound to a modality entry in this project")
+        document = {
+            key: value
+            for key, value in dict(meta or {}).items()
+            if key not in ("kind", "derivedFrom")
+        }
+        formats = declared.get("formats")
+        series = DerivedSeries(
+            uuid7(),
+            output,
+            source,
+            document,
+            str(declared["modality"]),
+            frozenset(formats) if formats else None,
+        )
+        with self._lock:
+            self.output_series.append(series)
+        return series
 
     def add_annotation(
         self,

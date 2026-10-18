@@ -210,6 +210,15 @@ class ProcessorApi:
             json={"lease": lease, "assets": assets},
         )
 
+    async def series(self, job: str, lease: str, series: list[dict[str, Any]]) -> dict[str, Any]:
+        """Creates derived series (contracts 1.28.0, `series-request`)."""
+        return await self._json(
+            "POST",
+            self._job(job, "/series"),
+            "creating derived series",
+            json={"lease": lease, "series": series},
+        )
+
     async def uploads_complete(self, job: str, lease: str, assets: list[str]) -> None:
         await self._call(
             "POST",

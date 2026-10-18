@@ -72,6 +72,10 @@ nib: Any = nibabel
 EXAMPLE = REPOSITORY / "sdk/python-processor/examples/threshold"
 sys.path.insert(0, str(EXAMPLE))
 threshold: Any = importlib.import_module("threshold")
+PROJECTION_EXAMPLE = REPOSITORY / "sdk/python-processor/examples/projection"
+sys.path.insert(0, str(PROJECTION_EXAMPLE))
+projection: Any = importlib.import_module("projection")
+PROJECTION = (PROJECTION_EXAMPLE / "descriptor.json").read_bytes()
 
 DESCRIPTOR = (EXAMPLE / "descriptor.json").read_bytes()
 FOREGROUND = {"id": "foreground", "name": "Foreground", "color": "#30A46C"}
@@ -291,6 +295,7 @@ class Member:
         parameters: bytes,
         *,
         session: bool = False,
+        granted: dict[str, bytes] | None = None,
     ) -> str:
         """A manual run on ``series`` (or an interactive ``session``): each input's key re-sealed
         to the processor, bound to the project's root (YGG1 1.1)."""
@@ -302,7 +307,7 @@ class Member:
                 "key": b64(
                     seal_key(
                         keys.x25519,
-                        self.key(object_id),
+                        (granted or {}).get(object_id) or self.key(object_id),
                         purpose="bound-object-key-grant",
                         subject_id=object_id,
                         epoch=1,
@@ -1008,3 +1013,131 @@ async def test_region_grow_session_end_to_end(app: FastAPI, setup: Setup) -> Non
         await asyncio.wait_for(serving, 30)
     detail = await member.job_detail(job_id)
     assert (detail["status"], detail["session"], detail["outputs"]) == ("succeeded", True, [])
+
+
+# --- Derived series (architecture §39) --------------------------------------------------------
+
+READER = json.dumps(
+    {
+        **json.loads(DESCRIPTOR),
+        "id": "org.example.pictures",
+        "inputs": {"level": "series", "modalities": ["ygg.image2d@1"]},
+    }
+).encode()
+"""A processor that reads pictures, as one chained to a derived series would."""
+
+
+async def test_the_projection_example_writes_a_derived_series(setup: Setup) -> None:
+    """The projection example on a CT: a new picture series next to it, signed, which a member
+    opens and another processor reads under a grant, verifying every signature."""
+    member = setup.member
+    document = json.loads(sdk_manifest())
+    document["manifestVersion"] = VERSION + 1
+    document["processors"] = [
+        *PROCESSORS,
+        {
+            "id": "projection",
+            "trigger": "on-upload",
+            "access": "per-job",
+            "outputs": [{"output": "projection", "modality": "photo"}],
+        },
+        {"id": "reader", "trigger": "manual", "access": "per-job"},
+    ]
+    published = await member.http.post(
+        f"{member.url}/manifests",
+        json=publication(member.lab.data.ring.setup, json.dumps(document)),
+    )
+    assert published.status_code == 201, published.text
+    keys = ProcessorKeys.generate()
+    processor_id, token = await member.register(keys, PROJECTION, "projection")
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(keys, processor_id, series, [series, asset], b"{}")
+    runner = await replace(setup, keys=keys, processor_id=processor_id, token=token).runner(
+        projection.process, descriptor=PROJECTION
+    )
+    await runner.run(max_jobs=1)
+    detail = await member.job_detail(job_id)
+    assert detail["status"] == "succeeded", detail
+    rows = (await member.http.get(f"{member.url}/series")).json()["items"]
+    (derived,) = [row for row in rows if row.get("derivedFrom") == series]
+    assert (derived["job"], derived["processor"]) == (job_id, processor_id)
+    assert (derived["modality"], derived["plugin"], derived["assetCount"]) == (
+        "photo",
+        "ygg.image2d@1",
+        1,
+    )
+    meta = derived["encMeta"]
+    sealed_key = base64.b64decode(meta["sealedKey"])
+    content = base64.b64decode(meta["enc"])
+    member.verify(
+        Output(
+            "",
+            "entity-meta",
+            derived["id"],
+            1,
+            sealed_key,
+            content,
+            0,
+            base64.b64decode(derived["statementHash"]),
+        ),
+        derived["signature"],
+    )
+    series_key = open_key(
+        member.epoch_private(1),
+        sealed_key,
+        purpose="object-key",
+        subject_id=derived["id"],
+        epoch=1,
+    )
+    opened = json.loads(
+        open_bound_object(
+            series_key,
+            content,
+            BoundContext.entity_meta(
+                str(member.lab.data.ring.setup.id), "series", derived["studyId"]
+            ),
+            object_id=derived["id"],
+        )
+    )
+    assert opened["derivedFrom"] == {"series": series, "processor": processor_id, "job": job_id}
+    assert opened["description"].startswith("Maximum-intensity projection")
+    (picture,) = (
+        await member.http.get(f"{member.url}/assets", params={"seriesId": derived["id"]})
+    ).json()["items"]
+    png = await member.read_asset(picture["id"])
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+
+    # Another processor reads it under a grant: the member re-seals the keys it opened.
+    reader_keys = ProcessorKeys.generate()
+    reader_id, reader_token = await member.register(reader_keys, READER, "reader")
+    picture_key = open_key(
+        member.epoch_private(1),
+        base64.b64decode(picture["encMeta"]["sealedKey"]),
+        purpose="object-key",
+        subject_id=picture["id"],
+        epoch=1,
+    )
+    reading = await member.job(
+        reader_keys,
+        reader_id,
+        derived["id"],
+        [derived["id"], picture["id"]],
+        b'{"threshold":1}',
+        granted={derived["id"]: series_key, picture["id"]: picture_key},
+    )
+    seen: dict[str, Any] = {}
+
+    def read(job: Job) -> None:
+        (target,) = job.targets_as("series")
+        (image,) = target.assets
+        seen["meta"], seen["asset"] = target.meta, image.meta
+        seen["bytes"] = image.read_bytes()
+
+    reader = await replace(
+        setup, keys=reader_keys, processor_id=reader_id, token=reader_token
+    ).runner(read, descriptor=READER)
+    await reader.run(max_jobs=1)
+    assert (await member.job_detail(reading))["status"] == "succeeded"
+    assert seen["meta"]["derivedFrom"]["series"] == series
+    assert seen["asset"]["format"] == "png" and seen["bytes"] == png

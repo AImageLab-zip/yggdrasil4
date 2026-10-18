@@ -1,0 +1,37 @@
+{
+  "id": "ygg.projection",
+  "version": "1.0.0",
+  "name": "Volume projection",
+  "description": "Projects a volume series to one 2D picture (maximum intensity, mean, or a dental panoramic-style curved projection), written as a new series of projection radiography next to it.",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "projection",
+      "kind": "series",
+      "modality": "ygg.image2d@1",
+      "formats": ["png"],
+      "description": "The projection: one 8-bit greyscale PNG."
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "mode": {
+        "title": "Projection",
+        "description": "mip: the maximum along each ray; mean: their average (a radiograph-like ray sum); panoramic: a dental panoramic-style curved projection.",
+        "enum": ["mip", "mean", "panoramic"],
+        "default": "mip"
+      },
+      "view": {
+        "title": "View",
+        "description": "The direction of the rays for mip and mean.",
+        "enum": ["frontal", "lateral", "axial"],
+        "default": "frontal"
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

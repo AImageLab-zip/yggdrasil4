@@ -8,6 +8,7 @@ The real server runs the same flows in `apps/api/tests/test_export_worker.py`.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import io
 import json
@@ -31,9 +32,11 @@ from referencing import Registry, Resource
 
 from yggdrasil_processor.crypto import (
     BoundContext,
+    Output,
     random_object_key,
     seal_bound_object,
     seal_key,
+    sign_output,
     uuid7,
 )
 from yggdrasil_processor.export import ExportWorker, WorkerSettings, ZipStream, native
@@ -275,6 +278,87 @@ def test_host_export(tmp_path: Path) -> None:
         "derivedAssets": 1,
     }
     assert "project/manifest-v3.json" in files
+
+
+def derived(fake: FakeExportApi, source: dict[str, Any], *, signed: bool = True) -> list[Any]:
+    """A derived series of ``source`` (YGG1 1.8, architecture §39) and its picture, as a lease
+    lists them: metadata signed as `entity-meta` by a processor of the log (the fake's own
+    registration), under the key it sealed, which the grant replaces."""
+    job = uuid7()
+    meta = {
+        "description": "MIP",
+        "derivedFrom": {"series": source["id"], "processor": fake.processor_id, "job": job},
+    }
+    series = fake.entity("series", source["parent"], meta, modality="ygg.image2d@1")
+    picture = fake.asset(
+        series["id"],
+        b"\x89PNG pixels",
+        {"kind": "asset", "format": "png", "mediaType": "image/png"},
+    )
+
+    def written(obj: dict[str, Any], key: bytes) -> dict[str, Any]:
+        sealed_key = seal_key(
+            bytes(fake.epochs[1].public_key),
+            key,
+            purpose="object-key",
+            subject_id=obj["id"],
+            epoch=1,
+        )
+        seed = fake.keys.ed25519_seed if signed else random_object_key()
+        output = Output(
+            fake.processor_id,
+            "entity-meta",
+            obj["id"],
+            1,
+            sealed_key,
+            base64.b64decode(obj["meta"]),
+        )
+        return {
+            "processor": fake.processor_id,
+            "signature": b64(sign_output(seed, fake.root, output)),
+            "sealedKey": b64(sealed_key),
+        }
+
+    series["derivedFrom"] = source["id"]
+    series["writtenBy"] = written(series, series["_key"])
+    asset_key = picture["key"]["_key"]
+    by = written(picture, asset_key)
+    picture["writtenBy"] = {**by, "metaSignature": by["signature"], "signature": by["signature"]}
+    return [series, picture]
+
+
+def test_a_derived_series_exports_with_its_provenance(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    objects = fake.series_with("P-1", [os.urandom(100)])
+    extra = derived(fake, objects[2])
+    export = fake.add_export([*objects, *extra], {"formats": ["ygg-native"], "names": "ids"})
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "ready", fake.exports[export]
+    (data,) = fake.parts[export].values()
+    files = files_of(data)
+    series, picture = extra
+    (path,) = [p for p in files if p.endswith(f"{series['id']}/series.json")]
+    document = json.loads(files[path])
+    assert document["derivedFrom"] == {
+        "series": objects[2]["id"],
+        "processor": fake.processor_id,
+        "job": document["meta"]["derivedFrom"]["job"],
+    }
+    assert files[path.replace("series.json", f"{picture['id']}.png")] == b"\x89PNG pixels"
+    manifest = json.loads(files["manifest.json"])
+    assert manifest["selection"]["counts"]["derivedSeries"] == 1
+    assert json.loads(files["dataset-card.json"])["counts"]["derivedSeries"] == 1
+
+
+def test_an_unsigned_derived_series_fails_the_export(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    objects = fake.series_with("P-1", [os.urandom(100)])
+    export = fake.add_export(
+        [*objects, *derived(fake, objects[2], signed=False)],
+        {"formats": ["ygg-native"], "names": "ids"},
+    )
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "failed"
 
 
 def test_manifests_are_checked_against_the_log(tmp_path: Path) -> None:

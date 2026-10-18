@@ -116,6 +116,27 @@ def check_written_by(
         ) from None
 
 
+def check_derivation(obj: dict[str, Any], meta: Any, signed: bool) -> None:
+    """A series' metadata names a derivation (`derivedFrom`, YGG1 1.8) exactly when its
+    processor signed it, and then the source the lease states and the processor that signed:
+    the server cannot pass a member's series off as derived, nor a derived series off as a
+    member's or as derived from another source (architecture §39)."""
+    if obj.get("kind") != "series":
+        return
+    named = meta.get("derivedFrom") if isinstance(meta, dict) else None
+    if not signed:
+        if named is not None:
+            raise TrustError(f"series {obj['id']} names a derivation that no processor signed")
+        return
+    written = obj.get("writtenBy") or {}
+    if (
+        not isinstance(named, dict)
+        or named.get("series") != obj.get("derivedFrom")
+        or named.get("processor") != written.get("processor")
+    ):
+        raise TrustError(f"series {obj['id']}: its derivation is not the one the lease states")
+
+
 def check_member_signature(
     state: LogState, project: str, obj: dict[str, Any], *, key_epoch: int
 ) -> None:
