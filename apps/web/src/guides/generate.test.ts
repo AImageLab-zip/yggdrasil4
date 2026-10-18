@@ -162,19 +162,15 @@ describe("generated tours", () => {
     );
   });
 
-  it("tell coded terms, links and attachments how their controls work (WP-84)", () => {
+  it("tell coded terms and attachments how their controls work (WP-84)", () => {
     const tasks = [
       { id: "code", name: "Code", type: "ygg.ontology.term@1", level: "series", modality: "mri" },
-      { id: "link", name: "Link", type: "ygg.relation.link@1", level: "patient", required: true },
       { id: "file", name: "File", type: "ygg.attachment.file@1", level: "study" },
     ];
     const manifest = { ...brain, tasks } as unknown as Manifest;
     const lines = readable(workspaceTour({ ...options, manifest }));
     expect(lines.find((line) => line.startsWith("task-code"))).toMatch(
       /^task-code \| Code \| Type part of a meaning or a code/,
-    );
-    expect(lines.find((line) => line.startsWith("task-link"))).toMatch(
-      /^task-link \| Link \| Link two annotations of this patient: .* \| Required before/,
     );
     expect(lines.find((line) => line.startsWith("task-file"))).toMatch(
       /^task-file \| File \| Attach files such as reports or archives\./,

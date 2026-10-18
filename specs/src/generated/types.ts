@@ -3702,58 +3702,6 @@ export interface OntologyTerm {
   examples?: ExampleImages;
 }
 /**
- * Annotation body of `ygg.relation.link@1`, carried in the encrypted payload: the reader's links between annotations, each typed by one of the task's relations. One annotation per reader and target holds all their links of the task.
- */
-export interface RelationLinkBody {
-  /**
-   * @minItems 1
-   * @maxItems 1000
-   */
-  links: [RelationLink, ...RelationLink[]];
-}
-export interface RelationLink {
-  /**
-   * ID of the relation type.
-   */
-  relation: LocalId;
-  /**
-   * ID of the annotation the link starts at.
-   */
-  from: Uuid;
-  /**
-   * ID of the annotation the link ends at.
-   */
-  to: Uuid;
-}
-/**
- * Task configuration of `ygg.relation.link@1`: the relation types a reader links annotations with (for example "same lesion as" across timepoints), and which tasks' annotations they link.
- */
-export interface RelationLinkConfig {
-  /**
-   * The relation types, in display order. A link goes from one annotation to another; a relation that reads the same both ways ("same lesion as") says so with `symmetric`.
-   *
-   * @minItems 1
-   */
-  relations: [RelationType, ...RelationType[]];
-  /**
-   * The tasks whose annotations links may join (any annotation of the target's patient when absent).
-   *
-   * @minItems 1
-   */
-  tasks?: [LocalId, ...LocalId[]];
-}
-export interface RelationType {
-  id: LocalId;
-  name: Name;
-  code?: OntologyCode;
-  /**
-   * The relation reads the same both ways, so `from` and `to` may be swapped.
-   */
-  symmetric?: boolean;
-  guideline?: Text;
-  examples?: ExampleImages;
-}
-/**
  * Annotation body of `ygg.segmentation.labelmap@1`, carried in the encrypted payload. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).
  */
 export interface SegmentationLabelmapBody {

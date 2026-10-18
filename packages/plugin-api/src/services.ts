@@ -1,12 +1,17 @@
 /**
- * What the host offers a type's input beyond its value (WP-84): relations pick among the
- * annotations of the target's patient, attachments store and fetch encrypted files. The task
+ * What the host offers a type's input beyond its value (WP-84): attachments store and fetch
+ * encrypted files, temporal and signal types follow the player or the waveform viewer. The task
  * panel provides them through `AnnotationServicesContext`; elsewhere (the wizard's preview, a
  * conflict's saved version) there are none, and inputs show their value without them.
  */
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-/** An annotation a relation may link: one the reader may see on the target's patient. */
+/**
+ * An annotation a relation may link: one the reader may see on the target's patient.
+ *
+ * @deprecated Relations were withdrawn (16 October 2026): the host no longer lists linkable
+ * annotations. Kept so plugins built against 1.x still compile.
+ */
 export interface LinkableAnnotation {
   readonly id: string;
   /** Its task's ID, for a relation task that links only some tasks' annotations. */
@@ -89,7 +94,11 @@ export function useSignalPosition(signal: SignalServices | undefined): SignalPos
 }
 
 export interface AnnotationServices {
-  /** The annotations relations may link on the field's target. */
+  /**
+   * The annotations relations may link on the field's target.
+   *
+   * @deprecated Relations were withdrawn (16 October 2026): the host no longer provides it.
+   */
   readonly linkable?: readonly LinkableAnnotation[];
   /**
    * Encrypts `file` on this device and stores it as a derived asset filed under the field's

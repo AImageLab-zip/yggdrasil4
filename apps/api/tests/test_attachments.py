@@ -1,5 +1,6 @@
-"""Ontology terms, relations and attachments (WP-84): the new types' tasks publish, and an
-attachment's file is a derived asset filed under its target, a study or patient included."""
+"""Ontology terms and attachments (WP-84): the new types' tasks publish, and an attachment's file
+is a derived asset filed under its target, a study or patient included. Relations were withdrawn
+(the owner's review, 16 October 2026): a manifest naming them no longer publishes."""
 
 import os
 import uuid
@@ -31,17 +32,17 @@ NEW_TASKS: list[dict[str, Any]] = [
             ]
         },
     },
-    {
-        "id": "same-lesion",
-        "name": "Same lesion",
-        "type": "ygg.relation.link@1",
-        "level": "patient",
-        "config": {
-            "relations": [{"id": "same", "name": "Same lesion as", "symmetric": True}],
-            "tasks": ["lesion"],
-        },
-    },
 ]
+RELATION: dict[str, Any] = {
+    "id": "same-lesion",
+    "name": "Same lesion",
+    "type": "ygg.relation.link@1",
+    "level": "patient",
+    "config": {
+        "relations": [{"id": "same", "name": "Same lesion as", "symmetric": True}],
+        "tasks": ["lesion"],
+    },
+}
 TYPES = {task["id"]: task["type"] for task in [*TASKS, *NEW_TASKS]}
 
 
@@ -85,20 +86,14 @@ async def test_new_types_publish_and_annotate(lab: Lab) -> None:  # noqa: F811
     http = lab.annotator.http
     coded = await create(lab, http, "finding-code", "series", tree.series[0])
     assert coded.status_code == 201, coded.text
-    related = await create(lab, http, "same-lesion", "patient", tree.patient)
-    assert related.status_code == 201, related.text
-    # A relation task links annotations of a patient or a study, not of a series.
-    wrong = await create(lab, http, "same-lesion", "series", tree.series[0])
-    assert (wrong.status_code, problem_type(wrong)) == (422, "task-mismatch")
 
 
-async def test_relation_tasks_name_tasks(lab: Lab) -> None:  # noqa: F811
-    broken = [*TASKS, {**NEW_TASKS[-1], "config": {**NEW_TASKS[-1]["config"], "tasks": ["x"]}}]
-    response = await lab.publish(3, broken)
+async def test_relation_tasks_no_longer_publish(lab: Lab) -> None:  # noqa: F811
+    response = await lab.publish(3, [*TASKS, RELATION])
     assert (response.status_code, problem_type(response)) == (422, "manifest-invalid")
     errors = response.json()["errors"]
-    assert {(e["pointer"], e["code"]) for e in errors} >= {
-        (f"/manifest/tasks/{len(TASKS)}/config/tasks/0", "unknown-ref")
+    assert {(e["pointer"], e["code"]) for e in errors} == {
+        (f"/manifest/tasks/{len(TASKS)}/type", "unknown-plugin")
     }
 
 

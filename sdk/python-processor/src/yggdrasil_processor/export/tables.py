@@ -137,9 +137,6 @@ def answer_columns(
             return [Column(b, "json"), *(Column(f"{b}.{p}", "json") for p in _TERM_PARTS)]
         b = base or "term"
         return [Column(b, "string"), *(Column(f"{b}.{p}", "string") for p in _TERM_PARTS)]
-    if family == "ygg.relation.link":
-        b = base or "links"
-        return [Column(f"{b}.count", "integer"), Column(b, "json")]
     if family == "ygg.attachment.file":
         b = base or "files"
         return [Column(f"{b}.count", "integer"), Column(b, "json")]
@@ -164,7 +161,7 @@ _TERM_PARTS = ("name", "system", "code")
 
 
 def _codes(config: Mapping[str, Any], key: str) -> dict[str, Mapping[str, Any]]:
-    """The codes of a config's terms or relations, by ID."""
+    """The codes of a config's terms, by ID."""
     found = config.get(key)
     return {
         str(item["id"]): item["code"]
@@ -182,7 +179,7 @@ def answer_values(
     paths: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """An answer's values by column (absent answer: every column empty). ``names`` maps option,
-    level, term and relation IDs to their names; ``paths`` maps an attachment's assets to their
+    level and term IDs to their names; ``paths`` maps an attachment's assets to their
     archive paths."""
     family = _family(type_ref)
     out: dict[str, Any] = {}
@@ -249,30 +246,6 @@ def answer_values(
             out[b] = first
             for name in _TERM_PARTS:
                 out[f"{b}.{name}"] = part(first, name) if first is not None else None
-    elif family == "ygg.relation.link":
-        b = base or "links"
-        links = (
-            [link for link in (body.get("links") or []) if isinstance(link, Mapping)]
-            if body
-            else []
-        )
-        codes = _codes(config, "relations")
-        if body is not None:
-            out[f"{b}.count"] = len(links)
-            out[b] = [
-                {
-                    "relation": link.get("relation"),
-                    "name": names.get(str(link.get("relation"))),
-                    **(
-                        {"code": dict(code)}
-                        if (code := codes.get(str(link.get("relation"))))
-                        else {}
-                    ),
-                    "from": link.get("from"),
-                    "to": link.get("to"),
-                }
-                for link in links
-            ]
     elif family == "ygg.attachment.file":
         b = base or "files"
         files = [f for f in (body.get("files") or []) if isinstance(f, Mapping)] if body else []

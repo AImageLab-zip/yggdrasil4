@@ -1438,8 +1438,6 @@ class _Export:
                 if type_ref.startswith("ygg.classification.ordinal")
                 else "terms"
                 if type_ref.startswith("ygg.ontology.")
-                else "relations"
-                if type_ref.startswith("ygg.relation.")
                 else "labels"
                 if type_ref.startswith(("ygg.temporal.", "ygg.signal."))
                 else "options"

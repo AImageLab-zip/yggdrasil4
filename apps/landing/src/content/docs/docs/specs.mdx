@@ -59,7 +59,7 @@ Temporal types mark a video's frames (frames counted from 0 in presentation orde
 
 Signal types mark a recording (ECG, EEG) in seconds from its first sample: `ygg.signal.interval@1` holds a reader's labelled time ranges (waves, beats, seizures) and `ygg.signal.event@1` their labelled times (R peaks, spikes), each optionally on some channels only.
 
-Reference types point outside the answer: `ygg.ontology.term@1` picks terms of the project's code list (SNOMED CT, RadLex or its own codes), `ygg.relation.link@1` links two annotations with a typed relation (the same lesion at another timepoint), and `ygg.attachment.file@1` attaches files such as report PDFs, each stored as an encrypted asset that is never parsed.
+Reference types point outside the answer: `ygg.ontology.term@1` picks terms of the project's code list (SNOMED CT, RadLex or its own codes) and `ygg.attachment.file@1` attaches files such as report PDFs, each stored as an encrypted asset that is never parsed.
 
 ## Validating documents
 

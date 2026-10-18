@@ -194,22 +194,20 @@ export function taskSteps(
       ...(image ? [] : assist),
     ];
   }
-  // Coded terms, links and files (WP-84) say how their control works.
+  // Coded terms and files (WP-84) say how their control works.
   const special = type?.id.startsWith("ygg.ontology.")
     ? "task.ontology"
-    : type?.id.startsWith("ygg.relation.")
-      ? "task.relation"
-      : type?.id.startsWith("ygg.attachment.")
-        ? "task.attachment"
-        : type?.id === "ygg.temporal.interval"
-          ? "task.interval"
-          : type?.id === "ygg.temporal.frame-tag"
-            ? "task.frameTag"
-            : type?.id === "ygg.signal.interval"
-              ? "task.signalInterval"
-              : type?.id === "ygg.signal.event"
-                ? "task.signalEvent"
-                : undefined;
+    : type?.id.startsWith("ygg.attachment.")
+      ? "task.attachment"
+      : type?.id === "ygg.temporal.interval"
+        ? "task.interval"
+        : type?.id === "ygg.temporal.frame-tag"
+          ? "task.frameTag"
+          : type?.id === "ygg.signal.interval"
+            ? "task.signalInterval"
+            : type?.id === "ygg.signal.event"
+              ? "task.signalEvent"
+              : undefined;
   if (special) {
     return step(within, [message(special), ...frames, ...required, ...guideline], { title });
   }

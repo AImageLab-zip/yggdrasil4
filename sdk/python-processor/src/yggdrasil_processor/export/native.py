@@ -56,7 +56,6 @@ _MOTIVATIONS = {
     "ygg.geometry": "tagging",
     "ygg.segmentation": "tagging",
     "ygg.ontology": "classifying",
-    "ygg.relation": "linking",
 }
 
 

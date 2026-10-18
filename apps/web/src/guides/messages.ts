@@ -802,11 +802,6 @@ const generated = defineMessages({
     defaultMessage:
       "Type part of a meaning or a code to search the code list, then pick the term. Each term carries its code and code system into the export.",
   },
-  "guide.task.relation": {
-    id: "guide.task.relation",
-    defaultMessage:
-      "Link two annotations of this patient: pick where the link starts, the relation and where it ends, then Add link. Draw the shapes first; each link autosaves.",
-  },
   "guide.task.attachment": {
     id: "guide.task.attachment",
     defaultMessage:

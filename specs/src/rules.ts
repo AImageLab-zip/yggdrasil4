@@ -44,7 +44,7 @@ const problem = (path: Path, code: ManifestRuleCode, detail: string): ManifestPr
   detail,
 });
 
-const OPTION_LISTS = ["options", "scale", "labels", "terms", "relations"] as const;
+const OPTION_LISTS = ["options", "scale", "labels", "terms"] as const;
 const REGION_TYPE_PREFIXES = ["ygg.geometry.", "ygg.segmentation."];
 
 interface WithId {
@@ -258,16 +258,6 @@ export function manifestRuleProblems(
       // A series output's binding names the modality entry its derived series go to (1.28.0).
       if (output.modality !== undefined && !sequences.has(output.modality)) {
         add([problem([...path, "modality"], "unknown-ref", "No such modality entry.")]);
-      }
-    }
-  }
-  for (const [index, task] of tasks.entries()) {
-    // A relation task's `tasks` name the tasks whose annotations its links join (WP-84).
-    const linked = task.type === "ygg.relation.link@1" ? task.config?.tasks : undefined;
-    if (!Array.isArray(linked)) continue;
-    for (const [t, taskId] of linked.entries()) {
-      if (typeof taskId === "string" && !byId.has(taskId)) {
-        add([problem(["tasks", index, "config", "tasks", t], "unknown-ref", "No such task.")]);
       }
     }
   }

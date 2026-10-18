@@ -92,7 +92,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 }
 ```
 
-- `motivation` is `classifying` for `ygg.classification.*` and `ygg.ontology.*`, `linking` for `ygg.relation.*`, `describing` for `ygg.value.*` and other types (attachments included), `tagging` for geometry and segmentation.
+- `motivation` is `classifying` for `ygg.classification.*` and `ygg.ontology.*`, `describing` for `ygg.value.*` and other types (attachments included), `tagging` for geometry and segmentation.
 - `creator` is a `Person` (`urn:uuid:` and the user ID) or `Software` (`urn:ygg:processor:` and the processor's manifest ID, with `name` and `softwareVersion`), from the envelope's `provenance.actor`.
 - `body.value` is the decrypted body, valid against the type's body schema (`conformsTo`); the selector, if any, is the target's `selector`.
 - `target.source` is the archive path of the target (an entity's folder, an asset's file, or another exported annotation's document), absent when the target is not in the export.
@@ -119,7 +119,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 
 ## 7. Tables
 
-With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value, geometry, ontology, relation, attachment or temporal type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
+With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value, geometry, ontology, attachment or temporal type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
 
 - **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text.
 - **JSON Lines**: one object per row with every column (absent values `null`; coordinates as arrays).
@@ -137,7 +137,6 @@ A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `ta
 | `ygg.value.text` | `text`; since 1.18.0, when the task keeps voice (`voice` `transcript-and-audio`) or an exported answer has recordings, also `recordings` (JSON: each recording's `mediaType`, `size`, `duration` in seconds, `asset` and `path`, its archive path when the export holds it) |
 | `ygg.geometry.*` (point, box, polygon, line, polyline, angle, cobb, bidirectional, ellipse, freehand, probe, oriented-box, mesh-region) | `label`, `label.name`, `space`, `frame`, `shape`, `coordinates`, `lps`, then the type's measurements (below) |
 | `ygg.ontology.term` | `term`, `term.name`, `term.system`, `term.code` (the code list's ID, meaning, code system and code); with `multiple`, `terms`, `terms.name`, `terms.system`, `terms.code`, each a JSON list in the order picked |
-| `ygg.relation.link` | `links.count`, `links` (JSON: each link's `relation`, its `name` and `code` when the task has them, `from` and `to`, the linked annotations' IDs) |
 | `ygg.attachment.file` | `files.count`, `files` (JSON: each file's `name`, `mediaType`, `size`, `asset` and `path`, its archive path when the export holds it) |
 | `ygg.temporal.interval` | `intervals.count`, `intervals` (JSON: each interval's `label`, its `name`, `start` and `end`, the first and last frames from 0, and `startTime` and `endTime` in seconds) |
 | `ygg.temporal.frame-tag` | `tags.count`, `tags` (JSON: each tag's `label`, its `name`, `frame` and `time`) |

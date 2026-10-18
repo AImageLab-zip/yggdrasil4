@@ -25,7 +25,7 @@ Built on purpose this way, or left for later. A change that closes one removes i
 
 - No consensus for shapes or region tasks; the worklist shows no per-reader status.
 - Other readers' stored measurements are not marked stale after a calibration change; no drawing tool for oriented cuboids.
-- Relations have no link tool in the viewer and are not drawn on images; attachments have no preview.
+- Attachments have no preview.
 - Video masks: no copy of the previous frame's mask, no interpolation between frames.
 - Voice: no dictation in clinical forms or region tasks.
 - Manifest edits: patients' clinical form answers are surveyed without the stale-survey check; very large migrations are not chunked.

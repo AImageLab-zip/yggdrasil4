@@ -5,7 +5,6 @@ import {
   mediaTypeAccepted,
   mediaTypeOf,
   ontologyTerm,
-  relationLink,
   safeFileName,
   sizeParts,
 } from "../src/index.ts";
@@ -21,7 +20,6 @@ const terms = {
 
 const A = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77";
 const B = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d78";
-const C = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d79";
 
 describe("ontology terms", () => {
   test("bodies name known terms, one unless the task allows several", () => {
@@ -69,41 +67,6 @@ describe("ontology terms", () => {
       { id: "RID3874-2", name: "Mass", code: { system: "http://radlex.org", code: "RID3874" } },
       { id: "786838002-2", name: "Again", code: { system: "local", code: "786838002" } },
     ]);
-  });
-});
-
-describe("relations", () => {
-  const config = {
-    relations: [
-      { id: "same", name: "Same lesion as", symmetric: true },
-      { id: "grows", name: "Grows into" },
-    ],
-  } as unknown as Parameters<NonNullable<typeof relationLink.validate>>[1];
-
-  test("links name known relations, two different annotations, and appear once", () => {
-    const valid = {
-      links: [
-        { relation: "same", from: A, to: B },
-        { relation: "grows", from: A, to: B },
-        { relation: "grows", from: B, to: A },
-      ],
-    } as const;
-    expect(relationLink.validate?.(valid as never, config)).toEqual([]);
-    const invalid = {
-      links: [
-        { relation: "nope", from: A, to: B },
-        { relation: "same", from: A, to: A },
-        { relation: "same", from: A, to: C },
-        { relation: "same", from: C, to: A },
-      ],
-    } as const;
-    expect(relationLink.validate?.(invalid as never, config)).toEqual([
-      { pointer: "/links/0/relation", code: "unknown-relation" },
-      { pointer: "/links/1/to", code: "self-link" },
-      { pointer: "/links/3", code: "duplicate-link" },
-    ]);
-    expect(relationLink.references?.used(valid as never)).toEqual(["same", "grows"]);
-    expect(relationLink.levels).toEqual(["patient", "study"]);
   });
 });
 

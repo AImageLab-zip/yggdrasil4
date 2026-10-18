@@ -1,8 +1,8 @@
 /**
  * Annotation types that refer to something outside the answer itself (WP-84): coded terms of a
- * terminology (`ygg.ontology.term`), links between annotations (`ygg.relation.link`) and files
- * attached to a target (`ygg.attachment.file`). Relations and attachments need the host's
- * services (`useAnnotationServices`): the annotations they may link, and file storage.
+ * terminology (`ygg.ontology.term`) and files attached to a target (`ygg.attachment.file`).
+ * Attachments need the host's services (`useAnnotationServices`): file storage. (Links between
+ * annotations, `ygg.relation.link`, were withdrawn on 16 October 2026.)
  */
 import {
   type AnnotationTypePlugin,
@@ -10,7 +10,6 @@ import {
   majoritySubset,
   majorityVote,
   type PayloadProblem,
-  renamed,
   renamedSet,
   specsSchema,
 } from "@yggdrasil/plugin-api";
@@ -19,13 +18,10 @@ import type {
   AttachmentFileConfig,
   OntologyTermBody,
   OntologyTermConfig,
-  RelationLinkBody,
-  RelationLinkConfig,
 } from "@yggdrasil/specs";
 import { AttachmentEditor, AttachmentInput, MAX_FILES } from "./attachment.tsx";
 import { mediaTypeAccepted } from "./files.ts";
 import { OntologyTermEditor, OntologyTermInput } from "./ontology.tsx";
-import { RelationEditor, RelationInput } from "./relation.tsx";
 
 const selector = { required: false };
 
@@ -74,53 +70,6 @@ export const ontologyTerm: AnnotationTypePlugin<OntologyTermBody, OntologyTermCo
   configEditor: OntologyTermEditor,
 };
 
-/** `ygg.relation.link@1`: the reader's typed links between annotations of a patient or study. */
-export const relationLink: AnnotationTypePlugin<RelationLinkBody, RelationLinkConfig> = {
-  id: "ygg.relation.link",
-  version: "1.0.0",
-  name: "Relation",
-  body: specsSchema("urn:ygg:schema:types:ygg.relation.link:body:1"),
-  config: specsSchema("urn:ygg:schema:types:ygg.relation.link:config:1"),
-  // Links join annotations across studies and series: they belong to the patient or the study.
-  levels: ["patient", "study"],
-  selector,
-  validate: (body, config) => {
-    const known = new Set(config.relations.map((relation) => relation.id));
-    const symmetric = new Set(
-      config.relations.filter((relation) => relation.symmetric).map((relation) => relation.id),
-    );
-    const seen = new Set<string>();
-    return body.links.flatMap((link, index): PayloadProblem[] => {
-      const pointer = `/links/${index}`;
-      if (!known.has(link.relation))
-        return [{ pointer: `${pointer}/relation`, code: "unknown-relation" }];
-      if (link.from === link.to) return [{ pointer: `${pointer}/to`, code: "self-link" }];
-      const ends = symmetric.has(link.relation)
-        ? [link.from, link.to].sort().join(">")
-        : `${link.from}>${link.to}`;
-      const key = `${link.relation}:${ends}`;
-      if (seen.has(key)) return [{ pointer, code: "duplicate-link" }];
-      seen.add(key);
-      return [];
-    });
-  },
-  references: {
-    defined: (config) => config.relations.map((relation) => relation.id),
-    used: (body) => [...new Set(body.links.map((link) => link.relation))],
-    rename: (body, map) => ({
-      ...body,
-      links: body.links.map((link) => ({
-        ...link,
-        relation: renamed(link.relation, map),
-      })) as typeof body.links,
-    }),
-  },
-  guidelines: itemGuidelines("relations"),
-  aggregation: "none",
-  input: RelationInput,
-  configEditor: RelationEditor,
-};
-
 /** `ygg.attachment.file@1`: files attached to a target, each an encrypted derived asset. */
 export const attachmentFile: AnnotationTypePlugin<AttachmentFileBody, AttachmentFileConfig> = {
   id: "ygg.attachment.file",
@@ -152,6 +101,6 @@ export const attachmentFile: AnnotationTypePlugin<AttachmentFileBody, Attachment
   configEditor: AttachmentEditor,
 };
 
-export const referenceTypes = [ontologyTerm, relationLink, attachmentFile] as const;
+export const referenceTypes = [ontologyTerm, attachmentFile] as const;
 export { MAX_FILES, sizeText } from "./attachment.tsx";
 export { mediaTypeAccepted, mediaTypeOf, safeFileName, sizeParts } from "./files.ts";

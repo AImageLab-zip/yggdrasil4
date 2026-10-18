@@ -93,23 +93,21 @@ import s89 from "../../types/ygg.geometry.probe/body-v1.schema.json" with { type
 import s90 from "../../types/ygg.geometry.probe/config-v1.schema.json" with { type: "json" };
 import s91 from "../../types/ygg.ontology.term/body-v1.schema.json" with { type: "json" };
 import s92 from "../../types/ygg.ontology.term/config-v1.schema.json" with { type: "json" };
-import s93 from "../../types/ygg.relation.link/body-v1.schema.json" with { type: "json" };
-import s94 from "../../types/ygg.relation.link/config-v1.schema.json" with { type: "json" };
-import s95 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
-import s96 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
-import s97 from "../../types/ygg.signal.event/body-v1.schema.json" with { type: "json" };
-import s98 from "../../types/ygg.signal.event/config-v1.schema.json" with { type: "json" };
-import s99 from "../../types/ygg.signal.interval/body-v1.schema.json" with { type: "json" };
-import s100 from "../../types/ygg.signal.interval/config-v1.schema.json" with { type: "json" };
-import s101 from "../../types/ygg.temporal.frame-tag/body-v1.schema.json" with { type: "json" };
-import s102 from "../../types/ygg.temporal.frame-tag/config-v1.schema.json" with { type: "json" };
-import s103 from "../../types/ygg.temporal.interval/body-v1.schema.json" with { type: "json" };
-import s104 from "../../types/ygg.temporal.interval/config-v1.schema.json" with { type: "json" };
-import s105 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
-import s106 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
-import s107 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
-import s108 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
-import type { AnnotationEnvelope, AnnotationPayload, Selector, EntityMeta, DeidReceipt, BundledWorkerAnnouncement, BundledWorkerAnnouncementResponse, BundledExportClaim, ExportCompleteRequest, ExportState, ExportFailRequest, ExportHeartbeatRequest, ExportHeartbeatResponse, ExportInputsPage, ExportLease, ExportManifestVersion, ExportPartCompleteRequest, ExportPartRequest, ExportPartResponse, ExportPurges, ExportWorkerRegistrationRequest, DatasetCard, ExportManifest, ExportParameters, ExportWorkerDescriptor, VolumeGeometry, Tour, Manifest, ModalityDescriptor, PluginPackage, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SeriesRequest, SeriesResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, AttachmentFileBody, AttachmentFileConfig, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryAngleBody, GeometryAngleConfig, GeometryBidirectionalBody, GeometryBidirectionalConfig, GeometryBoxBody, GeometryBoxConfig, GeometryCobbBody, GeometryCobbConfig, GeometryEllipseBody, GeometryEllipseConfig, GeometryFreehandBody, GeometryFreehandConfig, GeometryLineBody, GeometryLineConfig, GeometryMeshRegionBody, GeometryMeshRegionConfig, GeometryOrientedBoxBody, GeometryOrientedBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, GeometryPolylineBody, GeometryPolylineConfig, GeometryProbeBody, GeometryProbeConfig, OntologyTermBody, OntologyTermConfig, RelationLinkBody, RelationLinkConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, SignalEventBody, SignalEventConfig, SignalIntervalBody, SignalIntervalConfig, TemporalFrameTagBody, TemporalFrameTagConfig, TemporalIntervalBody, TemporalIntervalConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
+import s93 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
+import s94 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
+import s95 from "../../types/ygg.signal.event/body-v1.schema.json" with { type: "json" };
+import s96 from "../../types/ygg.signal.event/config-v1.schema.json" with { type: "json" };
+import s97 from "../../types/ygg.signal.interval/body-v1.schema.json" with { type: "json" };
+import s98 from "../../types/ygg.signal.interval/config-v1.schema.json" with { type: "json" };
+import s99 from "../../types/ygg.temporal.frame-tag/body-v1.schema.json" with { type: "json" };
+import s100 from "../../types/ygg.temporal.frame-tag/config-v1.schema.json" with { type: "json" };
+import s101 from "../../types/ygg.temporal.interval/body-v1.schema.json" with { type: "json" };
+import s102 from "../../types/ygg.temporal.interval/config-v1.schema.json" with { type: "json" };
+import s103 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
+import s104 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
+import s105 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
+import s106 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
+import type { AnnotationEnvelope, AnnotationPayload, Selector, EntityMeta, DeidReceipt, BundledWorkerAnnouncement, BundledWorkerAnnouncementResponse, BundledExportClaim, ExportCompleteRequest, ExportState, ExportFailRequest, ExportHeartbeatRequest, ExportHeartbeatResponse, ExportInputsPage, ExportLease, ExportManifestVersion, ExportPartCompleteRequest, ExportPartRequest, ExportPartResponse, ExportPurges, ExportWorkerRegistrationRequest, DatasetCard, ExportManifest, ExportParameters, ExportWorkerDescriptor, VolumeGeometry, Tour, Manifest, ModalityDescriptor, PluginPackage, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SeriesRequest, SeriesResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, AttachmentFileBody, AttachmentFileConfig, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryAngleBody, GeometryAngleConfig, GeometryBidirectionalBody, GeometryBidirectionalConfig, GeometryBoxBody, GeometryBoxConfig, GeometryCobbBody, GeometryCobbConfig, GeometryEllipseBody, GeometryEllipseConfig, GeometryFreehandBody, GeometryFreehandConfig, GeometryLineBody, GeometryLineConfig, GeometryMeshRegionBody, GeometryMeshRegionConfig, GeometryOrientedBoxBody, GeometryOrientedBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, GeometryPolylineBody, GeometryPolylineConfig, GeometryProbeBody, GeometryProbeConfig, OntologyTermBody, OntologyTermConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, SignalEventBody, SignalEventConfig, SignalIntervalBody, SignalIntervalConfig, TemporalFrameTagBody, TemporalFrameTagConfig, TemporalIntervalBody, TemporalIntervalConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
 
 /** Every schema, keyed by `$id`. */
 export const schemas = {
@@ -206,22 +204,20 @@ export const schemas = {
   "urn:ygg:schema:types:ygg.geometry.probe:config:1": s90,
   "urn:ygg:schema:types:ygg.ontology.term:body:1": s91,
   "urn:ygg:schema:types:ygg.ontology.term:config:1": s92,
-  "urn:ygg:schema:types:ygg.relation.link:body:1": s93,
-  "urn:ygg:schema:types:ygg.relation.link:config:1": s94,
-  "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s95,
-  "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s96,
-  "urn:ygg:schema:types:ygg.signal.event:body:1": s97,
-  "urn:ygg:schema:types:ygg.signal.event:config:1": s98,
-  "urn:ygg:schema:types:ygg.signal.interval:body:1": s99,
-  "urn:ygg:schema:types:ygg.signal.interval:config:1": s100,
-  "urn:ygg:schema:types:ygg.temporal.frame-tag:body:1": s101,
-  "urn:ygg:schema:types:ygg.temporal.frame-tag:config:1": s102,
-  "urn:ygg:schema:types:ygg.temporal.interval:body:1": s103,
-  "urn:ygg:schema:types:ygg.temporal.interval:config:1": s104,
-  "urn:ygg:schema:types:ygg.value.number:body:1": s105,
-  "urn:ygg:schema:types:ygg.value.number:config:1": s106,
-  "urn:ygg:schema:types:ygg.value.text:body:1": s107,
-  "urn:ygg:schema:types:ygg.value.text:config:1": s108,
+  "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s93,
+  "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s94,
+  "urn:ygg:schema:types:ygg.signal.event:body:1": s95,
+  "urn:ygg:schema:types:ygg.signal.event:config:1": s96,
+  "urn:ygg:schema:types:ygg.signal.interval:body:1": s97,
+  "urn:ygg:schema:types:ygg.signal.interval:config:1": s98,
+  "urn:ygg:schema:types:ygg.temporal.frame-tag:body:1": s99,
+  "urn:ygg:schema:types:ygg.temporal.frame-tag:config:1": s100,
+  "urn:ygg:schema:types:ygg.temporal.interval:body:1": s101,
+  "urn:ygg:schema:types:ygg.temporal.interval:config:1": s102,
+  "urn:ygg:schema:types:ygg.value.number:body:1": s103,
+  "urn:ygg:schema:types:ygg.value.number:config:1": s104,
+  "urn:ygg:schema:types:ygg.value.text:body:1": s105,
+  "urn:ygg:schema:types:ygg.value.text:config:1": s106,
 } as const;
 
 export type SchemaId = keyof typeof schemas;
@@ -320,8 +316,6 @@ export interface SchemaTypes {
   "urn:ygg:schema:types:ygg.geometry.probe:config:1": GeometryProbeConfig;
   "urn:ygg:schema:types:ygg.ontology.term:body:1": OntologyTermBody;
   "urn:ygg:schema:types:ygg.ontology.term:config:1": OntologyTermConfig;
-  "urn:ygg:schema:types:ygg.relation.link:body:1": RelationLinkBody;
-  "urn:ygg:schema:types:ygg.relation.link:config:1": RelationLinkConfig;
   "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": SegmentationLabelmapBody;
   "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": SegmentationLabelmapConfig;
   "urn:ygg:schema:types:ygg.signal.event:body:1": SignalEventBody;

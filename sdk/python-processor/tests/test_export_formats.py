@@ -826,19 +826,15 @@ def test_reference_types_columns() -> None:
     )
     assert empty == dict.fromkeys(["terms", "terms.name", "terms.system", "terms.code"])
 
+    # Relations were withdrawn (16 October 2026): what a project still holds of them is exported
+    # as any type the export knows nothing of, its body as JSON.
     relation = {"relations": [{"id": "same", "name": "Same lesion as", "code": snomed}]}
     a, b = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77", "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d78"
     link = {"relation": "same", "from": a, "to": b}
-    links = tables.answer_values(
-        None, "ygg.relation.link@1", relation, {"links": [link]}, {"same": "Same lesion as"}
-    )
-    assert links == {
-        "links.count": 1,
-        "links": [{**link, "name": "Same lesion as", "code": snomed}],
-    }
+    links = tables.answer_values(None, "ygg.relation.link@1", relation, {"links": [link]}, {})
+    assert links == {"body": {"links": [link]}}
     assert [c.name for c in tables.answer_columns(None, "ygg.relation.link@1", relation)] == [
-        "links.count",
-        "links",
+        "body"
     ]
 
     stored = {"asset": a, "name": "report.pdf", "mediaType": "application/pdf", "size": 9}

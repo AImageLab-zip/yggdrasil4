@@ -1,12 +1,13 @@
 /**
- * Ontology terms, relations and attachments (WP-84), on a patient with two timepoints:
+ * Ontology terms and attachments (WP-84), on a patient with two timepoints (relations were
+ * withdrawn on 16 October 2026):
  *
  * - a finding is coded with a term of the project's code list, picked by searching its code;
- * - a lesion is marked on each timepoint's picture and the two are linked "same lesion as";
+ * - a lesion is marked on each timepoint's picture;
  * - a PDF is attached to the baseline study, encrypted on the device, and downloaded again;
- * - a reload keeps the term, the link and the file;
- * - an export's tables hold the term's code, the link and the file's archive path, and the
- *   archive holds the PDF byte for byte.
+ * - a reload keeps the term and the file;
+ * - an export's tables hold the term's code and the file's archive path, and the archive holds
+ *   the PDF byte for byte.
  */
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -66,16 +67,6 @@ const MANIFEST = JSON.stringify({
           },
           { id: "mass", name: "Mass", code: { system: "http://radlex.org", code: "RID3874" } },
         ],
-      },
-    },
-    {
-      id: "same-lesion",
-      name: "Same lesion",
-      type: "ygg.relation.link@1",
-      level: "patient",
-      config: {
-        relations: [{ id: "same", name: "Same lesion as", symmetric: true }],
-        tasks: ["lesion"],
       },
     },
     {
@@ -228,33 +219,11 @@ test("code a finding, relate two lesions across timepoints and attach a PDF", as
     await submitAll(page);
   });
 
-  await test.step("the patient: link the two lesions", async () => {
-    await open(page, patient, false);
-    const field = page.locator('[data-guide="task-same-lesion"]');
-    await field.locator('[data-guide="relation-from"] button').click();
-    await page.getByRole("option", { name: /Tumour 1\s*baseline/ }).click();
-    await field.locator('[data-guide="relation-to"] button').click();
-    await page.getByRole("option", { name: /Tumour 1\s*follow-up/ }).click();
-    await field.locator('[data-guide="relation-add"]').click();
-    const link = field.locator('[data-guide="relation-link"]');
-    await expect(link).toHaveCount(1);
-    await expect(link).toContainText("Same lesion as");
-    await saved(page);
-    await expectNoViolations(page);
-    await submitAll(page);
-  });
-
-  await test.step("the server holds the term, the link and the file", async () => {
+  await test.step("the server holds the term, the lesions and the file", async () => {
     const found = await bodies();
     expect(found.get("finding")?.map(({ body }) => body)).toEqual([{ terms: ["mass"] }]);
     const lesions = found.get("lesion") ?? [];
     expect(lesions).toHaveLength(2);
-    const links = (found.get("same-lesion")?.[0]?.body.links ?? []) as {
-      from: string;
-      to: string;
-    }[];
-    expect(links).toHaveLength(1);
-    expect(new Set([links[0]?.from, links[0]?.to])).toEqual(new Set(lesions.map(({ id }) => id)));
     const files = (found.get("report")?.[0]?.body.files ?? []) as { asset: string }[];
     expect(files).toEqual([
       expect.objectContaining({
@@ -266,12 +235,9 @@ test("code a finding, relate two lesions across timepoints and attach a PDF", as
     expect(await project.readAsset(files[0]?.asset ?? "")).toEqual(PDF);
   });
 
-  await test.step("a reload keeps the link; the study's file downloads decrypted", async () => {
+  await test.step("after a reload the study's file downloads decrypted", async () => {
     await page.reload();
     await unlockHere(page);
-    await expect(page.locator('[data-guide="relation-link"]')).toContainText("Same lesion as", {
-      timeout: 30_000,
-    });
     await open(page, baselineStudy, false);
     const file = page.locator('[data-guide="task-report"] [data-guide="attachment-file"]');
     await expect(file).toContainText("report.pdf");
@@ -306,7 +272,7 @@ test("code a finding, relate two lesions across timepoints and attach a PDF", as
   });
 });
 
-test("the export holds the code, the link and the attached file", async ({ page }, testInfo) => {
+test("the export holds the code and the attached file", async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
@@ -323,13 +289,13 @@ test("the export holds the code, the link and the attached file", async ({ page 
   });
   await page.getByRole("button", { name: "Choose every patient shown" }).click();
   const tasks = page.locator('[data-guide="export-task"]');
-  for (const name of ["Lesion", "Finding", "Same lesion", "Report"]) {
+  for (const name of ["Lesion", "Finding", "Report"]) {
     await tasks.getByText(name, { exact: true }).click();
     await expect(tasks.getByRole("checkbox", { name, exact: true })).toBeChecked();
   }
   await page.locator('[data-guide="export-card"]').getByLabel("Title").fill("References");
   await page.locator('[data-guide="export-licence"]').getByRole("textbox").fill("CC BY 4.0");
-  await page.getByRole("button", { name: /^Export 1 patient, .* and 5 annotations$/ }).click();
+  await page.getByRole("button", { name: /^Export 1 patient, .* and 4 annotations$/ }).click();
   await expect(page.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
 
   const exports = ok(
@@ -374,10 +340,6 @@ test("the export holds the code, the link and the attached file", async ({ page 
     "term.system": "http://radlex.org",
     "term.code": "RID3874",
   });
-  const relation = first("same-lesion");
-  expect(relation["links.count"]).toBe("1");
-  const links = JSON.parse(relation.links ?? "[]") as { relation: string; name: string }[];
-  expect(links[0]).toMatchObject({ relation: "same", name: "Same lesion as" });
   const report = first("report");
   expect(report["files.count"]).toBe("1");
   const [file] = JSON.parse(report.files ?? "[]") as { name: string; path: string }[];

@@ -251,7 +251,6 @@ A classification uses the same envelope with a tiny body, for example `{"choice"
 | 3D geometry | 3D landmark, 3D box, oriented box | MPR tools |
 | Segmentation | Labelmap (2D/3D, multi-label), contour set, surface mesh | Brush, eraser, threshold, interpolation |
 | Temporal | Video interval, frame tag, signal interval (ECG beat) | Timeline scrubber |
-| Relation | Link between annotations (same lesion across timepoints) | Link tool |
 | Attachment | Any file produced for a target (report PDF, heatmap, embedding) | Download/preview |
 
 The **Attachment** type is the escape hatch: a processor can return literally anything, and it is still stored, encrypted, versioned and attributed.

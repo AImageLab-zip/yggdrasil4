@@ -59,7 +59,7 @@ I tipi temporali marcano i frame di un video (frame contati da 0 nell'ordine di 
 
 I tipi di segnale marcano una registrazione (ECG, EEG) in secondi dal primo campione: `ygg.signal.interval@1` contiene gli intervalli di tempo con etichetta di un lettore (onde, battiti, crisi) e `ygg.signal.event@1` i suoi istanti con etichetta (picchi R, spike), ciascuno eventualmente solo su alcuni canali.
 
-I tipi di riferimento puntano fuori dalla risposta: `ygg.ontology.term@1` sceglie termini dall'elenco di codici del progetto (SNOMED CT, RadLex o codici propri), `ygg.relation.link@1` collega due annotazioni con una relazione tipizzata (la stessa lesione in un altro momento) e `ygg.attachment.file@1` allega file come i referti PDF, ciascuno conservato come asset cifrato che non viene mai analizzato.
+I tipi di riferimento puntano fuori dalla risposta: `ygg.ontology.term@1` sceglie termini dall'elenco di codici del progetto (SNOMED CT, RadLex o codici propri) e `ygg.attachment.file@1` allega file come i referti PDF, ciascuno conservato come asset cifrato che non viene mai analizzato.
 
 ## Validare i documenti
 

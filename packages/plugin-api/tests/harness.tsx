@@ -21,7 +21,7 @@ export function renderInput<Body, Config>(
     errorMessage?: string;
     initial?: Body;
     disabled?: boolean;
-    /** The host's services (WP-84): what a task panel gives relations and attachments. */
+    /** The host's services (WP-84): what a task panel gives attachments, temporal and signal types. */
     services?: AnnotationServices;
   } = {},
 ) {

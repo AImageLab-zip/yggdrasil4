@@ -1,11 +1,11 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { LinkableAnnotation, StoredFile } from "@yggdrasil/plugin-api";
+import type { StoredFile } from "@yggdrasil/plugin-api";
 import { renderEditor, renderInput } from "@yggdrasil/plugin-api/testing";
-import type { OntologyTermConfig, RelationLinkBody, RelationLinkConfig } from "@yggdrasil/specs";
+import type { OntologyTermConfig } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
 import { describe, expect, test, vi } from "vitest";
-import { attachmentFile, ontologyTerm, relationLink } from "../src/index.ts";
+import { attachmentFile, ontologyTerm } from "../src/index.ts";
 
 const SNOMED = "http://snomed.info/sct";
 const config = {
@@ -72,50 +72,6 @@ describe("ontology term input", () => {
 });
 
 const A = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77";
-const B = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d78";
-const linkable: LinkableAnnotation[] = [
-  { id: A, taskId: "lesions", label: "Lesions: Tumour 1", description: "Baseline › CT" },
-  { id: B, taskId: "lesions", label: "Lesions: Tumour 1", description: "Follow-up › CT" },
-  { id: "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d79", taskId: "grade", label: "Grade" },
-];
-const relations = {
-  relations: [{ id: "same", name: "Same lesion as", symmetric: true }],
-  tasks: ["lesions"],
-} as unknown as RelationLinkConfig;
-
-describe("relation input", () => {
-  test("links two annotations of the task's tasks and removes the link", async () => {
-    const user = userEvent.setup();
-    const onChange = renderInput(relationLink, relations, { services: { linkable } });
-    await user.click(screen.getByRole("button", { name: /From/ }));
-    const choices = await screen.findAllByRole("option");
-    // Only the lesions task's annotations.
-    expect(choices).toHaveLength(2);
-    await user.click(choices[0] as HTMLElement);
-    await user.click(screen.getByRole("button", { name: /To$/ }));
-    await user.click((await screen.findAllByRole("option"))[1] as HTMLElement);
-    await user.click(screen.getByRole("button", { name: "Add link" }));
-    expect(onChange).toHaveBeenLastCalledWith({ links: [{ relation: "same", from: A, to: B }] });
-    const link = document.querySelector("[data-guide=relation-link]");
-    expect(link?.textContent).toContain("Same lesion as");
-    await expectNoAxeViolations();
-    await user.click(
-      screen.getByRole("button", {
-        name: "Remove link: Lesions: Tumour 1 Same lesion as Lesions: Tumour 1",
-      }),
-    );
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
-  });
-
-  test("without the task panel's services it shows the links only", () => {
-    renderInput(relationLink, relations, {
-      initial: { links: [{ relation: "same", from: A, to: B }] } as RelationLinkBody,
-    });
-    expect(screen.getByText("Links are made in the task panel.")).toBeTruthy();
-    expect(screen.getAllByText("An annotation you cannot see")).toHaveLength(2);
-  });
-});
-
 describe("attachment input", () => {
   test("attaches picked files through the host, downloads and removes them", async () => {
     const user = userEvent.setup();

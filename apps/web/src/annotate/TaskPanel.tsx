@@ -33,7 +33,6 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
-import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
@@ -55,7 +54,7 @@ import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS, TOOL_KINDS }
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { annotatedFrame } from "./player.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
-import { attachFile, downloadFile, linkableAnnotations } from "./references.ts";
+import { attachFile, downloadFile } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import {
@@ -938,24 +937,14 @@ export function TaskPanel({
     [manifest],
   );
 
-  // Relations and attachments (WP-84): the patient's annotations a link may join, named as the
-  // worklist names their study and series, and files stored under the section's target.
-  const index = useQuery(projectIndexQuery(project.id));
-  const linkable = useMemo(
-    () =>
-      linkableAnnotations(intl, annotations.data ?? [], manifest, registry, index.data, (name) =>
-        nameOf(name, placeholder),
-      ),
-    [intl, annotations.data, manifest, registry, index.data, placeholder],
-  );
+  // Attachments (WP-84): files stored under the section's target.
   const services = useMemo(
     (): AnnotationServices => ({
-      linkable,
       download: (file: StoredFile) => downloadFile(project.id, file),
       ...(media && { media }),
       ...(signal && { signal }),
     }),
-    [linkable, project.id, media, signal],
+    [project.id, media, signal],
   );
   const seriesId = item.series?.id;
   /** Where files stored on a section's target are filed (attachments, recordings). */
@@ -976,15 +965,6 @@ export function TaskPanel({
     const parent = parentFor(section);
     return parent && ((file: File) => attachFile(queryClient, project.id, parent, file));
   };
-  // Links join annotations made elsewhere on the patient: list them afresh on each item.
-  const relates = (manifest?.tasks ?? []).some((task) => task.type.startsWith("ygg.relation."));
-  const itemKey = [patientId, item.study?.id, seriesId].join("/");
-  useEffect(() => {
-    if (!relates || !patientId) return;
-    void queryClient.invalidateQueries({
-      queryKey: patientAnnotationsQuery(project.id, patientId).queryKey,
-    });
-  }, [relates, itemKey]);
   const imagePicker =
     series && manifest && hasAssetTasks(manifest, series.modality) && assetList.length > 0 ? (
       <Select

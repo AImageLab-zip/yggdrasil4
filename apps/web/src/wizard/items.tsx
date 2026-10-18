@@ -174,8 +174,6 @@ export function initialConfig(type: string): Record<string, unknown> | undefined
       return { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] };
     case "ygg.ontology.term@1":
       return { terms: [{ ...empty("term-1"), code: { system: "", code: "" } }] };
-    case "ygg.relation.link@1":
-      return { relations: [empty("relation-1")] };
     default:
       // Every geometry type's config is a list of labels (WP-83 added nine), and so are the
       // temporal types' (WP-87).

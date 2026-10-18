@@ -171,15 +171,18 @@ function renderSection(
     onVerdict?: OnVerdict;
     /** The manifest's submission mode; these tests press Submit unless they say `auto`. */
     submission?: "auto" | "explicit";
+    /** Another section of the same series (its tasks also the show-if context). */
+    section?: Section;
   } = {},
 ) {
+  const shown = extra.section ?? section;
   const Host = () => {
     const slots = useSyncExternalStore(
       (listener) => session.subscribe(listener),
       () => session.getSnapshot(),
     );
     const context: FieldContext = {
-      items: tasks,
+      items: shown.tasks,
       path: { series: seriesId },
       answer: (id, target) => {
         const value = slots.get(slotKey(id, target.id))?.value as { choice?: string } | undefined;
@@ -190,7 +193,7 @@ function renderSection(
       <AnnotateSection
         projectId={uuidv7()}
         submission={extra.submission ?? "explicit"}
-        section={section}
+        section={shown}
         heading="Series · CT"
         slots={slots}
         session={session}
@@ -272,6 +275,34 @@ describe("AnnotateSection", () => {
     await user.click(screen.getByRole("radio", { name: /Normal/ }));
     await waitFor(() => expect(api.revise).toHaveBeenCalledTimes(1));
     expect(api.revise.mock.calls[0]?.[3]).toBe("submitted");
+    session.dispose();
+  });
+
+  it("a task of a type this app cannot show (relations, withdrawn) does not block Submit", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const relation = {
+      id: "same-lesion",
+      name: "Same lesion",
+      type: "ygg.relation.link@1",
+      level: "series",
+      modality: "ct",
+      required: true,
+      config: { relations: [{ id: "same", name: "Same lesion as" }] },
+    } as Task;
+    const withRelation: Section = { ...section, tasks: [...tasks, relation] };
+    session.load(slotsOf(manifest, [withRelation]), new Map(), []);
+    renderSection(session, { section: withRelation });
+    const user = userEvent.setup();
+
+    expect(
+      screen.getByText("Same lesion: this field type or its settings are not usable here."),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: /Normal/ }));
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+    expect(api.create.mock.calls[0]?.[3]).toBe("submitted");
+    await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(1));
     session.dispose();
   });
 
