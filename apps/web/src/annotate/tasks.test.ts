@@ -1,6 +1,7 @@
 import type { Manifest, Task } from "@yggdrasil/specs";
 import { expect, it } from "vitest";
 import type { PatientEntry, SeriesEntry, StudyEntry } from "../data/projectIndex.ts";
+import { registry } from "../plugins.ts";
 import {
   frameSlotsOf,
   hasAssetTasks,
@@ -41,8 +42,12 @@ const study = { id: "s" } as StudyEntry;
 const ct = { id: "c", modality: "ct" } as SeriesEntry;
 
 it("lists the tasks of each level on the open item's path, for the series' modality", () => {
-  const ids = (item: Parameters<typeof sectionsOf>[1]) =>
-    sectionsOf(manifest, item).map((s) => [s.level, s.target.id, s.tasks.map((t) => t.id)]);
+  const ids = (item: Parameters<typeof sectionsOf>[2]) =>
+    sectionsOf(manifest, registry, item).map((s) => [
+      s.level,
+      s.target.id,
+      s.tasks.map((t) => t.id),
+    ]);
   expect(ids({ patient })).toEqual([["patient", "p", ["grade"]]]);
   expect(ids({ patient, study, series: ct })).toEqual([
     ["patient", "p", ["grade"]],
@@ -66,8 +71,27 @@ it("lists the tasks of each level on the open item's path, for the series' modal
   expect(pathOf({ patient, assetId: "a" }).asset).toBeUndefined();
 });
 
+it("leaves out a task of a withdrawn built-in type, and a section left without tasks", () => {
+  const kept = {
+    ...manifest,
+    tasks: [
+      ...manifest.tasks,
+      { ...task("same-nodule", "patient"), type: "ygg.relation.link@1" },
+      { ...task("rating", "study"), type: "org.example.rating@1" },
+    ],
+  };
+  const ids = sectionsOf(kept, registry, { patient, study }).map((s) => s.tasks.map((t) => t.id));
+  // A catalog plugin's type that did not load stays: it tells an admin to act.
+  expect(ids).toEqual([["grade"], ["quality", "rating"]]);
+  const only = {
+    ...manifest,
+    tasks: [{ ...task("same-nodule", "patient"), type: "ygg.relation.link@1" }],
+  };
+  expect(sectionsOf(only, registry, { patient })).toEqual([]);
+});
+
 it("refers to tasks under the manifest version on screen", () => {
-  const sections = sectionsOf(manifest, { patient, study, series: ct });
+  const sections = sectionsOf(manifest, registry, { patient, study, series: ct });
   expect(slotsOf(manifest, sections).map((slot) => slot.taskRef)).toEqual([
     "grade@3",
     "quality@3",
@@ -79,8 +103,8 @@ it("refers to tasks under the manifest version on screen", () => {
 it("lists the region tasks of the shape shown, under its section, and none otherwise", () => {
   const item = { patient, study, series: ct };
   const shape = { key: "extent|c|b1", taskId: "extent", id: "b1", targetId: "c" };
-  const regions = (shown?: Parameters<typeof sectionsOf>[2]) =>
-    sectionsOf(manifest, item, shown).flatMap((section) =>
+  const regions = (shown?: Parameters<typeof sectionsOf>[3]) =>
+    sectionsOf(manifest, registry, item, shown).flatMap((section) =>
       (section.regions ?? []).map((region) => [
         section.level,
         region.parent.id,

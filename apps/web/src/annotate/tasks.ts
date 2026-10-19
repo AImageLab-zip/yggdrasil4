@@ -1,14 +1,16 @@
 /**
  * Which tasks the panel shows (spec §12): for the open item, the tasks of each level on its path
  * (patient, study, series, and an image of the series), in manifest order, series- and
- * asset-level tasks only for the series' modality entry. Region-level tasks annotate what a
+ * asset-level tasks only for the series' modality entry. A task of a built-in type withdrawn since
+ * (relations, #172), which a later manifest may keep (#180), is left out: nobody can answer it.
+ * Region-level tasks annotate what a
  * reader draws (WP-55): a section lists those of the shapes and masks it is asked to show (the
  * selected shape, saved masks) under them, and every shape and mask of the reader's has their slots.
  *
  * Geometry tasks (types with a `shape`) have one slot per shape the reader drew, from the server
  * and from drafts kept on the device; other tasks have one slot per target.
  */
-import type { TargetPath } from "@yggdrasil/plugin-api";
+import type { PluginRegistry, TargetPath } from "@yggdrasil/plugin-api";
 import type { Manifest, Selector, Task } from "@yggdrasil/specs";
 import type { Located } from "../workspace/worklist.ts";
 import type { Target } from "./api.ts";
@@ -76,6 +78,7 @@ export function regionTasksOf(manifest: Manifest, taskId: string): Task[] {
  */
 export function sectionsOf(
   manifest: Manifest,
+  registry: PluginRegistry,
   item: OpenItem,
   shown: readonly RegionParent[] = [],
 ): Section[] {
@@ -84,7 +87,8 @@ export function sectionsOf(
     manifest.tasks.filter(
       (task) =>
         task.level === level &&
-        (level === "patient" || level === "study" || task.modality === modality),
+        (level === "patient" || level === "study" || task.modality === modality) &&
+        !withdrawnType(task, registry),
     );
   const sections: Section[] = [];
   const add = (level: SectionLevel, id: string | undefined) => {
@@ -112,6 +116,14 @@ export function sectionsOf(
   add("series", item.series?.id);
   if (item.series) add("asset", item.assetId);
   return sections;
+}
+
+/**
+ * Whether a task's type is a built-in one (`ygg.`) this app no longer has. A catalog plugin's
+ * type that did not load is not: its task stays, and says it cannot be shown, for an admin to act.
+ */
+export function withdrawnType(task: Task, registry: PluginRegistry): boolean {
+  return task.type.startsWith("ygg.") && registry.annotationType(task.type) === undefined;
 }
 
 /** Whether the series has asset-level tasks, so the panel offers a choice of image. */

@@ -10,6 +10,7 @@ export {
 } from "./components/Button.tsx";
 export { Checkbox, type CheckboxProps } from "./components/Checkbox.tsx";
 export { CheckboxGroup, type CheckboxGroupProps } from "./components/CheckboxGroup.tsx";
+export { ColorPicker, type ColorPickerProps } from "./components/ColorPicker.tsx";
 export { ComboBox, type ComboBoxProps } from "./components/ComboBox.tsx";
 export {
   Dialog,

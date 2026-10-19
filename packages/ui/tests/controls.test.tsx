@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import { Gallery } from "../gallery/Gallery.tsx";
 import {
   Button,
+  ColorPicker,
   ComboBox,
   IconButton,
   Popover,
@@ -15,6 +16,43 @@ import {
   Tooltip,
 } from "../src/index.ts";
 import { expectNoAxeViolations } from "./axe.ts";
+
+describe("ColorPicker", () => {
+  test("picks a swatch, steps the hue with the keyboard and takes a typed value", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    function Picker() {
+      const [value, setValue] = useState("#E5484D");
+      return (
+        <ColorPicker
+          value={value}
+          onChange={(next) => {
+            onChange(next);
+            setValue(next);
+          }}
+          label="Hexadecimal"
+          swatchesLabel="Palette"
+          data-guide="label-colour"
+        />
+      );
+    }
+    render(<Picker />);
+    expect(document.querySelector('[data-guide="label-colour"]')).not.toBeNull();
+    const swatches = screen.getByRole("listbox", { name: "Palette" });
+    await user.click(swatches.querySelectorAll('[role="option"]')[1] as Element);
+    expect(onChange).toHaveBeenLastCalledWith("#0091FF");
+    const field = screen.getByRole("textbox", { name: "Hexadecimal" });
+    await user.clear(field);
+    await user.type(field, "#30a46c{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("#30A46C");
+    const hue = screen.getByRole("slider", { name: /hue/i });
+    act(() => hue.focus());
+    await user.keyboard("{ArrowRight}");
+    expect(onChange.mock.lastCall?.[0]).toMatch(/^#[0-9A-F]{6}$/);
+    expect(onChange.mock.lastCall?.[0]).not.toBe("#30A46C");
+    await expectNoAxeViolations();
+  });
+});
 
 describe("Slider", () => {
   test("steps with the keyboard, shows the value with its unit and passes data-guide", async () => {

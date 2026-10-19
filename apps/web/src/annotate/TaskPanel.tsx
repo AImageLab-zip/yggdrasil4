@@ -390,8 +390,11 @@ export function TaskPanel({
     return byParent;
   }, [manifest, registry]);
   const targetIds = useMemo(
-    () => new Set(manifest ? sectionsOf(manifest, item).map((section) => section.target.id) : []),
-    [manifest, item],
+    () =>
+      new Set(
+        manifest ? sectionsOf(manifest, registry, item).map((section) => section.target.id) : [],
+      ),
+    [manifest, registry, item],
   );
   const parentList = regionParents(slots, (taskId) => maskTasks.has(taskId)).filter(
     (parent) => targetIds.has(parent.targetId) && regionTasks.has(parent.taskId),
@@ -426,10 +429,10 @@ export function TaskPanel({
       const [taskId = "", frame = ""] = pair.split("=");
       frames.set(taskId, frame === "" ? null : Number(frame));
     }
-    return sectionsOf(manifest, item, shown).map((section) =>
+    return sectionsOf(manifest, registry, item, shown).map((section) =>
       section.level === "asset" && frames.size > 0 ? { ...section, frames } : section,
     );
-  }, [manifest, item, shown, framesText]);
+  }, [manifest, registry, item, shown, framesText]);
   const regionTasksFor = useMemo(
     () =>
       (taskId: string): readonly Task[] =>

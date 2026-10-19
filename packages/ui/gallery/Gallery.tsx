@@ -8,6 +8,7 @@ import {
   Cell,
   Checkbox,
   CheckboxGroup,
+  ColorPicker,
   Column,
   ComboBox,
   Dialog,
@@ -298,6 +299,10 @@ function Showcase() {
         <Slider label="Opacity" unit="%" defaultValue={50} isDisabled className="w-40" />
       </Section>
 
+      <Section title="Colour picker">
+        <LabelColour />
+      </Section>
+
       <Section title="Popover">
         <PopoverTrigger>
           <Button>Display</Button>
@@ -516,5 +521,26 @@ export function Gallery() {
       </div>
       <ToastRegion queue={toasts} />
     </main>
+  );
+}
+
+/** A label's colour, as the workspace lets a reader choose it. */
+function LabelColour() {
+  const [color, setColor] = useState("#E5484D");
+  return (
+    <PopoverTrigger>
+      <Button>
+        <span aria-hidden className="size-3 rounded-full" style={{ backgroundColor: color }} />
+        Nodule
+      </Button>
+      <Popover title="Colour of Nodule">
+        <ColorPicker
+          value={color}
+          onChange={setColor}
+          label="Hexadecimal"
+          swatchesLabel="Palette"
+        />
+      </Popover>
+    </PopoverTrigger>
   );
 }

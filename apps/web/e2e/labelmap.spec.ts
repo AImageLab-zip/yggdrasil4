@@ -200,6 +200,34 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.");
   });
 
+  await test.step("a label's colour chosen on this device, and the project's back", async () => {
+    await tumour.locator('[data-guide="label-colours"]').click();
+    const picker = page.getByRole("dialog", { name: "Label colours" });
+    await picker.getByRole("radio", { name: "Core" }).click();
+    await picker
+      .getByRole("listbox", { name: "Palette" })
+      .getByRole("option")
+      .nth(4) // #30A46C
+      .click();
+    await expectNoViolations(page);
+    await expect
+      .poll(async () => (await maskAt(page, seriesId, RIGHT))[1], {
+        message: "the chosen green over the marker",
+      })
+      .toBeGreaterThan(120);
+    expect((await maskAt(page, seriesId, RIGHT))[0]).toBeLessThan(100);
+    // Kept across a reload: a preference of this device.
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await unlockAgain(page, project);
+    await axialThroughCentre(page, seriesId);
+    await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[1]).toBeGreaterThan(120);
+    await tumour.locator('[data-guide="label-colours"]').click();
+    await page.locator('[data-guide="label-colour-reset"]').click();
+    await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
+    await page.keyboard.press("Escape");
+  });
+
   await test.step("the saved mask's voxels are the marker's voxels of the DICOM series", async () => {
     const [mine] = (await project.annotations(seriesId)).filter(
       ({ row }) => row.task === "tumour@1",

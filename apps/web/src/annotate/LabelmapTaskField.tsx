@@ -28,6 +28,7 @@ import { errorMessage } from "../errors.ts";
 import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { MODE_KEYS } from "./keys.ts";
+import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
@@ -157,6 +158,8 @@ const showProposal = defineMessage<{ name: string }>({
 const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? "0" : undefined);
 
 export interface LabelmapTaskFieldProps {
+  /** For the label colours chosen on this device. */
+  projectId: string;
   task: Task;
   /** The section's target: the series (volume masks) or an image of it (2D masks). */
   target: Target;
@@ -190,6 +193,7 @@ export interface LabelmapTaskFieldProps {
 }
 
 export function LabelmapTaskField({
+  projectId,
   task,
   target,
   entry,
@@ -245,6 +249,7 @@ export function LabelmapTaskField({
           return {
             value,
             label,
+            known: known !== undefined,
             color: known?.color ?? "#9A9A9A",
             name: known ? text(known.name) : intl.formatMessage(messages.unknownLabel),
           };
@@ -262,11 +267,23 @@ export function LabelmapTaskField({
       <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs" data-guide={guide}>
         {segments.map((segment) => (
           <li key={segment.value} className="flex items-center" data-label={segment.label}>
-            <span
-              aria-hidden
-              className="me-1.5 inline-block size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: segment.color }}
-            />
+            {segment.known ? (
+              <LabelSwatchButton
+                projectId={projectId}
+                taskId={task.id}
+                labels={entry.labels}
+                text={text}
+                labelId={segment.label}
+                color={segment.color}
+                name={segment.name}
+              />
+            ) : (
+              <span
+                aria-hidden
+                className="me-1.5 inline-block size-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: segment.color }}
+              />
+            )}
             {segment.name}
           </li>
         ))}
@@ -299,48 +316,57 @@ export function LabelmapTaskField({
       // The reader's working copy: held (painting can start), not readable, or still loading.
       data-mask={working ? "ready" : loadError ? "error" : "loading"}
     >
-      <ToggleButtonGroup
-        label={text(task.name)}
-        isRequired={required}
-        description={
-          writable
-            ? intl.formatMessage(
-                onSeries ? messages.hint : framed ? messages.hintFrame : messages.hintImage,
-              )
-            : undefined
-        }
-        errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
-        selectionMode="single"
-        selectedKeys={armed ? [armed] : []}
-        isDisabled={!writable}
-        onSelectionChange={(keys) => {
-          const [key] = [...keys];
-          if (key === undefined) labelmaps.disarm();
-          else labelmaps.arm(task.id, String(key));
-        }}
-        data-guide="labelmap-labels"
-      >
-        {entry.labels.map((label, index) => (
-          <ToggleButton
-            key={label.id}
-            id={label.id}
-            className="gap-1.5 px-2 text-xs"
-            data-guide={`labelmap-label-${label.id}`}
-          >
-            <span
-              aria-hidden
-              className="inline-block size-2.5 rounded-full"
-              style={{ backgroundColor: label.color }}
-            />
-            {text(label.name)}
-            {active && digit(index) && (
-              <Kbd aria-hidden className="ms-1">
-                {digit(index)}
-              </Kbd>
-            )}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
+      <div className="flex items-start gap-1">
+        <ToggleButtonGroup
+          className="min-w-0 flex-1"
+          label={text(task.name)}
+          isRequired={required}
+          description={
+            writable
+              ? intl.formatMessage(
+                  onSeries ? messages.hint : framed ? messages.hintFrame : messages.hintImage,
+                )
+              : undefined
+          }
+          errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
+          selectionMode="single"
+          selectedKeys={armed ? [armed] : []}
+          isDisabled={!writable}
+          onSelectionChange={(keys) => {
+            const [key] = [...keys];
+            if (key === undefined) labelmaps.disarm();
+            else labelmaps.arm(task.id, String(key));
+          }}
+          data-guide="labelmap-labels"
+        >
+          {entry.labels.map((label, index) => (
+            <ToggleButton
+              key={label.id}
+              id={label.id}
+              className="gap-1.5 px-2 text-xs"
+              data-guide={`labelmap-label-${label.id}`}
+            >
+              <span
+                aria-hidden
+                className="inline-block size-2.5 rounded-full"
+                style={{ backgroundColor: label.color }}
+              />
+              {text(label.name)}
+              {active && digit(index) && (
+                <Kbd aria-hidden className="ms-1">
+                  {digit(index)}
+                </Kbd>
+              )}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <LabelColoursButton
+          projectId={projectId}
+          taskId={task.id}
+          labels={entry.labels}
+          text={text}
+        />
+      </div>
       {place && (
         <p className="text-xs text-fg-muted" data-guide="labelmap-unavailable">
           {place}

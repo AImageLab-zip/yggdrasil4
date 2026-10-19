@@ -31,6 +31,7 @@ import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { DictationContext, useDictationHost } from "../annotate/dictation.ts";
+import { useLabelColours } from "../annotate/labelColours.ts";
 import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
@@ -517,7 +518,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         ? workspaceTour({
             ...tourOptions,
             manifest,
-            tasks: sectionsOf(manifest, open).flatMap((section) => section.tasks),
+            tasks: sectionsOf(manifest, registry, open).flatMap((section) => section.tasks),
             canWrite,
           })
         : null,
@@ -549,10 +550,13 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => undo.use(followsViewer ? (asset ?? "") : ""), [undo, followsViewer, asset]);
   const openPath = useMemo(() => pathOf(open), [open]);
   const queryClient = useQueryClient();
+  // Label colours this reader chose on this device, in place of the manifest's.
+  const colours = useLabelColours(project.id);
   const shapes = useWorkspaceShapes({
     session,
     manifest,
     registry,
+    colours,
     annotations: annotations.data,
     userId,
     review: mode === "review",
@@ -613,6 +617,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     session,
     manifest,
     registry,
+    colours,
     annotations: annotations.data,
     userId,
     review: mode === "review",

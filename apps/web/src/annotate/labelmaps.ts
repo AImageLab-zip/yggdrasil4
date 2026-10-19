@@ -63,6 +63,7 @@ import { uploadAssets } from "../upload/client.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
 import { isProblem, isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
+import { type LabelColours, withColours } from "./labelColours.ts";
 import {
   decodeLabelmapDraft,
   encodeLabelmapDraft,
@@ -141,10 +142,11 @@ export interface LabelmapTask {
   readonly framed: boolean;
 }
 
-/** The labelmap tasks of a manifest, by ID, with their labels. */
+/** The labelmap tasks of a manifest, by ID, with their labels in the colours chosen here. */
 export function labelmapTasks(
   manifest: Manifest | undefined,
   registry: PluginRegistry,
+  colours?: LabelColours,
 ): ReadonlyMap<string, LabelmapTask> {
   const tasks = new Map<string, LabelmapTask>();
   for (const task of manifest?.tasks ?? []) {
@@ -154,7 +156,7 @@ export function labelmapTasks(
     tasks.set(task.id, {
       task,
       type: type as LabelmapTask["type"],
-      labels: config.ok ? type.labelmap.labels(config.value) : [],
+      labels: config.ok ? withColours(type.labelmap.labels(config.value), colours?.[task.id]) : [],
       framed: framedTask(manifest, registry, task),
     });
   }
@@ -1047,6 +1049,8 @@ export interface LabelmapsOptions {
   readonly undo: UndoStack;
   /** The open video's player (WP-87): masks of video frames are painted on its annotated frame. */
   readonly media?: MediaServices;
+  /** The label colours chosen on this device (`useLabelColours`). */
+  readonly colours?: LabelColours;
 }
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
@@ -1135,11 +1139,15 @@ export function useWorkspaceLabelmaps({
   image,
   undo,
   media,
+  colours,
 }: LabelmapsOptions): WorkspaceLabelmaps {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const [store] = useState(() => new LabelmapStore(apiIo(queryClient, projectId), session));
-  const tasks = useMemo(() => labelmapTasks(manifest, registry), [manifest, registry]);
+  const tasks = useMemo(
+    () => labelmapTasks(manifest, registry, colours),
+    [manifest, registry, colours],
+  );
   store.tasks = tasks;
   const version = useSyncExternalStore(store.subscribe, store.getVersion);
   const slots = useSyncExternalStore(

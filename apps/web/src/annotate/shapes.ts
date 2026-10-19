@@ -35,6 +35,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
+import { type LabelColours, withColours } from "./labelColours.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import { newShapeInfo, regionTasksOf } from "./tasks.ts";
@@ -81,10 +82,11 @@ export interface ShapeTask {
   readonly labels: readonly ShapeLabel[];
 }
 
-/** The geometry tasks of a manifest, by ID, with their labels. */
+/** The geometry tasks of a manifest, by ID, with their labels in the colours chosen here. */
 export function shapeTasks(
   manifest: Manifest | undefined,
   registry: PluginRegistry,
+  colours?: LabelColours,
 ): ReadonlyMap<string, ShapeTask> {
   const tasks = new Map<string, ShapeTask>();
   for (const task of manifest?.tasks ?? []) {
@@ -94,7 +96,7 @@ export function shapeTasks(
     tasks.set(task.id, {
       task,
       type: type as ShapeTask["type"],
-      labels: config.ok ? type.shape.labels(config.value) : [],
+      labels: config.ok ? withColours(type.shape.labels(config.value), colours?.[task.id]) : [],
     });
   }
   return tasks;
@@ -190,6 +192,8 @@ export interface ShapesOptions {
   readonly transform?: ShapeLayer["transform"];
   /** Sets or removes a display transform; absent when the reader may not (no upload permission). */
   readonly setTransform?: ShapeLayer["setTransform"];
+  /** The label colours chosen on this device (`useLabelColours`). */
+  readonly colours?: LabelColours;
 }
 
 export function useWorkspaceShapes({
@@ -209,6 +213,7 @@ export function useWorkspaceShapes({
   calibrate,
   transform,
   setTransform,
+  colours,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -225,7 +230,10 @@ export function useWorkspaceShapes({
     (listener) => session.subscribe(listener),
     () => session.getSketches(),
   );
-  const tasks = useMemo(() => shapeTasks(manifest, registry), [manifest, registry]);
+  const tasks = useMemo(
+    () => shapeTasks(manifest, registry, colours),
+    [manifest, registry, colours],
+  );
   const drawing = canWrite && !review;
 
   const name = (text: Name) => (typeof text === "string" ? text : "…");

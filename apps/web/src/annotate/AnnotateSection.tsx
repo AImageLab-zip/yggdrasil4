@@ -380,8 +380,8 @@ export function AnnotateSection({
   );
   const resolved = resolveFields(section.tasks, values, registry, context);
   const visible = resolved.filter((field) => field.visible);
-  // A task of a type this app cannot show (a plugin not installed, a withdrawn type such as
-  // relations) is not the reader's to answer: it neither blocks Submit nor counts as unanswered.
+  // A task of a type this app cannot show (a catalog plugin not loaded; withdrawn built-in types
+  // never reach the panel, `sectionsOf`) is not the reader's to answer: it neither blocks Submit nor counts as unanswered.
   const answerable = visible.filter(({ problem }) => problem?.code !== "config");
   // Shapes and masks first: a region answer's annotation must be on the server before it.
   const toSubmit = [
@@ -621,8 +621,15 @@ export function AnnotateSection({
           projectId={projectId}
         />
         {status && (
-          // On a task's card the status sits on its top border, beside the task's name.
-          <div className={nested ? "flex items-center gap-2" : "absolute -top-2.5 end-3"}>
+          // On a task's card the status sits on its top border, beside the task's name, over an
+          // opaque backing: the tones' fills are translucent, so the border would show through.
+          <div
+            className={
+              nested
+                ? "flex items-center gap-2"
+                : "absolute -top-2.5 end-3 rounded-control bg-surface"
+            }
+          >
             <Badge tone={statusTones[status]} data-guide="annotation-status">
               {intl.formatMessage(statusMessages[status])}
             </Badge>
@@ -715,6 +722,7 @@ export function AnnotateSection({
                 onFocusCapture={() => onActivate(key)}
               >
                 <ShapeTaskField
+                  projectId={projectId}
                   task={task}
                   entry={entry}
                   states={shapesOf(task)}
@@ -774,6 +782,7 @@ export function AnnotateSection({
                 onFocusCapture={() => onActivate(key)}
               >
                 <LabelmapTaskField
+                  projectId={projectId}
                   task={task}
                   target={section.target}
                   entry={mask}
