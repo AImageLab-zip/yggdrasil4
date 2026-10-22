@@ -1,6 +1,6 @@
 # Yggdrasil on one machine (spec §16): Caddy (TLS, the web app, the landing site, the API and the
-# S3 host), the API, the job worker, PostgreSQL, Garage and the hosting server's export worker
-# (on by default; YGG_EXPORT_WORKER_REPLICAS=0 turns it off). The install guide is
+# S3 host), the API, the job worker, PostgreSQL, RustFS (storage) and the hosting server's export
+# worker (on by default; YGG_EXPORT_WORKER_REPLICAS=0 turns it off). The install guide is
 # apps/landing/src/content/docs/docs/install.mdx (served at /docs/install/).
 #
 #   deploy/init-env.sh            # once: deploy/.env with fresh secrets, then edit the URLs
@@ -9,7 +9,9 @@
 #
 # Settings come from deploy/.env (see .env.example), secrets from files in deploy/secrets/
 # (YGG_SECRETS_DIR), which init-env.sh writes. Only Caddy publishes ports. Add
-# `-f deploy/compose.ipv6.yml` for IPv6 clients (install guide, "Client addresses").
+# `-f deploy/compose.ipv6.yml` for IPv6 clients (install guide, "Client addresses"), and
+# `-f deploy/compose.garage.yml` to keep Garage instead of RustFS (an instance that ran on Garage
+# before RustFS became the bundled store keeps it: install guide, "Upgrades").
 #
 # Every service runs with the least it needs (WP-45, review finding L17): no capabilities, no
 # privilege gain, a read-only root filesystem with tmpfs and volumes where it writes, and no
@@ -21,11 +23,11 @@ x-api-env: &api-env
   # The password joins the URL from YGG_DATABASE_PASSWORD_FILE.
   YGG_DATABASE_URL: postgresql://ygg@postgres:5432/ygg
   YGG_DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
-  # Garage by default; another S3 service with deploy/compose.external-s3.yml and these settings
-  # (install guide, "External S3").
-  YGG_S3_ENDPOINT_URL: ${YGG_S3_ENDPOINT:-http://garage:3900}
+  # RustFS by default; Garage with deploy/compose.garage.yml; another S3 service with
+  # deploy/compose.external-s3.yml and these settings (install guide, "External S3").
+  YGG_S3_ENDPOINT_URL: ${YGG_S3_ENDPOINT:-http://rustfs:9000}
   YGG_S3_PUBLIC_ENDPOINT_URL: ${YGG_S3_URL:?set YGG_S3_URL in deploy/.env}
-  YGG_S3_REGION: ${YGG_S3_REGION:-garage}
+  YGG_S3_REGION: ${YGG_S3_REGION:-us-east-1}
   YGG_S3_BUCKET: ${YGG_S3_BUCKET:-ygg}
   # Export archives, plaintext until they expire (architecture §18), live under the bucket's
   # exports/ prefix: exclude it from backups and replication.
@@ -121,7 +123,7 @@ services:
       YGG_APP_URL: ${YGG_APP_URL}
       YGG_S3_URL: ${YGG_S3_URL}
       # What the S3 host proxies to; `none` when browsers reach an external S3 service directly.
-      YGG_S3_UPSTREAM: ${YGG_S3_UPSTREAM:-garage:3900}
+      YGG_S3_UPSTREAM: ${YGG_S3_UPSTREAM:-rustfs:9000}
       YGG_SITE_URL: ${YGG_SITE_URL:-}
       YGG_ACME_EMAIL: ${YGG_ACME_EMAIL:-}
       YGG_HTTP_PORT: ${YGG_HTTP_PORT:-80}
@@ -147,7 +149,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-      garage:
+      rustfs:
         condition: service_healthy
     # Caddy's admin API is off; the Caddyfile answers this on the loopback interface only.
     healthcheck:
@@ -220,9 +222,9 @@ services:
   # in deploy/.env. It decrypts what project admins grant it and packages it into the bucket's exports/ prefix, so THE OPERATOR CAN SEE
   # THOSE EXPORTS WHILE THEY ARE PACKAGED; admins are told so before they start one. Its keys are
   # made on first start in its volume (never back it up: losing it only means admins register
-  # the worker again). It reaches the API and Garage's S3 port on the internal `exports`
+  # the worker again). It reaches the API and RustFS's S3 port on the internal `exports`
   # network, nothing else: no database, no route out. Presigned storage URLs are signed for the
-  # public storage host; it sends them to garage:3900 with that Host.
+  # public storage host; it sends them to rustfs:9000 with that Host.
   export-worker:
     <<: *hardening
     image: ${YGG_EXPORT_WORKER_IMAGE:-yggdrasil-export-worker:local}
@@ -238,7 +240,7 @@ services:
       - --state-dir
       - /state
       - --storage-endpoint
-      - ${YGG_S3_ENDPOINT:-http://garage:3900}
+      - ${YGG_S3_ENDPOINT:-http://rustfs:9000}
     environment:
       YGG_EXPORT_WORKER_CHUNK_MIB: ${YGG_EXPORT_WORKER_CHUNK_MIB:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
@@ -250,7 +252,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-      garage:
+      rustfs:
         condition: service_healthy
     deploy:
       # 1: on (the default); 0: off, so the service has no container (projects then use
@@ -279,28 +281,24 @@ services:
     secrets: [metrics_token]
     networks: [telemetry, egress]
 
-  # Runs on every `up`: database migrations, then storage: the API's key and the bucket on Garage
-  # (through Garage's admin API, on a socket in the garage-admin volume), then the bucket's CORS
-  # and lifecycle rules (from YGG_APP_URL). All idempotent.
+  # Runs on every `up`: database migrations, then storage: the bucket if it is missing (S3
+  # CreateBucket), then its CORS and lifecycle rules (from YGG_APP_URL). All idempotent. It
+  # refuses to create the bucket while the database lists stored objects: storage that lost them
+  # (or the wrong storage, such as an empty RustFS after an upgrade from Garage without
+  # compose.garage.yml) stops the stack instead of starting it without its images.
   migrate:
     <<: *hardening
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["sh", "-c", "ygg-admin migrate && ygg-admin storage-bootstrap"]
     environment:
       <<: *api-env
-      YGG_GARAGE_ADMIN_URL: unix:/run/garage/admin.sock
-      YGG_GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
-    secrets: [postgres_password, s3_secret_access_key, auth_pepper, garage_admin_token]
-    # Garage makes its admin socket writable by its owner and group only: this one.
-    group_add: ["10003"]
+    secrets: [postgres_password, s3_secret_access_key, auth_pepper]
     tmpfs: [/tmp]
-    volumes:
-      - garage-admin:/run/garage:ro
     networks: [data]
     depends_on:
       postgres:
         condition: service_healthy
-      garage:
+      rustfs:
         condition: service_healthy
     restart: "no"
 
@@ -328,37 +326,34 @@ services:
       timeout: 3s
       retries: 30
 
-  # Single-node Garage: on first start it lays itself out; `migrate` creates the bucket and the
-  # API's key through the admin API (owner rights, which `storage-bootstrap` needs for CORS and
-  # lifecycle rules). Its image has no shell and runs as root, here without any capability. Only
-  # the S3 port listens on the networks; RPC is on loopback and the admin API on a Unix socket
-  # in the garage-admin volume (deploy/garage/garage.prod.toml).
-  garage:
+  # Single-node RustFS: its root key is the API's S3 key (the ID from deploy/.env, the secret from
+  # its file), so `migrate` creates the bucket and sets its CORS and lifecycle rules over S3. The
+  # image runs as its own user (10001). Only the S3 port listens: the web console is off, and so
+  # is the update check.
+  rustfs:
     <<: *hardening
-    image: dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
-    command: ["/garage", "server", "--single-node"]
-    # Root (the image has no other user), in group 10003, which owns the admin socket (mode 0220)
-    # and which `migrate` joins.
-    user: "0:10003"
+    image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
     environment:
-      GARAGE_RPC_SECRET_FILE: /run/secrets/garage_rpc_secret
-      GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
-    secrets: [garage_rpc_secret, garage_admin_token]
+      RUSTFS_ACCESS_KEY: ${YGG_S3_ACCESS_KEY_ID:?set YGG_S3_ACCESS_KEY_ID in deploy/.env}
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/s3_secret_access_key
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_CHECK_UPDATES: "false"
+      # Logs to stdout, not to files in the container.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+    secrets: [s3_secret_access_key]
     tmpfs: [/tmp]
     volumes:
-      - ./garage/garage.prod.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta
-      - garage-data:/var/lib/garage/data
-      - garage-admin:/run/garage
+      - rustfs-data:/data
     networks: [proxy, data, exports]
     healthcheck:
-      test: ["CMD", "/garage", "status"]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
       interval: 5s
       timeout: 5s
       retries: 30
 
 networks:
-  # Caddy and what it proxies to: the API and Garage's S3 port.
+  # Caddy and what it proxies to: the API and storage's S3 port.
   proxy:
     ipam:
       config:
@@ -368,7 +363,7 @@ networks:
   # The database and storage: no route out.
   data:
     internal: true
-  # The bundled export worker's: the API and Garage's S3 port, no route out.
+  # The bundled export worker's: the API and storage's S3 port, no route out.
   exports:
     internal: true
   # The services' telemetry to the optional collector, no route out (WP-101).
@@ -377,10 +372,8 @@ networks:
 
 volumes:
   postgres-data:
-  garage-meta:
-  garage-data:
-  # Garage's admin API socket, shared with `migrate` only.
-  garage-admin:
+  # RustFS's objects (the bucket): back it up (install guide, "Backups").
+  rustfs-data:
   caddy-data:
   caddy-config:
   # The bundled export worker's keys and trust pins. Not worth a backup: a lost volume only means
@@ -389,8 +382,9 @@ volumes:
 
 # Files in YGG_SECRETS_DIR (default deploy/secrets), written by init-env.sh. The directory is
 # private to its owner (mode 700) and the files are readable by all (mode 644), since the
-# services read them under their own users (10001, 999, 10002, 10004 and Garage's root without
-# capabilities). Empty smtp_password and metrics_token files mean unset.
+# services read them under their own users (10001, 999, 10002 and 10004; RustFS runs as 10001).
+# Empty smtp_password and metrics_token files mean unset; garage_rpc_secret and
+# garage_admin_token are used with deploy/compose.garage.yml only.
 secrets:
   postgres_password:
     file: ${YGG_SECRETS_DIR:-./secrets}/postgres_password
@@ -398,10 +392,6 @@ secrets:
     file: ${YGG_SECRETS_DIR:-./secrets}/auth_pepper
   s3_secret_access_key:
     file: ${YGG_SECRETS_DIR:-./secrets}/s3_secret_access_key
-  garage_rpc_secret:
-    file: ${YGG_SECRETS_DIR:-./secrets}/garage_rpc_secret
-  garage_admin_token:
-    file: ${YGG_SECRETS_DIR:-./secrets}/garage_admin_token
   smtp_password:
     file: ${YGG_SECRETS_DIR:-./secrets}/smtp_password
   metrics_token:

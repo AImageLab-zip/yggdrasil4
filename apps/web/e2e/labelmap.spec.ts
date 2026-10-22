@@ -106,7 +106,7 @@ const DESCRIPTOR = {
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
-/** Where the dev Garage serves the presigned URLs (deploy/dev.env). */
+/** Where the dev RustFS serves the presigned URLs (deploy/dev.env). */
 const STORAGE_ORIGIN = "http://127.0.0.1:3900";
 
 /** The right marker's centre and a body point beside it, on the axial slice z = 0. */

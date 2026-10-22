@@ -16,14 +16,40 @@ services:
       timeout: 3s
       retries: 30
 
+  # The bundled object store, as in production (deploy/compose.yml): single-node RustFS with
+  # the dev key from dev.env as its root credentials. `ygg-admin storage-bootstrap` (make dev-up)
+  # creates the dev bucket; the E2E suite's (ygg-e2e) is created the same way by its API. The
+  # web console stays off.
+  rustfs:
+    image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
+    env_file: dev.env
+    environment:
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # Logs to stdout (`docker compose logs rustfs`).
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+    volumes:
+      - rustfs-data:/data
+    ports:
+      - "127.0.0.1:3900:9000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Garage, still supported (deploy/compose.garage.yml in production), for `make test-garage`:
+  # the API's tests against it. Off unless asked for (profile garage); configured by
+  # garage/init.sh with its own dev-only key.
   garage:
-    image: dxflrs/garage:v2.4.1
+    image: dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
+    profiles: [garage]
     volumes:
       - ./garage/garage.toml:/etc/garage.toml:ro
       - garage-meta:/var/lib/garage/meta
       - garage-data:/var/lib/garage/data
     ports:
-      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:3910:3900"
+      - "127.0.0.1:3913:3903"
     healthcheck:
       test: ["CMD", "/garage", "status"]
       interval: 2s
@@ -41,8 +67,8 @@ services:
       timeout: 3s
       retries: 30
 
-  # A second S3 implementation (WP-76), for `make test-s3`: the API's tests against it, as they
-  # run against Garage. Off unless asked for (profile s3-compat). Dev-only key in seaweedfs/s3.json.
+  # Another S3 implementation (WP-76), for `make test-s3`: the API's tests against it, as they
+  # run against RustFS. Off unless asked for (profile s3-compat). Dev-only key in seaweedfs/s3.json.
   seaweedfs:
     image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
     profiles: [s3-compat]
@@ -72,6 +98,7 @@ services:
 
 volumes:
   postgres-data:
+  rustfs-data:
   garage-meta:
   garage-data:
   seaweedfs-data:

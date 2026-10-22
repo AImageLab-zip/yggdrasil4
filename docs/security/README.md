@@ -106,7 +106,7 @@ pnpm --filter @yggdrasil/crypto test       # TypeScript: vectors, RFC 9180, stre
 uv run pytest sdk/python-processor/tests   # Python: the same vectors, RFC 9180, streaming, interop
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py \
   sdk/python-processor/tests/test_labelmap_interop.py   # the live cross-language check, failing without Node
-make dev-up && make check                  # everything, with Postgres, S3 (Garage) and Mailpit
+make dev-up && make check                  # everything, with Postgres, S3 (RustFS) and Mailpit
 make e2e                                   # the browser suite, golden path included
 ```
 

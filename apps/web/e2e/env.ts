@@ -33,8 +33,9 @@ export const INSTITUTION = "E2E Institute of Imaging";
 export const apiEnv: Record<string, string> = {
   YGG_DATABASE_URL: "postgresql://ygg:ygg@127.0.0.1:5432/ygg_e2e",
   YGG_WEB_ORIGINS: JSON.stringify([WEB_URL]),
-  // A bucket of its own (deploy/garage/init.sh): the API tests set the dev bucket's CORS to the
-  // dev origin only, which would refuse this suite's uploads when both run at once.
+  // A bucket of its own (e2e/api.sh's storage-bootstrap creates it): the API tests set the dev
+  // bucket's CORS to the dev origin only, which would refuse this suite's uploads when both run
+  // at once.
   YGG_S3_BUCKET: "ygg-e2e",
   YGG_WEBAUTHN_RP_ID: "localhost",
   // Every test signs in from 127.0.0.1; per-IP limits would trip across a run.

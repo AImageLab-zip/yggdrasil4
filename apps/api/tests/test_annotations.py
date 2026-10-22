@@ -1,5 +1,5 @@
 """Annotations: records, revisions, transitions, scoping, derived assets, progress, the queue
-and orphan checks, against the compose Postgres and Garage."""
+and orphan checks, against the compose Postgres and RustFS."""
 
 import hashlib
 import json

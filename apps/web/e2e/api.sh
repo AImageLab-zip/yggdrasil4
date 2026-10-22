@@ -22,7 +22,7 @@ with psycopg.connect(admin, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}"')
 PY
 uv run ygg-admin migrate
-# The suite's own bucket (ygg-e2e, created by `make dev-up`): CORS for its web origin.
+# The suite's own bucket (ygg-e2e): created if missing, then CORS for its web origin.
 uv run ygg-admin storage-bootstrap
 # Forwarded headers are trusted from the Vite proxy only (127.0.0.1), which sets them itself.
 # Idle connections stay open well past Node fetch's 4 s keep-alive (whose timers tick once a

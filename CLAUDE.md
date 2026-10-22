@@ -27,14 +27,14 @@ Every planned feature is built (Phases 0 to 2, 15 October 2026); the work packag
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
 | `examples/plugin-template` | The template catalog plugin (`org.example.rating@1`, WP-103): one ES module built against the published plugin API (`packages/plugin-api`, versioned on its own) |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
-| `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit; SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
+| `deploy/` | `compose.dev.yml` (Postgres, RustFS, Mailpit; Garage in profile `garage`, SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.garage.yml` (Garage instead of RustFS), `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
 | `docs/` | Spec, architecture decisions, plan, spikes |
 
 ## Commands
 
 ```bash
 make setup      # pnpm install + uv sync --all-packages
-make dev-up     # start services, configure Garage and the bucket, migrate (idempotent; after setup)
+make dev-up     # start services, migrate, create and configure the bucket (idempotent; after setup)
 make check      # lint + typecheck + tests (what PRs must pass)
 make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker, bundled export worker (state in .seed/e2e/export-worker), web :5180 and landing site :4380 on database ygg_e2e, dropped, migrated and seeded each run with device keys in .seed/e2e; YGG_E2E_KEEP=1 keeps it)
 make fmt        # Biome + ruff fixes
@@ -65,9 +65,10 @@ cd apps/cli && deno task compile   # the standalone `ygg` binary in apps/cli/dis
 make export-worker   # the bundled export worker against YGG_EXPORT_WORKER_URL (default :8000; token in deploy/dev.env, keys in .seed/export-worker)
 node scripts/export.ts register|start|status   # export workers (--bundled or --keys) and exports on seed-demo as its admin, until the Export page (YGG_SEED_API_URL: another stack)
 make images     # production images yggdrasil-api:local, yggdrasil-web:local and yggdrasil-export-worker:local (deploy/docker)
-make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after (YGG_SMOKE_S3=seaweedfs: on SeaweedFS via compose.external-s3.yml)
+make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after (on RustFS; YGG_SMOKE_S3=garage: on Garage via compose.garage.yml; YGG_SMOKE_S3=seaweedfs: on SeaweedFS via compose.external-s3.yml)
 docker compose -f deploy/compose.dev.yml --profile otel up -d otel-collector   # a collector printing OTLP traces and metrics (127.0.0.1:4318; `… logs -f otel-collector`); then YGG_OTEL_ENDPOINT=http://127.0.0.1:4318 make dev-api (export worker: OTEL_EXPORTER_OTLP_ENDPOINT)
-make test-s3    # the API's tests against SeaweedFS instead of Garage (compose.dev.yml profile s3-compat; after dev-up)
+make test-s3    # the API's tests against SeaweedFS instead of RustFS (compose.dev.yml profile s3-compat; after dev-up)
+make test-garage   # the API's tests against Garage instead of RustFS (profile garage, its admin API included; after dev-up)
 deploy/restore-drill.sh   # backup, destroy, restore into a fresh stack; a member opens an image and an annotation (same ports as smoke)
 deploy/reproducible.sh [api|web|export-worker]   # build each image twice without cache and compare digests (lists differing files)
 uv run ygg-admin sweep-exports   # the export sweep now (after a restore: ends ready exports whose archives are gone)
@@ -77,7 +78,8 @@ API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.p
 
 Dev services listen on 127.0.0.1:
 - Postgres on 5432 (`ygg`/`ygg`, database `ygg`).
-- Garage S3 on 3900: region `garage`, bucket `ygg-dev` (shared by the dev app and the API tests; export archives under `exports/`) and bucket `ygg-e2e` (the E2E suite's, so the API tests' CORS reset never refuses its :5180 uploads), key in `deploy/dev.env`.
+- RustFS S3 on 3900: region `us-east-1`, bucket `ygg-dev` (shared by the dev app and the API tests; export archives under `exports/`) and bucket `ygg-e2e` (the E2E suite's, created by its API's `storage-bootstrap`, so the API tests' CORS reset never refuses its :5180 uploads), key in `deploy/dev.env`.
+- Garage (profile `garage`, `make test-garage`): S3 on 3910, admin API on 3913, bucket `ygg-garage`, its own key in `deploy/garage/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
 Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both, `--missing` adds a newer release's secrets; `.env.example` documents them); the hosting server's export worker runs by default (`YGG_EXPORT_WORKER_REPLICAS=0` turns it off); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.

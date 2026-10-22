@@ -77,12 +77,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# rclone with the API's key, over the proxy network (Garage's S3 port), as the guide's backup.
+# rclone with the API's key, over the proxy network (RustFS's S3 port), as the guide's backup.
 rclone() {
   docker run --rm --user "$(id -u):$(id -g)" --network "${project}_proxy" \
     -v "$backup/bucket:/backup" -e HOME=/tmp \
     -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
-    -e RCLONE_CONFIG_YGG_ENDPOINT=http://garage:3900 -e RCLONE_CONFIG_YGG_REGION=garage \
+    -e RCLONE_CONFIG_YGG_ENDPOINT=http://rustfs:9000 -e RCLONE_CONFIG_YGG_REGION=us-east-1 \
     -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$key_id" \
     -e RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY="$(<"$secrets_dir/s3_secret_access_key")" \
     rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5 \

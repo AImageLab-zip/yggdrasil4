@@ -521,7 +521,7 @@ The first release of export (Phase 1b, built in WP-54g) writes the Yggdrasil Nat
 | De-identification core | TypeScript on dcmjs, rules generated from PS3.15 Annex E (decided) | MIT/Apache-2.0 | One implementation for browser and CLI; processors only see de-identified data |
 | API | Python 3.13+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | MIT | Matches the lab's Python ecosystem; OpenAPI generated for a typed TS client |
 | Database and queue | PostgreSQL 17 with a Postgres-backed job queue (e.g. Procrastinate) | PostgreSQL / MIT | One stateful service less than Redis for small installs |
-| Object storage | Any S3 API: Garage (current), SeaweedFS, Ceph RGW, or cloud S3 | AGPL / Apache-2.0 / LGPL | Stores only ciphertext. Avoid MinIO Community Edition, archived in April 2026 |
+| Object storage | Any S3 API: RustFS (bundled), Garage, SeaweedFS, Ceph RGW, or cloud S3 | AGPL / Apache-2.0 / LGPL | Stores only ciphertext. Avoid MinIO Community Edition, archived in April 2026 |
 | Passkeys | py\_webauthn, SimpleWebAuthn | BSD / MIT | Maintained WebAuthn libraries |
 | Packaging | Docker Compose, Helm chart, Caddy for automatic TLS | Apache-2.0 | Single-host and Kubernetes installs |
 | Observability | OpenTelemetry, Prometheus | Apache-2.0 | Standard metrics and traces |

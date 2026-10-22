@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # boto3 type stubs are a development dependency
 # resume and verify transfers.
 CORS_METHODS = ["GET", "PUT", "HEAD"]
 # Lowercase: browsers send preflight header names lowercased and Garage compares them
-# case-sensitively.
+# case-sensitively (RustFS and SeaweedFS do not).
 CORS_ALLOWED_HEADERS = ["range", "content-type", "x-amz-checksum-sha256"]
 CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
 CORS_MAX_AGE_SECONDS = 3600
@@ -399,6 +399,21 @@ class Storage:
     async def ping(self) -> None:
         """Raise unless the bucket is reachable with the configured credentials."""
         await asyncio.to_thread(self.client.head_bucket, Bucket=self.bucket)
+
+    async def bucket_exists(self) -> bool:
+        """Whether the bucket exists; raises on any other failure (a refused key, no service)."""
+        try:
+            await self.ping()
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchBucket", "NotFound"}:
+                return False
+            raise
+        return True
+
+    async def create_bucket(self) -> None:
+        """Create the bucket (S3 CreateBucket, in the signing region), for a store whose key may
+        (the bundled RustFS: the key is its root key). Elsewhere it is created beforehand."""
+        await asyncio.to_thread(self.client.create_bucket, Bucket=self.bucket)
 
     async def bootstrap(self, web_origins: list[str], export_build_timeout_hours: int) -> None:
         """Configure the bucket for browser transfers and its lifecycle. Idempotent.

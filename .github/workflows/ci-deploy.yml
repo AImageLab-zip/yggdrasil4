@@ -52,15 +52,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # On Garage (the default) and, through deploy/compose.external-s3.yml, on SeaweedFS as an
-  # external S3 service (WP-76).
+  # On RustFS (the bundled store), on Garage through deploy/compose.garage.yml and, through
+  # deploy/compose.external-s3.yml, on SeaweedFS as an external S3 service (WP-76).
   smoke:
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        storage: [garage, seaweedfs]
+        storage: [rustfs, garage, seaweedfs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10

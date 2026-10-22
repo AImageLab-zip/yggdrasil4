@@ -191,7 +191,7 @@ test("plain HTTP redirects to HTTPS", async ({ request }) => {
   expect(response.headers().location).toMatch(/^https:\/\/app\.ygg\.localhost/);
 });
 
-test("the S3 host: Garage behind HTTPS, CORS for the app's origin only", async ({ request }) => {
+test("the S3 host: storage behind HTTPS, CORS for the app's origin only", async ({ request }) => {
   const appOrigin = new URL(smoke.appUrl).origin;
   const object = `${smoke.s3Url}/ygg/p/00000000-0000-0000-0000-000000000000/a/x`;
   const preflight = await request.fetch(object, {
@@ -211,7 +211,7 @@ test("the S3 host: Garage behind HTTPS, CORS for the app's origin only", async (
     headers: { origin: "https://evil.example.org", "access-control-request-method": "PUT" },
   });
   // Refused: a failed preflight stops the browser (Garage marks its errors readable by any
-  // origin, so the header alone says nothing).
+  // origin, so the header alone says nothing; RustFS sends none).
   expect(foreign.status()).toBe(403);
 
   // Without a signature, nothing.

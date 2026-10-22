@@ -145,7 +145,7 @@ class Settings(BaseSettings):
         description="S3 endpoint browsers reach; presigned URLs point here. "
         "Defaults to s3_endpoint_url.",
     )
-    s3_region: str = Field("garage", description="Region used for request signing.")
+    s3_region: str = Field("us-east-1", description="Region used for request signing.")
     s3_bucket: str = Field(
         "ygg-dev",
         description="Bucket holding all encrypted objects (`p/`) and, under the prefix "
@@ -158,7 +158,8 @@ class Settings(BaseSettings):
         None,
         description="Garage's admin API (`unix:/run/garage/admin.sock` or `http://host:3903`). "
         "Set, `ygg-admin storage-bootstrap` creates the bucket and imports the S3 key there "
-        "before configuring the bucket (the production stack's single Garage node).",
+        "before configuring the bucket (the production stack's single Garage node, with "
+        "deploy/compose.garage.yml).",
     )
     garage_admin_token: SecretStr | None = Field(
         None, description="Bearer token of Garage's admin API (with garage_admin_url)."
