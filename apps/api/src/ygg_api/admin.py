@@ -6,6 +6,7 @@ import logging
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 from pydantic import ValidationError
 from sqlalchemy import select, text
@@ -17,7 +18,7 @@ import ygg_api.annotations.models
 import ygg_api.data.models
 import ygg_api.instance.models
 import ygg_api.processors.models  # noqa: F401
-from ygg_api import db, migrations
+from ygg_api import backup, db, migrations
 from ygg_api.auth.keys import reset_identity, restore_keys
 from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
@@ -99,6 +100,51 @@ def _sweep_exports(settings: Settings, _: argparse.Namespace) -> None:
     counts = asyncio.run(_in_session(settings, run))
     logger.info("Export sweep", extra=counts)
     print(" ".join(f"{name}={count}" for name, count in counts.items()))
+
+
+def _backup(settings: Settings, args: argparse.Namespace) -> None:
+    try:
+        result = backup.backup(settings, args.directory, prune=args.prune)
+    except (backup.BackupError, OSError) as exc:
+        sys.exit(f"ygg-admin: backup: {exc}")
+    database, objects = result.manifest["database"], result.objects
+    lines = [
+        f"backup complete in {args.directory}",
+        f"  database  {database['bytes']} bytes, revision {database['revision']}",
+        f"  objects   {objects.total} ({objects.bytes} bytes): {objects.copied} copied, "
+        f"{objects.skipped} unchanged"
+        + (f", {objects.removed} removed" if args.prune else "")
+        + (
+            f", {objects.kept} kept that the bucket no longer holds (--prune removes them)"
+            if objects.kept
+            else ""
+        ),
+        "  left out  exports/ (export archives); copy deploy/.env and deploy/secrets/ yourself",
+    ]
+    print("\n".join(lines))
+
+
+def _restore(settings: Settings, args: argparse.Namespace) -> None:
+    if not args.yes:
+        sys.exit(
+            "ygg-admin: restore replaces this instance's database and adds the backup's objects "
+            "to its bucket. Stop api, worker and export-worker, then run it again with --yes."
+        )
+    try:
+        result = backup.restore(settings, args.directory)
+    except (backup.BackupError, OSError) as exc:
+        sys.exit(f"ygg-admin: restore: {exc}")
+    print(
+        "\n".join(
+            [
+                f"restore complete from {args.directory}",
+                f"  database  at revision {result.revision}",
+                f"  objects   {result.uploaded} uploaded, {result.skipped} already stored",
+                "  exports   " + " ".join(f"{k}={v}" for k, v in result.sweep.items()),
+                "Start the stack again (docker compose … up -d --wait).",
+            ]
+        )
+    )
 
 
 async def worker_alive(settings: Settings) -> bool:
@@ -272,6 +318,36 @@ def main(argv: list[str] | None = None) -> None:
         "purge exports, and after a restore from a backup (which leaves exports/ out) end the "
         "ready exports whose archives storage no longer holds. Prints what it did.",
     ).set_defaults(run=_sweep_exports)
+
+    backup_command = commands.add_parser(
+        "backup",
+        help="Back the instance up into a directory: the database (pg_dump), then the bucket's "
+        "objects except exports/ (export archives, never backed up), and a manifest. Again "
+        "into the same directory, it copies only what changed. deploy/.env and deploy/secrets/ "
+        "are not in it: copy them yourself.",
+    )
+    backup_command.add_argument("directory", type=Path)
+    backup_command.add_argument(
+        "--prune",
+        action="store_true",
+        help="Delete the files of objects the bucket no longer holds (kept by default).",
+    )
+    backup_command.set_defaults(run=_backup)
+
+    restore_command = commands.add_parser(
+        "restore",
+        help="Restore a backup made by `ygg-admin backup`: checks it, replaces the database "
+        "with its dump and migrates it, uploads the objects the bucket lacks, then runs the "
+        "export sweep. Stop api, worker and export-worker first; it refuses while anything "
+        "else is connected to the database.",
+    )
+    restore_command.add_argument("directory", type=Path)
+    restore_command.add_argument(
+        "--yes",
+        action="store_true",
+        help="Confirm that this instance's database is to be replaced.",
+    )
+    restore_command.set_defaults(run=_restore)
 
     user = commands.add_parser(
         "create-user",

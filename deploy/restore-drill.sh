@@ -7,14 +7,15 @@
 #     with the bundled export worker, so the bucket holds an archive under exports/.
 #  2. A member's project with a photo and an annotation (apps/web/e2e-prod/restore.spec.ts, phase
 #     `before`): the member signs in, unlocks and sees both.
-#  3. Backs up as the guide does: pg_dump, and rclone of the bucket without exports/.
+#  3. Backs up as the guide does: `ygg-admin backup` into a directory (twice, the second copying
+#     nothing), which must hold no exports/.
 #  4. Destroys the stack, volumes included, and starts a fresh one with the same deploy/.env and
-#     secrets; stops the API, the worker and the export worker, restores the dump and the
-#     objects, and starts everything again.
-#  5. Checks: no object under exports/; after `ygg-admin sweep-exports`, the export made in step
-#     1 is expired and purged, and its link answers 410 instead of redirecting to a missing
-#     archive; the member signs in on the restored instance with a browser that holds their
-#     device key and opens the photo (pixels checked) and the annotation (phase `after`).
+#     secrets; stops the API, the worker and the export worker, runs `ygg-admin restore` (which
+#     also runs the export sweep), and starts everything again.
+#  5. Checks: no object under exports/; the export made in step 1 is expired and purged, and its
+#     link answers 410 instead of redirecting to a missing archive; the member signs in on the
+#     restored instance with a browser that holds their device key and opens the photo (pixels
+#     checked) and the annotation (phase `after`).
 #
 #   deploy/restore-drill.sh                  # needs Docker, pnpm install and Playwright's Chromium
 #   YGG_SMOKE_BUILD=0 deploy/restore-drill.sh   # use the yggdrasil-*:local images as they are
@@ -31,7 +32,7 @@ work="$(mktemp -d)"
 env_file="$work/drill.env"
 secrets_dir="$work/secrets"
 backup="$work/backup"
-mkdir -p "$backup/bucket" "$work/seed"
+mkdir -p "$backup" "$work/seed"
 
 "$root/deploy/init-env.sh" "$env_file" "$secrets_dir" >/dev/null
 app_url="https://app.ygg.localhost:$https_port"
@@ -77,10 +78,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# rclone with the API's key, over the proxy network (RustFS's S3 port), as the guide's backup.
+# rclone with the API's key, over the proxy network (RustFS's S3 port): an independent look at
+# the bucket's exports/ prefix.
 rclone() {
-  docker run --rm --user "$(id -u):$(id -g)" --network "${project}_proxy" \
-    -v "$backup/bucket:/backup" -e HOME=/tmp \
+  docker run --rm --user "$(id -u):$(id -g)" --network "${project}_proxy" -e HOME=/tmp \
     -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
     -e RCLONE_CONFIG_YGG_ENDPOINT=http://rustfs:9000 -e RCLONE_CONFIG_YGG_REGION=us-east-1 \
     -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$key_id" \
@@ -149,20 +150,27 @@ browser_phase before
 echo "drill: a member's photo and annotation open before the backup"
 
 # --- 3. The backup, as the install guide takes it ---------------------------------------------
-"${compose[@]}" exec -T postgres pg_dump -U ygg -d ygg --format=custom > "$backup/ygg.dump"
-rclone sync ygg:"$bucket" /backup --exclude "exports/**"
-objects="$(find "$backup/bucket" -type f | wc -l)"
-[[ -z "$(find "$backup/bucket" -path '*/exports/*' -print -quit)" ]] \
-  || { echo "drill: the backup holds exports/" >&2; exit 1; }
+# The guide's command, with this user's IDs so the directory stays readable by the drill.
+admin_run=("${compose[@]}" run --rm --no-deps --user "$(id -u):$(id -g)" -v "$backup:/backup" api
+  ygg-admin)
+"${admin_run[@]}" backup /backup
+again="$("${admin_run[@]}" backup /backup 2>/dev/null)"
+grep -q ' 0 copied' <<<"$again" \
+  || { echo "drill: the second backup copied objects again: $again" >&2; exit 1; }
+objects="$(find "$backup/objects" -type f | wc -l)"
+[[ ! -e "$backup/objects/exports" ]] || { echo "drill: the backup holds exports/" >&2; exit 1; }
 (( objects > 0 )) || { echo "drill: the bucket backup is empty" >&2; exit 1; }
-echo "drill: backed up the database ($(wc -c < "$backup/ygg.dump") bytes) and $objects objects"
+echo "drill: backed up the database ($(wc -c < "$backup/database.dump") bytes) and $objects objects"
 
 # --- 4. A fresh instance, restored ------------------------------------------------------------
 "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1
 "${compose[@]}" up -d --wait --wait-timeout 300
 "${compose[@]}" stop api worker export-worker >/dev/null 2>&1
-"${compose[@]}" exec -T postgres pg_restore --clean --if-exists -U ygg -d ygg < "$backup/ygg.dump"
-rclone sync /backup ygg:"$bucket"
+if "${admin_run[@]}" restore /backup 2>/dev/null; then
+  echo "drill: restore ran without --yes" >&2
+  exit 1
+fi
+"${admin_run[@]}" restore /backup --yes | tail -n 3
 "${compose[@]}" up -d --wait --wait-timeout 300
 ca
 echo "drill: restored into a fresh stack"
@@ -172,7 +180,6 @@ if [[ -n "$(rclone lsf -R ygg:"$bucket"/exports/)" ]]; then
   echo "drill: the restored bucket holds export archives" >&2
   exit 1
 fi
-"${compose[@]}" exec -T api ygg-admin sweep-exports | tail -n 1
 restored="$(env "${seed_env[@]}" node "$root/scripts/export.ts" status --export "$export_id")"
 node -e 'const r = JSON.parse(process.argv[1]);
   if (r.status !== "expired" || !r.purged) {

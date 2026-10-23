@@ -72,6 +72,8 @@ make test-garage   # the API's tests against Garage instead of RustFS (profile g
 deploy/restore-drill.sh   # backup, destroy, restore into a fresh stack; a member opens an image and an annotation (same ports as smoke)
 deploy/reproducible.sh [api|web|export-worker]   # build each image twice without cache and compare digests (lists differing files)
 uv run ygg-admin sweep-exports   # the export sweep now (after a restore: ends ready exports whose archives are gone)
+uv run ygg-admin backup <dir> [--prune]   # database dump + bucket objects without exports/ + manifest.json, incremental (production: docker compose … run --rm --no-deps -v /srv/backup:/backup api ygg-admin backup /backup; pg_dump/pg_restore 17 on PATH)
+uv run ygg-admin restore <dir> --yes      # verify, replace the database, migrate, upload missing objects, export sweep (api, worker, export-worker stopped)
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.

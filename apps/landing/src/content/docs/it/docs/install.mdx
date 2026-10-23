@@ -179,49 +179,49 @@ Usa le stesse due opzioni `-f` per ogni comando `docker compose` successivo. Dif
 
 ## Backup
 
-Fai il backup di quattro cose: il database, il bucket (`YGG_S3_BUCKET`) senza il suo prefisso `exports/`, `deploy/.env` e `deploy/secrets/`. Non fare mai il backup né la replica di `exports/`. Il volume del worker di esportazione non ha bisogno di backup.
+`ygg-admin backup`, nell'immagine dell'API, scrive un backup in una directory: il database (`database.dump`, nel formato custom di PostgreSQL, coerente mentre l'istanza è in funzione), poi gli oggetti del bucket (`objects/`, un file per oggetto) **senza il prefisso `exports/`**, poi `manifest.json` con l'ora, la release e il checksum del dump. Eseguito di nuovo nella stessa directory, copia solo ciò che è cambiato. Due cose non ci sono: `deploy/.env` e `deploy/secrets/`, che un ripristino richiede così com'erano; copiali tu, ora e dopo ogni modifica. Il volume del worker di esportazione non ha bisogno di backup.
 
 ```bash
-# The database, in PostgreSQL's custom format (consistent while the instance runs).
-docker compose -f deploy/compose.yml exec -T postgres pg_dump -U ygg -d ygg --format=custom > ygg-$(date +%F).dump
+# Once: a directory the API image's user (10001) can write.
+sudo install -d -m 700 -o 10001 -g 10001 /srv/yggdrasil-backup
 
-# The bucket without exports/, copied with rclone over the compose network, using the API's key.
-set -a; . deploy/.env; set +a
-docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
-  -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
-  -e RCLONE_CONFIG_YGG_ENDPOINT=http://rustfs:9000 -e RCLONE_CONFIG_YGG_REGION=us-east-1 \
-  -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$YGG_S3_ACCESS_KEY_ID" \
-  -e RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY="$(cat deploy/secrets/s3_secret_access_key)" \
-  rclone/rclone:1 sync ygg:"$YGG_S3_BUCKET" /backup --exclude "exports/**"
+docker compose -f deploy/compose.yml run --rm --no-deps -v /srv/yggdrasil-backup:/backup \
+  api ygg-admin backup /backup
 ```
 
-Sostituisci `/backup` con qualsiasi remote di rclone (un altro bucket S3, SFTP) per tenere la copia fuori da questa macchina. Esegui entrambi a intervalli regolari, prima il dump: un oggetto che il dump non menziona è innocuo, una riga il cui oggetto manca no.
+Stampa i suoi progressi e un riepilogo, ed esce con un errore se qualcosa non è riuscito. I file degli oggetti che il bucket non contiene più restano, a meno che tu non aggiunga `--prune`. Usa le stesse opzioni `-f` degli altri tuoi comandi `docker compose`: il comando raggiunge il database e lo storage come fa l'API, che sia RustFS, Garage o un S3 esterno.
 
-Per ripristinare, avvia un'istanza nuova con gli stessi `deploy/.env` e `deploy/secrets/`, ferma `api`, `worker` ed `export-worker`, ripristina il dump (`pg_restore --clean --if-exists -U ygg -d ygg`), ricopia gli oggetti nel bucket con `rclone sync` nella direzione opposta, e riavvia tutto:
+**Pianificalo e copialo fuori da questa macchina.** L'unità è la directory: dopo ogni backup copiala con un qualsiasi strumento, insieme a `deploy/.env` e `deploy/secrets/`, preferibilmente uno che conservi le versioni passate (restic, borg, un bucket con versioni tramite rclone). Per esempio, ogni notte con cron dalla directory che contiene `deploy/`:
+
+```bash
+# /etc/cron.d/yggdrasil-backup
+30 2 * * * root cd /opt/yggdrasil && docker compose -f deploy/compose.yml run --rm --no-deps -v /srv/yggdrasil-backup:/backup api ygg-admin backup /backup --prune && restic -r sftp:backup@vault.example.org:/yggdrasil backup /srv/yggdrasil-backup deploy/.env deploy/secrets
+```
+
+**Ripristina** in un'istanza nuova con gli stessi `deploy/.env` e `deploy/secrets/`: avviala (così crea il bucket vuoto), ferma ciò che usa il database, ripristina, riavvia.
 
 ```bash
 docker compose -f deploy/compose.yml up -d --wait
 docker compose -f deploy/compose.yml stop api worker export-worker
-docker compose -f deploy/compose.yml exec -T postgres pg_restore --clean --if-exists -U ygg -d ygg < ygg-2026-10-09.dump
-docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup … rclone/rclone:1 sync /backup ygg:"$YGG_S3_BUCKET"
+docker compose -f deploy/compose.yml run --rm --no-deps -v /srv/yggdrasil-backup:/backup \
+  api ygg-admin restore /backup --yes
 docker compose -f deploy/compose.yml up -d --wait
-docker compose -f deploy/compose.yml exec api ygg-admin sweep-exports
 ```
 
-Il backup non contiene archivi di esportazione, quindi l'ultimo comando chiude le esportazioni che erano pronte quando è stato fatto: risultano scadute, con i file eliminati, e i loro link rispondono così, invece di puntare ad archivi che non esistono più (la pulizia periodica del worker fa lo stesso entro 15 minuti). Gli amministratori esportano di nuovo se serve.
+`restore` controlla il manifest e il checksum del dump e si rifiuta finché qualcos'altro è connesso al database. Sostituisce il database con il dump e lo migra alla release in esecuzione, carica gli oggetti che mancano nel bucket, e chiude le esportazioni che erano pronte quando è stato fatto il backup: i loro archivi non ci sono, quindi risultano scadute e i loro link lo dicono. Gli amministratori esportano di nuovo se serve.
 
-**Esercitati.** `deploy/restore-drill.sh` esegue l'intero ciclo su uno stack usa e getta su questa macchina (il file Compose di produzione, con TLS autofirmato su `*.ygg.localhost`): crea un progetto con un'immagine, un'annotazione e un'esportazione, fa il backup come sopra, distrugge lo stack e i suoi volumi, ripristina in uno nuovo, controlla che nessun archivio sia tornato e che l'esportazione risulti scaduta ed eliminata definitivamente, e fa accedere il membro con un codice via email su un browser che contiene la sua chiave del dispositivo, aprendo in un browser l'immagine e l'annotazione. Richiede un checkout con `pnpm install` e il Chromium di Playwright (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
+**Esercitati.** `deploy/restore-drill.sh` esegue l'intero ciclo con questi comandi su uno stack usa e getta su questa macchina (il file Compose di produzione, con TLS autofirmato su `*.ygg.localhost`): un progetto con un'immagine, un'annotazione e un'esportazione; un backup; lo stack distrutto con i suoi volumi e ripristinato in uno nuovo; poi nessun archivio è tornato, l'esportazione risulta scaduta, e il membro accede su un browser che contiene la sua chiave del dispositivo e apre l'immagine e l'annotazione. Richiede un checkout con `pnpm install` e il Chromium di Playwright (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
 
 ```bash
 deploy/restore-drill.sh
 ```
 
 :::caution[Lascia fuori exports/]
-Il prefisso `exports/` del bucket contiene gli archivi di esportazione: zip in chiaro, non cifrati, dei dati e delle annotazioni che un amministratore del progetto ha scelto di esportare, che l'istanza elimina quando ogni esportazione scade (da 1 a 30 giorni) o viene revocata. È l'unico luogo in cui l'istanza conserva dati in chiaro. Un backup o una replica di esso conserverebbe quel testo in chiaro dopo che l'istanza lo ha eliminato, al di fuori della scadenza scelta dall'amministratore e dell'eliminazione promessa dall'informativa privacy. Copia il bucket oggetto per oggetto escludendo `exports/`, come sopra (`--exclude "exports/**"`), e applica lo stesso filtro a qualsiasi replica del bucket che configuri. Non usare snapshot dei volumi dello storage (`rustfs-data`, o `garage-data` e `garage-meta` di Garage) come backup: uno snapshot di volume non può escludere un prefisso. Il ripristino non ha bisogno di nulla da `exports/`: le esportazioni si rifanno a partire dai dati cifrati.
+Il prefisso `exports/` contiene gli archivi di esportazione: zip in chiaro, non cifrati, di ciò che un amministratore del progetto ha scelto di esportare, che l'istanza elimina quando ogni esportazione scade (da 1 a 30 giorni) o viene revocata. È l'unico luogo in cui l'istanza conserva dati in chiaro, e una copia conserverebbe quel testo in chiaro oltre la scadenza scelta dall'amministratore e l'eliminazione promessa dall'informativa privacy. `ygg-admin backup` lo lascia sempre fuori; applica lo stesso filtro a qualsiasi replica del bucket che configuri, e non usare snapshot dei volumi dello storage (`rustfs-data`, o `garage-data` e `garage-meta` di Garage) come backup: uno snapshot non può escludere un prefisso. Un ripristino non ha bisogno di nulla da `exports/`.
 :::
 
 :::danger[I backup non contengono chiavi]
-Ogni file e record in un backup è cifrato con chiavi che solo i dispositivi dei membri del progetto possiedono. Un backup ripristina un progetto solo finché i suoi membri possono ancora sbloccare le proprie chiavi. Se ogni amministratore di un progetto perde l'accesso alle proprie chiavi, i dati non possono essere recuperati da nessuno, gestore incluso. Ogni progetto ha bisogno di almeno due amministratori, e ogni membro dovrebbe tenere un secondo dispositivo attendibile o una passkey. L'unica modalità di recupero al lancio è la ricondivisione: un membro che ha perso le proprie chiavi ricomincia con chiavi nuove, e un amministratore condivide di nuovo con lui la chiave del progetto dopo aver confrontato un codice di sicurezza.
+Ogni file e record in un backup è cifrato con chiavi che solo i dispositivi dei membri del progetto possiedono, quindi un backup ripristina un progetto solo finché i suoi membri possono ancora sbloccare le proprie chiavi. Se ogni amministratore di un progetto perde l'accesso alle proprie chiavi, nessuno può recuperare i dati, gestore incluso. Ogni progetto ha bisogno di almeno due amministratori, e ogni membro dovrebbe tenere un secondo dispositivo attendibile o una passkey. L'unica modalità di recupero al lancio è la ricondivisione: un membro che ha perso le proprie chiavi ricomincia con chiavi nuove, e un amministratore condivide di nuovo con lui la chiave del progetto dopo aver confrontato un codice di sicurezza.
 :::
 
 ## Worker di esportazione

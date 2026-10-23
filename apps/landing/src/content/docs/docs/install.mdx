@@ -179,49 +179,49 @@ Use the same two `-f` options for every later `docker compose` command. Differen
 
 ## Backups
 
-Back up four things: the database, the bucket (`YGG_S3_BUCKET`) without its `exports/` prefix, `deploy/.env` and `deploy/secrets/`. Never back up or replicate `exports/`. The export worker's volume needs no backup.
+`ygg-admin backup`, in the API image, writes a backup into one directory: the database (`database.dump`, PostgreSQL's custom format, consistent while the instance runs), then the bucket's objects (`objects/`, one file per object) **without the prefix `exports/`**, then `manifest.json` with the time, the release and the dump's checksum. Run again into the same directory, it copies only what changed. Two things are not in it: `deploy/.env` and `deploy/secrets/`, which a restore needs as they were; copy them yourself, now and after every change. The export worker's volume needs no backup.
 
 ```bash
-# The database, in PostgreSQL's custom format (consistent while the instance runs).
-docker compose -f deploy/compose.yml exec -T postgres pg_dump -U ygg -d ygg --format=custom > ygg-$(date +%F).dump
+# Once: a directory the API image's user (10001) can write.
+sudo install -d -m 700 -o 10001 -g 10001 /srv/yggdrasil-backup
 
-# The bucket without exports/, copied with rclone over the compose network, using the API's key.
-set -a; . deploy/.env; set +a
-docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
-  -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
-  -e RCLONE_CONFIG_YGG_ENDPOINT=http://rustfs:9000 -e RCLONE_CONFIG_YGG_REGION=us-east-1 \
-  -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$YGG_S3_ACCESS_KEY_ID" \
-  -e RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY="$(cat deploy/secrets/s3_secret_access_key)" \
-  rclone/rclone:1 sync ygg:"$YGG_S3_BUCKET" /backup --exclude "exports/**"
+docker compose -f deploy/compose.yml run --rm --no-deps -v /srv/yggdrasil-backup:/backup \
+  api ygg-admin backup /backup
 ```
 
-Replace `/backup` with any rclone remote (another S3 bucket, SFTP) to keep the copy off this machine. Run both on a schedule, the dump first: an object that the dump does not mention is harmless, a row whose object is missing is not.
+It prints its progress and a summary, and exits with an error if anything failed. Files of objects the bucket no longer holds stay unless you add `--prune`. Use the same `-f` options as for your other `docker compose` commands: the command reaches the database and storage as the API does, RustFS, Garage or external S3 alike.
 
-To restore, start a fresh instance with the same `deploy/.env` and `deploy/secrets/`, stop `api`, `worker` and `export-worker`, restore the dump (`pg_restore --clean --if-exists -U ygg -d ygg`), copy the objects back into the bucket with `rclone sync` in the other direction, and start everything again:
+**Schedule it and copy it off this machine.** The directory is the unit: after each backup, copy it with any tool, together with `deploy/.env` and `deploy/secrets/`, preferably one that keeps past versions (restic, borg, a versioned bucket through rclone). For example, nightly with cron from the directory that holds `deploy/`:
+
+```bash
+# /etc/cron.d/yggdrasil-backup
+30 2 * * * root cd /opt/yggdrasil && docker compose -f deploy/compose.yml run --rm --no-deps -v /srv/yggdrasil-backup:/backup api ygg-admin backup /backup --prune && restic -r sftp:backup@vault.example.org:/yggdrasil backup /srv/yggdrasil-backup deploy/.env deploy/secrets
+```
+
+**Restore** into a fresh instance with the same `deploy/.env` and `deploy/secrets/`: start it (which creates the empty bucket), stop what uses the database, restore, start again.
 
 ```bash
 docker compose -f deploy/compose.yml up -d --wait
 docker compose -f deploy/compose.yml stop api worker export-worker
-docker compose -f deploy/compose.yml exec -T postgres pg_restore --clean --if-exists -U ygg -d ygg < ygg-2026-10-09.dump
-docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup … rclone/rclone:1 sync /backup ygg:"$YGG_S3_BUCKET"
+docker compose -f deploy/compose.yml run --rm --no-deps -v /srv/yggdrasil-backup:/backup \
+  api ygg-admin restore /backup --yes
 docker compose -f deploy/compose.yml up -d --wait
-docker compose -f deploy/compose.yml exec api ygg-admin sweep-exports
 ```
 
-The backup has no export archives, so the last command ends the exports that were ready when it was taken: they show as expired, with their files deleted, and their links answer that, instead of pointing at archives that are gone (the worker's sweep does the same within 15 minutes). Admins export again if they need to.
+`restore` checks the manifest and the dump's checksum and refuses while anything else is connected to the database. It replaces the database with the dump and migrates it to the running release, uploads the objects the bucket lacks, and ends the exports that were ready when the backup was taken: their archives are not in it, so they show as expired and their links say so. Admins export again if they need to.
 
-**Practise it.** `deploy/restore-drill.sh` runs the whole cycle on a throwaway stack on this machine (the production Compose file, with self-signed TLS on `*.ygg.localhost`): it creates a project with an image and an annotation and an export, backs up as above, destroys the stack and its volumes, restores into a fresh one, checks that no archive came back and that the export shows as expired and purged, and has the member sign in with an email code on a browser that holds their device key and open the image and the annotation in a browser. It needs a checkout with `pnpm install` and Playwright's Chromium (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
+**Practise it.** `deploy/restore-drill.sh` runs the whole cycle with these commands on a throwaway stack on this machine (the production Compose file, with self-signed TLS on `*.ygg.localhost`): a project with an image, an annotation and an export; a backup; the stack destroyed with its volumes and restored into a fresh one; then no archive came back, the export shows as expired, and the member signs in on a browser that holds their device key and opens the image and the annotation. It needs a checkout with `pnpm install` and Playwright's Chromium (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
 
 ```bash
 deploy/restore-drill.sh
 ```
 
 :::caution[Leave exports/ out]
-The prefix `exports/` of the bucket holds export archives: plain, unencrypted zips of the data and annotations a project admin chose to export, which the instance deletes when each export expires (1 to 30 days) or is revoked. It is the one place where the instance stores data in the clear. A backup or replica of it would keep that plaintext after the instance deleted it, outside the expiry the admin chose and the deletion the privacy notice promises. Copy the bucket object by object with `exports/` excluded, as above (`--exclude "exports/**"`), and give any bucket replication you set up the same filter. Do not snapshot the storage volumes (`rustfs-data`, or Garage's `garage-data` and `garage-meta`) as a backup: a volume snapshot cannot leave a prefix out. Restoring needs nothing from `exports/`: exports are made again from the encrypted data.
+The prefix `exports/` holds export archives: plain, unencrypted zips of what a project admin chose to export, which the instance deletes when each export expires (1 to 30 days) or is revoked. It is the one place where the instance stores data in the clear, and a copy would keep that plaintext past the expiry the admin chose and the deletion the privacy notice promises. `ygg-admin backup` always leaves it out; give any bucket replication you set up the same filter, and do not snapshot the storage volumes (`rustfs-data`, or Garage's `garage-data` and `garage-meta`) as a backup: a snapshot cannot leave a prefix out. A restore needs nothing from `exports/`.
 :::
 
 :::danger[Backups do not hold keys]
-Every file and record in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep a second trusted device or a passkey. The only recovery mode at launch is re-share: a member who lost their keys starts over with new ones, and an admin shares the project key with them again after comparing a safety code.
+Every file and record in a backup is encrypted with keys that only project members' devices hold, so a backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, nobody can recover the data, the operator included. Each project needs at least two admins, and each member should keep a second trusted device or a passkey. The only recovery at launch is re-share: a member who lost their keys starts over with new ones, and an admin shares the project key with them again after comparing a safety code.
 :::
 
 ## Export worker
