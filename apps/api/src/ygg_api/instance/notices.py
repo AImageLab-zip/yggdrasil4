@@ -46,6 +46,7 @@ TEXTS = catalog(
             "subject": "New project request: {title}",
             "arrived": "A new project request arrived: “{title}”, from {who}.",
             "open": "Open it in the console:",
+            "button": "Open the request",
             "why": "You get these emails as a superadmin of this instance. Turn them off on the "
             "console's Requests page.",
             "digest.subject": "Project requests: {count}",
@@ -55,6 +56,7 @@ TEXTS = catalog(
             "digest.line": "“{title}”, from {who}",
             "digest.more": "…and {more} more.",
             "digest.open": "Open the inbox in the console:",
+            "digest.button": "Open the inbox",
             "digest.why": "You get this digest once a day as a superadmin of this instance. "
             "Change it on the console's Requests page.",
         },
@@ -62,6 +64,7 @@ TEXTS = catalog(
             "subject": "Nuova richiesta di progetto: {title}",
             "arrived": "È arrivata una nuova richiesta di progetto: “{title}”, da {who}.",
             "open": "Aprila nella console:",
+            "button": "Apri la richiesta",
             "why": "Ricevi queste email come superamministratore di questa istanza. Disattivale "
             "nella pagina Richieste della console.",
             "digest.subject": "Richieste di progetto: {count}",
@@ -71,6 +74,7 @@ TEXTS = catalog(
             "digest.line": "“{title}”, da {who}",
             "digest.more": "…e altre {more}.",
             "digest.open": "Apri la casella delle richieste nella console:",
+            "digest.button": "Apri la casella delle richieste",
             "digest.why": "Ricevi questo riepilogo una volta al giorno come superamministratore "
             "di questa istanza. Modificalo nella pagina Richieste della console.",
         },
@@ -122,19 +126,21 @@ async def send_request_notice(user_id: str, request_id: str) -> None:
         return
     to, chosen = found
     settings = get_settings()
-    texts = TEXTS[pick(chosen, settings.default_locale)]
+    locale = pick(chosen, settings.default_locale)
+    texts = TEXTS[locale]
     url = f"{settings.web_origins[0]}/admin/requests/{row.id}"
     title = " ".join(row.project_title.split())  # No line breaks in headers.
     who = f"{row.requester_name} ({row.institution}, {row.email})"
     arrived = texts["arrived"].format(title=title, who=who)
     text = f"{arrived}\n\n{texts['open']} {url}\n\n{texts['why']}\n"
     page = (
-        f"<p>{html.escape(arrived)}</p>"
+        f"<p>{html.escape(arrived)}</p>{mail.button(url, texts['button'])}"
         f'<p>{html.escape(texts["open"])} <a href="{html.escape(url)}">{html.escape(url)}</a></p>'
         f"<p>{html.escape(texts['why'])}</p>"
     )
     subject = texts["subject"].format(title=title)
-    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
+    msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=locale)
+    await mail.send(settings, msg)
     logger.info("Request notice sent")
 
 
@@ -215,12 +221,13 @@ def _digest(
         + "".join(f"<li>{html.escape(line)}</li>" for line in lines)
         + "</ul>"
         + (f"<p>{html.escape(tail)}</p>" if tail else "")
+        + mail.button(inbox, texts["digest.button"])
         + f'<p>{html.escape(texts["digest.open"])} <a href="{html.escape(inbox)}">'
         f"{html.escape(inbox)}</a></p>"
         f"<p>{html.escape(texts['digest.why'])}</p>"
     )
     subject = texts["digest.subject"].format(count=count)
-    return mail.message(settings, to=to, subject=subject, text=text, html=page)
+    return mail.message(settings, to=to, subject=subject, text=text, html=page, locale=locale)
 
 
 # --- Routes -----------------------------------------------------------------------------------

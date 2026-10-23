@@ -32,6 +32,7 @@ TEXTS = catalog(
             "sign-in": "Sign in at {url} with this email address. Once your keys are set up, a "
             "project admin shares the project key with you.",
             "ignore": "If you did not expect this, ignore this email.",
+            "button": "Sign in",
             "role.admin": "admin",
             "role.annotator": "annotator",
             "role.viewer": "viewer",
@@ -43,6 +44,7 @@ TEXTS = catalog(
             "configurate, un amministratore del progetto condividerà con te la chiave del "
             "progetto.",
             "ignore": "Se non te lo aspettavi, ignora questa email.",
+            "button": "Accedi",
             "role.admin": "amministratore",
             "role.annotator": "annotatore",
             "role.viewer": "osservatore",
@@ -92,7 +94,8 @@ async def send_invitation_email(
     async with jobs.session() as db:
         chosen = await db.scalar(select(User.locale).where(User.email == to))
     settings = get_settings()
-    texts = TEXTS[pick(chosen, locale, settings.default_locale)]
+    language = pick(chosen, locale, settings.default_locale)
+    texts = TEXTS[language]
     url = settings.web_origins[0]
     title = " ".join(project_title.split())  # No line breaks in headers.
     shown_role = texts.get(f"role.{role}", role)
@@ -100,7 +103,11 @@ async def send_invitation_email(
     sign_in = texts["sign-in"].format(url=url)
     text = f"{invited}\n\n{sign_in}\n\n{texts['ignore']}\n"
     linked = texts["sign-in"].format(url=f'<a href="{html.escape(url)}">{html.escape(url)}</a>')
-    page = f"<p>{html.escape(invited)}</p><p>{linked}</p><p>{html.escape(texts['ignore'])}</p>"
+    page = (
+        f"<p>{html.escape(invited)}</p>{mail.button(url, texts['button'])}"
+        f"<p>{linked}</p><p>{html.escape(texts['ignore'])}</p>"
+    )
     subject = texts["subject"].format(title=title)
-    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
+    msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=language)
+    await mail.send(settings, msg)
     logger.info("Invitation email sent")

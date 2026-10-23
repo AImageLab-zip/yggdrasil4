@@ -235,5 +235,6 @@ async def send_legal_notice(
     lines.append(texts["why"])
     text = "\n\n".join(lines) + "\n"
     page = "".join(f"<p>{html.escape(line)}</p>" for line in lines)
-    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
+    msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=locale)
+    await mail.send(settings, msg)
     logger.info("Legal notice sent", extra={"kind": kind})

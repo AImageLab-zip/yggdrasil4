@@ -183,3 +183,22 @@ async def test_the_instance_names_its_institution(
     plain = mail.message(settings, to="a@example.org", subject="S", text="Body\n", html="<p>B</p>")
     assert next(part.get_content() for part in plain.iter_parts()) == "Body\n"
     assert "AImageLab" not in plain.as_string()
+
+    # The HTML part is the fragment in the branded layout: wordmark, body, footer; still two parts.
+    branded = mail.message(
+        named, to="a@example.org", subject="S", text="Body\n", html="<p>Body</p>", locale="it"
+    )
+    assert [part.get_content_type() for part in branded.iter_parts()] == [
+        "text/plain",
+        "text/html",
+    ]
+    page = list(branded.iter_parts())[1].get_content()
+    assert page.startswith('<!doctype html><html lang="it">')
+    assert '#12715B">Yggdrasil</td>' in page
+    assert page.index("Yggdrasil</td>") < page.index("<p>Body</p>") < page.index("Modena</p>")
+    origin = named.web_origins[0]
+    assert f'<a href="{origin}"' in page
+    assert "<img" not in page and "src=" not in page
+    button = mail.button("https://example.org/?a=1&b=<2>", "Open <it>")
+    assert 'href="https://example.org/?a=1&amp;b=&lt;2&gt;"' in button
+    assert ">Open &lt;it&gt;</a>" in button

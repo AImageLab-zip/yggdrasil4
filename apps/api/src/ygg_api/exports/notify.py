@@ -29,12 +29,14 @@ TEXTS = catalog(
             "ready": "The export you started in the Yggdrasil project “{title}” is ready.",
             "copy": "Copy its download link on the project's Export page:",
             "deleted": "The archive is deleted on {expires}.",
+            "button": "Open the Export page",
         },
         "it": {
             "subject": "Esportazione pronta in {title}",
             "ready": "L'esportazione che hai avviato nel progetto Yggdrasil “{title}” è pronta.",
             "copy": "Copia il suo link di download nella pagina Esportazione del progetto:",
             "deleted": "L'archivio viene eliminato il {expires}.",
+            "button": "Apri la pagina Esportazione",
         },
     },
 )
@@ -67,12 +69,11 @@ async def send_ready_email(export_id: str) -> None:
     deleted = texts["deleted"].format(expires=expires)
     text = f"{ready}\n\n{texts['copy']} {page}\n{deleted}\n"
     body = (
-        f"<p>{html.escape(ready)}</p>"
+        f"<p>{html.escape(ready)}</p>{mail.button(page, texts['button'])}"
         f'<p>{html.escape(texts["copy"])} <a href="{html.escape(page)}">{html.escape(page)}</a>'
         f"</p><p>{html.escape(deleted)}</p>"
     )
     subject = texts["subject"].format(title=title)
-    await mail.send(
-        settings, mail.message(settings, to=email, subject=subject, text=text, html=body)
-    )
+    msg = mail.message(settings, to=email, subject=subject, text=text, html=body, locale=locale)
+    await mail.send(settings, msg)
     logger.info("Export-ready email sent")

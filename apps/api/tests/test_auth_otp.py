@@ -104,9 +104,11 @@ async def test_code_email_arrives_in_mailpit(
         message = (await mailpit.get(f"/message/{found['messages'][0]['ID']}")).json()
         await mailpit.request("DELETE", "/messages", json={"IDs": [message["ID"]]})
     assert message["Subject"] == "Yggdrasil sign-in code"
-    assert message["HTML"]
     match = re.search(r"\b(\d{8})\b", message["Text"])
     assert match is not None
+    # The HTML shows the code in its own box, in the branded layout.
+    assert f'letter-spacing:6px;color:#1A2321">{match.group(1)}</td>' in message["HTML"]
+    assert '<html lang="en">' in message["HTML"]
     response = await verify(client, email, match.group(1))
     assert response.status_code == 200, response.text
 

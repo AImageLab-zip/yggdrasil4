@@ -214,7 +214,8 @@ async def send_request_email(
             logger.info("Project request email dropped: the request no longer exists")
             return
     settings = get_settings()
-    texts = TEXTS[pick(locale, settings.default_locale)]
+    chosen = pick(locale, settings.default_locale)
+    texts = TEXTS[chosen]
     title = " ".join(project_title.split())  # No line breaks in headers.
     subject = texts[f"{kind}.subject"].format(title=title)
     opening = texts[f"{kind}.opening"].format(title=title)
@@ -225,7 +226,8 @@ async def send_request_email(
         paragraphs = (html.escape(p).replace("\n", "<br>") for p in message.split("\n\n"))
         page += "".join(f"<blockquote><p>{p}</p></blockquote>" for p in paragraphs)
     page += f"<p>{html.escape(texts['reply'])}</p>"
-    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
+    msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=chosen)
+    await mail.send(settings, msg)
     logger.info("Project request email sent", extra={"kind": kind})
 
 

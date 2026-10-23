@@ -35,6 +35,7 @@ TEXTS = catalog(
             "not-you": "If this was not you, tell your project admins at once and do not confirm "
             "a safety code you did not see yourself. Then check your account's signed-in "
             "devices:",
+            "button": "Check signed-in devices",
         },
         "it": {
             "subject": "Le tue chiavi Yggdrasil sono state sostituite",
@@ -48,6 +49,7 @@ TEXTS = catalog(
             "not-you": "Se non sei stato tu, avvisa subito gli amministratori dei tuoi progetti e "
             "non confermare un codice di sicurezza che non hai visto tu stesso. Poi controlla i "
             "dispositivi connessi al tuo account:",
+            "button": "Controlla i dispositivi connessi",
         },
     },
 )
@@ -78,7 +80,9 @@ async def send_keys_notice(user_id: str, replaced_at: str, started_over: bool) -
         f"<p>{html.escape(replaced)}</p><p>{html.escape(texts['you'])}</p>"
         f"<p>{html.escape(texts['not-you'])} "
         f'<a href="{html.escape(url)}">{html.escape(url)}</a></p>'
+        f"{mail.button(url, texts['button'])}"
     )
     subject = texts["subject"]
-    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
+    msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=locale)
+    await mail.send(settings, msg)
     logger.info("Keys notice sent")

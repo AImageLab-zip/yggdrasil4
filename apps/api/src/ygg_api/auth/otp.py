@@ -154,17 +154,14 @@ async def send_otp_email(
         logger.info("Sign-in code not sent: no account", extra={"purpose": purpose})
         return
     code = open_code(settings, to, purpose, sealed_code)
-    texts = TEXTS[pick(account.locale if account else None, locale, settings.default_locale)]
+    chosen = pick(account.locale if account else None, locale, settings.default_locale)
+    texts = TEXTS[chosen]
     subject, intro = texts[f"{purpose}.subject"], texts[f"{purpose}.intro"]
     outro = texts[f"{purpose}.outro"].format(minutes=settings.otp_ttl_seconds // 60)
     text = f"{intro}\n\n    {code}\n\n{outro}\n"
-    html = (
-        f"<p>{intro}</p>"
-        f'<p style="font-size:24px;font-family:monospace;letter-spacing:4px">'
-        f"<strong>{code}</strong></p>"
-        f"<p>{outro}</p>"
-    )
-    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=html))
+    html = f"<p>{intro}</p>{mail.code(code)}<p>{outro}</p>"
+    msg = mail.message(settings, to=to, subject=subject, text=text, html=html, locale=chosen)
+    await mail.send(settings, msg)
     logger.info("Code email sent", extra={"purpose": purpose})
 
 
