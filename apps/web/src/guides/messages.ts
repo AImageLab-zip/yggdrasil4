@@ -450,13 +450,12 @@ const pageTours = defineMessages({
   },
   "guide.console.projects.table": {
     id: "guide.console.projects.table",
-    defaultMessage:
-      "Every project with its usage, quotas and recovery state. Plaintext metadata only.",
+    defaultMessage: "Every project with its usage and quotas. Plaintext metadata only.",
   },
   "guide.console.projects.filter": {
     id: "guide.console.projects.filter",
     defaultMessage:
-      "Filter by title, slug or status; sort by any column. The server pages the table.",
+      "Filter by title, slug or status; sort by any column. The server pages the table: choose the rows per page under it.",
   },
   "guide.console.projects.requests": {
     id: "guide.console.projects.requests",

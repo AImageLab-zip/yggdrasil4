@@ -122,6 +122,26 @@ test("deleting a project crypto-shreds it and removes it from the table", async 
   await expect(
     page.locator('[data-guide="console-audit-row"]', { hasText: "project.delete" }).first(),
   ).toBeVisible();
+
+  // A page at a time, 25 rows unless this browser chose another size.
+  const rows = page.locator('[data-guide="console-audit-row"]');
+  const pager = page.getByRole("navigation", { name: "Pages of events" });
+  const size = pager.getByRole("button", { name: /Rows per page/ });
+  await expect(pager.getByText("Page 1", { exact: true })).toBeVisible();
+  expect(await rows.count()).toBeLessThanOrEqual(25);
+  await size.click();
+  await page.getByRole("option", { name: "50" }).click();
+  await page.reload();
+  await expect(size).toContainText("50");
+  const next = pager.getByRole("button", { name: "Next" });
+  if (await next.isEnabled()) {
+    const newest = await rows.first().textContent();
+    await next.click();
+    await expect(pager.getByText("Page 2", { exact: true })).toBeVisible();
+    await expect(rows.first()).not.toHaveText(newest ?? "");
+    await pager.getByRole("button", { name: "Previous" }).click();
+    await expect(rows.first()).toHaveText(newest ?? "");
+  }
 });
 
 test("console pages have no axe violations", async ({ page }) => {
@@ -370,13 +390,17 @@ test("the projects table pages on the server", async ({ page }) => {
   await expect(range).toBeVisible();
   const total = Number((await range.textContent())?.split(" of ")[1]?.replace(/\D/g, ""));
   const rows = page.locator('[data-guide="console-project-row"]');
-  await expect(rows).toHaveCount(Math.min(total, 50));
-  if (total > 50) {
+  await expect(rows).toHaveCount(Math.min(total, 25));
+  if (total > 25) {
     await page.getByRole("button", { name: "Next" }).click();
-    await expect(page.getByText(/^51–/)).toBeVisible();
+    await expect(page.getByText(/^26–/)).toBeVisible();
     await page.getByRole("button", { name: "Previous" }).click();
     await expect(page.getByText(/^1–/)).toBeVisible();
   }
+  // Another size starts again from the first page.
+  await page.getByRole("button", { name: /Rows per page/ }).click();
+  await page.getByRole("option", { name: "100" }).click();
+  await expect(rows).toHaveCount(Math.min(total, 100));
   // Sorting asks the server again, from the first page.
   await page.getByRole("columnheader", { name: "Storage" }).click();
   await expect(page.getByRole("columnheader", { name: "Storage" })).toHaveAttribute(

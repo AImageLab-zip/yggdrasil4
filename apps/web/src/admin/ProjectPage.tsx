@@ -16,7 +16,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
@@ -26,10 +26,14 @@ import { TOURS } from "../guides/tours.ts";
 import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
-import { type AdminProjectDetail, adminProjectQuery, projectAuditQuery } from "./data.ts";
+import {
+  type AdminProject,
+  type AdminProjectDetail,
+  adminProjectQuery,
+  projectAuditQuery,
+} from "./data.ts";
 import { formatBytes, formatWhen } from "./format.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
-import { RecoveryCell } from "./ProjectsPage.tsx";
 
 const route = getRouteApi("/app/admin/projects/$projectId");
 
@@ -555,6 +559,35 @@ function Audit({ project }: { project: AdminProjectDetail }) {
         guide="console-project-audit"
       />
     </div>
+  );
+}
+
+const notKeyed = defineMessage({
+  id: "admin.projects.notKeyed",
+  defaultMessage: "Re-share: not keyed yet",
+});
+
+const recoveryMessage = defineMessage<{ count: number }>({
+  id: "admin.projects.recoveryState",
+  defaultMessage:
+    "Re-share: {count, plural, =0 {no admin holds the key} one {# admin holds the key} other {# admins hold the key}}",
+});
+
+/** Re-share needs an admin who holds the key; fewer than two leaves no spare. */
+function RecoveryCell({ project }: { project: AdminProject }) {
+  const count = project.recovery.adminsWithKey;
+  if (project.epoch === 0) {
+    return (
+      <Badge data-guide="recovery-state">
+        <FormattedMessage {...notKeyed} />
+      </Badge>
+    );
+  }
+  return (
+    <Badge tone={count < 2 ? "warn" : "neutral"} data-guide="recovery-state">
+      {count < 2 && <TriangleAlert aria-hidden />}
+      <FormattedMessage {...recoveryMessage} values={{ count }} />
+    </Badge>
   );
 }
 

@@ -60,17 +60,18 @@ export function AuditTable({
   label,
   events,
   names = new Map(),
-  hasMore,
+  hasMore = false,
   loadMore,
-  loadingMore,
+  loadingMore = false,
   guide,
 }: {
   label: string;
   events: readonly AuditRow[];
   names?: ReadonlyMap<string, string>;
-  hasMore: boolean;
-  loadMore: () => void;
-  loadingMore: boolean;
+  /** A "Load more" button under the table (a project's chain); pages have their own pager. */
+  hasMore?: boolean;
+  loadMore?: () => void;
+  loadingMore?: boolean;
   guide: string;
 }) {
   const intl = useIntl();
@@ -122,7 +123,7 @@ export function AuditTable({
           </TableBody>
         </Table>
       </div>
-      {hasMore && (
+      {hasMore && loadMore && (
         <Button className="self-start" onPress={loadMore} isPending={loadingMore}>
           <FormattedMessage {...messages.more} />
         </Button>

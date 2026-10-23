@@ -40,10 +40,9 @@ export interface ProjectTableView {
   readonly sort: ProjectSort;
   readonly order: "asc" | "desc";
   readonly page: number;
+  /** Rows on one page (the console's rows-per-page select). */
+  readonly pageSize: number;
 }
-
-/** Rows on one page of the projects table. */
-export const PROJECT_PAGE = 50;
 
 /** One page of the projects table with its usage figures and the total that matches. */
 export function adminProjectsQuery(view: ProjectTableView) {
@@ -57,8 +56,8 @@ export function adminProjectsQuery(view: ProjectTableView) {
             query: {
               sort: view.sort,
               order: view.order,
-              offset: view.page * PROJECT_PAGE,
-              limit: PROJECT_PAGE,
+              offset: view.page * view.pageSize,
+              limit: view.pageSize,
               ...(q && { q }),
               ...(view.status !== "all" && { status: [view.status] }),
             },
@@ -107,24 +106,31 @@ export const healthQuery = queryOptions({
 
 /** Chains list newest first; the next page holds the events before the last one shown. */
 function olderThan(page: ChainEvent[]): number | undefined {
-  const last = page[page.length - 1];
-  return page.length < AUDIT_PAGE || !last || last.seq <= 1 ? undefined : last.seq;
+  return nextBefore(page, AUDIT_PAGE);
 }
 
-/** The instance chain, newest first, a page at a time. */
-export const instanceAuditQuery = infiniteQueryOptions({
-  queryKey: ["admin", "audit", "instance"],
-  queryFn: async ({ pageParam }: { pageParam: number | undefined }) =>
-    unwrap(
-      await api.GET("/v1/admin/audit", {
-        params: {
-          query: { order: "desc", limit: AUDIT_PAGE, ...(pageParam && { before: pageParam }) },
-        },
-      }),
-    ),
-  initialPageParam: undefined as number | undefined,
-  getNextPageParam: olderThan,
-});
+/**
+ * One page of the instance chain, newest first: `size` events before `before` (the newest
+ * without it). The page after it starts before its last event.
+ */
+export function instanceAuditQuery(size: number, before: number | undefined) {
+  return queryOptions({
+    queryKey: ["admin", "audit", "instance", { size, before }],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/admin/audit", {
+          params: { query: { order: "desc", limit: size, ...(before && { before }) } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Where the page after `page` of a chain read `size` events at a time starts, if any. */
+export function nextBefore(page: readonly ChainEvent[], size: number): number | undefined {
+  const last = page[page.length - 1];
+  return page.length < size || !last || last.seq <= 1 ? undefined : last.seq;
+}
 
 /** A project's chain without encrypted reasons (also for deleted projects), newest first. */
 export function projectAuditQuery(projectId: string) {

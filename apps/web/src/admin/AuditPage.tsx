@@ -1,11 +1,12 @@
-import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
-import { instanceAuditQuery, projectSlugsQuery } from "./data.ts";
+import { instanceAuditQuery, nextBefore, projectSlugsQuery } from "./data.ts";
+import { Pager, type PageSize, usePageSize } from "./Pager.tsx";
 
 const messages = defineMessages({
   heading: { id: "admin.auditPage.heading", defaultMessage: "Audit log" },
@@ -16,23 +17,38 @@ const messages = defineMessages({
   },
   label: { id: "admin.auditPage.label", defaultMessage: "The instance audit chain" },
   loading: { id: "admin.auditPage.loading", defaultMessage: "Loading events…" },
+  pages: { id: "admin.auditPage.pages", defaultMessage: "Pages of events" },
 });
 
-/** The instance audit chain, a page at a time, and its export (spec §13). */
+/**
+ * The instance audit chain, a page at a time, and its export (spec §13). The chain pages by
+ * cursor: each page starts before the last event of the one above it, so Previous goes back
+ * through the cursors already seen.
+ */
 export function AdminAuditPage() {
   usePageGuide(TOURS["console.audit"]);
   const intl = useIntl();
-  const chain = useInfiniteQuery(instanceAuditQuery);
-  const events = useMemo(() => chain.data?.pages.flat() ?? [], [chain.data]);
+  const [size, setSize] = usePageSize("audit");
+  // The `before` cursor of every page from the newest to the one shown.
+  const [cursors, setCursors] = useState<readonly (number | undefined)[]>([undefined]);
+  const page = cursors.length - 1;
+  const chain = useQuery(instanceAuditQuery(size, cursors[page]));
+  const events = chain.data ?? [];
+  const next = chain.isPlaceholderData ? undefined : nextBefore(events, size);
   // Objects of instance events are mostly projects: name them by slug while they exist, with
   // one lookup per page of events (not the whole projects table).
-  const slugs = useQueries({
-    queries: (chain.data?.pages ?? []).map((page) =>
-      projectSlugsQuery(page.flatMap((event) => (event.objectId ? [event.objectId] : []))),
-    ),
-    combine: (results) => results.map((result) => result.data),
-  });
-  const names = new Map(slugs.flatMap((found) => (found ? [...found] : [])));
+  const slugs = useQuery(
+    projectSlugsQuery(events.flatMap((event) => (event.objectId ? [event.objectId] : []))),
+  );
+  const names = slugs.data ?? new Map<string, string>();
+  const choose = (value: PageSize) => {
+    setSize(value);
+    setCursors([undefined]);
+  };
+  const go = (to: number) => {
+    if (to < page) setCursors(cursors.slice(0, to + 1));
+    else if (next !== undefined) setCursors([...cursors, next]);
+  };
   return (
     <section className="flex flex-col gap-3" aria-labelledby="admin-audit">
       <h2 id="admin-audit" className="text-lg font-semibold">
@@ -53,15 +69,23 @@ export function AdminAuditPage() {
         </p>
       )}
       {chain.data && (
-        <AuditTable
-          label={intl.formatMessage(messages.label)}
-          events={events}
-          names={names}
-          hasMore={chain.hasNextPage}
-          loadMore={() => void chain.fetchNextPage()}
-          loadingMore={chain.isFetchingNextPage}
-          guide="console-instance-audit"
-        />
+        <>
+          <AuditTable
+            label={intl.formatMessage(messages.label)}
+            events={events}
+            names={names}
+            guide="console-instance-audit"
+          />
+          <Pager
+            label={intl.formatMessage(messages.pages)}
+            page={page}
+            hasNext={next !== undefined}
+            onPage={go}
+            size={size}
+            onSize={choose}
+            guide="console-audit-pages"
+          />
+        </>
       )}
     </section>
   );

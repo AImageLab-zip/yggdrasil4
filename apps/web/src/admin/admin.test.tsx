@@ -10,7 +10,7 @@ import {
   adminProjectsQuery,
   filterRequests,
   isOpen,
-  PROJECT_PAGE,
+  nextBefore,
   type ProjectRequest,
   projectSlugsQuery,
   SLUG_PATTERN,
@@ -18,12 +18,19 @@ import {
   statusActions,
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
+import { DEFAULT_PAGE_SIZE, storedPageSize, usePageSize } from "./Pager.tsx";
 
 afterEach(cleanup);
 
 describe("projects table", () => {
   it("asks the server for one page, trimmed filters in the key", () => {
-    const view = { text: "  glioma ", status: "all", sort: "storage", order: "desc" } as const;
+    const view = {
+      text: "  glioma ",
+      status: "all",
+      sort: "storage",
+      order: "desc",
+      pageSize: 25,
+    } as const;
     const first = adminProjectsQuery({ ...view, page: 0 });
     const third = adminProjectsQuery({ ...view, page: 2 });
     expect(first.queryKey).toEqual([
@@ -33,13 +40,40 @@ describe("projects table", () => {
       { ...view, text: "glioma", page: 0 },
     ]);
     expect(third.queryKey).not.toEqual(first.queryKey);
-    expect(PROJECT_PAGE).toBe(50);
+    expect(adminProjectsQuery({ ...view, page: 0, pageSize: 50 }).queryKey).not.toEqual(
+      first.queryKey,
+    );
   });
 
   it("looks project slugs up once per set of IDs", () => {
     const a = "00000000-0000-7000-8000-00000000000a";
     const b = "00000000-0000-7000-8000-00000000000b";
     expect(projectSlugsQuery([b, a, b]).queryKey).toEqual(projectSlugsQuery([a, b]).queryKey);
+  });
+});
+
+describe("console paging", () => {
+  afterEach(() => localStorage.clear());
+
+  it("starts at 25 rows and remembers a chosen size per table", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    expect(DEFAULT_PAGE_SIZE).toBe(25);
+    expect(storedPageSize("projects")).toBe(25);
+    const { result } = renderHook(() => usePageSize("projects"));
+    act(() => result.current[1](100));
+    expect(result.current[0]).toBe(100);
+    expect(storedPageSize("projects")).toBe(100);
+    expect(storedPageSize("audit")).toBe(25);
+    localStorage.setItem("ygg-console-page-size-audit", "7");
+    expect(storedPageSize("audit")).toBe(25);
+  });
+
+  it("pages a chain before the last event of a full page only", () => {
+    const events = (seqs: number[]) => seqs.map((seq) => ({ seq }) as never);
+    expect(nextBefore(events([10, 9]), 2)).toBe(9);
+    expect(nextBefore(events([10]), 2)).toBeUndefined();
+    expect(nextBefore(events([2, 1]), 2)).toBeUndefined();
+    expect(nextBefore([], 2)).toBeUndefined();
   });
 });
 
@@ -209,14 +243,7 @@ describe("the instance audit table (WP-107)", () => {
     render(
       <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages}>
-          <AuditTable
-            label="Audit"
-            events={[event as never]}
-            hasMore={false}
-            loadMore={() => undefined}
-            loadingMore={false}
-            guide="audit"
-          />
+          <AuditTable label="Audit" events={[event as never]} guide="audit" />
         </IntlProvider>
       </QueryClientProvider>,
     );

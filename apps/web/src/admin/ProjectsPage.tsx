@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
-  Badge,
-  Button,
   Cell,
   Column,
   Meter,
@@ -14,7 +12,6 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { SortDescriptor } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -25,11 +22,11 @@ import { StatusBadge, statusMessages } from "../projects/ProjectBadges.tsx";
 import {
   type AdminProject,
   adminProjectsQuery,
-  PROJECT_PAGE,
   type ProjectSort,
   type ProjectStatus,
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
+import { Pager, usePageSize } from "./Pager.tsx";
 import { TermsNotice } from "./TermsNotice.tsx";
 import { useSettled } from "./UsersPage.tsx";
 
@@ -47,14 +44,9 @@ const messages = defineMessages({
   annotations: { id: "admin.projects.annotations", defaultMessage: "Annotations" },
   members: { id: "admin.projects.members", defaultMessage: "Members" },
   lastActivity: { id: "admin.projects.lastActivity", defaultMessage: "Last activity" },
-  jobsFailed: { id: "admin.projects.jobsFailed", defaultMessage: "Failed jobs (7 days)" },
-  recovery: { id: "admin.projects.recovery", defaultMessage: "Recovery" },
   none: { id: "admin.projects.none", defaultMessage: "No projects match." },
   never: { id: "admin.projects.never", defaultMessage: "Never" },
-  notKeyed: { id: "admin.projects.notKeyed", defaultMessage: "Re-share: not keyed yet" },
   pages: { id: "admin.projects.pages", defaultMessage: "Pages of projects" },
-  previous: { id: "admin.projects.previous", defaultMessage: "Previous" },
-  next: { id: "admin.projects.next", defaultMessage: "Next" },
 });
 
 const storageOf = defineMessage<{ used: string; quota: string }>({
@@ -71,17 +63,6 @@ const rangeShown = defineMessage<{ first: number; last: number; total: number }>
   id: "admin.projects.rangeShown",
   defaultMessage:
     "{first, number}–{last, number} of {total, plural, one {# project} other {# projects}}",
-});
-
-const pageOf = defineMessage<{ page: number; pages: number }>({
-  id: "admin.projects.pageOf",
-  defaultMessage: "Page {page, number} of {pages, number}",
-});
-
-export const recoveryMessage = defineMessage<{ count: number }>({
-  id: "admin.projects.recoveryState",
-  defaultMessage:
-    "Re-share: {count, plural, =0 {no admin holds the key} one {# admin holds the key} other {# admins hold the key}}",
 });
 
 const STATUSES: readonly ProjectStatus[] = [
@@ -120,24 +101,6 @@ function StorageCell({ project }: { project: AdminProject }) {
   );
 }
 
-/** Re-share needs an admin who holds the key; fewer than two leaves no spare. */
-export function RecoveryCell({ project }: { project: AdminProject }) {
-  const count = project.recovery.adminsWithKey;
-  if (project.epoch === 0) {
-    return (
-      <Badge data-guide="recovery-state">
-        <FormattedMessage {...messages.notKeyed} />
-      </Badge>
-    );
-  }
-  return (
-    <Badge tone={count < 2 ? "warn" : "neutral"} data-guide="recovery-state">
-      {count < 2 && <TriangleAlert aria-hidden />}
-      <FormattedMessage {...recoveryMessage} values={{ count }} />
-    </Badge>
-  );
-}
-
 /**
  * Every project with its usage, sortable and filterable (spec §13). The server filters, sorts
  * and pages (WP-75), so the table stays fast with thousands of projects.
@@ -149,9 +112,11 @@ export function AdminProjectsPage() {
   const [status, setStatus] = useState<ProjectStatus | "all">("all");
   const [sort, setSort] = useState<SortDescriptor>({ column: "title", direction: "ascending" });
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = usePageSize("projects");
   const settled = useSettled(text, SEARCH_DELAY_MS);
-  // A new filter or order starts again from the first page.
+  // A new filter, order or page size starts again from the first page.
   const view = {
+    pageSize,
     text: settled,
     status,
     sort: sort.column as SortKey,
@@ -166,7 +131,7 @@ export function AdminProjectsPage() {
   const projects = useQuery(adminProjectsQuery({ ...view, page }));
   const rows = projects.data?.items ?? [];
   const total = projects.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PROJECT_PAGE));
+  const pages = Math.max(1, Math.ceil(total / pageSize));
   const number = (value: number) => intl.formatNumber(value);
 
   return (
@@ -207,8 +172,8 @@ export function AdminProjectsPage() {
             <FormattedMessage
               {...rangeShown}
               values={{
-                first: total ? page * PROJECT_PAGE + 1 : 0,
-                last: page * PROJECT_PAGE + rows.length,
+                first: total ? page * pageSize + 1 : 0,
+                last: page * pageSize + rows.length,
                 total,
               }}
             />
@@ -257,12 +222,6 @@ export function AdminProjectsPage() {
               </Column>
               <Column id="lastActivity" allowsSorting>
                 {intl.formatMessage(messages.lastActivity)}
-              </Column>
-              <Column id="jobsFailed" allowsSorting className="text-end">
-                {intl.formatMessage(messages.jobsFailed)}
-              </Column>
-              <Column id="recovery" allowsSorting>
-                {intl.formatMessage(messages.recovery)}
               </Column>
             </TableHeader>
             <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.none)}>
@@ -318,38 +277,23 @@ export function AdminProjectsPage() {
                         })
                       : intl.formatMessage(messages.never)}
                   </Cell>
-                  <Cell
-                    className={`text-end font-mono tabular-nums ${project.usage.jobsFailed7d > 0 ? "text-error-fg" : ""}`}
-                  >
-                    {number(project.usage.jobsFailed7d)}
-                  </Cell>
-                  <Cell>
-                    <RecoveryCell project={project} />
-                  </Cell>
                 </Row>
               )}
             </TableBody>
           </Table>
         </div>
       )}
-      {pages > 1 && (
-        <nav
-          aria-label={intl.formatMessage(messages.pages)}
-          className="flex items-center justify-end gap-2"
-          data-guide="console-projects-pages"
-        >
-          <Button onPress={() => setPage(page - 1)} isDisabled={page === 0}>
-            <ChevronLeft aria-hidden />
-            <FormattedMessage {...messages.previous} />
-          </Button>
-          <span className="text-xs text-fg-muted">
-            <FormattedMessage {...pageOf} values={{ page: page + 1, pages }} />
-          </span>
-          <Button onPress={() => setPage(page + 1)} isDisabled={page + 1 >= pages}>
-            <FormattedMessage {...messages.next} />
-            <ChevronRight aria-hidden />
-          </Button>
-        </nav>
+      {projects.data && (
+        <Pager
+          label={intl.formatMessage(messages.pages)}
+          page={page}
+          pages={pages}
+          hasNext={page + 1 < pages}
+          onPage={setPage}
+          size={pageSize}
+          onSize={setPageSize}
+          guide="console-projects-pages"
+        />
       )}
     </section>
   );
