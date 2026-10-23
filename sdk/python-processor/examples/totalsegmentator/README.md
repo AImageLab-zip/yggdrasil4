@@ -60,7 +60,7 @@ On the development stack (`make dev-up`, `make seed`, and the API on :8000 with 
      --parameters '{"fast": true, "device": "cpu"}'
    ```
 
-5. **Run.** Process one job, then exit. `--network host` reaches the API and Garage on 127.0.0.1:
+5. **Run.** Process one job, then exit. `--network host` reaches the API and RustFS on 127.0.0.1:
 
    ```bash
    docker run --rm --network host --user "$(id -u):$(id -g)" \

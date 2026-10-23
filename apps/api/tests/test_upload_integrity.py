@@ -1,5 +1,5 @@
 # ruff: noqa: F811  (pytest fixtures imported from test_data share their parameters' names)
-"""Upload integrity (WP-39, review findings M6, L5, L6 and L21), against the compose Garage.
+"""Upload integrity (WP-39, review findings M6, L5, L6 and L21), against the compose RustFS.
 
 A presigned upload URL stores exactly the bytes its asset row declares, once; only the member who
 reserved a pending asset can get URLs for it; aborted and abandoned uploads do not hold quota for

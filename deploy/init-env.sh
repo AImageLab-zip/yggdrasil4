@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Creates deploy/.env from .env.example, and deploy/secrets/ with fresh random secrets: the
-# database password, the OTP pepper, Garage's RPC secret and admin token, the API's S3 secret
-# key (the S3 access key ID, which every presigned URL shows, goes in .env) and the token of the
-# hosting server's export worker (which runs by default; YGG_EXPORT_WORKER_REPLICAS=0 in .env
+# database password, the OTP pepper, the API's S3 secret key (the bundled RustFS's root key; the
+# S3 access key ID, which every presigned URL shows, goes in .env), Garage's RPC secret and admin
+# token (used with deploy/compose.garage.yml only) and the token of the hosting server's export
+# worker (which runs by default; YGG_EXPORT_WORKER_REPLICAS=0 in .env
 # turns it off). Empty smtp_password and metrics_token files are created for the operator to
 # fill in when needed. Refuses to overwrite an existing file, since the secrets of a running
 # instance must not change (a new S3 key or database password would lock the API out of its own
@@ -36,6 +37,12 @@ if [[ "${1:-}" == "--missing" ]]; then
   umask 077
   added_secrets
   echo "init-env: $secrets/ holds every secret this release needs"
+  # The owner's decision of 22 Oct 2026: RustFS replaced Garage as the bundled store.
+  if [[ -e "$secrets/garage_rpc_secret" ]]; then
+    echo "init-env: RustFS is now the bundled object store. An instance that ran on Garage keeps" \
+      "it: add -f deploy/compose.garage.yml to every docker compose command (install guide," \
+      "Upgrades); without it, migrate refuses to start on an empty RustFS"
+  fi
   # Since the owner's decision on WP-54f the export worker is no longer behind a profile.
   echo "init-env: the hosting server's export worker runs by default; to keep it off, set" \
     "YGG_EXPORT_WORKER_REPLICAS=0 in deploy/.env (COMPOSE_PROFILES=export-worker is no longer needed)"
@@ -53,6 +60,8 @@ for path in "$target" "$secrets"; do
 done
 
 umask 077
+# Garage's key format (GK and 24 hex digits), which RustFS and other stores accept as well, so
+# compose.garage.yml works with it too.
 sed -e "s|^YGG_S3_ACCESS_KEY_ID=.*|YGG_S3_ACCESS_KEY_ID=GK$(hex 12)|" \
   "$deploy_dir/.env.example" > "$target"
 

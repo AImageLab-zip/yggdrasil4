@@ -19,7 +19,7 @@ The hosting server's own worker (the `export-worker` service of deploy/compose.y
 the API with the instance token, acting for every registration of those keys (``.bundled``).
 
     ygg-export-worker bundled --url http://api:8000 --token-file /run/secrets/export_worker_token \
-        --state-dir /state [--storage-endpoint http://garage:3900]
+        --state-dir /state [--storage-endpoint http://rustfs:9000]
     ygg-export-worker health --state-dir /state
 """
 
@@ -341,7 +341,7 @@ def build_parser() -> argparse.ArgumentParser:
     bundled.add_argument(
         "--storage-endpoint",
         help="send presigned storage requests here, keeping their Host "
-        "(YGG_EXPORT_WORKER_STORAGE_ENDPOINT; e.g. http://garage:3900 inside Compose)",
+        "(YGG_EXPORT_WORKER_STORAGE_ENDPOINT; e.g. http://rustfs:9000 inside Compose)",
     )
     bundled.add_argument("--wait", type=int, help="seconds a claim waits for an export (0-60; 30)")
     bundled.add_argument("--once", action="store_true", help="exit after one export")

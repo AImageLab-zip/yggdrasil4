@@ -1,5 +1,6 @@
-# Garage configuration for local development only: one node, replication
-# factor 1, fixed secrets. Production configuration lives elsewhere (WP-36).
+# Garage configuration for local development only (compose.dev.yml, profile
+# garage, `make test-garage`): one node, replication factor 1, fixed secrets.
+# Production configuration: garage.prod.toml (deploy/compose.garage.yml).
 
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"
@@ -13,3 +14,8 @@ rpc_secret = "cec9048f94a81d692c03bf9c85290c65c4f74c22565ebd1dc2c95e1f9b21d850"
 [s3_api]
 s3_region = "garage"
 api_bind_addr = "[::]:3900"
+
+# The admin API, for test_garage.py (`make test-garage` sets YGG_TEST_GARAGE_ADMIN_*).
+[admin]
+api_bind_addr = "[::]:3903"
+admin_token = "dev-only-garage-admin-token"

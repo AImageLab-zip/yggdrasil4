@@ -1,5 +1,5 @@
 """The superadmin console's backend: usage, health, actions, crypto-shredding, purges, audit
-export and metrics (WP-32), against the compose Postgres, Garage and Mailpit."""
+export and metrics (WP-32), against the compose Postgres, RustFS and Mailpit."""
 
 import json
 import os

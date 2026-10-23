@@ -1,5 +1,5 @@
 """Who may delete a derived asset, and what keeps a referenced one alive (WP-40, review finding
-M7), against the compose Postgres and Garage."""
+M7), against the compose Postgres and RustFS."""
 
 import asyncio
 import uuid

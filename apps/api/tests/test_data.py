@@ -1,4 +1,4 @@
-"""The data hierarchy and encrypted storage, against the compose Postgres and Garage."""
+"""The data hierarchy and encrypted storage, against the compose Postgres and RustFS."""
 
 import asyncio
 import hashlib

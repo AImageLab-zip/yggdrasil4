@@ -23,15 +23,15 @@ The `example.org` names on this page are placeholders: use your own.
 
 | Service | Role |
 | --- | --- |
-| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` and export links (`/x/…`) to the API and the storage host to Garage (or to [another S3 service](#external-s3)). Sets the security headers below. |
+| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` and export links (`/x/…`) to the API and the storage host to RustFS (or to Garage, or to [another S3 service](#external-s3)). Sets the security headers below. |
 | `api` | FastAPI server: metadata, wrapped keys, presigned storage URLs, sign-in. Never sees plaintext data. |
 | `worker` | Background jobs: emails, expired processor leases, session clean-up, storage of deleted projects. |
-| `migrate` | Runs on every start: database migrations, then the API's key and the bucket (`YGG_S3_BUCKET`) on Garage (through Garage's admin API); then the bucket's CORS and lifecycle rules. The encrypted files live under `p/`, export archives under `exports/`, where every object expires after at most 34 days, a backstop behind the deletion at each export's expiry. Then it exits. |
+| `migrate` | Runs on every start: database migrations, then the bucket (`YGG_S3_BUCKET`) if it is missing, then its CORS and lifecycle rules. It never creates the bucket while the database lists stored files: storage that lacks them is the wrong one, so it stops instead (see [Upgrades](#upgrades)). The encrypted files live under `p/`, export archives under `exports/`, where every object expires after at most 34 days, a backstop behind the deletion at each export's expiry. Then it exits. |
 | `postgres` | PostgreSQL 17: projects, members, encrypted index rows and the audit log. |
-| `garage` | [Garage](https://garagehq.deuxfleurs.fr), single node: the encrypted files, and export archives until they expire. |
+| `rustfs` | [RustFS](https://rustfs.com), single node: the encrypted files, and export archives until they expire. Its key is the API's S3 key. [Garage](#garage) can take its place. |
 | `export-worker` | The hosting server's export worker (see [Export worker](#export-worker)), which decrypts what project admins grant it and packages it into `exports/`. On by default; you can turn it off. |
 
-The database and Garage sit on an internal network with no route out. Every container runs without Linux capabilities, cannot gain privileges, and has a read-only root filesystem; only Garage runs as root (its image has no other user), and Caddy binds ports 80 and 443 as an ordinary user. No container has a secret in its environment, where `docker inspect` would show it: secrets are files (see [Configure](#3-configure)). Garage's admin API listens on a socket only `migrate` mounts, and Caddy's admin API is off. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the address Caddy received; [Client addresses](#client-addresses) explains how to make that the client's.
+The database and storage sit on an internal network with no route out. Every container runs without Linux capabilities, cannot gain privileges, and has a read-only root filesystem; none runs as root (except Garage, if you choose it: its image has no other user), and Caddy binds ports 80 and 443 as an ordinary user. No container has a secret in its environment, where `docker inspect` would show it: secrets are files (see [Configure](#3-configure)). RustFS's web console is off, and Caddy's admin API is off. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the address Caddy received; [Client addresses](#client-addresses) explains how to make that the client's.
 
 ### Client addresses
 
@@ -90,7 +90,7 @@ Then edit `deploy/.env` (its comments explain every line):
 - `YGG_PROJECT_REQUESTS`: `false` if the instance takes no project requests. The public form and its link disappear, and superadmins create projects themselves.
 - `YGG_TOMBSTONE_RETENTION_DAYS` and `YGG_PROJECT_REQUEST_RETENTION_DAYS`: retention periods, 90 and 365 days by default. Deleted rows are kept as tombstones with their encrypted metadata, so members' apps learn of deletions; handled project requests keep the requester's name, institution and email. A daily job deletes them that many days after the deletion or the decision; an app that last synced before then lists the project again in full. `0`, or the variable set to an empty value, keeps them for good. Your privacy notice states these periods: if you change them, change it too.
 
-`init-env.sh` writes the secrets as files in `deploy/secrets/`: the database password (`postgres_password`), the sign-in code pepper (`auth_pepper`), the API's S3 secret key (`s3_secret_access_key`; its ID is `YGG_S3_ACCESS_KEY_ID` in `deploy/.env`), and Garage's RPC secret and admin token. It also writes `export_worker_token`, which the [export worker](#export-worker) and the API share. It creates two empty files for you to fill in if you need them: `smtp_password`, and `metrics_token` (at least 32 characters; lets Prometheus scrape `http://api:8000/metrics` on the compose network). Compose mounts each file into the containers that need it, under `/run/secrets/`, so no secret appears in a container's environment. The directory is open to its owner only (mode 700) and the files are readable by all (mode 644), because each container reads them under its own user: keep the directory's mode, or move it elsewhere and set `YGG_SECRETS_DIR`. Never change a secret on a running instance: the S3 key and the database password lock the API out of its own data if they change. Back up `deploy/.env` and `deploy/secrets/` (see [Backups](#backups)).
+`init-env.sh` writes the secrets as files in `deploy/secrets/`: the database password (`postgres_password`), the sign-in code pepper (`auth_pepper`), the API's S3 secret key (`s3_secret_access_key`; its ID is `YGG_S3_ACCESS_KEY_ID` in `deploy/.env`; RustFS takes both as its own key), and Garage's RPC secret and admin token (used only if you [choose Garage](#garage)). It also writes `export_worker_token`, which the [export worker](#export-worker) and the API share. It creates two empty files for you to fill in if you need them: `smtp_password`, and `metrics_token` (at least 32 characters; lets Prometheus scrape `http://api:8000/metrics` on the compose network). Compose mounts each file into the containers that need it, under `/run/secrets/`, so no secret appears in a container's environment. The directory is open to its owner only (mode 700) and the files are readable by all (mode 644), because each container reads them under its own user: keep the directory's mode, or move it elsewhere and set `YGG_SECRETS_DIR`. Never change a secret on a running instance: the S3 key and the database password lock the API out of its own data if they change. Back up `deploy/.env` and `deploy/secrets/` (see [Backups](#backups)).
 
 Every API setting, with its default, is documented in <a href={sourceFile("apps/api/src/ygg_api/settings.py")}><code>apps/api/src/ygg_api/settings.py</code></a>; `deploy/compose.yml` passes the ones an instance needs.
 
@@ -142,15 +142,25 @@ An entry is an offer, not a verification. It holds no keys and reaches no data: 
 
 ## Storage
 
-The bundled Garage runs as one node with one copy of every object, on the `garage-data` and `garage-meta` volumes of this machine. Its configuration is `deploy/garage/garage.prod.toml`: LMDB metadata with snapshots every six hours, writes synced to disk, no compression (every object is ciphertext).
+The bundled [RustFS](https://rustfs.com) runs as one node with one copy of every object, on the `rustfs-data` volume of this machine. Its key is the API's (`YGG_S3_ACCESS_KEY_ID` and `deploy/secrets/s3_secret_access_key`); `migrate` creates the bucket on the first start and sets its rules on every start. Only its S3 port listens: its web console and update check are off. CI runs the API's tests and the smoke suite on it.
 
-For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide.
+For redundancy, back the bucket up to another site (below), or run a RustFS cluster following RustFS's own guide and use it as an [external S3 service](#external-s3).
+
+### Garage
+
+[Garage](https://garagehq.deuxfleurs.fr) was the bundled store until October 2026 and stays supported: CI runs the API's tests and the smoke suite on it too. Add `deploy/compose.garage.yml` to every `docker compose` command:
+
+```bash
+docker compose -f deploy/compose.yml -f deploy/compose.garage.yml up -d --wait
+```
+
+RustFS then does not start. Garage runs as one node on the `garage-data` and `garage-meta` volumes, configured by `deploy/garage/garage.prod.toml` (LMDB metadata with snapshots every six hours, writes synced to disk, no compression), and `migrate` creates the API's key and the bucket through Garage's admin API, on a socket only `migrate` mounts. It uses the secrets `garage_rpc_secret` and `garage_admin_token`, which `init-env.sh` writes, and the region `garage`. Its image has no user but root, so it runs as root, without capabilities. An instance installed before RustFS became the bundled store runs on Garage: keep it this way (see [Upgrades](#upgrades)).
 
 ### External S3
 
-Another S3 service can replace Garage: one you run (SeaweedFS and RustFS were tested) or a provider's. It needs path-style requests, presigned URLs that sign `Content-Length` and `x-amz-checksum-sha256` (the service must verify that checksum on every upload), bucket CORS, and lifecycle rules filtered by prefix. CI runs the API's tests (storage, uploads, exports and purges included) against [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as well as Garage, and the smoke suite on a stack that uses it. Avoid MinIO Community Edition, which is archived.
+Another S3 service can replace RustFS: one you run (SeaweedFS was tested) or a provider's. It needs path-style requests, presigned URLs that sign `Content-Length` and `x-amz-checksum-sha256` (the service must verify that checksum on every upload), bucket CORS, and lifecycle rules filtered by prefix. CI runs the API's tests (storage, uploads, exports and purges included) against [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as well as RustFS and Garage, and the smoke suite on a stack that uses it. Avoid MinIO Community Edition, which is archived.
 
-Create the bucket and a key for the instance on the service first: the key needs to read, write, list and delete objects, and to set the bucket's CORS and lifecycle rules (`migrate` sets them on every start, as it does on Garage). Put the key's ID in `YGG_S3_ACCESS_KEY_ID` and its secret in `deploy/secrets/s3_secret_access_key`, then set in `deploy/.env`:
+Create the bucket and a key for the instance on the service first: the key needs to read, write, list and delete objects, and to set the bucket's CORS and lifecycle rules (`migrate` sets them on every start, as it does on RustFS). Put the key's ID in `YGG_S3_ACCESS_KEY_ID` and its secret in `deploy/secrets/s3_secret_access_key`, then set in `deploy/.env`:
 
 - `YGG_S3_BUCKET`: the bucket.
 - `YGG_S3_ENDPOINT`: where the API, the job worker, `migrate` and the export worker reach the service, for example `http://s3.internal:8333` or `https://s3.eu-central-1.example.net`.
@@ -159,7 +169,7 @@ Create the bucket and a key for the instance on the service first: the key needs
   - **Through Caddy** (a service you run): `YGG_S3_URL` stays the storage host of your own (`https://ygg-data.example.net`), and `YGG_S3_UPSTREAM` is the service's address as Caddy reaches it (`s3.internal:8333`). Caddy passes the Host header through, so the service must answer requests for that host name on any path-style bucket, as self-hosted services do. Downloads keep Caddy's inert headers (an `application/octet-stream` attachment under a sandbox CSP).
   - **Directly** (a provider's public endpoint): `YGG_S3_URL` is the endpoint browsers reach (`https://s3.eu-central-1.example.net`), still a domain apart from the RP ID, and `YGG_S3_UPSTREAM=none`, so Caddy serves no storage host. Presigned downloads still ask for `Content-Type: application/octet-stream` and `Content-Disposition: attachment`, but the sandbox CSP and the other headers of Caddy's storage host are only there if the provider adds them.
 
-Then start with the override file, which leaves Garage out and lets the services that talk to storage reach the service over the network with a route out (the export worker included, which on Garage reaches the S3 port only):
+Then start with the override file, which leaves RustFS out and lets the services that talk to storage reach the service over the network with a route out (the export worker included, which on RustFS reaches the S3 port only):
 
 ```bash
 docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --wait
@@ -179,7 +189,7 @@ docker compose -f deploy/compose.yml exec -T postgres pg_dump -U ygg -d ygg --fo
 set -a; . deploy/.env; set +a
 docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
   -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
-  -e RCLONE_CONFIG_YGG_ENDPOINT=http://garage:3900 -e RCLONE_CONFIG_YGG_REGION=garage \
+  -e RCLONE_CONFIG_YGG_ENDPOINT=http://rustfs:9000 -e RCLONE_CONFIG_YGG_REGION=us-east-1 \
   -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$YGG_S3_ACCESS_KEY_ID" \
   -e RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY="$(cat deploy/secrets/s3_secret_access_key)" \
   rclone/rclone:1 sync ygg:"$YGG_S3_BUCKET" /backup --exclude "exports/**"
@@ -207,7 +217,7 @@ deploy/restore-drill.sh
 ```
 
 :::caution[Leave exports/ out]
-The prefix `exports/` of the bucket holds export archives: plain, unencrypted zips of the data and annotations a project admin chose to export, which the instance deletes when each export expires (1 to 30 days) or is revoked. It is the one place where the instance stores data in the clear. A backup or replica of it would keep that plaintext after the instance deleted it, outside the expiry the admin chose and the deletion the privacy notice promises. Copy the bucket object by object with `exports/` excluded, as above (`--exclude "exports/**"`), and give any bucket replication you set up the same filter. Do not snapshot Garage's volumes (`garage-data`, `garage-meta`) as a backup: a volume snapshot cannot leave a prefix out. Restoring needs nothing from `exports/`: exports are made again from the encrypted data.
+The prefix `exports/` of the bucket holds export archives: plain, unencrypted zips of the data and annotations a project admin chose to export, which the instance deletes when each export expires (1 to 30 days) or is revoked. It is the one place where the instance stores data in the clear. A backup or replica of it would keep that plaintext after the instance deleted it, outside the expiry the admin chose and the deletion the privacy notice promises. Copy the bucket object by object with `exports/` excluded, as above (`--exclude "exports/**"`), and give any bucket replication you set up the same filter. Do not snapshot the storage volumes (`rustfs-data`, or Garage's `garage-data` and `garage-meta`) as a backup: a volume snapshot cannot leave a prefix out. Restoring needs nothing from `exports/`: exports are made again from the encrypted data.
 :::
 
 :::danger[Backups do not hold keys]
@@ -222,7 +232,7 @@ Project admins export a chosen part of their data as an asynchronous job: their 
 The bundled export worker runs on this machine and decrypts every export it packages. Anyone who controls the machine can see that data while it is packaged, and the archive itself is a plain zip in the bucket's `exports/` prefix until it expires. Admins are told so before they start an export on it, and the project's audit log records `export.operator-visible`. Your terms of use must say so; if you do not want this, turn it off (below) and projects use institution-run workers.
 :::
 
-It starts with the rest of the stack (pin `YGG_EXPORT_WORKER_IMAGE` with released images). On its first start it makes its keys in its volume (`export-worker-state`) and announces their public halves to the API with the token in `deploy/secrets/export_worker_token`; project admins then register it from their project, and it packages the exports of every project that did. It reaches only the API and Garage's S3 port, on an internal network of its own, and writes only to the host's export storage. Its archives count against each project's storage quota.
+It starts with the rest of the stack (pin `YGG_EXPORT_WORKER_IMAGE` with released images). On its first start it makes its keys in its volume (`export-worker-state`) and announces their public halves to the API with the token in `deploy/secrets/export_worker_token`; project admins then register it from their project, and it packages the exports of every project that did. It reaches only the API and the storage's S3 port, on an internal network of its own, and writes only to the host's export storage. Its archives count against each project's storage quota.
 
 A release whose worker writes other formats changes its descriptor: after such an upgrade, projects that registered the previous version see the registration as stale, their waiting exports are cancelled, and an admin registers the worker again (the release notes say when). How admins export, and what the archive holds, is in [Exporting data](/docs/export/).
 
@@ -252,7 +262,7 @@ curl -H 'X-Ygg-Link-Code: ABCDE-FGHJK-MNPQR-STVWX' -L --remote-name-all \
   $(curl -fsS -H 'X-Ygg-Link-Code: ABCDE-FGHJK-MNPQR-STVWX' 'https://ygg.example.org/x/<token>?format=txt')
 ```
 
-Without the code a protected link answers 403. After a few wrong codes in a minute, from one network or for one link, it answers 429 until the minute ends. curl also sends the header to the storage host after the redirect; Garage ignores it, and Caddy keeps no access log.
+Without the code a protected link answers 403. After a few wrong codes in a minute, from one network or for one link, it answers 429 until the minute ends. curl also sends the header to the storage host after the redirect; storage ignores it, and Caddy keeps no access log.
 
 ## Observability
 
@@ -278,6 +288,8 @@ It receives on an internal `telemetry` network, scrapes the API's `/metrics` wit
 1. Read the release notes, and take a backup.
 2. `git fetch --tags && git checkout vX.Y.Z`, then pin the new image digests (or rebuild), and run `deploy/init-env.sh --missing` to add any secret file the new release needs (it leaves the others as they are).
 3. `docker compose -f deploy/compose.yml pull` (or `build`), then `docker compose -f deploy/compose.yml up -d --wait`.
+
+**From Garage to RustFS (October 2026).** RustFS replaced Garage as the bundled store. An instance installed before then keeps its files in Garage's volumes: add `-f deploy/compose.garage.yml` to every `docker compose` command from now on (`init-env.sh --missing` reminds you). If you forget, `migrate` finds an empty RustFS whose bucket lacks every file the database lists, refuses to create it and stops, and nothing else starts; add the file and start again, then remove the RustFS container that start created (`docker compose -f deploy/compose.yml -f deploy/compose.garage.yml --profile rustfs-unused rm -sf rustfs`). To move to RustFS instead, copy the bucket (without `exports/`) from Garage to RustFS with any S3 tool, such as rclone, before you start without the file.
 
 `migrate` runs before the new API and worker start; migrations only move forward, so going back to an older release means restoring the backup taken before the upgrade. Upgrade one release at a time when the notes ask for it.
 
@@ -306,7 +318,7 @@ For evaluation on one machine, with synthetic data:
   lang="bash"
   code={`git clone ${sourceUrl} yggdrasil && cd yggdrasil
 make setup     # Node 26, pnpm 12, uv and Docker are prerequisites
-make dev-up    # PostgreSQL, Garage and Mailpit on 127.0.0.1, then migrate
+make dev-up    # PostgreSQL, RustFS and Mailpit on 127.0.0.1, then migrate
 make seed      # a demo project with synthetic CT, MR and photo data
 make dev-api   # the API on 127.0.0.1:8000
 make worker    # the background jobs

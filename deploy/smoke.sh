@@ -11,7 +11,9 @@
 #   YGG_SMOKE_KEEP=1 deploy/smoke.sh   # leave the stack running afterwards
 #   YGG_SMOKE_BUILD=0 deploy/smoke.sh  # use the yggdrasil-{api,web}:local images as they are
 #   YGG_SMOKE_IPV6=1 deploy/smoke.sh   # with deploy/compose.ipv6.yml (IPv6 on the proxy network)
+#   YGG_SMOKE_S3=garage deploy/smoke.sh      # on Garage through compose.garage.yml
 #   YGG_SMOKE_S3=seaweedfs deploy/smoke.sh   # on SeaweedFS through compose.external-s3.yml
+#                                            # (default: rustfs, the bundled store)
 #
 # Ports (127.0.0.1 only): HTTPS 8443, HTTP 8080, Mailpit 18025; override with YGG_SMOKE_*.
 set -euo pipefail
@@ -60,9 +62,17 @@ if [[ "${YGG_SMOKE_IPV6:-0}" == "1" ]]; then
   compose+=(-f "$root/deploy/compose.ipv6.yml")
 fi
 compose+=(-f "$root/deploy/compose.smoke.yml")
-# WP-76: an external S3 service (SeaweedFS) instead of Garage, through compose.external-s3.yml.
+# The bundled RustFS; Garage through compose.garage.yml; or (WP-76) an external S3 service
+# (SeaweedFS) through compose.external-s3.yml. `store` is the bundled service checked below, with
+# its S3 port and the ports that must stay unreachable (RustFS's console; Garage's RPC and admin).
+storage="${YGG_SMOKE_S3:-rustfs}"
 external_s3=0
-if [[ "${YGG_SMOKE_S3:-garage}" == seaweedfs ]]; then
+store=rustfs store_port=9000 closed_ports=(9001)
+if [[ "$storage" == garage ]]; then
+  store=garage store_port=3900 closed_ports=(3901 3903)
+  set_env YGG_S3_REGION garage
+  compose+=(-f "$root/deploy/compose.garage.yml")
+elif [[ "$storage" == seaweedfs ]]; then
   external_s3=1
   set_env YGG_S3_ENDPOINT http://seaweedfs:8333
   set_env YGG_S3_UPSTREAM seaweedfs:8333
@@ -75,8 +85,8 @@ if [[ "${YGG_SMOKE_S3:-garage}" == seaweedfs ]]; then
   chmod 644 "$work/seaweedfs-s3.json"
   set_env YGG_SMOKE_SEAWEEDFS_CONFIG "$work/seaweedfs-s3.json"
   compose+=(-f "$root/deploy/compose.external-s3.yml" -f "$root/deploy/compose.smoke-seaweedfs.yml")
-elif [[ "${YGG_SMOKE_S3:-garage}" != garage ]]; then
-  echo "smoke: YGG_SMOKE_S3 is garage or seaweedfs" >&2
+elif [[ "$storage" != rustfs ]]; then
+  echo "smoke: YGG_SMOKE_S3 is rustfs, garage or seaweedfs" >&2
   exit 2
 fi
 
@@ -101,7 +111,7 @@ fi
 # WP-45 (review finding L17, unconfirmed item 11): every service runs with the least it needs.
 # No secret in what `docker inspect` shows (environment, command), read-only root filesystems,
 # no capabilities, no privilege gain, Caddy not root and without its admin API, and nothing of
-# Garage but its S3 port reachable from the proxy network (Caddy's).
+# the bundled store but its S3 port reachable from the proxy network (Caddy's).
 check_hardening() {
   local failed=0 service id shown value uid port
   local -a secrets=()
@@ -119,7 +129,7 @@ check_hardening() {
   done
   (( ${#secrets[@]} >= 5 )) || fail "found ${#secrets[@]} secrets to look for, expected 5 or more"
   local -a services=(caddy api worker migrate postgres export-worker)
-  (( external_s3 )) || services+=(garage)
+  (( external_s3 )) || services+=("$store")
   for service in "${services[@]}"; do
     id="$("${compose[@]}" ps --all --quiet "$service")"
     if [[ -z "$id" ]]; then fail "$service has no container"; continue; fi
@@ -141,24 +151,28 @@ check_hardening() {
   done
   uid="$("${compose[@]}" exec -T caddy awk '/^Uid:/ { print $2 }' /proc/1/status)"
   [[ -n "$uid" && "$uid" != 0 ]] || fail "caddy: runs as root (uid '$uid')"
+  if [[ "$store" == rustfs ]] && (( ! external_s3 )); then
+    uid="$("${compose[@]}" exec -T rustfs awk '/^Uid:/ { print $2 }' /proc/1/status)"
+    [[ -n "$uid" && "$uid" != 0 ]] || fail "rustfs: runs as root (uid '$uid')"
+  fi
   # Reachability from Caddy's container, on the proxy network; S3 is the control.
   if (( external_s3 )); then
     "${compose[@]}" exec -T caddy nc -z -w 3 seaweedfs 8333 \
       || fail "caddy: cannot reach the external S3 service"
   else
-    if ! "${compose[@]}" exec -T caddy nc -z -w 3 garage 3900; then
-      fail "caddy: cannot reach Garage's S3 port, so the checks below prove nothing"
+    if ! "${compose[@]}" exec -T caddy nc -z -w 3 "$store" "$store_port"; then
+      fail "caddy: cannot reach $store's S3 port, so the checks below prove nothing"
     fi
-    for port in 3901 3903; do
-      if "${compose[@]}" exec -T caddy nc -z -w 3 garage "$port"; then
-        fail "caddy: Garage's port $port is reachable from the proxy network"
+    for port in "${closed_ports[@]}"; do
+      if "${compose[@]}" exec -T caddy nc -z -w 3 "$store" "$port"; then
+        fail "caddy: $store's port $port is reachable from the proxy network"
       fi
     done
   fi
   if "${compose[@]}" exec -T caddy nc -z -w 3 127.0.0.1 2019; then
     fail "caddy: its admin API listens on 127.0.0.1:2019"
   fi
-  # The bundled export worker sees plaintext: it reaches the API and Garage's S3 port only.
+  # The bundled export worker sees plaintext: it reaches the API and storage's S3 port only.
   uid="$("${compose[@]}" exec -T export-worker awk '/^Uid:/ { print $2 }' /proc/1/status 2>/dev/null \
     || "${compose[@]}" exec -T export-worker python -c \
       'print(open("/proc/1/status").read().split("Uid:")[1].split()[0])')"
@@ -176,8 +190,9 @@ except OSError:
     # With an external S3 service it joins `egress` (compose.external-s3.yml).
     reach seaweedfs 8333 || fail "export-worker: cannot reach the external S3 service"
   else
-    reach garage 3900 || fail "export-worker: cannot reach Garage's S3 port"
-    unreachable+=(garage:3901 garage:3903 1.1.1.1:443)
+    reach "$store" "$store_port" || fail "export-worker: cannot reach $store's S3 port"
+    for port in "${closed_ports[@]}"; do unreachable+=("$store:$port"); done
+    unreachable+=(1.1.1.1:443)
   fi
   for target in "${unreachable[@]}"; do
     if reach "${target%:*}" "${target#*:}"; then fail "export-worker: reaches $target"; fi
@@ -190,11 +205,11 @@ except OSError:
     return 0
   fi
   echo "smoke: hardening: no secrets in docker inspect, read-only roots, no capabilities, Caddy" \
-    "not root and without its admin API, Garage's admin and RPC ports unreachable from Caddy," \
-    "the export worker not root and reaching the API and Garage's S3 port only"
+    "not root and without its admin API, $store's other ports (${closed_ports[*]}) unreachable" \
+    "from Caddy, the export worker not root and reaching the API and $store's S3 port only"
 }
 check_hardening
-# A second `migrate` (as every `up` runs it) finds Garage's key and bucket in place.
+# A second `migrate` (as every `up` runs it) finds the bucket (and on Garage the key) in place.
 "${compose[@]}" run --rm --no-deps migrate >/dev/null
 echo "smoke: migrate ran again (storage bootstrap is idempotent)"
 

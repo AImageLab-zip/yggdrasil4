@@ -63,7 +63,7 @@ const MANIFEST = JSON.stringify({
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 test.describe.configure({ mode: "serial" });
 
-/** Where the dev Garage serves the presigned URLs (deploy/dev.env). */
+/** Where the dev RustFS serves the presigned URLs (deploy/dev.env). */
 const STORAGE_ORIGIN = "http://127.0.0.1:3900";
 const STL = sphereStl("Scan of Rossi Maria 1956-03-12, Studio Bianchi");
 const IDENTIFYING = ["Rossi", "Bianchi", "1956"];

@@ -1,20 +1,25 @@
+import argparse
+import asyncio
 import subprocess
 import sys
 import uuid
 from datetime import timedelta
 
 import pytest
+from botocore.exceptions import ClientError
 from conftest import create_user
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ygg_api.admin import create_account, create_project, worker_alive
+from ygg_api import admin
+from ygg_api.admin import create_account, create_project, stored_objects, worker_alive
 from ygg_api.audit import AuditEvent
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
 from ygg_api.projects.routes import CreateProject
 from ygg_api.settings import Settings
+from ygg_api.storage import Storage
 
 
 async def test_create_account_creates_or_promotes(
@@ -99,3 +104,41 @@ def test_admin_loads_every_model() -> None:
         "assert {'exports', 'processors', 'assets', 'annotations'} <= tables, tables\n"
     )
     subprocess.run([sys.executable, "-c", probe], check=True)  # noqa: S603 (our own code)
+
+
+def test_storage_bootstrap_refuses_a_new_bucket_next_to_stored_objects(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner decision of 22 Oct 2026 (architecture §8): RustFS replaced Garage as the bundled
+    store, so an instance upgraded without deploy/compose.garage.yml would meet an empty RustFS.
+    A missing bucket while the database lists stored objects stops `migrate`; `--new-bucket`
+    creates it anyway, and a database without objects (a new instance) creates it as usual."""
+    assert asyncio.run(stored_objects(settings)) == 0
+    bucket = f"ygg-test-{uuid.uuid4().hex[:12]}"
+    fresh = settings.model_copy(update={"s3_bucket": bucket})
+    storage = Storage.from_settings(fresh)
+
+    async def three(_: Settings) -> int:
+        return 3
+
+    monkeypatch.setattr(admin, "stored_objects", three)
+    with pytest.raises(SystemExit, match="lists 3 stored objects"):
+        admin._storage_bootstrap(fresh, argparse.Namespace(new_bucket=False))
+    assert not asyncio.run(storage.bucket_exists())
+
+    try:
+        admin._storage_bootstrap(fresh, argparse.Namespace(new_bucket=True))
+    except ClientError as exc:
+        # Garage and SeaweedFS keys (make test-garage, make test-s3) may not create buckets:
+        # their buckets are made beforehand, as an operator of such a store does.
+        if exc.response.get("Error", {}).get("Code") in {"AccessDenied", "403"}:
+            pytest.skip("this store's key may not create buckets")
+        raise
+    try:
+        assert asyncio.run(storage.bucket_exists())
+        rules = storage.client.get_bucket_lifecycle_configuration(Bucket=bucket)["Rules"]
+        assert {rule["ID"] for rule in rules} >= {"expire-export-archives"}
+        # Idempotent: the bucket exists now, so the stored objects no longer matter.
+        admin._storage_bootstrap(fresh, argparse.Namespace(new_bucket=False))
+    finally:
+        storage.client.delete_bucket(Bucket=bucket)

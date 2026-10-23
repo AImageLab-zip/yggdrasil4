@@ -8,11 +8,13 @@ Prerequisites: Node 26, pnpm 12, [uv](https://docs.astral.sh/uv/), Docker with C
 
 ```bash
 make setup    # pnpm install + uv sync
-make dev-up   # Postgres 17, Garage (S3) and Mailpit on 127.0.0.1
+make dev-up   # Postgres 17, RustFS (S3) and Mailpit on 127.0.0.1
 make check    # what CI runs: lint, type-check, tests
 ```
 
-`make help` lists every target. Development-only service credentials live in `deploy/dev.env`.
+`make help` lists every target. Development-only service credentials live in `deploy/dev.env`. `make test-garage` and `make test-s3` run the API's tests on Garage and SeaweedFS.
+
+A development database from before RustFS (October 2026) lists objects the new, empty RustFS lacks, so `make dev-up` stops at `storage-bootstrap`: run `uv run ygg-admin storage-bootstrap --new-bucket` once (then `make seed`), or drop the dev volumes with `docker compose -f deploy/compose.dev.yml down -v`.
 
 ## Workflow
 

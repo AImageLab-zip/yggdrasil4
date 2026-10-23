@@ -39,7 +39,22 @@ def _migrate(settings: Settings, _: argparse.Namespace) -> None:
     logger.info("Database at the latest migration")
 
 
-def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
+async def stored_objects(settings: Settings) -> int:
+    """How many assets the database lists as stored (complete, not purged); 0 before the first
+    migration."""
+
+    async def run(session: AsyncSession) -> int:
+        if await session.scalar(text("SELECT to_regclass('assets')")) is None:
+            return 0
+        count = await session.scalar(
+            text("SELECT count(*) FROM assets WHERE state = 'complete' AND purged_at IS NULL")
+        )
+        return int(count or 0)
+
+    return await _in_session(settings, run)
+
+
+def _storage_bootstrap(settings: Settings, args: argparse.Namespace) -> None:
     if settings.garage_admin_url is not None and settings.garage_admin_token is not None:
         GarageAdmin(
             settings.garage_admin_url, settings.garage_admin_token.get_secret_value()
@@ -52,11 +67,25 @@ def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
             "Garage key and bucket provisioned",
             extra={"bucket": settings.s3_bucket, "access_key_id": settings.s3_access_key_id},
         )
-    asyncio.run(
-        Storage.from_settings(settings).bootstrap(
-            settings.web_origins, settings.export_build_timeout_hours
-        )
-    )
+    storage = Storage.from_settings(settings)
+    if not asyncio.run(storage.bucket_exists()):
+        # A missing bucket next to a database that lists stored objects is the wrong storage,
+        # not a new instance: most likely an instance that ran on Garage upgraded without
+        # deploy/compose.garage.yml, now on an empty RustFS (architecture §8). Creating the
+        # bucket would start it with every image missing.
+        stored = asyncio.run(stored_objects(settings))
+        if stored and not args.new_bucket:
+            sys.exit(
+                f"ygg-admin: storage-bootstrap: the bucket {settings.s3_bucket!r} does not exist "
+                f"at {settings.s3_endpoint_url}, but the database lists {stored} stored "
+                "objects. Is this the right storage? An instance that ran on Garage keeps it "
+                "with deploy/compose.garage.yml (install guide, Upgrades). To start an empty "
+                "bucket anyway (those objects are lost), run `ygg-admin storage-bootstrap "
+                "--new-bucket`."
+            )
+        asyncio.run(storage.create_bucket())
+        logger.info("Bucket created", extra={"bucket": settings.s3_bucket})
+    asyncio.run(storage.bootstrap(settings.web_origins, settings.export_build_timeout_hours))
     logger.info(
         "Bucket configured",
         extra={"bucket": settings.s3_bucket, "web_origins": settings.web_origins},
@@ -216,13 +245,21 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser(
         "migrate", help="Upgrade the database schema to the latest migration."
     ).set_defaults(run=_migrate)
-    commands.add_parser(
+    bootstrap = commands.add_parser(
         "storage-bootstrap",
-        help="Set the bucket CORS rules (from the web-origins setting) and the lifecycle rules "
-        "(abort incomplete multipart uploads; for the exports/ prefix also expire archives); "
-        "with YGG_GARAGE_ADMIN_URL, first create the bucket and import the S3 key on that "
-        "Garage server.",
-    ).set_defaults(run=_storage_bootstrap)
+        help="Create the bucket if it is missing (S3 CreateBucket; with YGG_GARAGE_ADMIN_URL, "
+        "first create it and import the S3 key on that Garage server through its admin API), "
+        "then set its CORS rules (from the web-origins setting) and lifecycle rules (abort "
+        "incomplete multipart uploads; for the exports/ prefix also expire archives). Refuses "
+        "to create a bucket while the database lists stored objects.",
+    )
+    bootstrap.add_argument(
+        "--new-bucket",
+        action="store_true",
+        help="Create the missing bucket even though the database lists stored objects (they "
+        "are lost).",
+    )
+    bootstrap.set_defaults(run=_storage_bootstrap)
     commands.add_parser(
         "check-worker",
         help="Exit with an error unless a job worker sent a heartbeat in the last minute (the "

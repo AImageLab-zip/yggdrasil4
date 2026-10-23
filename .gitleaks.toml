@@ -19,4 +19,5 @@ description = "Development-only service credentials for deploy/compose.dev.yml (
 paths = [
   '''(^|/)deploy/dev\.env$''',
   '''(^|/)deploy/garage/garage\.toml$''',
+  '''(^|/)deploy/garage/dev\.env$''',
 ]

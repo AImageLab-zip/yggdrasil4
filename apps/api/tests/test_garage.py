@@ -1,18 +1,10 @@
-"""Provisioning the API's key and bucket through Garage's admin API (WP-45, ``ygg_api.garage``).
+"""Provisioning the API's key and bucket through Garage's admin API (WP-45, ``ygg_api.garage``),
+which the production `migrate` does with deploy/compose.garage.yml.
 
-The development Garage has no admin API, so these run against a Garage you start yourself, and
-are skipped otherwise; the smoke suite (``deploy/smoke.sh``) runs the same code on every start of
-the production stack, twice. For example:
-
-    docker run -d --name garage-admin-test -p 127.0.0.1:13903:3903 \\
-      -v "$PWD/deploy/garage/garage.prod.toml:/etc/garage.toml:ro" \\
-      --tmpfs /var/lib/garage/meta --tmpfs /var/lib/garage/data \\
-      -e GARAGE_RPC_SECRET="$(openssl rand -hex 32)" -e GARAGE_ADMIN_TOKEN=test-token \\
-      dxflrs/garage:v2.4.1 /garage server --single-node
-    # with `api_bind_addr = "[::]:3903"` in [admin] (a copy of the file), then:
-    YGG_TEST_GARAGE_ADMIN_URL=http://127.0.0.1:13903 YGG_TEST_GARAGE_ADMIN_TOKEN=test-token \\
-      uv run pytest apps/api/tests/test_garage.py
-"""
+``make test-garage`` runs these against the development Garage (compose.dev.yml, profile
+garage), whose admin API listens on 127.0.0.1:3913; they are skipped otherwise. The smoke suite
+(``YGG_SMOKE_S3=garage deploy/smoke.sh``) runs the same code on every start of the production
+stack, twice."""
 
 import os
 import secrets

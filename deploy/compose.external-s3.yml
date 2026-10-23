@@ -1,4 +1,4 @@
-# An external S3 service instead of Garage (WP-76; install guide, "External S3"):
+# An external S3 service instead of RustFS (WP-76; install guide, "External S3"):
 #
 #   docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --wait
 #
@@ -8,14 +8,14 @@
 # secrets/s3_secret_access_key, YGG_S3_URL (the host browsers reach) and YGG_S3_UPSTREAM (what
 # Caddy proxies YGG_S3_URL to, or `none` when browsers reach the service directly).
 #
-# Garage does not start, `migrate` provisions no Garage key or bucket (only the bucket's CORS and
-# lifecycle rules, as on Garage), and the services that talk to storage reach it over `egress`,
-# the network with a route out. That includes the hosting server's export worker, which on Garage
+# RustFS does not start, `migrate` sets the bucket's CORS and lifecycle rules only (it creates
+# no bucket that exists), and the services that talk to storage reach it over `egress`, the
+# network with a route out. That includes the hosting server's export worker, which on RustFS
 # reaches the S3 port only.
 services:
-  garage:
+  rustfs:
     # A profile nothing enables: the service is never started.
-    profiles: [garage-unused]
+    profiles: [rustfs-unused]
 
   caddy:
     depends_on: !override
@@ -23,13 +23,6 @@ services:
         condition: service_healthy
 
   migrate:
-    environment:
-      # Empty is unset: no Garage admin API to provision through.
-      YGG_GARAGE_ADMIN_URL: ""
-      YGG_GARAGE_ADMIN_TOKEN_FILE: ""
-    secrets: !override [postgres_password, s3_secret_access_key, auth_pepper]
-    group_add: !reset []
-    volumes: !reset []
     networks: !override [data, egress]
     depends_on: !override
       postgres:

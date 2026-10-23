@@ -1,4 +1,4 @@
-"""The S3 host serves inert downloads only (WP-38, review finding H1), against the compose Garage.
+"""The S3 host serves inert downloads only (WP-38, review finding H1), against the compose RustFS.
 
 An uploader must not be able to store a page that the S3 host then serves as one: presigned PUTs
 sign ``Content-Type: application/octet-stream`` and presigned GETs override the type and the
@@ -25,7 +25,7 @@ async def test_a_put_with_another_content_type_is_refused(storage: Storage, s3_p
                 headers["Content-Type"] = content_type
             url = storage.presign_put(key, len(PAGE), PAGE_SHA256)
             put = await http.put(url, content=PAGE, headers=headers)
-            # Garage: 403 for a header whose value breaks the signature, 400 for a missing one.
+            # RustFS, Garage: 403 for a header whose value breaks the signature, 400 for none.
             assert put.status_code in {400, 403}, (content_type, put.status_code, put.text)
     assert await storage.head(key) is None
 

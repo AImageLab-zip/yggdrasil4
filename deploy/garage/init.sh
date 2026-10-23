@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Configures the single-node development Garage started by compose.dev.yml:
-# cluster layout, the dev access key, the dev bucket, the E2E suite's bucket and their grants.
-# Idempotent: safe to run on every `make dev-up`.
+# Configures the single-node development Garage of compose.dev.yml (profile garage, `make
+# test-garage`): cluster layout, its dev-only key and a bucket the key owns,
+# so the API can set its CORS and lifecycle rules. Idempotent. Settings in garage/dev.env.
 set -euo pipefail
 
 deploy_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../dev.env
-source "$deploy_dir/dev.env"
+# shellcheck source=dev.env
+source "$deploy_dir/garage/dev.env"
+bucket="$YGG_S3_BUCKET"
+key_id="$YGG_S3_ACCESS_KEY_ID"
+secret="$YGG_S3_SECRET_ACCESS_KEY"
 
 garage() {
-  docker compose -f "$deploy_dir/compose.dev.yml" exec -T garage /garage "$@" 2>/dev/null
+  docker compose -f "$deploy_dir/compose.dev.yml" --profile garage exec -T garage /garage "$@" \
+    2>/dev/null
 }
 
 node_id="$(garage node id -q | cut -d@ -f1)"
@@ -19,19 +23,15 @@ if garage layout show | grep -q "Current cluster layout version: 0"; then
   echo "garage: layout applied"
 fi
 
-if ! garage key info "$YGG_S3_ACCESS_KEY_ID" >/dev/null; then
-  garage key import --yes -n ygg-dev "$YGG_S3_ACCESS_KEY_ID" "$YGG_S3_SECRET_ACCESS_KEY" >/dev/null
+if ! garage key info "$key_id" >/dev/null; then
+  garage key import --yes -n ygg-dev "$key_id" "$secret" >/dev/null
   echo "garage: dev key imported"
 fi
 
-# The E2E suite has a bucket of its own (apps/web/e2e/env.ts), so the API tests resetting the
-# dev bucket's CORS to the dev origin never break its uploads from another origin.
-for bucket in "$YGG_S3_BUCKET" ygg-e2e; do
-  if ! garage bucket info "$bucket" >/dev/null; then
-    garage bucket create "$bucket" >/dev/null
-    echo "garage: bucket $bucket created"
-  fi
-  # Owner rights let the API configure bucket CORS and lifecycle rules (WP-04).
-  garage bucket allow --read --write --owner --key "$YGG_S3_ACCESS_KEY_ID" "$bucket" >/dev/null
-done
-echo "garage: ready (buckets $YGG_S3_BUCKET and ygg-e2e at $YGG_S3_ENDPOINT_URL)"
+if ! garage bucket info "$bucket" >/dev/null; then
+  garage bucket create "$bucket" >/dev/null
+  echo "garage: bucket $bucket created"
+fi
+# Owner rights let the API configure bucket CORS and lifecycle rules (WP-04).
+garage bucket allow --read --write --owner --key "$key_id" "$bucket" >/dev/null
+echo "garage: ready (bucket $bucket at $YGG_S3_ENDPOINT_URL)"

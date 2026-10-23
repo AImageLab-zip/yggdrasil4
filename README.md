@@ -32,7 +32,7 @@ Prerequisites: Node 26, pnpm 12, [uv](https://docs.astral.sh/uv/), Docker with C
 
 ```bash
 make setup     # install JS and Python dependencies
-make dev-up    # start Postgres, Garage (S3) and Mailpit
+make dev-up    # start Postgres, RustFS (S3) and Mailpit
 make check     # lint, type-check and test everything
 make dev-api   # API on http://127.0.0.1:8000
 make dev-web   # web app; open http://localhost:5173 (passkeys need a host name)

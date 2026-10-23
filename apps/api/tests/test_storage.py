@@ -1,4 +1,4 @@
-"""Storage against the compose Garage: presigned transfers, CORS and internal operations."""
+"""Storage against the compose RustFS: presigned transfers, CORS and internal operations."""
 
 import hashlib
 import os
@@ -83,8 +83,8 @@ async def test_preflight_from_an_unknown_origin_is_refused(
             storage.presign_get(f"{s3_prefix}object"),
             headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"},
         )
-    # Garage still adds `Access-Control-Allow-Origin: *` to the error, but browsers fail a
-    # preflight on any non-2xx status.
+    # Garage still adds `Access-Control-Allow-Origin: *` to the error (RustFS and SeaweedFS do
+    # not), but browsers fail a preflight on any non-2xx status.
     assert preflight.status_code == 403
 
 
@@ -132,7 +132,8 @@ async def test_bootstrap_sets_cors_and_the_lifecycle_rules(
     assert sorted(cors[0]["AllowedMethods"]) == ["GET", "HEAD", "PUT"]
 
     # Assets abort their uploads after a day; export archives (the exports/ prefix) after the
-    # build timeout, and expire after the longest an export can live (Garage accepts both).
+    # build timeout, and expire after the longest an export can live (RustFS, Garage and SeaweedFS
+    # accept both).
     build_days = -(-settings.export_build_timeout_hours // 24)
     rules = storage.client.get_bucket_lifecycle_configuration(Bucket=storage.bucket)["Rules"]
     assert [

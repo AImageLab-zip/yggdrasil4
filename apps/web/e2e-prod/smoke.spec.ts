@@ -2,7 +2,7 @@
  * The production smoke test (WP-36 acceptance): on the stack of deploy/compose.yml, behind Caddy
  * with TLS and the production CSP, a member signs in with an email code, unlocks their keys,
  * uploads one PNG through the real ingest (de-identified and encrypted in the browser, sent to
- * Garage through the S3 host) and views it decrypted in the workspace, with no CSP violation.
+ * storage through the S3 host) and views it decrypted in the workspace, with no CSP violation.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";

@@ -5,8 +5,8 @@
 # Settings (environment, set by compose from deploy/.env):
 #   YGG_APP_URL     the web app and the API (/v1), e.g. https://ygg.example.org
 #   YGG_S3_URL      the S3 host browsers reach for presigned URLs (s3.caddy)
-#   YGG_S3_UPSTREAM what the S3 host proxies to: garage:3900, another S3 service, or `none` when
-#                   browsers reach an external S3 service directly (no S3 site here)
+#   YGG_S3_UPSTREAM what the S3 host proxies to: rustfs:9000, garage:3900, another S3 service,
+#                   or `none` when browsers reach an external S3 service directly (no S3 site)
 #   YGG_SITE_URL    optional: the landing site and docs (site.caddy)
 #   YGG_ACME_EMAIL  optional: contact address for the certificate authority
 #   YGG_HTTP_PORT, YGG_HTTPS_PORT  the ports Caddy listens on (80 and 443)

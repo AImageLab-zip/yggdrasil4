@@ -1,5 +1,5 @@
 """Exports, part II (WP-54c): archive parts, completion, links, downloads, expiry, revocation,
-purges and the export quota, against the real Garage.
+purges and the export quota, against the real storage service.
 
 The worker's side uploads through the worker routes as WP-54d's worker will: a URL per chunk,
 bound to its length and SHA-256, a PUT with the slot's headers, then the part's and the export's

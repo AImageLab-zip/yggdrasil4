@@ -1,7 +1,7 @@
 # The S3 host, imported by the Caddyfile unless YGG_S3_UPSTREAM is `none`. Presigned GETs and PUTs
 # from browsers, signed for this host (YGG_S3_PUBLIC_ENDPOINT_URL), proxied to YGG_S3_UPSTREAM
-# (Garage by default, or an external S3 service that accepts requests for this host name: path
-# style, as SeaweedFS and RustFS do; WP-76). The Host header passes through
+# (RustFS by default, Garage with compose.garage.yml, or an external S3 service that accepts
+# requests for this host name: path style, as SeaweedFS does; WP-76). The Host header passes through
 # unchanged, so the signatures verify; storage answers CORS itself (ygg-admin storage-bootstrap).
 # Bodies are ciphertext and stream through unbuffered.
 #

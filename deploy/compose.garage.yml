@@ -1,0 +1,116 @@
+# Garage instead of RustFS as the bundled object store (install guide, "Storage"):
+#
+#   docker compose -f deploy/compose.yml -f deploy/compose.garage.yml up -d --wait
+#
+# on every docker compose command. An instance that ran on Garage before RustFS became the bundled
+# store (owner decision of 22 Oct 2026, docs/architecture.md §8) keeps its data this way: its
+# garage-* volumes and the secrets garage_rpc_secret and garage_admin_token are where they were
+# (install guide, "Upgrades"). Without this file such an instance meets an empty RustFS, and
+# `migrate` refuses to start it (the database lists objects the new bucket lacks).
+#
+# Single-node Garage: on first start it lays itself out; `migrate` imports the API's key and
+# creates the bucket through Garage's admin API (owner rights, which `storage-bootstrap` needs for
+# CORS and lifecycle rules). Its image has no shell and runs as root, here without any
+# capability. Only the S3 port listens on the networks; RPC is on loopback and the admin API on a
+# Unix socket in the garage-admin volume (deploy/garage/garage.prod.toml). Garage keys are its
+# own format: YGG_S3_ACCESS_KEY_ID is GK and 24 hex digits (init-env.sh writes one).
+services:
+  rustfs:
+    # A profile nothing enables: the service is never started.
+    profiles: [rustfs-unused]
+
+  garage:
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    image: dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
+    command: ["/garage", "server", "--single-node"]
+    # Root (the image has no other user), in group 10003, which owns the admin socket (mode 0220)
+    # and which `migrate` joins.
+    user: "0:10003"
+    environment:
+      GARAGE_RPC_SECRET_FILE: /run/secrets/garage_rpc_secret
+      GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
+    secrets: [garage_rpc_secret, garage_admin_token]
+    tmpfs: [/tmp]
+    volumes:
+      - ./garage/garage.prod.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+      - garage-admin:/run/garage
+    networks: [proxy, data, exports]
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  caddy:
+    environment:
+      YGG_S3_UPSTREAM: ${YGG_S3_UPSTREAM:-garage:3900}
+    depends_on: !override
+      api:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+
+  api:
+    environment:
+      YGG_S3_ENDPOINT_URL: ${YGG_S3_ENDPOINT:-http://garage:3900}
+      YGG_S3_REGION: ${YGG_S3_REGION:-garage}
+
+  worker:
+    environment:
+      YGG_S3_ENDPOINT_URL: ${YGG_S3_ENDPOINT:-http://garage:3900}
+      YGG_S3_REGION: ${YGG_S3_REGION:-garage}
+
+  # Before the bucket's rules: the API's key and the bucket on Garage, through its admin API on a
+  # socket in the garage-admin volume.
+  migrate:
+    environment:
+      YGG_S3_ENDPOINT_URL: ${YGG_S3_ENDPOINT:-http://garage:3900}
+      YGG_S3_REGION: ${YGG_S3_REGION:-garage}
+      YGG_GARAGE_ADMIN_URL: unix:/run/garage/admin.sock
+      YGG_GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
+    secrets: !override [postgres_password, s3_secret_access_key, auth_pepper, garage_admin_token]
+    # Garage makes its admin socket writable by its owner and group only: this one.
+    group_add: ["10003"]
+    volumes:
+      - garage-admin:/run/garage:ro
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+
+  # It reaches the API and Garage's S3 port on `exports`, as it reaches RustFS's without this file.
+  export-worker:
+    command: !override
+      - bundled
+      - --url
+      - http://api:8000
+      - --token-file
+      - /run/secrets/export_worker_token
+      - --state-dir
+      - /state
+      - --storage-endpoint
+      - ${YGG_S3_ENDPOINT:-http://garage:3900}
+    depends_on: !override
+      api:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+
+volumes:
+  garage-meta:
+  garage-data:
+  # Garage's admin API socket, shared with `migrate` only.
+  garage-admin:
+
+secrets:
+  garage_rpc_secret:
+    file: ${YGG_SECRETS_DIR:-./secrets}/garage_rpc_secret
+  garage_admin_token:
+    file: ${YGG_SECRETS_DIR:-./secrets}/garage_admin_token
