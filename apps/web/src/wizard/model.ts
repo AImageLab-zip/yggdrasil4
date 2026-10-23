@@ -65,6 +65,8 @@ export interface DraftProcessor {
   access: "per-job" | "full-project";
   /** An annotation output names a `task`, a series output (1.28.0) a `modality` entry. */
   outputs?: { output: string; task?: string; modality?: string }[];
+  /** Input IDs of the descriptor bound to the tasks they read (1.34.0). */
+  inputs?: { input: string; task: string }[];
 }
 
 export interface Draft {
@@ -114,6 +116,7 @@ function tidy(draft: Draft): void {
   }
   for (const processor of draft.processors ?? []) {
     if (processor.outputs?.length === 0) delete processor.outputs;
+    if (processor.inputs?.length === 0) delete processor.inputs;
     if (processor.name === "") delete processor.name;
   }
   if (draft.processors?.length === 0) delete draft.processors;
@@ -231,7 +234,10 @@ export function renameRefs(
       if (task.regionOf === from) task.regionOf = to;
       if (task.showIf) renameInCondition(task.showIf, from, to);
     }
-    for (const binding of (draft.processors ?? []).flatMap((p) => p.outputs ?? [])) {
+    for (const binding of (draft.processors ?? []).flatMap((p) => [
+      ...(p.outputs ?? []),
+      ...(p.inputs ?? []),
+    ])) {
       if (binding.task === from) binding.task = to;
     }
     const guides = draft.guides?.tasks;
@@ -264,6 +270,7 @@ export function dropRefs(draft: Draft, kind: "modality" | "timepoint" | "task", 
     if (draft.guides?.tasks) delete draft.guides.tasks[id];
     for (const processor of draft.processors ?? []) {
       processor.outputs = processor.outputs?.filter((binding) => binding.task !== id);
+      processor.inputs = processor.inputs?.filter((binding) => binding.task !== id);
     }
   }
 }

@@ -2840,6 +2840,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/processors/{processor_id}/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ready Targets
+         * @description Targets an automatic processor that reads annotations can now run on (stacked
+         *     processors, architecture §12): each has the inputs the descriptor requires, of the tasks the
+         *     manifest entry binds, and no on-upload job of the processor yet. Members' clients start
+         *     them, as they start on-upload jobs; the server keeps one per processor and target.
+         */
+        get: operations["processors_ready_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/processors/{processor_id}/token": {
         parameters: {
             query?: never;
@@ -7957,6 +7980,16 @@ export interface components {
              * @enum {string}
              */
             storage: "ok" | "unavailable";
+        };
+        /** ReadyTargets */
+        ReadyTargets: {
+            /** Items */
+            items: components["schemas"]["JobTarget"][];
+            /**
+             * Next
+             * @description `after` for the next page; null on the last.
+             */
+            next: string | null;
         };
         /** RecoveryState */
         RecoveryState: {
@@ -15900,6 +15933,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectProcessor"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_ready_targets: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous page, to continue from it. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                processor_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyTargets"];
                 };
             };
             /** @description Client error */

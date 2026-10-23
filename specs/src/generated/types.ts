@@ -1725,7 +1725,7 @@ export interface ManifestProcessor {
   id: LocalId;
   name?: Name;
   /**
-   * When jobs start: `manual` (a member runs it), `on-upload` (after an upload) or, since 1.10.0, `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).
+   * When jobs start: `manual` (a member runs it), `on-upload` (after an upload; for a processor whose descriptor requires annotations, since 1.34.0, once each target has them) or, since 1.10.0, `interactive` (a member opens a session from a task bound to one of its outputs; its descriptor has `interaction`).
    */
   trigger: "manual" | "on-upload" | "interactive";
   /**
@@ -1738,6 +1738,12 @@ export interface ManifestProcessor {
    * @minItems 1
    */
   outputs?: [ProcessorOutputBinding, ...ProcessorOutputBinding[]];
+  /**
+   * Binds the descriptor's input IDs (since 1.34.0) to tasks of this manifest: a job reads only the bound task's annotations of that input. An input left unbound reads every task of its type, as before 1.34.0.
+   *
+   * @minItems 1
+   */
+  inputs?: [ProcessorInputBinding, ...ProcessorInputBinding[]];
 }
 /**
  * Binds an annotation output to a `task`, or (since 1.28.0) a series output to a `modality` entry, in which the processor's derived series are created.
@@ -1755,6 +1761,19 @@ export interface ProcessorOutputBinding {
    * Modality entry ID in this manifest, for a series output (since 1.28.0): its plugin is the one the output produces.
    */
   modality?: LocalId;
+}
+/**
+ * Binds an input of the descriptor's `inputs.annotations` to a `task` of its type (since 1.34.0), for example the task another processor's segmentation output writes.
+ */
+export interface ProcessorInputBinding {
+  /**
+   * Input ID from the processor descriptor.
+   */
+  input: LocalId;
+  /**
+   * Task ID in this manifest.
+   */
+  task: LocalId;
 }
 /**
  * Written guidance shown by the in-page guides. Walkthroughs themselves are generated from the manifest (spec §12).
@@ -3024,14 +3043,22 @@ export interface ProcessorInputs {
    */
   sequences?: [LocalId, ...LocalId[]];
   /**
-   * Annotations the inputs must already have, for example an accepted tumour mask.
+   * Annotations the inputs must already have, for example an accepted tumour mask. Input IDs (since 1.34.0) are unique within the descriptor.
    *
    * @minItems 1
    */
   annotations?: [ProcessorRequiredAnnotation, ...ProcessorRequiredAnnotation[]];
 }
+/**
+ * One kind of annotation a job reads. With an `id` (since 1.34.0), a manifest binds it to one of its tasks (`ManifestProcessor.inputs`), so that only that task's annotations count: a processor that reads another processor's output (stacked processors, spec §10).
+ */
 export interface ProcessorRequiredAnnotation {
+  /**
+   * Input ID (since 1.34.0), which a manifest binds to a task of `type`.
+   */
+  id?: LocalId;
   type: PluginRef;
+  description?: string;
   /**
    * Accepted statuses; only `accepted` when omitted.
    *

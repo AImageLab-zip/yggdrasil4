@@ -136,6 +136,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Per-job processors read only their jobs' inputs. Full-project ones hold the project key, and every member sees their badge.",
   },
+  "guide.processors.chain": {
+    id: "guide.processors.chain",
+    defaultMessage:
+      "Each processor in one line: the data it reads, the tasks of its inputs with the processors that write them, then what it writes. One that runs on upload and reads annotations waits until each item has them.",
+  },
   "guide.processors.catalog": {
     id: "guide.processors.catalog",
     defaultMessage:
@@ -657,6 +662,11 @@ const pageTours = defineMessages({
   "guide.setup.processors.list": {
     id: "guide.setup.processors.list",
     defaultMessage: "Processor entries: what each processor may read and when it runs.",
+  },
+  "guide.setup.processors.inputs": {
+    id: "guide.setup.processors.inputs",
+    defaultMessage:
+      "Inputs: the task each input reads, for example the task another processor's output writes. A processor that runs on upload waits until each item has them, then runs once.",
   },
   "guide.setup.processors.add": {
     id: "guide.setup.processors.add",

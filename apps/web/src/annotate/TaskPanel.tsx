@@ -36,6 +36,7 @@ import { seriesAssetsQuery } from "../data/assets.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
+import { startReadyJobs } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
@@ -815,6 +816,11 @@ export function TaskPanel({
   const verdict = async (opened: OpenedAnnotation, status: Verdict) => {
     const result = await reviews.confirm(opened.row.id, status, opened.row.revision);
     if (result === "sent") refresh();
+    // An accepted result may be what a stacked processor waits for (contracts 1.34.0): start
+    // it now rather than at the workspace's next pass.
+    if (result === "sent" && status === "accepted") {
+      void startReadyJobs(queryClient, project, manifest).catch(() => undefined);
+    }
     return result;
   };
 

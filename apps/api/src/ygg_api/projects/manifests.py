@@ -379,6 +379,11 @@ def rule_problems(
             if "modality" in output and output["modality"] not in sequences:
                 path = ["processors", index, "outputs", o_index, "modality"]
                 add([_problem(path, "No such modality entry.", "unknown-ref")])
+        # An input binding names the task whose annotations the input reads (1.34.0).
+        for i_index, binding in enumerate(processor.get("inputs", [])):
+            if binding["task"] not in by_id:
+                path = ["processors", index, "inputs", i_index, "task"]
+                add([_problem(path, "No such task.", "unknown-ref")])
     for task_id in document.get("guides", {}).get("tasks", {}):
         if task_id not in by_id:
             add([_problem(["guides", "tasks", task_id], "No such task.", "unknown-ref")])

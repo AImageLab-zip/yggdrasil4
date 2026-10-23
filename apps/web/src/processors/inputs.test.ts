@@ -36,7 +36,7 @@ vi.mock("../api/client.ts", async (original) => {
   return { ...actual, api: { GET } };
 });
 
-const { jobInputs } = await import("./inputs.ts");
+const { jobInputs, MissingAnnotation } = await import("./inputs.ts");
 
 beforeAll(ready);
 
@@ -84,7 +84,7 @@ async function project() {
     return { id, encMeta, deletedAt: null, ...extra };
   };
   /** A member's annotation on a series, bound to it and signed by its author (YGG1 §6.5). */
-  const annotation = async (series: { id: string }, ids: object) => {
+  const annotation = async (series: { id: string }, ids: object, task = "finding@1") => {
     const id = uuidv7();
     const target = { kind: "series", id: series.id };
     const signed = await keys.sealAnnotation(
@@ -92,7 +92,7 @@ async function project() {
       {
         annotationId: id,
         revision: 1,
-        context: { targetKind: "series", targetId: series.id, task: "finding@1" },
+        context: { targetKind: "series", targetId: series.id, task },
         consensus: null,
         derivedFrom: [],
       },
@@ -101,7 +101,7 @@ async function project() {
     return {
       id,
       revision: 1,
-      task: "finding@1",
+      task,
       type: "ygg.classification.single@1",
       status: "submitted",
       target,
@@ -220,6 +220,58 @@ describe("job inputs", () => {
       kind: "series",
       id: otherSeries.id,
       reason: "authentication-failed",
+    });
+  });
+
+  it("reads only the task an input is bound to (stacked processors, 1.34.0)", async () => {
+    const { keys, projectId, row, annotation } = await project();
+    const patient = row("patient", null);
+    const study = row("study", patient.id, { patientId: patient.id });
+    const series = row("series", study.id, { studyId: study.id, plugin: "ygg.volume@1" });
+    const finding = await annotation(series, { patientId: patient.id, seriesId: series.id });
+    const second = await annotation(
+      series,
+      { patientId: patient.id, seriesId: series.id },
+      "second@1",
+    );
+    const page = (items: unknown[]) => ({ items, next: null });
+    routes.clear();
+    routes.set(`${P}/series/{series_id} ${series.id}`, series);
+    routes.set(`${P}/assets seriesId=${series.id}`, page([]));
+    routes.set(`${P}/annotations seriesId=${series.id}`, page([finding, second]));
+    const stacked = {
+      ...DESCRIPTOR,
+      inputs: {
+        level: "series",
+        modalities: ["ygg.volume@1"],
+        annotations: [{ id: "seeds", type: "ygg.classification.single@1", status: ["submitted"] }],
+      },
+    } as unknown as ProcessorDescriptor;
+    const types = new Map([
+      ["finding", "ygg.classification.single@1"],
+      ["second", "ygg.classification.single@1"],
+      ["empty", "ygg.classification.single@1"],
+    ]);
+    const target = [{ kind: "series" as const, id: series.id }];
+    const read = async (task?: string) =>
+      (
+        await jobInputs(projectId, stacked, target, {
+          types,
+          worker: keys,
+          entry: task === undefined ? undefined : { inputs: [{ input: "seeds", task }] },
+        })
+      ).inputs.map((ref) => ref.id);
+
+    // Unbound: every task of the type, as before 1.34.0.
+    expect((await read()).sort()).toEqual([series.id, finding.id, second.id].sort());
+    expect((await read("second")).sort()).toEqual([series.id, second.id].sort());
+    expect((await read("finding")).sort()).toEqual([series.id, finding.id].sort());
+    const missing = await read("empty").catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(MissingAnnotation);
+    expect(missing).toMatchObject({
+      type: "ygg.classification.single@1",
+      task: "empty",
+      statuses: ["submitted"],
     });
   });
 

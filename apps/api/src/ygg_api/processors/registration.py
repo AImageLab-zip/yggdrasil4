@@ -24,7 +24,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,7 @@ from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.exports.models import FINAL as EXPORT_FINAL
 from ygg_api.exports.models import Export, ExportStatus
+from ygg_api.processors import inputs
 from ygg_api.processors.models import (
     FINAL,
     Job,
@@ -45,7 +46,7 @@ from ygg_api.processors.models import (
     ProcessorKind,
     ProcessorStatus,
 )
-from ygg_api.processors.schema import Epoch, LocalId, ProcessorOut
+from ygg_api.processors.schema import Epoch, JobTarget, LocalId, ProcessorOut
 from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import KeyWrap, Project
@@ -140,14 +141,32 @@ def descriptor_problems(
     descriptor: dict[str, Any], schema: str = DESCRIPTOR, at: str = "/body/descriptor"
 ) -> list[InvalidParam]:
     found = contracts.validator(schema).iter_errors(descriptor)
-    return [
+    problems = [
         InvalidParam(
             pointer=at + "".join(f"/{part}" for part in error.absolute_path),
             detail=error.message,
             code=str(error.validator),
         )
         for error in found
-    ][:MAX_ERRORS]
+    ]
+    if not problems and schema == DESCRIPTOR:
+        # Input IDs (contracts 1.34.0) are unique within the descriptor: a manifest binds each.
+        seen: set[str] = set()
+        required = descriptor["inputs"].get("annotations", [])
+        for index, requirement in enumerate(required):
+            input_id = requirement.get("id")
+            if input_id is None:
+                continue
+            if input_id in seen:
+                problems.append(
+                    InvalidParam(
+                        pointer=f"{at}/inputs/annotations/{index}/id",
+                        detail=f"Input ID {input_id!r} is used twice.",
+                        code="duplicate-id",
+                    )
+                )
+            seen.add(input_id)
+    return problems[:MAX_ERRORS]
 
 
 def manifest_entry(document: Any, entry_id: str) -> dict[str, Any] | None:
@@ -163,7 +182,8 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
     """The manifest enables the processor with the same access, a trigger the descriptor
     supports, and bindings from the descriptor's annotation outputs to tasks of the same type
     and from its series outputs (contracts 1.28.0) to modality entries of the plugin they
-    produce, which accept the formats both list."""
+    produce, which accept the formats both list; its input bindings (contracts 1.34.0) bind
+    the descriptor's input IDs, each once, to tasks of their types."""
     entry = manifest_entry(document, body.processor)
     if entry is None:
         raise ProblemError(
@@ -215,6 +235,25 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
                 f"The manifest binds output {binding['output']!r} to task {binding['task']!r}: "
                 "the descriptor must define that output with the task's type.",
             )
+    # Input bindings (contracts 1.34.0): each names an input ID of the descriptor, once, and a
+    # task of that input's type.
+    required = {r["id"]: r for r in descriptor["inputs"].get("annotations", []) if "id" in r}
+    bound: set[str] = set()
+    for binding in entry.get("inputs", []):
+        requirement = required.get(binding["input"])
+        if (
+            requirement is None
+            or binding["input"] in bound
+            or types.get(binding["task"]) != requirement["type"]
+        ):
+            raise ProblemError(
+                422,
+                "invalid-binding",
+                f"The manifest binds input {binding['input']!r} to task {binding['task']!r}: "
+                "the descriptor must define that input with the task's type, and the entry "
+                "bind it once.",
+            )
+        bound.add(binding["input"])
 
 
 def check_descriptor_bytes(record: Record, descriptor_bytes: bytes, descriptor: Any) -> None:
@@ -474,6 +513,39 @@ async def get_processor(
 ) -> ProjectProcessor:
     row = await find(db, access.project, processor_id)
     return await project_processor(db, row, access.project)
+
+
+class ReadyTargets(ApiModel):
+    items: list[JobTarget]
+    next: uuid.UUID | None
+    """`after` for the next page; null on the last."""
+
+
+@router.get("/{processor_id}/ready")
+async def ready_targets(
+    processor_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.JOBS_RUN)],
+    db: Session,
+    after: Annotated[
+        uuid.UUID | None, Query(description="`next` of the previous page, to continue from it.")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> ReadyTargets:
+    """Targets an automatic processor that reads annotations can now run on (stacked
+    processors, architecture §12): each has the inputs the descriptor requires, of the tasks the
+    manifest entry binds, and no on-upload job of the processor yet. Members' clients start
+    them, as they start on-upload jobs; the server keeps one per processor and target."""
+    row = await find(db, access.project, processor_id)
+    if row.kind is not ProcessorKind.PROCESSOR or row.status is not ProcessorStatus.ACTIVE:
+        return ReadyTargets(items=[], next=None)
+    document = await tasks.manifest(db, access.project.id, access.project.manifest_version or 0)
+    entry = manifest_entry(document, row.entry_id)
+    if entry is None or entry["trigger"] != "on-upload":
+        return ReadyTargets(items=[], next=None)
+    found = await inputs.ready_targets(db, access, row, entry, after, limit + 1)
+    more = len(found) > limit
+    items = found[:limit]
+    return ReadyTargets(items=items, next=items[-1].id if more else None)
 
 
 @router.post("/{processor_id}/wrap")

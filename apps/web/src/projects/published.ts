@@ -53,10 +53,22 @@ export async function verifiedTaskTypes(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<TaskTypes> {
+  const manifest = await verifiedManifest(queryClient, projectId);
+  return new Map((manifest.tasks ?? []).map((task) => [task.id, task.type]));
+}
+
+/**
+ * The manifest version the verified log records last, as published (its exact text, checked by
+ * `manifestQuery`); empty before the first manifest. Grant scope reads a processor entry's
+ * input bindings from it (contracts 1.34.0), never from the server's word.
+ */
+export async function verifiedManifest(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<Partial<Manifest>> {
   const { log } = await queryClient.ensureQueryData(projectKeysQuery(projectId));
   const version = log && log.alert === null ? log.manifestVersion : 0;
-  if (version === 0) return new Map();
+  if (version === 0) return {};
   const row = await queryClient.fetchQuery(manifestQuery(projectId, version));
-  const manifest = JSON.parse(row.manifest ?? "{}") as Partial<Manifest>;
-  return new Map((manifest.tasks ?? []).map((task) => [task.id, task.type]));
+  return JSON.parse(row.manifest ?? "{}") as Partial<Manifest>;
 }

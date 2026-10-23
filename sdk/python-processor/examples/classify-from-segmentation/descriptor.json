@@ -1,0 +1,39 @@
+{
+  "id": "ygg.segmentation-burden",
+  "version": "1.0.0",
+  "name": "Segmentation burden",
+  "description": "Classifies a series by the volume of its accepted segmentation: none, small or large. The example of stacked processors: it reads another processor's (or a member's) output. Used by the end-to-end tests.",
+  "inputs": {
+    "level": "series",
+    "modalities": ["ygg.volume@1"],
+    "annotations": [
+      {
+        "id": "segmentation",
+        "type": "ygg.segmentation.labelmap@1",
+        "description": "The series' segmentation"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "id": "burden",
+      "type": "ygg.classification.single@1",
+      "description": "none, small or large: the bound task's option IDs"
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "largeMl": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "default": 1,
+        "description": "Segmented volume (millilitres) from which a series is large."
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

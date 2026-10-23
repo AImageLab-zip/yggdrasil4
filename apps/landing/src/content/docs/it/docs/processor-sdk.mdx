@@ -120,6 +120,46 @@ def process(job: Job) -> None:
 
 L'originale non viene mai modificato. La nuova serie è cifrata e firmata come ogni output, e i suoi metadati firmati indicano la serie di origine, il processore e il job, che i browser dei membri verificano. I membri la vedono quando il job è riuscito, nella worklist con il segno "Derivata" e nell'area di lavoro con un link alla serie di origine; si apre nel visualizzatore della sua modalità, riceve le attività di quella modalità ed è esportata come ogni serie. È un dato come gli altri, non una proposta: chi può eliminare serie la elimina, ed eliminare la serie di origine elimina anche lei. Anche i processori che girano al caricamento girano sulle nuove serie (concatenamento), avviati dal browser di un membro che può eseguire processori mentre l'area di lavoro è aperta; ciascuno gira una volta per serie, mai su una serie derivata da un proprio output. <a href={sourceFile("sdk/python-processor/examples/projection/")}>examples/projection</a> proietta così i volumi in immagini.
 
+## Processori in cascata
+
+Un processore può leggere ciò che un altro ha scritto. Un classificatore multi-classe che ha bisogno della segmentazione di una CBCT, per esempio, gira dopo un segmentatore di denti: il suo descrittore nomina l'input con un ID, il tipo che legge e, se serve, gli stati che contano (per impostazione predefinita solo le annotazioni accettate):
+
+```json
+"inputs": {
+  "level": "series",
+  "modalities": ["ygg.volume@1"],
+  "annotations": [
+    { "id": "segmentation", "type": "ygg.segmentation.labelmap@1", "description": "The series' segmentation" }
+  ]
+}
+```
+
+Il manifest del progetto lega quell'input a un'attività: quella in cui scrive l'output del segmentatore. Il wizard di configurazione lo lega all'unica attività del suo tipo (o ne crea una) e lo mostra come "Richiede segmentation dall'attività …", che l'amministratore può cambiare:
+
+```json
+"processors": [
+  { "id": "segmenter", "trigger": "on-upload", "access": "per-job", "outputs": [{ "output": "mask", "task": "teeth" }] },
+  {
+    "id": "classifier", "trigger": "on-upload", "access": "per-job",
+    "inputs": [{ "input": "segmentation", "task": "teeth" }],
+    "outputs": [{ "output": "burden", "task": "caries" }]
+  }
+]
+```
+
+La funzione legge l'input dal suo ID e apre la labelmap sulla sua serie:
+
+```python
+def process(job: Job) -> None:
+    for series in job.targets_as("series"):
+        total_ml = 0.0
+        for annotation in job.inputs("segmentation", series):  # quelle accettate dell'attività legata
+            total_ml += sum(job.read_labelmap(annotation).volumes_ml().values())
+        job.add_annotation("burden", series, {"choice": "large" if total_ml >= 1 else "small"})
+```
+
+Entrambi girano al caricamento, e il classificatore aspetta: una nuova CBCT avvia il segmentatore, un revisore accetta la sua segmentazione (o l'attività accetta automaticamente i suoi risultati), e allora il browser di un membro che può eseguire processori avvia il classificatore su quella serie, una volta. La pagina di caricamento e la finestra di esecuzione dicono cosa aspetta un processore automatico, e la pagina Processori mostra ogni catena in una riga, "CBCT → Segmentazione denti (Segmentatore denti) → Carie (Classificatore carie)". Una modifica successiva della segmentazione non riesegue il classificatore: eseguilo a mano. <a href={sourceFile("sdk/python-processor/examples/classify-from-segmentation/")}>examples/classify-from-segmentation</a> è questo classificatore.
+
 ## Altro
 
 - Il <a href={sourceFile("sdk/python-processor/README.md")}>README dell'SDK</a> elenca ogni impostazione, codice di uscita e controllo.

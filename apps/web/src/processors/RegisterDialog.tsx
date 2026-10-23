@@ -44,6 +44,7 @@ import {
   parseDescriptor,
   parsePublicKeys,
   registrationProblems,
+  requiredInputs,
 } from "./descriptor.ts";
 import {
   forgetDescriptor,
@@ -52,6 +53,8 @@ import {
   keptDescriptorsQuery,
   keptFor,
 } from "./keptDescriptors.ts";
+import { inputText } from "./stacking.tsx";
+import { waitingFor } from "./trigger.ts";
 
 const messages = defineMessages({
   title: { id: "processors.register.title", defaultMessage: "Register a processor" },
@@ -168,6 +171,17 @@ const bindingMessage = defineMessage<{ output: string; task: string }>({
     "The entry binds output {output} to task {task}, which the descriptor does not fit.",
 });
 
+const inputBindingMessage = defineMessage<{ input: string; task: string }>({
+  id: "processors.problem.invalidInputBinding",
+  defaultMessage:
+    "The entry binds input {input} to task {task}, which the descriptor does not fit.",
+});
+
+const needsMessage = defineMessage<{ input: string; from: string }>({
+  id: "processors.register.needs",
+  defaultMessage: "Needs: {input}, {from}",
+});
+
 const entryMessage = defineMessage<{ id: string; trigger: string; access: string }>({
   id: "processors.register.entryItem",
   defaultMessage: "{id} ({trigger}, {access})",
@@ -180,14 +194,21 @@ export function inputProblemText(intl: ReturnType<typeof useIntl>, problem: Inpu
 }
 
 export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: EntryProblem): string {
-  const plain: Record<Exclude<EntryProblem["code"], "invalid-binding">, MessageDescriptor> = {
+  const plain: Record<
+    Exclude<EntryProblem["code"], "invalid-binding" | "invalid-input-binding">,
+    MessageDescriptor
+  > = {
     "not-in-manifest": messages.notInManifest,
     "access-mismatch": messages.accessMismatch,
     "unsupported-trigger": messages.unsupportedTrigger,
   };
-  return problem.code === "invalid-binding"
-    ? intl.formatMessage(bindingMessage, { output: problem.output, task: problem.task })
-    : intl.formatMessage(plain[problem.code]);
+  if (problem.code === "invalid-binding") {
+    return intl.formatMessage(bindingMessage, { output: problem.output, task: problem.task });
+  }
+  if (problem.code === "invalid-input-binding") {
+    return intl.formatMessage(inputBindingMessage, { input: problem.input, task: problem.task });
+  }
+  return intl.formatMessage(plain[problem.code]);
 }
 
 /** The project's root, hex: the trust anchor a processor is configured with. */
@@ -524,6 +545,21 @@ export function RegisterDialog({
                 </SelectItem>
               ))}
             </Select>
+            {descriptor && entry && requiredInputs(descriptor.descriptor).length > 0 && (
+              <ul className="flex flex-col gap-1 text-sm" data-guide="register-inputs">
+                {waitingFor(descriptor.descriptor, entry).map((wait, i) => {
+                  const input = requiredInputs(descriptor.descriptor)[i];
+                  return (
+                    <li key={`${i}-${wait.type}`}>
+                      {intl.formatMessage(needsMessage, {
+                        input: input?.description ?? input?.id ?? wait.type,
+                        from: inputText(intl, manifest, wait),
+                      })}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {descriptor?.descriptor.interaction?.mode === "transcribe" && (
               <p role="note" className="text-sm text-warn-fg" data-guide="register-voice">
                 <FormattedMessage {...messages.voice} />

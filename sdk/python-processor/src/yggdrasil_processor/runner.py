@@ -779,6 +779,13 @@ class _Run:
             for o in self.lease["outputs"]
             if "modality" in o
         }
+        # The tasks the manifest entry binds the descriptor's inputs to (contracts 1.34.0),
+        # from the manifest the signed log publishes.
+        entry_id = context.verified.registration.entry_id
+        entry: dict[str, Any] = next(
+            (p for p in context.manifest.get("processors", []) if p.get("id") == entry_id), {}
+        )
+        input_tasks = {str(b["input"]): str(b["task"]) for b in entry.get("inputs", [])}
         scratch = self.work / "scratch"
         scratch.mkdir()
         return Job(
@@ -797,6 +804,7 @@ class _Run:
             work_dir=scratch,
             cancelled=self.stopped,
             logger=self.add_line,
+            input_tasks=input_tasks,
         )
 
     # --- Outputs ------------------------------------------------------------------------------

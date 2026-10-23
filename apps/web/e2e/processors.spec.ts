@@ -421,7 +421,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   await page.locator('[data-guide="wizard-processor-add"]').click();
   await (await chooser).setFiles(DESCRIPTOR);
   await expect(page.locator('[data-guide="wizard-processor-notice"]')).toHaveText(
-    "Added Threshold segmentation. One task was added for its outputs (step Annotation tasks).",
+    "Added Threshold segmentation. One task was added for its inputs and outputs (step Annotation tasks).",
   );
   const card = page.locator('[data-guide="wizard-processor"]');
   await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
@@ -683,7 +683,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await expectNoViolations(page);
   await offered.locator('[data-guide="wizard-catalog-add"]').click();
   await expect(page.locator('[data-guide="wizard-processor-notice"]')).toHaveText(
-    "Added Threshold segmentation. One task was added for its outputs (step Annotation tasks).",
+    "Added Threshold segmentation. One task was added for its inputs and outputs (step Annotation tasks).",
   );
   const card = page.locator('[data-guide="wizard-processor"]');
   await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");

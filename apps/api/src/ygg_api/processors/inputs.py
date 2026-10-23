@@ -6,8 +6,9 @@ For each target, at the descriptor's input level (patient, study or series):
   modality plugins;
 - the complete, live source assets of those series;
 - the live annotations lying in the target whose type and status the descriptor's `annotations`
-  name (only `accepted` when it names no status), at their current revision, and the complete,
-  live derived assets those revisions reference.
+  name (only `accepted` when it names no status), of the task the manifest entry binds the
+  input to (contracts 1.34.0; any task of the type when unbound), at their current revision, and
+  the complete, live derived assets those revisions reference.
 
 Each target must already have every annotation the descriptor requires. A processor of
 interaction mode `transcribe` (WP-92) reads nothing: its sessions only check their target. For
@@ -21,14 +22,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import exists, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.annotations.models import Annotation, AnnotationRevision, TargetKind
 from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
 from ygg_api.data.rows import scoped
 from ygg_api.errors import InvalidParam, ProblemError
-from ygg_api.processors.models import InputKind
+from ygg_api.processors.models import InputKind, Job, JobTrigger, Processor
 from ygg_api.processors.schema import JobTarget
 from ygg_api.projects.authz import ProjectAccess
 
@@ -67,9 +68,14 @@ def _unknown(indexes: Sequence[int], slug: str, detail: str) -> ProblemError:
 
 
 async def collect(
-    db: AsyncSession, access: ProjectAccess, descriptor: dict[str, Any], targets: list[JobTarget]
+    db: AsyncSession,
+    access: ProjectAccess,
+    descriptor: dict[str, Any],
+    targets: list[JobTarget],
+    entry: dict[str, Any] | None = None,
 ) -> tuple[uuid.UUID, list[InputRef]]:
-    """The site of the targets and every object the job reads, or a 422 problem."""
+    """The site of the targets and every object the job reads, or a 422 problem. ``entry`` is
+    the processor's manifest entry, whose input bindings choose the tasks read."""
     inputs = descriptor["inputs"]
     level: str = inputs["level"]
     modalities = set(inputs["modalities"])
@@ -147,7 +153,9 @@ async def collect(
         )
         found += [InputRef(InputKind.ASSET, row.id, row.epoch) for row in assets]
 
-    found += await _annotations(db, access, inputs.get("annotations", []), level, ids)
+    found += await _annotations(
+        db, access, inputs.get("annotations", []), input_tasks(descriptor, entry), level, ids
+    )
     if len(found) > MAX_INPUTS:
         raise ProblemError(
             422, "too-many-inputs", f"A job may read at most {MAX_INPUTS} objects; split it."
@@ -155,10 +163,91 @@ async def collect(
     return site, found
 
 
+def input_tasks(descriptor: dict[str, Any], entry: dict[str, Any] | None) -> list[str | None]:
+    """The task each of the descriptor's required annotations reads (contracts 1.34.0): the
+    one the manifest entry binds its input ID to, or None (every task of its type) when it is
+    unbound or has no ID."""
+    bound = {b["input"]: b["task"] for b in (entry or {}).get("inputs", [])}
+    return [
+        bound.get(requirement["id"]) if "id" in requirement else None
+        for requirement in descriptor["inputs"].get("annotations", [])
+    ]
+
+
+async def ready_targets(
+    db: AsyncSession,
+    access: ProjectAccess,
+    processor: Processor,
+    entry: dict[str, Any],
+    after: uuid.UUID | None,
+    limit: int,
+) -> list[JobTarget]:
+    """Targets an automatic (on-upload) processor whose descriptor requires annotations can run
+    on now (architecture §12, "Stacked processors"): live targets at its level (series of its
+    modalities) that have, for every requirement, an annotation of the bound task (or of the
+    type) in its statuses that the processor did not write itself, and no on-upload job of
+    this processor yet. Plaintext columns only; ordered by ID, after ``after``."""
+    descriptor = processor.descriptor
+    required = descriptor["inputs"].get("annotations", [])
+    if not required or transcribes(descriptor):
+        return []
+    level: str = descriptor["inputs"]["level"]
+    model = _MODELS[level]
+    within = within_column(level)
+    query = scoped(model, access).where(model.deleted_at.is_(None))
+    if model is Series:
+        query = query.where(Series.plugin.in_(descriptor["inputs"]["modalities"]))
+    for requirement, task in zip(required, input_tasks(descriptor, entry), strict=True):
+        query = query.where(
+            exists().where(
+                Annotation.project_id == access.project.id,
+                within == model.id,
+                *matches(requirement, task),
+                # Never its own output (the loop guard): a processor that reads the task it
+                # writes is not started again by its own results.
+                Annotation.author_processor.is_distinct_from(processor.entry_id),
+            )
+        )
+    query = query.where(
+        ~exists().where(
+            Job.processor_id == processor.id,
+            Job.trigger == JobTrigger.ON_UPLOAD,
+            Job.trigger_target_id == model.id,
+        )
+    )
+    if after is not None:
+        query = query.where(model.id > after)
+    rows = await db.scalars(query.order_by(model.id).limit(limit))
+    return [JobTarget(kind=level, id=row.id) for row in rows]
+
+
+def within_column(level: str) -> Any:
+    """The annotation column naming the target at ``level`` an annotation lies in."""
+    return {
+        TargetKind.PATIENT: Annotation.patient_id,
+        TargetKind.STUDY: Annotation.study_id,
+        TargetKind.SERIES: Annotation.series_id,
+    }[TargetKind(level)]
+
+
+def matches(requirement: dict[str, Any], task: str | None) -> list[Any]:
+    """Conditions on a live annotation that meets ``requirement`` (its type and statuses),
+    of ``task`` when the input is bound to one."""
+    conditions: list[Any] = [
+        Annotation.type == requirement["type"],
+        Annotation.status.in_(requirement.get("status", ["accepted"])),
+        Annotation.deleted_at.is_(None),
+    ]
+    if task is not None:
+        conditions.append(Annotation.task_id == task)
+    return conditions
+
+
 async def _annotations(
     db: AsyncSession,
     access: ProjectAccess,
     required: list[dict[str, Any]],
+    bound: list[str | None],
     level: str,
     target_ids: list[uuid.UUID],
 ) -> list[InputRef]:
@@ -166,32 +255,26 @@ async def _annotations(
     that every target has each required kind."""
     if not required:
         return []
-    within = {
-        TargetKind.PATIENT: Annotation.patient_id,
-        TargetKind.STUDY: Annotation.study_id,
-        TargetKind.SERIES: Annotation.series_id,
-    }[TargetKind(level)]
+    within = within_column(level)
     chosen: dict[uuid.UUID, Annotation] = {}
-    for index, requirement in enumerate(required):
+    for index, (requirement, task) in enumerate(zip(required, bound, strict=True)):
         statuses = requirement.get("status", ["accepted"])
         rows = list(
             await db.scalars(
                 scoped(Annotation, access).where(
-                    within.in_(target_ids),
-                    Annotation.type == requirement["type"],
-                    Annotation.status.in_(statuses),
-                    Annotation.deleted_at.is_(None),
+                    within.in_(target_ids), *matches(requirement, task)
                 )
             )
         )
         covered = {getattr(row, f"{level}_id") for row in rows}
         lacking = [i for i, target_id in enumerate(target_ids) if target_id not in covered]
         if lacking:
+            of_task = f" of task {task!r}" if task is not None else ""
             raise _unknown(
                 lacking,
                 "missing-annotation",
-                f"The processor needs a {requirement['type']} annotation ({', '.join(statuses)}) "
-                f"on each target (descriptor requirement {index}).",
+                f"The processor needs a {requirement['type']} annotation{of_task} "
+                f"({', '.join(statuses)}) on each target (descriptor requirement {index}).",
             )
         chosen.update((row.id, row) for row in rows)
     if not chosen:

@@ -184,7 +184,12 @@ test("upload an ECG record, mark intervals and events, reload", async ({ page },
     await expect(page).toHaveURL(/item=/);
     series = new URL(page.url()).searchParams.get("item") ?? "";
     expect(series).not.toBe("");
-    const assets = await project.assetsOf(series);
+    // The record's two files upload side by side, so their rows' order is not the upload order.
+    const role = (asset: { meta: Record<string, unknown> }) =>
+      (asset.meta.signal as { role?: string } | undefined)?.role ?? "";
+    const assets = (await project.assetsOf(series)).sort(
+      (a, b) => Number(role(b) === "header") - Number(role(a) === "header"),
+    );
     expect(assets.map(({ meta }) => meta.signal)).toEqual([
       {
         container: "wfdb",

@@ -142,6 +142,10 @@ describe("registration and grants", () => {
         },
       ]),
     ).toEqual([{ id: sealedId }, { id: sealedId, error: "rejected" }]);
+    // Reading the wrap again, as creating a job does, keeps what was verified: the scope's
+    // outputs stay grantable (stacked processors read another processor's outputs).
+    const rewrapped = await wrapEpochKeyFor(log.projectId, epoch, admin.bundle.x25519);
+    await keys.openWrap(log.projectId, { epoch: 1, key: rewrapped, chain: [] });
     const grants = await keys.grantKeys(log.projectId, processorId, [
       { id: derived, epoch: 1, keyMode: "derived" },
       sealedRef,

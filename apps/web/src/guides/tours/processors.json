@@ -26,6 +26,14 @@
       ]
     },
     {
+      "anchor": "processor-chain",
+      "body": [
+        {
+          "message": "guide.processors.chain"
+        }
+      ]
+    },
+    {
       "anchor": "processors-catalog",
       "body": [
         {

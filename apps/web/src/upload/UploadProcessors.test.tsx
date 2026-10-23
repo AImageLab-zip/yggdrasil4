@@ -29,6 +29,7 @@ const manifest = {
   processors: [
     { id: "threshold", trigger: "on-upload", access: "per-job" },
     { id: "grader", trigger: "manual", access: "per-job" },
+    { id: "burden", trigger: "on-upload", access: "per-job" },
   ],
 } as never;
 
@@ -38,10 +39,19 @@ function show(permissions: string[]) {
   client.setQueryData(processorsQuery("p1").queryKey, [
     processor("r1", "threshold"),
     processor("r2", "grader"),
+    processor("r3", "burden"),
   ]);
+  const inputs = { level: "series", modalities: ["ygg.volume@1"] };
   verified.set("r1", {
     name: "Threshold segmentation",
     triggers: ["manual", "on-upload"],
+    inputs,
+  } as never);
+  // A stacked processor (contracts 1.34.0): it reads annotations, so it waits for them.
+  verified.set("r3", {
+    name: "Segmentation burden",
+    triggers: ["manual", "on-upload"],
+    inputs: { ...inputs, annotations: [{ type: "ygg.segmentation.labelmap@1" }] },
   } as never);
   return render(
     <IntlProvider locale="en" messages={messages}>
@@ -59,6 +69,9 @@ describe("the processors an upload starts", () => {
       "This processor runs on the new data once it is uploaded: Threshold segmentation.",
     );
     expect(screen.queryByText(/grader/)).toBeNull();
+    expect(container.querySelector('[data-guide="upload-processors-waiting"]')?.textContent).toBe(
+      "Segmentation burden reads annotations of other tasks: it starts by itself on each new item once it has them.",
+    );
   });
 
   it("warns an uploader who cannot run processors", () => {

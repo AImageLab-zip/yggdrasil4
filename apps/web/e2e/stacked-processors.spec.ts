@@ -1,0 +1,228 @@
+/**
+ * Stacked processors (contracts 1.34.0, spec §10): a classifier that reads a segmenter's
+ * accepted output, both run by the SDK against the suite's API.
+ *
+ * - The threshold example writes `teeth` (a labelmap task); the classify-from-segmentation
+ *   example reads it through its input `segmentation`, which the manifest binds to `teeth`, and
+ *   writes `burden`. Both run on upload.
+ * - The Processors page shows the chain in one line and what the classifier waits for.
+ * - Uploading a CT starts the segmenter only; the upload page says the classifier waits.
+ * - A reviewer accepts the segmentation: the classifier's automatic job starts on that series
+ *   (once), and its proposal appears in the task panel.
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { expect, type TestInfo, test } from "@playwright/test";
+import { expectNoViolations } from "./axe.ts";
+import { API_PORT } from "./env.ts";
+import { type E2eDescriptor, FreshProject } from "./fresh.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { openSeries, uploadPhantom } from "./phantom.ts";
+import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
+
+const root = new URL("../../..", import.meta.url).pathname;
+const EXAMPLES = `${root}sdk/python-processor/examples`;
+const SEGMENTER = `${EXAMPLES}/threshold`;
+const CLASSIFIER = `${EXAMPLES}/classify-from-segmentation`;
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
+      layout: "mpr",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [
+    {
+      id: "teeth",
+      name: "Teeth",
+      type: "ygg.segmentation.labelmap@1",
+      level: "series",
+      modality: "ct",
+      config: { labels: [{ id: "foreground", name: "Tooth", color: "#E5484D" }] },
+    },
+    {
+      id: "burden",
+      name: "Burden",
+      type: "ygg.classification.single@1",
+      level: "series",
+      modality: "ct",
+      config: {
+        options: [
+          { id: "none", name: "None" },
+          { id: "small", name: "Small" },
+          { id: "large", name: "Large" },
+        ],
+      },
+    },
+  ],
+  processors: [
+    {
+      id: "threshold",
+      trigger: "on-upload",
+      access: "per-job",
+      outputs: [{ output: "mask", task: "teeth" }],
+    },
+    {
+      id: "burden",
+      trigger: "on-upload",
+      access: "per-job",
+      inputs: [{ input: "segmentation", task: "teeth" }],
+      outputs: [{ output: "burden", task: "burden" }],
+    },
+  ],
+});
+
+test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+
+interface Configured {
+  readonly id: string;
+  readonly token: string;
+  readonly root: string;
+  readonly keys: string;
+  readonly folder: string;
+}
+
+/** Registers `entry` with the example's exact descriptor file and fresh keys. */
+async function register(
+  project: FreshProject,
+  entry: string,
+  folder: string,
+  testInfo: TestInfo,
+): Promise<Configured> {
+  const bytes = readFileSync(`${folder}/descriptor.json`);
+  const descriptor = JSON.parse(bytes.toString("utf8")) as E2eDescriptor;
+  await project.registerProcessor(entry, descriptor, [], bytes);
+  const keys = testInfo.outputPath(`${entry}-keys.json`);
+  return { ...project.processorSettings(keys), keys, folder };
+}
+
+/** `ygg-processor run module:process --once` from the example's folder. */
+function runOnce(module: string, processor: Configured, testInfo: TestInfo) {
+  const work = testInfo.outputPath(`work-${module}`);
+  mkdirSync(work, { recursive: true });
+  const run = spawnSync("uv", ["run", "ygg-processor", "run", module, "--once", "--wait", "10"], {
+    cwd: processor.folder,
+    env: {
+      ...process.env,
+      YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
+      YGG_PROCESSOR_ID: processor.id,
+      YGG_PROCESSOR_TOKEN: processor.token,
+      YGG_PROCESSOR_KEYS: processor.keys,
+      YGG_PROCESSOR_DESCRIPTOR: `${processor.folder}/descriptor.json`,
+      YGG_PROCESSOR_ROOT: processor.root,
+      YGG_PROCESSOR_STATE: testInfo.outputPath(`state-${module}.json`),
+      YGG_PROCESSOR_WORK_DIR: work,
+    },
+    encoding: "utf8",
+    timeout: 180_000,
+  });
+  if (run.status !== 0) throw new Error(`ygg-processor ${module} failed:\n${run.stderr}`);
+  return run.stderr;
+}
+
+test("stacked processors: an accepted segmentation starts the classifier that reads it", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(360_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+
+  const { project } = await FreshProject.createActive("stacked", MANIFEST, ["Modena"]);
+  const segmenter = await register(project, "threshold", SEGMENTER, testInfo);
+  const classifier = await register(project, "burden", CLASSIFIER, testInfo);
+  const { api } = project.admin.session;
+  const jobsOf = async (processorId: string) =>
+    (
+      await api.GET("/v1/projects/{project_id}/jobs", {
+        params: { path: { project_id: project.id }, query: { processor: processorId } },
+      })
+    ).data?.items ?? [];
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+
+  await test.step("the Processors page shows the chain and what the classifier waits for", async () => {
+    await page.goto(`/projects/${project.id}/processors`);
+    await unlockHere(page);
+    const row = page
+      .locator('[data-guide="processor-row"]')
+      .filter({ hasText: "Segmentation burden" });
+    const chain = row.locator('[data-guide="processor-chain"]');
+    await expect(chain.getByRole("listitem")).toHaveText([
+      "CT",
+      "Teeth (Threshold segmentation)",
+      "Burden (Segmentation burden)",
+    ]);
+    await expect(row.locator('[data-guide="processor-waits"]')).toHaveText(
+      "Starts by itself on each target once it has accepted annotations of Teeth.",
+    );
+    await page.screenshot({ path: testInfo.outputPath("processors-page.png"), fullPage: true });
+    await expectNoViolations(page);
+  });
+
+  await test.step("uploading a CT starts the segmenter; the classifier waits", async () => {
+    await page.goto("/");
+    await unlockHere(page);
+    await uploadPhantom(page, project, testInfo, "STK-001");
+    await expect(page.locator('[data-guide="upload-jobs"] li')).toHaveText([
+      "Threshold segmentation: 1 job started on the new data.",
+      "Segmentation burden: waiting for accepted annotations of Teeth. It starts by itself once they are there.",
+    ]);
+    await page.screenshot({ path: testInfo.outputPath("upload-waiting.png"), fullPage: true });
+    expect(await jobsOf(classifier.id)).toEqual([]);
+  });
+
+  await test.step("the segmenter writes its proposal; accepting it starts the classifier", async () => {
+    await testInfo.attach("segmenter.log", {
+      body: runOnce("threshold:process", segmenter, testInfo),
+      contentType: "text/plain",
+    });
+    await page.goto("/");
+    await openSeries(page, project);
+    const proposal = page.locator('[data-guide="task-teeth"] [data-guide="proposal"]');
+    await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
+    await proposal.locator('[data-guide="proposal-accept"]').click();
+    await page.locator('[data-guide="verdict-confirm"]').click();
+    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
+    // The ready pass after the verdict: one automatic job on the series.
+    await expect
+      .poll(async () => (await jobsOf(classifier.id)).map((job) => job.trigger), {
+        timeout: 60_000,
+      })
+      .toEqual(["on-upload"]);
+  });
+
+  await test.step("the classifier reads the accepted segmentation and proposes its answer", async () => {
+    await testInfo.attach("classifier.log", {
+      body: runOnce("classify:process", classifier, testInfo),
+      contentType: "text/plain",
+    });
+    const [job] = await jobsOf(classifier.id);
+    expect(job?.status).toBe("succeeded");
+    await page.reload();
+    await unlockHere(page);
+    const proposal = page.locator('[data-guide="task-burden"] [data-guide="proposal"]');
+    await expect(proposal).toContainText("Segmentation burden 1.0.0", { timeout: 30_000 });
+    await page
+      .locator('[data-guide="task-burden"]')
+      .screenshot({ path: testInfo.outputPath("classifier-proposal.png") });
+    // Still one automatic job: the next pass does not start it again.
+    await page.goto(`/projects/${project.id}/processors`);
+    await unlockHere(page);
+    await expect(page.locator('[data-guide="processors-panel"]')).toBeVisible();
+    expect((await jobsOf(classifier.id)).length).toBe(1);
+  });
+
+  expect(errors).toEqual([]);
+});

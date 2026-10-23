@@ -103,7 +103,7 @@
           "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
         },
         "annotations": {
-          "description": "Annotations the inputs must already have, for example an accepted tumour mask.",
+          "description": "Annotations the inputs must already have, for example an accepted tumour mask. Input IDs (since 1.34.0) are unique within the descriptor.",
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/requiredAnnotation" }
@@ -113,10 +113,16 @@
     },
     "requiredAnnotation": {
       "title": "ProcessorRequiredAnnotation",
+      "description": "One kind of annotation a job reads. With an `id` (since 1.34.0), a manifest binds it to one of its tasks (`ManifestProcessor.inputs`), so that only that task's annotations count: a processor that reads another processor's output (stacked processors, spec §10).",
       "type": "object",
       "required": ["type"],
       "properties": {
+        "id": {
+          "description": "Input ID (since 1.34.0), which a manifest binds to a task of `type`.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
         "type": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
         "status": {
           "description": "Accepted statuses; only `accepted` when omitted.",
           "type": "array",

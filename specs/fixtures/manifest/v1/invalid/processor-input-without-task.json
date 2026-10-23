@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "modalities": [{ "id": "cbct", "plugin": "ygg.volume@1" }],
+  "tasks": [
+    {
+      "id": "caries",
+      "name": "Caries",
+      "type": "ygg.classification.boolean@1",
+      "level": "series",
+      "modality": "cbct"
+    }
+  ],
+  "processors": [
+    {
+      "id": "classifier",
+      "trigger": "on-upload",
+      "access": "per-job",
+      "inputs": [{ "input": "segmentation" }],
+      "outputs": [{ "output": "caries", "task": "caries" }]
+    }
+  ]
+}

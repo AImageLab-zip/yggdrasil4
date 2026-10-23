@@ -1,6 +1,6 @@
 {
   "rule": 2,
-  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output and a guide name missing tasks, and a series output a missing modality entry.",
+  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output, a processor input binding and a guide name missing tasks, and a series output a missing modality entry.",
   "latestVersion": 0,
   "epoch": 1,
   "manifest": {
@@ -199,6 +199,12 @@
             "output": "projection",
             "modality": "absent"
           }
+        ],
+        "inputs": [
+          {
+            "input": "seeds",
+            "task": "absent"
+          }
         ]
       }
     ]
@@ -206,6 +212,10 @@
   "problems": [
     {
       "pointer": "/guides/tasks/nope",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/processors/0/inputs/0/task",
       "code": "unknown-ref"
     },
     {

@@ -120,6 +120,46 @@ def process(job: Job) -> None:
 
 The original is never changed. The new series is encrypted and signed like every output, and its signed metadata names its source, the processor and the job, which members' browsers check. Members see it once the job succeeded, in the worklist with a "Derived" mark and in the workspace with a link to its source; it opens in its modality's viewer, gets that modality's tasks and is exported like any series. It is plain data, not a proposal: whoever may delete series deletes it, and deleting its source deletes it too. The processors that run on upload also run on new series (chaining), started by the browser of a member allowed to run processors while the workspace is open; each runs once per series, never on a series derived from its own output. <a href={sourceFile("sdk/python-processor/examples/projection/")}>examples/projection</a> projects volumes to pictures this way.
 
+## Stacking processors
+
+A processor can read what another one wrote. A multi-class classifier that needs the segmentation of a CBCT, for example, runs after a tooth segmenter: its descriptor names the input with an ID, the type it reads and, optionally, the statuses that count (only accepted annotations by default):
+
+```json
+"inputs": {
+  "level": "series",
+  "modalities": ["ygg.volume@1"],
+  "annotations": [
+    { "id": "segmentation", "type": "ygg.segmentation.labelmap@1", "description": "The series' segmentation" }
+  ]
+}
+```
+
+The project's manifest binds that input to a task: the one the segmenter's output writes. The setup wizard binds it to the only task of its type (or makes one) and shows it as "Needs segmentation from task …", which the admin can change:
+
+```json
+"processors": [
+  { "id": "segmenter", "trigger": "on-upload", "access": "per-job", "outputs": [{ "output": "mask", "task": "teeth" }] },
+  {
+    "id": "classifier", "trigger": "on-upload", "access": "per-job",
+    "inputs": [{ "input": "segmentation", "task": "teeth" }],
+    "outputs": [{ "output": "burden", "task": "caries" }]
+  }
+]
+```
+
+The function reads the input by its ID and opens the labelmap on its series:
+
+```python
+def process(job: Job) -> None:
+    for series in job.targets_as("series"):
+        total_ml = 0.0
+        for annotation in job.inputs("segmentation", series):  # the bound task's, accepted
+            total_ml += sum(job.read_labelmap(annotation).volumes_ml().values())
+        job.add_annotation("burden", series, {"choice": "large" if total_ml >= 1 else "small"})
+```
+
+Both run on upload, and the classifier waits: a new CBCT starts the segmenter, a reviewer accepts its segmentation (or the task accepts its results automatically), and then the browser of a member allowed to run processors starts the classifier on that series, once. The upload page and the run dialog say what an automatic processor waits for, and the Processors page shows each chain in one line, "CBCT → Tooth segmentation (Tooth segmenter) → Caries (Caries classifier)". A later change to the segmentation does not run the classifier again: run it by hand. <a href={sourceFile("sdk/python-processor/examples/classify-from-segmentation/")}>examples/classify-from-segmentation</a> is this classifier.
+
 ## More
 
 - The <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a> lists every setting, exit code and check.

@@ -35,6 +35,7 @@ Built on purpose this way, or left for later. A change that closes one removes i
 
 - Processors cannot write masks on video or ultrasound frames, or attach files to a patient or study.
 - Interactive assist works on volumes only, with point prompts.
+- Stacked processors run automatically once per target: a later change to their inputs (a corrected segmentation) needs a manual run. Automatic runs start only while a member allowed to run processors has the project's workspace open.
 - The algorithms themselves (SAM click-to-segment, Whisper dictation, defacing, TotalSegmentator on a body CT) are the owner's, on a GPU machine; the repository has their descriptors and documentation.
 
 **Export**

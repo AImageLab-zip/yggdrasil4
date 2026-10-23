@@ -8,15 +8,21 @@
  * Nobody confirms these jobs, so their targets, triggers and parameters come only from the
  * descriptor the admin signed (`verifiedDescriptor`), never from the server's copy (review
  * finding R1-M4): a processor whose descriptor does not check is reported as failed.
+ *
+ * Stacked processors (contracts 1.34.0, architecture §12): an automatic processor whose
+ * descriptor requires annotations, for example a classifier reading an accepted segmentation,
+ * does not start on new data, which has none yet. It waits, and the ready pass
+ * (`startReadyJobs`) starts it on each target the server lists as having its inputs, once.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
+import type { Manifest, ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import type { Project } from "../projects/data.ts";
 import type { UploadedSeries } from "../upload/run.ts";
 import { type Processor, processorsQuery, runJob, verifiedDescriptor } from "./api.ts";
-import type { JobTarget } from "./inputs.ts";
+import { inputTasks, requiredInputs } from "./descriptor.ts";
+import { type JobTarget, MissingAnnotation } from "./inputs.ts";
 import { initialValues, parameterForm } from "./parameters.ts";
 
 export interface TriggerReport {
@@ -26,8 +32,33 @@ export interface TriggerReport {
   readonly failed: ReadonlyMap<string, unknown>;
   /** Processors that would have run, had the uploader been allowed to run jobs. */
   readonly notAllowed: readonly string[];
+  /**
+   * Automatic processors that wait for the annotations they read (stacked processors), by
+   * name: they start once each target has them.
+   */
+  readonly waiting?: ReadonlyMap<string, readonly Waiting[]>;
   /** Why the processors could not be listed, if they could not. */
   readonly error?: unknown;
+}
+
+/** An input an automatic processor waits for: its type, bound task and statuses. */
+export interface Waiting {
+  readonly type: string;
+  readonly task: string | undefined;
+  readonly statuses: readonly string[];
+}
+
+/** What an automatic processor of `descriptor` waits for, under manifest `entry`. */
+export function waitingFor(
+  descriptor: ProcessorDescriptor,
+  entry: Pick<ManifestProcessor, "inputs"> | undefined,
+): Waiting[] {
+  const tasks = inputTasks(descriptor, entry);
+  return requiredInputs(descriptor).map((input, i) => ({
+    type: input.type,
+    task: tasks[i],
+    statuses: input.status ?? ["accepted"],
+  }));
 }
 
 /** The registered processors that run on upload, as the current manifest enables them. */
@@ -74,12 +105,14 @@ export async function startUploadJobs(
   const started = new Map<string, number>();
   const failed = new Map<string, unknown>();
   const notAllowed: string[] = [];
+  const waiting = new Map<string, Waiting[]>();
   let processors: Processor[];
   try {
     processors = await queryClient.fetchQuery({ ...processorsQuery(project.id), staleTime: 0 });
   } catch (error) {
     return { started, failed, notAllowed, error };
   }
+  const entries = new Map((manifest?.processors ?? []).map((entry) => [entry.id, entry]));
   const allowed = !!project.membership?.permissions.includes("jobs.run");
   for (const processor of onUploadProcessors(processors, manifest)) {
     let descriptor: ProcessorDescriptor;
@@ -94,6 +127,11 @@ export async function startUploadJobs(
     if (!descriptor.triggers.includes("on-upload")) continue;
     const targets = uploadTargets(descriptor, uploaded);
     if (targets.length === 0) continue;
+    if (requiredInputs(descriptor).length > 0) {
+      // Stacked: new data has none of the annotations it reads yet; the ready pass starts it.
+      waiting.set(name, waitingFor(descriptor, entries.get(processor.processor)));
+      continue;
+    }
     if (!allowed) {
       notAllowed.push(name);
       continue;
@@ -119,7 +157,7 @@ export async function startUploadJobs(
       }
     }
   }
-  return { started, failed, notAllowed };
+  return { started, failed, notAllowed, waiting };
 }
 
 /** The server's answer to a second on-upload job of a processor on a target (architecture §39). */
@@ -204,7 +242,13 @@ export async function chainDerivedSeries(
   for (const processor of onUploadProcessors(processors, manifest)) {
     try {
       const descriptor = await verifiedDescriptor(queryClient, project.id, processor);
-      if (descriptor.triggers.includes("on-upload") && descriptor.inputs.level === "series") {
+      // A stacked processor waits for its inputs on the derived series too: the ready pass
+      // starts it, so a chain pass never fails, nor retries, for want of them.
+      if (
+        descriptor.triggers.includes("on-upload") &&
+        descriptor.inputs.level === "series" &&
+        requiredInputs(descriptor).length === 0
+      ) {
         fitting.push({ processor, descriptor });
       }
     } catch (error) {
@@ -249,5 +293,104 @@ export async function chainDerivedSeries(
     }
   }
   await queryClient.invalidateQueries({ queryKey: chainPendingQuery(project.id).queryKey });
+  return { started, failed, notAllowed: [] };
+}
+
+/** Targets an automatic processor that reads annotations can run on now (the server's list). */
+export const readyTargetsQuery = (projectId: string, processorId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "processors", processorId, "ready"],
+    queryFn: async () => {
+      const targets: JobTarget[] = [];
+      let after: string | undefined;
+      do {
+        const page = unwrap(
+          await api.GET("/v1/projects/{project_id}/processors/{processor_id}/ready", {
+            params: {
+              path: { project_id: projectId, processor_id: processorId },
+              query: { after, limit: 1000 },
+            },
+          }),
+        );
+        for (const { kind, id } of page.items) {
+          if (kind === "patient" || kind === "study" || kind === "series") {
+            targets.push({ kind, id });
+          }
+        }
+        after = page.next ?? undefined;
+      } while (after);
+      return targets;
+    },
+    staleTime: 30_000,
+  });
+
+/**
+ * The ready pass of stacked processors (contracts 1.34.0, architecture §12): for each automatic
+ * processor whose verified descriptor requires annotations, starts an on-upload job on each
+ * target the server lists as having them (accepted ones by default, of the bound tasks) and no
+ * such job yet. One automatic job per processor and target, kept by the server (`job-exists`:
+ * another tab or member came first); a target whose inputs do not verify here is left for the
+ * next pass. Only automatic jobs: a re-run after an upstream change is a member's manual run.
+ */
+export async function startReadyJobs(
+  queryClient: QueryClient,
+  project: Project,
+  manifest: Manifest | undefined,
+): Promise<TriggerReport> {
+  const started = new Map<string, number>();
+  const failed = new Map<string, unknown>();
+  if (!project.membership?.permissions.includes("jobs.run")) {
+    return { started, failed, notAllowed: [] };
+  }
+  let processors: Processor[];
+  try {
+    processors = await queryClient.fetchQuery({ ...processorsQuery(project.id), staleTime: 0 });
+  } catch (error) {
+    return { started, failed, notAllowed: [], error };
+  }
+  for (const processor of onUploadProcessors(processors, manifest)) {
+    let descriptor: ProcessorDescriptor;
+    try {
+      descriptor = await verifiedDescriptor(queryClient, project.id, processor);
+    } catch (error) {
+      failed.set(processor.processor, error);
+      continue;
+    }
+    if (!descriptor.triggers.includes("on-upload") || requiredInputs(descriptor).length === 0) {
+      continue;
+    }
+    let targets: JobTarget[];
+    try {
+      targets = await queryClient.fetchQuery({
+        ...readyTargetsQuery(project.id, processor.id),
+        staleTime: 0,
+      });
+    } catch (error) {
+      failed.set(descriptor.name, error);
+      continue;
+    }
+    const parameters = initialValues(parameterForm(descriptor.parameters));
+    for (const target of targets) {
+      try {
+        await runJob(
+          queryClient,
+          project.id,
+          processor,
+          [target],
+          parameters,
+          undefined,
+          "on-upload",
+        );
+        started.set(descriptor.name, (started.get(descriptor.name) ?? 0) + 1);
+      } catch (error) {
+        // Started already, or inputs the server lists that do not verify here (yet).
+        if (alreadyStarted(error) || error instanceof MissingAnnotation) continue;
+        if (!failed.has(descriptor.name)) failed.set(descriptor.name, error);
+      }
+    }
+    await queryClient.invalidateQueries({
+      queryKey: readyTargetsQuery(project.id, processor.id).queryKey,
+    });
+  }
   return { started, failed, notAllowed: [] };
 }

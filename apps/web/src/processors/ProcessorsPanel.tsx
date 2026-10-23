@@ -7,6 +7,10 @@
  * Each registration's served descriptor is checked against the record an admin signed for it
  * (WP-48): a mismatch is shown as an alert, and such a processor cannot run.
  *
+ * Each processor shows its place in the chain in one line: the data it reads, its inputs' tasks
+ * with the processors that write them (stacked processors, contracts 1.34.0), and what it
+ * writes; an automatic one that reads annotations says what it waits for.
+ *
  * Below them, the processors the installation's catalog offers (WP-79), which admins add to the
  * manifest in the setup wizard's Processors step.
  */
@@ -31,10 +35,12 @@ import {
 } from "./api.ts";
 import { DescriptorDetails, DetailsDisclosure, OfferedBadge } from "./CatalogDetails.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
+import { requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
 import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
 import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
-import { chainPendingQuery } from "./trigger.ts";
+import { ProcessorChain, waitingText } from "./stacking.tsx";
+import { chainPendingQuery, waitingFor } from "./trigger.ts";
 
 const messages = defineMessages({
   title: { id: "processors.panel.title", defaultMessage: "Processors" },
@@ -321,6 +327,11 @@ function ShareKey({ project, processor }: { project: Project; processor: Process
   );
 }
 
+const waitsMessage = defineMessage<{ inputs: string }>({
+  id: "processors.panel.waits",
+  defaultMessage: "Starts by itself on each target once it has {inputs}.",
+});
+
 const chainPendingMessage = defineMessage<{ count: number }>({
   id: "processors.chainPending",
   defaultMessage:
@@ -449,6 +460,25 @@ export function ProcessorsPanel({
                     </Button>
                   </div>
                 )}
+                {descriptor && manifest && (
+                  <ProcessorChain
+                    manifest={manifest}
+                    processor={processor}
+                    descriptor={descriptor}
+                    processors={list}
+                    verified={verifiedDescriptors}
+                  />
+                )}
+                {isActive &&
+                  descriptor &&
+                  entry?.trigger === "on-upload" &&
+                  requiredInputs(descriptor).length > 0 && (
+                    <p className="basis-full text-sm text-fg-muted" data-guide="processor-waits">
+                      {intl.formatMessage(waitsMessage, {
+                        inputs: waitingText(intl, manifest, waitingFor(descriptor, entry)),
+                      })}
+                    </p>
+                  )}
                 {isActive && <DescriptorCheck project={project} processor={processor} />}
                 {canManage &&
                   isActive &&

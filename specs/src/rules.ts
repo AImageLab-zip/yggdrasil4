@@ -260,6 +260,12 @@ export function manifestRuleProblems(
         add([problem([...path, "modality"], "unknown-ref", "No such modality entry.")]);
       }
     }
+    // An input binding names the task whose annotations the input reads (1.34.0).
+    for (const [i, input] of (processor.inputs ?? []).entries()) {
+      if (!byId.has(input.task)) {
+        add([problem(["processors", index, "inputs", i, "task"], "unknown-ref", "No such task.")]);
+      }
+    }
   }
   for (const taskId of Object.keys(manifest.guides?.tasks ?? {})) {
     if (!byId.has(taskId)) {

@@ -16,13 +16,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from .crypto import uuid7
-from .labelmap import Geometry
+from .labelmap import Geometry, Labelmap, read_labelmap
 from .payloads import validate_payload
 
 __all__ = [
     "Annotation",
     "Asset",
     "Entity",
+    "InputLabelmap",
     "Job",
     "JobCancelled",
     "OutputAnnotation",
@@ -150,6 +151,46 @@ class Annotation:
     def body(self) -> dict[str, Any]:
         return dict(self.payload["body"])
 
+    @property
+    def task_id(self) -> str:
+        """The ID of the task it answers (its envelope's task ref without the version)."""
+        return str(self.envelope["task"]).rsplit("@", 1)[0]
+
+    @property
+    def status(self) -> str:
+        return str(self.envelope["status"])
+
+
+@dataclass(frozen=True)
+class InputLabelmap:
+    """An input labelmap (``ygg.segmentation.labelmap@1``) opened on its series' geometry."""
+
+    labelmap: Labelmap
+    labels: dict[int, str]
+    """Voxel values → the label IDs of the task the annotation answers."""
+
+    def counts(self) -> dict[str, int]:
+        """Voxels per label ID (labels without a voxel are left out)."""
+        voxels = self.labelmap.voxels
+        if self.labelmap.datatype == "uint8":
+            values: Iterable[int] = voxels
+        else:
+            values = memoryview(voxels).cast("H")
+        found: dict[int, int] = {}
+        for value in values:
+            if value:
+                found[value] = found.get(value, 0) + 1
+        return {
+            self.labels[value]: count
+            for value, count in sorted(found.items())
+            if value in self.labels
+        }
+
+    def volumes_ml(self) -> dict[str, float]:
+        """Volume per label ID in millilitres, from the geometry's spacing (millimetres)."""
+        sx, sy, sz = self.labelmap.geometry.spacing
+        return {label: n * sx * sy * sz / 1000 for label, n in self.counts().items()}
+
 
 @dataclass
 class OutputAsset:
@@ -244,6 +285,7 @@ class Job:
         work_dir: Path,
         cancelled: threading.Event,
         logger: Any,
+        input_tasks: Mapping[str, str] | None = None,
     ) -> None:
         self.id = id
         self.project = project
@@ -254,6 +296,9 @@ class Job:
         self.parameters_hash = parameters_hash
         self.output_tasks = dict(outputs)
         """Output ID → the task ref it is bound to (``mask@3``)."""
+        self.input_tasks = dict(input_tasks or {})
+        """Input ID → the task the manifest binds it to (contracts 1.34.0); an input that is
+        absent reads every task of its type."""
         self.series_outputs = dict(series_outputs or {})
         """Series output ID → the modality entry and plugin it is bound to (contracts 1.28.0)."""
         self.descriptor = descriptor
@@ -290,6 +335,43 @@ class Job:
     def targets_as(self, kind: EntityKind) -> list[Entity]:
         """The job's targets as entities (all of one kind, the descriptor's level)."""
         return [self.entities[t["id"]] for t in self.targets if t["kind"] == kind]
+
+    def inputs(self, input: str, target: Targetable | None = None) -> list[Annotation]:
+        """The annotations of input ``input`` (an ``id`` of the descriptor's
+        ``inputs.annotations``): of its type and statuses, of the task the manifest binds it to
+        (every task of its type when unbound), on ``target`` when given. This is how a stacked
+        processor reads, say, the accepted segmentation another processor wrote."""
+        required = self.descriptor.get("inputs", {}).get("annotations", [])
+        requirement = next((r for r in required if r.get("id") == input), None)
+        if requirement is None:
+            raise KeyError(f"input {input!r} is not in the descriptor")
+        statuses = requirement.get("status", ["accepted"])
+        task = self.input_tasks.get(input)
+        on = None if target is None else _target(target)
+        return [
+            a
+            for a in self.annotations
+            if a.type == requirement["type"]
+            and a.status in statuses
+            and (task is None or a.task_id == task)
+            and (on is None or a.target == on)
+        ]
+
+    def read_labelmap(self, annotation: Annotation) -> InputLabelmap:
+        """An input ``ygg.segmentation.labelmap@1`` annotation's mask, read from its asset (one
+        of the job's inputs) on the geometry of the series it targets, with its segments."""
+        if annotation.type != "ygg.segmentation.labelmap@1":
+            raise ValueError(f"annotation {annotation.id} is not a labelmap")
+        body = annotation.body
+        asset = self.assets.get(str(body["mask"]["asset"]))
+        if asset is None:
+            raise ValueError(f"the mask of annotation {annotation.id} is not among the inputs")
+        series = self.entities.get(annotation.target["id"])
+        geometry = series.geometry if series is not None else None
+        if geometry is None:
+            raise ValueError(f"annotation {annotation.id} does not target a volume series")
+        labels = {int(s["value"]): str(s["label"]) for s in body.get("segments", [])}
+        return InputLabelmap(read_labelmap(asset.read_bytes(), geometry), labels)
 
     def task(self, output: str) -> dict[str, Any]:
         """The manifest task an output is bound to."""

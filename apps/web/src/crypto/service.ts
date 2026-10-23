@@ -530,11 +530,16 @@ type VerifiedProject = ProjectKeys & {
   readonly trust: ProjectTrust & { readonly state: LogState; readonly alert: null };
 };
 
-function wipeProject(project: ProjectKeys): void {
+/** Zeroes and drops the project's epoch keys and the secrets derived from them. */
+function dropKeys(project: ProjectKeys): void {
   for (const key of project.keys.values()) key.privateKey.fill(0);
   for (const secret of project.secrets.values()) secret.fill(0);
   project.keys.clear();
   project.secrets.clear();
+}
+
+function wipeProject(project: ProjectKeys): void {
+  dropKeys(project);
   project.verifiedAssets.clear();
   project.verifiedOutputs.clear();
   project.annotationFloors.clear();
@@ -1680,7 +1685,12 @@ export function createKeyService() {
         wrap,
         project.trust.state.epochs,
       );
-      wipeProject(project);
+      // The keys are replaced and the revision floors reset, as before; what this worker
+      // verified against the same log (processors' outputs, asset headers) still holds. Wiping
+      // that made a job's grant refuse the processor outputs its scope had just verified, since
+      // creating a job reads the wrap again (stacked processors, contracts 1.34.0).
+      dropKeys(project);
+      project.annotationFloors.clear();
       for (const [epoch, key] of keys) project.keys.set(epoch, key);
       return [...keys.keys()].sort((a, b) => a - b);
     },

@@ -23,7 +23,7 @@ import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { OpenedLogEntry } from "../crypto/service.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { onLatestLog, signed } from "../projects/members.ts";
-import { verifiedTaskTypes } from "../projects/published.ts";
+import { verifiedManifest } from "../projects/published.ts";
 import {
   checkServedDescriptor,
   type DescriptorCheck,
@@ -547,8 +547,11 @@ export async function jobScope(
   // a server that widened it would otherwise be granted more keys.
   const descriptor = await verifiedDescriptor(queryClient, projectId, processor);
   await queryClient.ensureQueryData(projectKeysQuery(projectId));
-  const types = await verifiedTaskTypes(queryClient, projectId);
-  return jobInputs(projectId, descriptor, targets, { types });
+  const manifest = await verifiedManifest(queryClient, projectId);
+  const types = new Map((manifest.tasks ?? []).map((task) => [task.id, task.type]));
+  // The input bindings of the processor's entry in the verified manifest (contracts 1.34.0).
+  const entry = manifest.processors?.find((e) => e.id === processor.processor);
+  return jobInputs(projectId, descriptor, targets, { types, entry });
 }
 
 /**

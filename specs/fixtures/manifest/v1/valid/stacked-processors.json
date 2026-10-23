@@ -1,0 +1,43 @@
+{
+  "manifestVersion": 1,
+  "modalities": [{ "id": "cbct", "plugin": "ygg.volume@1", "name": "CBCT" }],
+  "tasks": [
+    {
+      "id": "teeth",
+      "name": "Tooth segmentation",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "cbct",
+      "config": { "labels": [{ "id": "tooth", "name": "Tooth", "color": "#E5484D" }] }
+    },
+    {
+      "id": "caries",
+      "name": "Caries",
+      "type": "ygg.classification.single@1",
+      "level": "series",
+      "modality": "cbct",
+      "config": {
+        "options": [
+          { "id": "none", "name": "None" },
+          { "id": "small", "name": "Small" },
+          { "id": "large", "name": "Large" }
+        ]
+      }
+    }
+  ],
+  "processors": [
+    {
+      "id": "segmenter",
+      "trigger": "on-upload",
+      "access": "per-job",
+      "outputs": [{ "output": "mask", "task": "teeth" }]
+    },
+    {
+      "id": "classifier",
+      "trigger": "on-upload",
+      "access": "per-job",
+      "inputs": [{ "input": "segmentation", "task": "teeth" }],
+      "outputs": [{ "output": "burden", "task": "caries" }]
+    }
+  ]
+}

@@ -18,6 +18,14 @@
       ]
     },
     {
+      "anchor": "wizard-processor-inputs",
+      "body": [
+        {
+          "message": "guide.setup.processors.inputs"
+        }
+      ]
+    },
+    {
       "anchor": "wizard-catalog",
       "body": [
         {

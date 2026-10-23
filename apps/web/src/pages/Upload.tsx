@@ -33,6 +33,7 @@ import { useGuideRunning, usePageGuide } from "../guides/GuideContext.tsx";
 import { uploadTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
+import { waitingText } from "../processors/stacking.tsx";
 import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
@@ -229,6 +230,10 @@ const jobsStarted = defineMessage<{ name: string; count: number }>({
 const jobsFailed = defineMessage<{ name: string; error: string }>({
   id: "upload.jobs.failed",
   defaultMessage: "{name}: jobs not started. {error}",
+});
+const jobsWaiting = defineMessage<{ name: string; inputs: string }>({
+  id: "upload.jobs.waiting",
+  defaultMessage: "{name}: waiting for {inputs}. It starts by itself once they are there.",
 });
 const jobsNotAllowed = defineMessage<{ name: string }>({
   id: "upload.jobs.notAllowed",
@@ -549,7 +554,7 @@ interface UploaderProps {
 }
 
 /** What the on-upload trigger did once the upload was over. */
-function UploadJobs({ report }: { report: TriggerReport }) {
+function UploadJobs({ report, manifest }: { report: TriggerReport; manifest: Manifest }) {
   const intl = useIntl();
   const lines = [
     ...[...report.started].map(([name, count]) => intl.formatMessage(jobsStarted, { name, count })),
@@ -557,6 +562,9 @@ function UploadJobs({ report }: { report: TriggerReport }) {
       intl.formatMessage(jobsFailed, { name, error: errorMessage(intl, error) }),
     ),
     ...report.notAllowed.map((name) => intl.formatMessage(jobsNotAllowed, { name })),
+    ...[...(report.waiting ?? [])].map(([name, waits]) =>
+      intl.formatMessage(jobsWaiting, { name, inputs: waitingText(intl, manifest, waits) }),
+    ),
     ...(report.error === undefined
       ? []
       : [intl.formatMessage(jobsUnlisted, { error: errorMessage(intl, report.error) })]),
@@ -1290,7 +1298,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
             ))}
           {phase === "done" && <FormattedMessage {...messages.done} />}
         </p>
-        {jobs && <UploadJobs report={jobs} />}
+        {jobs && <UploadJobs report={jobs} manifest={manifest} />}
       </div>
     </div>
   );

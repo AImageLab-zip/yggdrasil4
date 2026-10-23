@@ -9,7 +9,7 @@ dictation included (WP-92, :func:`transcription_handler`).
 
 from importlib.metadata import PackageNotFoundError, version
 
-from .job import Annotation, Asset, DerivedSeries, Entity, Job, JobCancelled
+from .job import Annotation, Asset, DerivedSeries, Entity, InputLabelmap, Job, JobCancelled
 from .labelmap import Geometry, read_labelmap, write_labelmap
 from .payloads import PayloadError, validate_payload
 from .runner import Runner
@@ -28,6 +28,7 @@ __all__ = [
     "DerivedSeries",
     "Entity",
     "Geometry",
+    "InputLabelmap",
     "Job",
     "JobCancelled",
     "Message",

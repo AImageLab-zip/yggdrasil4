@@ -1,0 +1,206 @@
+"""Stacked processors (contracts 1.34.0, architecture §12): a processor whose descriptor's input
+IDs a manifest entry binds to tasks reads only those tasks' annotations, and an automatic one
+waits until each target has them (`GET …/processors/{id}/ready`).
+"""
+
+import copy
+import json
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy import update
+from test_annotations import TASKS, TYPES, Lab, lab, manifest_text  # noqa: F401
+from test_data import data  # noqa: F401
+from test_manifests import publication
+from test_processors import PROCESSORS, THRESHOLD, Bench, Proc, bench  # noqa: F401
+from test_projects import problem_type
+
+from ygg_api.annotations.models import Annotation
+from ygg_api.errors import ProblemError
+from ygg_api.processors.models import ProcessorAccess
+from ygg_api.processors.registration import RegistrationRequest, _check_entry, descriptor_problems
+
+STACKED: dict[str, Any] = {
+    **THRESHOLD,
+    "id": "org.example.stacked",
+    "inputs": {
+        "level": "series",
+        "modalities": ["ygg.volume@1"],
+        "annotations": [
+            {"id": "finding", "type": "ygg.classification.single@1", "description": "A finding"}
+        ],
+    },
+    "triggers": ["manual", "on-upload"],
+}
+SECOND = {**next(t for t in TASKS if t["id"] == "finding"), "id": "second", "name": "Second"}
+ENTRY = {
+    "id": "stacked",
+    "trigger": "on-upload",
+    "access": "per-job",
+    "inputs": [{"input": "finding", "task": "finding"}],
+}
+VERSION = 4
+TYPES.setdefault("second", SECOND["type"])
+
+
+def manifest(entry: dict[str, Any] = ENTRY) -> dict[str, Any]:
+    document: dict[str, Any] = json.loads(manifest_text(VERSION, [*TASKS, SECOND]))
+    document["processors"] = [*PROCESSORS, entry]
+    return document
+
+
+async def stacked(bench: Bench) -> Proc:  # noqa: F811
+    published = await bench.admin.post(
+        f"{bench.url}/manifests",
+        json=publication(bench.ring.setup, json.dumps(manifest())),
+    )
+    assert published.status_code == 201, published.text
+    return await bench.register("stacked", STACKED)
+
+
+async def accepted(lab: Lab, task: str, series: str) -> dict[str, Any]:  # noqa: F811
+    """A member's annotation of ``task`` on ``series``, submitted and accepted."""
+    draft = await lab.annotate(lab.annotator.http, task, "series", series, version=VERSION)
+    submitted = await lab.status(lab.annotator.http, draft, "submitted")
+    assert submitted.status_code == 200, submitted.text
+    review = await lab.status(lab.admin, submitted.json(), "accepted")
+    assert review.status_code == 200, review.text
+    result: dict[str, Any] = review.json()
+    return result
+
+
+async def ready(bench: Bench, proc: Proc, **params: Any) -> list[str]:  # noqa: F811
+    response = await bench.admin.get(f"{bench.url}/processors/{proc.id}/ready", params=params)
+    assert response.status_code == 200, response.text
+    return [item["id"] for item in response.json()["items"]]
+
+
+def request(descriptor: dict[str, Any]) -> RegistrationRequest:
+    """What `_check_entry` reads of a registration request (no keys or record needed)."""
+    fields: dict[str, Any] = {
+        "processor": "stacked",
+        "access": ProcessorAccess.PER_JOB,
+        "descriptor": descriptor,
+    }
+    return RegistrationRequest.model_construct(**fields)
+
+
+def test_input_bindings_are_checked() -> None:
+    _check_entry(manifest(), request(STACKED))
+    # Unbound inputs, and descriptors without input IDs, keep their meaning (every task).
+    _check_entry(manifest({k: v for k, v in ENTRY.items() if k != "inputs"}), request(STACKED))
+    for inputs in (
+        [{"input": "nope", "task": "finding"}],
+        [{"input": "finding", "task": "mask"}],
+        [{"input": "finding", "task": "finding"}, {"input": "finding", "task": "second"}],
+    ):
+        with pytest.raises(ProblemError) as refused:
+            _check_entry(manifest({**ENTRY, "inputs": inputs}), request(STACKED))
+        assert refused.value.slug == "invalid-binding"
+    anonymous = copy.deepcopy(STACKED)
+    del anonymous["inputs"]["annotations"][0]["id"]
+    with pytest.raises(ProblemError) as refused:
+        _check_entry(manifest(), request(anonymous))
+    assert refused.value.slug == "invalid-binding"
+
+    twice = copy.deepcopy(STACKED)
+    twice["inputs"]["annotations"].append({"id": "finding", "type": "ygg.value.text@1"})
+    [problem] = descriptor_problems(twice)
+    assert (problem.pointer, problem.code) == (
+        "/body/descriptor/inputs/annotations/1/id",
+        "duplicate-id",
+    )
+    assert descriptor_problems(STACKED) == []
+
+
+async def test_bound_inputs_read_only_their_task(bench: Bench) -> None:  # noqa: F811
+    proc = await stacked(bench)
+    series, assets = await bench.series_with_assets(1)
+    # An accepted annotation of another task of the same type does not count.
+    other = await accepted(bench.lab, "second", series)
+    lacking = await bench.create(bench.job(proc, [series], [series, *assets, other["id"]]))
+    assert (lacking.status_code, problem_type(lacking)) == (422, "missing-annotation")
+    assert "of task 'finding'" in lacking.json()["detail"]
+
+    finding = await accepted(bench.lab, "finding", series)
+    extra = await bench.create(bench.job(proc, [series], [series, *assets, other["id"]]))
+    assert (extra.status_code, problem_type(extra)) == (422, "grants-missing")
+    widened = await bench.create(
+        bench.job(proc, [series], [series, *assets, finding["id"], other["id"]])
+    )
+    assert (widened.status_code, problem_type(widened)) == (422, "grant-unexpected")
+    job = await bench.queued(proc, [series], [series, *assets, finding["id"]])
+    lease = await proc.claim()
+    assert lease is not None and lease["job"] == job
+    [read] = [obj for obj in lease["objects"] if obj["kind"] == "annotation"]
+    assert read["envelope"]["id"] == finding["id"]
+    assert read["envelope"]["task"].split("@")[0] == "finding"
+
+
+async def test_ready_targets(bench: Bench) -> None:  # noqa: F811
+    proc = await stacked(bench)
+    first, _ = await bench.series_with_assets(1)
+    second, second_assets = await bench.series_with_assets(1)
+    third, _ = await bench.series_with_assets(1)
+    # Nothing is ready before the bound task's annotations are accepted.
+    assert await ready(bench, proc) == []
+    draft = await bench.lab.annotate(
+        bench.lab.annotator.http, "finding", "series", first, version=VERSION
+    )
+    await bench.lab.status(bench.lab.annotator.http, draft, "submitted")
+    await accepted(bench.lab, "second", first)
+    assert await ready(bench, proc) == []
+
+    await accepted(bench.lab, "finding", second)
+    found = await accepted(bench.lab, "finding", third)
+    assert await ready(bench, proc) == sorted([second, third])
+    assert await ready(bench, proc, limit=1) == [min(second, third)]
+    paged = await bench.admin.get(f"{bench.url}/processors/{proc.id}/ready", params={"limit": 1})
+    assert paged.json()["next"] == min(second, third)
+    assert await ready(bench, proc, after=min(second, third)) == [max(second, third)]
+
+    # A processor's result counts like a member's (an autoAccept task's is accepted at once),
+    # but never the processor's own: it is not started again by what it wrote.
+    async with bench.sessionmaker() as db:
+        await db.execute(
+            update(Annotation)
+            .where(Annotation.id == uuid.UUID(found["id"]))
+            .values(author_user_id=None, author_processor="stacked")
+        )
+        await db.commit()
+    assert await ready(bench, proc) == [second]
+    async with bench.sessionmaker() as db:
+        await db.execute(
+            update(Annotation)
+            .where(Annotation.id == uuid.UUID(found["id"]))
+            .values(author_processor="threshold")
+        )
+        await db.commit()
+    assert await ready(bench, proc) == sorted([second, third])
+
+    # Once its on-upload job exists (started by any member's client), a target leaves the list.
+    body = bench.job(proc, [second], [second, *second_assets, *await ids(bench, second)])
+    started = await bench.create({**body, "trigger": "on-upload"})
+    assert started.status_code == 201, started.text
+    assert await ready(bench, proc) == [third]
+    twice = bench.job(proc, [second], [second, *second_assets, *await ids(bench, second)])
+    again = await bench.create({**twice, "trigger": "on-upload"})
+    assert (again.status_code, problem_type(again)) == (409, "job-exists")
+
+    # Only automatic processors that read annotations have ready targets; members without
+    # jobs.run are refused.
+    threshold = await bench.register()
+    assert await ready(bench, threshold) == []
+    viewer = await bench.lab.annotator.http.get(f"{bench.url}/processors/{proc.id}/ready")
+    assert (viewer.status_code, problem_type(viewer)) == (403, "forbidden")
+
+
+async def ids(bench: Bench, series: str) -> list[str]:  # noqa: F811
+    """The accepted `finding` annotations on ``series``."""
+    listed = await bench.admin.get(f"{bench.url}/annotations", params={"seriesId": series})
+    return [
+        a["id"]
+        for a in listed.json()["items"]
+        if a["task"].split("@")[0] == "finding" and a["status"] == "accepted"
+    ]

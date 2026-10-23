@@ -4,8 +4,9 @@
  * refuses grants that miss an input or add another object). For each target at the descriptor's
  * level: the target, its live studies and series (series of the descriptor's modalities only),
  * those series' complete source assets, and the annotations the descriptor requires (its
- * statuses, `accepted` by default) at their current revision with the derived assets they
- * reference.
+ * statuses, `accepted` by default; of the task the manifest entry binds the input to, contracts
+ * 1.34.0, or any task of the type when unbound) at their current revision with the derived
+ * assets they reference.
  *
  * Verified scope (WP-49, review finding M3): the listings come from the server, whose parent
  * columns are plaintext it could rewrite, so nothing is granted on its word. Each candidate is
@@ -27,7 +28,7 @@
  * its status, a series' modality and an asset's role and state are the server's word within the
  * target (threat-model limit 19).
  */
-import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import type { ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { encryptedPayload, taskIdOf } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
@@ -42,7 +43,12 @@ import {
   SubstitutedRow,
 } from "../data/verify.ts";
 import type { TaskTypes } from "../projects/published.ts";
-import { ProcessorTrustError } from "./descriptor.ts";
+import {
+  inputTasks,
+  ProcessorTrustError,
+  type RequiredInput,
+  requiredInputs,
+} from "./descriptor.ts";
 
 export type TargetKind = "patient" | "study" | "series";
 
@@ -78,6 +84,8 @@ export interface ScopeOptions {
   readonly worker?: ScopeWorker;
   /** Reads a container's header (the asset loader by default). */
   readonly headerOf?: HeaderOf;
+  /** The processor's entry in the verified manifest, whose input bindings choose the tasks. */
+  readonly entry?: Pick<ManifestProcessor, "inputs"> | undefined;
 }
 
 type Stored = { epoch: number; keyMode: "derived" | "sealed"; sealedKey?: string | null };
@@ -94,10 +102,32 @@ function refOf(id: string, stored: Stored): ObjectKeyRef {
 /** A required annotation the targets lack (the server's `missing-annotation`). */
 export class MissingAnnotation extends Error {
   readonly type: string;
-  constructor(type: string) {
-    super(`a target has no ${type} annotation the processor needs`);
+  /** The task the input is bound to (contracts 1.34.0), if any. */
+  readonly task: string | undefined;
+  /** The statuses that count (`accepted` by default). */
+  readonly statuses: readonly string[];
+  constructor(type: string, task?: string, statuses: readonly string[] = ["accepted"]) {
+    super(
+      `a target has no ${type} annotation${task ? ` of task ${task}` : ""} the processor needs`,
+    );
     this.type = type;
+    this.task = task;
+    this.statuses = statuses;
   }
+}
+
+/** Whether annotation `row` meets `requirement`, of `task` when the input is bound to one. */
+export function meets(
+  row: { readonly type: string; readonly status: string; readonly task: string },
+  requirement: RequiredInput,
+  task: string | undefined,
+): boolean {
+  const statuses: readonly string[] = requirement.status ?? ["accepted"];
+  return (
+    row.type === requirement.type &&
+    statuses.includes(row.status) &&
+    (task === undefined || taskIdOf(row.task) === task)
+  );
 }
 
 const PAGE = 1000;
@@ -198,7 +228,7 @@ export async function jobInputs(
   projectId: string,
   descriptor: ProcessorDescriptor,
   targets: readonly JobTarget[],
-  { types, worker = keyWorker(), headerOf }: ScopeOptions,
+  { types, worker = keyWorker(), headerOf, entry }: ScopeOptions,
 ): Promise<JobScope> {
   const modalities = new Set(descriptor.inputs.modalities);
   for (const job of targets) {
@@ -218,7 +248,8 @@ export async function jobInputs(
       leftOut: [],
     };
   }
-  const required = descriptor.inputs.annotations ?? [];
+  const required = requiredInputs(descriptor);
+  const bound = inputTasks(descriptor, entry);
   const refs = new Map<string, { kind: InputKind; ref: ObjectKeyRef }>();
   const leftOut: LeftOut[] = [];
   const add = (kind: InputKind, id: string, stored: Stored) =>
@@ -361,9 +392,7 @@ export async function jobInputs(
       job.kind === "study" ? (parentId ?? job.id) : job.kind === "patient" ? job.id : job.id;
     const listed = await annotationsIn(projectId, job, patientId);
     const candidates = listed.filter((a) => {
-      const wanted = required.some(
-        (r) => a.type === r.type && (r.status ?? ["accepted"]).includes(a.status as never),
-      );
+      const wanted = required.some((r, i) => meets(a, r, bound[i]));
       // The type column must be the one the verified manifest gives the task its payload is
       // bound to (R1-L8): the server cannot pass another task's annotations off as this type.
       if (wanted && types.get(taskIdOf(a.task)) !== a.type) {
@@ -399,12 +428,11 @@ export async function jobInputs(
         leftOut.push({ kind: "annotation", id: annotation.id, reason: "outside-target" });
       }
     }
-    for (const requirement of required) {
-      const statuses: readonly string[] = requirement.status ?? ["accepted"];
-      const found = accepted.filter(
-        ({ row }) => row.type === requirement.type && statuses.includes(row.status),
-      );
-      if (found.length === 0) throw new MissingAnnotation(requirement.type);
+    for (const [i, requirement] of required.entries()) {
+      const found = accepted.filter(({ row }) => meets(row, requirement, bound[i]));
+      if (found.length === 0) {
+        throw new MissingAnnotation(requirement.type, bound[i], requirement.status);
+      }
       for (const { row: annotation, payload, signer } of found) {
         add("annotation", annotation.id, annotation.payload);
         for (const assetId of annotation.assets) {

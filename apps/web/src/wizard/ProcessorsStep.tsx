@@ -1,6 +1,7 @@
 /**
  * Step 6, processors (spec §10, §11 step 6): the manifest's processor entries, each with its
- * trigger, its access and the tasks its outputs write. An entry is added from the processor's
+ * trigger, its access, the tasks its inputs read (stacked processors, contracts 1.34.0) and the
+ * tasks its outputs write. An entry is added from the processor's
  * descriptor, which fixes its access and the triggers it supports and binds each output to a
  * task of its type (a new task when the manifest has none). Registering a processor (its
  * descriptor, keys and token) needs the entry in the published manifest; the registrations of
@@ -37,10 +38,12 @@ import { type OfferedProcessor, offeredProcessorsQuery } from "../processors/cat
 import {
   bindable,
   entryIdOf,
+  inputBindable,
   isProblem,
   newEntry,
   type ParsedDescriptor,
   parseDescriptor,
+  requiredInputs,
 } from "../processors/descriptor.ts";
 import { keepDescriptor } from "../processors/keptDescriptors.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
@@ -98,6 +101,12 @@ const messages = defineMessages({
     defaultMessage:
       "Each output writes proposals into a task of its type, or new series (derived from the series it ran on) into a modality entry of its plugin.",
   },
+  inputs: { id: "wizard.processors.inputs", defaultMessage: "Inputs" },
+  inputsText: {
+    id: "wizard.processors.inputsText",
+    defaultMessage:
+      "Each input reads the annotations of one task, for example the task another processor's output writes. A processor that runs on upload waits until each target has them, then runs once.",
+  },
   catalogTitle: {
     id: "wizard.processors.catalogTitle",
     defaultMessage: "Processors this installation offers",
@@ -121,7 +130,11 @@ const messages = defineMessages({
 const addedMessage = defineMessage<{ name: string; tasks: number }>({
   id: "wizard.processors.added",
   defaultMessage:
-    "Added {name}.{tasks, plural, =0 {} one { One task was added for its outputs (step Annotation tasks).} other { # tasks were added for its outputs (step Annotation tasks).}}",
+    "Added {name}.{tasks, plural, =0 {} one { One task was added for its inputs and outputs (step Annotation tasks).} other { # tasks were added for its inputs and outputs (step Annotation tasks).}}",
+});
+const inputMessage = defineMessage<{ input: string; type: string }>({
+  id: "wizard.processors.input",
+  defaultMessage: "Needs {input} ({type}) from task",
 });
 const outputMessage = defineMessage<{ output: string; type: string }>({
   id: "wizard.processors.output",
@@ -141,13 +154,14 @@ const seriesOutputMessage = defineMessage<{ output: string; plugin: string }>({
   defaultMessage: "Output {output}: new {plugin} series in",
 });
 
-/** A task for a descriptor output that no task of the manifest fits. */
+/** A task for a descriptor output (or input) that no task of the manifest fits. */
 function outputTask(
   draft: Draft,
   descriptor: ProcessorDescriptor,
   entryId: string,
-  output: ProcessorDescriptor["outputs"][number],
+  output: { readonly id: string; readonly labels?: readonly string[] | undefined },
   type: string,
+  name = `${descriptor.name}: ${output.id}`,
 ): DraftTask {
   const id = freshId(
     `${entryId}-${output.id}`,
@@ -171,7 +185,7 @@ function outputTask(
   }
   return {
     id,
-    name: `${descriptor.name}: ${output.id}`,
+    name,
     type,
     level,
     ...(modality && { modality }),
@@ -202,6 +216,7 @@ function EntryCard({
       if (target) change(target);
     });
   const outputs = entry.outputs ?? [];
+  const inputs = entry.inputs ?? [];
   return (
     <ItemCard
       title={intl.formatMessage(entryTitle, { id: entry.id })}
@@ -242,6 +257,39 @@ function EntryCard({
         <Radio value="per-job">{intl.formatMessage(messages.perJob)}</Radio>
         <Radio value="full-project">{intl.formatMessage(messages.fullProject)}</Radio>
       </RadioGroup>
+      {inputs.length > 0 && (
+        <fieldset className="flex flex-col gap-2 border-0 p-0" data-guide="wizard-processor-inputs">
+          <legend className="text-sm font-medium">{intl.formatMessage(messages.inputs)}</legend>
+          <p className="text-xs text-fg-muted">{intl.formatMessage(messages.inputsText)}</p>
+          {inputs.map((binding, i) => {
+            const type = draft.tasks.find((t) => t.id === binding.task)?.type;
+            const candidates = type ? draft.tasks.filter((t) => t.type === type) : draft.tasks;
+            return (
+              <Select
+                key={binding.input}
+                label={intl.formatMessage(inputMessage, {
+                  input: binding.input,
+                  type: type ?? "?",
+                })}
+                value={binding.task}
+                onChange={(key) =>
+                  at((e) => {
+                    const target = e.inputs?.[i];
+                    if (target && key !== null) target.task = String(key);
+                  })
+                }
+                data-guide="wizard-processor-input"
+              >
+                {candidates.map((task) => (
+                  <SelectItem key={task.id} id={task.id}>
+                    {`${text(task.name)} (${task.id})`}
+                  </SelectItem>
+                ))}
+              </Select>
+            );
+          })}
+        </fieldset>
+      )}
       {outputs.length > 0 && (
         <fieldset className="flex flex-col gap-2 border-0 p-0">
           <legend className="text-sm font-medium">{intl.formatMessage(messages.outputs)}</legend>
@@ -435,6 +483,29 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
         }
       }
       if (outputs.length > 0) entry.outputs = outputs;
+      // Each input with an ID reads one task of its type (1.34.0): the first, which the admin
+      // can change (for example to the task another processor's output writes), or a new one.
+      const inputs = entry.inputs ?? [];
+      for (const input of requiredInputs(descriptor)) {
+        if (input.id === undefined || inputs.some((b) => b.input === input.id)) continue;
+        const [first] = inputBindable(input, d.tasks);
+        if (first) {
+          inputs.push({ input: input.id, task: first.id });
+        } else if (registry.annotationType(input.type)) {
+          const task = outputTask(
+            d,
+            descriptor,
+            id,
+            { id: input.id },
+            input.type,
+            input.description ?? `${descriptor.name}: ${input.id}`,
+          );
+          d.tasks.push(task);
+          inputs.push({ input: input.id, task: task.id });
+          added++;
+        }
+      }
+      if (inputs.length > 0) entry.inputs = inputs;
       d.processors = [...(d.processors ?? []), entry];
     });
     setNotice(intl.formatMessage(addedMessage, { name: descriptor.name, tasks: added }));

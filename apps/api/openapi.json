@@ -9434,6 +9434,37 @@
         "title": "Readiness",
         "type": "object"
       },
+      "ReadyTargets": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobTarget"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`after` for the next page; null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "ReadyTargets",
+        "type": "object"
+      },
       "RecoveryState": {
         "additionalProperties": false,
         "properties": {
@@ -22587,6 +22618,101 @@
           }
         },
         "summary": "Get Processor",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/processors/{processor_id}/ready": {
+      "get": {
+        "description": "Targets an automatic processor that reads annotations can now run on (stacked\nprocessors, architecture \u00a712): each has the inputs the descriptor requires, of the tasks the\nmanifest entry binds, and no on-upload job of the processor yet. Members' clients start\nthem, as they start on-upload jobs; the server keeps one per processor and target.",
+        "operationId": "processors_ready_targets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page, to continue from it.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page, to continue from it.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyTargets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Ready Targets",
         "tags": [
           "processors"
         ]

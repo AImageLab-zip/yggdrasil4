@@ -7,6 +7,7 @@
 import type {
   ManifestProcessor,
   ProcessorDescriptor,
+  ProcessorInputBinding,
   ProcessorOutputBinding,
 } from "@yggdrasil/specs";
 import { validate } from "@yggdrasil/specs";
@@ -101,7 +102,8 @@ export type EntryProblem =
   | { readonly code: "not-in-manifest" }
   | { readonly code: "access-mismatch" }
   | { readonly code: "unsupported-trigger" }
-  | { readonly code: "invalid-binding"; readonly output: string; readonly task: string };
+  | { readonly code: "invalid-binding"; readonly output: string; readonly task: string }
+  | { readonly code: "invalid-input-binding"; readonly input: string; readonly task: string };
 
 /** A manifest modality entry, which a series output's binding names (contracts 1.28.0). */
 export interface ModalityRef {
@@ -143,7 +145,43 @@ export function entryProblems(
       });
     }
   }
+  // Input bindings (contracts 1.34.0): an input ID of the descriptor, bound once, to a task of
+  // its type.
+  const bound = new Set<string>();
+  for (const binding of entry.inputs ?? []) {
+    const input = requiredInputs(descriptor).find((r) => r.id === binding.input);
+    if (!input || bound.has(binding.input) || types.get(binding.task) !== input.type) {
+      problems.push({ code: "invalid-input-binding", input: binding.input, task: binding.task });
+    }
+    bound.add(binding.input);
+  }
   return problems;
+}
+
+/** A descriptor's required annotation (`inputs.annotations[]`). */
+export type RequiredInput = NonNullable<ProcessorDescriptor["inputs"]["annotations"]>[number];
+
+/** The descriptor's required annotations. */
+export function requiredInputs(descriptor: ProcessorDescriptor): readonly RequiredInput[] {
+  return descriptor.inputs.annotations ?? [];
+}
+
+/**
+ * The task each required annotation reads (contracts 1.34.0), in the descriptor's order: the
+ * one `entry` binds its input ID to, or undefined (every task of its type) when it is unbound or
+ * has no ID. As `ygg_api.processors.inputs.input_tasks`.
+ */
+export function inputTasks(
+  descriptor: ProcessorDescriptor,
+  entry: Pick<ManifestProcessor, "inputs"> | undefined,
+): (string | undefined)[] {
+  const bound = new Map((entry?.inputs ?? []).map((b) => [b.input, b.task]));
+  return requiredInputs(descriptor).map((r) => (r.id === undefined ? undefined : bound.get(r.id)));
+}
+
+/** Tasks an input may be bound to: those of its type. */
+export function inputBindable(input: RequiredInput, tasks: readonly TaskRef[]): TaskRef[] {
+  return tasks.filter((task) => task.type === input.type);
 }
 
 /** Tasks an annotation output may be bound to: those of its type (none for a series output). */
@@ -177,8 +215,23 @@ export function newEntry(
     : descriptor.triggers.includes("manual")
       ? "manual"
       : "interactive";
+  // Each input with an ID reads the only task of its type, when there is one (1.34.0).
+  const inputs: ProcessorInputBinding[] = [];
+  for (const input of requiredInputs(descriptor)) {
+    const [only, ...others] = inputBindable(input, tasks);
+    if (input.id !== undefined && only && others.length === 0) {
+      inputs.push({ input: input.id, task: only.id });
+    }
+  }
   const [first, ...rest] = outputs;
-  return { id, trigger, access: descriptor.access, ...(first && { outputs: [first, ...rest] }) };
+  const [firstInput, ...restInputs] = inputs;
+  return {
+    id,
+    trigger,
+    access: descriptor.access,
+    ...(firstInput && { inputs: [firstInput, ...restInputs] }),
+    ...(first && { outputs: [first, ...rest] }),
+  };
 }
 
 /**

@@ -9,6 +9,7 @@ import type { Processor } from "./api.ts";
 import {
   entryIdOf,
   entryProblems,
+  inputTasks,
   isProblem,
   newEntry,
   parseDescriptor,
@@ -18,11 +19,16 @@ import {
 import { keptFor } from "./keptDescriptors.ts";
 import { proposerName } from "./names.tsx";
 import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+import { inputText, waitingText } from "./stacking.tsx";
 import { targetParts } from "./targets.ts";
-import { onUploadProcessors, uploadTargets } from "./trigger.ts";
+import { onUploadProcessors, uploadTargets, waitingFor } from "./trigger.ts";
 
 const THRESHOLD = new URL(
   "../../../../sdk/python-processor/examples/threshold/descriptor.json",
+  import.meta.url,
+);
+const CLASSIFIER = new URL(
+  "../../../../sdk/python-processor/examples/classify-from-segmentation/descriptor.json",
   import.meta.url,
 );
 const TOTALSEG = new URL(
@@ -95,6 +101,55 @@ describe("descriptors", () => {
     // Two labelmap tasks: the output is left for the admin to bind.
     const two = [...tasks, { id: "organs", type: "ygg.segmentation.labelmap@1" }];
     expect(newEntry(threshold, "t", two).outputs).toBeUndefined();
+  });
+
+  it("binds a stacked processor's inputs to tasks, as the server checks them (1.34.0)", async () => {
+    const classifier = await descriptor(CLASSIFIER);
+    const tasks = [
+      { id: "teeth", type: "ygg.segmentation.labelmap@1" },
+      { id: "caries", type: "ygg.classification.single@1" },
+    ];
+    const entry = newEntry(classifier, "burden", tasks);
+    expect(entry).toEqual({
+      id: "burden",
+      trigger: "on-upload",
+      access: "per-job",
+      inputs: [{ input: "segmentation", task: "teeth" }],
+      outputs: [{ output: "burden", task: "caries" }],
+    });
+    expect(entryProblems(classifier, entry, tasks)).toEqual([]);
+    expect(inputTasks(classifier, entry)).toEqual(["teeth"]);
+    expect(inputTasks(classifier, { ...entry, inputs: undefined })).toEqual([undefined]);
+    expect(waitingFor(classifier, entry)).toEqual([
+      { type: "ygg.segmentation.labelmap@1", task: "teeth", statuses: ["accepted"] },
+    ]);
+    for (const inputs of [
+      [{ input: "nope", task: "teeth" }],
+      [{ input: "segmentation", task: "caries" }],
+      [
+        { input: "segmentation", task: "teeth" },
+        { input: "segmentation", task: "teeth" },
+      ],
+    ] as const) {
+      const problems = entryProblems(classifier, { ...entry, inputs: [...inputs] }, tasks);
+      expect(problems.map((p) => p.code)).toContain("invalid-input-binding");
+    }
+    // Two labelmap tasks: the input is left for the admin to bind (any task of its type).
+    const two = [...tasks, { id: "organs", type: "ygg.segmentation.labelmap@1" }];
+    expect(newEntry(classifier, "b", two).inputs).toBeUndefined();
+
+    const intl = createIntl({ locale: "en", defaultLocale: "en" });
+    const manifest = { tasks: [{ id: "teeth", name: "Tooth segmentation" }] } as never;
+    expect(waitingText(intl, manifest, waitingFor(classifier, entry))).toBe(
+      "accepted annotations of Tooth segmentation",
+    );
+    expect(
+      inputText(intl, manifest, {
+        type: "ygg.segmentation.labelmap@1",
+        task: undefined,
+        statuses: ["submitted", "accepted"],
+      }),
+    ).toBe("submitted or accepted annotations of any ygg.segmentation.labelmap@1 task");
   });
 });
 

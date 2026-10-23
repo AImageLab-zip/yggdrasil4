@@ -257,7 +257,8 @@ async def create_job(
     if processor.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    if manifest_entry(document, processor.entry_id) is None:
+    entry = manifest_entry(document, processor.entry_id)
+    if entry is None:
         raise ProblemError(
             409, "not-in-manifest", "The current manifest no longer enables this processor."
         )
@@ -291,7 +292,7 @@ async def create_job(
 
     if await db.get(Job, body.id) is not None:
         raise ProblemError(409, "id-taken", "Another job uses this ID.")
-    site, needed = await inputs.collect(db, access, processor.descriptor, body.targets)
+    site, needed = await inputs.collect(db, access, processor.descriptor, body.targets, entry)
     grants = _check_grants(body.grants, needed) if body.grants is not None else {}
     await _check_statement(db, project.id, auth.user.id, body)
     job = Job(

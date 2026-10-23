@@ -1,0 +1,19 @@
+{
+  "id": "org.example.caries",
+  "version": "1.0.0",
+  "name": "Caries classifier",
+  "inputs": {
+    "level": "series",
+    "modalities": ["ygg.volume@1"],
+    "annotations": [
+      {
+        "id": "segmentation",
+        "type": "ygg.segmentation.labelmap@1",
+        "description": "Accepted tooth segmentation"
+      }
+    ]
+  },
+  "outputs": [{ "id": "burden", "type": "ygg.classification.single@1" }],
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

@@ -28,6 +28,7 @@ import type { JobTarget } from "./inputs.ts";
 import { MissingAnnotation } from "./inputs.ts";
 import { ParametersForm } from "./ParametersForm.tsx";
 import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+import { inputText } from "./stacking.tsx";
 
 const messages = defineMessages({
   open: { id: "processors.run.open", defaultMessage: "Run a processor" },
@@ -104,10 +105,35 @@ const leftOutMessage = defineMessage<{ count: number }>({
   defaultMessage:
     "{count, plural, one {# listed object does} other {# listed objects do}} not verify as inside this item and {count, plural, one {is} other {are}} left out. The server may refuse the job.",
 });
-const missingAnnotationMessage = defineMessage<{ type: string }>({
+const missingAnnotationMessage = defineMessage<{ inputs: string }>({
   id: "processors.run.missingAnnotation",
-  defaultMessage: "The processor needs a {type} annotation here first.",
+  defaultMessage: "The processor needs {inputs} here first.",
 });
+const waitingMessage = defineMessage<{ inputs: string }>({
+  id: "processors.run.waiting",
+  defaultMessage:
+    "Waiting for: {inputs}. This processor runs automatically, so it starts by itself once they are there.",
+});
+
+/**
+ * Why a job cannot run yet: what the processor reads that the target lacks. An automatic
+ * processor (stacked, contracts 1.34.0) is waiting, not failing: it starts by itself.
+ */
+function missingText(
+  intl: ReturnType<typeof useIntl>,
+  manifest: Manifest | undefined,
+  processor: Processor | undefined,
+  missing: MissingAnnotation,
+): string {
+  const inputs = inputText(intl, manifest, {
+    type: missing.type,
+    task: missing.task,
+    statuses: missing.statuses,
+  });
+  const automatic =
+    manifest?.processors?.find((e) => e.id === processor?.processor)?.trigger === "on-upload";
+  return intl.formatMessage(automatic ? waitingMessage : missingAnnotationMessage, { inputs });
+}
 
 /** The processor's target among the open item and its ancestors, if it can run on them. */
 /** What a job receives, naming only the kinds it receives ("1 series and 33 assets"). */
@@ -166,11 +192,13 @@ export function manualProcessors(
 
 function RunDialog({
   project,
+  manifest,
   located,
   processors,
   onClose,
 }: {
   project: Project;
+  manifest: Manifest | undefined;
   located: Located;
   processors: readonly Runnable[];
   onClose: () => void;
@@ -272,7 +300,7 @@ function RunDialog({
               ) : scope.error ? (
                 <p role="alert" className="text-error-fg" data-guide="run-scope-error">
                   {scope.error instanceof MissingAnnotation
-                    ? intl.formatMessage(missingAnnotationMessage, { type: scope.error.type })
+                    ? missingText(intl, manifest, processor, scope.error)
                     : errorMessage(intl, scope.error)}
                 </p>
               ) : (
@@ -307,7 +335,7 @@ function RunDialog({
           {run.error && (
             <p role="alert" className="text-sm text-error-fg" data-guide="run-error">
               {run.error instanceof MissingAnnotation
-                ? intl.formatMessage(missingAnnotationMessage, { type: run.error.type })
+                ? missingText(intl, manifest, processor, run.error)
                 : errorMessage(intl, run.error)}
             </p>
           )}
@@ -377,6 +405,7 @@ export function RunProcessorButton({
       {open && (
         <RunDialog
           project={project}
+          manifest={manifest}
           located={located}
           processors={runnable}
           onClose={() => setOpen(false)}
