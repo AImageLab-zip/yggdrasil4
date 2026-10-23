@@ -10,7 +10,7 @@ Please include the affected component and version or commit, steps to reproduce,
 
 ## Supported versions
 
-Yggdrasil 4 is pre-release. Only the `main` branch is supported, and it must not hold real patient data until the external cryptography review has passed.
+Only the `main` branch is supported.
 
 ## Scope
 

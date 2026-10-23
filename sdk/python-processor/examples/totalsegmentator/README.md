@@ -47,7 +47,7 @@ On the development stack (`make dev-up`, `make seed`, and the API on :8000 with 
      --token-out /tmp/totalseg.token
    ```
 
-3. **Data.** For a meaningful result, upload a real CT through the web app (Upload page, CT modality). Use public data only before G2, for example a TotalSegmentator sample CT. The seed's synthetic CT phantom also runs, but it has no anatomy to find. List the series with:
+3. **Data.** For a meaningful result, upload a real CT through the web app (Upload page, CT modality). A public CT works too, for example a TotalSegmentator sample CT. The seed's synthetic CT phantom also runs, but it has no anatomy to find. List the series with:
 
    ```bash
    node scripts/processor.ts series

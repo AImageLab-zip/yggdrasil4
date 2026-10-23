@@ -72,9 +72,6 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
           {institutionName && m.hero.institution(institutionName)}
           {m.hero.developedBy} <a href={lab.href} class={linkClass}>{lab.name}</a>{m.hero.university}
         </p>
-        <p class="rounded-panel border border-warn bg-warn/10 px-4 py-3 text-sm">
-          <strong class="font-semibold">{m.hero.preRelease}</strong> {m.hero.preReleaseText}
-        </p>
       </div>
       <figure class="flex min-w-0 flex-col gap-3">
         {/* Muted, so browsers autoplay it; paused for readers who ask for reduced motion. */}

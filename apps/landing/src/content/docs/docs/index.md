@@ -5,10 +5,6 @@ description: Install Yggdrasil, understand its privacy model, read its contracts
 
 Yggdrasil is an open-source platform to collect, view, annotate, process and export 2D and 3D medical images. Browsers de-identify and encrypt every file before it is uploaded, so the server stores ciphertext plus a documented list of metadata.
 
-:::caution[Pre-release]
-Yggdrasil 4 is pre-release software. Until an external review of its cryptography has passed, use only public or synthetic data.
-:::
-
 ## Start here
 
 - [Install with Docker Compose](/docs/install/): what an instance needs and how to run one.

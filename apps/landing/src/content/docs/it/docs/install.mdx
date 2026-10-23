@@ -8,10 +8,6 @@ import { sourceFile, sourceUrl } from "../../../../config.ts";
 
 Yggdrasil gira su una macchina con Docker Compose. Ogni installazione appartiene a un'istituzione e contiene solo i progetti di quell'istituzione; ogni installazione esegue la stessa release, senza funzionalità chiuse.
 
-:::caution[Per ora solo dati sintetici]
-La cifratura non ha ancora avuto la revisione crittografica esterna. Fino ad allora, usa solo dati pubblici o sintetici su qualsiasi istanza.
-:::
-
 ## Di cosa ha bisogno un'istanza
 
 - **Una macchina** (x86-64 o ARM a 64 bit: le immagini sono compilate per `linux/amd64` e `linux/arm64`) con Docker Engine e il plugin Compose. Minimo indicativo: 4 vCPU, 8 GB di RAM, più il disco per i dati cifrati.

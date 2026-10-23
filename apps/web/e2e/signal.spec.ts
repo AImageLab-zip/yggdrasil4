@@ -2,8 +2,8 @@
  * Signals (WP-91), on a synthetic two-lead ECG in PhysioNet's WFDB format as the MIT-BIH records
  * are published (`scripts/seed/synthetic.ts` `ecgWfdb`: format 212 at 360 Hz, ten seconds, a
  * header with a base time and date and the age, sex and medication comments PhysioNet keeps, a
- * record named after a patient). Real records wait for gate G2, so the public sample's format is
- * reproduced rather than downloaded:
+ * record named after a patient). The public sample's format is reproduced rather than
+ * downloaded, so the suite needs no network:
  *
  * - uploaded through the real ingest: a multi-segment record beside it is refused with its
  *   message, the review lists what goes from the header, and the stored header is renamed,

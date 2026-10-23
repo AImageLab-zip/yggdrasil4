@@ -8,10 +8,6 @@ import { sourceFile, sourceUrl } from "../../../config.ts";
 
 Yggdrasil runs on one machine with Docker Compose. Each installation belongs to one institution and holds only that institution's projects; every installation runs the same release, with no closed features.
 
-:::caution[Synthetic data only, for now]
-The encryption has not had its external cryptography review yet. Until it has, use only public or synthetic data on any instance.
-:::
-
 ## What an instance needs
 
 - **A machine** (x86-64 or 64-bit ARM: the images are built for `linux/amd64` and `linux/arm64`) with Docker Engine and the Compose plugin. Indicative minimum: 4 vCPU, 8 GB RAM, plus disk for the encrypted data.

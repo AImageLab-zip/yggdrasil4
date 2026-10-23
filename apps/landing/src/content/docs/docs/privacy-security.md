@@ -5,10 +5,6 @@ description: What Yggdrasil encrypts, who holds the keys, what the operator stil
 
 **Your files are de-identified and encrypted in your browser. The server stores data it cannot read.** This page explains how, and where the promise ends.
 
-:::caution[Pre-release]
-An external review of the cryptography is a release gate. Until it has passed, use only public or synthetic data.
-:::
-
 ## De-identification happens on your device
 
 Before anything is uploaded, the browser removes identifying metadata from every file:

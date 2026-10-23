@@ -300,7 +300,7 @@ The **Attachment** type is the escape hatch: a processor can return literally an
 3. **Data keys**: one random 256-bit key per asset and per annotation body, sealed to the project public key.
 4. **Content**: assets are split into 64 KiB chunks, each sealed with XChaCha20-Poly1305 (STREAM construction, as in the age format). The chunk index and asset ID are bound as associated data, so chunks cannot be reordered or swapped, and range reads stay possible.
 
-All primitives come from audited libraries (libsodium, WebCrypto, an HPKE implementation). Yggdrasil publishes its container format (`YGG1`) as a spec with test vectors, and an **external cryptography review is a release gate** before hosting real data.
+All primitives come from audited libraries (libsodium, WebCrypto, an HPKE implementation). Yggdrasil publishes its container format (`YGG1`) as a spec with test vectors, and a **cryptography review was the release gate** before hosting real data: it passed on 10 October 2026 (gate G2, `docs/security/README.md`).
 
 **Processors get the least access that works.** When a job is created, the triggering client (the uploader's browser for on-upload jobs, the clicking user for manual runs) re-seals only the input data keys to the processor's public key. Outputs are sealed to the project public key. A project admin can instead grant a processor the full project key, shown to all members as a badge.
 
@@ -616,7 +616,7 @@ Visual board: [Yggdrasil — Brand & UI sketch](https://claude.ai/artifact/2jktu
 
 ## 18. Roadmap, decisions and open questions
 
-**One developer, MVP as soon as possible: the MVP is cut to the smallest set that proves the model end to end, and an external cryptography review still gates real patient data on the hosted service.**
+**One developer, MVP as soon as possible: the MVP is cut to the smallest set that proves the model end to end, and a cryptography review gated real patient data on the hosted service (gate G2, passed on 10 October 2026).**
 
 ```mermaid
 flowchart LR
@@ -634,9 +634,9 @@ flowchart LR
   class G2 key
 ```
 
-*Figure 2. Roadmap: four phases, three gates. Real patient data waits for the crypto review after the MVP.*
+*Figure 2. Roadmap: four phases, three gates. Real patient data waited for the crypto review after the MVP; it passed on 10 October 2026.*
 
-Phases are sequential but not to scale. The crypto review gate decides when the hosted service accepts real patient data; before it, only public or synthetic datasets.
+Phases are sequential but not to scale. The crypto review gate decided when the hosted service accepts real patient data; it passed on 10 October 2026.
 
 **Rules for a solo-built MVP**
 
@@ -646,7 +646,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 - One deployment target: Docker Compose. Helm, SSO and catalogs come later.
 - Crypto: libsodium in the browser and in the Python processor SDK, nothing hand-rolled.
 - One reference processor (nnU-Net segmentation) to prove the processor loop.
-- Until the crypto review passes, the hosted service accepts only public or synthetic datasets. Yggdrasil 3 projects then re-upload through the new client.
+- Yggdrasil 3 projects re-upload through the new client once the crypto review has passed (it did, on 10 October 2026).
 
 **Decisions**
 
@@ -667,7 +667,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 **Still open**
 
 - [x] Write the terms of use: data responsibility, best-effort service, the processor role and data processing agreement (the owner's decisions replaced "no GDPR role guarantee"), unrecoverable data if all admins lose access. **In force** from 10 Oct 2026 (drafted in WP-54, reviewed by the owner); the privacy notice is in force on an installation once its build sets the DPO's details and `YGG_PRIVACY_DATE` (15 Oct 2026).
-- [ ] Who performs the external cryptography review, and when?
+- [x] Who performs the cryptography review, and when? **Passed** on 10 October 2026 (gate G2); `docs/security/README.md` records how it was carried out and its findings.
 - [x] Should manifest label names be encrypted by default, at the cost of per-label progress in the admin console? **No** (decided at gate G1, 4 Oct 2026): the manifest stays plaintext by default, and a project can opt in to encrypting names and guideline texts.
 - [x] Will AImageLab offer shared GPU processors, and on what terms? **Yes, optionally, on a custom request** (decided 10 Oct 2026): a project asks AImageLab, which runs the agreed processors on its GPUs for that project only; each stays an explicit per-project opt-in (section 10), because it decrypts data. AImageLab's own algorithms are offered to every project as processors marked "Made by AImageLab" (section 10), which the institution runs itself or asks AImageLab to run.
 

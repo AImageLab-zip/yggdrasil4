@@ -71,9 +71,6 @@ const en = {
     institution: (name: string) => `This installation is run by ${name}. `,
     developedBy: "Developed by",
     university: ", University of Modena and Reggio Emilia.",
-    preRelease: "Pre-release.",
-    preReleaseText:
-      "Until an external cryptography review has passed, use only public or synthetic data.",
     shotAlt:
       "A looping video of the Yggdrasil viewer on public data: a chest CT in axial, sagittal and coronal views, swept through the lungs with a processor's lung segmentation in green and blue; its volume rendering turning; a glioblastoma MRI in four sequences scrolled through the tumour; and a dermoscopy lesion outlined point by point with the polygon tool.",
     caption:
@@ -309,9 +306,6 @@ const it: Dictionary = {
     institution: (name: string) => `Questa installazione è gestita da ${name}. `,
     developedBy: "Sviluppato da",
     university: ", Università degli Studi di Modena e Reggio Emilia.",
-    preRelease: "Versione preliminare.",
-    preReleaseText:
-      "Finché una revisione crittografica esterna non sarà superata, usa solo dati pubblici o sintetici.",
     shotAlt:
       "Un video in loop del visualizzatore di Yggdrasil su dati pubblici: una TC del torace nelle viste assiale, sagittale e coronale, percorsa attraverso i polmoni con la segmentazione dei polmoni di un processore in verde e blu; il suo rendering volumetrico che ruota; una RM cerebrale di un glioblastoma in quattro sequenze, scorsa attraverso il tumore; e una lesione dermatoscopica contornata punto per punto con lo strumento poligono.",
     caption:

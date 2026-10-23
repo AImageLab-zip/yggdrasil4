@@ -5,10 +5,6 @@ description: Che cosa cifra Yggdrasil, chi detiene le chiavi, che cosa vede anco
 
 **I tuoi file vengono de-identificati e cifrati nel tuo browser. Il server conserva dati che non può leggere.** Questa pagina spiega come, e dove finisce la promessa.
 
-:::caution[Pre-release]
-Una revisione esterna della crittografia è una condizione per il rilascio. Finché non è superata, usa solo dati pubblici o sintetici.
-:::
-
 ## La de-identificazione avviene sul tuo dispositivo
 
 Prima di caricare qualsiasi cosa, il browser rimuove da ogni file i metadati identificativi:

@@ -1,7 +1,7 @@
 /**
  * Synthetic images for the demo project: a small CT series as DICOM Part 10 files, an MR
  * volume as NIfTI-1 and a clinical photo as PNG. Every pixel is generated: no real patient
- * data is involved, so the files are fit for a project that has not passed gate G2.
+ * data is involved.
  */
 import { randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
