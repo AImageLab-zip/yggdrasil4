@@ -20,6 +20,10 @@ overrides:
   adm-zip@<0.6.1: 0.6.1
   fflate@<0.7.5: 0.7.5
   uuid@<11.1.1: 11.1.1
+  vite@>=8.3.0 <8.3.3: 8.3.4
+  zod@>=4.0.0 <4.6.6: 4.6.6
+  undici@>=8.0.0 <8.12.2: 8.12.2
+  fast-uri@>=3.0.0 <3.1.9: 3.1.9
 
 auditConfig:
   ignoreGhsas:
@@ -94,7 +98,7 @@ catalog:
   tesseract.js-core: 6.1.2
   typescript: 7.0.2
   uqr: 0.1.3
-  vite: 8.3.2
+  vite: 8.3.4
   vitest: 5.0.3
 
 # WP-38 (review finding M8): 8-bit colour JPEG Baseline frames decode in the loader's worker codec
