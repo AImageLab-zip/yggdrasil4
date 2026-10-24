@@ -58,7 +58,7 @@ describe("stackImages", () => {
   });
 });
 
-describe("stackImages of an enhanced multi-frame instance (WP-106)", () => {
+describe("stackImages of an enhanced multi-frame instance", () => {
   it("lists its frames by position along the normal, not in file order", () => {
     const axial = [1, 0, 0, 0, 1, 0] as [number, number, number, number, number, number];
     const mf = instance("mf", {
@@ -155,7 +155,7 @@ describe("pixelsFromRgba", () => {
   });
 });
 
-describe("dicomCine (WP-89)", () => {
+describe("dicomCine", () => {
   it("places a cine loop's frames at its Frame Time", () => {
     expect(dicomCine({ frames: 4, frameTime: 100 })).toEqual({
       times: [0, 0.1, 0.2, 0.30000000000000004],

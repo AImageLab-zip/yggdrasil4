@@ -1,5 +1,5 @@
 /**
- * The waveform viewer (spec §5, WP-91): a recording's channels (ECG leads, EEG derivations) drawn
+ * The waveform viewer (spec §5): a recording's channels (ECG leads, EEG derivations) drawn
  * on a canvas, one lane each, at a paper speed (mm/s) and a gain (mm/mV), over an ECG grid, with
  * display filters. Samples are read by range through the host's decrypting reader
  * (`@yggdrasil/deid/signal`), in memory only, never through a Blob or URL. Not Cornerstone: a

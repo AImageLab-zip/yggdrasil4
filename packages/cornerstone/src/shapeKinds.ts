@@ -1,5 +1,5 @@
 /**
- * The measurement shapes of WP-83 between selectors and the screen: lines, polylines, angles,
+ * The measurement and remaining shapes between selectors and the screen: lines, polylines, angles,
  * Cobb angles and bidirectional measurements (`LineString`, `MultiLineString`), ellipses and
  * oriented boxes (`Ellipse`, `OrientedBox`). Like `shapes.ts`, pure, so the round trips and edits
  * are unit-tested.
@@ -230,13 +230,13 @@ type Geometry =
   | { readonly type: "Ellipse"; readonly center: P; readonly axes: readonly P[] }
   | { readonly type: "OrientedBox"; readonly center: P; readonly axes: readonly P[] };
 
-/** Whether a geometry is one of the WP-83 shapes this module draws. */
+/** Whether a geometry is one of the measurement shapes this module draws. */
 export function isKindGeometry(geometry: { readonly type: string }): geometry is Geometry {
   return ["LineString", "MultiLineString", "Ellipse", "OrientedBox"].includes(geometry.type);
 }
 
 /**
- * How a view shows one of the WP-83 geometries, or undefined when it does not: on a 2D image
+ * How a view shows one of these geometries, or undefined when it does not: on a 2D image
  * always (the caller checks the image), in 3D when every handle lies within half a slice of the
  * plane (a three-axis oriented box: where its third axis runs along the normal and the plane
  * crosses it, shown but not edited).

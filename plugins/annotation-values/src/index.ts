@@ -66,7 +66,7 @@ export const numberValue: AnnotationTypePlugin<ValueNumberBody, ValueNumberConfi
 };
 
 /**
- * `ygg.value.text@1`: free text, up to the task's length. Readers may also dictate it (WP-92): the
+ * `ygg.value.text@1`: free text, up to the task's length. Readers may also dictate it: the
  * host offers dictation when a transcription processor is bound to the task, and a task whose
  * `voice` is `transcript-and-audio` keeps each kept dictation's recording in `recordings`.
  */
@@ -86,7 +86,7 @@ export const textValue: AnnotationTypePlugin<ValueTextBody, ValueTextConfig> = {
       : [],
   conditionValue: (body) => body.text,
   aggregation: "none",
-  // Dictation recordings (WP-92) are derived assets the body references.
+  // Dictation recordings are derived assets the body references.
   assets: (body) => (body.recordings ?? []).map((recording) => recording.asset),
   input: TextInput,
   configEditor: TextEditor,

@@ -169,7 +169,7 @@ export function ProjectsPage() {
   usePageGuide(TOURS.projects, "projects");
   const intl = useIntl();
   const projects = useQuery(projectsQuery);
-  // Projects that left the list without being opened again forget their kept index here (WP-107).
+  // Projects that left the list without being opened again forget their kept index here.
   const listed = projects.data?.map((project) => project.id).join(",");
   useEffect(() => {
     if (listed === undefined) return;

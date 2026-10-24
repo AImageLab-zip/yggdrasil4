@@ -40,7 +40,7 @@ export interface DicomFileInfo {
 /**
  * Attributes that tell apart images a scanner put into one series (echoes, acquisitions, phases,
  * b-values, orientations, image types), and the series' own number and description, which
- * differ after the uploader merged two series (WP-70). None names the patient.
+ * differ after the uploader merged two series. None names the patient.
  */
 export const SPLIT_ATTRIBUTES: readonly (readonly [string, string])[] = [
   ["SeriesNumber", "00200011"],
@@ -363,7 +363,7 @@ export const MAX_FRAME_TIMES = 65536;
 export const MAX_REGIONS = 64;
 
 /**
- * A multi-frame instance's frame timing (a cine loop, WP-89): Frame Time, else 1000 / Cine Rate,
+ * A multi-frame instance's frame timing (a cine loop): Frame Time, else 1000 / Cine Rate,
  * else 1000 / Recommended Display Frame Rate, in milliseconds; and Frame Time Vector when it has
  * one value per frame.
  */

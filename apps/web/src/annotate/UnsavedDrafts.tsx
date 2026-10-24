@@ -1,5 +1,5 @@
 /**
- * Drafts kept on this device that are not on the server, each with why (WP-52): a draft is never
+ * Drafts kept on this device that are not on the server, each with why: a draft is never
  * dropped unseen. The background sync lists the drafts it cannot send (they do not open, their
  * task left the manifest, a mask waits for its series); the annotation session adds slots the
  * server refused for good and off-screen slots that met a newer version. The reader opens the

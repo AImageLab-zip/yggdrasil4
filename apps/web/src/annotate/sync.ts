@@ -1,5 +1,5 @@
 /**
- * Background sync of the device drafts (WP-52, CLAUDE.md's autosave invariant). After the keys
+ * Background sync of the device drafts (CLAUDE.md's autosave invariant). After the keys
  * unlock (the workspace mounts) and when the browser comes back online, every annotation draft
  * kept on this device for the project reaches the server, oldest first, whether or not its item
  * is open: the draft becomes a slot of the annotation session, which saves it (or finds the

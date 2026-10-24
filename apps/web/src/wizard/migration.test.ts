@@ -156,7 +156,7 @@ describe("buildMigration", () => {
   });
 });
 
-describe("the survey's digest (WP-107)", () => {
+describe("the survey's digest", () => {
   it("is the server's: SHA-256 of id:revision lines in ID order", async () => {
     expect(
       await surveyedDigest([

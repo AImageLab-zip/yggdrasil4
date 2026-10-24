@@ -1,5 +1,5 @@
 /**
- * Interactive processors (WP-86): AI assist with the SDK's region-grow test processor
+ * Interactive processors: AI assist with the SDK's region-grow test processor
  * (`sdk/python-processor/examples/region-grow`, `ygg-processor serve`) against the suite's API.
  *
  * The reader opens a session from a labelmap task, clicks on the orientation phantom's right

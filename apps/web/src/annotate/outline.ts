@@ -1,5 +1,5 @@
 /**
- * The outline of a slice mask (WP-86): what a polygon task keeps of an AI assist proposal. The
+ * The outline of a slice mask: what a polygon task keeps of an AI assist proposal. The
  * largest 4-connected region's outer boundary, along the pixels' edges (pixel centres are
  * integers, so the corners lie at half-integers), without repeated or collinear vertices.
  */

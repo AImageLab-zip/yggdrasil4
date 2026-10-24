@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { volume } from "../src/index.ts";
 import { contrastOf, SAMPLE_VOLUME, sampleVolume } from "../src/sample.ts";
 
-describe("the wizard preview's sample (WP-73, WP-106)", () => {
+describe("the wizard preview's sample", () => {
   test("is a NIfTI-1 head centred on the origin; CSF follows the contrast", async () => {
     const { nx, ny, nz, spacing } = SAMPLE_VOLUME;
     const centre = (i: number, j: number, k: number) => i + nx * (j + ny * k);

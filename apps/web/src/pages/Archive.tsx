@@ -1,5 +1,5 @@
 /**
- * A project's archive (WP-95): the annotations and clinical form answers that manifest edits
+ * A project's archive: the annotations and clinical form answers that manifest edits
  * archived instead of migrating them. They are no longer live (no task panel, progress or queue
  * counts them) but stay readable here, decrypted in this browser, and exportable (the Export
  * page's "archived" choice). Names come from the current manifest, the only version the verified

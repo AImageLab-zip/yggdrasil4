@@ -1,4 +1,4 @@
-"""The guides an account has seen (WP-77): one state per account, shared by its devices."""
+"""The guides an account has seen: one state per account, shared by its devices."""
 
 from conftest import SignIn
 from test_projects import problem_type

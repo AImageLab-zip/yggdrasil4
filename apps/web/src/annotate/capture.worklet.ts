@@ -1,5 +1,5 @@
 /**
- * The microphone's audio worklet (WP-92): resamples what the microphone gives to 16 kHz, converts
+ * The microphone's audio worklet: resamples what the microphone gives to 16 kHz, converts
  * it to 16-bit PCM and posts it to the page a quarter of a second at a time. On `flush` it posts
  * what it holds and then `flushed`. Samples stay in memory: transferred buffers, never a Blob.
  *

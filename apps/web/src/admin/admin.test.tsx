@@ -224,7 +224,7 @@ describe("project requests", () => {
   });
 });
 
-describe("the instance audit table (WP-107)", () => {
+describe("the instance audit table", () => {
   it("names an account that is an event's object by its email", async () => {
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
     const { AuditTable } = await import("./AuditTable.tsx");

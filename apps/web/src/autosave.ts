@@ -1,5 +1,5 @@
 /**
- * Autosave around the page's life and the keys' (WP-51, WP-52; CLAUDE.md's autosave invariant):
+ * Autosave around the page's life and the keys' (CLAUDE.md's autosave invariant):
  * whatever keeps work in progress (a `Keeper`: the annotation session, the labelmap store, review
  * drafts, the wizard's text) writes its encrypted device drafts when the tab is hidden or goes
  * away and, while the worker can still seal them, before the keys lock (Lock, sign-out, an ended

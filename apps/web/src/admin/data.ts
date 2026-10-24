@@ -1,5 +1,5 @@
 /**
- * The superadmin console's data (spec §13, WP-32): plaintext usage, health and audit chains from
+ * The superadmin console's data (spec §13): plaintext usage, health and audit chains from
  * `/v1/admin/…`, and the actions on a project. Nothing here touches keys; the console works
  * without them.
  */
@@ -33,7 +33,7 @@ export type ProjectSort = NonNullable<
   NonNullable<operations["admin_list_admin_projects"]["parameters"]["query"]>["sort"]
 >;
 
-/** What the projects table shows: the server filters, sorts and pages (WP-75). */
+/** What the projects table shows: the server filters, sorts and pages. */
 export interface ProjectTableView {
   readonly text: string;
   readonly status: ProjectStatus | "all";
@@ -264,7 +264,7 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   }
 }
 
-// Project requests (spec §13 requests inbox, WP-32b).
+// Project requests (spec §13 requests inbox).
 
 /** Every project request, oldest first; the inbox filters them in the page. */
 export const adminRequestsQuery = queryOptions({
@@ -390,7 +390,7 @@ export async function declineRequest(
   await refresh(queryClient);
 }
 
-// Users (spec §13 users, WP-32b).
+// Users (spec §13 users).
 
 export interface UserFilter {
   /** A case-insensitive substring of the email. */
@@ -488,7 +488,7 @@ export async function removePasskey(
   await refresh(queryClient);
 }
 
-// The signed-in superadmin's own console settings (WP-75).
+// The signed-in superadmin's own console settings.
 
 /** Whether this superadmin gets request notices, and their unread requests; polled for the nav. */
 export const consoleSettingsQuery = queryOptions({
@@ -503,7 +503,7 @@ export async function setRequestNotices(queryClient: QueryClient, on: boolean): 
   queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
 }
 
-/** One daily digest of new requests instead of one email each (WP-107). */
+/** One daily digest of new requests instead of one email each. */
 export async function setRequestDigest(queryClient: QueryClient, on: boolean): Promise<void> {
   const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { requestDigest: on } }));
   queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
@@ -515,7 +515,7 @@ export async function markRequestsSeen(queryClient: QueryClient): Promise<void> 
   await queryClient.invalidateQueries({ queryKey: consoleSettingsQuery.queryKey });
 }
 
-// --- The installation's processor catalog (WP-79) -------------------------------------------
+// --- The installation's processor catalog -------------------------------------------
 
 export type AdminCatalogEntry = Schemas["AdminCatalogEntry"];
 
@@ -591,7 +591,7 @@ export async function withdrawCatalogEntry(
   await refreshCatalog(queryClient);
 }
 
-// --- The installation's plugin catalog (WP-103) ---------------------------------------------
+// --- The installation's plugin catalog ---------------------------------------------
 
 export type AdminPluginEntry = Schemas["AdminPluginEntry"];
 
@@ -641,7 +641,7 @@ export async function removePlugin(queryClient: QueryClient, entryId: string): P
   await refresh(queryClient);
 }
 
-/** Emails a project's admins that it ends on `endsOn` (YYYY-MM-DD; WP-107). */
+/** Emails a project's admins that it ends on `endsOn` (YYYY-MM-DD). */
 export async function sendEndNotice(projectId: string, endsOn: string): Promise<number> {
   const sent = unwrap(
     await api.POST("/v1/admin/projects/{project_id}/end-notice", {
@@ -652,7 +652,7 @@ export async function sendEndNotice(projectId: string, endsOn: string): Promise<
   return sent.recipients;
 }
 
-/** Emails every project's admins that the terms of use change on `effectiveOn` (WP-107). */
+/** Emails every project's admins that the terms of use change on `effectiveOn`. */
 export async function sendTermsNotice(body: {
   effectiveOn: string;
   summary: string;

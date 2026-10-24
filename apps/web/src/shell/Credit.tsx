@@ -1,5 +1,5 @@
 /**
- * Who made the software and who runs this installation (WP-79). "Developed by AImageLab" is the
+ * Who made the software and who runs this installation. "Developed by AImageLab" is the
  * software's credit and appears in every installation's footer, whatever the institution; the
  * institution (`YGG_INSTITUTION_NAME`) is the operator's, and an installation without one names
  * none (never AImageLab in its place).

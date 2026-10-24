@@ -1,5 +1,5 @@
 /**
- * A review reason survives the autosave matrix (WP-52; scenarios in `autosave.ts`). Each scenario
+ * A review reason survives the autosave matrix (scenarios in `autosave.ts`). Each scenario
  * rejects a submitted answer in review mode, types a reason and cancels the dialog, then is cut
  * short; back in review mode, Reject opens with the reason typed, and the verdict reaches the
  * server with it. With an expired session (f) the verdict is confirmed and meets a 401: it is

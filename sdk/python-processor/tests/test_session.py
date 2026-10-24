@@ -1,4 +1,4 @@
-"""Interactive sessions in the SDK (WP-86): the message framing, the ``segment`` helpers, and
+"""Interactive sessions in the SDK: the message framing, the ``segment`` helpers, and
 ``ygg-processor serve``'s runner against the fake API with an in-memory WebSocket."""
 
 from __future__ import annotations
@@ -313,7 +313,7 @@ def test_serving_needs_a_session(tmp_path: Path) -> None:
         )
 
 
-# --- The `transcribe` mode (WP-92) -------------------------------------------------------------
+# --- The `transcribe` mode -------------------------------------------------------------
 
 
 def test_audio_chunks_are_checked() -> None:

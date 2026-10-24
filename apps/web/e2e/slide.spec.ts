@@ -1,5 +1,5 @@
 /**
- * Whole-slide images (WP-88), on `packages/deid/tests/slide/slide.svs`: an Aperio-style tiled
+ * Whole-slide images, on `packages/deid/tests/slide/slide.svs`: an Aperio-style tiled
  * TIFF of three levels (1024 × 768, 512 × 384, 256 × 192; JPEG tiles of 256 with shared tables),
  * a thumbnail, label and macro pictures, and a patient's and a doctor's names in its description,
  * dates and scanner fields (made by `make-fixtures.ts`, nothing downloaded):
@@ -151,7 +151,7 @@ test("upload a slide, pan and zoom across its levels, draw a polygon, reload", a
   const root = testInfo.outputPath("slides");
   mkdirSync(`${root}/PATH-001`, { recursive: true });
   writeFileSync(`${root}/PATH-001/biopsy.svs`, SLIDE);
-  // A Hamamatsu slide beside it: refused with a message to convert it first (owner, WP-87/88).
+  // A Hamamatsu slide beside it: refused with a message to convert it first (owner).
   writeFileSync(`${root}/PATH-001/old.ndpi`, SLIDE.subarray(0, 64));
 
   await test.step("upload through the real ingest: an NDPI refused, the slide flagged", async () => {

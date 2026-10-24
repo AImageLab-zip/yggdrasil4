@@ -107,7 +107,7 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
   }
 }
 
-/** Files of several volumes kept for switching between them, up to this size (WP-106). */
+/** Files of several volumes kept for switching between them, up to this size. */
 export const KEPT_FILE_BYTES = 512 * 1024 * 1024;
 
 /**

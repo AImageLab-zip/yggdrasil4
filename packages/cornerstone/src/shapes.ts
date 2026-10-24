@@ -56,7 +56,7 @@ export interface ViewShape {
   readonly handles: readonly Vec3[];
   /**
    * The selector after handle `index` moved to world position `world` (on the view's plane), or
-   * undefined when the move would make a polygon that did not cross itself do so (WP-106).
+   * undefined when the move would make a polygon that did not cross itself do so.
    */
   moveHandle(index: number, world: Vec3): Selector | undefined;
   /** The selector after the whole shape moved by the world offset from `from` to `to`. */
@@ -76,7 +76,7 @@ export interface ViewShape {
   withHole(ring: readonly Vec3[]): Selector | undefined;
   /** Shown but not edited in this view: an oblique cross-section of a box (no handles). */
   readonly fixed?: boolean;
-  /** The rings are open lines (lines, polylines, angles; WP-83), drawn without closing them. */
+  /** The rings are open lines (lines, polylines, angles), drawn without closing them. */
   readonly open?: boolean;
 }
 
@@ -96,7 +96,7 @@ export function nudge(shape: ViewShape, handle: HandleRef, by: Vec3): Selector |
 }
 
 /**
- * Where a 3D shape lies in world space (WP-106: views move there to show it): the mean of its
+ * Where a 3D shape lies in world space (views move there to show it): the mean of its
  * positions (a box's centre). Patient-LPS selectors are world space already; voxel selectors go
  * through the series' canonical geometry `volume`. Undefined for pixel selectors (their image is
  * the host's to show) and without a geometry.
@@ -357,7 +357,7 @@ export function viewShape(
   );
 }
 
-/** The geometries of WP-27 (points, boxes, polygons), which this module draws itself. */
+/** The first geometries (points, boxes, polygons), which this module draws itself. */
 type PlainGeometry2D = Extract<
   NonNullable<PixelSelector["geometry"]>,
   { type: "Point" | "Box" | "Polygon" }

@@ -8,9 +8,9 @@ The next item is the first target of a required task that lacks the caller's ann
 task and still needs readers (fewer users with live annotations than the task's `readers`). Tasks
 with a show-if condition are left out: their conditions read encrypted answers, so only clients
 know whether they apply. A task only assigned members annotate (`assignment: "assigned"`) is
-offered to them alone. Consensus annotations (WP-81) are no reader's: no count includes them.
+offered to them alone. Consensus annotations are no reader's: no count includes them.
 
-**Region-level tasks** (WP-56) annotate what a reader draws: a required one is open work on each
+**Region-level tasks** annotate what a reader draws: a required one is open work on each
 of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
 the queue offers the target that annotation is on (its series or image). Their progress counts
 those annotations of every reader: `targets` is the live annotations of the `regionOf` task

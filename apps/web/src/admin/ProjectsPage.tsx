@@ -103,7 +103,7 @@ function StorageCell({ project }: { project: AdminProject }) {
 
 /**
  * Every project with its usage, sortable and filterable (spec §13). The server filters, sorts
- * and pages (WP-75), so the table stays fast with thousands of projects.
+ * and pages, so the table stays fast with thousands of projects.
  */
 export function AdminProjectsPage() {
   usePageGuide(TOURS["console.projects"], "console");

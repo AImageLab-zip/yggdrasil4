@@ -107,7 +107,7 @@ describe("acceptRules", () => {
   });
 });
 
-describe("HEIC and MP4 file type boxes (WP-93)", () => {
+describe("HEIC and MP4 file type boxes", () => {
   const ftyp = (major: string, ...compatible: string[]) => {
     const out = new Uint8Array(16 + 4 * compatible.length);
     new DataView(out.buffer).setUint32(0, out.length);

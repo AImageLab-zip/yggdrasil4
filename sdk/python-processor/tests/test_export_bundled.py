@@ -1,4 +1,4 @@
-"""The hosting server's export worker (WP-54e), without a server: its keys in the state directory,
+"""The hosting server's export worker, without a server: its keys in the state directory,
 the storage endpoint that keeps a presigned URL's Host, the health check and the CLI's settings.
 
 The real server runs the bundled worker in `apps/api/tests/test_export_deployments.py`.

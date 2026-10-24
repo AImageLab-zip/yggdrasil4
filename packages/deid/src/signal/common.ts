@@ -1,4 +1,4 @@
-// What the signal formats share (WP-91).
+// What the signal formats share.
 import { DeidError } from "../errors.ts";
 
 /** A file that is not a valid file of its format. */

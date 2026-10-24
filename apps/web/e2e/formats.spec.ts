@@ -1,5 +1,5 @@
 /**
- * More file formats (WP-68), uploaded through the real ingest and opened:
+ * More file formats, uploaded through the real ingest and opened:
  *
  * - a NIfTI `.hdr`/`.img` pair, an NRRD whose voxels are split over two data files (a `%d` name
  *   pattern), and an NRRD with hex data each become one asset and open as volumes showing the
@@ -184,7 +184,7 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
     ["PAIR/phantom.hdr", hdr],
     ["PAIR/phantom.img", voxels],
     // One data file per slice (the default subdimension, 2): 33 files, which a LIST names with
-    // an extension no format uses (WP-106: paired by name, not by extension).
+    // an extension no format uses (paired by name, not by extension).
     [
       "SPLIT/phantom.nhdr",
       concat([

@@ -1,4 +1,4 @@
-"""What processors write (`specs/processor/api-v1.md` §4, WP-29b): log lines, output assets and
+"""What processors write (`specs/processor/api-v1.md` §4): log lines, output assets and
 annotation results. Every route takes the job's lease, like the rest of the processor API.
 
 - **Logs** are sealed `job-log` small objects, stored as they arrive and idempotent by `seq`

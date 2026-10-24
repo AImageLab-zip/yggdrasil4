@@ -273,7 +273,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   // header, no payload byte pattern, and no pseudonym or description outside ciphertext. URLs
   // and API bodies (JSON, binary fields in standard base64, which has no "-") are checked for
   // every marker. Object uploads are tens of MiB of ciphertext, where a short marker such as
-  // "MRN-" turns up by chance (WP-53): they are checked for the markers of 8 bytes or more,
+  // "MRN-" turns up by chance: they are checked for the markers of 8 bytes or more,
   // which include the payload's own pattern.
   const forbidden = ["MRN-", "real_id", "YGG-STUB", MARKER, "E2E-00", "Chest CT"];
   const inCiphertext = forbidden.filter((text) => text.length >= 8);

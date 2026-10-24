@@ -209,7 +209,7 @@ export function newEntry(
     if (only && others.length === 0) outputs.push({ output: output.id, task: only.id });
   }
   // New data is processed as it arrives whenever the processor can be (the owner's review,
-  // 16 October 2026); an interactive processor (WP-86) is used from its tasks.
+  // 16 October 2026); an interactive processor is used from its tasks.
   const trigger = descriptor.triggers.includes("on-upload")
     ? "on-upload"
     : descriptor.triggers.includes("manual")
@@ -235,7 +235,7 @@ export function newEntry(
 }
 
 /**
- * Why the app refuses a processor step (WP-48): a registration that does not fit the local
+ * Why the app refuses a processor step: a registration that does not fit the local
  * descriptor file, full-project access not confirmed, a server copy that differs from what was
  * signed, a processor whose descriptor cannot be checked against its signed record, or a job
  * target its signed descriptor does not take (`target-refused`, review finding R1-M4).

@@ -6,7 +6,7 @@ import { SIGNATURE_BYTES, sign, verifySignature } from "./identity.ts";
 import type { LogState } from "./log.ts";
 import { uuidToBytes } from "./uuid.ts";
 
-// Annotation signatures (specs/ygg1 §6.5, YGG1 1.7; WP-100): the member who writes an annotation
+// Annotation signatures (specs/ygg1 §6.5, YGG1 1.7): the member who writes an annotation
 // revision signs it with their identity's Ed25519 key, so that readers can tell who wrote it
 // whatever the server's plaintext columns say.
 

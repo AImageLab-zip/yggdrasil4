@@ -1,5 +1,5 @@
 /**
- * Ultrasound (WP-89), on synthetic files (`scripts/seed/synthetic.ts` `ultrasoundDicom`): a
+ * Ultrasound, on synthetic files (`scripts/seed/synthetic.ts` `ultrasoundDicom`): a
  * 64 × 48 grey cine loop of 20 frames at 10 frames per second (DICOM Ultrasound Multi-frame
  * Image), a still of the same patient, and an MP4 cine loop (`packages/deid/tests/video/
  * frames.mp4`). Both DICOM files have a white band of "burned-in text" above a scan region

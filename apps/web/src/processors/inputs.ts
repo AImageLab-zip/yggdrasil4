@@ -8,7 +8,7 @@
  * 1.34.0, or any task of the type when unbound) at their current revision with the derived
  * assets they reference.
  *
- * Verified scope (WP-49, review finding M3): the listings come from the server, whose parent
+ * Verified scope (review finding M3): the listings come from the server, whose parent
  * columns are plaintext it could rewrite, so nothing is granted on its word. Each candidate is
  * opened in the worker against the parent it was found under (`enc_meta` is bound to its parent,
  * YGG1 1.1 §4.1), so the chain from every granted object up to the job's target is the one its
@@ -240,7 +240,7 @@ export async function jobInputs(
     }
   }
   if (descriptor.interaction?.mode === "transcribe") {
-    // A transcription session (WP-92) hears the reader's voice and reads nothing of the project:
+    // A transcription session hears the reader's voice and reads nothing of the project:
     // no keys are granted, as the server requires.
     return {
       inputs: [],
@@ -301,7 +301,7 @@ export async function jobInputs(
     if (asset.state !== "complete" || asset.deletedAt) return null;
     if (asset.encMeta.keyMode === "derived") {
       // `verified` reports a row that does not open.
-      // Filed under its series, or (an attachment, WP-84) its study or patient.
+      // Filed under its series, or (an attachment) its study or patient.
       const parent = parentColumn("asset", asset);
       if (parent === null) return null;
       const parentKind = asset.seriesId !== null ? "series" : asset.studyId ? "study" : "patient";
@@ -412,7 +412,7 @@ export async function jobInputs(
         const reason = result && "error" in result ? result.error : "?";
         leftOut.push({ kind: "annotation", id: annotation.id, reason });
       } else if (result.authorship && !result.authorship.verified) {
-        // A member's revision its writer did not sign (YGG1 1.7 §6.5; WP-100's follow-up): not
+        // A member's revision its writer did not sign (YGG1 1.7 §6.5): not
         // granted, as exports leave it out, and the processor would refuse it.
         leftOut.push({ kind: "annotation", id: annotation.id, reason: "author-unverified" });
       } else if (

@@ -1,5 +1,5 @@
 /**
- * The installation's processor catalog (WP-79, spec §10, §13): descriptors a superadmin offers to
+ * The installation's processor catalog (spec §10, §13): descriptors a superadmin offers to
  * every project of the installation, each with an optional container image pinned by digest and a
  * note on who runs it and how to get it. Project admins pick entries in the setup wizard; each
  * project still registers the processor with its operator's keys, signed in an admin's browser.

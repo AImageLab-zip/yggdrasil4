@@ -1,4 +1,4 @@
-"""Scripted captions: the transcription test processor (WP-92).
+"""Scripted captions: the transcription test processor.
 
 It stands in for a real speech-to-text model (``processors/whisper-captions/``) in the end-to-end
 tests, on the CPU, with the standard library only: whatever the member says, the text it hears is

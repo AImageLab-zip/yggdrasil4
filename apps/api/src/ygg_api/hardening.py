@@ -1,4 +1,4 @@
-"""HTTP hardening that holds without a reverse proxy in front (WP-37).
+"""HTTP hardening that holds without a reverse proxy in front.
 
 - **Request size:** a body larger than ``max_request_bytes`` is refused with 413
   ``content-too-large``, from its ``Content-Length`` before anything is read, or as soon as a

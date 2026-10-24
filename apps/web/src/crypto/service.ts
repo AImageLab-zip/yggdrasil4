@@ -6,7 +6,7 @@
  *
  * Bundles go in and out as `StoredBundle`s: the server's `/v1/me/keys` shape with bytes. The
  * page fetches and stores them; slot changes take the latest bundle and return the next one.
- * Later work packages add their key operations (open wraps, derive keys, decrypt) here, behind
+ * Key operations are added (open wraps, derive keys, decrypt) here, behind
  * `requireUnlocked`.
  *
  * Projects (specs/ygg1 §12, §14): the page hands over the project's log, and the service replays
@@ -182,7 +182,7 @@ export type {
 } from "./processors.ts";
 export type { KeyChange, LogAlert, TrustReset } from "./trust.ts";
 
-/** An interactive session (WP-86): its job, and the parameters its key derives from. */
+/** An interactive session: its job, and the parameters its key derives from. */
 export interface SessionRef {
   readonly jobId: string;
   readonly parametersId: string;
@@ -512,7 +512,7 @@ interface ProjectKeys {
   readonly annotationFloors: Map<string, number>;
   /**
    * The highest epoch of any object this worker was asked to open (review finding L19, threat-
-   * model limit 17; WP-107). An object of an epoch beyond the verified log's current one shows
+   * model limit 17). An object of an epoch beyond the verified log's current one shows
    * that the project rotated past what this log says: the server is withholding the rotation, or
    * this tab has not read it yet. Until the log catches up, nothing is sealed under the older
    * epoch, which a removed member may still hold (`epoch-behind`).
@@ -581,7 +581,7 @@ function hex(bytes: Uint8Array): string {
 
 /**
  * Where a page fetches the log from: just before the pinned head; 0 on first contact, after the
- * project went away (only its pin is left) and for a state kept before key changes were (WP-74)
+ * project went away (only its pin is left) and for a state kept before key changes were
  * or before YGG1 1.3, whose history and state are then read from `seq` 1.
  */
 function cursorOf(trust: ProjectTrust | undefined): number {
@@ -728,7 +728,7 @@ async function continueLog(
     let history = trust.history;
     let pinned = state;
     if (!history || !current(state) || !historyCurrent(history)) {
-      // A state pinned before WP-74 kept no key changes, one pinned before YGG1 1.3 lacks what
+      // A state pinned by an older client kept no key changes, one pinned before YGG1 1.3 lacks what
       // replay now keeps (former members, removal epochs), and a history kept before review
       // finding R1-L5 lacks the invitation emails of admissions: the records up to the head,
       // which the pinned head's hash commits to through their `previous` links, are read again.
@@ -922,7 +922,7 @@ export function createKeyService() {
     }
   }
 
-  /** The keys of open interactive sessions (WP-86), by project and job. */
+  /** The keys of open interactive sessions, by project and job. */
   const sessionKeys = new Map<string, Uint8Array>();
 
   async function sessionKeyOf(projectId: string, session: SessionRef): Promise<Uint8Array> {
@@ -2163,7 +2163,7 @@ export function createKeyService() {
 
     /**
      * Forgets, as `forgetProject` does, every project whose index this browser keeps but that
-     * `listed` (the projects list, all of it) no longer names (WP-107): a project left or
+     * `listed` (the projects list, all of it) no longer names: a project left or
      * removed without being visited again no longer keeps its decrypted index here. Floors,
      * pinned roots and heads stay. Returns the projects forgotten.
      */
@@ -2602,8 +2602,8 @@ export function createKeyService() {
     },
 
     /**
-     * The snapshot statement this admin signs when freezing a dataset release (YGG1 1.6 §6.4;
-     * WP-96): the snapshot's ID, the manifest version, whether consensus was applied, the count
+     * The snapshot statement this admin signs when freezing a dataset release (YGG1 1.6 §6.4):
+     * the snapshot's ID, the manifest version, whether consensus was applied, the count
      * and digest of its entries (`entriesDigest`, computed by the page from the objects it lists)
      * and the SHA-256 of its sealed notes, under the root of the verified log. The server checks
      * it against the entries it holds; readers verify it again before they trust the list.
@@ -2736,7 +2736,7 @@ export function createKeyService() {
 
     /**
      * Seals message `seq` (from 0) the member sends in the interactive session of
-     * `session.jobId` (WP-86, YGG1 1.5 §4.4): a `session-message` under the session key, which
+     * `session.jobId` (YGG1 1.5 §4.4): a `session-message` under the session key, which
      * derives from the key of the job's parameters (this client derives that from the epoch
      * secret, as it did to seal them).
      */

@@ -28,7 +28,7 @@ export interface NumberFieldProps extends RACNumberFieldProps, GuideProps {
    * Called as the reader types, before the field commits (on blur, Enter or a step): the typed
    * text's number, or null once it is cleared; text that is no number yet ("-") is skipped. While
    * the field has focus its `value` stays the one it had, so typing is not reformatted. For work
-   * that autosaves keystroke by keystroke (WP-52).
+   * that autosaves keystroke by keystroke.
    */
   onTyping?: (value: number | null) => void;
 }

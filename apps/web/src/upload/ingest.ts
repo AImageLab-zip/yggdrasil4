@@ -112,7 +112,7 @@ const AVI_HEAD = 12;
 /**
  * Whether a file is an AVI video (RIFF form type `AVI `, or named `.avi`), which ingest refuses
  * with a message to convert it first: a transcode in the browser would make `prepare`
- * non-deterministic, which resumed uploads rely on (WP-87, owner's decision).
+ * non-deterministic, which resumed uploads rely on (owner's decision).
  */
 export function isAvi(name: string, head: Uint8Array): boolean {
   const text = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to));
@@ -121,7 +121,7 @@ export function isAvi(name: string, head: Uint8Array): boolean {
 }
 
 /**
- * Whether a file is a whole-slide image of a form ingest does not read (WP-88): Hamamatsu NDPI
+ * Whether a file is a whole-slide image of a form ingest does not read: Hamamatsu NDPI
  * or MIRAX (`.mrxs`, whose pixels lie in a folder of `.dat` files beside it). Like AVI, it is not
  * converted in the browser: readers convert it to a pyramidal TIFF or OME-TIFF first.
  */
@@ -177,7 +177,7 @@ export class IngestHost {
     if (ref !== undefined) return ref;
     const dicom = this.plugins.some(({ rules }) => rules.some((rule) => rule.format === "dicom"));
     if (dicom && dicomModality(head, file.size)) return { unrouted: "modality" };
-    // AVI is not converted here (WP-87): readers are told to convert it to MP4 or WebM first.
+    // AVI is not converted here: readers are told to convert it to MP4 or WebM first.
     const videos = this.plugins.some(({ rules }) =>
       rules.some((rule) => rule.format === "mp4" || rule.format === "webm"),
     );
@@ -226,7 +226,7 @@ export class IngestHost {
       }
     }
     for (const upload of unknown) {
-      // An NRRD's `data file: LIST` names files of any extension (WP-106): its plugin's scan
+      // An NRRD's `data file: LIST` names files of any extension: its plugin's scan
       // pairs them with the header, or refuses them as of an unknown format.
       const ref = nrrdFolders.get(folderOf(upload.path));
       if (ref !== undefined) {
@@ -293,7 +293,7 @@ export class IngestHost {
     return this.pool(series).run((pipeline) => pipeline.identify(series.scanned, context));
   }
 
-  /** A picture of asset `index`'s pixels for the review's pixel tools (WP-93). */
+  /** A picture of asset `index`'s pixels for the review's pixel tools. */
   preview(series: PlanSeries, index: number): Promise<PixelPreview> {
     return this.pool(series).run((pipeline) => pipeline.preview(series.scanned, index));
   }

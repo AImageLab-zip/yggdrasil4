@@ -42,7 +42,7 @@ _STYLE = (
 
 def signature(settings: Settings) -> tuple[str, str]:
     """The line every email ends with, as text and as HTML: the installation's institution
-    (``YGG_INSTITUTION_NAME``, WP-79), or nothing when it names none."""
+    (``YGG_INSTITUTION_NAME``), or nothing when it names none."""
     name = settings.institution_name
     if not name:
         return "", ""

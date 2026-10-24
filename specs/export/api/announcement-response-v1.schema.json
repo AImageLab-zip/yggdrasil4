@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:export:api:announcement-response:1",
   "title": "BundledWorkerAnnouncementResponse",
-  "description": "The answer to `PUT /v1/export-worker/announcement` (WP-54e).",
+  "description": "The answer to `PUT /v1/export-worker/announcement`.",
   "type": "object",
   "required": ["changed", "registrations"],
   "properties": {

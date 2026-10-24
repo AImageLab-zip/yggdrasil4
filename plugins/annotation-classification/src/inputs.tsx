@@ -23,7 +23,7 @@ import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-in
 import { booleanKeys, multiBody, multiKeys, ordinalKeys, singleKeys } from "./keys.ts";
 import { NumberKeys, numberKey } from "./NumberKeys.tsx";
 
-/** Yes and no, also the categories of the yes/no type's agreement (WP-82). */
+/** Yes and no, also the categories of the yes/no type's agreement. */
 export const messages = defineMessages({
   yes: { id: "classification.yes", defaultMessage: "Yes" },
   no: { id: "classification.no", defaultMessage: "No" },

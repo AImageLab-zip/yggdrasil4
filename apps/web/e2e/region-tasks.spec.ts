@@ -1,12 +1,12 @@
 /**
- * Region-level tasks (WP-55, spec §6): a box task and a required classification whose `regionOf`
+ * Region-level tasks (spec §6): a box task and a required classification whose `regionOf`
  * names it. Drawing a box selects it and shows its region task under it; the answer autosaves
  * like any other (its first server save waits for the box's create), survives a reload and the
  * autosave matrix (tab close, offline, Lock), and Submit refuses a box whose required region
  * task is unanswered, naming the task. The box is marked in the shape list and the viewer until
  * it is answered, and deleting it deletes its region answer.
  *
- * WP-56: a processor's answer on a box shows under it as a proposal ("Use this answer"); review
+ * A processor's answer on a box shows under it as a proposal ("Use this answer"); review
  * mode lists region answers under their box, to accept or reject; and "Next item" offers the
  * series while a box of the reader's there lacks its required region answer.
  */
@@ -422,7 +422,7 @@ test("Next item offers a series while a box there lacks its required region answ
   await place().ready(page);
   await expect(page.locator('[data-guide="queue-empty"]')).toHaveCount(0);
   await expect(shapeItem(page, id)).toHaveAttribute("data-pending", "true");
-  // A box lacking the answer is selected: its region task is on screen (WP-106). Earlier tests
+  // A box lacking the answer is selected: its region task is on screen. Earlier tests
   // may have left others lacking it too.
   await expect(
     page.locator('[data-guide="shape-item"][data-pending="true"][data-selected="true"]'),

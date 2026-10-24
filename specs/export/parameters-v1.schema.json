@@ -79,7 +79,7 @@
     },
     "snapshot": {
       "title": "ExportSnapshot",
-      "description": "When the export packages a dataset snapshot (WP-96, specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.",
+      "description": "When the export packages a dataset snapshot (specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.",
       "type": "object",
       "required": [
         "id",
@@ -124,7 +124,7 @@
       "additionalProperties": false
     },
     "texts": {
-      "description": "Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines (WP-54g). The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.",
+      "description": "Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines. The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.",
       "type": "object",
       "maxProperties": 20000,
       "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },

@@ -2,7 +2,7 @@
  * Step 1, basics (spec §11 step 2): the project's public fields, its encrypted protocol and
  * notes, its sites, and the manifest settings (retention period, ethics approval reference, how
  * answers are submitted).
- * The text fields autosave (`basics.ts`, WP-52): there is no Save button.
+ * The text fields autosave (`basics.ts`): there is no Save button.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";

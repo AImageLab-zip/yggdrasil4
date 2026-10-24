@@ -72,13 +72,13 @@ class Project(IdMixin, TimestampMixin, Base):
     resume_status: Mapped[ProjectStatus | None] = mapped_column(enum_column(ProjectStatus))
     """While suspended, the status that lifting the suspension restores."""
     quota_storage_bytes: Mapped[int] = mapped_column(BigInteger)
-    """Bytes of live assets and live `host` export archives together (WP-54c follow-up)."""
+    """Bytes of live assets and live `host` export archives together."""
     quota_members: Mapped[int]
     quota_processors: Mapped[int]
     manifest_version: Mapped[int | None]
     """The latest published manifest version; null before the first."""
     epoch: Mapped[int] = mapped_column(default=0)
-    """The current key epoch; 0 until the project is keyed (WP-10)."""
+    """The current key epoch; 0 until the project is keyed."""
     creator_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     """The first admin, who signs the genesis record."""
     protocol: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

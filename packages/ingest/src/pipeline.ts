@@ -7,9 +7,9 @@
  * instance. Other formats name no patient, so each file is a series of its own, and the folder
  * that holds it stands for the patient and the study (`BraTS_001/BraTS_001_t1.nii.gz`); loose
  * files share one patient and study. A detached NRRD header and its data files are one asset, and so
- * are the two files of a NIfTI `.hdr`/`.img` pair (WP-68).
+ * are the two files of a NIfTI `.hdr`/`.img` pair.
  *
- * Cost (WP-71): the scan reads a DICOM file only up to its pixel data, and the review, `describe`
+ * Cost: the scan reads a DICOM file only up to its pixel data, and the review, `describe`
  * and `identify` de-identify or read that header alone; only `prepare` reads and de-identifies
  * the whole file, once per upload of it.
  */
@@ -116,7 +116,7 @@ export type RejectCode =
   | "unreadable"
   /**
    * Named as DICOM, but neither Part 10 (preamble and `DICM`) nor a data set that starts with a
-   * valid group 0002 or 0008 element (WP-70).
+   * valid group 0002 or 0008 element.
    */
   | "not-part10"
   /** Larger than {@link MAX_FILE_BYTES}, which de-identification cannot hold in memory. */
@@ -129,34 +129,34 @@ export type RejectCode =
   | "no-entry"
   /** A detached NRRD header whose data file is not among the files, or a data file no header names. */
   | "nrrd-data"
-  /** An NRRD whose data is bzip2-compressed, which no vetted decoder reads (WP-42), or its data file. */
+  /** An NRRD whose data is bzip2-compressed, which no vetted decoder reads, or its data file. */
   | "nrrd-bzip2"
   /** A NIfTI `.hdr` without its `.img` in the same folder, or an `.img` without its `.hdr`. */
   | "nifti-pair"
   /**
-   * An AVI video where the project takes videos (WP-87): not converted in the browser, so the
+   * An AVI video where the project takes videos: not converted in the browser, so the
    * reader converts it to MP4 or WebM first.
    */
   | "avi"
   /**
-   * A whole-slide image in a form this app does not read (WP-88): Hamamatsu NDPI, MIRAX
+   * A whole-slide image in a form this app does not read: Hamamatsu NDPI, MIRAX
    * (`.mrxs`), or tiles in JPEG 2000 or another compression viewers do not decode. Not converted
    * in the browser either: the reader converts it to a pyramidal TIFF or OME-TIFF first.
    */
   | "slide-format"
   /**
    * A DICOM whole-slide image's label, overview or thumbnail picture (Image Type LABEL, OVERVIEW,
-   * THUMBNAIL; WP-88): left out, since the label and the overview show the glass slide's label
+   * THUMBNAIL): left out, since the label and the overview show the glass slide's label
    * (a name, a barcode), and viewers build their own overview from the coarsest level.
    */
   | "slide-label"
   /**
-   * A mesh file this app does not read (WP-90): a point cloud (no faces), an unknown PLY format,
+   * A mesh file this app does not read: a point cloud (no faces), an unknown PLY format,
    * an inconsistent STL or OBJ. Not converted either: the reader exports it again as a mesh.
    */
   | "mesh-format"
   /**
-   * A recording in a form this app does not read (WP-91): EDF+D (discontinuous), annotation-only
+   * A recording in a form this app does not read: EDF+D (discontinuous), annotation-only
    * EDF files, multi-segment WFDB records or WFDB formats other than 16, 61, 80, 160, 212, 24 and
    * 32, DICOM waveforms in µ-law or A-law. Not converted either: the reader converts it first.
    */
@@ -203,10 +203,10 @@ const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
  */
 export const MAX_FILE_BYTES = 2 ** 31;
 
-/** Formats whose pixels the review previews for OCR and masks (WP-93), DICOM besides. */
+/** Formats whose pixels the review previews for OCR and masks, DICOM besides. */
 const PICTURES: ReadonlySet<FileFormat> = new Set(["png", "jpeg", "heic"]);
 
-/** Masks asked of pixels that would have to be encoded again to take them (WP-93). */
+/** Masks asked of pixels that would have to be encoded again to take them. */
 function refuseMasks(masks: readonly PixelRect[] | undefined, format: string): void {
   if (masks?.length) {
     throw new DeidError(
@@ -280,7 +280,7 @@ function splitAttributes(
 
 /**
  * An ultrasound image's calibrated regions and size, which the review shows as a hint of where
- * burned-in text lies (WP-89); undefined for images without regions.
+ * burned-in text lies; undefined for images without regions.
  */
 function scanOf(structure: DicomAssetStructure): AssetReview["scan"] {
   const { columns, rows, ultrasoundRegions } = structure;
@@ -355,9 +355,9 @@ async function dicomSlideProblem(header: Uint8Array): Promise<Problem | undefine
 
 export function createIngest(config: IngestConfig): IngestPipeline {
   const rules = acceptRules(config);
-  /** Whether this plugin's DICOM series are whole-slide images (Modality SM; WP-88). */
+  /** Whether this plugin's DICOM series are whole-slide images (Modality SM). */
   const slides = config.dicomModalities.includes("SM");
-  /** Whether this plugin's DICOM instances are waveforms, a recording each (WP-91). */
+  /** Whether this plugin's DICOM instances are waveforms, a recording each. */
   const signals = config.seriesPerInstance === true;
   let files: readonly File[] = [];
   let paths: readonly string[] = [];
@@ -374,7 +374,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
   const read = async (index: number) => new Uint8Array(await fileAt(index).arrayBuffer());
   const readStart = async (index: number, length: number) =>
     new Uint8Array(await fileAt(index).slice(0, length).arrayBuffer());
-  /** A DICOM file as Part 10, wrapped when it has no preamble (WP-70). */
+  /** A DICOM file as Part 10, wrapped when it has no preamble. */
   const readDicom = async (index: number) => wrapPart10(await read(index));
 
   /**
@@ -417,7 +417,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
   }
 
   /**
-   * What de-identifying a NIfTI or NRRD asset changes, from its header alone (WP-106): the voxels
+   * What de-identifying a NIfTI or NRRD asset changes, from its header alone: the voxels
    * are neither read nor inflated. Trailing bytes after gzipped or text voxels are found only when
    * the upload decodes them, which removes them without listing them.
    */
@@ -481,7 +481,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     if (first === undefined) throw new Error(`No asset ${index} in ${series.key}`);
     const format = series.format as FileFormat;
     const meta = { kind: "asset" as const, format, mediaType: MEDIA_TYPES[format] };
-    // Masks rewrite only pixels stored as they are: native DICOM, PNG (WP-93).
+    // Masks rewrite only pixels stored as they are: native DICOM, PNG.
     if (format !== "dicom" && format !== "png") refuseMasks(context.masks, format);
     const input = format === "dicom" ? await readDicom(first) : await read(first);
     switch (format) {
@@ -533,7 +533,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         };
       }
       case "dicom": {
-        // A whole-slide image's instance (WP-88): its frames must reach the writer as frames, so
+        // A whole-slide image's instance: its frames must reach the writer as frames, so
         // without a Basic Offset Table each must be one fragment (dcmjs reads them so).
         const slide = slides;
         if (slide) {
@@ -556,7 +556,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         ) {
           Object.assign(structure, privateDiffusion(readPart10(input, true).dict));
         }
-        // A waveform (WP-91): the recording its shown multiplex group holds.
+        // A waveform: the recording its shown multiplex group holds.
         const group = signals ? shownGroup(readWaveform(bytes)) : undefined;
         return {
           bytes,
@@ -658,7 +658,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       /** Files of a series of one asset, or (`split`) of one asset each: a WFDB record's. */
       const singles: { file: number; format: FileFormat; files: number[]; split?: boolean }[] = [];
       const nrrdData = new Map<string, number>();
-      /** Files no rule takes, by path: a detached NRRD header may name them (WP-106). */
+      /** Files no rule takes, by path: a detached NRRD header may name them. */
       const unmatched = new Map<string, number>();
       const pairedData = new Set<number>();
       const nrrdHeaders: number[] = [];
@@ -728,7 +728,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         }
         if (format === "tiff") {
           // A slide's pyramid is read now (its directories, by range), so slides no viewer
-          // shows are refused before the review (WP-88).
+          // shows are refused before the review.
           const problem = await slideProblem(file);
           if (problem) {
             rejected.push({ file: index, ...problem });
@@ -765,7 +765,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         }
         if (info.modality === "SM") {
           // A whole-slide image's instance: its pictures of the glass slide are left out, and
-          // levels no viewer shows are refused before the review (WP-88).
+          // levels no viewer shows are refused before the review.
           const flavor = info.attributes.ImageType?.split("\\")[2]?.trim().toUpperCase() ?? "";
           const problem: Problem | undefined = ["LABEL", "OVERVIEW", "THUMBNAIL"].includes(flavor)
             ? { code: "slide-label" }
@@ -863,7 +863,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         if (!pairedImages.has(index)) rejected.push({ file: index, code: "nifti-pair" });
       }
 
-      // A WFDB record: its header and the signal files it names, in its folder (WP-91).
+      // A WFDB record: its header and the signal files it names, in its folder.
       const pairedWfdb = new Set<number>();
       for (const index of wfdbHeaders) {
         let header: ReturnType<typeof readWfdbHeader>;
@@ -939,7 +939,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           label: group.info.label,
           riskFlags: group.info.riskFlags,
           ...splitAttributes(sorted.map((file) => attributes.get(file) ?? {})),
-          // Slides and waveforms have no picture of pixels to check (WP-93).
+          // Slides and waveforms have no picture of pixels to check.
           ...(slides || signals ? {} : { pixels: true }),
         });
       }

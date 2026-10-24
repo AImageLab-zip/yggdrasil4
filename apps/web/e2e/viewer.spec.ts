@@ -1,5 +1,5 @@
 /**
- * The decrypting loaders (WP-23, from the WP-12 spike): files uploaded through the real ingest
+ * The decrypting loaders (from the Cornerstone3D loaders spike, docs/spikes/cs3d-loaders.md): files uploaded through the real ingest
  * display in the stack viewer, under a Content Security Policy without `blob:` or
  * `'unsafe-eval'`, and no plaintext ever becomes a Blob, a File or an object URL.
  *
@@ -8,7 +8,7 @@
  * - Two PNG pictures whose EXIF orientation (6 and 7) the de-identifier moved into the asset's
  *   metadata: the viewer turns the camera so the markers land where the orientation says.
  * - A colour JPEG Baseline DICOM: decoded by libjpeg-turbo in the decode worker, never through a
- *   Blob or a `data:` URL (WP-38), with its colours right.
+ *   Blob or a `data:` URL, with its colours right.
  */
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

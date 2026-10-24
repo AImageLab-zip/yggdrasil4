@@ -128,7 +128,7 @@ class FakeApi:
     """Answer Range requests with the whole object (200), as some servers do."""
     parts: dict[str, dict[int, bytes]] = field(default_factory=dict)
     bound: dict[str, str] = field(default_factory=dict)
-    """The SHA-256 (base64) each single-PUT URL signs, as the server binds them (WP-39)."""
+    """The SHA-256 (base64) each single-PUT URL signs, as the server binds them."""
     put_headers: dict[str, dict[str, str]] = field(default_factory=dict)
     """The headers of the last PUT to each storage URL."""
     hooks: dict[str, Callable[[dict[str, Any]], httpx2.Response | None]] = field(
@@ -573,7 +573,7 @@ class FakeApi:
             after = int(request.url.params.get("after", "0"))
             return httpx2.Response(200, json={"entries": self.log[after:]})
         if route == "/jobs:claim":
-            # Sessions go to a claim for sessions only, other jobs to the others (WP-86).
+            # Sessions go to a claim for sessions only, other jobs to the others.
             wanted = bool(body.get("session"))
             found = [lease for lease in self.queue if bool(lease.get("session")) == wanted]
             if not found:

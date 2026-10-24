@@ -1,5 +1,5 @@
 /**
- * Dictation recordings (WP-92): on a free-text task that keeps voices (`voice`
+ * Dictation recordings: on a free-text task that keeps voices (`voice`
  * `transcript-and-audio`), each kept dictation's audio is a WAV file stored as an encrypted
  * derived asset the answer lists in `recordings`. Playing one decrypts it in memory and plays its
  * samples through Web Audio: no Blob, no object URL, no `<audio>` element (architecture §4.7).

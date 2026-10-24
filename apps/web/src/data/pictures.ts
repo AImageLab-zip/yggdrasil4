@@ -1,5 +1,5 @@
 /**
- * Small pictures read from encrypted assets (WP-94): series thumbnails and the example images of
+ * Small pictures read from encrypted assets: series thumbnails and the example images of
  * label guidelines. Each is a whole asset decrypted in page memory, its metadata opened against
  * the row it must belong to (the series, or the project for an example), and drawn on a canvas
  * from its bytes with the browser's `ImageDecoder`: never a Blob, File or object URL (§4.7).

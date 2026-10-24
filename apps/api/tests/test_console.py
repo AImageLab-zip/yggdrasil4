@@ -1,4 +1,4 @@
-"""The console's request notices, revocation and scale (WP-75), against the compose services."""
+"""The console's request notices, revocation and scale, against the compose services."""
 
 import uuid
 from collections.abc import Iterator
@@ -102,7 +102,7 @@ async def test_a_daily_digest_replaces_one_email_per_request(
     sessionmaker: async_sessionmaker[AsyncSession],
     settings: Settings,
 ) -> None:
-    """WP-107: a superadmin who chooses the digest gets one email a day listing the requests
+    """A superadmin who chooses the digest gets one email a day listing the requests
     that arrived since the last one, instead of one email each."""
     me = await superadmin_email(superadmin)
     changed = await superadmin.patch("/v1/admin/me", json={"requestDigest": True})
@@ -229,7 +229,7 @@ async def test_an_identity_reset_can_remove_every_passkey(
     ]
     assert events == ["user.identity-reset", "user.passkey-remove", "user.passkey-remove"]
 
-    # Without the option, the passkeys stay (WP-32b's behaviour).
+    # Without the option, the passkeys stay (the earlier behaviour).
     other, other_in = await sign_in()
     await register(other, first := SoftAuthenticator(WEB_ORIGIN))
     kept = await superadmin.post(f"/v1/admin/users/{other_in['user']['id']}/reset-identity")

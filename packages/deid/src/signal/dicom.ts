@@ -1,5 +1,5 @@
 /**
- * DICOM waveforms (WP-91): 12-lead and general ECG, ambulatory ECG, hemodynamic and routine EEG
+ * DICOM waveforms: 12-lead and general ECG, ambulatory ECG, hemodynamic and routine EEG
  * instances, read without a DICOM library (the ingest worker and the viewer both use it).
  *
  * The samples lie in the Waveform Sequence (5400,0100): one item per multiplex group, each with

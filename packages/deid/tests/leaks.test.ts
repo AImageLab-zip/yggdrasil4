@@ -1,4 +1,4 @@
-// Regression tests for the internal review's findings M4 and M5 (WP-41): identifying values that
+// Regression tests for the internal review's findings M4 and M5: identifying values that
 // survived Basic Profile de-identification. Each probe plants recognisable tokens where the review
 // found them and asserts that none occurs anywhere in the output file's bytes.
 import type { DicomDataset } from "dcmjs";
@@ -200,7 +200,7 @@ const latin1 = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("latin1");
 const OPTION_SETS: (readonly string[])[] = [
   [],
   ["clean-descriptors", "retain-long-modified-dates", "retain-patient-chars"],
-  // No planted private attribute is in Table E.3.10-1 (WP-72).
+  // No planted private attribute is in Table E.3.10-1.
   ["retain-safe-private", "clean-descriptors"],
 ];
 

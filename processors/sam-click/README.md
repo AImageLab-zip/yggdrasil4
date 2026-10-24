@@ -1,7 +1,7 @@
 # SAM click-to-segment (interactive processor)
 
-AImageLab's SAM-based click-to-segment model as an **interactive processor** of Yggdrasil 4
-(WP-86): a member turns on **AI assist** on a labelmap or polygon task, clicks inside an object on
+AImageLab's SAM-based click-to-segment model as an **interactive processor** of Yggdrasil 4:
+a member turns on **AI assist** on a labelmap or polygon task, clicks inside an object on
 a slice of a CT or MR series (Shift-click outside it to correct), and the mask comes back while
 they work, as a proposal they keep, edit or discard.
 

@@ -1,5 +1,5 @@
 /**
- * Voice captions (WP-92): live dictation with the SDK's scripted test processor
+ * Voice captions: live dictation with the SDK's scripted test processor
  * (`sdk/python-processor/examples/scripted-captions`, `ygg-processor serve`) and Chromium's fake
  * microphone (a tone), against the suite's API.
  *

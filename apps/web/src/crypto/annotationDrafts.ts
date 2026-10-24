@@ -2,7 +2,7 @@
  * Annotation drafts on the device (specs/ygg1 §10.4): work in progress on an annotation, kept in
  * the IndexedDB database `ygg-annotation-drafts` as `annotation-draft` small objects under the
  * annotation's own object key (derived from the epoch secret of the epoch it was saved under).
- * Review drafts (§10.6, WP-52) are kept the same way in `ygg-review-drafts`, as `review-draft`
+ * Review drafts (§10.6) are kept the same way in `ygg-review-drafts`, as `review-draft`
  * small objects under the reviewed annotation's key. Only the crypto worker opens the databases;
  * the page gets the draft text back. Entries carry no plaintext but their account, project and
  * annotation IDs and the epoch.

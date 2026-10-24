@@ -1,5 +1,5 @@
 /**
- * AI assist (WP-86, spec §12): an interactive processor answers the reader while they work. On a
+ * AI assist (spec §12): an interactive processor answers the reader while they work. On a
  * labelmap or polygon task of the open series bound to an interactive processor's output, the
  * reader opens a session (a job of that processor on the series: its keys granted, its
  * statement signed), clicks points on a slice (Shift-click: outside the object) and gets a mask
@@ -186,8 +186,8 @@ export function proposalSelector(
 }
 
 /**
- * The project's processors and the descriptors that verified against what the admin signed
- * (WP-48): only those may run. `verifiedKey` changes when the verified set does.
+ * The project's processors and the descriptors that verified against what the admin signed:
+ * only those may run. `verifiedKey` changes when the verified set does.
  */
 export function useVerifiedProcessors(
   projectId: string,

@@ -15,7 +15,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ProjectLog, person, sync, worker } from "../crypto/testing.ts";
 import type { ScopeWorker } from "./inputs.ts";
 
-// Review finding M3 (WP-49): a per-job processor receives only what verifiably lies inside its
+// Review finding M3: a per-job processor receives only what verifiably lies inside its
 // target, whatever the server's listings say.
 
 const routes = new Map<string, unknown>();
@@ -155,7 +155,7 @@ describe("job inputs", () => {
       patientId: other.id,
       seriesId: otherSeries.id,
     });
-    // A finding whose signature the server dropped (WP-100's follow-up, WP-107): not granted.
+    // A finding whose signature the server dropped: not granted.
     const unsigned = await annotation(series, { patientId: mine.id, seriesId: series.id });
     const { signedBy: _dropped, ...unsignedPayload } = unsigned.payload;
     unsigned.payload = unsignedPayload as typeof unsigned.payload;
@@ -275,7 +275,7 @@ describe("job inputs", () => {
     });
   });
 
-  it("grants nothing to a transcription session: it hears the voice only (WP-92)", async () => {
+  it("grants nothing to a transcription session: it hears the voice only", async () => {
     routes.clear();
     const transcribe = {
       ...DESCRIPTOR,

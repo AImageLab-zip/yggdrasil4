@@ -30,8 +30,8 @@ export interface PlanSeries {
   /** Made by the uploader merging or splitting series (`grouping.ts`), not by the ingest. */
   readonly regrouped?: boolean;
   /**
-   * Rectangles blacked out in every image of the series before it is encrypted (spec §7 step 4,
-   * WP-93), in stored pixels. Kept with the plan, so a resumed upload masks the same pixels.
+   * Rectangles blacked out in every image of the series before it is encrypted (spec §7 step 4),
+   * in stored pixels. Kept with the plan, so a resumed upload masks the same pixels.
    */
   readonly masks?: readonly PixelMask[];
 }

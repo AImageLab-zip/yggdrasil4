@@ -5,13 +5,13 @@
  *
  * The reader's mask of a labelmap task on the open series is a working copy in page memory,
  * painted by the volume viewer. A moment after the strokes stop it is written as a gzipped NIfTI
- * on the series' geometry (or, for an asset-level task, on the pixel grid of the image, WP-57),
+ * on the series' geometry (or, for an asset-level task, on the pixel grid of the image),
  * encrypted as a derived asset of the series and uploaded; the slot of
  * the annotation session then takes a body naming that asset, and the session saves it as a
  * revision listing the asset. Others' masks (review, processor proposals) are shown read-only
  * when the reader asks for them. Strokes and interpolations go on the undo stack.
  *
- * Strokes reach the device first (WP-51, CLAUDE.md's autosave invariant): a moment after a
+ * Strokes reach the device first (CLAUDE.md's autosave invariant): a moment after a
  * stroke the copy is sealed into a labelmap draft (specs/ygg1 §10.5) for the asset ID its next
  * upload will take, so a closed or crashed tab, a lost connection, a Lock, a sign-out or an ended
  * session loses nothing. When the item opens again the draft becomes the working copy; once the
@@ -95,7 +95,7 @@ export const PIXEL_SELECTOR: Selector = { space: "pixel" };
 
 /**
  * The selector a labelmap task's payloads carry: by its level, voxel or pixel; for a mask of video
- * frame `frame` (WP-87), the pixels of that frame.
+ * frame `frame`, the pixels of that frame.
  */
 export function labelmapSelector(task: Task, frame?: number): Selector | undefined {
   if (frame !== undefined) return { space: "pixel", frame };
@@ -105,7 +105,7 @@ export function labelmapSelector(task: Task, frame?: number): Selector | undefin
 }
 
 /**
- * Whether a labelmap task's masks are masks of single video frames (WP-87): an asset-level task
+ * Whether a labelmap task's masks are masks of single video frames: an asset-level task
  * on a modality entry whose plugin places annotations in media time. Its readers keep one mask per
  * annotated frame, which the envelope's `frame` names.
  */
@@ -138,7 +138,7 @@ export interface LabelmapTask {
     readonly labelmap: NonNullable<AnnotationTypePlugin["labelmap"]>;
   };
   readonly labels: readonly ShapeLabel[];
-  /** Masks of single video frames, one per annotated frame (WP-87, `framedTask`). */
+  /** Masks of single video frames, one per annotated frame (`framedTask`). */
   readonly framed: boolean;
 }
 
@@ -280,7 +280,7 @@ interface Working {
   drafting?: Promise<boolean>;
   /**
    * The NIfTI the latest device draft holds and the edits it has: an upload with no edits since
-   * takes these bytes instead of writing the file again (WP-106).
+   * takes these bytes instead of writing the file again.
    */
   draftFile?: { readonly edits: number; readonly bytes: Uint8Array<ArrayBuffer> };
 }
@@ -396,7 +396,7 @@ export class LabelmapStore {
         entry.loaded = loaded;
         if (!("error" in loaded)) this.rereads.delete(assetId);
         this.notify();
-        // A download that failed for want of a network is read again later (WP-106).
+        // A download that failed for want of a network is read again later.
         if ("error" in loaded && loaded.error === "offline") this.readAgain(assetId, entry);
       });
     return undefined;
@@ -460,7 +460,7 @@ export class LabelmapStore {
   }
 
   /**
-   * The video frames whose masks are kept on this device and not restored yet (WP-87), so the
+   * The video frames whose masks are kept on this device and not restored yet, so the
    * panel gives them their slots.
    */
   keptFrames(): { readonly taskId: string; readonly targetId: string; readonly frame: number }[] {
@@ -1018,7 +1018,7 @@ export interface WorkspaceLabelmaps {
   start(key: string, from: OpenedAnnotation): Promise<void>;
   /**
    * Paints voxels `indices` of the open series with label `labelId` on the reader's mask of task
-   * `taskId` there, as one undoable stroke named `label`: an AI assist result (WP-86). A saved
+   * `taskId` there, as one undoable stroke named `label`: an AI assist result. A saved
    * mask not opened yet starts loading (`loading`: try again once it has); `locked` when the
    * reader cannot change that mask (accepted, a conflict to settle, unreadable, review mode).
    */
@@ -1047,7 +1047,7 @@ export interface LabelmapsOptions {
    */
   readonly image?: string | undefined;
   readonly undo: UndoStack;
-  /** The open video's player (WP-87): masks of video frames are painted on its annotated frame. */
+  /** The open video's player: masks of video frames are painted on its annotated frame. */
   readonly media?: MediaServices;
   /** The label colours chosen on this device (`useLabelColours`). */
   readonly colours?: LabelColours;
@@ -1055,7 +1055,7 @@ export interface LabelmapsOptions {
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
 
-/** Where this device keeps the brush settings (WP-52, a preference: no patient data). */
+/** Where this device keeps the brush settings (a preference: no patient data). */
 const BRUSH_KEY = "ygg-brush";
 
 /** The brush settings this device used last, or the defaults. */
@@ -1105,7 +1105,7 @@ function storeBrush(brush: BrushSettings): void {
 
 /** Where this device keeps the masks' opacity (a preference: no patient data). */
 const OPACITY_KEY = "ygg-mask-opacity";
-/** The masks' opacity until the reader changes it: the fill WP-28 drew with. */
+/** The masks' opacity until the reader changes it: the fill the first labelmap editor drew with. */
 export const DEFAULT_OPACITY = 0.55;
 
 /** The mask opacity this device used last, or the default. */
@@ -1176,7 +1176,7 @@ export function useWorkspaceLabelmaps({
   const geometry = seriesId === undefined ? undefined : geometries.get(seriesId);
   const painting = canWrite && !review;
 
-  // The pixel grids of the open series' images, for 2D masks (asset-level tasks, WP-57). The
+  // The pixel grids of the open series' images, for 2D masks (asset-level tasks). The
   // viewer lists the same assets (one query).
   const seriesAssets = useQuery({
     ...seriesAssetsQuery(projectId, seriesId ?? ""),
@@ -1230,7 +1230,7 @@ export function useWorkspaceLabelmaps({
     () => (listener: () => void) => media?.subscribe(listener) ?? (() => {}),
     [media],
   );
-  // A video's frames' masks (WP-87) are read when their frame is the annotated frame on screen
+  // A video's frames' masks are read when their frame is the annotated frame on screen
   // (or they hold strokes, or a draft kept on the device): a long video has many, and only one
   // frame is drawn at a time. Read as text, so playback re-renders only when it changes.
   const framesOnScreen = useSyncExternalStore(subscribeMedia, () => {
@@ -1278,7 +1278,7 @@ export function useWorkspaceLabelmaps({
         own: true,
       });
     }
-    // A task's several readers' masks show each in its reader's colour (WP-81).
+    // A task's several readers' masks show each in its reader's colour.
     const colours = readerColours(annotations ?? []);
     for (const { row, body, payload } of annotations ?? []) {
       if (!shown.has(row.id) || held.has(row.id) || row.deletedAt !== null) continue;
@@ -1336,7 +1336,7 @@ export function useWorkspaceLabelmaps({
   // The armed task's slot on the open series or the panel's image, and its working copy (an
   // empty one to start).
   const armed = tool && tasks.get(tool.taskId);
-  // A video's frames' masks (WP-87): the brush paints the one of the annotated frame on screen.
+  // A video's frames' masks: the brush paints the one of the annotated frame on screen.
   const frameRate = armed?.framed ? armed.task.frameRate : undefined;
   const armedFrame = useSyncExternalStore(subscribeMedia, () =>
     armed?.framed && media ? annotatedFrame(media.position(), frameRate) : null,

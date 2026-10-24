@@ -95,7 +95,7 @@ export interface StudyAssignmentProps {
   readonly entries: ReadonlyMap<string, ManifestModality>;
   readonly structure: Structure | undefined;
   readonly onChange: (update: (study: PlanStudy) => PlanStudy) => void;
-  /** The study's patient: series of its other studies can be merged into this one's (WP-106). */
+  /** The study's patient: series of its other studies can be merged into this one's. */
   readonly patient: PlanPatient;
   readonly onPatientChange: (update: (patient: PlanPatient) => PlanPatient) => void;
 }
@@ -103,7 +103,7 @@ export interface StudyAssignmentProps {
 /** A split choice as a menu key: `file`, or `attribute:<name>`. */
 const splitKey = (by: SplitBy) => (by.kind === "file" ? "file" : `attribute:${by.name}`);
 
-/** Merge and split controls of one series (WP-70), shown when they have something to offer. */
+/** Merge and split controls of one series, shown when they have something to offer. */
 function Regroup({
   series,
   patient,

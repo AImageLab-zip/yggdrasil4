@@ -1,5 +1,5 @@
 /**
- * The task panel's controls of the signal types (WP-91): intervals and point events of a
+ * The task panel's controls of the signal types: intervals and point events of a
  * recording, in seconds. The waveform viewer marks them by dragging and clicking; here they are
  * listed, shown, removed, and marked at the viewer's selection or cursor
  * (`useAnnotationServices().signal`), which keyboard users reach without a pointer. Every change

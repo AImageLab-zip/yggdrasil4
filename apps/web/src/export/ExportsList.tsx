@@ -318,7 +318,7 @@ export function ExportsList({ project }: { project: Project }) {
           )}
           {rows.map((row) => {
             const unfinished = UNFINISHED.has(row.status);
-            // A draft another tab (or this one) is still filling (WP-107), not an interrupted one.
+            // A draft another tab (or this one) is still filling, not an interrupted one.
             const creating = draftInProgress(row);
             const name = names.get(row.worker) ?? row.worker.slice(0, 8);
             const linkable =

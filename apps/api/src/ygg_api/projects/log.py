@@ -6,7 +6,7 @@ the head (compare-and-swap, 409 otherwise), be signed by an admin of the replaye
 follow every replay rule. Clients replay and verify the log themselves; this is defence in
 depth, not the trust anchor.
 
-The replayed state is cached per process (WP-37), so an append replays only the records added
+The replayed state is cached per process, so an append replays only the records added
 since, not the whole log with every signature. A cached state is used only while the record at
 its head is still stored with the same hash: a transaction that appended and then rolled back,
 or another process that appended meanwhile, never leaves a stale state in use.

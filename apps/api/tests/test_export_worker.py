@@ -1,4 +1,4 @@
-"""The export worker (WP-54d) against the real API, storage and database.
+"""The export worker against the real API, storage and database.
 
 An admin's client (played here with the SDK's Python crypto, as the web app's would) writes
 encrypted patients, studies, series, DICOM-like assets, boxes and labelmaps, registers the
@@ -764,7 +764,7 @@ async def test_selective_export(rig: Rig) -> None:
     assert card["title"] == "Selective test"
     assert card["counts"] == manifest["selection"]["counts"]
     assert card["modalities"] == [{"plugin": "ygg.volume@1", "series": 2}]
-    # Sites by name: the lease names the project's sites, the inputs each row's (WP-54g).
+    # Sites by name: the lease names the project's sites, the inputs each row's.
     (site,) = card["sites"]
     assert site["patients"] == 2 and site["name"] != "unknown"
     assert card["excluded"]["labels"] and card["citation"].endswith("Yggdrasil by AImageLab.")
@@ -966,7 +966,7 @@ EXPORT_SPAN_KEYS = {
 
 
 async def test_telemetry_names_counts_and_outcomes_only(rig: Rig) -> None:
-    """WP-101: the export worker's spans and metrics carry the export's ID, destination,
+    """The export worker's spans and metrics carry the export's ID, destination,
     outcome, counts and sizes, never names, card text, content or error messages."""
     pseudonym, title = "TEL-Rossi-1961", "Telemetry card Bianchi"
     item = await patient_with(rig, pseudonym, assets=1)

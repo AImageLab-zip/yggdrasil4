@@ -1,5 +1,5 @@
 /**
- * Known-length calibrations of pictures (WP-83): kept in the series' metadata (`entity-meta-v1`
+ * Known-length calibrations of pictures: kept in the series' metadata (`entity-meta-v1`
  * `calibrations`, one per image and frame), which members who may upload rewrite like the
  * uploader writes the series' geometry (a new `enc_meta` revision, sealed in the browser).
  */

@@ -1151,7 +1151,7 @@ export interface paths {
          *     this session is all it takes, so the server cannot tell the person from someone who took over
          *     their mailbox. Their memberships wait for an admin to confirm the new keys after comparing a
          *     safety code with them (`awaiting_key`); the account's other sessions stay signed in and show
-         *     a notice, and its address gets one (WP-108, specs/ygg1 §10, §14.4).
+         *     a notice, and its address gets one (specs/ygg1 §10, §14.4).
          */
         post: operations["me_start_over"];
         delete?: never;
@@ -1444,7 +1444,7 @@ export interface paths {
         };
         /**
          * Get Export Manifest
-         * @description A published manifest version of the export's project (WP-54d): the annotations an
+         * @description A published manifest version of the export's project: the annotations an
          *     export holds name their task as `task@version`, and the archive carries those versions.
          */
         get: operations["processor_get_export_manifest"];
@@ -2067,7 +2067,7 @@ export interface paths {
         /**
          * List Assets
          * @description The source assets the caller may see (of one series with `seriesId`), pending ones
-         *     included; with `role`, the series' thumbnails or the project's example images (WP-94)
+         *     included; with `role`, the series' thumbnails or the project's example images
          *     instead. Derived assets are reached through the annotations that reference them.
          */
         get: operations["data_list_assets"];
@@ -2719,7 +2719,7 @@ export interface paths {
          *     them: admits an invitee, or records a confirmed key change of a member.
          *
          *     The account row is locked, as an identity reset locks it, so a reset and an admission
-         *     never interleave (WP-40): a reset that commits first leaves no keys to bind (409
+         *     never interleave: a reset that commits first leaves no keys to bind (409
          *     `no-identity`), and one that waits turns the new membership into `awaiting_key`.
          */
         post: operations["members_admit"];
@@ -3927,7 +3927,7 @@ export interface components {
             consensus?: components["schemas"]["ConsensusRule"] | null;
             /**
              * Frame
-             * @description For a mask of a video (WP-87), required there: the zero-based frame its payload's `pixel`
+             * @description For a mask of a video, required there: the zero-based frame its payload's `pixel`
              *     selector names. A reader keeps one such mask per task, target and frame.
              */
             frame?: number | null;
@@ -3986,7 +3986,7 @@ export interface components {
          */
         AnnotationOut: {
             /**
-             * @description Set on an annotation a manifest edit archived (WP-95), which lists return with
+             * @description Set on an annotation a manifest edit archived, which lists return with
              *     `archived=true` (and, as a tombstone, with `updatedSince`).
              */
             archived?: components["schemas"]["Archive"] | null;
@@ -3994,7 +3994,7 @@ export interface components {
             assetId: string | null;
             /** Assets */
             assets: string[];
-            /** @description The rule of a consensus (WP-81); absent on readers' annotations. */
+            /** @description The rule of a consensus; absent on readers' annotations. */
             consensus?: components["schemas"]["ConsensusRule"] | null;
             /**
              * Created
@@ -4010,7 +4010,7 @@ export interface components {
             deletedAt: string | null;
             /**
              * Frame
-             * @description The video frame of a mask of one (WP-87); absent otherwise.
+             * @description The video frame of a mask of one; absent otherwise.
              */
             frame?: number | null;
             /**
@@ -4132,7 +4132,7 @@ export interface components {
         };
         /**
          * Archive
-         * @description The envelope's `archived` (WP-95).
+         * @description The envelope's `archived`.
          */
         Archive: {
             /**
@@ -4185,13 +4185,13 @@ export interface components {
              * @description `source` (the default) for uploaded data; `derived` for data an annotation body will
              *     reference, filed under its target series (or its target study or patient); `thumbnail` for
              *     a series' thumbnail, filed under it; `example` for an example image of a label guideline,
-             *     filed under no row (WP-94).
+             *     filed under no row.
              */
             role?: components["schemas"]["AssetRole"];
             /**
              * Seriesid
              * @description The series the asset is filed under. A derived asset whose annotation is about a study or
-             *     a patient (an attachment, WP-84) names `studyId` or `patientId` instead: exactly one.
+             *     a patient (an attachment) names `studyId` or `patientId` instead: exactly one.
              */
             seriesId?: string | null;
             /**
@@ -4285,7 +4285,7 @@ export interface components {
             metaSignature?: string | null;
             /**
              * Patientid
-             * @description An attachment's patient, when it is filed under one (WP-84).
+             * @description An attachment's patient, when it is filed under one.
              */
             patientId: string | null;
             role: components["schemas"]["AssetRole"];
@@ -4300,12 +4300,12 @@ export interface components {
              * Signature
              * @description The processor's output signature over the sealed key and the container's header
              *     (specs/ygg1 §6.2) for a processor's output; null for members' assets (and for processor
-             *     outputs from before WP-49, which clients show as unverifiable).
+             *     outputs from before outputs were signed, which clients show as unverifiable).
              */
             signature: string | null;
             /**
              * Siteid
-             * @description The site of the asset's parent; null for an example image (WP-94).
+             * @description The site of the asset's parent; null for an example image.
              */
             siteId: string | null;
             /** Size */
@@ -4319,7 +4319,7 @@ export interface components {
             statementHash: string | null;
             /**
              * Studyid
-             * @description An attachment's study, when it is filed under one (WP-84).
+             * @description An attachment's study, when it is filed under one.
              */
             studyId: string | null;
             /**
@@ -4463,7 +4463,7 @@ export interface components {
             publicKeys: components["schemas"]["ProcessorPublicKeys"];
             /**
              * Seen
-             * @description When it last asked for work or renewed a lease (WP-107); null before its first claim.
+             * @description When it last asked for work or renewed a lease; null before its first claim.
              */
             seen: string | null;
             /** Version */
@@ -4601,7 +4601,7 @@ export interface components {
         ClaimRequest: {
             /**
              * Session
-             * @description Claim interactive sessions only (WP-86); otherwise only other jobs.
+             * @description Claim interactive sessions only; otherwise only other jobs.
              * @default false
              */
             session: boolean;
@@ -4633,7 +4633,7 @@ export interface components {
         ConsoleSettings: {
             /**
              * Requestdigest
-             * @description Those emails come as one daily digest instead of one per request (WP-107).
+             * @description Those emails come as one daily digest instead of one per request.
              */
             requestDigest: boolean;
             /**
@@ -4651,7 +4651,7 @@ export interface components {
         ConsoleSettingsChange: {
             /**
              * Requestdigest
-             * @description One daily digest instead of one email per request (WP-107).
+             * @description One daily digest instead of one email per request.
              */
             requestDigest?: boolean | null;
             /**
@@ -5094,9 +5094,9 @@ export interface components {
          * @description `urn:ygg:schema:annotation:envelope:1` of the revision the job reads.
          */
         Envelope: {
-            /** @description Set on an archived annotation (WP-95), which an export may include. */
+            /** @description Set on an archived annotation, which an export may include. */
             archived?: components["schemas"]["Archive"] | null;
-            /** @description The rule of a consensus (WP-81); absent on readers' annotations. */
+            /** @description The rule of a consensus; absent on readers' annotations. */
             consensus?: components["schemas"]["ConsensusRule"] | null;
             /**
              * Created
@@ -5105,7 +5105,7 @@ export interface components {
             created: string;
             /**
              * Frame
-             * @description The video frame of a mask of one (WP-87); absent otherwise.
+             * @description The video frame of a mask of one; absent otherwise.
              */
             frame?: number | null;
             /**
@@ -5228,7 +5228,7 @@ export interface components {
             parameters: components["schemas"]["GrantedPayload"];
             /**
              * Snapshot
-             * @description A sealed dataset snapshot of the project (WP-96) the export packages: its inputs must then
+             * @description A sealed dataset snapshot of the project the export packages: its inputs must then
              *     be the snapshot's entries, annotations at the snapshot's revisions (which may be older than
              *     their current ones, and tombstones the retention purge kept).
              */
@@ -5327,7 +5327,7 @@ export interface components {
             size: number;
             /**
              * Snapshot
-             * @description The dataset snapshot it packages (WP-96), while that snapshot exists.
+             * @description The dataset snapshot it packages, while that snapshot exists.
              */
             snapshot: string | null;
             /** Started */
@@ -5486,7 +5486,7 @@ export interface components {
              * Format: uuid
              */
             lease: string;
-            /** @description Where the worker cuts archive parts (WP-54d). */
+            /** @description Where the worker cuts archive parts. */
             limits: components["schemas"]["PartLimits"];
             parameters: components["schemas"]["GrantedPayload"];
             /**
@@ -5571,7 +5571,7 @@ export interface components {
             size: number;
             /**
              * Snapshot
-             * @description The dataset snapshot it packages (WP-96), while that snapshot exists.
+             * @description The dataset snapshot it packages, while that snapshot exists.
              */
             snapshot: string | null;
             /** Started */
@@ -5677,7 +5677,7 @@ export interface components {
              */
             created: string;
             /**
-             * @description `external` (run by the institution), or `bundled` (the hosting server's, WP-54e: the
+             * @description `external` (run by the institution), or `bundled` (the hosting server's: the
              *     server sets it when the registration names the keys that worker announced).
              */
             deployment: components["schemas"]["Deployment"];
@@ -5925,7 +5925,7 @@ export interface components {
             /**
              * Institutionname
              * @description The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
-             *     names none (WP-79).
+             *     names none.
              */
             institutionName: string | null;
             /**
@@ -6054,7 +6054,7 @@ export interface components {
             processor: string;
             /**
              * Session
-             * @description An interactive session (WP-86, `api-v1.md` §6): the processor must be interactive and
+             * @description An interactive session (`api-v1.md` §6): the processor must be interactive and
              *     the job have parameters, from whose key the session key derives (YGG1 1.5 §4.4).
              */
             session?: boolean | null;
@@ -6114,7 +6114,7 @@ export interface components {
             processor: string;
             /**
              * Session
-             * @description An interactive session (WP-86, `api-v1.md` §6).
+             * @description An interactive session (`api-v1.md` §6).
              * @default false
              */
             session: boolean;
@@ -6276,7 +6276,7 @@ export interface components {
             processor: string;
             /**
              * Session
-             * @description An interactive session (WP-86, `api-v1.md` §6).
+             * @description An interactive session (`api-v1.md` §6).
              * @default false
              */
             session: boolean;
@@ -6413,7 +6413,7 @@ export interface components {
             parameters?: components["schemas"]["GrantedPayload"] | null;
             /**
              * Session
-             * @description An interactive session (WP-86): connect to `…/jobs/{jobId}/session` once the inputs are
+             * @description An interactive session: connect to `…/jobs/{jobId}/session` once the inputs are
              *     ready (`api-v1.md` §6).
              * @default false
              */
@@ -6431,7 +6431,7 @@ export interface components {
             /**
              * Sites
              * @description The project's sites (ID and display name, plaintext, spec §4), for the dataset card's
-             *     counts per site (WP-54g).
+             *     counts per site.
              */
             sites: components["schemas"]["LeaseSite"][];
             /** Slug */
@@ -6671,7 +6671,7 @@ export interface components {
             keysReplacedAt?: string | null;
             /**
              * Locale
-             * @description The interface and email language the account chose (WP-80); null: the browser's.
+             * @description The interface and email language the account chose; null: the browser's.
              */
             locale?: ("en" | "it") | null;
             /**
@@ -6806,7 +6806,7 @@ export interface components {
         };
         /**
          * Migration
-         * @description What a manifest version's publication migrates (WP-95).
+         * @description What a manifest version's publication migrates.
          */
         Migration: {
             /**
@@ -6824,7 +6824,7 @@ export interface components {
              * @description Members' annotations to migrate.
              */
             revisions?: components["schemas"]["MigratedRevision"][];
-            /** @description The survey the client based it on (WP-107), checked before anything is migrated. */
+            /** @description The survey the client based it on, checked before anything is migrated. */
             surveyed?: components["schemas"]["Surveyed"] | null;
         };
         /** MigrationState */
@@ -6952,7 +6952,7 @@ export interface components {
             email: string;
             /**
              * Locale
-             * @description The page's language: the code email uses it unless the account chose one (WP-80).
+             * @description The page's language: the code email uses it unless the account chose one.
              */
             locale?: ("en" | "it") | null;
             purpose: components["schemas"]["OtpPurpose"];
@@ -7265,12 +7265,12 @@ export interface components {
             /**
              * Signature
              * @description A processor's output signature (specs/ygg1 §6.2) over the sealed key and `enc`: required
-             *     of processors since WP-49 (their results route), absent on members' payloads.
+             *     of processors since outputs are signed (their results route), absent on members' payloads.
              */
             signature?: string | null;
             /**
              * @description A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7): required of members' writes
-             *     since WP-100, checked against the project's log; absent on processors' payloads and on
+             *     since YGG1 1.7, checked against the project's log; absent on processors' payloads and on
              *     members' revisions written before.
              */
             signedBy?: components["schemas"]["MemberSignature"] | null;
@@ -7481,7 +7481,7 @@ export interface components {
             processor: string;
             /**
              * Session
-             * @description An interactive session (WP-86, `api-v1.md` §6).
+             * @description An interactive session (`api-v1.md` §6).
              * @default false
              */
             session: boolean;
@@ -7618,7 +7618,7 @@ export interface components {
             institution: string;
             /**
              * Locale
-             * @description The language of the form: replies are written in it (WP-80).
+             * @description The language of the form: replies are written in it.
              */
             locale?: ("en" | "it") | null;
             /**
@@ -7786,7 +7786,7 @@ export interface components {
             /**
              * Migratedby
              * @description The admin whose client wrote this revision while publishing a manifest version that
-             *     renamed or merged IDs its body names (WP-95); the actor stays the author.
+             *     renamed or merged IDs its body names; the actor stays the author.
              */
             migratedBy?: string | null;
             /**
@@ -7836,7 +7836,7 @@ export interface components {
              */
             manifest: string;
             /**
-             * @description Annotations and patients' answers this version archives or migrates (WP-95), applied in
+             * @description Annotations and patients' answers this version archives or migrates, applied in
              *     the same transaction: what it removes or redefines may then be in use before.
              */
             migration?: components["schemas"]["Migration"] | null;
@@ -8023,7 +8023,7 @@ export interface components {
             /**
              * Descriptorbytes
              * @description The descriptor file's exact bytes: their SHA-256 is the record's, and they parse to
-             *     `descriptor`. Members hash them before showing the descriptor (WP-48).
+             *     `descriptor`. Members hash them before showing the descriptor.
              */
             descriptorBytes?: string | null;
             /**
@@ -8241,7 +8241,7 @@ export interface components {
         /**
          * SealedPayload
          * @description An object a processor wrote: a small object under a random key sealed to `pk_e`, with the
-         *     processor's output signature (absent only on objects written before WP-49).
+         *     processor's output signature (absent only on objects written before outputs were signed).
          */
         SealedPayload: {
             /** Ciphertext */
@@ -8985,7 +8985,7 @@ export interface components {
         Support: "hosted" | "on-prem";
         /**
          * Surveyed
-         * @description What the publishing client surveyed before it chose the migration (WP-107; threat-model
+         * @description What the publishing client surveyed before it chose the migration (threat-model
          *     limit 12): the tasks whose annotations it read for what the version removes or changes, and
          *     the SHA-256 of `"<annotation ID>:<revision>\n"` for each of their live annotations, in ID
          *     order. The server recomputes it under the project lock and refuses the version when an
@@ -13517,7 +13517,7 @@ export interface operations {
                 seriesId?: string | null;
                 /** @description A task ID. */
                 task?: string | null;
-                /** @description List the archived annotations (WP-95) instead of live ones. */
+                /** @description List the archived annotations instead of live ones. */
                 archived?: boolean;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;

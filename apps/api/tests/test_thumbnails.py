@@ -1,5 +1,5 @@
 # ruff: noqa: F811  (pytest fixtures imported from test_annotations share their parameters' names)
-"""Thumbnails and example images (WP-94): two asset roles. A thumbnail is filed under its series
+"""Thumbnails and example images: two asset roles. A thumbnail is filed under its series
 and left out of its counts and of the source listing; an example image belongs to the project,
 under no row and no site, and every member of any site reads it."""
 

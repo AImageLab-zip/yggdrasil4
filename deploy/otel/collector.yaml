@@ -1,4 +1,4 @@
-# The optional OpenTelemetry Collector of deploy/compose.yml (WP-101; profile `otel`, install
+# The optional OpenTelemetry Collector of deploy/compose.yml (profile `otel`, install
 # guide "Observability"). It receives the API's, the job worker's and the export worker's OTLP
 # traces and metrics on the internal `telemetry` network, scrapes the API's Prometheus endpoint
 # with the metrics token (a file; an empty token leaves /metrics off and the scrape failing), and

@@ -1,5 +1,5 @@
 /**
- * The page's side of the OCR worker (WP-93): one worker for the upload page, started on the first
+ * The page's side of the OCR worker: one worker for the upload page, started on the first
  * request (its model and code load then) and stopped when the page goes or the keys lock, so no
  * pixels or text outlive the review.
  */

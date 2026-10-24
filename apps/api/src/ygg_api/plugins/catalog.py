@@ -1,4 +1,4 @@
-"""The installation's plugin catalog (WP-103, spec §13, docs/architecture.md §36).
+"""The installation's plugin catalog (spec §13, docs/architecture.md §36).
 
 A superadmin adds a third-party web plugin from its two files: the package manifest
 (`yggdrasil-plugin.json`, `urn:ygg:schema:plugin:package:1`) and its one ES module, whose bytes

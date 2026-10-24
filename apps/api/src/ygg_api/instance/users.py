@@ -15,7 +15,7 @@ their passkeys go). The person sets up a new identity, and a project admin re-sh
 project key after comparing safety codes with them (spec §8 option D; architecture §15,
 deviation 2).
 
-**Revocation** (WP-75) cuts off a lost device without suspending its owner: ending every
+**Revocation** cuts off a lost device without suspending its owner: ending every
 session of the account, or removing one passkey (with the sessions it opened). Both are
 audited in the instance chain and refused for the superadmin's own account.
 """

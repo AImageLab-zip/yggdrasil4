@@ -165,7 +165,7 @@ class ProcessorApi:
         return dict(self._headers)
 
     async def claim(self, wait: int, *, session: bool = False) -> dict[str, Any] | None:
-        """A lease, or None; ``session``: interactive sessions only (WP-86), else no session."""
+        """A lease, or None; ``session``: interactive sessions only, else no session."""
         body: dict[str, Any] = {"wait": wait}
         if session:
             body["session"] = True

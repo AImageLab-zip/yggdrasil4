@@ -1,7 +1,7 @@
 /**
  * PNG decoding from memory. `ImageDecoder` hands frames to a canvas, which holds 8 bits per
  * sample, so a 16-bit radiograph exported as PNG would lose its low byte: PNGs of bit depth 16 are
- * decoded here (WP-68). So are all PNGs where the browser has no `ImageDecoder` (WP-69), since a
+ * decoded here. So are all PNGs where the browser has no `ImageDecoder`, since a
  * Blob or a URL is never an option for plaintext. The image data is inflated through
  * `DecompressionStream` (bounded by the size IHDR implies), unfiltered and de-interlaced (Adam7).
  *

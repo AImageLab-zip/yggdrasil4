@@ -17,7 +17,7 @@ import {
 } from "./descriptor.ts";
 import { ProcessorsPanel } from "./ProcessorsPanel.tsx";
 
-// WP-48: what an admin signs comes from the descriptor file chosen locally, and what members
+// What an admin signs comes from the descriptor file chosen locally, and what members
 // see is checked against what was signed.
 
 const signLogRecord = vi.fn();

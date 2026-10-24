@@ -13,7 +13,7 @@ import {
   uniqueEmail,
 } from "./helpers.ts";
 
-// The public request form, the console's requests inbox and its users pages (WP-33b). Every
+// The public request form, the console's requests inbox and its users pages. Every
 // person has a browser context of their own; requests and accounts are fresh per test.
 
 async function newPage(browser: Browser): Promise<Page> {
@@ -74,7 +74,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
   await expect(requester.locator('[data-guide="request-responsibility"]')).toContainText(
     "responsible for the data they upload",
   );
-  // Next to it: sending accepts the terms of use; both legal texts are linked (WP-54).
+  // Next to it: sending accepts the terms of use; both legal texts are linked.
   const terms = requester.locator('[data-guide="request-terms"]');
   await expect(terms).toContainText("Sending this request accepts the terms of use");
   await expectLegalLinks(terms);
@@ -254,7 +254,7 @@ test("an instance that takes no requests hides the form", async ({ page }) => {
   await page.goto("/sign-in");
   await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
   await expect(page.locator('[data-guide="sign-in-request"]')).toHaveCount(0);
-  // Without a landing site (YGG_SITE_URL unset) there are no legal texts to link (WP-54).
+  // Without a landing site (YGG_SITE_URL unset) there are no legal texts to link.
   await expect(page.locator('[data-guide="legal-links"]')).toHaveCount(0);
   await page.goto("/request");
   await expect(page.getByRole("heading", { name: "No project requests here" })).toBeVisible();

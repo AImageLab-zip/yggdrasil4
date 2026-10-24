@@ -175,12 +175,12 @@ export function initialConfig(type: string): Record<string, unknown> | undefined
     case "ygg.ontology.term@1":
       return { terms: [{ ...empty("term-1"), code: { system: "", code: "" } }] };
     default:
-      // Every geometry type's config is a list of labels (WP-83 added nine), and so are the
-      // temporal types' (WP-87).
+      // Every geometry type's config is a list of labels (nine of them measurements and other shapes), and so are the
+      // temporal types'.
       if (type.startsWith("ygg.geometry.") || type.startsWith("ygg.temporal.")) {
         return { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] };
       }
-      // A catalog plugin's type gives its own (WP-103).
+      // A catalog plugin's type gives its own.
       return structuredClone(
         registry.annotationType(type)?.defaultConfig as Record<string, unknown> | undefined,
       );
@@ -323,7 +323,7 @@ type ValueKind =
 /** How the value a condition compares is picked, from the referenced item's type and config. */
 function valueKind(ref: ConditionRef | undefined): ValueKind {
   const config = ref?.item.config ?? {};
-  // Choices: options, the levels of a scale, or the terms of a code list (WP-84).
+  // Choices: options, the levels of a scale, or the terms of a code list.
   const options = [config.options, config.scale, config.terms].find(Array.isArray);
   if (Array.isArray(options)) return { kind: "choice", options };
   if (ref?.item.type === "ygg.classification.boolean@1") return { kind: "boolean" };

@@ -121,7 +121,7 @@ def _pixel_grid(meta: dict[str, Any]) -> Geometry | None:
 
 
 log = logging.getLogger("yggdrasil_processor")
-# Spans and metrics (WP-101; ..telemetry): the export's ID, destination and outcome, its parts'
+# Spans and metrics (..telemetry): the export's ID, destination and outcome, its parts'
 # numbers and sizes, object and byte counts. Never a path, a name, a format's content or an
 # error's message.
 _TRACER = trace.get_tracer("yggdrasil_processor.export")
@@ -629,7 +629,7 @@ class _Export:
     def check_header(self, obj: dict[str, Any], header: AssetHeader) -> None:
         """An asset's container header, before any chunk: sealed to its key's epoch and, for a
         processor's output (key mode ``sealed``, which every chunk's AAD binds), signed by a
-        processor of the replayed log over the key it sealed (contracts 1.27.0, WP-107)."""
+        processor of the replayed log over the key it sealed (contracts 1.27.0)."""
         access = obj["key"]
         if header.epoch != int(access["epoch"]):
             raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
@@ -884,7 +884,7 @@ class _Export:
         if family == "ygg.classification.multi" and isinstance(body.get("choices"), list):
             plan.seen_options.setdefault(task_id, set()).update(str(c) for c in body["choices"])
         if family == "ygg.value.text" and body.get("recordings"):
-            # Dictation recordings (WP-92) get their column even after the task stopped keeping
+            # Dictation recordings get their column even after the task stopped keeping
             # voices: they were kept when it did.
             plan.seen_options.setdefault(task_id, set()).add(RECORDINGS_SEEN)
         plan.tables.setdefault(task_id, Spool()).add(record)
@@ -917,7 +917,7 @@ class _Export:
                 f"annotations/assets/{asset_id}{native.asset_suffix(meta, plan.derived[asset_id])}"
             )
         folder = plan.names.folder(str(obj["parent"]))
-        # A WFDB record's files keep the names its header gives them (WP-91): `record.hea` and
+        # A WFDB record's files keep the names its header gives them: `record.hea` and
         # `record.dat`, one record per series folder, so WFDB readers open `{folder}/record`.
         wfdb = native.wfdb_name(meta)
         if wfdb is not None:
@@ -1154,7 +1154,7 @@ class _Export:
             return plan.geometries.get(str(target.get("id")))
         if target.get("kind") == "asset":
             # A video's frames' masks, and a single-frame image's mask, lie on its pixel grid
-            # (§9; checked since WP-107).
+            # (§9).
             return plan.pixel_grids.get(str(target.get("id")))
         return None
 
@@ -1346,7 +1346,7 @@ class _Export:
 
     def filed(self, plan: _Plan, obj: dict[str, Any]) -> dict[str, Any]:
         """Where an asset is filed: ``series``, or for an attachment of a study or a patient
-        (WP-84) ``study`` or ``patient``, as far as the export holds that row."""
+        ``study`` or ``patient``, as far as the export holds that row."""
         parent = str(obj["parent"])
         kind = plan.names.kind(parent)
         return {kind if kind in ("study", "patient") else "series": parent}

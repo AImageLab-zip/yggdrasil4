@@ -1,4 +1,4 @@
-"""The notices the terms of use promise, sent by the platform (WP-107): a project's end to its
+"""The notices the terms of use promise, sent by the platform: a project's end to its
 admins, and a change to the terms to every project's admins."""
 
 from datetime import UTC, datetime, timedelta

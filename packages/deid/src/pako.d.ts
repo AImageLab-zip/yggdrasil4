@@ -1,5 +1,5 @@
 // The part of pako (which ships no types) this package uses: streaming raw inflation that reports
-// where a stream ended, and deflation (masked PNG image data, WP-93). pako is the zlib port dcmjs
+// where a stream ended, and deflation (masked PNG image data). pako is the zlib port dcmjs
 // and Cornerstone's image loader already bundle.
 declare module "pako" {
   export interface InflateOptions {

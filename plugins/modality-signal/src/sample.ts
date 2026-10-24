@@ -1,5 +1,5 @@
 /**
- * The signal plugin's sample for the wizard's workspace preview (WP-106): a synthetic recording
+ * The signal plugin's sample for the wizard's workspace preview: a synthetic recording
  * as a plain EDF file, made in the page. Its header names no one (EDF's "X" placeholders).
  */
 import type { PreviewSeries } from "@yggdrasil/plugin-api";

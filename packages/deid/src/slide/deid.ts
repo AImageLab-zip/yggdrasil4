@@ -1,4 +1,4 @@
-// De-identification of whole-slide images (WP-88): nothing that moves, as for videos (WP-87).
+// De-identification of whole-slide images: nothing that moves, as for videos.
 // Only the pyramid's levels stay reachable, each keeping the fields that lay out its pixels; the
 // label, macro and thumbnail pictures (the glass slide's label shows a patient's name or barcode),
 // descriptions, dates, scanner and software names, EXIF, GPS, XMP and private fields are unlinked
@@ -118,7 +118,7 @@ export async function deidentifySlide(input: Uint8Array): Promise<SlideDeid> {
   const out = input.slice();
   const slide = await readSlide(bufferSource(out));
   const { tiff, levels } = slide;
-  // Every plane's levels stay (a stack's planes, WP-88).
+  // Every plane's levels stay (a stack's planes).
   const images = slide.planes.flat();
   const changes: FieldChange[] = [];
   const change = (field: string, action: FieldChange["action"] = "X") =>

@@ -1,5 +1,5 @@
 /**
- * Recordings in the workspace (WP-91): the open series' signal tasks as the waveform viewer draws
+ * Recordings in the workspace: the open series' signal tasks as the waveform viewer draws
  * and marks them, and its cursor for the task panel's signal fields. A task's marks are the
  * reader's answer on the series (one annotation per reader and series), so marks the viewer adds,
  * moves or removes are answer changes the session autosaves, each on the undo stack.

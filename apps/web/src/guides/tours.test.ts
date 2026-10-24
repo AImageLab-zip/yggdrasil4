@@ -111,7 +111,7 @@ const generated: [string, Tour][] = templates.flatMap(({ name, manifest }) => [
   [`upload of ${name}`, uploadTour({ ...options, manifest })] as [string, Tour],
 ]);
 
-// A box task's region-level tasks get a step of their own (WP-56); no template has any.
+// A box task's region-level tasks get a step of their own; no template has any.
 const dental = templates.find(({ name }) => name === "dental-cbct")?.manifest as Manifest;
 generated.push([
   "workspace with region tasks",

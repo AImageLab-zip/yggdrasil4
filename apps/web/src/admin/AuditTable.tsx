@@ -104,7 +104,7 @@ export function AuditTable({
                 </Cell>
                 <Cell>
                   {event.objectId === null ? null : event.action.startsWith("user.") ? (
-                    // An account (WP-107): named by its email, like actors.
+                    // An account: named by its email, like actors.
                     <Actor id={event.objectId} names={names} />
                   ) : (
                     (names.get(event.objectId) ?? <ShortId id={event.objectId} />)

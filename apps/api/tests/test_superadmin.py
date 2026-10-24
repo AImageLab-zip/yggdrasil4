@@ -1,5 +1,5 @@
 """The superadmin console's backend: usage, health, actions, crypto-shredding, purges, audit
-export and metrics (WP-32), against the compose Postgres, RustFS and Mailpit."""
+export and metrics, against the compose Postgres, RustFS and Mailpit."""
 
 import json
 import os
@@ -535,7 +535,7 @@ async def test_sweep_purges_tombstones_orphans_and_stale_uploads(
     old_mask = await lab.asset(series, role="derived", http=http)
     orphan = await lab.asset(series, role="derived", http=http)
     fresh_orphan = await lab.asset(series, role="derived", http=http)
-    # An old derived slot whose upload its creator re-issued just now (WP-107): not an orphan.
+    # An old derived slot whose upload its creator re-issued just now: not an orphan.
     pending_body = asset_body(series, os.urandom(container_length(100)), role="derived")
     slots = await http.post(f"{lab.url}/assets", json={"assets": [pending_body]})
     assert slots.status_code == 201, slots.text

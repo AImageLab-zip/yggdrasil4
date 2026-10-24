@@ -37,11 +37,11 @@ export function stackImages(assets: readonly ViewerAsset[]): StackImage[] {
     (a, b) => compare(a.along, b.along) || compare(a.instance, b.instance) || a.index - b.index,
   );
   return keyed.flatMap(({ asset }) => {
-    // A video's frames (WP-87), and a multi-frame instance's.
+    // A video's frames, and a multi-frame instance's.
     const frames = asset.meta.video?.frames ?? asset.meta.dicom?.frames ?? 1;
     if (frames <= 1) return [{ assetId: asset.id }];
     const images = Array.from({ length: frames }, (_, i) => ({ assetId: asset.id, frame: i + 1 }));
-    // An enhanced multi-frame instance's frames by their position along the normal (WP-106).
+    // An enhanced multi-frame instance's frames by their position along the normal.
     const positions = asset.meta.dicom?.framePositions;
     const iop = asset.meta.dicom?.imageOrientationPatient;
     if (!positions || !iop || positions.length !== frames) return images;
@@ -54,7 +54,7 @@ export function stackImages(assets: readonly ViewerAsset[]): StackImage[] {
 }
 
 /**
- * A cine loop's timing (WP-89): each frame's presentation time in seconds from the first, the
+ * A cine loop's timing: each frame's presentation time in seconds from the first, the
  * loop's duration, and whether the file states it (a video's track, or a DICOM instance's Frame
  * Time, Frame Time Vector or rate). Untimed frames are spaced at {@link ASSUMED_FRAME_RATE}.
  */

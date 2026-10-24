@@ -1,5 +1,5 @@
 /**
- * The interface languages (WP-80): English, the source catalog extracted from the code
+ * The interface languages: English, the source catalog extracted from the code
  * (`scripts/messages.ts`), and Italian, translated from it (`it.json`, checked against `en.json`
  * by `node scripts/messages.ts check`).
  *

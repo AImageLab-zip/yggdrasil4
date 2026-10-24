@@ -1,4 +1,4 @@
-// Regression tests for the internal review's finding L4 (WP-42): decompression and allocation
+// Regression tests for the internal review's finding L4: decompression and allocation
 // bounded by what a file declares. A gzip stream that inflates past the declared size fails
 // without inflating much past it, and a DICOM element whose length passes the end of the file
 // fails before dcmjs allocates it.

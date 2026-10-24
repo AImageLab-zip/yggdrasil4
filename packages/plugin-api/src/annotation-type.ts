@@ -26,7 +26,7 @@ export type GeometryType =
   | "VertexSet";
 
 /**
- * How a shape type is drawn and measured (WP-83): the gesture its tool takes and the quantities it
+ * How a shape type is drawn and measured: the gesture its tool takes and the quantities it
  * reports. Several kinds share a geometry (a probe is a point, a freehand outline a polygon).
  */
 export type ShapeKind =
@@ -108,7 +108,7 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   /** The task-config schema and its validator. */
   readonly config: SchemaCheck<Config>;
   /**
-   * The config a new task or form field of the type starts from in the wizard (WP-103). The app
+   * The config a new task or form field of the type starts from in the wizard. The app
    * knows the built-in types' starting configs; third-party types whose configs need values give
    * one here.
    */
@@ -117,7 +117,7 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly levels: readonly TaskLevel[];
   /**
    * The modality plugins (refs, `id@major`) whose series a third-party type's series-, asset- and
-   * region-level tasks may target (WP-103). Built-in modality descriptors list the built-in types
+   * region-level tasks may target. Built-in modality descriptors list the built-in types
    * they take (`annotationTypes`); a catalog plugin cannot change them, so its types name the
    * modalities instead. Without it, a third-party type is offered at patient and study level and
    * on entries of third-party modalities. Built-in types leave it out.
@@ -131,7 +131,7 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   /**
    * The config's IDs that bodies refer to (options, levels, labels). Manifest rule 6 keeps those
    * in use: before publishing a version without some of them, the wizard decrypts the task's
-   * annotations and counts the bodies that use them (WP-16b). Types with no such IDs leave it out.
+   * annotations and counts the bodies that use them. Types with no such IDs leave it out.
    */
   readonly references?: References<Body, Config>;
   /**
@@ -145,7 +145,7 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    */
   readonly aggregation: string;
   /**
-   * The consensus of readers' bodies by `rule` (WP-81), or undefined when they have none (a tie,
+   * The consensus of readers' bodies by `rule`, or undefined when they have none (a tie,
    * or a rule the type does not support). Types whose bodies the host combines (masks) and those
    * with no consensus but an adjudicator's pick leave it out.
    */
@@ -155,23 +155,23 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
     config: Config,
   ) => Body | undefined;
   /**
-   * How the statistics page compares readers' answers (WP-82): the scale of the answer and the
+   * How the statistics page compares readers' answers: the scale of the answer and the
    * value a body gives. Shapes and masks are compared by the host (Dice and IoU of their areas),
    * so `shape` and `labelmap` types leave it out, as do types with no measure (free text).
    */
   readonly agreement?: Agreement<Body, Config>;
-  /** Form control or drawing tool (WP-13b, WP-27, WP-28). */
+  /** Form control or drawing tool. */
   readonly input?: ComponentType<InputProps<Body, Config>>;
-  /** Wizard editor for the task config (WP-13b, WP-16). */
+  /** Wizard editor for the task config. */
   readonly configEditor?: ComponentType<ConfigEditorProps<Config>>;
   /**
-   * Drawing (WP-27): each annotation of the type is one shape, drawn in viewers with the tool of
+   * Drawing: each annotation of the type is one shape, drawn in viewers with the tool of
    * its selector geometry and carrying one label. Viewers draw saved shapes from their selectors,
    * so a type needs no rendering code of its own.
    */
   readonly shape?: ShapeTool<Body, Config>;
   /**
-   * Segmentation (WP-28): each annotation of the type is one multi-label mask held in a derived
+   * Segmentation: each annotation of the type is one multi-label mask held in a derived
    * asset (`specs/geometry/volume-v1.md` §6), painted in volume viewers. The host keeps the mask
    * and its saving; the type says how its body names the mask and its segments.
    */
@@ -182,7 +182,7 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    */
   readonly assets?: (body: Body) => readonly string[];
   /**
-   * In-page guides (WP-34): the options, levels or labels of a config with their written
+   * In-page guides: the options, levels or labels of a config with their written
    * guidelines, which the task panel shows as cards and the wizard edits. Types whose configs
    * list no such items leave it out.
    */
@@ -190,7 +190,7 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
 }
 
 /**
- * What a type's answers measure, for inter-reader agreement (WP-82):
+ * What a type's answers measure, for inter-reader agreement:
  *
  * - `nominal`: one category (Cohen's and Fleiss' kappa, Krippendorff's alpha);
  * - `ordinal`: one category of an ordered scale (also Krippendorff's ordinal alpha);
@@ -215,7 +215,7 @@ export interface Agreement<Body, Config> {
   readonly categories?: (config: Config) => readonly AgreementCategory[];
 }
 
-/** An example image of an option, level or label (WP-94): an asset of role `example`. */
+/** An example image of an option, level or label: an asset of role `example`. */
 export interface GuidelineExample {
   /** The example asset's ID. */
   readonly asset: string;
@@ -297,7 +297,7 @@ export function itemGuidelines<Config>(key: string): Guidelines<Config> {
   };
 }
 
-/** How a segmentation type's bodies carry their mask and labels (WP-28). */
+/** How a segmentation type's bodies carry their mask and labels. */
 export interface LabelmapTool<Body, Config> {
   /** The labels a mask may hold, in config order, with their colours (`#RRGGBB`). */
   readonly labels: (config: Config) => readonly ShapeLabel[];
@@ -319,7 +319,7 @@ export interface LabelmapSegmentRef {
 export interface ShapeTool<Body, Config> {
   /** The selector geometry each annotation carries. */
   readonly geometry: GeometryType;
-  /** The drawing gesture and the measurements (WP-83); the geometry's default when absent. */
+  /** The drawing gesture and the measurements; the geometry's default when absent. */
   readonly kind?: ShapeKind;
   /** The labels a shape may carry, in config order, with their colours (`#RRGGBB`). */
   readonly labels: (config: Config) => readonly ShapeLabel[];
@@ -357,7 +357,7 @@ export interface References<Body, Config> {
   /** The IDs of the config that `body` names. */
   readonly used: (body: Body) => readonly string[];
   /**
-   * `body` with the IDs `map` names replaced by their new IDs (WP-95: a manifest edit renamed or
+   * `body` with the IDs `map` names replaced by their new IDs (a manifest edit renamed or
    * merged options, levels or labels); IDs it does not name stay. Merged IDs collapse where the
    * body keeps a set. The host validates the result against the new config: a body it cannot
    * map (two segments of a mask on one label) is archived instead.

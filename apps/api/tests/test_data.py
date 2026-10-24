@@ -243,7 +243,7 @@ async def test_multipart_with_too_many_bytes_is_aborted(
     content = os.urandom(container_length(7 * MIB))
     body = asset_body(series, content)
     slot = (await data.post("/assets", {"assets": [body]}))["slots"][0]
-    # Part URLs sign their length (WP-39); write past them, as storage that ignored the signed
+    # Part URLs sign their length; write past them, as storage that ignored the signed
     # length would let through: the last part is too long.
     key = f"p/{data.ring.setup.id}/a/{body['id']}"
     async with sessionmaker() as db:
@@ -278,7 +278,7 @@ async def test_size_mismatch_is_rejected_and_the_object_deleted(
     content = os.urandom(container_length(5000))
     body = asset_body(series, content)
     await data.post("/assets", {"assets": [body]})
-    # The PUT URL signs the length (WP-39): write past it, as storage that ignored it would.
+    # The PUT URL signs the length: write past it, as storage that ignored it would.
     key = f"p/{data.ring.setup.id}/a/{body['id']}"
     await asyncio.to_thread(
         storage.client.put_object, Bucket=storage.bucket, Key=key, Body=content[:-1]
@@ -585,7 +585,7 @@ async def test_deleting_a_patient_tombstones_everything_below(data: Data) -> Non
     patient = (await data.admin.get(f"{data.url}/studies/{study}")).json()["patientId"]
 
     assert (await data.admin.delete(f"{data.url}/patients/{patient}")).status_code == 204
-    # Inside the sync horizon (90-day tombstone retention by default, WP-54).
+    # Inside the sync horizon (90-day tombstone retention by default).
     since = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for kind, row_id in (("studies", study), ("series", series), ("assets", body["id"])):
         assert (await data.admin.get(f"{data.url}/{kind}/{row_id}")).status_code == 404
@@ -718,7 +718,7 @@ async def test_project_secrets(data: Data, sign_in: SignIn) -> None:
 
 
 async def test_concurrent_secret_creations_keep_the_first(data: Data, sign_in: SignIn) -> None:
-    """WP-53: two admins creating `deid-uid` at once get one 201 and one 409; the stored secret
+    """Two admins creating `deid-uid` at once get one 201 and one 409; the stored secret
     is the one that got 201, and a later create does not replace it."""
     other = await data.ring.join(sign_in, role="admin")
     url = f"{data.url}/secrets/deid-uid"

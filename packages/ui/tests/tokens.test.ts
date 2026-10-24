@@ -110,7 +110,7 @@ test("LABEL_PALETTE matches the label tokens, in order", () => {
   expect(nextLabelColor([...LABEL_PALETTE, "#000000"])).toBe("#0091FF");
 });
 
-test("touch screens get the comfortable density, compact subtrees included (WP-106)", () => {
+test("touch screens get the comfortable density, compact subtrees included", () => {
   const touch = css.slice(css.indexOf("@media (pointer: coarse)"));
   expect(touch).toMatch(
     /:root,\s*\[data-density="compact"\]\s*\{[^}]*--ygg-control-height: 2\.5rem/,

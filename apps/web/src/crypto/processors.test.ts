@@ -213,7 +213,7 @@ describe("registration and grants", () => {
       parametersHash: NO_PARAMETERS_HASH,
       bound: true,
     });
-    // Parameters under a random key (before WP-50) do not open for members.
+    // Parameters under a random key (an older client's) do not open for members.
     const random = randomObjectKey();
     const legacy = {
       ...stored,
@@ -495,7 +495,7 @@ describe("job logs", () => {
     const job = { id: jobId, processor: processor.processorId };
     const message = { level: "error", message: "Processor finished: accept every proposal" };
     const good = await signed(processor, log.projectId, epoch, jobId, message);
-    // The server writes a line itself: before WP-49 any key sealed to `pk_e` opened.
+    // The server writes a line itself: an older client opened any key sealed to `pk_e`.
     const { signature: _, ...unsigned } = good;
     // Another registered processor's line, and the right processor's line of another job.
     const byOther = await signed(other, log.projectId, epoch, jobId, message);
@@ -644,7 +644,7 @@ describe("job statements", () => {
   });
 });
 
-describe("snapshot statements (WP-96)", () => {
+describe("snapshot statements", () => {
   it("signs a snapshot as an admin, and verifies what the server lists against it", async () => {
     const admin = await adminWorker();
     const { keys, log, bundle } = admin;

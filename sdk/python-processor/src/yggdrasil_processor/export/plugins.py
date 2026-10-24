@@ -1,4 +1,4 @@
-"""The exporter plugin API (WP-97, ``specs/export/native-v1.md`` §11): formats beyond the native
+"""The exporter plugin API (``specs/export/native-v1.md`` §11): formats beyond the native
 layout, written by Python classes the export worker finds through the entry point group
 ``yggdrasil.exporters``.
 

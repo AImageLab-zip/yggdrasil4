@@ -31,7 +31,7 @@ export function parentColumn<K extends RowKind>(kind: K, row: RowsOf[K]): string
   if (kind === "study") return (row as RowsOf["study"]).patientId;
   if (kind === "series") return (row as RowsOf["series"]).studyId;
   if (kind === "asset") {
-    // An attachment of a study or a patient is filed under that row (WP-84).
+    // An attachment of a study or a patient is filed under that row.
     const asset = row as RowsOf["asset"];
     return asset.seriesId ?? asset.studyId ?? asset.patientId;
   }

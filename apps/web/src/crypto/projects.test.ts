@@ -135,7 +135,7 @@ describe("log verification", () => {
     expect(await sync(await reload(bundle), log)).toEqual({ alert: "unreadable" });
     expect((await rawEntry(userId, projectEntryId(log.projectId)))?.enc).toEqual(enc);
 
-    // An entry that names no identity (written before WP-50) and does not open alerts too.
+    // An entry that names no identity (written by an older client) and does not open alerts too.
     const { keyId: _, ...unnamed } = { ...entry, enc };
     await putRawEntry(unnamed);
     expect(await sync(await reload(bundle), log)).toEqual({ alert: "unreadable" });

@@ -3,10 +3,10 @@
  * each with its body read-only, its review, and Accept and Reject. A reason is optional and is
  * encrypted (`audit-reason`) before it leaves the page. The reason autosaves to a device draft as
  * it is typed (it survives Cancel and reloads), and a verdict that cannot be sent now waits on the
- * device and is retried (`reviews.ts`, WP-52). A shape's or mask's region-level answers (WP-56)
+ * device and is retried (`reviews.ts`). A shape's or mask's region-level answers
  * are listed under it, each with its own Accept and Reject.
  *
- * A task with several readers (WP-81) lists each reader's opinion with that reader's colour (the
+ * A task with several readers lists each reader's opinion with that reader's colour (the
  * one the viewers draw their shapes and masks in), then its consensus (`ConsensusCard`); an
  * annotator who is no reviewer sees the same, read-only, once the server shows them the others'.
  */
@@ -296,7 +296,7 @@ export function ReviewSection({
         )),
   );
   /**
-   * The frames a task's consensus is computed on, for masks of video frames (WP-87): those with
+   * The frames a task's consensus is computed on, for masks of video frames: those with
    * opinions or a consensus; one consensus for other tasks.
    */
   const consensusFrames = (task: Task): (number | undefined)[] => {

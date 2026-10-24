@@ -4,9 +4,9 @@
  * (nearest-neighbour sampling once image pixels are big), a magnifier loupe, a crosshair cursor,
  * a millimetre scale bar and patient-orientation letters. EXIF orientation turns the camera,
  * never the pixels, so image coordinates stay those of the stored file; so does a picture's
- * display transform (crop, mirror, rotation; WP-85), from which point the viewer sets the camera
+ * display transform (crop, mirror, rotation), from which point the viewer sets the camera
  * itself (`transform.ts`). 2D masks (asset-level labelmaps) show over the image they lie on.
- * Videos (WP-87) are stacks of their frames, decoded with WebCodecs, with a player's controls.
+ * Videos are stacks of their frames, decoded with WebCodecs, with a player's controls.
  *
  * Loaded lazily (`lazy.tsx`) with Cornerstone.
  */
@@ -155,7 +155,7 @@ interface Overlay {
   readonly voi?: { width: number; center: number };
   readonly scale?: { mm: number; pixels: number };
   readonly edges?: ReturnType<typeof edgeLabels>;
-  /** The image's calibrated ultrasound regions (WP-89), as canvas polygons (`x,y …`). */
+  /** The image's calibrated ultrasound regions, as canvas polygons (`x,y …`). */
   readonly regions?: readonly string[];
 }
 
@@ -198,12 +198,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const videoLayerRef = useRef(videoLayer);
   videoLayerRef.current = videoLayer;
   /**
-   * Each video's and DICOM instance's frame timing (WP-87, WP-89), once read: a video's from its
+   * Each video's and DICOM instance's frame timing, once read: a video's from its
    * index, an instance's from its metadata. Timed ones of several frames are cine loops, played
    * with the video player's bar.
    */
   const [cines, setCines] = useState<ReadonlyMap<string, Cine> | null>(null);
-  /** A transform shown instead of the stored one (the whole picture while cropping, WP-85). */
+  /** A transform shown instead of the stored one (the whole picture while cropping). */
   const [preview, setPreview] = useState<PictureTransform | null>(null);
   const previewRef = useRef(preview);
   previewRef.current = preview;
@@ -250,7 +250,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         return letters && !placed.has(id) ? [[id, letters as [string, string]] as const] : [];
       }),
     );
-    // Linked navigation (WP-68): the nearest image to the shared patient point, or the same place
+    // Linked navigation: the nearest image to the shared patient point, or the same place
     // by index when this stack or the viewer that moved has no patient geometry.
     const planes = stackPlanes(assets, images);
     let leave = () => {};
@@ -329,7 +329,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
       /**
        * EXIF orientation of the current image, as a camera turn, when it changes. Once a picture
-       * has a display transform (WP-85), the viewer sets the whole camera itself, for every image
+       * has a display transform, the viewer sets the whole camera itself, for every image
        * it shows from then on (Cornerstone re-applies its own presentation on each new image).
        */
       let presented: number | undefined;
@@ -458,7 +458,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       listen(host, Enums.Events.CAMERA_MODIFIED, update);
       listen(host, Enums.Events.VOI_MODIFIED, update);
       /**
-       * Tells the workspace which image (and frame, of a video or a DICOM instance: WP-87, WP-89)
+       * Tells the workspace which image (and frame, of a video or a DICOM instance)
        * of the open series is on screen.
        */
       const publish = () => {
@@ -533,7 +533,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       setShapeView({
         name: "stack",
         viewport,
-        // The image nearest a position (WP-106): placed series only.
+        // The image nearest a position: placed series only.
         ...(planes && {
           goTo: (world: Vec3) => {
             const index = nearestImage(planes, world);
@@ -559,8 +559,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             size: [data.dimensions[0], data.dimensions[1]],
           };
         },
-        // A video's or DICOM instance's annotated frames at a task's annotation frame rate
-        // (WP-87, WP-89).
+        // A video's or DICOM instance's annotated frames at a task's annotation frame rate.
         ...(timing.size > 0 && {
           annotationFrame: (frame: number, rate: number) => {
             const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId ?? "";
@@ -575,7 +574,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             return frames.has(frame);
           },
         }),
-        // Images with a pixel spacing measure in millimetres; pictures in pixels (WP-83).
+        // Images with a pixel spacing measure in millimetres; pictures in pixels.
         millimetres: () => {
           const image = images[viewport.getCurrentImageIdIndex()];
           const asset = assets.find(({ id }) => id === image?.assetId);
@@ -640,7 +639,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
   const controls = ready && active;
 
-  // A picture's transform changed (stored, or the crop preview): show it (WP-85).
+  // A picture's transform changed (stored, or the crop preview): show it.
   const onScreen = stackImages(assets)[overlay.index];
   const transformKey = onScreen
     ? JSON.stringify(transformOf(onScreen.assetId, onScreen.frame ? onScreen.frame - 1 : 0) ?? {})
@@ -660,7 +659,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     if (index >= 0) void viewport.setImageIdIndex(index);
   }, [ready, requested, assets]);
 
-  // The cine loop on screen (WP-89: a video, or a timed multi-frame instance) and where its frames
+  // The cine loop on screen (a video, or a timed multi-frame instance) and where its frames
   // start in the stack.
   const cine = onScreen && cines?.get(onScreen.assetId);
   const loop = cine?.timed && cine.times.length > 1 ? cine : null;
@@ -669,7 +668,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   cineRef.current = { cine, start };
 
   // The workspace asks the player for a frame of the image on screen (a temporal annotation's
-  // start, WP-87; a mask's frame).
+  // start; a mask's frame).
   const seek = videoLayer?.seek?.seriesId === target.id ? videoLayer.seek : undefined;
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -793,7 +792,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   useShortcut(
     controls ? shortcut("reset", "r", intl.formatMessage(messages.reset), resetView) : null,
   );
-  // While the selected shape is on screen with no tool armed, the arrow keys move it (WP-59).
+  // While the selected shape is on screen with no tool armed, the arrow keys move it.
   const stepping = controls && !editingShape;
   useShortcut(
     stepping

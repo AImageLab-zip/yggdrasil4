@@ -7,7 +7,7 @@ import { acceptRules, dicomModality } from "../src/accept.ts";
 import { dicomLayout, IMPLICIT_LITTLE, wrapPart10 } from "../src/bare.ts";
 import { createIngest, MAX_FILE_BYTES } from "../src/pipeline.ts";
 
-// DICOM without the Part 10 preamble (WP-70): recognized by its first elements, wrapped as Part 10.
+// DICOM without the Part 10 preamble: recognized by its first elements, wrapped as Part 10.
 
 const [first, second, third] = ctSeries("Doe^Jane", {
   slices: 3,

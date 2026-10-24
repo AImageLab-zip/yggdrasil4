@@ -1,4 +1,4 @@
-"""Masks of video frames (WP-87): a labelmap task on a video entry holds one mask per reader,
+"""Masks of video frames: a labelmap task on a video entry holds one mask per reader,
 target and frame, which the envelope's `frame` names; consensus is per frame too."""
 
 import json

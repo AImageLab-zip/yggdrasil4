@@ -62,7 +62,7 @@ class GrantedPayload(ApiModel):
 
 class SealedPayload(ApiModel):
     """An object a processor wrote: a small object under a random key sealed to `pk_e`, with the
-    processor's output signature (absent only on objects written before WP-49)."""
+    processor's output signature (absent only on objects written before outputs were signed)."""
 
     epoch: Epoch
     sealed_key: SealedKey
@@ -139,7 +139,7 @@ class JobOut(ApiModel):
     created: datetime
     updated: datetime
     session: bool = False
-    """An interactive session (WP-86, `api-v1.md` §6)."""
+    """An interactive session (`api-v1.md` §6)."""
     trigger: JobTrigger = JobTrigger.MANUAL
     """What started it (contracts 1.28.0)."""
 

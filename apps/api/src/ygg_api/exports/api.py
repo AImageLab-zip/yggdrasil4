@@ -1,5 +1,5 @@
-"""The export worker's half of `specs/export/api-v1.md` that WP-54b implements: claims, input
-pages, heartbeats and failure (archive parts, completion and purges: `archive`, WP-54c).
+"""The export worker's half of `specs/export/api-v1.md` implemented here: claims, input
+pages, heartbeats and failure (archive parts, completion and purges: `archive`).
 
 Export workers authenticate like processors, with the bearer token of their registration
 (`processors.api`): a processor's token on these routes answers 403 `not-an-export-worker`, and
@@ -109,7 +109,7 @@ class LeaseProject(ApiModel):
     title: str
     sites: list[LeaseSite]
     """The project's sites (ID and display name, plaintext, spec §4), for the dataset card's
-    counts per site (WP-54g)."""
+    counts per site."""
 
 
 class ExportLease(ApiModel):
@@ -131,7 +131,7 @@ class ExportLease(ApiModel):
     parts: Annotated[list[ArchivePart] | None, Field(exclude_if=is_none)] = None
     """Archive parts an earlier lease completed: a new lease keeps them."""
     limits: PartLimits
-    """Where the worker cuts archive parts (WP-54d)."""
+    """Where the worker cuts archive parts."""
     project: LeaseProject
     """The project's slug and title (plaintext, spec §4), for the export manifest and card."""
 
@@ -370,7 +370,7 @@ async def list_export_inputs(
     rows = rows[:limit]
     statuses = None
     if export.snapshot_id is not None:
-        # An export of a snapshot reads what the snapshot froze (WP-96).
+        # An export of a snapshot reads what the snapshot froze.
         annotations = [row.object_id for row in rows if row.kind is ExportInputKind.ANNOTATION]
         statuses = {
             object_id: status
@@ -396,7 +396,7 @@ async def get_export_manifest(
     db: Session,
     lease: Annotated[UUID7, Query(description="The lease ID from the claim.")],
 ) -> ManifestVersionDocument:
-    """A published manifest version of the export's project (WP-54d): the annotations an
+    """A published manifest version of the export's project: the annotations an
     export holds name their task as `task@version`, and the archive carries those versions."""
     export = await leased(db, caller, export_id, lease, lock=False)
     manifest = await ManifestVersionDocument.load(db, export.project_id, version)

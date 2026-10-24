@@ -193,7 +193,7 @@ export async function deidentify(dicom: DicomDict, settings: DeidSettings): Prom
 
   const dict = await cleanDataset(dicom.dict, "", ctx);
   // The writer lays encapsulated pixel data out anew (a Basic Offset Table, fragments of its own
-  // size), so the Extended Offset Table and the encapsulated length no longer describe it (WP-88).
+  // size), so the Extended Offset Table and the encapsulated length no longer describe it.
   for (const tag of ["7FE00001", "7FE00002", "7FE00003"]) delete dict[tag];
   dict["00120062"] = { vr: "CS", Value: ["YES"] };
   dict["00120063"] = {
@@ -229,7 +229,7 @@ export async function deidentify(dicom: DicomDict, settings: DeidSettings): Prom
 
 /**
  * De-identifies a DICOM Part 10 file; `dataset` is what `bytes` holds. `masks` are blacked out in
- * every frame (WP-93, `maskDicom`): only native pixel data takes them.
+ * every frame (`maskDicom`): only native pixel data takes them.
  */
 export async function deidentifyPart10(
   file: ArrayBuffer | Uint8Array,
@@ -298,7 +298,7 @@ const RISK_MODALITIES: Readonly<Record<string, string>> = {
   SC: "secondary-capture",
   OT: "secondary-capture",
   XC: "photo",
-  // Whole-slide images (WP-88): the label and overview instances are left out at ingest, but
+  // Whole-slide images: the label and overview instances are left out at ingest, but
   // handwriting or a label inside the scanned area stays in the tiles.
   SM: "slide",
 };
@@ -434,7 +434,7 @@ async function cleanDataset(dict: DicomDataset, path: string, ctx: Context): Pro
 }
 
 /**
- * A private attribute under Retain Safe Private (WP-72): kept only when Table E.3.10-1 lists its
+ * A private attribute under Retain Safe Private: kept only when Table E.3.10-1 lists its
  * group, element and its block's Private Creator, and its value has the listed VR (implicit VR
  * values are read as that VR). Text is cleaned like C, UIDs are replaced, sequences are walked
  * with every nested attribute handled on its own merits (PS3.15 E.3.10). A Private Creator stays
@@ -467,7 +467,7 @@ async function retainPrivate(
 
 /**
  * Unlisted sequences whose items are codes of controlled terminologies, kept as an option keeps
- * a retained sequence's codes (WP-91): a waveform channel's source (the lead or electrode, SCPECG
+ * a retained sequence's codes: a waveform channel's source (the lead or electrode, SCPECG
  * or DICOM codes) and its modifiers, and its sensitivity's units (UCUM). They name no person.
  */
 const CODED_SEQUENCES = new Set(["003A0208", "003A0209", "003A0211"]);
@@ -480,7 +480,7 @@ async function unlisted(
   ctx: Context,
 ): Promise<DicomElement | undefined> {
   if (element.vr === "SQ") {
-    // Coded terminology sequences of waveforms (WP-91): their codes name leads and units.
+    // Coded terminology sequences of waveforms: their codes name leads and units.
     return sequence(element, at, CODED_SEQUENCES.has(tag) ? { ...ctx, retained: true } : ctx);
   }
   const remove = () => {

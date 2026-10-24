@@ -2,10 +2,10 @@
  * Step 5, annotation tasks (spec §6, §11 step 5): a type from the catalog bound to a level and,
  * at the series and asset levels, to a modality entry whose descriptor lists the type (region
  * tasks name the geometry or segmentation task they refine); the type's config editor; required,
- * readers, how items are assigned, independent opinions and the consensus rule (WP-81), review
+ * readers, how items are assigned, independent opinions and the consensus rule, review
  * workflow, auto-accept, show-if; and the task's written guideline.
  *
- * A task's type can change (WP-62) until annotations use it: then the server's rule 6 refuses
+ * A task's type can change until annotations use it: then the server's rule 6 refuses
  * it, and the type select of a published task with live annotations is disabled.
  *
  * A published task whose built-in type was withdrawn since (relation links) is grandfathered: it
@@ -186,12 +186,12 @@ const ASSIGNMENTS = ["open", "assigned"] as const;
 /** `default` stands for no `consensus` in the manifest: the annotation type's own rule. */
 const CONSENSUS = ["default", "majority-vote", "median", "mean", "staple", "adjudicator"] as const;
 
-/** Types the app offers, in registration order: the built-ins, then the catalog's (WP-103). */
+/** Types the app offers, in registration order: the built-ins, then the catalog's. */
 const types = () => registry.annotationTypes().map((type) => ({ ref: pluginRef(type), type }));
 
 /**
  * Modality entries whose plugin lists the task type, or that a third-party type names
- * (`modalities`, WP-103); entries of unknown plugins take any type.
+ * (`modalities`); entries of unknown plugins take any type.
  */
 function entriesFor(draft: Draft, type: string) {
   const named = registry.annotationType(type)?.modalities ?? [];
@@ -215,7 +215,7 @@ function regionTargets(draft: Draft, self: string) {
   );
 }
 
-/** Whether a modality entry holds videos (its plugin's selectors include media time, WP-87). */
+/** Whether a modality entry holds videos (its plugin's selectors include media time). */
 function isVideoEntry(draft: Draft, id: string | undefined): boolean {
   const entry = draft.modalities.find((candidate) => candidate.id === id);
   const plugin = entry && registry.modality(entry.plugin);
@@ -223,7 +223,7 @@ function isVideoEntry(draft: Draft, id: string | undefined): boolean {
 }
 
 /**
- * Masks of videos lie on single frames of the video asset (WP-87): a labelmap task on a video
+ * Masks of videos lie on single frames of the video asset: a labelmap task on a video
  * entry is asset-level (the server refuses the series level, `video-mask-level`).
  */
 function videoMaskLevel(draft: Draft, task: DraftTask): void {

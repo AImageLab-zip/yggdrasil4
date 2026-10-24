@@ -1,4 +1,4 @@
-"""The processor SDK (WP-30) against the real API, storage and database.
+"""The processor SDK against the real API, storage and database.
 
 A member's client writes an encrypted NIfTI series as the web app does, registers the SDK's
 threshold processor (`sdk/python-processor/examples/threshold`) with keys from `ygg-processor
@@ -759,7 +759,7 @@ async def test_the_runner_refuses_what_does_not_verify(setup: Setup) -> None:
         await (await setup.runner()).refresh()
 
 
-# --- Robustness (WP-64) -----------------------------------------------------------------------
+# --- Robustness -----------------------------------------------------------------------
 
 
 def noisy_phantom() -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
@@ -889,7 +889,7 @@ async def test_two_jobs_run_at_once_in_one_process(setup: Setup, quick_leases: S
         assert len(detail["outputs"]) == 2
 
 
-# --- Interactive sessions (WP-86) -------------------------------------------------------------
+# --- Interactive sessions -------------------------------------------------------------
 
 GROW_EXAMPLE = REPOSITORY / "sdk/python-processor/examples/region-grow"
 sys.path.insert(0, str(GROW_EXAMPLE))

@@ -5,7 +5,7 @@ import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task, VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it, vi } from "vitest";
 
-// Counted, to check an upload reuses its device draft's file (WP-106).
+// Counted, to check an upload reuses its device draft's file.
 vi.mock("@yggdrasil/cornerstone/labelmap", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@yggdrasil/cornerstone/labelmap")>();
   return { ...actual, writeLabelmap: vi.fn(actual.writeLabelmap) };
@@ -41,7 +41,7 @@ const tasks: Task[] = [
     },
   },
 ];
-/** The same task on the images of a series (2D masks, WP-57). */
+/** The same task on the images of a series (2D masks). */
 const imageTasks: Task[] = tasks.map((task) => ({ ...task, level: "asset" }));
 const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
 const seriesId = uuidv7();
@@ -100,7 +100,7 @@ async function setUp(
         level: "asset" as const,
         target: { kind: "asset" as const, id: imageId },
         tasks: imageTasks,
-        // A video's frames' masks (WP-87): the player is on annotated frame `frame`.
+        // A video's frames' masks: the player is on annotated frame `frame`.
         ...(frame !== undefined && { frames: new Map([["tumour", frame]]) }),
       }
     : { level: "series" as const, target: { kind: "series" as const, id: seriesId }, tasks };
@@ -243,7 +243,7 @@ describe("LabelmapStore", () => {
     expect(store.labelmap(key)).toBeUndefined();
   });
 
-  it("reads a saved mask again once a download failed offline (WP-106)", async () => {
+  it("reads a saved mask again once a download failed offline", async () => {
     const { session, store, entry, assets, io } = await setUp();
     const voxels = new Uint8Array(24);
     voxels[3] = 1;
@@ -280,7 +280,7 @@ describe("LabelmapStore", () => {
     store.edited(key);
   }
 
-  it("uploads the device draft's file when no stroke came after it (WP-106)", async () => {
+  it("uploads the device draft's file when no stroke came after it", async () => {
     const { store, entry, io, session } = await setUp(new Map(), { saveMs: 60_000 });
     store.create(key, seriesId, entry, geometry);
     paint(store, 5, 1);
@@ -550,7 +550,7 @@ describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
   });
 });
 
-describe("LabelmapStore, masks of video frames (WP-87)", () => {
+describe("LabelmapStore, masks of video frames", () => {
   it("keeps one mask per annotated frame, each with its own slot, draft and upload", async () => {
     const drafts: Drafts = new Map();
     const first = await setUp(drafts, { image: true, frame: 3, saveMs: 60_000 });

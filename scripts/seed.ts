@@ -512,7 +512,7 @@ const BRAIN_SEQUENCES: readonly { id: BrainSequence; description: string }[] = [
 ];
 
 /**
- * A brain MR study of four sequences (WP-73) for patient SEED-003 of Modena, filed under the
+ * A brain MR study of four sequences for patient SEED-003 of Modena, filed under the
  * `brain` entry, so the `t1-t1c-t2-flair` hanging protocol opens on seeded data. Added once: when
  * no series of that entry exists (databases seeded before it get it on the next `make seed`).
  */

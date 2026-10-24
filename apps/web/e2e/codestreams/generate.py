@@ -1,4 +1,4 @@
-"""Writes the decode matrix's codestreams that no codec of the DICOM image loader encodes (WP-106).
+"""Writes the decode matrix's codestreams that no codec of the DICOM image loader encodes.
 
 The loader's WASM codecs (run in Node by `matrix.ts`) have no 12-bit DCT encoder and no JPEG XL
 recompression of a JPEG, so these two frames are generated once with imagecodecs (libjpeg-turbo 3

@@ -59,7 +59,7 @@ function range(intl: IntlShape, { minimum: min, maximum: max, integer }: ValueNu
 /**
  * A number in the task's unit. React Aria clamps it to the bounds when the field commits, and
  * with `integer` the input accepts no fraction digits. Clearing the field leaves it unanswered.
- * The typed text's number is the answer as it is typed (WP-52: it autosaves before the field
+ * The typed text's number is the answer as it is typed (it autosaves before the field
  * commits, so a closed tab or a Lock keeps it), within the bounds.
  */
 export function NumberInput(props: InputProps<ValueNumberBody, ValueNumberConfig>) {
@@ -101,7 +101,7 @@ export function TextInput(props: InputProps<ValueTextBody, ValueTextConfig>) {
         config.maxLength ? intl.formatMessage(boundMessages.maxLength, { max }) : undefined
       }
       value={value?.text ?? ""}
-      // Dictation recordings (WP-92) stay with the text as it is edited.
+      // Dictation recordings stay with the text as it is edited.
       onChange={(text) => onChange(text === "" ? undefined : { ...value, text })}
       // The native limit counts UTF-16 units, so it is never looser than the schema's code points.
       maxLength={max}

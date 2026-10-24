@@ -6,7 +6,7 @@ from a ``.env`` file in the working directory. Defaults target the development s
 or from ``deploy/dev.env`` when the API runs from a repository checkout. An empty variable counts
 as unset, so the production compose file can pass optional settings through as they are.
 
-Secrets may come from files instead (WP-45, review finding L17): ``YGG_AUTH_PEPPER_FILE`` names
+Secrets may come from files instead (review finding L17): ``YGG_AUTH_PEPPER_FILE`` names
 a file holding ``YGG_AUTH_PEPPER``, and so on for every setting in ``SECRET_FILE_SETTINGS``.
 The production compose file mounts them as Compose secrets, so no secret is in a container's
 environment, where ``docker inspect`` shows it.
@@ -69,8 +69,8 @@ class _SecretFiles(PydanticBaseSettingsSource):
         return values
 
 
-# Retention periods: unset takes the default, but an empty value means "keep for good"
-# (WP-54), unlike every other setting, where an empty variable counts as unset.
+# Retention periods: unset takes the default, but an empty value means "keep for good",
+# unlike every other setting, where an empty variable counts as unset.
 RETENTION_SETTINGS = ("tombstone_retention_days", "project_request_retention_days")
 
 
@@ -192,7 +192,7 @@ class Settings(BaseSettings):
     )
 
     # --- Retention ------------------------------------------------------------------------
-    # Defaults by the owner's decision (WP-54). `0`, or the variable set to an empty value
+    # Defaults by the owner's decision. `0`, or the variable set to an empty value
     # (`_RetentionOff`), keeps everything for good: both read as None.
     tombstone_retention_days: int | None = Field(
         90,
@@ -222,7 +222,7 @@ class Settings(BaseSettings):
         300,
         ge=5,
         le=86_400,
-        description="How long an interactive session (WP-86) stays open without a message from "
+        description="How long an interactive session stays open without a message from "
         "its member; a queued session whose member has been away that long is cancelled.",
     )
     processor_download_url_ttl_seconds: int = Field(
@@ -285,7 +285,7 @@ class Settings(BaseSettings):
     export_worker_token: SecretStr | None = Field(
         None,
         min_length=32,
-        description="The hosting server's export worker's token (WP-54e): with it the bundled "
+        description="The hosting server's export worker's token: with it the bundled "
         "worker announces its keys and acts for the registrations that name them. Unset, no "
         "bundled worker can announce itself; projects use institution-run workers only.",
     )
@@ -355,19 +355,19 @@ class Settings(BaseSettings):
         pattern=r"^https?://[^/?#]+(/[^?#]*)?$",
         description="The landing site and docs (the same YGG_SITE_URL compose gives Caddy). Set, "
         "the web app links its terms of use (`/terms/`) and privacy notice (`/privacy/`) from "
-        "the footer, sign-in and the request form; unset, it shows neither link (WP-54).",
+        "the footer, sign-in and the request form; unset, it shows neither link.",
     )
     terms_url: str | None = Field(
         None,
         pattern=r"^https://[^/?#]+(/[^?#]*)?$",
-        description="The terms of use, where the institution publishes its own (WP-107): links "
+        description="The terms of use, where the institution publishes its own: links "
         "there instead of `/terms/` on `YGG_SITE_URL`. Set for an installation whose legal "
         "texts live elsewhere than the landing site.",
     )
     privacy_url: str | None = Field(
         None,
         pattern=r"^https://[^/?#]+(/[^?#]*)?$",
-        description="The privacy notice, where the institution publishes its own (WP-107): links "
+        description="The privacy notice, where the institution publishes its own: links "
         "there instead of `/privacy/` on `YGG_SITE_URL`, for example the notice its data "
         "protection officer maintains with the institution's other notices.",
     )
@@ -380,12 +380,12 @@ class Settings(BaseSettings):
         '§16), for example "AImageLab, University of Modena and Reggio Emilia". The web app '
         "shows it in the header, on sign-in, in the About box and on the processor catalog's "
         'badges ("Offered by …"), and emails name it; unset, the installation names no '
-        "institution (WP-79).",
+        "institution.",
     )
     default_locale: Literal["en", "it"] = Field(
         "en",
         description="The language of emails to people who have not chosen one in the app and "
-        "whose request named none (WP-80): `en` or `it`.",
+        "whose request named none: `en` or `it`.",
     )
     project_requests: bool = Field(
         True,
@@ -445,7 +445,7 @@ class Settings(BaseSettings):
         pattern=r"^https?://[^\s/?#@]+(/[^\s?#]*)?$",
         description="Base URL of an OpenTelemetry collector's OTLP/HTTP receiver "
         "(http://otel-collector:4318). Set, the API and the job worker export traces and "
-        "metrics to it (WP-101); unset, they export nothing. Spans and metrics carry route "
+        "metrics to it; unset, they export nothing. Spans and metrics carry route "
         "templates, operation IDs, task names, status codes, error classes and durations, "
         "never paths, queries, bodies, arguments or messages.",
     )
@@ -538,7 +538,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _storage_host_outside_the_rp_id(self) -> Self:
-        """Refuse an S3 host that is the WebAuthn RP ID or a subdomain of it (WP-38, H1).
+        """Refuse an S3 host that is the WebAuthn RP ID or a subdomain of it (H1).
 
         Browsers open presigned URLs on that host. If it sat under the RP ID, any page served
         from it (one stored-XSS bug in the storage stack) could ask for the users' passkeys with

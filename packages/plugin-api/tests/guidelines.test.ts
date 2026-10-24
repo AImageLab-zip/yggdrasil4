@@ -38,7 +38,7 @@ describe("itemGuidelines", () => {
     expect(config.labels[0]?.guideline).toBe("Necrosis.");
   });
 
-  it("sets and removes one item's example images (WP-94)", () => {
+  it("sets and removes one item's example images", () => {
     const example = { asset: "01a135a8-f194-718d-a801-c51a8162bd5f" };
     const set = guidelines.withExamples(config, "core", [example]);
     expect(guidelines.items(set)[0]?.examples).toEqual([example]);

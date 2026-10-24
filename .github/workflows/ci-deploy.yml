@@ -53,7 +53,7 @@ concurrency:
 
 jobs:
   # On RustFS (the bundled store), on Garage through deploy/compose.garage.yml and, through
-  # deploy/compose.external-s3.yml, on SeaweedFS as an external S3 service (WP-76).
+  # deploy/compose.external-s3.yml, on SeaweedFS as an external S3 service.
   smoke:
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -86,7 +86,7 @@ jobs:
             apps/web/test-results
           retention-days: 7
 
-  # Reproducible images for both platforms (WP-76): each image built twice from this commit
+  # Reproducible images for both platforms: each image built twice from this commit
   # without cache, as release.yml builds it; the digests must match (deploy/reproducible.sh lists
   # what differs), and the image and its ELF files must be for the platform. linux/arm64 builds
   # here without emulation: the Dockerfiles run programs on the build machine's platform only.

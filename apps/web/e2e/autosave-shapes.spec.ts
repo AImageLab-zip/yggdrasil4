@@ -1,5 +1,5 @@
 /**
- * Shapes in progress and typed numbers survive the autosave matrix (WP-52, CLAUDE.md's autosave
+ * Shapes in progress and typed numbers survive the autosave matrix (CLAUDE.md's autosave
  * invariant; scenarios in `autosave.ts`). Each scenario, on the orientation phantom's axial slice,
  * clicks three vertices of a polygon without closing it, arms the box tool (a tool change keeps
  * the polygon) and clicks a box's first corner, then types a number without leaving its field,

@@ -20,11 +20,12 @@ zero bytes for event 1) and ``hash = SHA-256(encoding)``, where::
 Changing any stored field, deleting an event or reordering events breaks the chain;
 ``verify_chain`` finds the first event where it breaks.
 
-**Site scope** (WP-40, review finding M10). Events about a site's patients, studies, series,
+**Site scope** (review finding M10). Events about a site's patients, studies, series,
 assets, annotations and jobs also store that site (``site_id``), outside the hash, so the
 encoding above stays as it is. A member limited to one site lists only the events of that site
-and the project-wide ones; an event of those actions without a site (written before WP-40 about
-a row that no longer exists) counts as another site's. Admins list the whole chain.
+and the project-wide ones; an event of those actions without a site (written before events
+recorded their site, about a row that no longer exists) counts as another site's. Admins list
+the whole chain.
 """
 
 import hashlib
@@ -70,7 +71,7 @@ class AuditAction(StrEnum):
     PROJECT_DELETE = "project.delete"
     PROJECT_PURGE = "project.purge"
     PROJECT_END_NOTICE = "project.end-notice"
-    """A superadmin emailed the project's admins that it ends on a date (WP-107)."""
+    """A superadmin emailed the project's admins that it ends on a date."""
     MEMBER_INVITE = "member.invite"
     MEMBER_KEY = "member.key"
     MEMBER_ROLE = "member.role"
@@ -79,8 +80,8 @@ class AuditAction(StrEnum):
     INVITATION_REVOKE = "invitation.revoke"
     MANIFEST_PUBLISH = "manifest.publish"
     MANIFEST_VOICE_AUDIO = "manifest.voice-audio"
-    """A published manifest changed which tasks keep readers' voices (WP-92: free-text tasks
-    with `voice` `transcript-and-audio`), turning it on or off."""
+    """A published manifest changed which tasks keep readers' voices (free-text tasks with
+    `voice` `transcript-and-audio`), turning it on or off."""
     SITE_CREATE = "site.create"
     SITE_UPDATE = "site.update"
     SITE_DELETE = "site.delete"
@@ -89,8 +90,8 @@ class AuditAction(StrEnum):
     PATIENT_UPDATE = "patient.update"
     PATIENT_DELETE = "patient.delete"
     PATIENT_MIGRATE = "patient.migrate"
-    """A manifest version's publication mapped or archived the patient's clinical form answers
-    (WP-95): the admin's client rewrote its metadata."""
+    """A manifest version's publication mapped or archived the patient's clinical form answers:
+    the admin's client rewrote its metadata."""
     STUDY_CREATE = "study.create"
     STUDY_UPDATE = "study.update"
     STUDY_DELETE = "study.delete"
@@ -103,7 +104,7 @@ class AuditAction(StrEnum):
     ASSET_UPLOAD = "asset.upload"
     ASSET_DELETE = "asset.delete"
     EXAMPLE_UPLOAD = "example.upload"
-    """An example image of a label guideline was uploaded (WP-94): the project's, not a site's."""
+    """An example image of a label guideline was uploaded: the project's, not a site's."""
     EXAMPLE_DELETE = "example.delete"
     ANNOTATION_CREATE = "annotation.create"
     ANNOTATION_REVISE = "annotation.revise"
@@ -112,9 +113,9 @@ class AuditAction(StrEnum):
     ANNOTATION_REJECT = "annotation.reject"
     ANNOTATION_DELETE = "annotation.delete"
     ANNOTATION_ARCHIVE = "annotation.archive"
-    """A manifest version's publication archived the annotation (WP-95)."""
+    """A manifest version's publication archived the annotation."""
     ANNOTATION_MIGRATE = "annotation.migrate"
-    """A manifest version's publication added a revision with IDs mapped (WP-95)."""
+    """A manifest version's publication added a revision with IDs mapped."""
     TASK_ASSIGN = "task.assign"
     PROCESSOR_REGISTER = "processor.register"
     PROCESSOR_WRAP = "processor.wrap"
@@ -144,9 +145,9 @@ class AuditAction(StrEnum):
     EXPORT_EXPIRE = "export.expire"
     EXPORT_PURGE = "export.purge"
     EXPORT_WORKER_KEYS = "export-worker.keys"
-    """The hosting server's export worker announced new keys (instance chain, WP-54e)."""
+    """The hosting server's export worker announced new keys (instance chain)."""
     SNAPSHOT_CREATE = "snapshot.create"
-    """An admin sealed a dataset snapshot (WP-96)."""
+    """An admin sealed a dataset snapshot."""
     SNAPSHOT_DELETE = "snapshot.delete"
     """An admin deleted a snapshot, or the sweep a draft not sealed within a day (no actor)."""
     USER_IDENTITY_RESET = "user.identity-reset"
@@ -154,7 +155,7 @@ class AuditAction(StrEnum):
     USER_SUSPEND = "user.suspend"
     USER_REINSTATE = "user.reinstate"
     USER_SESSIONS_REVOKE = "user.sessions-revoke"
-    """A superadmin ended every session of an account without suspending it (WP-75)."""
+    """A superadmin ended every session of an account without suspending it."""
     USER_PASSKEY_REMOVE = "user.passkey-remove"
     """A superadmin removed one of an account's passkeys, alone or with an identity reset."""
     PROJECT_REQUEST_APPROVE = "project-request.approve"
@@ -162,16 +163,16 @@ class AuditAction(StrEnum):
     PROJECT_REQUEST_ASK = "project-request.ask"
     PROJECT_REQUEST_PURGE = "project-request.purge"
     PROCESSOR_CATALOG_ADD = "processor-catalog.add"
-    """A superadmin offered a processor in the installation's catalog (WP-79)."""
+    """A superadmin offered a processor in the installation's catalog."""
     PROCESSOR_CATALOG_UPDATE = "processor-catalog.update"
     PROCESSOR_CATALOG_WITHDRAW = "processor-catalog.withdraw"
     PLUGIN_ADD = "plugin.add"
-    """A superadmin added a web plugin to the installation's catalog, disabled (WP-103)."""
+    """A superadmin added a web plugin to the installation's catalog, disabled."""
     PLUGIN_ENABLE = "plugin.enable"
     PLUGIN_DISABLE = "plugin.disable"
     PLUGIN_REMOVE = "plugin.remove"
     INSTANCE_TERMS_NOTICE = "instance.terms-notice"
-    """A superadmin emailed every project's admins that the terms of use change (WP-107)."""
+    """A superadmin emailed every project's admins that the terms of use change."""
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")

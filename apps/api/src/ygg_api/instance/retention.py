@@ -1,7 +1,7 @@
-"""Retention (WP-37): how long deleted rows and handled project requests are kept.
+"""Retention: how long deleted rows and handled project requests are kept.
 
 Both periods are instance settings and unset by default, which keeps everything (the behaviour
-before WP-37). The daily sweep (`retention_sweep`) applies them:
+before retention existed). The daily sweep (`retention_sweep`) applies them:
 
 - **Tombstones** (`tombstone_retention_days`): deleting a patient, study, series, asset or
   annotation only tombstones its row, so clients syncing with `updatedSince` learn of it
@@ -55,15 +55,15 @@ def _count(result: Any) -> int:
 async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
     """Delete rows tombstoned before ``cutoff`` that nothing refers to any more; the caller
     commits. Revisions go with their annotations (foreign key cascade); an asset goes only once
-    its object is purged (`assets.purged_at`) and no remaining revision names it (WP-40)."""
+    its object is purged (`assets.purged_at`) and no remaining revision names it."""
     annotations = _count(
         await db.execute(
             delete(Annotation).where(
                 Annotation.deleted_at.is_not(None),
                 Annotation.deleted_at < cutoff,
-                # Archived annotations (WP-95) are kept, readable and exportable.
+                # Archived annotations are kept, readable and exportable.
                 Annotation.archived_at.is_(None),
-                # So are those a snapshot names while their data lives (WP-96).
+                # So are those a snapshot names while their data lives.
                 ~pinned(),
             )
         )

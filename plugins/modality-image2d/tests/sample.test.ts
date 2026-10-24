@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { image2d } from "../src/index.ts";
 import { SAMPLE_PHOTO, samplePhoto } from "../src/sample.ts";
 
-test("the wizard preview's sample photo is a valid RGB PNG (WP-73, WP-106)", () => {
+test("the wizard preview's sample photo is a valid RGB PNG", () => {
   const png = samplePhoto();
   expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const view = new DataView(png.buffer);

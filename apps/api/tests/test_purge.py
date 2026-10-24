@@ -1,4 +1,4 @@
-"""What outlives a crypto-shred (WP-40, unconfirmed items 6 and 7 of the review): leftover
+"""What outlives a crypto-shred (unconfirmed items 6 and 7 of the review): leftover
 objects of deleted projects, and their queued emails, against the compose services."""
 
 import asyncio

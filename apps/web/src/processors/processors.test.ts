@@ -257,7 +257,7 @@ describe("on-upload trigger", () => {
   });
 });
 
-describe("job targets and proposal names (WP-65)", () => {
+describe("job targets and proposal names", () => {
   const base = { siteId: "s", createdAt: "", updatedAt: "", revision: 1 };
 
   it("names a target by pseudonym, study and series from the index", () => {

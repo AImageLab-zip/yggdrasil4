@@ -61,14 +61,14 @@
       "$ref": "#/$defs/counters"
     },
     "parts": {
-      "description": "Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.",
+      "description": "Archive parts already stored by an earlier lease: a new lease keeps them and redoes only the unfinished one.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/archivePart"
       }
     },
     "limits": {
-      "description": "Where the worker cuts archive parts (WP-54d): a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.",
+      "description": "Where the worker cuts archive parts: a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.",
       "title": "ExportPartLimits",
       "type": "object",
       "required": ["partMaxBytes", "partMaxEntries"],
@@ -85,7 +85,7 @@
       "additionalProperties": false
     },
     "project": {
-      "description": "The project's slug, title and sites (plaintext, spec §4) for the export manifest and the dataset card (WP-54d; `sites` WP-54g).",
+      "description": "The project's slug, title and sites (plaintext, spec §4) for the export manifest and the dataset card (`sites` since 1.2.0).",
       "title": "ExportProject",
       "type": "object",
       "required": ["slug", "title"],

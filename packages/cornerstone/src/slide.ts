@@ -1,5 +1,5 @@
 /**
- * The slide viewer's arithmetic (WP-88), free of the DOM: the camera over level-0 pixels, the
+ * The slide viewer's arithmetic, free of the DOM: the camera over level-0 pixels, the
  * level a zoom shows, the tiles a view needs, and the decoders of uncompressed, LZW and Deflate
  * tiles (JPEG tiles go to the browser's `ImageDecoder`).
  */

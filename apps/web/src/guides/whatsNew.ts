@@ -14,18 +14,18 @@ export interface WhatsNew {
 
 export const WHATS_NEW: readonly WhatsNew[] = [
   { id: "guides", tour: TOURS["whats-new.guides"] },
-  // Phase 1b (WP-77): autosave, region tasks, signed processor outputs, exports and the rest.
+  // Phase 1b: autosave, region tasks, signed processor outputs, exports and the rest.
   { id: "phase-1b", tour: TOURS["whats-new.phase-1b"] },
-  // WP-79: the installation's processor catalog and its institution's name.
+  // The installation's processor catalog and its institution's name.
   { id: "catalog", tour: TOURS["whats-new.catalog"] },
-  // WP-81: several readers per item, independent opinions and consensus.
+  // Several readers per item, independent opinions and consensus.
   { id: "readers", tour: TOURS["whats-new.readers"] },
-  // WP-82: the statistics page.
+  // The statistics page.
   { id: "statistics", tour: TOURS["whats-new.statistics"] },
-  // WP-95: manifest edits migrate or archive what annotations use; the Archive page.
+  // Manifest edits migrate or archive what annotations use; the Archive page.
   { id: "migration", tour: TOURS["whats-new.migration"] },
-  // WP-96: dataset snapshots.
+  // Dataset snapshots.
   { id: "snapshots", tour: TOURS["whats-new.snapshots"] },
-  // WP-100: annotation signatures.
+  // Annotation signatures.
   { id: "signatures", tour: TOURS["whats-new.signatures"] },
 ];

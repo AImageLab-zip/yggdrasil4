@@ -4,7 +4,7 @@
  * granted and parameters sealed in the crypto worker, on the log it verified; the page reads the
  * latest log into it before each change (`onLatestLog`).
  *
- * Trust, as for processors (WP-48): a registration is signed from the descriptor bytes the admin
+ * Trust, as for processors: a registration is signed from the descriptor bytes the admin
  * chose (or the hosting server announced), and the server's copy must then match the signed
  * record; an export worker's descriptor is used only once it checks against that record
  * (`verifiedWorkerDescriptor`), and keys are granted only to the X25519 key the verified log
@@ -38,7 +38,7 @@ export const UNFINISHED: ReadonlySet<ExportStatus> = new Set([
   "uploading",
 ]);
 /**
- * How recently a draft must have changed to count as being created (WP-107): its creator posts
+ * How recently a draft must have changed to count as being created: its creator posts
  * inputs in batches, each of which updates the row, so a draft untouched for longer was
  * interrupted. Another tab's creation in progress is then not offered for deletion.
  */
@@ -90,9 +90,9 @@ export interface ParsedWorkerDescriptor {
  * confirmation says so, and offers only the host's storage.
  */
 export const BUNDLED_DESCRIPTORS: ReadonlySet<string> = new Set([
-  // 0.3.0 (WP-97: the standard formats).
+  // 0.3.0 (the standard formats).
   "90d98c645e8d29f38b26e3b3a80c78eda60f5cd5beb15451f7fc2cb2babf050d",
-  // 0.2.0 (WP-54e onwards: tables and NIfTI labelmaps).
+  // 0.2.0 (tables and NIfTI labelmaps).
   "5f861167cba4957ac008605a100acac0d599014158e9a71afd38bc0980ea1041",
   // 0.1.0.
   "f1a8d9e04b80fd2c958d007ed8a1978cc67974c2420848a1bbbc05258bcd5137",
@@ -417,7 +417,7 @@ export async function revokeWorker(
 
 // --- Links -------------------------------------------------------------------------------------
 
-/** A new link token: `ygx_` and 256 random bits, unpadded URL-safe base64 (WP-54c). */
+/** A new link token: `ygx_` and 256 random bits, unpadded URL-safe base64. */
 export function newLinkToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const text = toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -436,7 +436,7 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const CODE_HEADER = "X-Ygg-Link-Code";
 
 /**
- * A new link code (owner decision on WP-54f): 20 characters of Crockford's base32, 100 random
+ * A new link code: 20 characters of Crockford's base32, 100 random
  * bits, in four groups of five. The server refuses any other shape, so a code is never weak.
  */
 export function newLinkCode(): string {

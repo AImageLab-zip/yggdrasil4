@@ -1,4 +1,4 @@
-"""Multiple annotators per item (WP-81): independent opinions, consensus annotations and task
+"""Multiple annotators per item: independent opinions, consensus annotations and task
 assignments."""
 
 import uuid

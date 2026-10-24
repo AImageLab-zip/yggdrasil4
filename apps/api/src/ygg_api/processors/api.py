@@ -1,4 +1,4 @@
-"""The processor half of `specs/processor/api-v1.md` §4 that WP-29 implements: context, log,
+"""The processor half of `specs/processor/api-v1.md` §4 implemented here: context, log,
 claims, heartbeats, completion and failure (logs, uploads and results: ``outputs``).
 
 Processors authenticate with a bearer token scoped to one project and one processor, never with
@@ -113,7 +113,7 @@ def _invalid_token() -> ProblemError:
 
 
 async def _bundled(db: AsyncSession, processor_id: uuid.UUID) -> tuple[Processor, Project]:
-    """The instance token of the hosting server's export worker (WP-54e) on the routes of one
+    """The instance token of the hosting server's export worker on the routes of one
     of its registrations: a `bundled` export worker whose keys it still announces."""
     row = (
         await db.execute(
@@ -153,7 +153,7 @@ async def authenticate(
     db: AsyncSession, settings: Settings, processor_id: uuid.UUID, token: str | None
 ) -> Caller:
     """The processor (or export worker) whose bearer token is ``token``, on the routes of
-    ``processor_id``; also for an interactive session's WebSocket (WP-86)."""
+    ``processor_id``; also for an interactive session's WebSocket."""
     if token is None:
         raise _invalid_token()
     row = (
@@ -240,7 +240,7 @@ class ClaimRequest(ApiModel):
     wait: Annotated[int, Field(ge=0, le=60)] = 30
     """Seconds to hold the request open when no job is queued."""
     session: bool = False
-    """Claim interactive sessions only (WP-86); otherwise only other jobs."""
+    """Claim interactive sessions only; otherwise only other jobs."""
 
 
 class GrantedKey(ApiModel):
@@ -337,11 +337,11 @@ class Envelope(ApiModel):
     created: datetime
     modified: datetime
     consensus: Annotated[ConsensusRule | None, Field(exclude_if=is_none)] = None
-    """The rule of a consensus (WP-81); absent on readers' annotations."""
+    """The rule of a consensus; absent on readers' annotations."""
     frame: Annotated[int | None, Field(exclude_if=is_none)] = None
-    """The video frame of a mask of one (WP-87); absent otherwise."""
+    """The video frame of a mask of one; absent otherwise."""
     archived: Annotated[Archive | None, Field(exclude_if=is_none)] = None
-    """Set on an archived annotation (WP-95), which an export may include."""
+    """Set on an archived annotation, which an export may include."""
 
 
 def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
@@ -406,7 +406,7 @@ class LeaseOut(ApiModel):
     before it opens any key; absent for jobs created before 1.3, which processors refuse."""
     objects: list[InputObject]
     session: bool = False
-    """An interactive session (WP-86): connect to `…/jobs/{jobId}/session` once the inputs are
+    """An interactive session: connect to `…/jobs/{jobId}/session` once the inputs are
     ready (`api-v1.md` §6)."""
 
 
@@ -547,7 +547,7 @@ async def input_objects(
     """Those of ``inputs`` that still exist, with their ciphertext, key access and, for assets,
     a presigned GET; grouped by kind, each kind in ID order. Jobs and exports share it.
 
-    With ``statuses`` (an export of a snapshot, WP-96), the annotations it names are read even
+    With ``statuses`` (an export of a snapshot), the annotations it names are read even
     as tombstones, each with that status in its envelope: what the snapshot froze."""
     given = {item.object_id: item for item in inputs}
     by_kind: dict[InputKind, list[uuid.UUID]] = defaultdict(list)
@@ -645,8 +645,8 @@ async def input_objects(
                 select(Annotation).where(
                     Annotation.project_id == project.id,
                     Annotation.id.in_(by_kind[InputKind.ANNOTATION]),
-                    # Exports may include archived annotations (WP-95), and a snapshot's
-                    # tombstones while the retention purge keeps them (WP-96).
+                    # Exports may include archived annotations, and a snapshot's
+                    # tombstones while the retention purge keeps them.
                     annotation_service.kept()
                     if statuses is None
                     else Annotation.id.in_(list(statuses)),
@@ -750,7 +750,7 @@ async def _try_claim(
         await db.rollback()
         return None
     objects = await lease_objects(db, project, job, storage, settings)
-    # A transcription session reads nothing (WP-92); other jobs read something.
+    # A transcription session reads nothing; other jobs read something.
     if not objects and not transcribes(processor.descriptor):
         # Everything it would read was deleted since it was queued.
         job.status = JobStatus.CANCELLED

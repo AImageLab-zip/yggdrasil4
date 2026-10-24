@@ -9,7 +9,7 @@
  * asset, is the authority: the worker refuses chunks that do not match it.
  *
  * The first read of a whole asset fetches the whole container and checks its SHA-256 against
- * the row before decrypting it (WP-39): what storage holds is what was uploaded and completed.
+ * the row before decrypting it: what storage holds is what was uploaded and completed.
  * Range reads rely on each chunk's AEAD tag instead.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -149,7 +149,7 @@ export class AssetLoader {
     if (start === 0 && stop === geometry.plaintextLength && !this.verified.has(asset.id)) {
       return this.readVerified(asset, geometry);
     }
-    // Whole reads are not cached (WP-69): the caller holds the whole plaintext.
+    // Whole reads are not cached: the caller holds the whole plaintext.
     const keep = !(start === 0 && stop === geometry.plaintextLength);
     const out = new Uint8Array(stop - start);
     if (stop === start) return out;
@@ -196,7 +196,7 @@ export class AssetLoader {
   /**
    * The whole plaintext of an asset, from the whole container: its SHA-256 must be the row's
    * (`AssetIntegrityError` otherwise) before anything is decrypted. The asset then counts as
-   * verified, so later reads of it go by range. Like every whole read, it is not cached (WP-69):
+   * verified, so later reads of it go by range. Like every whole read, it is not cached:
    * the caller holds the whole plaintext, and the viewers drop it once decoded, so a cached copy
    * would keep an open series in memory twice.
    */

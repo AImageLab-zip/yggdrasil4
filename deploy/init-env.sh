@@ -43,7 +43,7 @@ if [[ "${1:-}" == "--missing" ]]; then
       "it: add -f deploy/compose.garage.yml to every docker compose command (install guide," \
       "Upgrades); without it, migrate refuses to start on an empty RustFS"
   fi
-  # Since the owner's decision on WP-54f the export worker is no longer behind a profile.
+  # Since an owner decision, the export worker is no longer behind a profile.
   echo "init-env: the hosting server's export worker runs by default; to keep it off, set" \
     "YGG_EXPORT_WORKER_REPLICAS=0 in deploy/.env (COMPOSE_PROFILES=export-worker is no longer needed)"
   exit 0

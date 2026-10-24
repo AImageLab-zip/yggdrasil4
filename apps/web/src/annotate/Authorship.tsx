@@ -1,5 +1,5 @@
 /**
- * Annotation signatures on screen (YGG1 1.7 §6.5, WP-100): a member's annotation whose current
+ * Annotation signatures on screen (YGG1 1.7 §6.5): a member's annotation whose current
  * revision is not signed by who the server says wrote it shows "Author not verified", with why.
  * Review never accepts one and exports leave it out.
  */
@@ -35,7 +35,7 @@ const messages = defineMessages({
 
 /**
  * "Author not verified" for a member's annotation whose signature fails; "Signed with an earlier
- * key" for one that verifies under a key the log retired (YGG1 §6.5; WP-107); nothing otherwise.
+ * key" for one that verifies under a key the log retired (YGG1 §6.5); nothing otherwise.
  */
 export function AuthorBadge({ item }: { item: OpenedAnnotation }) {
   const intl = useIntl();

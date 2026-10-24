@@ -84,7 +84,7 @@ export type Name = string | EncryptedText;
  */
 export type Text = string | EncryptedText;
 /**
- * Example images of an option, level or label, shown on its guideline card (spec §12; since 1.20.0, WP-94). Each is an encrypted asset of role `example`, which belongs to the project rather than to a patient's series: a PNG or JPEG picture a project admin added.
+ * Example images of an option, level or label, shown on its guideline card (spec §12; since 1.20.0). Each is an encrypted asset of role `example`, which belongs to the project rather than to a patient's series: a PNG or JPEG picture a project admin added.
  *
  * @minItems 1
  * @maxItems 4
@@ -175,7 +175,7 @@ export interface AnnotationEnvelope {
    */
   frame?: number;
   /**
-   * Present on an archived annotation (since 1.21.0, WP-95): a manifest edit removed or redefined its task, or an option, level or label its body names, and the admin chose to archive it rather than migrate it. It is frozen at its last revision, which the manifest version its task ref names still describes; it counts as no reader, blocks no new annotation and stays readable and exportable.
+   * Present on an archived annotation (since 1.21.0): a manifest edit removed or redefined its task, or an option, level or label its body names, and the admin chose to archive it rather than migrate it. It is frozen at its last revision, which the manifest version its task ref names still describes; it counts as no reader, blocks no new annotation and stays readable and exportable.
    */
   archived?: Archive;
 }
@@ -202,7 +202,7 @@ export interface Provenance {
    */
   derivedFrom?: Uuid[];
   /**
-   * Present on a revision an admin's client wrote when a manifest edit renamed or merged options, levels or labels its body names (since 1.21.0, WP-95): the admin's user ID. The body is the previous revision's with those IDs mapped; the actor stays the annotation's author, and the task ref names the new manifest version.
+   * Present on a revision an admin's client wrote when a manifest edit renamed or merged options, levels or labels its body names (since 1.21.0): the admin's user ID. The body is the previous revision's with those IDs mapped; the actor stays the annotation's author, and the task ref names the new manifest version.
    */
   migratedBy?: Uuid;
 }
@@ -630,7 +630,7 @@ export interface PatientMeta {
       | undefined;
   };
   /**
-   * Clinical form answers a manifest edit archived (since 1.21.0, WP-95): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.
+   * Clinical form answers a manifest edit archived (since 1.21.0): the field was removed or retyped, or lost an option or level the answer named, and the admin chose to archive the answer rather than map it. Each keeps the field ID, the answer as it was and the manifest version that archived it; the field's definition is in the version before. Newest last.
    *
    * @maxItems 1000
    */
@@ -691,19 +691,19 @@ export interface SeriesMeta {
    */
   derivedFrom?: SeriesDerivation;
   /**
-   * Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).
+   * Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6).
    *
    * @maxItems 4096
    */
   calibrations?: Calibration[];
   /**
-   * Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).
+   * Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6).
    *
    * @maxItems 4096
    */
   transforms?: DisplayTransform[];
   /**
-   * Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0, WP-93): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.
+   * Rectangles the uploader's client blacked out in every image (and every frame) of the series before encrypting it (spec §7 step 4; since 1.19.0): a record of what was masked, in stored pixels from the top-left pixel, clipped to each image. The stored pixels are already masked; viewers draw nothing for it.
    *
    * @minItems 1
    * @maxItems 64
@@ -786,7 +786,7 @@ export interface PixelMask {
 export interface AssetMeta {
   kind: "asset";
   /**
-   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0 (WP-94), `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.
+   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0, `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.
    */
   format: LocalId;
   /**
@@ -1160,7 +1160,7 @@ export interface DeidStandard {
   edition: string;
 }
 /**
- * `PUT /v1/export-worker/announcement` (WP-54e), with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `["host"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.
+ * `PUT /v1/export-worker/announcement`, with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `["host"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.
  */
 export interface BundledWorkerAnnouncement {
   publicKeys: BundledWorkerPublicKeys;
@@ -1178,7 +1178,7 @@ export interface BundledWorkerPublicKeys {
   ed25519: PublicKey;
 }
 /**
- * The answer to `PUT /v1/export-worker/announcement` (WP-54e).
+ * The answer to `PUT /v1/export-worker/announcement`.
  */
 export interface BundledWorkerAnnouncementResponse {
   /**
@@ -1191,7 +1191,7 @@ export interface BundledWorkerAnnouncementResponse {
   registrations: number;
 }
 /**
- * `POST /v1/export-worker/exports:claim` (WP-54e; request: the processor API's `claim-request`; 204 when no export arrived within `wait` seconds): the oldest queued export of any registration of the announced keys, leased. The worker makes every later call on that registration's routes (`/v1/processors/{processor}/…`) with the instance token.
+ * `POST /v1/export-worker/exports:claim` (request: the processor API's `claim-request`; 204 when no export arrived within `wait` seconds): the oldest queued export of any registration of the announced keys, leased. The worker makes every later call on that registration's routes (`/v1/processors/{processor}/…`) with the instance token.
  */
 export interface BundledExportClaim {
   /**
@@ -1242,7 +1242,7 @@ export interface ExportLease {
    */
   progress: ExportCounters;
   /**
-   * Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.
+   * Archive parts already stored by an earlier lease: a new lease keeps them and redoes only the unfinished one.
    */
   parts?: ExportArchivePart[];
   limits?: ExportPartLimits;
@@ -1254,14 +1254,14 @@ export interface ExportArchivePart {
   sha256: Sha256;
 }
 /**
- * Where the worker cuts archive parts (WP-54d): a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.
+ * Where the worker cuts archive parts: a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.
  */
 export interface ExportPartLimits {
   partMaxBytes: number;
   partMaxEntries: number;
 }
 /**
- * The project's slug, title and sites (plaintext, spec §4) for the export manifest and the dataset card (WP-54d; `sites` WP-54g).
+ * The project's slug, title and sites (plaintext, spec §4) for the export manifest and the dataset card (`sites` since 1.2.0).
  */
 export interface ExportProject {
   slug: string;
@@ -1276,7 +1276,7 @@ export interface ExportSite {
   name: string;
 }
 /**
- * `POST /v1/processors/{processorId}/exports/{exportId}:complete` (WP-54c): the export is `ready`, its expiry fixed. Answered with the export.
+ * `POST /v1/processors/{processorId}/exports/{exportId}:complete`: the export is `ready`, its expiry fixed. Answered with the export.
  */
 export interface ExportCompleteRequest {
   /**
@@ -1402,11 +1402,11 @@ export interface EntityObject {
    */
   modality?: PluginRef;
   /**
-   * The site the row belongs to (plaintext, spec §4). Added for export workers' dataset cards, which count patients per site (WP-54g).
+   * The site the row belongs to (plaintext, spec §4). Added for export workers' dataset cards, which count patients per site.
    */
   site?: Uuid;
   /**
-   * A series' de-identification receipt (plaintext, spec §4). Added for export workers' dataset cards (WP-54d); absent for patients and studies, and for series without one.
+   * A series' de-identification receipt (plaintext, spec §4). Added for export workers' dataset cards; absent for patients and studies, and for series without one.
    */
   deidReceipt?: DeidReceipt;
   /**
@@ -1531,7 +1531,7 @@ export interface ExportCounters {
   bytes: number;
 }
 /**
- * `GET /v1/processors/{processorId}/exports/{exportId}/manifests/{version}?lease=` (WP-54d): a published manifest version of the export's project, which the worker copies into the archive (`project/manifest-v{n}.json`) when an exported annotation names it. The same shape as the processor context's `manifest`.
+ * `GET /v1/processors/{processorId}/exports/{exportId}/manifests/{version}?lease=`: a published manifest version of the export's project, which the worker copies into the archive (`project/manifest-v{n}.json`) when an exported annotation names it. The same shape as the processor context's `manifest`.
  */
 export interface ExportManifestVersion {
   version: ManifestVersion;
@@ -1788,7 +1788,7 @@ export interface Guides {
   };
 }
 /**
- * `POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete` (WP-54c): completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.
+ * `POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete`: completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.
  */
 export interface ExportPartCompleteRequest {
   /**
@@ -1800,7 +1800,7 @@ export interface ExportPartCompleteRequest {
    */
   size: number;
   /**
-   * The whole part's SHA-256, listed by the link (WP-54c).
+   * The whole part's SHA-256, listed by the link.
    */
   sha256: Sha256;
   /**
@@ -1814,7 +1814,7 @@ export interface ExportPartChunk {
   sha256: Sha256;
 }
 /**
- * `POST /v1/processors/{processorId}/exports/{exportId}/parts` (WP-54c, `host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.
+ * `POST /v1/processors/{processorId}/exports/{exportId}/parts` (`host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.
  */
 export interface ExportPartRequest {
   /**
@@ -1852,7 +1852,7 @@ export interface ExportPartResponse {
   expires: Timestamp;
 }
 /**
- * `GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that ended (expired, revoked and, since 1.3.0, failed or cancelled after it held a lease) and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
+ * `GET /v1/processors/{processorId}/exports/purges`: the worker's `worker`-destination exports that ended (expired, revoked and, since 1.3.0, failed or cancelled after it held a lease) and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
  */
 export interface ExportPurges {
   exports: ExportPurge[];
@@ -1920,7 +1920,7 @@ export interface DatasetCard {
    */
   formats: LocalId[];
   /**
-   * The dataset snapshot the export packages (WP-96), as the parameters state it; absent for an export of a selection.
+   * The dataset snapshot the export packages, as the parameters state it; absent for an export of a selection.
    */
   snapshot?: ExportSnapshot;
   /**
@@ -2099,7 +2099,7 @@ export interface ExportManifest {
    */
   manifestVersions: ManifestVersion[];
   /**
-   * The dataset snapshot the export packages (WP-96), as the parameters state it; absent for an export of a selection.
+   * The dataset snapshot the export packages, as the parameters state it; absent for an export of a selection.
    */
   snapshot?: ExportSnapshot;
   selection: ExportSelection;
@@ -2181,7 +2181,7 @@ export interface ExportParameters {
   card?: ExportCardText;
   snapshot?: ExportSnapshot;
   /**
-   * Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines (WP-54g). The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.
+   * Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines. The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.
    */
   texts?: {
     [k: string]: string | undefined;
@@ -2200,7 +2200,7 @@ export interface ExportCardText {
   notes?: string;
 }
 /**
- * When the export packages a dataset snapshot (WP-96, specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.
+ * When the export packages a dataset snapshot (specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.
  */
 export interface ExportSnapshot {
   id: Uuid;
@@ -3101,11 +3101,11 @@ export interface ProcessorOutput {
   labels?: [LocalId, ...LocalId[]];
 }
 /**
- * How a member works with an interactive processor (since 1.10.0, WP-86): a session is a job kept open on one series while the member sends prompts and the processor answers each with a result (`specs/processor/api-v1.md` §6).
+ * How a member works with an interactive processor (since 1.10.0): a session is a job kept open on one series while the member sends prompts and the processor answers each with a result (`specs/processor/api-v1.md` §6).
  */
 export interface ProcessorInteraction {
   /**
-   * `segment`: the member prompts on one slice of the series (points inside, points outside, a box) and the processor answers with a mask of that slice, which the member keeps on a labelmap or polygon task bound to one of its outputs. `transcribe` (since 1.18.0, WP-92): the member dictates while holding push-to-talk, the processor answers with the text so far and the final text of each utterance, which the member keeps on a free-text task (`ygg.value.text@1`) bound to one of its outputs. A transcription session receives the member's voice and no data of the project: its job has no inputs and no grants.
+   * `segment`: the member prompts on one slice of the series (points inside, points outside, a box) and the processor answers with a mask of that slice, which the member keeps on a labelmap or polygon task bound to one of its outputs. `transcribe` (since 1.18.0): the member dictates while holding push-to-talk, the processor answers with the text so far and the final text of each utterance, which the member keeps on a free-text task (`ygg.value.text@1`) bound to one of its outputs. A transcription session receives the member's voice and no data of the project: its job has no inputs and no grants.
    */
   mode: "segment" | "transcribe";
   /**
@@ -3927,7 +3927,7 @@ export interface ValueNumberConfig {
 export interface ValueTextBody {
   text: string;
   /**
-   * Since 1.18.0 (WP-92): the recordings of the dictations the reader kept, in order, on a task whose `voice` is `transcript-and-audio`. Each is an encrypted derived asset (format `attachment`), filed under the target as attachments are.
+   * Since 1.18.0: the recordings of the dictations the reader kept, in order, on a task whose `voice` is `transcript-and-audio`. Each is an encrypted derived asset (format `attachment`), filed under the target as attachments are.
    *
    * @minItems 1
    * @maxItems 50
@@ -3959,7 +3959,7 @@ export interface ValueTextConfig {
   multiline?: boolean;
   maxLength?: number;
   /**
-   * Dictation (since 1.18.0, WP-92), when an interactive processor of mode `transcribe` is bound to the task: `transcript` (the default) keeps only the text, and the reader's voice is streamed to the processor and stored nowhere; `transcript-and-audio` also keeps each kept dictation's recording as an encrypted asset the body lists in `recordings`. Readers' voices are personal data: a manifest that turns it on or off is audited (`manifest.voice-audio`). A change applies to new dictations only; turning it off deletes no recording.
+   * Dictation (since 1.18.0), when an interactive processor of mode `transcribe` is bound to the task: `transcript` (the default) keeps only the text, and the reader's voice is streamed to the processor and stored nowhere; `transcript-and-audio` also keeps each kept dictation's recording as an encrypted asset the body lists in `recordings`. Readers' voices are personal data: a manifest that turns it on or off is audited (`manifest.voice-audio`). A change applies to new dictations only; turning it off deletes no recording.
    */
   voice?: "transcript" | "transcript-and-audio";
 }

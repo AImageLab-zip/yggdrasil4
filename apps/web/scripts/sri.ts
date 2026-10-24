@@ -1,5 +1,5 @@
 /**
- * Subresource Integrity for the production build (spec §8 honest limits; WP-36), run after
+ * Subresource Integrity for the production build (spec §8 honest limits), run after
  * `vite build` by `pnpm build`:
  *
  * - every script, stylesheet and module preload `index.html` names gets an `integrity` hash;

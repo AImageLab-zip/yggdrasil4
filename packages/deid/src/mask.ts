@@ -1,4 +1,4 @@
-// Pixel masks (spec §7 step 4, WP-93): rectangles blacked out in every image of a series before
+// Pixel masks (spec §7 step 4): rectangles blacked out in every image of a series before
 // it is encrypted. Masks rewrite stored samples only where the file stores them as they are:
 // uncompressed DICOM (native transfer syntaxes) and PNG (whose image data is inflated, masked
 // and deflated again, a lossless rewrite of the same format). Compressed DICOM, JPEG, HEIC and

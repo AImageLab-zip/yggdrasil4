@@ -13,7 +13,7 @@
 # `-f deploy/compose.garage.yml` to keep Garage instead of RustFS (an instance that ran on Garage
 # before RustFS became the bundled store keeps it: install guide, "Upgrades").
 #
-# Every service runs with the least it needs (WP-45, review finding L17): no capabilities, no
+# Every service runs with the least it needs (review finding L17): no capabilities, no
 # privilege gain, a read-only root filesystem with tmpfs and volumes where it writes, and no
 # secret in its environment, where `docker inspect` shows it: Compose mounts each secret it
 # needs as a file under /run/secrets/, and the settings name the file (`*_FILE`).
@@ -47,21 +47,21 @@ x-api-env: &api-env
   YGG_SMTP_USERNAME: ${YGG_SMTP_USERNAME:-}
   YGG_SMTP_FROM: ${YGG_SMTP_FROM:?set YGG_SMTP_FROM in deploy/.env}
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
-  # The institution the app and emails name (WP-79).
+  # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
-  # The language of emails to people who chose none (WP-80).
+  # The language of emails to people who chose none.
   YGG_DEFAULT_LOCALE: ${YGG_DEFAULT_LOCALE:-en}
-  # The web app links the terms of use and the privacy notice on it (WP-54).
+  # The web app links the terms of use and the privacy notice on it.
   YGG_SITE_URL: ${YGG_SITE_URL:-}
-  # The institution's own legal texts elsewhere, linked instead of the site's (WP-107).
+  # The institution's own legal texts elsewhere, linked instead of the site's.
   YGG_TERMS_URL: ${YGG_TERMS_URL:-}
   YGG_PRIVACY_URL: ${YGG_PRIVACY_URL:-}
   YGG_MAX_REQUEST_BYTES: ${YGG_MAX_REQUEST_BYTES:-}
-  # No colon: unset takes the default, set but empty keeps everything (WP-54).
+  # No colon: unset takes the default, set but empty keeps everything.
   YGG_TOMBSTONE_RETENTION_DAYS: ${YGG_TOMBSTONE_RETENTION_DAYS-90}
   YGG_PROJECT_REQUEST_RETENTION_DAYS: ${YGG_PROJECT_REQUEST_RETENTION_DAYS-365}
   YGG_LOG_LEVEL: ${YGG_LOG_LEVEL:-INFO}
-  # OpenTelemetry (WP-101): empty, nothing is exported; http://otel-collector:4318 with the
+  # OpenTelemetry: empty, nothing is exported; http://otel-collector:4318 with the
   # `otel` profile's collector, or any OTLP/HTTP receiver the `telemetry` network reaches.
   YGG_OTEL_ENDPOINT: ${YGG_OTEL_ENDPOINT:-}
 
@@ -173,7 +173,7 @@ services:
       # X-Forwarded-For is trusted from the proxy network only, where Caddy sets it.
       YGG_FORWARDED_ALLOW_IPS: ${YGG_PROXY_SUBNET:-172.30.36.0/24}
       YGG_API_WORKERS: ${YGG_API_WORKERS:-2}
-      # The hosting server's export worker announces itself and acts with this token (WP-54e).
+      # The hosting server's export worker announces itself and acts with this token.
       YGG_EXPORT_WORKER_TOKEN_FILE: /run/secrets/export_worker_token
     secrets:
       [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token,
@@ -217,8 +217,8 @@ services:
       retries: 3
       start_period: 30s
 
-  # The hosting server's export worker (WP-54e; architecture §18), part of the platform and on by
-  # default (owner decision on WP-54f); an operator turns it off with YGG_EXPORT_WORKER_REPLICAS=0
+  # The hosting server's export worker (architecture §18), part of the platform and on by
+  # default (an owner decision); an operator turns it off with YGG_EXPORT_WORKER_REPLICAS=0
   # in deploy/.env. It decrypts what project admins grant it and packages it into the bucket's exports/ prefix, so THE OPERATOR CAN SEE
   # THOSE EXPORTS WHILE THEY ARE PACKAGED; admins are told so before they start one. Its keys are
   # made on first start in its volume (never back it up: losing it only means admins register
@@ -265,7 +265,7 @@ services:
       retries: 6
       start_period: 30s
 
-  # The optional OpenTelemetry Collector (WP-101; install guide, "Observability"): off unless
+  # The optional OpenTelemetry Collector (install guide, "Observability"): off unless
   # the `otel` profile is on (`docker compose -f deploy/compose.yml --profile otel up -d`), with
   # YGG_OTEL_ENDPOINT=http://otel-collector:4318 in deploy/.env. It receives OTLP/HTTP from the
   # API, the job worker and the export worker on the internal `telemetry` network, scrapes the
@@ -366,7 +366,7 @@ networks:
   # The bundled export worker's: the API and storage's S3 port, no route out.
   exports:
     internal: true
-  # The services' telemetry to the optional collector, no route out (WP-101).
+  # The services' telemetry to the optional collector, no route out.
   telemetry:
     internal: true
 

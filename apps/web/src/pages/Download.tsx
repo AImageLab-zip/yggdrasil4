@@ -6,7 +6,7 @@
  * unknown link says so plainly. Downloads go through the part links (`/x/<token>/<n>`), which
  * answer with a redirect to the storage host.
  *
- * A protected link (owner decision on WP-54f) answers nothing without its code: the page asks
+ * A protected link answers nothing without its code: the page asks
  * for it and sends it in the `X-Ygg-Link-Code` header, never in a URL. It keeps the code in
  * memory only; a part's download then asks the API for the part's download URL as JSON (with the
  * header) and navigates to it, since a plain link cannot carry a header.

@@ -194,7 +194,7 @@ async def existing[R: ScopedRow](
 
     Creates are idempotent: an ID that exists in the caller's project and site scope with the
     same ``same`` columns returns that row. Any other use of the ID is a conflict, answered
-    alike whatever project or site holds it (WP-40, unconfirmed item 10 of the review), so the
+    alike whatever project or site holds it (unconfirmed item 10 of the review), so the
     answer confirms only that an ID the caller already knows is taken: IDs are client-chosen
     UUIDv7s, which nobody guesses.
     """

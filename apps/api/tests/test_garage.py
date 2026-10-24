@@ -1,4 +1,4 @@
-"""Provisioning the API's key and bucket through Garage's admin API (WP-45, ``ygg_api.garage``),
+"""Provisioning the API's key and bucket through Garage's admin API (``ygg_api.garage``),
 which the production `migrate` does with deploy/compose.garage.yml.
 
 ``make test-garage`` runs these against the development Garage (compose.dev.yml, profile

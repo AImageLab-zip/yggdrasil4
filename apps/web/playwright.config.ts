@@ -59,7 +59,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      // The hosting server's export worker (WP-54e), as an operator runs it, for export.spec.ts.
+      // The hosting server's export worker, as an operator runs it, for export.spec.ts.
       // Its keys stay in .seed/e2e/export-worker across runs; each run's fresh database learns
       // them from its announcement.
       name: "export-worker",
@@ -86,7 +86,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      // The landing site, for the terms of use and privacy notice the app links (WP-54).
+      // The landing site, for the terms of use and privacy notice the app links.
       // `--ignore-lock`: no lock file shared with a dev server, and no automatic backgrounding
       // (Astro detaches when it detects a coding agent, which Playwright reads as an exit).
       name: "site",

@@ -245,7 +245,7 @@ describe("geometry tasks in the panel", () => {
   }, 20_000);
 });
 
-describe("relabelling (WP-59)", () => {
+describe("relabelling", () => {
   it("gives the selected shape another label from its row, autosaved and undoable", async () => {
     const api = backend();
     const session = new AnnotationSession(api);
@@ -276,7 +276,7 @@ describe("relabelling (WP-59)", () => {
   }, 20_000);
 });
 
-describe("relabelling from a long label list (WP-77, WP-106)", () => {
+describe("relabelling from a long label list", () => {
   it("filters more than eight labels as one types, and relabels with the pick", async () => {
     const anatomy = [
       "Liver",
@@ -336,7 +336,7 @@ describe("relabelling from a long label list (WP-77, WP-106)", () => {
   }, 20_000);
 });
 
-describe("a hole in progress (WP-106)", () => {
+describe("a hole in progress", () => {
   it("goes when the reader takes the saved version of its polygon", async () => {
     const first = tasks[0] as Task;
     const outlines: Task[] = [{ ...first, id: "outline", type: "ygg.geometry.polygon@1" }];

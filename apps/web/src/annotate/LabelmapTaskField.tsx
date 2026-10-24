@@ -5,8 +5,8 @@
  * interpolation, and how far the reader's mask is saved. Processor proposals for the target can
  * be shown in the viewer and taken as the start of the reader's own mask, in the task's one
  * proposal list (`Proposals`), next to their verdicts. The mask itself is
- * painted in the volume viewer. Masks of asset-level tasks lie on one image (WP-57) and are
- * painted in the stack viewer (WP-58), with the brush sized in millimetres, or in pixels on
+ * painted in the volume viewer. Masks of asset-level tasks lie on one image and are
+ * painted in the stack viewer, with the brush sized in millimetres, or in pixels on
  * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
  * and sets how opaque masks are drawn.
  */
@@ -184,7 +184,7 @@ export interface LabelmapTaskFieldProps {
   renderProposals: (extra: Pick<ProposalsProps, "actions" | "details">) => ReactNode;
   text: (name: Name) => string;
   /**
-   * A video's frames' masks (WP-87): the annotated frame on screen, whose mask `slotKey` is, or
+   * A video's frames' masks: the annotated frame on screen, whose mask `slotKey` is, or
    * null when the player is on no annotated frame. Undefined for other tasks.
    */
   frame?: number | null;

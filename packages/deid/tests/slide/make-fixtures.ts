@@ -1,6 +1,6 @@
 /**
  * Makes `slide.svs`, the synthetic whole-slide fixture of the de-identification tests and the
- * slide E2E (WP-88): an Aperio-style tiled TIFF of three levels (1024 × 768, 512 × 384,
+ * slide E2E: an Aperio-style tiled TIFF of three levels (1024 × 768, 512 × 384,
  * 256 × 192; JPEG tiles of 256 pixels with shared tables, as libtiff writes them through
  * ImageMagick), a thumbnail, and label and macro pictures; identifying text planted in the
  * description, the dates, the scanner's fields and the pictures' pixels. The tissue is drawn here

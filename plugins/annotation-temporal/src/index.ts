@@ -1,5 +1,5 @@
 /**
- * Temporal annotation types (spec §6 "Temporal", WP-87): intervals of a video and tagged frames.
+ * Temporal annotation types (spec §6 "Temporal"): intervals of a video and tagged frames.
  * One annotation per reader and target holds all their intervals (or tags) of the task, so the
  * one-annotation-per-slot rule holds and they autosave like any answer; the positions are frames
  * in presentation order with their times, marked at the frame the video player shows.
@@ -122,7 +122,7 @@ const channelProblems = (
     ? [{ pointer: `${pointer}/channels`, code: "channels-unordered" }]
     : [];
 
-/** `ygg.signal.interval@1` (WP-91): labelled time ranges of a recording (waves, seizures). */
+/** `ygg.signal.interval@1`: labelled time ranges of a recording (waves, seizures). */
 export const signalInterval: AnnotationTypePlugin<SignalIntervalBody, SignalIntervalConfig> = {
   id: "ygg.signal.interval",
   version: "1.0.0",
@@ -160,7 +160,7 @@ export const signalInterval: AnnotationTypePlugin<SignalIntervalBody, SignalInte
   configEditor: LabelsConfigEditor,
 };
 
-/** `ygg.signal.event@1` (WP-91): labelled times of a recording (R peaks, spikes, artefacts). */
+/** `ygg.signal.event@1`: labelled times of a recording (R peaks, spikes, artefacts). */
 export const signalEvent: AnnotationTypePlugin<SignalEventBody, SignalEventConfig> = {
   id: "ygg.signal.event",
   version: "1.0.0",

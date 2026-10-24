@@ -1,5 +1,5 @@
 /**
- * Ontology terms and attachments (WP-84), on a patient with two timepoints (relations were
+ * Ontology terms and attachments, on a patient with two timepoints (relations were
  * withdrawn on 16 October 2026):
  *
  * - a finding is coded with a term of the project's code list, picked by searching its code;

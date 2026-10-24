@@ -527,7 +527,7 @@ class AdminProjectDetail(AdminProject):
 
 
 async def _storage(db: AsyncSession, project_id: uuid.UUID) -> list[StorageShare]:
-    # Attachments of studies and patients (WP-84) have no series: modality and plugin "".
+    # Attachments of studies and patients have no series: modality and plugin "".
     modality, plugin = func.coalesce(Series.modality, ""), func.coalesce(Series.plugin, "")
     rows = await db.execute(
         select(modality, plugin, Asset.role, func.count(), func.sum(Asset.size))

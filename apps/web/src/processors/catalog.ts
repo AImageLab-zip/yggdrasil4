@@ -1,5 +1,5 @@
 /**
- * The installation's processor catalog (WP-79, spec §10): descriptors the installation offers to
+ * The installation's processor catalog (spec §10): descriptors the installation offers to
  * its projects. An entry is a server-side offer, not a signed claim: picking one copies its
  * descriptor bytes into a manifest entry exactly as a descriptor file would, and the processor
  * joins the project only through the usual registration, signed here with its operator's keys

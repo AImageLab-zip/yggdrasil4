@@ -1,5 +1,5 @@
 /**
- * Thumbnails and example images (WP-94), on synthetic pictures:
+ * Thumbnails and example images, on synthetic pictures:
  *
  * - an upload makes each series a thumbnail (a PNG of at most 128 pixels a side, an encrypted
  *   asset of role `thumbnail` filed under the series), which the worklist draws beside it;

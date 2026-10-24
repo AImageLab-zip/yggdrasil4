@@ -1,4 +1,4 @@
-"""OpenTelemetry traces and metrics for Yggdrasil's services (WP-101).
+"""OpenTelemetry traces and metrics for Yggdrasil's services.
 
 One setup for the API, its job worker and the export worker: :func:`configure` installs the
 OpenTelemetry SDK's tracer and meter providers, exporting over OTLP/HTTP to a collector, when an

@@ -76,7 +76,7 @@ async def test_tombstones_go_after_the_period_and_old_syncs_start_over(
     unset = settings.model_copy(update={"tombstone_retention_days": None})
     async with sessionmaker() as db:
         assert await retention.apply_retention(db, unset) == retention.Purged()
-    # The default period (90 days, WP-54) keeps a deletion a month old.
+    # The default period (90 days) keeps a deletion a month old.
     assert settings.tombstone_retention_days == 90
     async with sessionmaker() as db:
         assert await retention.apply_retention(db, settings) == retention.Purged()
@@ -159,7 +159,7 @@ async def test_handled_requests_go_after_the_period(
         await db.commit()
         ids = {name: row.id for name, row in rows.items()}
 
-    # The default period (WP-54).
+    # The default period.
     assert settings.project_request_retention_days == 365
     async with sessionmaker() as db:
         assert await retention.apply_retention(db, settings) == retention.Purged(requests=2)

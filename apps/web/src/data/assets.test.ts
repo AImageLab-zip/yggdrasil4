@@ -99,7 +99,7 @@ describe("AssetLoader whole-asset reads", () => {
     const loader = new AssetLoader("project");
 
     expect(await loader.read(row)).toEqual(plaintext);
-    // Whole reads are not cached (WP-69): the next one fetches its chunks again, by range and
+    // Whole reads are not cached: the next one fetches its chunks again, by range and
     // without the digest check.
     const whole = requests.length;
     expect(requests).toContain(`bytes=${HEADER}-${stored.length - 1}`);

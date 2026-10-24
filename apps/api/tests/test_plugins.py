@@ -1,4 +1,4 @@
-"""The installation's plugin catalog (WP-103), against the compose services."""
+"""The installation's plugin catalog, against the compose services."""
 
 import base64
 import hashlib

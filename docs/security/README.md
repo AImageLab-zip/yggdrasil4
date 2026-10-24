@@ -4,7 +4,7 @@ Yggdrasil 4 stores medical images that browsers de-identify and encrypt before u
 
 Status: **G2 passed on 10 October 2026, at revision `89616cb`.** At the owner's direction, the review was carried out by Claude (Anthropic's model, run as independent reviewer agents with read-only access), not by a human cryptographer: a review before G2 ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md), fixed in PRs #101 to #107), round 1 on `cae5472` ([g2-review-1.md](g2-review-1.md): 1 high, 4 medium, 12 low, 7 informational; fixed or documented in PRs #108 to #112), a verification round on `c65df3b` ([g2-review-2.md](g2-review-2.md): 1 medium, 2 low, 3 informational; PR #113), and a final verification on `89616cb` that found nothing open. Every finding is fixed or documented as a limit; [threat-model.md](threat-model.md) §10 and §11 sum them up. The tags `g2-review-1` and `specs-v1.4.0` on `89616cb` are the owner's to push.
 
-Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. The security work packages of Phase 1b (WP-38 to WP-50) fixed each one or recorded it as a documented limit; the review's *Resolution* column names the work package and the test, or the limit. WP-78 checked that every test the column names still exists and passes at the revision that closes Phase 1b, and that the code map's paths and functions are current. The rest of Phase 1b (autosave, export, the Phase 1 follow-ups; [threat-model.md](threat-model.md) §7) changed the code after the review, and is part of what is reviewed.
+Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. The security work of Phase 1b fixed each one or recorded it as a documented limit; the review's *Resolution* column names the test, or the limit. At the revision that closes Phase 1b, every test the column names was checked to still exist and pass, and that the code map's paths and functions are current. The rest of Phase 1b (autosave, export, the Phase 1 follow-ups; [threat-model.md](threat-model.md) §7) changed the code after the review, and is part of what is reviewed.
 
 ## What we ask the reviewers
 
@@ -12,7 +12,7 @@ Before sending, an internal review ([internal-review-2026-10.md](internal-review
 2. Do the **two reference implementations** (TypeScript for browsers, Python for processors) implement it faithfully, using their libraries correctly?
 3. Does the **web app** keep the promises the design rests on: private keys only inside the crypto worker, plaintext only in memory, verification before use of anything the server sends?
 4. Are the **honest limits** in the threat model complete and correctly stated? Is anything there worse than we think, or anything missing?
-5. Is **export** in scope and sound? Since the owner's decision of 6 October 2026 (WP-54b to WP-54g), exports are asynchronous jobs: an export worker (on the hosting server, or run by the institution) receives per-export key grants, and the archive is a **plain zip stored until a fixed expiry** behind a bearer link. It is the one place where plaintext rests server-side ([threat-model.md](threat-model.md) §3, limits 14–16; `docs/architecture.md` §18).
+5. Is **export** in scope and sound? Since the owner's decision of 6 October 2026, exports are asynchronous jobs: an export worker (on the hosting server, or run by the institution) receives per-export key grants, and the archive is a **plain zip stored until a fixed expiry** behind a bearer link. It is the one place where plaintext rests server-side ([threat-model.md](threat-model.md) §3, limits 14–16; `docs/architecture.md` §18).
 
 The questions we would most like answered are at the end of [threat-model.md](threat-model.md#questions-for-the-reviewers).
 
@@ -27,32 +27,32 @@ The questions we would most like answered are at the end of [threat-model.md](th
 | [g2-review-2.md](g2-review-2.md) | The second round of the G2 review, of revision `c65df3b`: a verification of round 1's fixes (all hold but R1-M3's, for full-project processors), 6 findings (1 medium, 2 low, 3 informational) and the resolution of each (PR #113). |
 | [g2-review-1.md](g2-review-1.md) | The first round of the G2 review, of revision `cae5472`: the pre-review's resolutions re-checked (four reopened), 24 findings (1 high, 4 medium, 12 low, 7 informational) with evidence and fixes, the resolution of each and the fix batches. |
 | [g2-pre-review-2026-10.md](g2-pre-review-2026-10.md) | A cryptography review of revision `d1b6d97` before sending: answers to the five questions, 19 findings (2 high, 7 medium, 6 low, 4 informational; G2-M7 found during the fixes) with evidence and fixes, and the resolution of each: 15 fixed, 1 noted for the next format version, 3 documented as limits, in eight batches (PRs #101 to #107). Batch 1 is YGG1 1.2 (below). |
-| [internal-review-2026-10.md](internal-review-2026-10.md) | Our own review of revision `a308485` before sending: every finding with its evidence and suggested fix, and the work package that fixes or documents it. |
+| [internal-review-2026-10.md](internal-review-2026-10.md) | Our own review of revision `a308485` before sending: every finding with its evidence and suggested fix, and the test that proves its fix or the limit that documents it. |
 | [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16, §18 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made), the honest limits as users are told them, and export (§18). |
 | [`docs/spec/yggdrasil-4-platform-specification.md`](../spec/yggdrasil-4-platform-specification.md) §4, §8, §9, §10, §14 | Product behaviour: the plaintext metadata the server keeps (§4), keys and recovery (§8), sign-in (§9), processors (§10), export (§14). |
 
 ### Changes to YGG1 since `specs-v1.0.0`: version 1.1 (`specs-v1.1.0`)
 
-YGG1 1.1 (WP-46 to WP-50) answers findings M2, H2, M3 and L20 of the internal review. It adds, without changing any version 1 layout (`git diff specs-v1.0.0 -- specs/ygg1` shows every line):
+YGG1 1.1 answers findings M2, H2, M3 and L20 of the internal review. It adds, without changing any version 1 layout (`git diff specs-v1.0.0 -- specs/ygg1` shows every line):
 
 - **Key modes by writer** (§2.3): members derive object keys, processors seal them; a reader refuses `sealed` on anything a member writes.
-- **Context-bound small objects, version 2** (§4.1) for entity metadata, annotation payloads, job logs and project-level text: the AAD binds the SHA-256 of the object's context (project; kind and parent row; target and task; job), and entity metadata carries a per-row revision readers keep. The version 1 functions of both implementations refuse these types (WP-50).
-- **Job parameters** (§4.2): keys derived from the epoch secret, and `parametersHash` an HMAC under that key instead of a plain SHA-256 (WP-50).
+- **Context-bound small objects, version 2** (§4.1) for entity metadata, annotation payloads, job logs and project-level text: the AAD binds the SHA-256 of the object's context (project; kind and parent row; target and task; job), and entity metadata carries a per-row revision readers keep. The version 1 functions of both implementations refuse these types.
+- **Job parameters** (§4.2): keys derived from the epoch secret, and `parametersHash` an HMAC under that key instead of a plain SHA-256.
 - **Bound purposes** (§6.1): `bound-object-key-grant` and `bound-epoch-key` end `info` with the project's log root, so grants and wraps made for the real project do not open for a processor shown a forged log.
 - **Processor output signatures** (§6.2, domain `"YGG1-OUT"`): every object a processor writes is signed with its registered Ed25519 key; members verify against the replayed log.
 - **Trust anchors** (§14.2): a processor replays the log against a root or an admin's key given out of band; trust on first use only by explicit opt-in.
-- **Bundle updates** (§11.5, WP-43, domain `"YGG1-BUNDLE"`): a change to an account's stored keys is signed by its identity.
+- **Bundle updates** (§11.5, domain `"YGG1-BUNDLE"`): a change to an account's stored keys is signed by its identity.
 - **Vectors:** `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json`, `output-signatures.json`, `log-anchors.json`, `parameters-hash.json` and `keys-bundle-updates.json`, checked in both languages. `small-objects.json` now uses version 1 types only (its 1.0 entries were context-bound types, which a 1.1 reader must refuse at version 1).
 - Earlier minor additions: the small-object types `project-text`, `trust-store`, `draft-store`, `index-cache` and `annotation-draft`, the client-side stores of §10.1–§10.4, and the `audit-reason` binding clarified.
 The contracts stay additive: new fields are optional in JSON Schema and required by YGG1 1.1's rules, so the release is `specs-v1.1.0` (`specs/README.md`, changelog).
 
 ### After `specs-v1.1.0`: contracts release 1.2.0
 
-The rest of Phase 1b added to YGG1 without changing any layout, AAD or purpose of 1.1 (`git diff specs-v1.1.0 specs-v1.2.0 -- specs/ygg1` shows every line). The contracts' changelog lists them under 1.2.0, to be tagged `specs-v1.2.0` on WP-78's merge commit `eadefdb`:
+The rest of Phase 1b added to YGG1 without changing any layout, AAD or purpose of 1.1 (`git diff specs-v1.1.0 specs-v1.2.0 -- specs/ygg1` shows every line). The contracts' changelog lists them under 1.2.0, to be tagged `specs-v1.2.0` on the merge commit `eadefdb`, which closed Phase 1b:
 
-- **Labelmap drafts** (§10.5, WP-51): local small objects of the type `labelmap-draft` under the derived key of the asset a mask will be uploaded as, so that one key seals a local small object before it seals that asset's container (the two AADs never coincide).
-- **Review drafts** (§10.6, WP-52): local small objects of the type `review-draft` under the reviewed annotation's derived key (a reason being typed, a verdict waiting to be sent).
-- **Export** (WP-54b; arch §18): the context-bound types `export-parameters` (an export's parameters, granted to the export worker) and `export-link` (the link token, and a protected link's code, sealed for the project's admins), both member-written with `derived` keys and bound to the project; an export's failure details and archive location are `job-log` objects bound to the export ID, signed by the export worker like a processor's. Export workers register with the processor record of §13.3 unchanged (entry `export`). New entries in `small-objects-v2.json` and `key-modes.json`, checked in both languages.
+- **Labelmap drafts** (§10.5): local small objects of the type `labelmap-draft` under the derived key of the asset a mask will be uploaded as, so that one key seals a local small object before it seals that asset's container (the two AADs never coincide).
+- **Review drafts** (§10.6): local small objects of the type `review-draft` under the reviewed annotation's derived key (a reason being typed, a verdict waiting to be sent).
+- **Export** (arch §18): the context-bound types `export-parameters` (an export's parameters, granted to the export worker) and `export-link` (the link token, and a protected link's code, sealed for the project's admins), both member-written with `derived` keys and bound to the project; an export's failure details and archive location are `job-log` objects bound to the export ID, signed by the export worker like a processor's. Export workers register with the processor record of §13.3 unchanged (entry `export`). New entries in `small-objects-v2.json` and `key-modes.json`, checked in both languages.
 - Outside YGG1: the export worker's API and the Yggdrasil Native Export (`specs/export/`), 2D labelmap grids and series of several volumes (`specs/geometry/volume-v1.md` §6, §7), and entity-metadata fields for multi-frame, multi-volume and radiograph orientation (`data/entity-meta-v1`).
 
 ### After the G2 pre-review: YGG1 1.2, contracts release 1.3.0
@@ -79,7 +79,7 @@ New vectors `statements.json`, version 2 entries in `output-signatures.json` and
 
 ## The revision under review
 
-Review one commit of `main`, named in the request: a commit of `main` whose CI is green, at or after the merge of the last batch of the pre-review fixes (PR #107). For the verification round of the first round's fixes, that is a commit at or after the merge of their last batch (PR #112), with the contracts release 1.4.0 (YGG1 1.3) tagged `specs-v1.4.0` on it by the owner, as below with the names changed. WP-78's merge commit is no longer the one to send: the fixes change the format (YGG1 1.2) and the code under review. The owner tags it, archives it and sends the tag, the commit hash and the archive, and tags the two contract releases (`specs/README.md`): `specs-v1.2.0` on WP-78's merge commit `eadefdb` (Phase 1b's contracts, the last commit before YGG1 1.2), and `specs-v1.3.0` on the reviewed commit:
+Review one commit of `main`, named in the request: a commit of `main` whose CI is green, at or after the merge of the last batch of the pre-review fixes (PR #107). For the verification round of the first round's fixes, that is a commit at or after the merge of their last batch (PR #112), with the contracts release 1.4.0 (YGG1 1.3) tagged `specs-v1.4.0` on it by the owner, as below with the names changed. The commit that closed Phase 1b (`eadefdb`) is no longer the one to send: the fixes change the format (YGG1 1.2) and the code under review. The owner tags it, archives it and sends the tag, the commit hash and the archive, and tags the two contract releases (`specs/README.md`): `specs-v1.2.0` on the merge commit `eadefdb` (Phase 1b's contracts, the last commit before YGG1 1.2), and `specs-v1.3.0` on the reviewed commit:
 
 ```bash
 git switch main && git pull
@@ -87,7 +87,7 @@ git log -1 --format='%H %s'               # the commit to review; check its CI i
 C=$(git rev-parse HEAD)
 git tag -s g2-review-1 -m "G2 review revision" "$C"   # signed tag on the reviewed commit
 git tag specs-v1.3.0 "$C"                 # the contracts release 1.3.0: YGG1 1.2 (specs/README.md, changelog)
-git tag specs-v1.2.0 eadefdb              # the contracts release 1.2.0: WP-78's merge commit
+git tag specs-v1.2.0 eadefdb              # the contracts release 1.2.0: Phase 1b's closing merge commit
 git push origin g2-review-1 specs-v1.3.0 specs-v1.2.0
 git archive --format=tar.gz --prefix=yggdrasil-g2-review-1/ g2-review-1 \
   > yggdrasil-g2-review-1.tar.gz

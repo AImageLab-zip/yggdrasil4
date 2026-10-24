@@ -1,5 +1,5 @@
 /**
- * Export from the web app (WP-54f, spec §14), with the hosting server's export worker the suite
+ * Export from the web app (spec §14), with the hosting server's export worker the suite
  * runs (`ygg-export-worker bundled`, playwright.config.ts):
  *
  * - an admin registers the bundled worker after reading what it means, chooses 2 of 4 patients,
@@ -11,7 +11,7 @@
  * - the project's audit view lists `export.operator-visible` for the bundled worker's exports;
  *   an institution-run worker, registered from its descriptor file and public keys, shows the
  *   other wording and its export has no such event;
- * - a protected link (owner decision on WP-54f): Replace link with a code; the link page asks
+ * - a protected link: Replace link with a code; the link page asks
  *   for it, refuses a wrong one and downloads with the right one; the curl command shown (the
  *   code in `X-Ygg-Link-Code`) downloads the same archive, and curl without it is refused;
  * - Revoke: the link page then says the link was revoked and the parts are gone from storage
@@ -397,7 +397,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     expect(archive.manifest.files.map((f) => f.path)).toEqual(
       expect.arrayContaining([...annotations, "dataset-card.md", "tables/tasks/lesion.csv"]),
     );
-    // The table and the card hold the selected task only (WP-54g).
+    // The table and the card hold the selected task only.
     expect(Object.keys(archive.tables)).toEqual(["tables/tasks/lesion.csv"]);
     const rows = archive.tables["tables/tasks/lesion.csv"] ?? [];
     expect(new Set(rows.map((row) => row.annotation))).toEqual(expected);

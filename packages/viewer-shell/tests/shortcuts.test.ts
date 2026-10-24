@@ -201,7 +201,7 @@ describe("UndoStack", () => {
     });
   });
 
-  test("merges a run of commands with the same merge key into one entry (WP-106)", () => {
+  test("merges a run of commands with the same merge key into one entry", () => {
     vi.useFakeTimers();
     try {
       const stack = new UndoStack();

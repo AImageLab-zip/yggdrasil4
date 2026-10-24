@@ -4,14 +4,14 @@
  * the old one at once; revoking stops a processor and cancels its open jobs; removing signs its
  * removal from the log, which for full-project access rotates the project key.
  *
- * Each registration's served descriptor is checked against the record an admin signed for it
- * (WP-48): a mismatch is shown as an alert, and such a processor cannot run.
+ * Each registration's served descriptor is checked against the record an admin signed for it:
+ * a mismatch is shown as an alert, and such a processor cannot run.
  *
  * Each processor shows its place in the chain in one line: the data it reads, its inputs' tasks
  * with the processors that write them (stacked processors, contracts 1.34.0), and what it
  * writes; an automatic one that reads annotations says what it waits for.
  *
- * Below them, the processors the installation's catalog offers (WP-79), which admins add to the
+ * Below them, the processors the installation's catalog offers, which admins add to the
  * manifest in the setup wizard's Processors step.
  */
 
@@ -131,7 +131,7 @@ const titleMessage = defineMessage<{ action: string; name: string }>({
 
 type Action = { kind: "token" | "revoke" | "remove"; processor: Processor };
 
-/** The installation's catalog (WP-79): what it offers, with a way to add it for admins. */
+/** The installation's catalog: what it offers, with a way to add it for admins. */
 function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
   const intl = useIntl();
   const offered = useQuery(offeredProcessorsQuery);

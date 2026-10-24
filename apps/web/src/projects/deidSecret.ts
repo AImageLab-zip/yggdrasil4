@@ -31,7 +31,7 @@ export async function deidSecret(
  * The secret, created first if the project has none (it needs `manifest.edit`). The project's
  * keys must be open. Creation is create-only (`POST`): when another admin created it meanwhile,
  * the server answers 409 `secret-exists` and this returns the stored secret instead, so every
- * uploader derives UIDs and date shifts from the same one (WP-53).
+ * uploader derives UIDs and date shifts from the same one.
  */
 export async function ensureDeidSecret(
   queryClient: QueryClient,

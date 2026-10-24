@@ -3,7 +3,7 @@ import { isAvi } from "./ingest.ts";
 
 const bytes = (text: string) => new Uint8Array([...text].map((c) => c.charCodeAt(0)));
 
-it("knows AVI videos by their RIFF form type or their name (WP-87)", () => {
+it("knows AVI videos by their RIFF form type or their name", () => {
   expect(isAvi("scope.bin", bytes("RIFF\u0000\u0001\u0000\u0000AVI LIST"))).toBe(true);
   expect(isAvi("SCOPE.AVI", new Uint8Array())).toBe(true);
   // A WAVE file is RIFF too, but no video.

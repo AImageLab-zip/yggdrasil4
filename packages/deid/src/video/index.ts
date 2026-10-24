@@ -1,4 +1,4 @@
-// Videos (WP-87): MP4 and WebM containers read for players, and de-identified for upload.
+// Videos: MP4 and WebM containers read for players, and de-identified for upload.
 export { av1Codec, avcCodec, hevcCodec } from "./codec.ts";
 export { boxes, deidentifyMp4, type Mp4Deid, mp4Track } from "./mp4.ts";
 export { type ByteSource, bufferSource } from "./source.ts";

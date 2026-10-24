@@ -54,7 +54,7 @@ function Patient({ initial }: { initial: PlanPatient }) {
   );
 }
 
-it("merges a series with one of another study of the patient (WP-106)", async () => {
+it("merges a series with one of another study of the patient", async () => {
   const [patient] = planFromScan([
     planSeries("ygg.volume@1", scanned("T1", "S1", [0, 1])),
     planSeries("ygg.volume@1", scanned("T1 PART2", "S2", [2, 3])),

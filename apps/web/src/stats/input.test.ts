@@ -117,7 +117,7 @@ describe("the statistics' input", () => {
     ).toBeUndefined();
   });
 
-  it("leaves out a revision its author did not sign (WP-107)", () => {
+  it("leaves out a revision its author did not sign", () => {
     const [grade] = tasks;
     const item = opened("grade", "ygg.classification.ordinal@1", { level: "g2" });
     expect(

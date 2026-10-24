@@ -1,6 +1,5 @@
 /**
- * The 2D image plugin's sample for the wizard's workspace preview (WP-73; declared by the plugin
- * since WP-106): a synthetic skin photo as a PNG, made in the page without a compressor.
+ * The 2D image plugin's sample for the wizard's workspace preview (declared by the plugin): a synthetic skin photo as a PNG, made in the page without a compressor.
  */
 import type { PreviewSeries } from "@yggdrasil/plugin-api";
 

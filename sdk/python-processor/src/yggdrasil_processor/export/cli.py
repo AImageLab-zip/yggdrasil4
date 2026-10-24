@@ -280,7 +280,7 @@ def _connection(parser: argparse.ArgumentParser) -> None:
 
 def plugin_descriptor(shipped: bytes) -> bytes:
     """The shipped descriptor with the formats of every installed exporter plugin added
-    (``yggdrasil.exporters``, WP-97), for an institution that installs its own."""
+    (``yggdrasil.exporters``), for an institution that installs its own."""
     from .plugins import discover
 
     document = json.loads(shipped)
@@ -376,7 +376,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "health":
             return _health(args, env)
         if args.command in ("bundled", "run"):
-            # Traces and metrics over OTLP/HTTP when set (WP-101, the `otel` extra).
+            # Traces and metrics over OTLP/HTTP when set (the `otel` extra).
             telemetry.configure(
                 service="ygg-export-worker",
                 version=__version__,

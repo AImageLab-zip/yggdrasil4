@@ -13,7 +13,7 @@ export const instanceQuery = queryOptions({
 });
 
 /**
- * The institution that runs this installation (`YGG_INSTITUTION_NAME`, WP-79), or null when it
+ * The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
  * names none: then the app names no institution, never AImageLab (the software's developer).
  */
 export function useInstitution(): string | null {

@@ -1,5 +1,5 @@
 /**
- * Shape editing (WP-59): relabelling a shape from its row in the task panel, cutting a hole into
+ * Shape editing: relabelling a shape from its row in the task panel, cutting a hole into
  * a polygon, and moving shapes without dragging (WCAG 2.5.7): a click on a handle and a click on
  * its destination, or the arrow keys. A reload keeps it all. Then the keyboard-only pass of
  * drawing (the drawing half of `a11y-routes.spec.ts`'s keyboard pass, which covers sign-in and

@@ -3,11 +3,11 @@
  * need a Blob or a URL for encoded bytes, which plaintext may never become (§4.7), so images go
  * through WebCodecs' `ImageDecoder`, which takes the ArrayBuffer itself. The decoded frame is
  * drawn on an OffscreenCanvas to read its pixels; canvases may hold plaintext. A canvas holds 8
- * bits per sample, so 16-bit PNGs are decoded by `png.ts` instead, at full depth (WP-68).
+ * bits per sample, so 16-bit PNGs are decoded by `png.ts` instead, at full depth.
  *
- * Where the browser has no `ImageDecoder` (WP-69), PNGs are decoded by `png.ts` and JPEGs by
+ * Where the browser has no `ImageDecoder`, PNGs are decoded by `png.ts` and JPEGs by
  * libjpeg-turbo, the WASM codec the DICOM image loader decodes JPEG Baseline frames with, in its
- * decode worker: the same pixels, still from memory. HEIC photos (WP-93) are decoded by libheif
+ * decode worker: the same pixels, still from memory. HEIC photos are decoded by libheif
  * (`@yggdrasil/deid/heic-decode`) in every browser.
  */
 import { getWebWorkerManager } from "@cornerstonejs/core";
@@ -30,7 +30,7 @@ export async function decodeImage(
   mediaType: string,
 ): Promise<DecodedImage> {
   if (mediaType === "image/png" && isPng16(bytes)) return decodePng16(bytes);
-  // HEIC (WP-93): libheif, with the picture's rotation, mirror and crop applied.
+  // HEIC: libheif, with the picture's rotation, mirror and crop applied.
   if (mediaType === "image/heic") {
     const { width, height, rgba } = await decodeHeic(bytes);
     return pixelsFromRgba(rgba, width, height);

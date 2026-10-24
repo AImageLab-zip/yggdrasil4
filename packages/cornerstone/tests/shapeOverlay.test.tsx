@@ -83,7 +83,7 @@ const polygonTool = {
   label: "Lesion",
 };
 
-describe("ShapeOverlay, shapes in progress (WP-52)", () => {
+describe("ShapeOverlay, shapes in progress", () => {
   it("hands each polygon vertex to the workspace as the shape in progress", () => {
     const sketch = vi.fn();
     const { element } = mount(layerWith({ tool: polygonTool, sketch }));
@@ -127,7 +127,7 @@ describe("ShapeOverlay, shapes in progress (WP-52)", () => {
   });
 });
 
-describe("ShapeOverlay, edits in progress (WP-52)", () => {
+describe("ShapeOverlay, edits in progress", () => {
   const point: Selector = {
     space: "patient-LPS",
     frameOfReference: "series",
@@ -173,7 +173,7 @@ describe("ShapeOverlay, edits in progress (WP-52)", () => {
   });
 });
 
-describe("ShapeOverlay, edits without dragging (WP-59)", () => {
+describe("ShapeOverlay, edits without dragging", () => {
   const box: Selector = {
     space: "patient-LPS",
     frameOfReference: "series",

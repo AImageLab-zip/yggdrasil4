@@ -1,4 +1,4 @@
-"""Dataset snapshots as project admins make, list, compare and delete them (WP-96, spec §14,
+"""Dataset snapshots as project admins make, list, compare and delete them (spec §14,
 architecture §33).
 
 A snapshot freezes a dataset release: the exact objects of the project and the revision of each

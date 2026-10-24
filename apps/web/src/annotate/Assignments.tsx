@@ -1,5 +1,5 @@
 /**
- * Task assignments (WP-81), on the Members page: for each task of the published manifest that
+ * Task assignments, on the Members page: for each task of the published manifest that
  * only assigned members annotate (`assignment: "assigned"`), the annotators an admin assigns.
  * A change is sent as soon as it is made (no Save button); a failed one is shown and the boxes
  * return to what the server holds.

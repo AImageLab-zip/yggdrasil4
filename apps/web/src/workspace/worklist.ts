@@ -1,5 +1,5 @@
 /**
- * The worklist's model (spec §12): the decrypted index (WP-19) as a patient → study → series tree,
+ * The worklist's model (spec §12): the decrypted index as a patient → study → series tree,
  * with each node's status. Site scoping is the server's: the index holds only the rows the member
  * may read.
  */

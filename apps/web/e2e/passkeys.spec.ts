@@ -91,7 +91,7 @@ test("a superadmin must register a passkey before anything else", async ({ page 
   await expect(page.locator('[data-guide="device"][data-current]')).toContainText("Passkey");
 });
 
-// WP-53: the Passkeys page used to register sign-in credentials only, while users believed the
+// The Passkeys page used to register sign-in credentials only, while users believed the
 // passkey also unlocked their keys.
 test("a passkey added on the Passkeys page unlocks the keys after a Lock", async ({ page }) => {
   await addVirtualAuthenticator(page);
@@ -159,7 +159,7 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   await notice.getByRole("link", { name: "Unlock your keys" }).click();
   await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
 
-  // WP-107: once the keys are unlocked, that passkey gains its key slot from the Passkeys page.
+  // Once the keys are unlocked, that passkey gains its key slot from the Passkeys page.
   await page.getByRole("button", { name: "Unlock with this device" }).click();
   await accountMenu(page, email, "Passkeys");
   const passkey = page.locator('[data-guide="passkey"]');

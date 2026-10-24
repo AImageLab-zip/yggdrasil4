@@ -1,8 +1,8 @@
 /**
  * What an upload learns of a series from its de-identified assets (specs/geometry/volume-v1.md):
  * the canonical geometry and volumes its metadata records, and each asset's identity, by which a
- * resumed upload recognises what it already stored (WP-71). Shared by the web app's upload
- * orchestrator and the `ygg` command line (WP-98).
+ * resumed upload recognises what it already stored. Shared by the web app's upload
+ * orchestrator and the `ygg` command line.
  */
 import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
 import { readVolumeLayout } from "@yggdrasil/cornerstone/volume-file";

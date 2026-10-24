@@ -1,4 +1,4 @@
-"""Ontology terms and attachments (WP-84): the new types' tasks publish, and an attachment's file
+"""Ontology terms and attachments: the new types' tasks publish, and an attachment's file
 is a derived asset filed under its target, a study or patient included. Relations were withdrawn
 (the owner's review, 16 October 2026): a manifest naming them no longer publishes."""
 

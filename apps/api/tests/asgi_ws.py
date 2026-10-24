@@ -1,5 +1,5 @@
 """An in-process WebSocket client of the app (the ASGI WebSocket protocol), for the interactive
-sessions' sockets (WP-86): the tests' HTTP clients cannot open WebSockets."""
+sessions' sockets: the tests' HTTP clients cannot open WebSockets."""
 
 import asyncio
 import json

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Picture decoding without WebCodecs' `ImageDecoder` (WP-69): PNGs of every colour type and bit
+ * Picture decoding without WebCodecs' `ImageDecoder`: PNGs of every colour type and bit
  * depth through `png.ts`, JPEGs through the DICOM image loader's decode worker (libjpeg-turbo),
  * never through a Blob, an `<img>` or a URL. jsdom has no `ImageDecoder`, as such browsers.
  */

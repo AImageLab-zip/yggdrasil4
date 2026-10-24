@@ -1,4 +1,4 @@
-"""Task assignments (WP-81): the members an admin assigned to a task whose manifest entry says
+"""Task assignments: the members an admin assigned to a task whose manifest entry says
 `assignment: "assigned"`. Only they annotate the task: the queue offers it to them alone, and
 the API refuses anyone else's new annotation of it. Each item still takes `readers` of them.
 

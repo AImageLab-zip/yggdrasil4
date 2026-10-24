@@ -19,7 +19,7 @@ dev-up: ## Start Postgres, RustFS and Mailpit, migrate, create and configure the
 dev-down: ## Stop the dev services (data volumes are kept)
 	$(COMPOSE) --profile s3-compat --profile garage down
 
-# The API's tests against another S3 implementation (WP-76): SeaweedFS from compose.dev.yml
+# The API's tests against another S3 implementation: SeaweedFS from compose.dev.yml
 # (profile s3-compat), with its dev-only key from deploy/seaweedfs/s3.json.
 S3_COMPAT_ENV := YGG_S3_ENDPOINT_URL=http://127.0.0.1:8333 YGG_S3_REGION=us-east-1 \
 	YGG_S3_BUCKET=ygg-s3compat YGG_S3_ACCESS_KEY_ID=ygg-dev-s3compat \

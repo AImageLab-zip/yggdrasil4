@@ -7,9 +7,9 @@ import descriptor from "../descriptor.json" with { type: "json" };
 import { ULTRASOUND_INGEST } from "./ingest.ts";
 
 /**
- * `ygg.ultrasound@1`: ultrasound stills and cine loops (spec §5, WP-89), from DICOM (Modality US,
+ * `ygg.ultrasound@1`: ultrasound stills and cine loops (spec §5), from DICOM (Modality US,
  * single and multi-frame) and MP4 or WebM. The cine player is the stack viewer with the video
- * player's bar (WP-87): a multi-frame instance plays at its Frame Time, and shapes inside a
+ * player's bar: a multi-frame instance plays at its Frame Time, and shapes inside a
  * calibrated ultrasound region measure in millimetres.
  */
 export const ultrasound: ModalityPlugin = {

@@ -596,7 +596,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         },
       }),
   });
-  // Videos (WP-87): the player's position for temporal fields, the frames it steps between.
+  // Videos: the player's position for temporal fields, the frames it steps between.
   const [player] = useState(() => new PlayerPosition());
   const [seek, setSeek] = useState<VideoLayer["seek"]>();
   const seriesId = series?.id;
@@ -627,7 +627,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     undo,
     media,
   });
-  // AI assist (WP-86): an interactive processor's proposals on the open series' tasks.
+  // AI assist: an interactive processor's proposals on the open series' tasks.
   const assist = useAiAssist({
     project,
     manifest,
@@ -637,7 +637,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     canWrite: canWrite && mode === "annotate",
     undo,
   });
-  // Dictation (WP-92): transcription processors on the open series' free-text tasks.
+  // Dictation: transcription processors on the open series' free-text tasks.
   const dictation = useDictationHost({
     project,
     manifest,
@@ -650,7 +650,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const shapeLayer = assist.shownShape
     ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
     : shapes.layer;
-  // Recordings (WP-91): the signal tasks' marks in the waveform viewer, its cursor for the panel.
+  // Recordings: the signal tasks' marks in the waveform viewer, its cursor for the panel.
   const signals = useWorkspaceSignals({
     session,
     manifest,
@@ -706,7 +706,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   }, [shapeArmed]);
 
   // A queue item offered for a region task: its first shape lacking the answer is selected once
-  // the item is open, so the answer's controls are on screen (WP-106).
+  // the item is open, so the answer's controls are on screen.
   const [selectPending, setSelectPending] = useState<string | null>(null);
   const { pending: pendingShapes, select: selectShape } = shapes;
   const selectedShape = shapes.layer.selected;

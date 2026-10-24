@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Orientation for AI agents. Short on purpose: the spec, the decisions and the plan live in `docs/`.
+Orientation for AI agents. Short on purpose: the spec and the decisions live in `docs/`.
 
 ## What this is
 
@@ -8,13 +8,12 @@ Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, pr
 
 | Read | For |
 | --- | --- |
-| [docs/status.md](docs/status.md) | What is open: known limits and the owner's actions |
 | [docs/architecture.md](docs/architecture.md) | Binding technical decisions and recorded deviations from the spec. Do not relitigate them |
 | [docs/spec/yggdrasil-4-platform-specification.md](docs/spec/yggdrasil-4-platform-specification.md) | Product behaviour (source of truth). Read only the sections your change touches |
 
 ## Workflow
 
-Every planned feature is built (Phases 0 to 2, 15 October 2026); the work packages and their plan are retired (git history keeps them). A change is one branch off `main`, `make check` (and the E2E specs it touches), and one PR, squash-merged once CI is green. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason; an item of `docs/status.md` that a change closes leaves the list.
+A change is one branch off `main`, `make check` (and the E2E specs it touches), and one PR, squash-merged once CI is green. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason.
 
 ## Layout
 
@@ -24,11 +23,11 @@ Every planned feature is built (Phases 0 to 2, 15 October 2026); the work packag
 | `apps/web` | React SPA (Vite), package `@yggdrasil/web` |
 | `apps/landing` | Landing page and docs (Astro + Starlight), package `@yggdrasil/landing` |
 | `apps/cli` | The `ygg` bulk-upload command line (TypeScript, compiled with Deno), package `@yggdrasil/cli` |
-| `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
-| `examples/plugin-template` | The template catalog plugin (`org.example.rating@1`, WP-103): one ES module built against the published plugin API (`packages/plugin-api`, versioned on its own) |
+| `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK |
+| `examples/plugin-template` | The template catalog plugin (`org.example.rating@1`): one ES module built against the published plugin API (`packages/plugin-api`, versioned on its own) |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
 | `deploy/` | `compose.dev.yml` (Postgres, RustFS, Mailpit; Garage in profile `garage`, SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.garage.yml` (Garage instead of RustFS), `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
-| `docs/` | Spec, architecture decisions, plan, spikes |
+| `docs/` | Spec, architecture decisions, security review, spikes |
 
 ## Commands
 
@@ -56,9 +55,9 @@ uv run ygg-admin restore-keys <email>        # put back the bundle and slots the
 YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT; test_export_worker.py: a 4 GiB export's peak RSS)
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py sdk/python-processor/tests/test_labelmap_interop.py   # the live TypeScript/Python check, failing without Node (as CI)
 YGG_TOTALSEG_CT=<public CT .nii.gz> pnpm --filter @yggdrasil/web exec playwright test e2e/totalsegmentator.spec.ts   # opt-in: the TotalSegmentator image (ygg-totalseg) on a real CT, proposal accepted (examples/totalsegmentator/README.md)
-uv run ygg-processor keygen|check|run|serve module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run/serve need --root <project root> (the register dialog shows it) or --tofu; serve answers interactive sessions (WP-86) with a handler (examples/region-grow; dictation, WP-92: examples/scripted-captions)
+uv run ygg-processor keygen|check|run|serve module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run/serve need --root <project root> (the register dialog shows it) or --tofu; serve answers interactive sessions with a handler (examples/region-grow; dictation: examples/scripted-captions)
 pnpm --filter @yggdrasil/plugin-template build   # the template catalog plugin's package in examples/plugin-template/dist (add both files in the console's Plugins section)
-uv run ygg-export-worker descriptor [--plugins]|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte; --plugins adds installed exporter plugins' formats, WP-97)
+uv run ygg-export-worker descriptor [--plugins]|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte; --plugins adds installed exporter plugins' formats)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin (after make seed); register prints the root
 deno run -A apps/cli/src/main.ts login|projects|upload …   # the `ygg` bulk-upload command line from source (--server http://localhost:5173; keys and kept uploads in YGG_CONFIG_DIR, default ~/.config/yggdrasil)
 cd apps/cli && deno task compile   # the standalone `ygg` binary in apps/cli/dist (E2E uses it with YGG_CLI_BINARY, else `deno run`)
@@ -84,7 +83,7 @@ Dev services listen on 127.0.0.1:
 - Garage (profile `garage`, `make test-garage`): S3 on 3910, admin API on 3913, bucket `ygg-garage`, its own key in `deploy/garage/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
-Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both, `--missing` adds a newer release's secrets; `.env.example` documents them); the hosting server's export worker runs by default (`YGG_EXPORT_WORKER_REPLICAS=0` turns it off); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
+Production: `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both, `--missing` adds a newer release's secrets; `.env.example` documents them); the hosting server's export worker runs by default (`YGG_EXPORT_WORKER_REPLICAS=0` turns it off); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
 
 ## Invariants
 
@@ -92,15 +91,15 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
   - In the browser, private keys live only in the crypto worker.
   - Plaintext lives only in memory: never in Blob, File, object URLs, Cache, localStorage or unencrypted IndexedDB.
   - The API never decrypts, exports included.
-  - **The one documented exception: export archives** (`docs/architecture.md` §18, from WP-54b). An export worker decrypts what an admin granted and stores a plain zip under the bucket's `exports/` prefix, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
+  - **The one documented exception: export archives** (`docs/architecture.md` §18). An export worker decrypts what an admin granted and stores a plain zip under the bucket's `exports/` prefix, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
 - **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry (work held in page memory registers `beforeLock` in `crypto/keys.ts` to reach its device draft before the keys lock). Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too. `pnpm --filter @yggdrasil/web test` fails on a message reading "Save", and the a11y sweep on a "Save" button; keepers of work in progress join `useAutosave` (`apps/web/src/autosave.ts`).
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
-- **Telemetry carries allowlisted attributes only** (WP-101, `docs/architecture.md` §7): spans and metrics through `yggdrasil_processor.telemetry.span` and `ygg_api.telemetry`, never a path, query, header, body, job argument, SQL statement or exception message; no auto-instrumentation libraries, FastAPI's native telemetry stays off.
+- **Telemetry carries allowlisted attributes only** (`docs/architecture.md` §7): spans and metrics through `yggdrasil_processor.telemetry.span` and `ygg_api.telemetry`, never a path, query, header, body, job argument, SQL statement or exception message; no auto-instrumentation libraries, FastAPI's native telemetry stays off.
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`). `@yggdrasil/crypto/testing` (pre-1.1 objects for regression tests) is never imported by application code (Biome's `noRestrictedImports` refuses it outside test files).
 - **Members' small objects are context-bound** (YGG1 1.1, `docs/architecture.md` §4.4): the worker's `sealSmall(projectId, { context, objectId, revision })`, derived keys only, never `sealed`; an `enc_meta` rewrite carries the stored revision + 1.
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files. Validate with `validate()` from `@yggdrasil/specs` (standalone code): never compile schemas at runtime, the CSP forbids `eval`.
 - **Alembic history is linear.** Never edit a migration that is already on `main`.
-- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json` (built-in plugins' components included) and lists the IDs `src/i18n/it.json` lacks, and `pnpm test` fails on missing, unused or stale IDs in either catalog, or an Italian message whose arguments or cases differ (WP-80; glossary in `docs/i18n-glossary.md`). Emails are translated in the module that sends them (`ygg_api.i18n.catalog`), the landing site in `apps/landing/src/i18n.ts` and `src/content/docs/it/`. UI voice is short, literal and technical.
+- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json` (built-in plugins' components included) and lists the IDs `src/i18n/it.json` lacks, and `pnpm test` fails on missing, unused or stale IDs in either catalog, or an Italian message whose arguments or cases differ (glossary in `docs/i18n-glossary.md`). Emails are translated in the module that sends them (`ygg_api.i18n.catalog`), the landing site in `apps/landing/src/i18n.ts` and `src/content/docs/it/`. UI voice is short, literal and technical.
 - **Layout is RTL-ready:** logical CSS only (`ms-`, `pe-`, `start-`, `text-start`, `inset-inline-*`); `node scripts/check-rtl.ts` (`make lint`) fails on a physical side unless the line ends with `rtl: physical`.
 - **Every page has a guide.** A page registers its tour with `usePageGuide` (`apps/web/src/guides/`; JSON tours in `guides/tours/`, their texts in `guides/messages.ts`). Tours point at `data-guide` anchors, so keep anchors stable; `tours.test.ts` fails on an anchor no source declares or an unknown message ID.
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
@@ -115,5 +114,6 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
 
 - **TypeScript:** strict mode, Biome formatting, named exports, no `any`. React components wrap React Aria for interactive controls.
 - **Python:** typed for `mypy --strict`, ruff, async database access. Errors are problem+json (raise `ProblemError`). Blocking I/O (boto3) runs in `asyncio.to_thread`. Enqueue jobs with `jobs.defer(session, task, …)` so they commit or roll back with the request.
+- **Docs, comments, commits and PRs never cite work packages (WP-xx);** say what the thing is.
 - **Commits:** subject `area: summary` (`viewer: …`, `cli: …`), always `git commit -s`. "Signed" means the DCO sign-off, not GPG.
 - **Library versions:** check the installed library's types and docs before using an API; versions are recent and APIs change.

@@ -1,6 +1,6 @@
 name: arm64
 
-# The smoke suite on linux/arm64 images (WP-76): the whole stack of deploy/compose.yml (its
+# The smoke suite on linux/arm64 images: the whole stack of deploy/compose.yml (its
 # third-party images' arm64 variants included) under QEMU, the browser and the test scripts
 # natively. Run by release.yml before publishing, and by hand. A GitHub-hosted runner, not the
 # self-hosted ones (vars.RUNNER): registering QEMU's binfmt handler is a change to the host's

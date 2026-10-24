@@ -1,4 +1,4 @@
-// TIFF and BigTIFF structure (WP-88): the image file directories of a whole-slide image, read
+// TIFF and BigTIFF structure: the image file directories of a whole-slide image, read
 // from memory or by ranges (an encrypted asset read chunk by chunk), without a TIFF library.
 import { DeidError } from "../errors.ts";
 import { type ByteSource, Reader } from "../video/source.ts";

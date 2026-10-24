@@ -11,7 +11,7 @@ For each target, at the descriptor's input level (patient, study or series):
   the complete, live derived assets those revisions reference.
 
 Each target must already have every annotation the descriptor requires. A processor of
-interaction mode `transcribe` (WP-92) reads nothing: its sessions only check their target. For
+interaction mode `transcribe` reads nothing: its sessions only check their target. For
 per-job access the triggering client grants exactly these objects' keys, each for the epoch of
 the object's current key (the epoch its `object-key-grant` binds, specs/ygg1 §6.1). Everything
 here reads plaintext columns only.
@@ -106,7 +106,7 @@ async def collect(
         raise ProblemError(422, "mixed-sites", "A job's targets must lie in one site.")
     [site] = sites
     if transcribes(descriptor):
-        # A transcription session (WP-92) hears the member's voice and reads nothing of the
+        # A transcription session hears the member's voice and reads nothing of the
         # project: the target only says where the member works (its site, the audit).
         return site, []
 

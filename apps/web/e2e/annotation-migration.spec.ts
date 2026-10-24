@@ -5,7 +5,7 @@ import { expectNoViolations } from "./axe.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
 import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
-// Annotation migration on manifest edits (WP-95): on a project with seed-demo's manifest, the admin
+// Annotation migration on manifest edits: on a project with seed-demo's manifest, the admin
 // removes the Sex option "Male" by mapping it to a new option, and a Landmarks label in use by
 // archiving its annotation; one publication migrates the answers and archives the annotation,
 // which the Archive page then shows. (A fresh project, not seed-demo itself: other specs, run in

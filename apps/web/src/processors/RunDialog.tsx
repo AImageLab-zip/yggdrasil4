@@ -6,7 +6,7 @@
  *
  * Before the member confirms, the dialog shows what the job will receive (`jobScope`): the
  * inputs counted by kind, each verified in the worker to lie inside the target, and how many
- * listed objects did not verify and are left out (WP-49).
+ * listed objects did not verify and are left out.
  *
  * Only processors whose served descriptor checks against the record an admin signed are offered,
  * and their names, triggers, levels, modalities and parameters come from that verified

@@ -24,16 +24,16 @@ apply. Every request checks, in order:
   single-part export answers its index too to a request that accepts ``application/json`` (or
   ``?format=json``), so a link page can show it.
 - a browser's navigation (``Accept`` naming ``text/html``, no ``format``) answers 303 to the
-  web app's **link page**, ``/download#<token>`` (WP-54f), which reads the JSON index and shows
+  web app's **link page**, ``/download#<token>``, which reads the JSON index and shows
   the parts, their SHA-256s, the expiry and the curl commands; command-line tools (``Accept:
   */*``) keep the redirect to the download. A part link (``/x/{token}/{n}``) always downloads.
-- ``?format=txt`` answers the **URL list**, for curl without a browser or JSON tools (owner
-  decision on WP-54c): one absolute URL per line and part, ``{app}/x/{token}/{n}/{file name}``,
+- ``?format=txt`` answers the **URL list**, for curl without a browser or JSON tools (an owner
+  decision): one absolute URL per line and part, ``{app}/x/{token}/{n}/{file name}``,
   so ``curl -L --remote-name-all $(curl -s '<link>?format=txt')`` saves every part under its
   file name (``export-{export id}-part-NNNN.zip``). ``/x/{token}/{n}/{file name}`` answers as
   ``/x/{token}/{n}`` does; the name is only for clients that name files after the URL.
 
-**Protected links** (owner decision on WP-54f): the admin may protect a link with a **code**
+**Protected links** (an owner decision): the admin may protect a link with a **code**
 the downloader must also give, in the ``X-Ygg-Link-Code`` header (never in the URL, so it
 reaches no access log). The code is made in the admin's browser: 20 characters of Crockford's
 base32 (100 random bits), shown in four groups of five; the server refuses any other shape, so

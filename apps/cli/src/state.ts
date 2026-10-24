@@ -29,7 +29,7 @@ export interface RunSnapshot {
   readonly assetIds: readonly (readonly [string, string])[];
   readonly pending: readonly (readonly [string, string])[];
   readonly uploaded: readonly (readonly [string, UploadedSeriesRows])[];
-  /** Absent in uploads kept before WP-106's re-upload matching reached the command line. */
+  /** Absent in uploads kept before re-upload matching reached the command line. */
   readonly adopted?: readonly string[];
 }
 

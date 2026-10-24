@@ -1,5 +1,5 @@
 /**
- * "Announce a terms change" (WP-107): the notice the terms of use promise, emailed by the
+ * "Announce a terms change": the notice the terms of use promise, emailed by the
  * platform to every project's admins at least 30 days before the change applies (sooner only
  * when the law requires it). The summary is instance text, never patient data.
  */

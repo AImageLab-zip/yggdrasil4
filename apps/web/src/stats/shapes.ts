@@ -1,10 +1,10 @@
 /**
- * Overlap of two readers' shapes (WP-82): each reader's boxes and polygons of one label on one
+ * Overlap of two readers' shapes: each reader's boxes and polygons of one label on one
  * target, as a union, compared by area. Shapes lie in planes (a frame of an image, a slice of a
  * volume); each plane is sampled on a grid over both readers' shapes there, fine enough (256
  * cells on its longer side) that the Dice and IoU it gives are within about a percent. Points
  * have no area and are left out; a box spanning several slices counts on each whole slice. Regions
- * of a surface mesh (WP-90) are compared by their vertices: the size of a reader's union of vertex
+ * of a surface mesh are compared by their vertices: the size of a reader's union of vertex
  * sets, and of both readers' intersection.
  */
 import type { Selector } from "@yggdrasil/specs";
@@ -26,7 +26,7 @@ const MAX_SLICES = 1024;
 export function planesOf(selector: Selector): [string, Flat][] {
   const geometry = selector.geometry;
   if (geometry?.type === "Ellipse" || geometry?.type === "OrientedBox") {
-    // Compared as the polygon of their outline (WP-83); lines have no area, like points.
+    // Compared as the polygon of their outline; lines have no area, like points.
     return planesOf({
       ...selector,
       geometry: { type: "Polygon", coordinates: [outlineOf(geometry)] },
@@ -34,7 +34,7 @@ export function planesOf(selector: Selector): [string, Flat][] {
   }
   if (!geometry || geometry.type === "Point" || selector.space === "mesh") return [];
   if (selector.space === "pixel" || selector.space === "slide") {
-    // A slide's shapes lie in the level-0 pixels of their plane (one, but for stacks; WP-88).
+    // A slide's shapes lie in the level-0 pixels of their plane (one, but for stacks).
     const plane =
       selector.space === "slide" ? `slide:${selector.plane ?? 0}` : `pixel:${selector.frame ?? 0}`;
     if (geometry.type === "Box") {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:export:api:manifest-version:1",
   "title": "ExportManifestVersion",
-  "description": "`GET /v1/processors/{processorId}/exports/{exportId}/manifests/{version}?lease=` (WP-54d): a published manifest version of the export's project, which the worker copies into the archive (`project/manifest-v{n}.json`) when an exported annotation names it. The same shape as the processor context's `manifest`.",
+  "description": "`GET /v1/processors/{processorId}/exports/{exportId}/manifests/{version}?lease=`: a published manifest version of the export's project, which the worker copies into the archive (`project/manifest-v{n}.json`) when an exported annotation names it. The same shape as the processor context's `manifest`.",
   "type": "object",
   "required": ["version", "document"],
   "properties": {

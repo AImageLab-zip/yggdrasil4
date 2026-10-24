@@ -1,4 +1,4 @@
-"""Interactive sessions (WP-86, `specs/processor/api-v1.md` §6): session jobs, the member's and
+"""Interactive sessions (`specs/processor/api-v1.md` §6): session jobs, the member's and
 the processor's WebSockets, the relay between them, how sessions end, and their expiry.
 
 The sockets are driven in-process through the ASGI WebSocket protocol (``Socket``): the relay
@@ -311,7 +311,7 @@ async def test_sessions_never_requeue(interactive: tuple[Bench, Proc]) -> None:
 
 
 def test_the_published_descriptors_are_valid() -> None:
-    """`processors/*/descriptor.json` (WP-86, WP-92, WP-93): what installations offer validates;
+    """`processors/*/descriptor.json`: what installations offer validates;
     those with sessions are interactive."""
     check = contracts.validator("urn:ygg:schema:processor:descriptor:1")
     found = sorted((contracts.REPOSITORY / "processors").glob("*/descriptor.json"))
@@ -354,7 +354,7 @@ async def test_transcription_sessions_read_nothing_and_voice_is_audited(
     app: FastAPI,
     bench: Bench,  # noqa: F811
 ) -> None:
-    """WP-92: a `transcribe` session has no inputs, so no grants; a manifest that turns keeping
+    """A `transcribe` session has no inputs, so no grants; a manifest that turns keeping
     readers' voices on or off is audited (`manifest.voice-audio`), one that keeps it is not."""
 
     async def publish(version: int, voice: str | None) -> None:

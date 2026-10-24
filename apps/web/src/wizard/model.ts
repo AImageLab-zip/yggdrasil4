@@ -49,11 +49,11 @@ export interface DraftTask extends DraftField {
   readers?: number;
   review?: "none" | "reviewer" | "adjudicator";
   autoAccept?: boolean;
-  /** Multiple annotators (WP-81). */
+  /** Multiple annotators. */
   assignment?: "open" | "assigned";
   independent?: boolean;
   consensus?: ConsensusRule;
-  /** Annotation frame rate on videos (WP-87). */
+  /** Annotation frame rate on videos. */
   frameRate?: number;
 }
 

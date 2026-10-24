@@ -1,5 +1,5 @@
 /**
- * Volume viewing (WP-24): series uploaded through the real ingest open as volumes in the MPR
+ * Volume viewing: series uploaded through the real ingest open as volumes in the MPR
  * layout, under the strict Content Security Policy and without plaintext Blobs.
  *
  * - The orientation phantom (one marker 35 mm to the patient's right, one anterior, one

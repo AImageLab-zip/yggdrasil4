@@ -2,7 +2,7 @@
 
 The endpoint is protected: it answers only a `Authorization: Bearer <YGG_METRICS_TOKEN>`
 request, and 404 while no token is configured. Deployments should also keep it off the public
-network (WP-36).
+network.
 
 Two kinds of metrics:
 

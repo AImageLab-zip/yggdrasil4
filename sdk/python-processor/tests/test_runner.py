@@ -122,7 +122,7 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
 
 
 def test_every_output_is_signed(tmp_path: Path) -> None:
-    """Review finding M2 (WP-49): a sealed key proves nothing about its writer, so every output
+    """Review finding M2: a sealed key proves nothing about its writer, so every output
     (asset, result payload, log line, failure details) carries the processor's signature
     (specs/ygg1 §6.2), which verifies under the key its `processor` record registered."""
     fake = FakeApi()
@@ -193,7 +193,7 @@ def test_every_output_is_signed(tmp_path: Path) -> None:
 
 
 def test_uploads_send_the_bound_headers(tmp_path: Path) -> None:
-    """A single PUT's URL signs the type and the container's SHA-256 (WP-39): the runner sends
+    """A single PUT's URL signs the type and the container's SHA-256: the runner sends
     the headers its slot lists, and storage refuses the PUT without them."""
     fake = FakeApi()
     fake.add_job(b"voxels" * 100)
@@ -502,7 +502,7 @@ def forged(real: FakeApi) -> FakeApi:
 
 
 def test_a_forged_log_at_first_contact(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """The review's PoC (H2). Before WP-48 the runner pinned the forged root on first contact,
+    """The review's PoC (H2). Before the fix, the runner pinned the forged root on first contact,
     opened the real member's grants and sealed the outputs to the operator's epoch key."""
     real = FakeApi()
     job = real.add_job(b"abc")
@@ -571,7 +571,7 @@ def test_the_state_directory(tmp_path: Path) -> None:
 
 def test_member_rows_with_a_sealed_key_are_refused(tmp_path: Path) -> None:
     """Members write patients, studies and series with derived keys (specs/ygg1 §2.3): a lease
-    that hands a full-project processor a `sealed` key for one is refused (WP-47 follow-up)."""
+    that hands a full-project processor a `sealed` key for one is refused."""
     fake = FakeApi(access="full-project")
     job = fake.add_job(b"abc")
     series = next(o for o in fake.queue[-1]["objects"] if o["kind"] == "series")
@@ -798,7 +798,7 @@ def test_a_processors_sealed_input_needs_its_signature(tmp_path: Path) -> None:
             assert ("without its signature" if case == "unsigned" else "signed it") in message
 
 
-# --- Signed inputs under per-job access (WP-107; threat-model limit 20) -------------------------
+# --- Signed inputs under per-job access (threat-model limit 20) -------------------------
 
 
 @pytest.mark.parametrize("case", ["unsigned", "no-sealed-key", "forged", "signed"])
@@ -876,7 +876,7 @@ def test_a_granted_processor_output_needs_its_signature(tmp_path: Path, case: st
 def test_a_members_annotation_input_needs_its_authors_signature(
     tmp_path: Path, access: str, case: str
 ) -> None:
-    """WP-100's follow-up, done in WP-107: a member's annotation among a job's inputs must carry
+    """A member's annotation among a job's inputs must carry
     its writer's annotation signature (YGG1 1.7 §6.5), verified against the replayed log, so a
     server cannot pass one of its own, or another member's, off as this author's."""
     fake = FakeApi(access=access)

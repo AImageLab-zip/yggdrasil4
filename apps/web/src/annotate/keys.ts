@@ -5,7 +5,7 @@
 import type { ShapeKind } from "@yggdrasil/plugin-api";
 import type { BrushMode } from "@yggdrasil/viewer-shell";
 
-/** Arming the drawing tool of the first geometry task on screen of that kind (WP-83: by kind). */
+/** Arming the drawing tool of the first geometry task on screen of that kind. */
 export const TOOL_KEYS: Readonly<Record<ShapeKind, string>> = {
   point: "p",
   box: "o",
@@ -25,7 +25,7 @@ export const TOOL_KEYS: Readonly<Record<ShapeKind, string>> = {
 /** The kinds in the order their keys are listed. */
 export const TOOL_KINDS = Object.keys(TOOL_KEYS) as ShapeKind[];
 
-/** Arming the hole tool on the selected polygon (WP-59). */
+/** Arming the hole tool on the selected polygon. */
 export const HOLE_KEY = "shift+g";
 
 /** The brush modes of labelmap tasks. */

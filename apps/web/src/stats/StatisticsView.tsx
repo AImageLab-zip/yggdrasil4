@@ -1,5 +1,5 @@
 /**
- * The statistics page's content (WP-82): filters, the dataset's figures, and per task its
+ * The statistics page's content: filters, the dataset's figures, and per task its
  * progress, the agreement between its readers and each reader's figures. Everything is computed
  * here, in the browser, from what this member can decrypt; the statistics worker does the
  * counting, and nothing computed is sent to the server.
@@ -387,7 +387,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     const entry = labelmapTasks(manifest, registry).get(taskId);
     const all = annotations.data ?? [];
     if (!entry || !worker.current) return;
-    // Masks of video frames (WP-87) are compared frame by frame.
+    // Masks of video frames are compared frame by frame.
     const targets = new Map<
       string,
       { target: OpenedAnnotation["row"]["target"]; frame: number | undefined }

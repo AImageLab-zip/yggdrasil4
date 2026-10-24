@@ -521,7 +521,7 @@ describe("enhanced multi-frame DICOM (volume-v1 §3)", () => {
   });
 });
 
-describe("more formats (WP-68)", () => {
+describe("more formats", () => {
   const nhdr = (lines: readonly string[]) =>
     ascii(
       `${["NRRD0004", "type: uchar", "dimension: 3", "sizes: 2 2 2", "space: left-posterior-superior", "space directions: (1,0,0) (0,1,0) (0,0,1)", ...lines].join("\n")}\n`,
@@ -547,7 +547,7 @@ describe("more formats (WP-68)", () => {
       "P2/listed.nhdr",
       concat([nhdr(["encoding: raw", "data file: LIST"]), ascii("a.dat\nb.bin\n")]),
     ),
-    // A LIST names files of any extension (WP-106); a file no header names is refused.
+    // A LIST names files of any extension; a file no header names is refused.
     file("P2/a.dat", voxels.subarray(0, 4)),
     file("P2/b.bin", voxels.subarray(4)),
     file("P2/stray.dat", voxels.subarray(4)),
@@ -596,7 +596,7 @@ describe("more formats (WP-68)", () => {
   });
 });
 
-describe("header-only review of volume files (WP-106)", () => {
+describe("header-only review of volume files", () => {
   it("lists what de-identifying a pair, a detached header and hex data changes", async () => {
     const nhdr = (lines: readonly string[]) =>
       ascii(
@@ -636,7 +636,7 @@ describe("header-only review of volume files (WP-106)", () => {
   });
 });
 
-describe("radiographs (WP-68)", () => {
+describe("radiographs", () => {
   it("records Patient Orientation for viewers' orientation letters", async () => {
     const pipeline = createIngest({ formats: ["dicom"], dicomModalities: ["DX"] });
     const xray: ManifestModality = { id: "xray", plugin: "ygg.image2d@1", formats: ["dicom"] };
@@ -665,7 +665,7 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-describe("whole-slide images (WP-88)", () => {
+describe("whole-slide images", () => {
   const slideFile = (name: string) =>
     new Uint8Array(readFileSync(new URL(`../../deid/tests/slide/dicom/${name}`, import.meta.url)));
   const pathology: ManifestModality = {
@@ -708,7 +708,7 @@ describe("whole-slide images (WP-88)", () => {
   });
 });
 
-describe("ultrasound (WP-89)", () => {
+describe("ultrasound", () => {
   const abdomen: ManifestModality = {
     id: "abdomen-us",
     plugin: "ygg.ultrasound@1",
@@ -787,7 +787,7 @@ describe("ultrasound (WP-89)", () => {
   });
 });
 
-describe("surface meshes (WP-90)", () => {
+describe("surface meshes", () => {
   const dental: ManifestModality = {
     id: "scan",
     plugin: "ygg.mesh@1",
@@ -848,7 +848,7 @@ describe("surface meshes (WP-90)", () => {
   });
 });
 
-describe("signals (WP-91)", () => {
+describe("signals", () => {
   const ecg: ManifestModality = {
     id: "ecg",
     plugin: "ygg.signal@1",
@@ -947,7 +947,7 @@ describe("signals (WP-91)", () => {
   });
 });
 
-describe("pixel privacy tools (WP-93)", () => {
+describe("pixel privacy tools", () => {
   const entries: ManifestModality[] = [
     { id: "us", plugin: "ygg.ultrasound@1", formats: ["dicom"], deid: { profile: "ps3.15-basic" } },
     {

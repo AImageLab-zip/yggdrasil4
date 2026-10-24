@@ -6,15 +6,15 @@ import { TOOL } from "./tool.ts";
 
 /**
  * The version of this library's implementation of its profiles. Increase it when the same input,
- * profile, options and standard edition give a different result in any format (2: WP-41, sequences
- * replaced as a whole and unlisted identifying attributes removed; 3: WP-42, NRRD headers and
- * text data written again, JPEG and PNG allowlists tightened, Clean Descriptors matching more;
- * 4: WP-68, NRRD hex data written as raw bytes, NIfTI pairs and multi-file NRRD joined; 5: WP-72,
- * the text of sequences an option cleans is cleaned rather than removed, and free text that stays
- * is always listed for review; 6: WP-88, a DICOM file's Extended Offset Table removed, since the
- * writer lays its fragments out anew; 7: WP-91, the coded channel sources and sensitivity units of
- * DICOM waveforms kept; 8: WP-106, a decimal or integer string kept from a private value read as
- * UN written as the text it was, and attribute tags read as UN kept).
+ * profile, options and standard edition give a different result in any format (2: sequences
+ * replaced as a whole and unlisted identifying attributes removed; 3: NRRD headers and text data
+ * written again, JPEG and PNG allowlists tightened, Clean Descriptors matching more; 4: NRRD hex
+ * data written as raw bytes, NIfTI pairs and multi-file NRRD joined; 5: the text of sequences an
+ * option cleans is cleaned rather than removed, and free text that stays is always listed for
+ * review; 6: a DICOM file's Extended Offset Table removed, since the writer lays its fragments out
+ * anew; 7: the coded channel sources and sensitivity units of DICOM waveforms kept; 8: a decimal
+ * or integer string kept from a private value read as UN written as the text it was, and attribute
+ * tags read as UN kept).
  */
 export const PROFILE_VERSION = 8;
 

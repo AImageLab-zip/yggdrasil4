@@ -1,5 +1,5 @@
 /**
- * The statistics page's figures (WP-82), computed from plain data the page prepared
+ * The statistics page's figures, computed from plain data the page prepared
  * (`input.ts`): the dataset's counts, each task's progress, the agreement between readers and
  * each reader's figures, under the page's filters. Pure and synchronous apart from progress
  * reports, so it runs in the statistics worker (`stats.worker.ts`) and in unit tests alike.
@@ -276,7 +276,7 @@ function targetsOf(task: StatsTask, rows: DatasetRows, filters: Filters): number
   return null;
 }
 
-/** A consensus value of answers by `rule`, as the types compute it (WP-81). */
+/** A consensus value of answers by `rule`, as the types compute it. */
 function consensusValue(
   task: StatsTask,
   values: readonly (string | number | readonly string[])[],

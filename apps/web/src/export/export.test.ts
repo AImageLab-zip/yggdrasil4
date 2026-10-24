@@ -411,7 +411,7 @@ describe("who runs a worker (R1-L1)", () => {
   });
 });
 
-describe("drafts being created (WP-107)", () => {
+describe("drafts being created", () => {
   it("tells a draft another tab is filling from an interrupted one", async () => {
     const { draftInProgress, DRAFT_ACTIVE_MS } = await import("./api.ts");
     const now = Date.parse("2026-10-14T12:00:00Z");

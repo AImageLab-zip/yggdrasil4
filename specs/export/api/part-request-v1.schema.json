@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:export:api:part-request:1",
   "title": "ExportPartRequest",
-  "description": "`POST /v1/processors/{processorId}/exports/{exportId}/parts` (WP-54c, `host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}/parts` (`host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.",
   "type": "object",
   "required": ["lease", "part", "chunk", "size", "sha256"],
   "properties": {

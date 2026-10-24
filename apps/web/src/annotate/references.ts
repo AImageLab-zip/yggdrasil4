@@ -1,5 +1,5 @@
 /**
- * The task panel's services for attachments (WP-84, `useAnnotationServices` in
+ * The task panel's services for attachments (`useAnnotationServices` in
  * `@yggdrasil/plugin-api`): the storage of attached files as encrypted derived assets filed under
  * their target (a series, or a study or patient: architecture §22).
  */
@@ -53,7 +53,7 @@ export async function attachFile(
 
 /**
  * Encrypts `plaintext` on this device and stores it as a derived asset (format `attachment`)
- * filed under `parent`; returns its ID. Attachments (WP-84) and dictation recordings (WP-92)
+ * filed under `parent`; returns its ID. Attachments and dictation recordings
  * are stored so. A key epoch that changed meanwhile is fetched and the bytes sealed again under
  * a new asset ID. Errors are problem slugs for the reader.
  */

@@ -15,7 +15,7 @@ export interface LabelmapDraftHeader {
   readonly bases: readonly (string | null)[];
   readonly savedAt: string;
   readonly derivedFrom?: readonly string[];
-  /** The video frame of a frame's mask (WP-87). */
+  /** The video frame of a frame's mask. */
   readonly frame?: number;
 }
 

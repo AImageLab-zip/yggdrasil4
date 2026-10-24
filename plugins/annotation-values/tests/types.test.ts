@@ -44,7 +44,7 @@ describe("free text", () => {
   });
 });
 
-describe("consensus (WP-81)", () => {
+describe("consensus", () => {
   const of = (...values: number[]) => values.map((value) => ({ value }));
 
   it("takes the median, the mean or the majority of numbers", () => {
@@ -66,7 +66,7 @@ describe("consensus (WP-81)", () => {
   });
 });
 
-describe("agreement (WP-82)", () => {
+describe("agreement", () => {
   it("compares numbers on an interval scale, free text not at all", () => {
     expect(numberValue.agreement?.scale).toBe("interval");
     expect(numberValue.agreement?.value({ value: 4.5 })).toBe(4.5);

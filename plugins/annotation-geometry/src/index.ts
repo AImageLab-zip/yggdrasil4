@@ -47,7 +47,7 @@ export { LabelsConfigEditor, LabelsEditor, type LabelsEditorProps } from "./Labe
 
 /**
  * How a labelled shape is drawn: one label per annotation, coloured as its config says, with what
- * the viewer measured on it (WP-83). `positions` checks the lines of a `LineString` (its
+ * the viewer measured on it. `positions` checks the lines of a `LineString` (its
  * positions) or `MultiLineString` (each line's, and how many lines).
  */
 const drawn = (
@@ -150,7 +150,7 @@ export const polygon: AnnotationTypePlugin<GeometryPolygonBody, GeometryPolygonC
   guidelines: itemGuidelines("labels"),
 };
 
-/** `ygg.geometry.line@1`: labelled lines, measured by their length (WP-83). */
+/** `ygg.geometry.line@1`: labelled lines, measured by their length. */
 export const line: AnnotationTypePlugin<GeometryLineBody, GeometryLineConfig> = {
   ...labelled,
   id: "ygg.geometry.line",
@@ -272,7 +272,7 @@ export const orientedBox: AnnotationTypePlugin<GeometryOrientedBoxBody, Geometry
   };
 
 /**
- * `ygg.geometry.mesh-region@1`: labelled regions of a surface mesh (WP-90), each a set of its
+ * `ygg.geometry.mesh-region@1`: labelled regions of a surface mesh, each a set of its
  * vertices painted in the mesh viewer.
  */
 export const meshRegion: AnnotationTypePlugin<GeometryMeshRegionBody, GeometryMeshRegionConfig> = {
@@ -310,7 +310,7 @@ export const geometryTypes = [
   meshRegion,
 ] as const;
 
-/** The types WP-83 added: measurements and the remaining shapes. */
+/** The measurement types: measurements and the remaining shapes. */
 export const measurementTypes = [
   line,
   polyline,

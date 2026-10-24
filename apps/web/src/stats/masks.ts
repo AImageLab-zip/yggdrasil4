@@ -1,6 +1,6 @@
 /**
- * Mask agreement (WP-82): the readers' masks of a labelmap task on one target, read and mapped to
- * the task's labels as a consensus maps them (WP-81), then compared label by label. Masks are
+ * Mask agreement: the readers' masks of a labelmap task on one target, read and mapped to
+ * the task's labels as a consensus maps them, then compared label by label. Masks are
  * read only on request (each is an encrypted asset to download and decrypt); the overlaps are
  * counted in the statistics worker.
  */

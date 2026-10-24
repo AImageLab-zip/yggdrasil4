@@ -1,5 +1,5 @@
 /**
- * Supply-chain rules for `.github/workflows/*.yml` (review finding L16, WP-45), checked by
+ * Supply-chain rules for `.github/workflows/*.yml` (review finding L16), checked by
  * `make lint` and the `security` workflow next to actionlint:
  *
  * - every workflow has top-level `permissions` that grant nothing beyond reading; a job that

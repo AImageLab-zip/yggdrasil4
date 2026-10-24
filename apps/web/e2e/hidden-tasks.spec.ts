@@ -1,5 +1,5 @@
 /**
- * Drafts of tasks hidden by show-if (spec §6, WP-62): a reader answers a task that a condition
+ * Drafts of tasks hidden by show-if (spec §6): a reader answers a task that a condition
  * reveals, then changes the answer the condition reads, which hides it. Submitting the section
  * deletes the hidden task's draft, so only the visible answers stay, submitted.
  */

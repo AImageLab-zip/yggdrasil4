@@ -120,7 +120,7 @@ export interface ShapeTaskFieldProps {
   /** Digits pick this task's labels. */
   active: boolean;
   text: (name: Name) => string;
-  /** The selected shape's region-level tasks, shown under it (WP-55). */
+  /** The selected shape's region-level tasks, shown under it. */
   region?: ReactNode;
 }
 

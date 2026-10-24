@@ -49,14 +49,14 @@ export interface ExportForm {
   readonly tasks: Readonly<Record<string, readonly string[] | null>>;
   /** Statuses taken; `null`: every status. */
   readonly statuses: readonly AnnotationStatus[] | null;
-  /** Archived annotations of the tasks taken too (WP-95); absent in forms kept before. */
+  /** Archived annotations of the tasks taken too; absent in forms kept before. */
   readonly archived?: boolean;
   /** Chosen patient, study and series IDs. */
   readonly chosen: readonly string[];
   readonly filters: Filters;
   /** A draft export whose creation was interrupted. */
   readonly pending: PendingExport | null;
-  /** A dataset snapshot to export instead of the selection (WP-96); absent in older forms. */
+  /** A dataset snapshot to export instead of the selection; absent in older forms. */
   readonly snapshot?: string | null;
 }
 

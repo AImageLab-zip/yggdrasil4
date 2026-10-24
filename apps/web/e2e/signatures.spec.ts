@@ -1,5 +1,5 @@
 /**
- * Annotation signatures (WP-100, YGG1 1.7 §6.5): every member's revision is signed by whoever
+ * Annotation signatures (YGG1 1.7 §6.5): every member's revision is signed by whoever
  * wrote it. Two annotators each answer one patient; the operator then changes, in the database,
  * who the second answer belongs to, naming the first annotator. In review mode the admin sees the
  * honest answer as it is, and the forged one marked "Author not verified", which cannot be

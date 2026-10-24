@@ -1,4 +1,4 @@
-"""Shapes on whole-slide images as GeoJSON (``specs/export/native-v1.md`` §10, WP-88).
+"""Shapes on whole-slide images as GeoJSON (``specs/export/native-v1.md`` §10).
 
 One FeatureCollection per task, slide and reader, as pathology tools (QuPath, for one) import
 them: coordinates are level-0 pixels with the origin at the top-left *corner* of the slide (a

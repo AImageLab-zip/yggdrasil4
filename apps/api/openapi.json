@@ -1226,7 +1226,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a mask of a video (WP-87), required there: the zero-based frame its payload's `pixel`\nselector names. A reader keeps one such mask per task, target and frame.",
+            "description": "For a mask of a video, required there: the zero-based frame its payload's `pixel`\nselector names. A reader keeps one such mask per task, target and frame.",
             "title": "Frame"
           },
           "id": {
@@ -1342,7 +1342,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set on an annotation a manifest edit archived (WP-95), which lists return with\n`archived=true` (and, as a tombstone, with `updatedSince`)."
+            "description": "Set on an annotation a manifest edit archived, which lists return with\n`archived=true` (and, as a tombstone, with `updatedSince`)."
           },
           "assetId": {
             "anyOf": [
@@ -1373,7 +1373,7 @@
                 "type": "null"
               }
             ],
-            "description": "The rule of a consensus (WP-81); absent on readers' annotations."
+            "description": "The rule of a consensus; absent on readers' annotations."
           },
           "created": {
             "description": "When revision 1 was written.",
@@ -1403,7 +1403,7 @@
                 "type": "null"
               }
             ],
-            "description": "The video frame of a mask of one (WP-87); absent otherwise.",
+            "description": "The video frame of a mask of one; absent otherwise.",
             "title": "Frame"
           },
           "id": {
@@ -1654,7 +1654,7 @@
       },
       "Archive": {
         "additionalProperties": false,
-        "description": "The envelope's `archived` (WP-95).",
+        "description": "The envelope's `archived`.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -1758,7 +1758,7 @@
           },
           "role": {
             "$ref": "#/components/schemas/AssetRole",
-            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient); `thumbnail` for\na series' thumbnail, filed under it; `example` for an example image of a label guideline,\nfiled under no row (WP-94)."
+            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient); `thumbnail` for\na series' thumbnail, filed under it; `example` for an example image of a label guideline,\nfiled under no row."
           },
           "seriesId": {
             "anyOf": [
@@ -1770,7 +1770,7 @@
                 "type": "null"
               }
             ],
-            "description": "The series the asset is filed under. A derived asset whose annotation is about a study or\na patient (an attachment, WP-84) names `studyId` or `patientId` instead: exactly one.",
+            "description": "The series the asset is filed under. A derived asset whose annotation is about a study or\na patient (an attachment) names `studyId` or `patientId` instead: exactly one.",
             "title": "Seriesid"
           },
           "sha256": {
@@ -1958,7 +1958,7 @@
                 "type": "null"
               }
             ],
-            "description": "An attachment's patient, when it is filed under one (WP-84).",
+            "description": "An attachment's patient, when it is filed under one.",
             "title": "Patientid"
           },
           "role": {
@@ -1992,7 +1992,7 @@
                 "type": "null"
               }
             ],
-            "description": "The processor's output signature over the sealed key and the container's header\n(specs/ygg1 \u00a76.2) for a processor's output; null for members' assets (and for processor\noutputs from before WP-49, which clients show as unverifiable).",
+            "description": "The processor's output signature over the sealed key and the container's header\n(specs/ygg1 \u00a76.2) for a processor's output; null for members' assets (and for processor\noutputs from before outputs were signed, which clients show as unverifiable).",
             "title": "Signature"
           },
           "siteId": {
@@ -2005,7 +2005,7 @@
                 "type": "null"
               }
             ],
-            "description": "The site of the asset's parent; null for an example image (WP-94).",
+            "description": "The site of the asset's parent; null for an example image.",
             "title": "Siteid"
           },
           "size": {
@@ -2038,7 +2038,7 @@
                 "type": "null"
               }
             ],
-            "description": "An attachment's study, when it is filed under one (WP-84).",
+            "description": "An attachment's study, when it is filed under one.",
             "title": "Studyid"
           },
           "updatedAt": {
@@ -2433,7 +2433,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it last asked for work or renewed a lease (WP-107); null before its first claim.",
+            "description": "When it last asked for work or renewed a lease; null before its first claim.",
             "title": "Seen"
           },
           "version": {
@@ -2729,7 +2729,7 @@
         "properties": {
           "session": {
             "default": false,
-            "description": "Claim interactive sessions only (WP-86); otherwise only other jobs.",
+            "description": "Claim interactive sessions only; otherwise only other jobs.",
             "title": "Session",
             "type": "boolean"
           },
@@ -2777,7 +2777,7 @@
         "description": "The signed-in superadmin's own console settings and counts.",
         "properties": {
           "requestDigest": {
-            "description": "Those emails come as one daily digest instead of one per request (WP-107).",
+            "description": "Those emails come as one daily digest instead of one per request.",
             "title": "Requestdigest",
             "type": "boolean"
           },
@@ -2812,7 +2812,7 @@
                 "type": "null"
               }
             ],
-            "description": "One daily digest instead of one email per request (WP-107).",
+            "description": "One daily digest instead of one email per request.",
             "title": "Requestdigest"
           },
           "requestNotices": {
@@ -3705,7 +3705,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set on an archived annotation (WP-95), which an export may include."
+            "description": "Set on an archived annotation, which an export may include."
           },
           "consensus": {
             "anyOf": [
@@ -3716,7 +3716,7 @@
                 "type": "null"
               }
             ],
-            "description": "The rule of a consensus (WP-81); absent on readers' annotations."
+            "description": "The rule of a consensus; absent on readers' annotations."
           },
           "created": {
             "format": "date-time",
@@ -3732,7 +3732,7 @@
                 "type": "null"
               }
             ],
-            "description": "The video frame of a mask of one (WP-87); absent otherwise.",
+            "description": "The video frame of a mask of one; absent otherwise.",
             "title": "Frame"
           },
           "id": {
@@ -3967,7 +3967,7 @@
                 "type": "null"
               }
             ],
-            "description": "A sealed dataset snapshot of the project (WP-96) the export packages: its inputs must then\nbe the snapshot's entries, annotations at the snapshot's revisions (which may be older than\ntheir current ones, and tombstones the retention purge kept).",
+            "description": "A sealed dataset snapshot of the project the export packages: its inputs must then\nbe the snapshot's entries, annotations at the snapshot's revisions (which may be older than\ntheir current ones, and tombstones the retention purge kept).",
             "title": "Snapshot"
           },
           "statement": {
@@ -4167,7 +4167,7 @@
                 "type": "null"
               }
             ],
-            "description": "The dataset snapshot it packages (WP-96), while that snapshot exists.",
+            "description": "The dataset snapshot it packages, while that snapshot exists.",
             "title": "Snapshot"
           },
           "started": {
@@ -4533,7 +4533,7 @@
           },
           "limits": {
             "$ref": "#/components/schemas/PartLimits",
-            "description": "Where the worker cuts archive parts (WP-54d)."
+            "description": "Where the worker cuts archive parts."
           },
           "parameters": {
             "$ref": "#/components/schemas/GrantedPayload"
@@ -4723,7 +4723,7 @@
                 "type": "null"
               }
             ],
-            "description": "The dataset snapshot it packages (WP-96), while that snapshot exists.",
+            "description": "The dataset snapshot it packages, while that snapshot exists.",
             "title": "Snapshot"
           },
           "started": {
@@ -4952,7 +4952,7 @@
           },
           "deployment": {
             "$ref": "#/components/schemas/Deployment",
-            "description": "`external` (run by the institution), or `bundled` (the hosting server's, WP-54e: the\nserver sets it when the registration names the keys that worker announced)."
+            "description": "`external` (run by the institution), or `bundled` (the hosting server's: the\nserver sets it when the registration names the keys that worker announced)."
           },
           "descriptor": {
             "$ref": "#/components/schemas/DescriptorRef"
@@ -5453,7 +5453,7 @@
                 "type": "null"
               }
             ],
-            "description": "The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it\nnames none (WP-79).",
+            "description": "The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it\nnames none.",
             "title": "Institutionname"
           },
           "privacyUrl": {
@@ -5666,7 +5666,7 @@
                 "type": "null"
               }
             ],
-            "description": "An interactive session (WP-86, `api-v1.md` \u00a76): the processor must be interactive and\nthe job have parameters, from whose key the session key derives (YGG1 1.5 \u00a74.4).",
+            "description": "An interactive session (`api-v1.md` \u00a76): the processor must be interactive and\nthe job have parameters, from whose key the session key derives (YGG1 1.5 \u00a74.4).",
             "title": "Session"
           },
           "statement": {
@@ -5767,7 +5767,7 @@
           },
           "session": {
             "default": false,
-            "description": "An interactive session (WP-86, `api-v1.md` \u00a76).",
+            "description": "An interactive session (`api-v1.md` \u00a76).",
             "title": "Session",
             "type": "boolean"
           },
@@ -6049,7 +6049,7 @@
           },
           "session": {
             "default": false,
-            "description": "An interactive session (WP-86, `api-v1.md` \u00a76).",
+            "description": "An interactive session (`api-v1.md` \u00a76).",
             "title": "Session",
             "type": "boolean"
           },
@@ -6331,7 +6331,7 @@
           },
           "session": {
             "default": false,
-            "description": "An interactive session (WP-86): connect to `\u2026/jobs/{jobId}/session` once the inputs are\nready (`api-v1.md` \u00a76).",
+            "description": "An interactive session: connect to `\u2026/jobs/{jobId}/session` once the inputs are\nready (`api-v1.md` \u00a76).",
             "title": "Session",
             "type": "boolean"
           },
@@ -6372,7 +6372,7 @@
         "additionalProperties": false,
         "properties": {
           "sites": {
-            "description": "The project's sites (ID and display name, plaintext, spec \u00a74), for the dataset card's\ncounts per site (WP-54g).",
+            "description": "The project's sites (ID and display name, plaintext, spec \u00a74), for the dataset card's\ncounts per site.",
             "items": {
               "$ref": "#/components/schemas/LeaseSite"
             },
@@ -6797,7 +6797,7 @@
                 "type": "null"
               }
             ],
-            "description": "The interface and email language the account chose (WP-80); null: the browser's.",
+            "description": "The interface and email language the account chose; null: the browser's.",
             "title": "Locale"
           },
           "passkeyRequired": {
@@ -7069,7 +7069,7 @@
       },
       "Migration": {
         "additionalProperties": false,
-        "description": "What a manifest version's publication migrates (WP-95).",
+        "description": "What a manifest version's publication migrates.",
         "properties": {
           "archive": {
             "description": "Annotations to archive, with the region-level annotations on them.",
@@ -7108,7 +7108,7 @@
                 "type": "null"
               }
             ],
-            "description": "The survey the client based it on (WP-107), checked before anything is migrated."
+            "description": "The survey the client based it on, checked before anything is migrated."
           }
         },
         "title": "Migration",
@@ -7395,7 +7395,7 @@
                 "type": "null"
               }
             ],
-            "description": "The page's language: the code email uses it unless the account chose one (WP-80).",
+            "description": "The page's language: the code email uses it unless the account chose one.",
             "title": "Locale"
           },
           "purpose": {
@@ -8034,7 +8034,7 @@
                 "type": "null"
               }
             ],
-            "description": "A processor's output signature (specs/ygg1 \u00a76.2) over the sealed key and `enc`: required\nof processors since WP-49 (their results route), absent on members' payloads.",
+            "description": "A processor's output signature (specs/ygg1 \u00a76.2) over the sealed key and `enc`: required\nof processors since outputs are signed (their results route), absent on members' payloads.",
             "title": "Signature"
           },
           "signedBy": {
@@ -8046,7 +8046,7 @@
                 "type": "null"
               }
             ],
-            "description": "A member's annotation signature (specs/ygg1 \u00a76.5, YGG1 1.7): required of members' writes\nsince WP-100, checked against the project's log; absent on processors' payloads and on\nmembers' revisions written before."
+            "description": "A member's annotation signature (specs/ygg1 \u00a76.5, YGG1 1.7): required of members' writes\nsince YGG1 1.7, checked against the project's log; absent on processors' payloads and on\nmembers' revisions written before."
           },
           "statementHash": {
             "anyOf": [
@@ -8422,7 +8422,7 @@
           },
           "session": {
             "default": false,
-            "description": "An interactive session (WP-86, `api-v1.md` \u00a76).",
+            "description": "An interactive session (`api-v1.md` \u00a76).",
             "title": "Session",
             "type": "boolean"
           },
@@ -8703,7 +8703,7 @@
                 "type": "null"
               }
             ],
-            "description": "The language of the form: replies are written in it (WP-80).",
+            "description": "The language of the form: replies are written in it.",
             "title": "Locale"
           },
           "modalities": {
@@ -9081,7 +9081,7 @@
                 "type": "null"
               }
             ],
-            "description": "The admin whose client wrote this revision while publishing a manifest version that\nrenamed or merged IDs its body names (WP-95); the actor stays the author.",
+            "description": "The admin whose client wrote this revision while publishing a manifest version that\nrenamed or merged IDs its body names; the actor stays the author.",
             "title": "Migratedby"
           },
           "parametersHash": {
@@ -9183,7 +9183,7 @@
                 "type": "null"
               }
             ],
-            "description": "Annotations and patients' answers this version archives or migrates (WP-95), applied in\nthe same transaction: what it removes or redefines may then be in use before."
+            "description": "Annotations and patients' answers this version archives or migrates, applied in\nthe same transaction: what it removes or redefines may then be in use before."
           },
           "record": {
             "$ref": "#/components/schemas/SignedRecord",
@@ -9510,7 +9510,7 @@
                 "type": "null"
               }
             ],
-            "description": "The descriptor file's exact bytes: their SHA-256 is the record's, and they parse to\n`descriptor`. Members hash them before showing the descriptor (WP-48).",
+            "description": "The descriptor file's exact bytes: their SHA-256 is the record's, and they parse to\n`descriptor`. Members hash them before showing the descriptor.",
             "title": "Descriptorbytes"
           },
           "processor": {
@@ -9975,7 +9975,7 @@
       },
       "SealedPayload": {
         "additionalProperties": false,
-        "description": "An object a processor wrote: a small object under a random key sealed to `pk_e`, with the\nprocessor's output signature (absent only on objects written before WP-49).",
+        "description": "An object a processor wrote: a small object under a random key sealed to `pk_e`, with the\nprocessor's output signature (absent only on objects written before outputs were signed).",
         "properties": {
           "ciphertext": {
             "contentEncoding": "base64",
@@ -11551,7 +11551,7 @@
       },
       "Surveyed": {
         "additionalProperties": false,
-        "description": "What the publishing client surveyed before it chose the migration (WP-107; threat-model\nlimit 12): the tasks whose annotations it read for what the version removes or changes, and\nthe SHA-256 of `\"<annotation ID>:<revision>\\n\"` for each of their live annotations, in ID\norder. The server recomputes it under the project lock and refuses the version when an\nannotation was written, revised or deleted since (`survey-stale`), so nothing written after\nthe survey is orphaned silently.",
+        "description": "What the publishing client surveyed before it chose the migration (threat-model\nlimit 12): the tasks whose annotations it read for what the version removes or changes, and\nthe SHA-256 of `\"<annotation ID>:<revision>\\n\"` for each of their live annotations, in ID\norder. The server recomputes it under the project lock and refuses the version when an\nannotation was written, revised or deleted since (`survey-stale`), so nothing written after\nthe survey is orphaned silently.",
         "properties": {
           "digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -15860,7 +15860,7 @@
     },
     "/v1/me/keys/start-over": {
       "post": {
-        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. Their memberships wait for an admin to confirm the new keys after comparing a\nsafety code with them (`awaiting_key`); the account's other sessions stay signed in and show\na notice, and its address gets one (WP-108, specs/ygg1 \u00a710, \u00a714.4).",
+        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. Their memberships wait for an admin to confirm the new keys after comparing a\nsafety code with them (`awaiting_key`); the account's other sessions stay signed in and show\na notice, and its address gets one (specs/ygg1 \u00a710, \u00a714.4).",
         "operationId": "me_start_over",
         "requestBody": {
           "content": {
@@ -16667,7 +16667,7 @@
     },
     "/v1/processors/{processor_id}/exports/{export_id}/manifests/{version}": {
       "get": {
-        "description": "A published manifest version of the export's project (WP-54d): the annotations an\nexport holds name their task as `task@version`, and the archive carries those versions.",
+        "description": "A published manifest version of the export's project: the annotations an\nexport holds name their task as `task@version`, and the archive carries those versions.",
         "operationId": "processor_get_export_manifest",
         "parameters": [
           {
@@ -18534,13 +18534,13 @@
             }
           },
           {
-            "description": "List the archived annotations (WP-95) instead of live ones.",
+            "description": "List the archived annotations instead of live ones.",
             "in": "query",
             "name": "archived",
             "required": false,
             "schema": {
               "default": false,
-              "description": "List the archived annotations (WP-95) instead of live ones.",
+              "description": "List the archived annotations instead of live ones.",
               "title": "Archived",
               "type": "boolean"
             }
@@ -19162,7 +19162,7 @@
     },
     "/v1/projects/{project_id}/assets": {
       "get": {
-        "description": "The source assets the caller may see (of one series with `seriesId`), pending ones\nincluded; with `role`, the series' thumbnails or the project's example images (WP-94)\ninstead. Derived assets are reached through the annotations that reference them.",
+        "description": "The source assets the caller may see (of one series with `seriesId`), pending ones\nincluded; with `role`, the series' thumbnails or the project's example images\ninstead. Derived assets are reached through the annotations that reference them.",
         "operationId": "data_list_assets",
         "parameters": [
           {
@@ -21937,7 +21937,7 @@
     },
     "/v1/projects/{project_id}/members/{user_id}/key": {
       "post": {
-        "description": "Bind a member's keys with a signed `member-key` record and wrap the current epoch key to\nthem: admits an invitee, or records a confirmed key change of a member.\n\nThe account row is locked, as an identity reset locks it, so a reset and an admission\nnever interleave (WP-40): a reset that commits first leaves no keys to bind (409\n`no-identity`), and one that waits turns the new membership into `awaiting_key`.",
+        "description": "Bind a member's keys with a signed `member-key` record and wrap the current epoch key to\nthem: admits an invitee, or records a confirmed key change of a member.\n\nThe account row is locked, as an identity reset locks it, so a reset and an admission\nnever interleave: a reset that commits first leaves no keys to bind (409\n`no-identity`), and one that waits turns the new membership into `awaiting_key`.",
         "operationId": "members_admit",
         "parameters": [
           {

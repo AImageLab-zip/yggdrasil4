@@ -84,7 +84,7 @@ def check_written_by(
     access, exports), the one ``writtenBy`` repeats (contracts 1.27.0, YGG1 §6.3 "Processors'
     outputs under a grant"): once the signature verifies, opening the signed content with the
     granted key shows that the member granted the key the processor sealed, since only that key
-    authenticates what the processor wrote (threat-model limit 20, closed in WP-107)."""
+    authenticates what the processor wrote (threat-model limit 20, closed)."""
     access = obj["key"]
     written = obj.get("writtenBy")
     if not isinstance(written, dict):

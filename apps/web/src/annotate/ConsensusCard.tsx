@@ -1,5 +1,5 @@
 /**
- * The consensus of one task on one target (spec §6, WP-81), under the readers' opinions in review
+ * The consensus of one task on one target (spec §6), under the readers' opinions in review
  * mode: the consensus recorded (its rule, its inputs, whether an opinion changed since) and the one
  * the opinions give now by the task's rule, which a reviewer records. The opinions stay as they
  * are; a reviewer may also pick one of them (`OpinionPick`).
@@ -107,7 +107,7 @@ export interface ConsensusCardProps {
   /** The consensus's own review (status, reason, verdict buttons). */
   review: (item: OpenedAnnotation) => ReactNode;
   onRecorded: () => void;
-  /** For masks of video frames (WP-87): the frame this consensus combines. */
+  /** For masks of video frames: the frame this consensus combines. */
   frame?: number;
 }
 

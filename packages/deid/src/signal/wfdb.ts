@@ -1,5 +1,5 @@
 /**
- * PhysioNet WFDB records (WP-91): a text header (`.hea`) naming one or more signal files (`.dat`)
+ * PhysioNet WFDB records: a text header (`.hea`) naming one or more signal files (`.dat`)
  * and their sample formats, read for viewers and de-identified for upload, never converted.
  *
  * The header's first line is the record line (`name nsig [fs[/cfreq[(base)]] [nsamp [time

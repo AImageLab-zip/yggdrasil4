@@ -99,7 +99,7 @@ YGG_TOTALSEG_DESCRIPTOR=descriptor-craniofacial.json \
 
 `YGG_TOTALSEG_LABELS` (comma-separated class names), `YGG_TOTALSEG_PARAMETERS` (JSON, default `{"device": "cpu"}`), `YGG_TOTALSEG_IMAGE` and `YGG_TOTALSEG_GPU=1` (`--gpus all`) change the run.
 
-### Results (WP-65, 8 October 2026)
+### Results (8 October 2026)
 
 - **Data:** `ToothFairy3S_0048_0000.nii.gz` from [ToothFairy 3](https://ditto.ing.unimore.it/toothfairy3/) (maxillofacial CBCT, de-identified, CC BY-SA 4.0): 370 × 311 × 171 voxels of 0.3 mm, float64.
 - **Machine:** 22 CPU cores, 30 GB of RAM, no GPU (a GPU run was not possible). Image built with the default `TASKS` (`total_fast total craniofacial_structures`): 6.6 GB, built in about 4 minutes.

@@ -1,5 +1,5 @@
 /**
- * RTL readiness (WP-80): the interface lays text out with logical CSS (`ms-`, `pe-`, `start-`,
+ * RTL readiness: the interface lays text out with logical CSS (`ms-`, `pe-`, `start-`,
  * `border-s`, `text-start`, `margin-inline-start`, `inset-inline-end`), so a right-to-left
  * language would mirror it without a rewrite. This check, part of `make lint`, fails on a
  * physical left/right Tailwind class or CSS property in the web app, the UI kit, the viewers,

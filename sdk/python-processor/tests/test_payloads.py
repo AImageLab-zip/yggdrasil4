@@ -1,4 +1,4 @@
-"""Payload validation (WP-64): the schemas ship in the package, byte for byte the contracts', and
+"""Payload validation: the schemas ship in the package, byte for byte the contracts', and
 every built-in type's body is checked."""
 
 from __future__ import annotations

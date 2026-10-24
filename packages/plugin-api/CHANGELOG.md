@@ -16,11 +16,11 @@
 
 - **`ScanResult.rejected[].detail`** (optional): what the plugin's reader said about a file it leaves out, in English, for the host's logs. The web app logs each left-out file with it, and the `ygg` command line prints it next to the reason; the built-in plugins give it whenever reading a file threw, and mark an error that is not a de-identification error `unexpected` (a defect, or a read that failed).
 
-## 1.1.0 (WP-106, 14 October 2026)
+## 1.1.0 (14 October 2026)
 
 - **`ModalityPlugin.previewSamples`** (optional): synthetic sample series the wizard's workspace preview shows for the plugin's entries (`PreviewSequence`, `PreviewSeries`, `PreviewAsset`). The built-in volume, 2D image, mesh and signal plugins declare theirs; the preview had samples for volumes and 2D images only, chosen by the host.
 
-## 1.0.0 (WP-103, 14 October 2026)
+## 1.0.0 (14 October 2026)
 
 The first versioned release: the contract the built-in plugins have used since Phase 1, plus what catalog plugins need.
 

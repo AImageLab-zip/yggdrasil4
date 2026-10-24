@@ -210,7 +210,7 @@ async def reset_account_identity(
 ) -> None:
     """Clear an account's identity keys (``reset_identity``), as a superadmin does after
     verifying the person out of band; with ``remove_passkeys``, its passkeys too (a lost
-    authenticator; WP-107), as the console's reset offers."""
+    authenticator), as the console's reset offers."""
 
     async def run(session: AsyncSession) -> str:
         user = await session.scalar(select(User).where(User.email == normalize_email(email)))

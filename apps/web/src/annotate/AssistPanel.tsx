@@ -1,5 +1,5 @@
 /**
- * AI assist on a labelmap or polygon task (WP-86, spec §12): when an interactive processor is
+ * AI assist on a labelmap or polygon task (spec §12): when an interactive processor is
  * bound to the task, the reader opens a session and clicks on a slice of the open series. Each
  * result is applied at once as the reader's own work, painted on their mask (labelmap) or added
  * as a polygon, one undoable change that autosaves; more clicks on the slice refine it in place,

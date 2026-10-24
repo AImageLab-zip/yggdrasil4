@@ -1,5 +1,5 @@
 /**
- * Consensus rules (spec §6, WP-81): how several readers' annotations of one task and target
+ * Consensus rules (spec §6): how several readers' annotations of one task and target
  * combine into a derived answer. The readers' annotations are kept; a consensus is stored as an
  * annotation of its own that names them. Everything here runs in the browser on decrypted data:
  * the server never sees answers.

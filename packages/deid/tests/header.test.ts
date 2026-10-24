@@ -1,4 +1,4 @@
-// The header of a DICOM file, up to its pixel data (WP-71): scanning reads only these bytes.
+// The header of a DICOM file, up to its pixel data: scanning reads only these bytes.
 import { describe, expect, it } from "vitest";
 import { DeidError, dicomHeaderLength, readPart10 } from "../src/index.ts";
 import { part10 } from "./helpers.ts";

@@ -7,7 +7,7 @@
  * descriptor, keys and token) needs the entry in the published manifest; the registrations of
  * a published manifest are managed below the entries.
  *
- * The installation's catalog (WP-79) lists the processors it offers, with the badge "Offered by
+ * The installation's catalog lists the processors it offers, with the badge "Offered by
  * {institution}": adding one makes the entry from the catalog's descriptor bytes exactly as a
  * descriptor file would, and keeps them on the device for the register dialog.
  */
@@ -357,7 +357,7 @@ function EntryCard({
   );
 }
 
-/** The processors the installation offers (WP-79), each added to the manifest in one step. */
+/** The processors the installation offers, each added to the manifest in one step. */
 function CatalogSection({
   readOnly,
   onAdd,

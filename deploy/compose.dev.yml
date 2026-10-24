@@ -67,7 +67,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # Another S3 implementation (WP-76), for `make test-s3`: the API's tests against it, as they
+  # Another S3 implementation, for `make test-s3`: the API's tests against it, as they
   # run against RustFS. Off unless asked for (profile s3-compat). Dev-only key in seaweedfs/s3.json.
   seaweedfs:
     image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
@@ -84,7 +84,7 @@ services:
       timeout: 3s
       retries: 60
 
-  # An OpenTelemetry Collector (WP-101) that prints the traces and metrics it receives over
+  # An OpenTelemetry Collector that prints the traces and metrics it receives over
   # OTLP/HTTP on 127.0.0.1:4318. Off unless asked for (profile otel): `docker compose -f
   # deploy/compose.dev.yml --profile otel up -d otel-collector`, then YGG_OTEL_ENDPOINT.
   otel-collector:

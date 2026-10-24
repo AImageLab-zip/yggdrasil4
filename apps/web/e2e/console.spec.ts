@@ -18,7 +18,7 @@ import {
   unlockWithDeviceKey,
 } from "./helpers.ts";
 
-// The superadmin console (WP-33): a superadmin signs in with a passkey and acts on fresh projects,
+// The superadmin console: a superadmin signs in with a passkey and acts on fresh projects,
 // so the seed project is never touched.
 
 const MANIFEST = readFileSync(
@@ -197,9 +197,7 @@ test("quotas change from the console", async ({ page }) => {
   await expect(page.locator('[data-guide="console-quotas-usage"]')).toContainText("1 of 3");
 });
 
-test("a project's end and a terms change are announced to admins by email (WP-107)", async ({
-  page,
-}) => {
+test("a project's end and a terms change are announced to admins by email", async ({ page }) => {
   const project = await FreshProject.create("end-notice");
   await signInAsSuperadmin(page);
   await openProject(page, project.title);
@@ -230,7 +228,7 @@ test("non-superadmins are sent away from the console", async ({ page }) => {
   await expect(page.locator('[data-guide="nav-console"]')).toHaveCount(0);
 });
 
-// Request notices, revocation and the paged table (WP-75).
+// Request notices, revocation and the paged table.
 
 /** The emails to `email` whose subject is `subject`, from Mailpit. */
 async function mailCount(email: string, subject: string): Promise<number> {

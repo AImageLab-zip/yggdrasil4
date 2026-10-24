@@ -18,7 +18,7 @@ export interface Draft {
 interface StoredDraft {
   readonly format: 1;
   readonly manifest: string;
-  /** Added by WP-16; absent means off. */
+  /** Absent means off. */
   readonly encryptText?: boolean;
 }
 

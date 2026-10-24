@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of the production stack (WP-36): builds the images, starts deploy/compose.yml with
+# Smoke test of the production stack: builds the images, starts deploy/compose.yml with
 # fresh secrets, Mailpit for email, the bundled export worker (on by default) and
 # self-signed TLS on *.ygg.localhost and ygg-data.localhost (storage), seeds the demo project
 # through the stack and exports part of it with the bundled worker (scripts/export.ts; the
@@ -28,7 +28,7 @@ secrets_dir="$work/secrets"
 
 "$root/deploy/init-env.sh" "$env_file" "$secrets_dir" >/dev/null
 app_url="https://app.ygg.localhost:$https_port"
-# Storage on a domain of its own, as the install guide asks: not under the RP ID (WP-38).
+# Storage on a domain of its own, as the install guide asks: not under the RP ID.
 s3_url="https://ygg-data.localhost:$https_port"
 site_url="https://www.ygg.localhost:$https_port"
 # Replaces the example's values (the last definition would win anyway; this keeps one).
@@ -52,7 +52,7 @@ set_env YGG_SMOKE_MAILPIT_PORT "$mailpit_port"
 set_env YGG_VERSION 0.0.0-smoke
 set_env YGG_COMMIT "$(git -C "$root" rev-parse HEAD)"
 set_env SOURCE_DATE_EPOCH "$(git -C "$root" log -1 --format=%ct)"
-# The hosting server's export worker runs by default (owner decision on WP-54f): nothing to set.
+# The hosting server's export worker runs by default (an owner decision): nothing to set.
 # Small archive parts, so that the demo patient's export comes in several (each a complete zip).
 set_env YGG_EXPORT_PART_MAX_ENTRIES 16
 
@@ -62,7 +62,7 @@ if [[ "${YGG_SMOKE_IPV6:-0}" == "1" ]]; then
   compose+=(-f "$root/deploy/compose.ipv6.yml")
 fi
 compose+=(-f "$root/deploy/compose.smoke.yml")
-# The bundled RustFS; Garage through compose.garage.yml; or (WP-76) an external S3 service
+# The bundled RustFS; Garage through compose.garage.yml; or an external S3 service
 # (SeaweedFS) through compose.external-s3.yml. `store` is the bundled service checked below, with
 # its S3 port and the ports that must stay unreachable (RustFS's console; Garage's RPC and admin).
 storage="${YGG_SMOKE_S3:-rustfs}"
@@ -108,7 +108,7 @@ if [[ "${YGG_SMOKE_BUILD:-1}" == "1" ]]; then
 fi
 "${compose[@]}" up -d --wait --wait-timeout 300
 
-# WP-45 (review finding L17, unconfirmed item 11): every service runs with the least it needs.
+# Review finding L17, unconfirmed item 11: every service runs with the least it needs.
 # No secret in what `docker inspect` shows (environment, command), read-only root filesystems,
 # no capabilities, no privilege gain, Caddy not root and without its admin API, and nothing of
 # the bundled store but its S3 port reachable from the proxy network (Caddy's).
@@ -217,7 +217,7 @@ echo "smoke: migrate ran again (storage bootstrap is idempotent)"
 "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt"
 chmod 644 "$work/root.crt"
 
-# WP-44 (review finding L14): a client that reaches Caddy with its own address, on the smoke
+# Review finding L14: a client that reaches Caddy with its own address, on the smoke
 # network `client`, signs in; the API must record that address's network, not Caddy's (the
 # proxy network) nor the X-Forwarded-For the client sent itself.
 probe_email="client-probe@ygg.localhost"
@@ -230,10 +230,10 @@ if [[ "$seen" != "${YGG_SMOKE_CLIENT_SUBNET:-172.30.38.0/24}" ]]; then
 fi
 echo "smoke: the API sees the client address Caddy received ($seen)"
 
-# WP-54e: the bundled export worker announced itself; an admin registers it, exports part of the
+# The bundled export worker announced itself; an admin registers it, exports part of the
 # demo project to the host, and anyone with the link downloads it with curl through /x/<token>
 # on the app's host, redirected to the storage host's inert answers. The multi-part export's link
-# is protected with a code (owner decision on WP-54f): every request sends it in a header, and
+# is protected with a code (an owner decision): every request sends it in a header, and
 # without it the link answers 403.
 export_check() {
   local seed_env=(

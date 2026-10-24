@@ -148,8 +148,8 @@ export async function addPasskey(
 }
 
 /**
- * Gives a passkey registered without a key slot (while the keys were locked, or before WP-53)
- * its `passkey-prf` slot (WP-107): a local ceremony with that credential hands its PRF output
+ * Gives a passkey registered without a key slot (while the keys were locked, or before passkeys held key slots)
+ * its `passkey-prf` slot: a local ceremony with that credential hands its PRF output
  * to the worker, which adds the slot as a bundle update the identity signs. Needs this tab's
  * unlocked keys. False when the authenticator gave no PRF output.
  */

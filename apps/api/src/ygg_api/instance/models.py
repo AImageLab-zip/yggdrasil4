@@ -69,4 +69,4 @@ class ProjectRequest(IdMixin, TimestampMixin, Base):
     )
     """The shell that approval created; null again if the project is deleted."""
     locale: Mapped[str | None] = mapped_column(String(8))
-    """The language of the form it was sent from: the requester's emails use it (WP-80)."""
+    """The language of the form it was sent from: the requester's emails use it."""

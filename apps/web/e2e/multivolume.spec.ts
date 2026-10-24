@@ -1,5 +1,5 @@
 /**
- * Series of several volumes (WP-67, volume-v1.md §7), uploaded through the real ingest and opened
+ * Series of several volumes (volume-v1.md §7), uploaded through the real ingest and opened
  * one volume at a time:
  *
  * - a dual-echo MR series (the orientation phantom, echo 2 twice as bright) is split by Echo
@@ -7,7 +7,7 @@
  * - a 4D NIfTI file (three volumes of the phantom, volume t's values times t + 1) lists its
  *   volumes by index; each opens on the same geometry;
  * - a cine MR series without Temporal Position Identifier is split by Trigger Time, and a 4D NRRD
- *   file (time last) lists its volumes by index (WP-106);
+ *   file (time last) lists its volumes by index;
  * - the selector is reached with Tab and worked with the keyboard (and Page Down), the choice is
  *   kept in the URL (`?volume=`), and a reload shows the same volume.
  */
@@ -265,7 +265,7 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     };
     await shows(0);
 
-    // Switching reads the file kept in memory: nothing more from storage (WP-106).
+    // Switching reads the file kept in memory: nothing more from storage.
     const fetched: string[] = [];
     const watch = (request: { url(): string }) => {
       if (request.url().startsWith(STORAGE_ORIGIN)) fetched.push(request.url());
@@ -337,7 +337,7 @@ function phantomNrrd(volumes: number): Uint8Array {
   return out;
 }
 
-test("multi-volume series: a cine series by Trigger Time and a 4D NRRD (WP-106)", async ({
+test("multi-volume series: a cine series by Trigger Time and a 4D NRRD", async ({
   page,
 }, testInfo) => {
   test.setTimeout(240_000);

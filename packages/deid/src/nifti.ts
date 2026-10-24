@@ -1,6 +1,6 @@
 // NIfTI-1 and NIfTI-2 de-identification (spec §7): the header's free-text fields are emptied and
 // the extensions dropped; the voxels are copied unchanged. Single files (`.nii`, `.nii.gz`), and
-// two-file `.hdr`/`.img` pairs, which become one single file (WP-68).
+// two-file `.hdr`/`.img` pairs, which become one single file.
 import { ascii, concat, gunzip, gzip, INFLATE_SLACK, isGzip, startsWith } from "./bytes.ts";
 import { DeidError } from "./errors.ts";
 import type { FieldChange, FileDeidResult } from "./file.ts";
@@ -173,7 +173,7 @@ function textChanges(file: Uint8Array, layout: Layout): FieldChange[] {
 export const NIFTI_REVIEW_BYTES = NIFTI2.headerSize + 4;
 
 /**
- * What {@link deidentifyNifti} changes, from the header alone (the review, WP-106): `head` is the
+ * What {@link deidentifyNifti} changes, from the header alone (the review): `head` is the
  * start of the file, inflated when gzipped (at least {@link NIFTI_REVIEW_BYTES}, or the whole
  * file); `size` is the uncompressed file's size, unknown for a gzipped file, whose trailing data
  * only the upload finds (and removes without listing it).

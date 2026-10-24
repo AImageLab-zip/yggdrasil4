@@ -6,7 +6,7 @@
  * - Other links must be absolute `https:` URLs (or the configured local defaults, `http:` on
  *   localhost). They are not fetched: the check runs offline and must not depend on other sites.
  *
- * - Every page names its language (`<html lang>`): `it` under `/it/`, `en` elsewhere (WP-80). A
+ * - Every page names its language (`<html lang>`): `it` under `/it/`, `en` elsewhere. A
  *   link from an Italian page to another page of the site stays in Italian (`/it/…`), except the
  *   language switch (`hreflang`) and a link to the same page in English (a translation's
  *   original).

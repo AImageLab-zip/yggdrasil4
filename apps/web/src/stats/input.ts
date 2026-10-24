@@ -1,8 +1,8 @@
 /**
- * What the statistics worker reads (WP-82), made from what the page decrypted: the manifest's
+ * What the statistics worker reads, made from what the page decrypted: the manifest's
  * tasks with the scale their type compares on, every reader's opinion (and each consensus) as a
  * plain value, and the dataset's rows from the project index. Drafts and rejected annotations
- * are no one's opinion and stay out, as in a consensus (WP-81).
+ * are no one's opinion and stay out, as in a consensus.
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";

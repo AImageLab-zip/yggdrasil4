@@ -142,7 +142,7 @@ it("gives every shape of the reader's a slot per region task", () => {
   expect(regionSlotsOf(manifest, parents, (t) => t.id !== "kind")).toHaveLength(2);
 });
 
-it("gives a video's frames' masks one slot per frame, the one on screen first (WP-87)", () => {
+it("gives a video's frames' masks one slot per frame, the one on screen first", () => {
   const mask = { ...task("tools", "asset", "scope"), type: "ygg.segmentation.labelmap@1" };
   const video = { manifestVersion: 3, modalities: [], tasks: [mask] } as unknown as Manifest;
   const section = (frame: number | null) => ({

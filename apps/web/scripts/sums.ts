@@ -1,5 +1,5 @@
 /**
- * The build check behind `SHA256SUMS` (review finding L8, WP-45). Subresource Integrity covers
+ * The build check behind `SHA256SUMS` (review finding L8). Subresource Integrity covers
  * only what the page itself loads (`scripts/sri.ts`): workers, the modules they import and the
  * `.wasm` codecs they fetch carry no integrity, because browsers offer none for them. What
  * covers those is the list of every file's SHA-256 that the web image keeps

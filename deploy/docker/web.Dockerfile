@@ -88,7 +88,7 @@ RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="
     && node apps/landing/scripts/csp-hashes.ts apps/landing/dist > apps/landing/csp-script-hashes
 
 # The image's own platform: the Caddy binary, and the stage the image is (no RUN there, so an image
-# for another platform needs no emulation; WP-76).
+# for another platform needs no emulation).
 FROM ${CADDY_IMAGE} AS target
 
 # Caddy runs as its own user without capabilities (review finding L17). The base image gives the
@@ -98,7 +98,7 @@ FROM ${CADDY_IMAGE} AS target
 # CA) lives in /data and /config, which new volumes copy, owner included, from the image. All of
 # it is prepared here, on the build machine's platform, from the same base image, and copied in.
 # The account's last password change is the commit's day, not the build's, so a rebuild of the
-# same commit gives the same /etc/shadow (WP-76, "Reproducible builds").
+# same commit gives the same /etc/shadow ("Reproducible builds").
 FROM --platform=$BUILDPLATFORM ${CADDY_IMAGE} AS accounts
 ARG SOURCE_DATE_EPOCH=0
 COPY --from=target /usr/bin/caddy /out/usr/bin/caddy
@@ -115,7 +115,7 @@ RUN { setcap -r /out/usr/bin/caddy 2>/dev/null || true; } \
 FROM target
 ARG YGG_VERSION=0.0.0
 # The labels release.yml publishes, from the build arguments, so a rebuild with the release's
-# arguments gives the same image configuration (WP-76).
+# arguments gives the same image configuration.
 ARG YGG_COMMIT=unknown
 ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil web" \

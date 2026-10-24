@@ -1,4 +1,4 @@
-"""Settings checks that keep a deployment's layout safe (WP-38)."""
+"""Settings checks that keep a deployment's layout safe."""
 
 from pathlib import Path
 from typing import Any
@@ -57,7 +57,7 @@ def test_the_internal_endpoint_counts_when_no_public_one_is_set() -> None:
         )
 
 
-# --- Secrets from files (WP-45, review finding L17) ----------------------------------------
+# --- Secrets from files (review finding L17) ----------------------------------------
 
 
 def secret_file(tmp_path: Path, name: str, text: str) -> str:
@@ -133,7 +133,7 @@ def test_a_garage_admin_url_needs_its_token() -> None:
         Settings(garage_admin_url="unix:/run/garage/admin.sock", **REQUIRED)
 
 
-# --- Retention defaults (WP-54) -------------------------------------------------------------
+# --- Retention defaults -------------------------------------------------------------
 
 RETENTION = ("YGG_TOMBSTONE_RETENTION_DAYS", "YGG_PROJECT_REQUEST_RETENTION_DAYS")
 

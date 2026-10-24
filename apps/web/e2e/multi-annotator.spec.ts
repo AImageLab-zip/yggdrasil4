@@ -1,5 +1,5 @@
 /**
- * Multiple annotators per item (WP-81, spec §6): a patient-level single choice asks for two
+ * Multiple annotators per item (spec §6): a patient-level single choice asks for two
  * readers, independent (the default). Two annotators answer the same patient: the second sees
  * nothing of the first's answer until submitting their own (the server lists none), then sees
  * both in Opinions. An admin (the third member) sees both opinions in review mode, each with its
@@ -235,7 +235,7 @@ test("the export holds both opinions and the consensus", async ({ browser }, tes
   expect(consensus?.consensus).toBe("majority-vote");
   const provenance = consensus?.provenance as { derivedFrom?: string[] } | undefined;
   expect(new Set(provenance?.derivedFrom)).toEqual(new Set(opinions));
-  // Each document names who signed it (WP-100), the export worker having verified it: the
+  // Each document names who signed it, the export worker having verified it: the
   // readers their opinions, the admin the consensus.
   const signer = (id: string) =>
     (docs[`annotations/grade/${id}.json`]?.signedBy as { id?: string } | undefined)?.id;

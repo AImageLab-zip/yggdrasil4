@@ -1,4 +1,4 @@
-// Physiological signals (WP-91): EDF and BDF, WFDB records and DICOM waveforms, read for viewers
+// Physiological signals: EDF and BDF, WFDB records and DICOM waveforms, read for viewers
 // and de-identified for upload, never converted.
 export { invalidSignal, type SignalWindow, UnsupportedSignal } from "./common.ts";
 export {

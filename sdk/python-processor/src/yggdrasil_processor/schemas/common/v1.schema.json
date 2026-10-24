@@ -173,7 +173,7 @@
     },
     "exampleImages": {
       "title": "ExampleImages",
-      "description": "Example images of an option, level or label, shown on its guideline card (spec §12; since 1.20.0, WP-94). Each is an encrypted asset of role `example`, which belongs to the project rather than to a patient's series: a PNG or JPEG picture a project admin added.",
+      "description": "Example images of an option, level or label, shown on its guideline card (spec §12; since 1.20.0). Each is an encrypted asset of role `example`, which belongs to the project rather than to a patient's series: a PNG or JPEG picture a project admin added.",
       "type": "array",
       "minItems": 1,
       "maxItems": 4,

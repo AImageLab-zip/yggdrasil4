@@ -309,7 +309,7 @@ describe("image values", () => {
   });
 });
 
-describe("ultrasound regions (WP-89)", () => {
+describe("ultrasound regions", () => {
   /** 2D tissue in centimetres: 0.05 cm (0.5 mm) along the rows, 0.1 cm (1 mm) down the columns. */
   const tissue = {
     x0: 10,

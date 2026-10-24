@@ -1,4 +1,4 @@
-"""The email that tells a person their keys were replaced (WP-108).
+"""The email that tells a person their keys were replaced.
 
 When an account's identity is replaced (the person started over, or an operator reset it), the
 account's address gets this notice, as its other sessions do (``Me.keys_replaced_at``): with the

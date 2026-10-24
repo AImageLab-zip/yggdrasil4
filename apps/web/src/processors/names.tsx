@@ -54,7 +54,7 @@ export function useVerifiedDescriptors(
 }
 
 /**
- * Names registrations in lists, badges and dialogs (threat-model limit 11, closed in WP-107):
+ * Names registrations in lists, badges and dialogs (threat-model limit 11, closed):
  * the verified descriptor's name, or the manifest entry the server lists with a mark while the
  * descriptor does not check, never the server's copy of the descriptor alone.
  */

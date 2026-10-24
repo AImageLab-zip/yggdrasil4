@@ -1,4 +1,4 @@
-"""What other modules need of snapshots (WP-96)."""
+"""What other modules need of snapshots."""
 
 from typing import Any
 

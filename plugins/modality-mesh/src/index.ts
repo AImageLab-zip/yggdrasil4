@@ -8,7 +8,7 @@ import { MESH_INGEST } from "./ingest.ts";
 import { meshSamples } from "./sample.ts";
 
 /**
- * `ygg.mesh@1`: surface meshes (spec §5, WP-90) from STL, PLY and OBJ files. The mesh viewer
+ * `ygg.mesh@1`: surface meshes (spec §5) from STL, PLY and OBJ files. The mesh viewer
  * draws them in 3D; landmarks are points on the surface and regions sets of its vertices (`mesh`
  * selectors).
  */

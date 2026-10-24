@@ -1,5 +1,5 @@
 /**
- * HEIC pictures decoded from memory (WP-93), for the viewer and the upload review: no browser but
+ * HEIC pictures decoded from memory, for the viewer and the upload review: no browser but
  * Safari decodes HEVC stills, so libheif (libheif-js, WebAssembly inlined in its bundle, loaded on
  * first use) decodes them to RGBA, with the image's rotation, mirror and crop applied. The bytes
  * never become a Blob or a URL (`docs/architecture.md` §4.7).

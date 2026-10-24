@@ -1,5 +1,5 @@
 /**
- * The task panel's controls of the temporal types (WP-87): intervals and frame tags marked at the
+ * The task panel's controls of the temporal types: intervals and frame tags marked at the
  * frame the video player shows (`useAnnotationServices().media`). Every change is the answer, which
  * the panel autosaves; there is no interval "in progress" kept apart from it: "Start an interval
  * here" adds a one-frame interval at once, and "End here" moves its end.

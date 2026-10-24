@@ -1,6 +1,6 @@
 /**
  * The contract between the web app and a third-party plugin loaded from the installation's plugin
- * catalog (WP-103, `docs/architecture.md` §36). Built-in plugins import their libraries; a
+ * catalog (`docs/architecture.md` §36). Built-in plugins import their libraries; a
  * catalog plugin is one ES module, built on its own, whose default export is a `PluginFactory`.
  * The app calls it once with a `PluginHost`: the app's own React, React Intl, design system and
  * plugin API runtime, so a plugin's components share the app's React (hooks, contexts) and look

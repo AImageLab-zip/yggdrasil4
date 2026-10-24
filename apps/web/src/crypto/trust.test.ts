@@ -31,7 +31,7 @@ import {
 } from "./testing.ts";
 import { trustStore } from "./trust.ts";
 
-// What a member's browser verified about a project (WP-74): resetting an alert after comparing a
+// What a member's browser verified about a project: resetting an alert after comparing a
 // safety code, the key-change history with its signers, and forgetting a project that went away.
 
 beforeAll(ready);
@@ -217,7 +217,7 @@ describe("trust reset", () => {
     expect(await sync(keys, forged)).toEqual({ alert: "fork" });
 
     // The member calls the real admin, whose app shows the code over the root it pinned. The
-    // identity code of the two (WP-74) would match: both identities are real.
+    // identity code of the two would match: both identities are real.
     const identityCode = await safetyCode(
       { x25519: adminBundle.x25519, ed25519: adminBundle.ed25519 },
       { x25519: bundle.x25519, ed25519: bundle.ed25519 },
@@ -368,7 +368,7 @@ describe("key-change history", () => {
       (await keys.keyHistory(log.projectId)).changes.map((c) => c.kind);
     expect(await kinds()).toEqual(["founded", "admitted", "epoch"]);
 
-    // An entry kept before WP-74 has a state but no history: the page reads from seq 1 again.
+    // An entry kept by an older client has a state but no history: the page reads from seq 1 again.
     const store = trustStore(
       await trustStoreKey(known.identity, known.bundle.userId),
       known.bundle.userId,
@@ -541,7 +541,7 @@ describe("forgetting a project", () => {
     expect(back?.minRevision(row)).toBe(3);
   });
 
-  it("forgets the projects the list no longer names (WP-107)", async () => {
+  it("forgets the projects the list no longer names", async () => {
     const { keys, bundle } = await member();
     const listed = await ProjectLog.create(person());
     await listed.admit(bundle);

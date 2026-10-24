@@ -1,5 +1,5 @@
 /**
- * The production security headers on the Vite dev server (WP-38, review finding I1), so a change
+ * The production security headers on the Vite dev server (review finding I1), so a change
  * that breaks the Content Security Policy fails in `make dev-web` and `make e2e`, not only in
  * `make smoke`. The policy is the one Caddy sends (deploy/caddy/Caddyfile), with only what Vite's
  * client needs on top:

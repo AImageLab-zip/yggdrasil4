@@ -1161,7 +1161,7 @@ function pick(vector: { statement: string; signature: string }) {
 }
 if (encodeJobStatement(jobFields()).length !== jobBytes.length) throw new Error("job encoding");
 
-// Signed snapshot statements (§6.4, YGG1 1.6; WP-96).
+// Signed snapshot statements (§6.4, YGG1 1.6).
 
 const snapshotIds = {
   snapshot: "0190f8a6-8000-7000-8000-000000000001",
@@ -1756,7 +1756,7 @@ write("parameters-hash.json", {
   }),
 });
 
-// Annotation signatures (§6.5, YGG1 1.7; WP-100), verified against the state keys-log.json
+// Annotation signatures (§6.5, YGG1 1.7), verified against the state keys-log.json
 // replays to: alice and bob are members (bob with his keys after the reset, his old key retired
 // at epoch 2), carol was removed at epoch 1, dave never joined.
 

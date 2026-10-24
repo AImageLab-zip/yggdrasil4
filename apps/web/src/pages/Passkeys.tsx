@@ -140,7 +140,7 @@ export function PasskeysPage() {
       await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
     },
   });
-  // Which passkeys hold a key slot: "Unlocks keys" says so, not merely PRF support (WP-107).
+  // Which passkeys hold a key slot: "Unlocks keys" says so, not merely PRF support.
   const slotted = new Set(
     (bundle.data?.slots ?? []).flatMap((slot) =>
       slot.credentialId ? [toBase64(slot.credentialId)] : [],

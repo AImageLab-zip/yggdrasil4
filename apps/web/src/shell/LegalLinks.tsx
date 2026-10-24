@@ -11,7 +11,7 @@ const messages = defineMessages({
 });
 
 /**
- * The instance's terms of use and privacy notice (WP-54): pages of its landing site
+ * The instance's terms of use and privacy notice: pages of its landing site
  * (`YGG_SITE_URL`), which `GET /v1/instance` names. An instance without a site has neither, and
  * the app shows no links (docs/architecture.md §15).
  */

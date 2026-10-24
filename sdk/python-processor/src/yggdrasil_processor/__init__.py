@@ -3,8 +3,8 @@
 A processor is one function that takes a :class:`Job`; ``ygg-processor run module:function``
 claims jobs, decrypts their inputs, calls it, and seals, uploads and posts what it adds. An
 interactive processor is a handler of :class:`Session` messages instead;
-``ygg-processor serve module:handler`` answers each session's messages with it (WP-86), live
-dictation included (WP-92, :func:`transcription_handler`).
+``ygg-processor serve module:handler`` answers each session's messages with it, live
+dictation included (:func:`transcription_handler`).
 """
 
 from importlib.metadata import PackageNotFoundError, version

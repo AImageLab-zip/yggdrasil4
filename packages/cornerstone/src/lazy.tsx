@@ -33,7 +33,7 @@ function Loading() {
   );
 }
 
-/** The stack viewer for DICOM series and PNG or JPEG pictures (WP-23). */
+/** The stack viewer for DICOM series and PNG or JPEG pictures. */
 export function StackViewer(props: ViewerProps) {
   return (
     <Suspense fallback={<Loading />}>
@@ -43,7 +43,7 @@ export function StackViewer(props: ViewerProps) {
 }
 
 /**
- * The volume viewer for DICOM, NIfTI and NRRD volumes (WP-24): layout `mpr` (three planes with
+ * The volume viewer for DICOM, NIfTI and NRRD volumes: layout `mpr` (three planes with
  * crosshairs) or `plane` (one plane, for hanging protocol cells).
  */
 export function VolumeViewer(props: ViewerProps) {
@@ -64,7 +64,7 @@ const LazySlideViewer = lazy(() => {
   return import("./SlideViewer.tsx");
 });
 
-/** The slide viewer for whole-slide images (WP-88): tiles read by range, shapes in level-0 pixels. */
+/** The slide viewer for whole-slide images: tiles read by range, shapes in level-0 pixels. */
 export function SlideViewer(props: ViewerProps) {
   return (
     <Suspense fallback={<Loading />}>
@@ -75,7 +75,7 @@ export function SlideViewer(props: ViewerProps) {
 
 const LazyMeshViewer = lazy(() => import("./MeshViewer.tsx"));
 
-/** The mesh viewer for surface meshes (WP-90): STL, PLY and OBJ drawn in 3D with VTK.js. */
+/** The mesh viewer for surface meshes: STL, PLY and OBJ drawn in 3D with VTK.js. */
 export function MeshViewer(props: ViewerProps) {
   return (
     <Suspense fallback={<Loading />}>
@@ -86,7 +86,7 @@ export function MeshViewer(props: ViewerProps) {
 
 const LazySignalViewer = lazy(() => import("./SignalViewer.tsx"));
 
-/** The waveform viewer for ECG and EEG recordings (WP-91): channels on a canvas, read by range. */
+/** The waveform viewer for ECG and EEG recordings: channels on a canvas, read by range. */
 export function SignalViewer(props: ViewerProps) {
   return (
     <Suspense fallback={<Loading />}>

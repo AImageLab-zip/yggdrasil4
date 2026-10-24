@@ -27,7 +27,7 @@ export interface ViewerHook {
   /** What is displayed at the centre of pixel `[column, row]` of the current image's file. */
   sampleImage(pixel: [number, number]): Sample;
   /**
-   * The decoded samples of pixel `[column, row]` of the current image (WP-69): one value for
+   * The decoded samples of pixel `[column, row]` of the current image: one value for
    * grey images (stored values, modality-rescaled when the loader pre-scales them), red, green
    * and blue for colour ones.
    */

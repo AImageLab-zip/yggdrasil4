@@ -1,5 +1,5 @@
 /**
- * The migration dialog of the review step (WP-95): what annotations and patients' answers use of
+ * The migration dialog of the review step: what annotations and patients' answers use of
  * what the draft removes or changes, grouped, with a choice per group (map to an ID the draft
  * keeps, or archive), and publishing with that migration. Choices live in this dialog until the
  * admin publishes or closes it: nothing is written before publishing.

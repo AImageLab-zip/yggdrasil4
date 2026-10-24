@@ -1,4 +1,4 @@
-"""Who may delete a derived asset, and what keeps a referenced one alive (WP-40, review finding
+"""Who may delete a derived asset, and what keeps a referenced one alive (review finding
 M7), against the compose Postgres and RustFS."""
 
 import asyncio
@@ -36,7 +36,7 @@ async def accepted_labelmap(lab: Lab) -> tuple[str, str, str]:  # noqa: F811
 async def test_a_derived_asset_an_annotation_references_cannot_be_deleted(lab: Lab) -> None:  # noqa: F811
     _, mask, annotation = await accepted_labelmap(lab)
 
-    # Before WP-40 another annotator's DELETE answered 204 and the download then failed.
+    # Once, another annotator's DELETE answered 204 and the download then failed.
     for http in (lab.other.http, lab.annotator.http, lab.admin):
         response = await http.delete(f"{lab.url}/assets/{mask}")
         assert (response.status_code, problem_type(response)) == (409, "asset-in-use")
@@ -79,8 +79,8 @@ async def test_retention_keeps_a_referenced_asset(
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     _, mask, _ = await accepted_labelmap(lab)
-    # A tombstone from before WP-40 (or any other path): retention must not delete the row a
-    # live revision names.
+    # A tombstone from before deletes were checked (or any other path): retention must not
+    # delete the row a live revision names.
     long_ago = datetime.now(UTC) - timedelta(days=400)
     async with sessionmaker() as db:
         await db.execute(

@@ -1,5 +1,5 @@
 /**
- * The statistics page (WP-82): a patient-level single choice asks for two readers; two annotators
+ * The statistics page: a patient-level single choice asks for two readers; two annotators
  * grade three patients (low/low, high/high, high/low). The admin's statistics page shows the
  * dataset's figures, the task's progress, Cohen's kappa for the pair (0.40) and Fleiss' kappa for
  * the group (0.33), each with its items, and each annotator's figures; charts have a table view,

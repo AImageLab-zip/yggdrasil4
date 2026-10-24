@@ -89,7 +89,7 @@ test("a pending invitee sees the invitation and no project data", async ({ page 
   await expect(page.locator('[data-guide="project-protocol"]')).toHaveCount(0);
 });
 
-// --- Data access (WP-19): the seed's rows decrypt in the page's worker -----------------------
+// --- Data access: the seed's rows decrypt in the page's worker -----------------------
 
 interface SeedIndex {
   readonly patients: { pseudonym: string; site: string; meta: unknown }[];
@@ -285,7 +285,7 @@ test("Chiara's rows are Bologna's only, and her photo decrypts", async ({ page }
   expect(await readAsset(page, photo, 0, png.length)).toEqual([...png]);
 });
 
-// --- Workspace (WP-20): the viewer shell and the worklist over the decrypted index ---------
+// --- Workspace: the viewer shell and the worklist over the decrypted index ---------
 
 /** From the project list to the seed project's workspace, by in-app navigation. */
 async function openWorkspace(page: Page): Promise<void> {
@@ -370,7 +370,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(page.locator('[data-guide="undo"]')).toBeDisabled();
   await expect(page.locator('[data-guide="redo"]')).toBeDisabled();
 
-  // The manifest's layout for CT is MPR (WP-24): three planes of the volume.
+  // The manifest's layout for CT is MPR: three planes of the volume.
   const mpr = page.locator('[data-guide="volume-viewer"]');
   await expect(mpr).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
   await expect(mpr.locator('[data-guide="volume-plane"]')).toHaveText([
@@ -381,7 +381,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(mpr.locator('[data-guide="volume-voi"]').first()).toHaveText("W 400 L 40");
   await page.locator('[data-guide="viewer-layouts"]').getByRole("radio", { name: "stack" }).click();
 
-  // The stack viewer (WP-23) shows the decrypted CT; pixel checks under the DICOM window
+  // The stack viewer shows the decrypted CT; pixel checks under the DICOM window
   // (centre 40, width 400). The middle image (8 of 16) is slice 7, z = −5 mm.
   const viewer = await openViewer(page);
   await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 8 of 16");
@@ -611,7 +611,7 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
   await expect(tasks).toBeHidden();
 });
 
-/** The seed's geometry tasks (WP-27). */
+/** The seed's geometry tasks. */
 const SHAPE_TASKS = ["landmarks", "lesion-box", "lesion-outline"];
 
 /** Unlocks the keys again on the page that asks (a reload, a new tab), without trusting it. */
@@ -691,7 +691,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
     { timeout: 20_000 },
   );
   // The device draft brings it back, unless the closing tab's last save (sent `keepalive` when
-  // it was hidden, past the page's routes) reached the server first (WP-51).
+  // it was hidden, past the page's routes) reached the server first.
   const againState = again.locator('[data-guide="task-section-series"] [data-guide="save-state"]');
   await expect(againState).toHaveText("All changes saved.", { timeout: 15_000 });
 
@@ -947,7 +947,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await clearAdaAnnotations(["finding", "description", ...SHAPE_TASKS]);
 });
 
-// --- In-page guides (WP-34) ---------------------------------------------------------------------
+// --- In-page guides ---------------------------------------------------------------------
 
 /** The walkthrough's popover. */
 const guidePopover = (page: Page) => page.locator(".driver-popover");

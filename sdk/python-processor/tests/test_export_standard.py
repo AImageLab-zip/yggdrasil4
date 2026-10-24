@@ -1,4 +1,4 @@
-"""The export worker's standard formats (WP-97, ``specs/export/native-v1.md`` §11), against the
+"""The export worker's standard formats (``specs/export/native-v1.md`` §11), against the
 in-memory fake, each read back with its own tool: highdicom for DICOM SEG and SR, nibabel and
 the datalists for nnU-Net and MONAI, pybids and the BIDS validator, pycocotools, Hugging Face
 ``datasets``. nnU-Net's and MONAI's own loaders need PyTorch: they run when installed.

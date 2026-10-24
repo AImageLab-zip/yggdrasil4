@@ -116,7 +116,7 @@ TASKS: list[dict[str, Any]] = [
     },
 ]
 for _task in TASKS:
-    # These tests predate independent opinions (WP-81, `test_multi_annotator.py`): every reader
+    # These tests predate independent opinions (`test_multi_annotator.py`): every reader
     # sees the others' annotations, as before.
     _task["independent"] = False
 TYPES = {task["id"]: task["type"] for task in TASKS}
@@ -829,7 +829,7 @@ async def test_derived_assets(lab: Lab, sign_in: SignIn) -> None:
     assert (on_asset["assetId"], on_asset["seriesId"]) == (source, tree.series[0])
     on_mask = await lab.create(http, "slice", "asset", mask)
     assert problem_type(on_mask) == "unknown-target"
-    # The first revision still names the mask: it stays (WP-40); an unreferenced one goes.
+    # The first revision still names the mask: it stays; an unreferenced one goes.
     in_use = await http.delete(f"{lab.url}/assets/{mask}")
     assert (in_use.status_code, problem_type(in_use)) == (409, "asset-in-use")
     spare = await lab.asset(tree.series[0], role="derived", http=http)
@@ -973,7 +973,7 @@ async def test_region_tasks_in_queue_and_progress(
     lab: Lab, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
     """A required region-level task is open work on each of the reader's own shapes that lacks
-    its answer; progress counts members' shapes and their answered ones (WP-56)."""
+    its answer; progress counts members' shapes and their answered ones."""
     # Only the region task is required, so the queue holds nothing else.
     region_only = [{**task, "required": task["id"] == "lesion-type"} for task in TASKS]
     published = await lab.publish(3, region_only)
@@ -1102,7 +1102,7 @@ async def test_orphan_blocking(lab: Lab) -> None:
 
 
 async def test_members_sign_their_revisions(lab: Lab) -> None:
-    """WP-100 (YGG1 1.7 §6.5): a member's revision carries their annotation signature, which the
+    """YGG1 1.7 §6.5: a member's revision carries their annotation signature, which the
     server verifies against the log before it stores the revision, and returns."""
     tree = await lab.tree()
     http = lab.annotator.http

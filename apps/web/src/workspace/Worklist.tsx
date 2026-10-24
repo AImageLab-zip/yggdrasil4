@@ -116,7 +116,7 @@ export interface WorklistView {
   readonly filtersOpen: boolean | null;
 }
 
-/** The clinical form filters (WP-73): the controls of the manifest's fields and the URL's values. */
+/** The clinical form filters: the controls of the manifest's fields and the URL's values. */
 export interface WorklistForm {
   readonly controls: readonly FormFilterControl[];
   /** The type plugin of each field, by field ID. */
@@ -140,7 +140,7 @@ export interface WorklistProps {
   onRefresh: () => void;
   /** Clinical form filters; none when the manifest has no form. */
   form?: WorklistForm;
-  /** A series' thumbnail (WP-94), drawn before its name; nothing when it has none. */
+  /** A series' thumbnail, drawn before its name; nothing when it has none. */
   thumbnail?: (seriesId: string) => ReactNode;
   /** Names the processor of a derived series (architecture §39) by registration ID. */
   processorName?: (registrationId: string) => string;

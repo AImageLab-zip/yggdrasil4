@@ -63,7 +63,7 @@ def input_suffix(meta: Mapping[str, Any] | None) -> str:
     fmt, media = str(meta.get("format", "")), str(meta.get("mediaType", ""))
     signal = meta.get("signal")
     if isinstance(signal, Mapping):
-        # Recordings (WP-91): BDF keeps its own suffix; a WFDB record's header and signal files.
+        # Recordings: BDF keeps its own suffix; a WFDB record's header and signal files.
         if fmt == "edf":
             return ".bdf" if signal.get("container") == "bdf" else ".edf"
         if fmt == "wfdb":
@@ -113,7 +113,7 @@ class Asset:
     meta: dict[str, Any] | None
     """``AssetMeta`` (format, media type, DICOM placement); None for a processor's output."""
     data: bytes | None = field(default=None, repr=False)
-    """The plaintext in memory: the export worker writes no plaintext to disk (WP-97)."""
+    """The plaintext in memory: the export worker writes no plaintext to disk."""
 
     @property
     def format(self) -> str | None:

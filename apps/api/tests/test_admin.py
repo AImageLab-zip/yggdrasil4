@@ -95,7 +95,7 @@ def test_empty_settings_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_admin_loads_every_model() -> None:
-    """WP-76: `ygg-admin sweep-exports` updates exports, whose rows reference processors; in a
+    """`ygg-admin sweep-exports` updates exports, whose rows reference processors; in a
     process of its own (not the app's), every model must be loaded, or the write fails."""
     probe = (
         "import ygg_api.admin\n"

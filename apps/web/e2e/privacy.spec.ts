@@ -1,5 +1,5 @@
 /**
- * Pixel privacy tools (WP-93), on synthetic files: two ultrasound stills of one series whose top
+ * Pixel privacy tools, on synthetic files: two ultrasound stills of one series whose top
  * band holds burned-in text (`scripts/seed/synthetic.ts` `burnedInDicom`, "ROSSI MARIA …" in a
  * 5 × 7 font), and a HEIC photo (`packages/deid/tests/heic/photo.heic`, EXIF and XMP naming
  * "Rossi Maria").

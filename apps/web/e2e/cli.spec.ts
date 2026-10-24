@@ -10,10 +10,10 @@ import { FreshProject, openRowMeta } from "./fresh.ts";
 import { readOtp, signInWithDevice } from "./helpers.ts";
 import { openSeries } from "./phantom.ts";
 
-// The `ygg` command line (WP-98): signed in by email code and approved from a trusted browser,
+// The `ygg` command line: signed in by email code and approved from a trusted browser,
 // it de-identifies, encrypts and uploads a folder of DICOM files; an interrupted upload resumes
 // without duplicates, and the result opens in the web app like a browser's upload. Running it
-// again sends only files it has not stored, with its kept state or without (WP-106 matching).
+// again sends only files it has not stored, with its kept state or without (re-upload matching).
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const MAIN = join(ROOT, "apps/cli/src/main.ts");

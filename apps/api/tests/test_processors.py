@@ -1,8 +1,8 @@
-"""The processor API, part I (WP-29): registration, tokens, context, jobs and leases.
+"""The processor API, part I: registration, tokens, context, jobs and leases.
 
 Every request a test sends to the processor API and every response it gets back is validated
 against `specs/processor/api/` (the contract tests). The processor side is played with the SDK's
-`yggdrasil_processor.crypto`: it opens its grants and wraps as WP-30's SDK will.
+`yggdrasil_processor.crypto`: it opens its grants and wraps as the processor SDK does.
 """
 
 import asyncio
@@ -461,7 +461,7 @@ async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
 
 
 async def test_descriptor_bytes(bench: Bench) -> None:
-    """WP-48: the exact descriptor bytes are checked against the signed hash and the parsed
+    """The exact descriptor bytes are checked against the signed hash and the parsed
     descriptor, stored, and served to members, who check what they display."""
     exact = json.dumps(THRESHOLD).encode()
     body, _, _ = bench.registration()

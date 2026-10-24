@@ -7,7 +7,7 @@ import descriptor from "../descriptor.json" with { type: "json" };
 import { SLIDE_INGEST } from "./ingest.ts";
 
 /**
- * `ygg.slide@1`: whole-slide images of pathology (spec §5, WP-88) from tiled pyramidal TIFF files
+ * `ygg.slide@1`: whole-slide images of pathology (spec §5) from tiled pyramidal TIFF files
  * (Aperio SVS, OME-TIFF). The slide viewer reads the tiles it shows by range; shapes are drawn in
  * level-0 pixels (`slide` selectors).
  */

@@ -3,7 +3,7 @@
  * section's target, with Accept and Reject for reviewers and, for answers a form shows, "Use
  * this answer", which makes the proposal the start of the reader's own annotation (its
  * provenance names the proposal in `derivedFrom`); for geometry tasks, a new shape of the
- * reader's, while the proposal itself is drawn dashed in the viewer until taken over (WP-60).
+ * reader's, while the proposal itself is drawn dashed in the viewer until taken over.
  *
  * Every proposal is one card, whatever the task's kind: a labelmap field adds its Show toggle,
  * segments and "Start from this" to the same card (`actions`, `details`). A proposal a reviewer
@@ -70,7 +70,7 @@ export interface ProposalsProps {
   reviews: ReviewDrafts;
   /** Proposals the reader already took over (geometry: one shape each). */
   taken?: ReadonlySet<string>;
-  /** Brings a proposal on screen (geometry: its slice; WP-106). */
+  /** Brings a proposal on screen (geometry: its slice). */
   onShow?: (proposal: OpenedAnnotation) => void;
   /** More of a proposal's controls (labelmaps: Show, Start from this), in its card or its line. */
   actions?: (proposal: OpenedAnnotation, place: ProposalPlace) => ReactNode;

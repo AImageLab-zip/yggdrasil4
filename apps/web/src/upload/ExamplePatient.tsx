@@ -1,5 +1,5 @@
 /**
- * An example patient on an empty upload page, shown while the guide runs (WP-77): the upload
+ * An example patient on an empty upload page, shown while the guide runs: the upload
  * tour can then point at what appears only once files are scanned (the pseudonym, the clinical
  * form, the timepoint and each series' modality). It is made up in the page, from the manifest
  * alone, and nothing of it is kept or uploaded.

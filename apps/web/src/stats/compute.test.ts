@@ -236,7 +236,7 @@ describe("shapes", () => {
     expect(other.both).toBe(0);
   });
 
-  it("compares mesh regions by their vertices and leaves landmarks out (WP-90)", () => {
+  it("compares mesh regions by their vertices and leaves landmarks out", () => {
     const region = (...indices: [number, ...number[]]): Selector => ({
       space: "mesh",
       geometry: { type: "VertexSet", indices },
@@ -327,7 +327,7 @@ describe("masks", () => {
   });
 });
 
-describe("WP-83 shapes in the overlap", () => {
+describe("measurement shapes in the overlap", () => {
   it("compares an oriented box and an ellipse by their outlines; lines have no area", () => {
     const box = planesOf({
       space: "pixel",

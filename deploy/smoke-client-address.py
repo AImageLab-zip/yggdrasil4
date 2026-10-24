@@ -1,4 +1,4 @@
-"""Smoke check (WP-44, review finding L14): the API sees the address Caddy received.
+"""Smoke check (review finding L14): the API sees the address Caddy received.
 
 Run by deploy/smoke.sh in the `client-probe` service of compose.smoke.yml: a container on a
 network of its own that reaches Caddy directly, as a client does when the host keeps client

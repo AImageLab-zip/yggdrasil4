@@ -18,7 +18,7 @@ A development database from before RustFS (October 2026) lists objects the new, 
 
 ## Workflow
 
-- One change is one branch and one pull request. What is open is listed in [docs/status.md](docs/status.md).
+- One change is one branch and one pull request.
 - A pull request merges (squash) only when CI is green. Never merge a red build.
 - Keep pull requests focused. A change to a decision in `docs/architecture.md` edits it in the same pull request, with the reason.
 

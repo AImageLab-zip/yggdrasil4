@@ -1,5 +1,5 @@
 /**
- * Makes `dicom/`, the synthetic DICOM whole-slide image of the tests and the slide E2E (WP-88):
+ * Makes `dicom/`, the synthetic DICOM whole-slide image of the tests and the slide E2E:
  * the tissue of `slide.svs` as a VL Whole Slide Microscopy series (Modality SM) of five instances.
  *
  * - `level-0.dcm`: 1024 × 768, JPEG Baseline tiles of 256 (`slide.svs`'s level 0 tiles, its shared

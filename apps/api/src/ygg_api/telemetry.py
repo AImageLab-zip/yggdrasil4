@@ -1,4 +1,4 @@
-"""OpenTelemetry for the API and its job worker (WP-101; architecture §7, "Observability").
+"""OpenTelemetry for the API and its job worker (architecture §7, "Observability").
 
 With ``YGG_OTEL_ENDPOINT`` set, the API and ``ygg-worker`` export traces and metrics over
 OTLP/HTTP (``yggdrasil_processor.telemetry.configure``). Three sources, each with an explicit,

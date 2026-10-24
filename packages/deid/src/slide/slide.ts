@@ -1,4 +1,4 @@
-// Whole-slide images (WP-88): the pyramid of a tiled TIFF (Aperio SVS, OME-TIFF, a pyramidal
+// Whole-slide images: the pyramid of a tiled TIFF (Aperio SVS, OME-TIFF, a pyramidal
 // TIFF), its scale, and its tiles' bytes as a decoder takes them.
 import type { SlideAssetStructure } from "@yggdrasil/specs";
 import type { ByteSource } from "../video/source.ts";
@@ -49,7 +49,7 @@ export interface Slide {
   /** The levels of the first plane, full resolution first (`planes[0]`). */
   readonly levels: readonly SlideImage[];
   /**
-   * Each plane's levels (WP-88): one plane for most slides; a confocal or focal stack, or
+   * Each plane's levels: one plane for most slides; a confocal or focal stack, or
    * channels, has several, each with the same levels.
    */
   readonly planes: readonly (readonly SlideImage[])[];

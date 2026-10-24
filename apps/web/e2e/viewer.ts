@@ -1,5 +1,5 @@
 /**
- * Viewer checks (WP-23): pixel sampling through the stack viewer's test hooks
+ * Viewer checks: pixel sampling through the stack viewer's test hooks
  * (`packages/cornerstone/src/testHooks.ts`), an instrumentation that records any plaintext put
  * into a Blob, File or object URL, and the strict Content Security Policy the viewer must work
  * under, injected into the dev server's page.
@@ -194,7 +194,7 @@ export function instrumentPlaintext(): void {
     }
     return createObjectURL(object);
   };
-  // An image drawn from a `data:` URL (the DICOM image loader's JPEG path did that, WP-38).
+  // An image drawn from a `data:` URL (the DICOM image loader's JPEG path did that).
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
   Object.defineProperty(HTMLImageElement.prototype, "src", {
     ...src,

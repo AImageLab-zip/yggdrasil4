@@ -1,4 +1,4 @@
-"""Region grow: the interactive test processor (WP-86).
+"""Region grow: the interactive test processor.
 
 On each prompt it grows a region on the prompted slice from the points inside the object, over
 the connected pixels whose value lies within ``tolerance`` of each point's, and takes away what

@@ -1,5 +1,5 @@
 /**
- * Clinical-form filters of the worklist (spec §12, WP-73): one control per field of the manifest's
+ * Clinical-form filters of the worklist (spec §12): one control per field of the manifest's
  * clinical form, by what its type's answers compare as (`conditionValue`): a choice among the
  * field's options, a number range, or text the answer contains. They become the index's
  * `FormFilter` predicates, combined with the pseudonym search and the site filter.

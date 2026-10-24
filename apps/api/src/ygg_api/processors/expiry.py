@@ -1,7 +1,7 @@
 """Lease expiry: a periodic task puts jobs whose lease expired back in the queue.
 
 Export leases expire in the same task (``exports.expiry.expire_leases``), and so do interactive
-sessions (WP-86): a session's expired lease cancels it, since it cannot resume, and a queued
+sessions: a session's expired lease cancels it, since it cannot resume, and a queued
 session whose member has been away for the idle time is cancelled.
 
 A processor that stops sending heartbeats loses its lease once ``lease_expires_at`` passes (its
@@ -65,7 +65,7 @@ async def expire_leases(db: AsyncSession, now: datetime | None = None) -> tuple[
 async def cancel_idle_sessions(
     db: AsyncSession, idle_seconds: int, now: datetime | None = None
 ) -> int:
-    """Cancel queued sessions (WP-86) whose member has been away for ``idle_seconds``: never
+    """Cancel queued sessions whose member has been away for ``idle_seconds``: never
     connected since the job was created, or its socket stopped recording itself. The caller
     commits; returns how many."""
     moment = now or datetime.now(UTC)

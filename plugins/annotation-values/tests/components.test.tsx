@@ -40,7 +40,7 @@ describe("number input", () => {
   });
 });
 
-describe("number input as it is typed (WP-52)", () => {
+describe("number input as it is typed", () => {
   test("gives each typed number before the field commits, bounded, and keeps the text as typed", async () => {
     const user = userEvent.setup();
     const onChange = renderInput(numberValue, { minimum: 0, maximum: 100 });
@@ -83,7 +83,7 @@ describe("text input", () => {
   });
 });
 
-describe("dictated text (WP-92)", () => {
+describe("dictated text", () => {
   test("keeps the recordings while the text is edited, and lists their assets", async () => {
     const user = userEvent.setup();
     const recording = {
@@ -141,7 +141,7 @@ describe("text editor", () => {
     await expectNoAxeViolations();
   });
 
-  test("keeps readers' voices only when chosen, with a warning (WP-92)", async () => {
+  test("keeps readers' voices only when chosen, with a warning", async () => {
     const user = userEvent.setup();
     const onChange = renderEditor(textValue, {});
     expect(

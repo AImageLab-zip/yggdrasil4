@@ -586,7 +586,7 @@ const unverifiedWorker = defineMessage({
   defaultMessage: "Export worker (descriptor not verified)",
 });
 
-/** A worker's name from its verified descriptor, never the server's copy alone (WP-107). */
+/** A worker's name from its verified descriptor, never the server's copy alone. */
 function WorkerName({ project, worker }: { project: Project; worker: ExportWorker }) {
   const intl = useIntl();
   const check = useQuery(workerCheckQuery(project.id, worker));
@@ -617,7 +617,7 @@ function DeploymentBadge({ project, worker }: { project: Project; worker: Export
         {intl.formatMessage(operator ? messages.bundled : messages.external)}
       </Badge>
       {operator && bundled.data && !bundled.data.live && (
-        // The server has not seen it ask for work lately (WP-107): exports would wait.
+        // The server has not seen it ask for work lately: exports would wait.
         <Badge tone="error" data-guide="export-worker-not-seen">
           {bundled.data.seen
             ? intl.formatMessage(notSeenSince, {

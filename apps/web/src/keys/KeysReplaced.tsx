@@ -39,7 +39,7 @@ function remember(at: string, state: "locked" | "dismissed"): void {
 }
 
 /**
- * Keys replaced elsewhere (WP-108): another session of the account started over, or an operator
+ * Keys replaced elsewhere: another session of the account started over, or an operator
  * reset the identity. `GET /v1/me` says so (`keysReplacedAt`), polled every minute and on focus.
  * The first time this browser sees it, the keys of this tab lock (they belong to an identity
  * that is gone) and the stored bundle is fetched again; the notice stays until dismissed.

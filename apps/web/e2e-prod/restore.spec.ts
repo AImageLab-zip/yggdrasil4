@@ -1,5 +1,5 @@
 /**
- * The restore drill's browser steps (WP-76, deploy/restore-drill.sh), on the production stack:
+ * The restore drill's browser steps (deploy/restore-drill.sh), on the production stack:
  *
  * - `YGG_DRILL_PHASE=before`: a member's project with a photo and an annotation on it, made
  *   through the API as the member's browser would; the member signs in, unlocks and sees both.

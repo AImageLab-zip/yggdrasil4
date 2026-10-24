@@ -1,5 +1,5 @@
 /**
- * The TotalSegmentator reference processor on a real CT (WP-65), opt-in: skipped unless
+ * The TotalSegmentator reference processor on a real CT, opt-in: skipped unless
  * `YGG_TOTALSEG_CT` names a CT volume (NIfTI) of public data. The CT is uploaded through the real
  * ingest, the processor registered with the exact descriptor file its image runs with, a job
  * created as a member's client does, and the Docker image (`YGG_TOTALSEG_IMAGE`, default

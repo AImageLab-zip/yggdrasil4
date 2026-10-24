@@ -1,4 +1,4 @@
-"""The languages of the interface and of emails (WP-80).
+"""The languages of the interface and of emails.
 
 An account chooses its language (``users.locale``, plaintext per spec §4); until it does, the web
 app follows the browser and the server writes emails in the language of the request that caused

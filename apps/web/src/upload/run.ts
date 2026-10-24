@@ -7,7 +7,7 @@
  * memory until it is complete, so resuming sends the same bytes under the same IDs and skips
  * parts already stored. Plaintext never outlives its batch.
  *
- * Assets are known by their identity (WP-71): a DICOM instance's SOP Instance UID once remapped,
+ * Assets are known by their identity: a DICOM instance's SOP Instance UID once remapped,
  * else the SHA-256 of its prepared bytes. The run's state without plaintext (`snapshot`) is kept
  * in the encrypted draft store (`resume.ts`), so after a reload or a crash the same files, picked
  * again, map to the rows and assets already written and only the others are uploaded.
@@ -100,7 +100,7 @@ export interface RunDeps {
   readonly changed?: () => void;
   /**
    * The complete assets of a series on the server, with their decrypted metadata: a re-upload
-   * without this run's kept state finds the DICOM instances already stored by them (WP-106).
+   * without this run's kept state finds the DICOM instances already stored by them.
    * Without it, such a re-upload makes new series.
    */
   readonly storedAssets?: (seriesId: string) => Promise<readonly SealedMeta[]>;
@@ -134,7 +134,7 @@ export interface RunSnapshot {
   readonly pending: readonly (readonly [string, string])[];
   readonly uploaded: readonly (readonly [string, UploadedSeries])[];
   readonly announced: readonly string[];
-  /** Plan series that went into a series already on the server (WP-106); absent before. */
+  /** Plan series that went into a series already on the server; absent before. */
   readonly adopted?: readonly string[];
 }
 
@@ -176,7 +176,7 @@ export class UploadRun {
   readonly identified = new Set<string>();
   /**
    * Plan series that go into a series the server already held (a re-upload without this run's
-   * kept state, WP-106), by plan key: their row is that series', not one this run created.
+   * kept state), by plan key: their row is that series', not one this run created.
    */
   readonly adopted = new Set<string>();
 
@@ -285,7 +285,7 @@ export function patientIdOf(patient: PlanPatient, run: UploadRun, index: Project
   return existingPatient(index, patient.pseudonym)?.id ?? run.id(`patient:${patient.key}`);
 }
 
-/** The series metadata's record of the masks its pixels got (WP-93), when it has any. */
+/** The series metadata's record of the masks its pixels got, when it has any. */
 function pixelMasksOf(series: PlanSeries): Pick<SeriesMeta, "pixelMasks"> {
   const [first, ...rest] = (series.masks ?? []).map(({ x, y, width, height }) => ({
     x,
@@ -508,7 +508,7 @@ export async function runUpload(
       pseudonym: patient.pseudonym.trim(),
       ...(series.masks?.length ? { masks: series.masks } : {}),
     };
-    // Assets an earlier page uploaded (WP-71): DICOM instances are known by their remapped UIDs
+    // Assets an earlier page uploaded: DICOM instances are known by their remapped UIDs
     // without de-identifying them again; other files once prepared, by their bytes' hash.
     const prefix = `${series.key}#`;
     if (
@@ -705,7 +705,7 @@ export async function runUpload(
   }
 
   /**
-   * The series' thumbnail (WP-94): its middle image's pixel preview with the series' masks, a
+   * The series' thumbnail: its middle image's pixel preview with the series' masks, a
    * small PNG sealed and uploaded as an asset of role `thumbnail`. Series without previews
    * (volume files, videos, slides, meshes, signals, compressed DICOM) get none; a thumbnail that
    * fails is left out, never failing the upload.
@@ -733,8 +733,8 @@ export async function runUpload(
   }
 
   /**
-   * A re-upload without this run's kept state (from another device, or after it was discarded;
-   * WP-106): when an existing series of the patient, of the same modality entry and plugin, holds
+   * A re-upload without this run's kept state (from another device, or after it was discarded):
+   * when an existing series of the patient, of the same modality entry and plugin, holds
    * some of the DICOM instances of `series` (by remapped SOP Instance UID, read from its assets'
    * decrypted metadata), `series` goes into it: its instances already stored count as uploaded,
    * and only the others are sent. Other formats have no identity in their metadata.

@@ -1,5 +1,5 @@
 /**
- * The workspace's autosave around the page's life and the keys' (WP-51, WP-52; `../autosave.ts`):
+ * The workspace's autosave around the page's life and the keys' (`../autosave.ts`):
  * the annotation session (answers, shapes, shapes in progress), the labelmap store and the review
  * drafts keep their work on the device when the tab is hidden or goes away and before the keys
  * lock; saves waiting for a retry, and the background sync, run again when the connection comes

@@ -222,7 +222,7 @@ describe("patient-LPS selectors", () => {
   });
 });
 
-describe("edits without dragging (WP-59)", () => {
+describe("edits without dragging", () => {
   const pixels = frame([0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1]);
   const view = plane([0, 0, 0], [0, 0, -1], [1, 0, 0], [0, -1, 0]);
   const draw: DrawSpace = { space: "pixel", frame: 0, pixels };
@@ -296,7 +296,7 @@ describe("edits without dragging (WP-59)", () => {
     });
   });
 
-  it("refuses a vertex move that makes a polygon cross itself (WP-106)", () => {
+  it("refuses a vertex move that makes a polygon cross itself", () => {
     const quad = shown(drawPolygon(draw, square(0, 0, 10).map(at)));
     // Dragging a corner over the opposite edge would make a bow tie: the shape stays.
     expect(quad.moveHandle(0, at([15, 5]))).toBeUndefined();
@@ -429,7 +429,7 @@ describe("edits without dragging (WP-59)", () => {
   });
 });
 
-describe("voxel selectors (WP-60)", () => {
+describe("voxel selectors", () => {
   // 0.5 × 0.5 × 2 mm voxels on the patient axes: i = x, j = y, k = z.
   const volume: VolumeGeometry = {
     dimensions: [20, 20, 8],
@@ -624,7 +624,7 @@ describe("voxel selectors (WP-60)", () => {
   });
 });
 
-describe("selectorCentre (WP-106)", () => {
+describe("selectorCentre", () => {
   it("is the mean of a patient-LPS shape's positions, a box's centre, a voxel shape's in world", () => {
     expect(
       selectorCentre(

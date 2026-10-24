@@ -1,5 +1,5 @@
 /**
- * The autosave matrix (WP-51, WP-52; CLAUDE.md's autosave invariant): the ways work in progress
+ * The autosave matrix (CLAUDE.md's autosave invariant): the ways work in progress
  * can be cut short. Each scenario makes a change and then (a) closes the page without
  * `beforeunload`, (b) crashes it, (c) works offline and reloads, (d) locks, (e) signs out,
  * (f) has its session revoked, or (g) is locked from a second tab, and comes back: the caller

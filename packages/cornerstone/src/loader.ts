@@ -7,12 +7,12 @@
  * - DICOM: the Part 10 buffer goes into Cornerstone's naturalized metadata store
  *   (`prefetchPart10Instance`), then `wadouri.loadImageFromNaturalizedMetadata` decodes the frame
  *   (in the decode worker for compressed transfer syntaxes). Once every frame of an instance is
- *   decoded, its pixel data leaves the store (WP-69): the decoded frames (Cornerstone's cache, or
+ *   decoded, its pixel data leaves the store: the decoded frames (Cornerstone's cache, or
  *   a volume's voxels) are the one copy, and a frame needed again (evicted from the cache) reads
  *   the instance again.
  * - PNG and JPEG: decoded with `ImageDecoder` (`decode.ts`) into an image object, with this
  *   module's metadata provider describing its pixels.
- * - MP4 and WebM videos (WP-87): each frame (`?frame=<n>`, from 1) decoded with WebCodecs
+ * - MP4 and WebM videos: each frame (`?frame=<n>`, from 1) decoded with WebCodecs
  *   (`video.ts`) from samples read by range, described like a picture.
  */
 import { cache, Enums, imageLoader, metaData, type Types, utilities } from "@cornerstonejs/core";
@@ -32,7 +32,7 @@ export interface ImageSource {
   readonly read: () => Promise<Uint8Array<ArrayBuffer>>;
   /**
    * The instance's placement from its asset metadata: until the instance is downloaded, the
-   * loader describes its image plane from it, so a volume can be laid out first (WP-19).
+   * loader describes its image plane from it, so a volume can be laid out first.
    */
   readonly dicom?: AssetMeta["dicom"];
   /** A video's container and ranged reader: its frames are decoded from samples read by range. */
@@ -354,7 +354,7 @@ export class FrameLoadError extends Error {
 /**
  * Cornerstone's cache keeps a promise chained on each image's load that re-throws a failure and
  * that nothing awaits, so a frame that fails to load is also an unhandled rejection. The viewers
- * already report it: this listener marks those rejections handled (WP-106), and only those.
+ * already report it: this listener marks those rejections handled, and only those.
  */
 export function quietFrameLoadErrors(event: PromiseRejectionEvent): void {
   if (event.reason instanceof FrameLoadError) {

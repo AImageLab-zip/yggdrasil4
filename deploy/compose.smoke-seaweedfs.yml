@@ -1,4 +1,4 @@
-# Smoke test with an external S3 service (WP-76): `YGG_SMOKE_S3=seaweedfs deploy/smoke.sh` adds
+# Smoke test with an external S3 service: `YGG_SMOKE_S3=seaweedfs deploy/smoke.sh` adds
 # deploy/compose.external-s3.yml and this file, so the stack runs on SeaweedFS instead of Garage,
 # with Caddy proxying the S3 host to it. smoke.sh writes its key file (YGG_SMOKE_SEAWEEDFS_CONFIG)
 # from the stack's own S3 key and secret. Smoke tests only: not hardened.

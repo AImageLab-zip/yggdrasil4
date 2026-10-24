@@ -8,8 +8,9 @@ the frames of an enhanced multi-frame instance, sorted along the slice normal).
 and :func:`read_aligned` hand volumes to tools that read and write NIfTI files.
 
 Every reader is bounded by a geometry before it reads voxels (review finding L4): the series'
-geometry from its metadata, or, for a series that has none (uploaded before WP-63, or a
-multi-frame DICOM series uploaded before WP-66), the geometry its file declares, which
+geometry from its metadata, or, for a series that has none (uploaded before series
+recorded their geometry, or a multi-frame DICOM series uploaded before that geometry was
+recorded), the geometry its file declares, which
 :func:`load_series` reports in the job log.
 """
 
@@ -425,7 +426,7 @@ def _nrrd_voxels(raw: bytes, nrrd: _Nrrd, volume: int = 0) -> npt.NDArray[Any]:
             raise VolumeError("the NRRD's text data is truncated")
         values = np.asarray(numbers, dtype=np.float64)
     elif encoding == "hex":
-        # Uploads de-identified before WP-68 kept hex data; newer ones are raw.
+        # Uploads de-identified before NRRD hex data was rewritten kept it; newer ones are raw.
         digits = bytes(data).translate(None, b" \t\n\r\v\f")[: 2 * size]
         try:
             decoded = bytes.fromhex(digits.decode("ascii"))
@@ -777,9 +778,10 @@ def load_series(series: Entity, job: Job | None = None, volume: int = 0) -> Volu
     """A volume series as an ``[i, j, k]`` array on its canonical geometry.
 
     The geometry comes from the series' metadata, which the uploading web app writes, and every
-    file must lie on it. A series without one (uploaded before WP-63, or a multi-frame DICOM
-    series uploaded before WP-66) is read on the geometry its one NIfTI or NRRD file declares,
-    or its DICOM instances make (§3); ``job``, when given, gets a warning line saying so.
+    file must lie on it. A series without one (uploaded before series recorded their
+    geometry, or a multi-frame DICOM series uploaded before that geometry was recorded) is
+    read on the geometry its one NIfTI or NRRD file declares, or its DICOM instances make
+    (§3); ``job``, when given, gets a warning line saying so.
 
     A series of several volumes (echoes, phases, diffusion directions, a 4D NIfTI or NRRD file;
     :func:`series_volumes`, volume-v1.md §7) gives volume ``volume``, the first by default. Its

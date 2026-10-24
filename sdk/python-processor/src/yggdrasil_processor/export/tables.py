@@ -100,7 +100,7 @@ def _options(type_ref: str, config: Mapping[str, Any]) -> list[Mapping[str, Any]
 
 
 RECORDINGS_SEEN = "\x00recordings"
-"""In ``seen``: a free-text task's answers hold dictation recordings (WP-92)."""
+"""In ``seen``: a free-text task's answers hold dictation recordings."""
 
 
 def answer_columns(
@@ -152,12 +152,12 @@ _TEMPORAL = {
     "ygg.signal.interval": "intervals",
     "ygg.signal.event": "events",
 }
-"""The temporal types (WP-87) and the body list each keeps: intervals, or tagged frames; and the
-signal types (WP-91): intervals and events in seconds, with channels."""
+"""The temporal types and the body list each keeps: intervals, or tagged frames; and the
+signal types: intervals and events in seconds, with channels."""
 
 
 _TERM_PARTS = ("name", "system", "code")
-"""A coded term's columns beside its ID: its meaning and its code (WP-84)."""
+"""A coded term's columns beside its ID: its meaning and its code."""
 
 
 def _codes(config: Mapping[str, Any], key: str) -> dict[str, Mapping[str, Any]]:
@@ -321,7 +321,7 @@ def _positions(shape: Mapping[str, Any]) -> Any:
     if kind in ("Polygon", "LineString", "MultiLineString"):
         return shape.get("coordinates")
     if kind == "VertexSet":
-        # A mesh region's vertex indices (WP-90), as stored.
+        # A mesh region's vertex indices, as stored.
         return shape.get("indices")
     if kind in ("Ellipse", "OrientedBox"):
         # Its centre, then the end of each axis (positions, so they convert like any other).
@@ -374,7 +374,7 @@ MEASURED: dict[str, tuple[str, ...]] = {
     "ygg.geometry.ellipse": ("area", "perimeter", "mean", "sd", "min", "max"),
     "ygg.geometry.oriented-box": ("area", "perimeter", "volume", "mean", "sd", "min", "max"),
 }
-"""The measurements (WP-83, ``common/v1`` ``Measurements``) a geometry type's table lists, by
+"""The measurements (``common/v1`` ``Measurements``) a geometry type's table lists, by
 type ID; ``ygg.geometry.point`` measures nothing."""
 
 _STATISTICS = ("mean", "sd", "min", "max")

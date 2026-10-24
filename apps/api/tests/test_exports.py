@@ -1,10 +1,10 @@
-"""Exports, part I (WP-54b): admin-only permission, export workers, drafts, inputs and leases.
+"""Exports, part I: admin-only permission, export workers, drafts, inputs and leases.
 
 Every request a test sends to the export worker API and every response it gets back is validated
 against `specs/export/api/` (the contract tests); the worker reuses the processor API's
 `claim-request`, `context` and `registration-response`. The worker's side is played with the
 SDK's `yggdrasil_processor.crypto`: it opens its grants with the bound purpose under the
-project's root, as WP-54d's worker will.
+project's root, as the export worker does.
 """
 
 import asyncio

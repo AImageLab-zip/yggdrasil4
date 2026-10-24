@@ -276,7 +276,7 @@ describe("Worklist", () => {
     expect(onRefresh).toHaveBeenCalledOnce();
   });
 
-  test("draws each series' thumbnail before its name (WP-94)", () => {
+  test("draws each series' thumbnail before its name", () => {
     const { tree } = renderWorklist({
       selected: "se1",
       thumbnail: (seriesId) => <span data-testid={`thumbnail-${seriesId}`} />,

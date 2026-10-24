@@ -1,5 +1,5 @@
 /**
- * Videos in the workspace (WP-87): where the player is, and what the host asks of it. The player
+ * Videos in the workspace: where the player is, and what the host asks of it. The player
  * reports the frame on screen (the task panel's temporal fields mark it); the host names the
  * annotation frame rate the player steps by and asks it to show a frame (an interval's start).
  */

@@ -173,7 +173,7 @@ describe("geometryProblems", () => {
     expect(geometryProblems({ type: "Point", coordinates: [1, 2, 3] })).toEqual([]);
   });
 
-  it("wants a mesh's vertex sets ascending without repeats (WP-90)", () => {
+  it("wants a mesh's vertex sets ascending without repeats", () => {
     expect(geometryProblems({ type: "VertexSet", indices: [0, 4, 9] })).toEqual([]);
     expect(geometryProblems({ type: "VertexSet", indices: [0, 9, 4] })).toEqual([
       { pointer: "/indices/2", code: "indices-unordered" },

@@ -1,6 +1,6 @@
 # Whisper captions (interactive transcription processor)
 
-AImageLab's live dictation with Whisper as an **interactive processor** of Yggdrasil 4 (WP-92):
+AImageLab's live dictation with Whisper as an **interactive processor** of Yggdrasil 4:
 a reader opens **Dictate** on a free-text task, holds the talk button while speaking, sees the
 text arrive while they speak, and on release gets the final text as a proposal they keep, edit
 or discard.

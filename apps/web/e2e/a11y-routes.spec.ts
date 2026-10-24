@@ -1,13 +1,13 @@
 /**
- * Accessibility sweep (WP-37): axe (WCAG 2.2 A/AA, light and dark) on every route of the app
+ * Accessibility sweep: axe (WCAG 2.2 A/AA, light and dark) on every route of the app
  * with real content, and a keyboard-only pass of the golden path's member side: sign in, unlock,
  * open the project and its workspace, answer a task and submit it without the mouse. Every route
- * is also checked for a Save button (WP-52): work autosaves.
+ * is also checked for a Save button: work autosaves.
  *
  * Drawing and editing shapes by keyboard alone is the second half of that pass, in
  * `shape-editing.spec.ts` (it needs a real volume to draw on).
  *
- * The axe tests run twice: in English and in Italian (WP-80), the browser asking for Italian.
+ * The axe tests run twice: in English and in Italian, the browser asking for Italian.
  *
  * Other specs check the dialogs and states of each page; this one makes sure no route is left out.
  * The route list mirrors `src/router.tsx`: `ROUTES` must name each of its paths.
@@ -193,7 +193,7 @@ for (const language of LANGUAGES) {
         `${base}/setup`,
         page.getByRole("heading", { name: t("projectSetup.title", { title: project.title }) }),
       );
-      // The wizard's workspace preview (WP-73), open on the tasks step with its sample volume.
+      // The wizard's workspace preview, open on the tasks step with its sample volume.
       await page.locator('[data-guide="wizard-step-tasks"]').click();
       await page.locator('[data-guide="workspace-preview-toggle"]').click();
       await expect(

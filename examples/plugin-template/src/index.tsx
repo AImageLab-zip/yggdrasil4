@@ -1,6 +1,6 @@
 /** @jsxImportSource @yggdrasil/plugin-api */
 /**
- * A template catalog plugin (WP-103): the annotation type `org.example.rating@1`, a rating from
+ * A template catalog plugin: the annotation type `org.example.rating@1`, a rating from
  * one star to a task's maximum, at any level. Copy this package, change the IDs to your own
  * namespace, and build it (`pnpm build`): `dist/` then holds the two files a superadmin adds in the
  * console's Plugins section. The landing site's guide "Writing a task plugin" walks through it.

@@ -4,7 +4,7 @@ An admin's client signs a `processor` record (specs/ygg1 §13.3) committing to t
 ID it chose, the manifest entry, the SHA-256 of the descriptor's exact bytes, the processor's
 two public keys and its access mode. The server appends it to the log, checks it against the
 request and the current manifest, and returns a bearer token once. The request carries the
-descriptor as parsed JSON and, since WP-48, its exact bytes: the server checks them against the
+descriptor as parsed JSON and its exact bytes: the server checks them against the
 record's hash and the parsed descriptor and serves them, so members' clients can check what they
 display against the signed record. The processor checks its own descriptor file the same way.
 
@@ -85,7 +85,7 @@ class RegistrationRequest(ApiModel):
     """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`)."""
     descriptor_bytes: DescriptorBytes | None = None
     """The descriptor file's exact bytes: their SHA-256 is the record's, and they parse to
-    `descriptor`. Members hash them before showing the descriptor (WP-48)."""
+    `descriptor`. Members hash them before showing the descriptor."""
     public_keys: ProcessorPublicKeys
     access: ProcessorAccess
     signed: log.SignedRecord

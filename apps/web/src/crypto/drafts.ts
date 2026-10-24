@@ -25,7 +25,7 @@ const TYPE = "draft-store";
  * - `export-form`: the export form (`export/form.ts`);
  * - `descriptors`: processor descriptor files kept for registration
  *   (`processors/keptDescriptors.ts`);
- * - `snapshot-form`: the New snapshot form (`snapshots/form.ts`, WP-96).
+ * - `snapshot-form`: the New snapshot form (`snapshots/form.ts`).
  */
 export const DRAFT_KINDS = [
   "manifest",

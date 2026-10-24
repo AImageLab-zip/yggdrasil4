@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:export:api:part-complete-request:1",
   "title": "ExportPartCompleteRequest",
-  "description": "`POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete` (WP-54c): completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete`: completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.",
   "type": "object",
   "required": ["lease", "size", "sha256", "chunks"],
   "properties": {
@@ -16,7 +16,7 @@
       "minimum": 1
     },
     "sha256": {
-      "description": "The whole part's SHA-256, listed by the link (WP-54c).",
+      "description": "The whole part's SHA-256, listed by the link.",
       "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
     },
     "chunks": {

@@ -1,7 +1,7 @@
 """Project lifecycle (spec §13): which status may follow which.
 
-``shell → keyed → active`` follows the keys (WP-10). Superadmins set read-only, archive,
-suspend and resume (WP-32). Suspension remembers the status it interrupted, and resuming
+``shell → keyed → active`` follows the keys. Superadmins set read-only, archive,
+suspend and resume. Suspension remembers the status it interrupted, and resuming
 restores exactly that one.
 """
 

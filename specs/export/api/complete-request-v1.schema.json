@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:export:api:complete-request:1",
   "title": "ExportCompleteRequest",
-  "description": "`POST /v1/processors/{processorId}/exports/{exportId}:complete` (WP-54c): the export is `ready`, its expiry fixed. Answered with the export.",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}:complete`: the export is `ready`, its expiry fixed. Answered with the export.",
   "type": "object",
   "required": ["lease", "parts"],
   "properties": {

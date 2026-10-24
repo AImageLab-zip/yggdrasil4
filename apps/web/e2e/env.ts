@@ -13,8 +13,8 @@ export const WEB_PORT = 5180;
 export const API_PORT = 8180;
 export const WEB_URL = process.env.YGG_E2E_WEB_URL ?? `http://localhost:${WEB_PORT}`;
 /**
- * The landing site and docs (`astro dev`), whose terms of use and privacy notice the app links
- * (WP-54): the API names them from `YGG_SITE_URL`.
+ * The landing site and docs (`astro dev`), whose terms of use and privacy notice the app links:
+ * the API names them from `YGG_SITE_URL`.
  */
 export const SITE_PORT = 4380;
 export const SITE_URL = process.env.YGG_E2E_SITE_URL ?? `http://127.0.0.1:${SITE_PORT}`;
@@ -26,7 +26,7 @@ export const ADMIN_COMMAND: readonly string[] = process.env.YGG_E2E_ADMIN
   ? (JSON.parse(process.env.YGG_E2E_ADMIN) as string[])
   : ["uv", "run", "ygg-admin"];
 
-/** The institution running the suite's installation (`YGG_INSTITUTION_NAME`, WP-79). */
+/** The institution running the suite's installation (`YGG_INSTITUTION_NAME`). */
 export const INSTITUTION = "E2E Institute of Imaging";
 
 /** API settings for every server process and `ygg-admin` call of the suite. */
@@ -42,13 +42,13 @@ export const apiEnv: Record<string, string> = {
   YGG_AUTH_REQUESTS_PER_IP: "100000",
   // The seeded accounts (`seeded.ts`) sign in from many tests.
   YGG_OTP_REQUESTS_PER_EMAIL: "100000",
-  // …from every network together (WP-44's second limit, 20 an hour by default).
+  // …from every network together (the sign-in rate limit's second limit, 20 an hour by default).
   YGG_OTP_REQUESTS_PER_EMAIL_TOTAL: "100000",
-  // Requests (WP-33b) are submitted from 127.0.0.1 by many tests and runs.
+  // Requests are submitted from 127.0.0.1 by many tests and runs.
   YGG_PROJECT_REQUESTS_PER_IP: "100000",
   YGG_LOG_LEVEL: "WARNING",
   YGG_SITE_URL: SITE_URL,
-  // The institution the app names in its header and on catalog badges (WP-79).
+  // The institution the app names in its header and on catalog badges.
   YGG_INSTITUTION_NAME: INSTITUTION,
   // Multipart from 6 MiB in parts of 5 MiB (S3's minimum), so uploads test both paths cheaply.
   YGG_UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 2 ** 20),

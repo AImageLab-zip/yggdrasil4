@@ -90,7 +90,7 @@ class Me(ApiModel):
     key_generation: int
     """Identities this account has had; it grows when keys are set after a reset."""
     locale: Locale | None = None
-    """The interface and email language the account chose (WP-80); null: the browser's."""
+    """The interface and email language the account chose; null: the browser's."""
     keys_replaced_at: datetime | None = None
     """When the account's keys were replaced (started over elsewhere, or reset by an operator)
     since this session began: the app shows a notice. Null otherwise, and in the session that

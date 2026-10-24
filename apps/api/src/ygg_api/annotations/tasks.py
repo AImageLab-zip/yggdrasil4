@@ -70,7 +70,7 @@ def timed_entry(document: Json | None, entry_id: str | None) -> bool:
 
 def framed(document: Json | None, task: Json) -> bool:
     """Whether the annotations of ``task`` (of manifest ``document``) are masks of single video
-    frames (WP-87): a labelmap task on a video entry, each annotation naming its `frame`."""
+    frames: a labelmap task on a video entry, each annotation naming its `frame`."""
     return (
         str(task.get("type", "")).startswith(MASK_PREFIX)
         and task.get("level") == "asset"
@@ -79,7 +79,7 @@ def framed(document: Json | None, task: Json) -> bool:
 
 
 def answerable_region(type_ref: str) -> bool:
-    """Whether the task panel answers a region-level task of this type as a field (WP-55): not a
+    """Whether the task panel answers a region-level task of this type as a field: not a
     shape (`ygg.geometry.*`) or a labelmap drawn on a region, which it does not offer."""
     return not several(type_ref) and not type_ref.startswith("ygg.segmentation.")
 

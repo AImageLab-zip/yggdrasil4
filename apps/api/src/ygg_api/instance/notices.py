@@ -1,4 +1,4 @@
-"""Superadmins' notices of new project requests (spec §13, WP-75).
+"""Superadmins' notices of new project requests (spec §13).
 
 A verified request (``POST /v1/project-requests``) queues one job, ``instance.notify_request``,
 whatever the number of superadmins, so the public route does the same work every time. The job
@@ -87,7 +87,7 @@ TEXTS = catalog(
 
 def _recipients(*, digest: bool = False) -> list[ColumnElement[bool]]:
     """Active superadmins who want notices: one email per request, or (``digest``) a daily
-    digest (WP-107)."""
+    digest."""
     return [
         User.is_superadmin.is_(True),
         User.status == UserStatus.ACTIVE,
@@ -159,7 +159,7 @@ async def send_request_digests(timestamp: int) -> int:
 
 
 async def send_digests(db: AsyncSession, settings: Settings) -> int:
-    """Each superadmin who chose the digest (WP-107) gets one email listing the requests still
+    """Each superadmin who chose the digest gets one email listing the requests still
     pending that arrived since their last digest (or since they chose it), if any. Commits per
     recipient; returns how many digests were sent."""
     sent = 0
@@ -239,7 +239,7 @@ class ConsoleSettings(ApiModel):
     request_notices: bool
     """Emailed when a verified project request arrives."""
     request_digest: bool
-    """Those emails come as one daily digest instead of one per request (WP-107)."""
+    """Those emails come as one daily digest instead of one per request."""
     unread_requests: int
     """Pending requests that arrived after this superadmin last opened the inbox."""
 
@@ -248,7 +248,7 @@ class ConsoleSettingsChange(ApiModel):
     request_notices: bool | None = None
     """Turn the emails about new project requests on or off for this account."""
     request_digest: bool | None = None
-    """One daily digest instead of one email per request (WP-107)."""
+    """One daily digest instead of one email per request."""
 
 
 async def _settings(db: AsyncSession, user_id: uuid.UUID) -> ConsoleSettings:

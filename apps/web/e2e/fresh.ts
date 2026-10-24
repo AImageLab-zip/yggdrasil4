@@ -934,7 +934,7 @@ export class FreshProject {
   /**
    * Stores `bytes` as they are (no container) as an asset of `seriesId`, as any member with
    * `data.upload` could, and returns a presigned download URL of it: what the storage host serves
-   * whatever an uploader put there (WP-38).
+   * whatever an uploader put there.
    */
   async storeObject(seriesId: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
     const { api } = this.admin.session;
@@ -1119,7 +1119,7 @@ export class FreshProject {
   }
 
   /**
-   * The complete source assets of series `seriesId` (or its thumbnails, WP-94): opened metadata
+   * The complete source assets of series `seriesId` (or its thumbnails): opened metadata
    * and plaintext.
    */
   async assetsOf(

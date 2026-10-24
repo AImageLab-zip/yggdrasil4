@@ -1,5 +1,5 @@
 /**
- * The Basics step's text autosaves (WP-52, CLAUDE.md's autosave invariant: no Save buttons): the
+ * The Basics step's text autosaves (CLAUDE.md's autosave invariant: no Save buttons): the
  * title and summary (plaintext project fields) and the protocol and notes (`project-text` under
  * the project key). Each change is kept in the encrypted draft store (specs/ygg1 §10.2) a moment
  * later, then saved to the server a second after typing stops; failed saves are retried while

@@ -1,4 +1,4 @@
-"""Regression tests for the internal review's finding L4 (WP-42): the SDK's readers inflate and
+"""Regression tests for the internal review's finding L4: the SDK's readers inflate and
 read no more than the file (or the series' geometry) declares, and refuse non-finite header
 values. Peaks are measured with ``tracemalloc``, which sees bytes objects and numpy arrays."""
 
@@ -193,7 +193,7 @@ def nrrd_file(sizes: tuple[int, int, int], data: bytes, encoding: str = "gzip") 
 
 
 def bare_series(path: Path, fmt: str) -> Entity:
-    """A series without a geometry in its metadata (WP-63's fallback)."""
+    """A series without a geometry in its metadata (the file's fallback)."""
     entity = Entity("series", "s", "st", {"kind": "series"})
     entity.assets.append(Asset("a", "s", path, {"kind": "asset", "format": fmt}))
     return entity
@@ -232,7 +232,7 @@ def test_dicom_without_geometry_bounds_its_frames(tmp_path: Path) -> None:
 
 
 def test_nrrd_hex_data_is_read(tmp_path: Path) -> None:
-    # Uploads de-identified before WP-68 kept hex data.
+    # Uploads de-identified before NRRD hex data was rewritten kept it.
     values = bytes(range(24))
     path = tmp_path / "hex.nrrd"
     path.write_bytes(nrrd_file((4, 3, 2), values.hex().encode() + b"\n", "hex"))

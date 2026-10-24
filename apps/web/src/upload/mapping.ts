@@ -33,7 +33,7 @@ export function savesThroughDialog(): boolean {
 /**
  * Saves the mapping file to the user's device; it is never stored by the app (no Blob, no object
  * URL) nor sent anywhere. Chromium keeps a download's URL in its history database, which for a
- * `data:` URL is the whole file (checked in WP-41), so where the File System Access API exists the
+ * `data:` URL is the whole file (checked), so where the File System Access API exists the
  * file is written through its save dialog. Elsewhere the text goes into a `data:` URL on a link
  * the user's click follows; Firefox keeps no `data:` URL in its history. Resolves to false when
  * the user cancelled the dialog.

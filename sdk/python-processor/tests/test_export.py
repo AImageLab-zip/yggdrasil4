@@ -1,4 +1,4 @@
-"""The export worker (WP-54d) against the in-memory fake (`fake_export_api.py`), on every
+"""The export worker against the in-memory fake (`fake_export_api.py`), on every
 supported Python: the streaming ZIP64 writer, the native layout, part assignment and recovery,
 cancellation, lost leases, failures and the `worker` destination.
 

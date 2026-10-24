@@ -83,14 +83,14 @@ class Payload(ApiModel):
     sealed_key: SealedKey | None = None
     signature: OutputSignature | None = None
     """A processor's output signature (specs/ygg1 §6.2) over the sealed key and `enc`: required
-    of processors since WP-49 (their results route), absent on members' payloads."""
+    of processors since outputs are signed (their results route), absent on members' payloads."""
     statement_hash: Annotated[Base64Bytes, byte_length(32, 32)] | None = None
     """With a processor's signature written since YGG1 1.3: the SHA-256 of its job's statement,
     which the signature (version 2, §6.2) binds. The server sets it from the job."""
 
     signed_by: MemberSignature | None = None
     """A member's annotation signature (specs/ygg1 §6.5, YGG1 1.7): required of members' writes
-    since WP-100, checked against the project's log; absent on processors' payloads and on
+    since YGG1 1.7, checked against the project's log; absent on processors' payloads and on
     members' revisions written before."""
 
     @model_validator(mode="after")
@@ -302,7 +302,7 @@ async def check_task(
 async def check_frame(
     db: AsyncSession, project: Project, task_ref: str, task: tasks.Json, frame: int | None
 ) -> None:
-    """A mask of a video names the frame it lies on (WP-87), and nothing else names one."""
+    """A mask of a video names the frame it lies on, and nothing else names one."""
     _, version = tasks.parse_ref(task_ref)
     document = await tasks.manifest(db, project.id, version)
     if tasks.framed(document, task):
@@ -316,7 +316,7 @@ async def check_assets(
     db: AsyncSession, scope: Scope, placement: Placement, ids: Sequence[uuid.UUID]
 ) -> None:
     """Referenced assets are derived, complete, live and filed under the target: its series, or
-    for a study or patient target (an attachment, WP-84) that study or patient."""
+    for a study or patient target (an attachment) that study or patient."""
     if len(set(ids)) != len(ids):
         raise _bad("/body/assets", "duplicate-id", "Each asset appears once.")
     found = {
@@ -383,7 +383,7 @@ async def check_consensus_inputs(
     ids: Sequence[uuid.UUID],
     frame: int | None = None,
 ) -> None:
-    """A consensus names the readers' annotations it was derived from (WP-81): at least one, each
+    """A consensus names the readers' annotations it was derived from: at least one, each
     a live annotation of the same task, target (and video frame) that is neither a draft nor a
     consensus."""
     pointer = "/body/provenance/derivedFrom"
@@ -667,7 +667,7 @@ def referenced(asset: Any) -> Exists:
 
 
 def kept() -> Any:
-    """Annotations that still hold what they reference: live ones, and archived ones (WP-95),
+    """Annotations that still hold what they reference: live ones, and archived ones,
     which stay readable and exportable."""
     return Annotation.deleted_at.is_(None) | Annotation.archived_at.is_not(None)
 
@@ -677,7 +677,7 @@ async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -
     them, at ``at`` (a `db.locked_now` time), or else at the current time rather than the
     transaction's start: callers hold the project lock, which they may have waited for."""
     moment = at if at is not None else func.clock_timestamp()
-    # Archived annotations (WP-95) under deleted rows become ordinary tombstones, which the purge
+    # Archived annotations under deleted rows become ordinary tombstones, which the purge
     # removes in time: they go with their patient's data.
     await db.execute(
         update(Annotation)

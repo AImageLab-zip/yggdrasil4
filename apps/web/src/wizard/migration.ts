@@ -1,9 +1,9 @@
 /**
- * Annotation migration on manifest edits (WP-95; spec §6, §11; specs/README.md manifest rule 6).
+ * Annotation migration on manifest edits (spec §6, §11; specs/README.md manifest rule 6).
  *
  * A draft may remove or redefine a task, option, level, label or clinical form field that
  * annotations or patients' answers use. Before publishing, the admin's app surveys every use
- * (decrypting the bodies in the crypto worker, as the WP-16b check did) and groups them by what
+ * (decrypting the bodies in the crypto worker, as the manifest edit check does) and groups them by what
  * the draft takes away; the admin decides per group: **map** to an ID the draft still defines,
  * or **archive**. The app then writes the migration in this browser and sends it with the
  * manifest, which the server applies in the same transaction (`PublishManifest.migration`):
@@ -74,8 +74,8 @@ export interface Survey {
   /** Patients' metadata that could not be read while the draft removes or changes form fields. */
   readonly unreadablePatients: number;
   /**
-   * What was surveyed, for the server to check under its lock when the version is published
-   * (WP-107): an annotation of these tasks written or revised since makes it refuse
+   * What was surveyed, for the server to check under its lock when the version is published:
+   * an annotation of these tasks written or revised since makes it refuse
    * (`survey-stale`), so the admin surveys again. Null when no task was surveyed.
    */
   readonly surveyed: Schemas["Surveyed"] | null;

@@ -37,7 +37,7 @@ class ExportStatus(StrEnum):
     RUNNING = "running"
     UPLOADING = "uploading"
     READY = "ready"
-    """Packaged; downloadable until it expires or is revoked (WP-54c)."""
+    """Packaged; downloadable until it expires or is revoked."""
     EXPIRED = "expired"
     REVOKED = "revoked"
     FAILED = "failed"
@@ -58,7 +58,7 @@ FINAL = frozenset(
         ExportStatus.CANCELLED,
     }
 )
-"""States an admin can no longer cancel (a ready export is revoked instead, WP-54c)."""
+"""States an admin can no longer cancel (a ready export is revoked instead)."""
 ENDED = frozenset(
     {ExportStatus.EXPIRED, ExportStatus.REVOKED, ExportStatus.FAILED, ExportStatus.CANCELLED}
 )
@@ -67,7 +67,7 @@ ENDED = frozenset(
 
 class Destination(StrEnum):
     HOST = "host"
-    """A plain zip in the host's export storage, behind a link (WP-54c)."""
+    """A plain zip in the host's export storage, behind a link."""
     WORKER = "worker"
     """The worker's own storage; the host keeps status, sizes and a sealed location."""
 
@@ -142,13 +142,13 @@ class Export(IdMixin, TimestampMixin, Base):
     """The failure's sealed, signed details (`JobError`: an ID and a `job-log` small object
     bound to the project and the export)."""
     link_hash: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
-    """SHA-256 of the link token (WP-54c)."""
+    """SHA-256 of the link token."""
     link: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The link token as an `export-link` small object for the project's admins
     (`EncryptedText`, its `id` the export ID)."""
     link_code_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """A protected link's code, hashed with the export ID as salt (`links.code_hash`); null for
-    a link that works without a code (owner decision on WP-54f)."""
+    a link that works without a code (an owner decision)."""
     downloads: Mapped[int] = mapped_column(default=0)
     """Requests through the link that were redirected to a part."""
     location: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
@@ -157,7 +157,7 @@ class Export(IdMixin, TimestampMixin, Base):
     snapshot_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("snapshots.id", ondelete="SET NULL")
     )
-    """The dataset snapshot it packages (WP-96): its inputs are the snapshot's entries, annotations
+    """The dataset snapshot it packages: its inputs are the snapshot's entries, annotations
     at the snapshot's revisions (which may be older than their current ones)."""
 
 
@@ -247,7 +247,7 @@ class ExportInput(Base):
 
 
 class BundledWorker(Base):
-    """The hosting server's export worker (WP-54e), as it last announced itself with the
+    """The hosting server's export worker, as it last announced itself with the
     instance token: its public keys and descriptor, plaintext (spec §4). One row at most.
 
     Registrations whose keys are these are `bundled`: the worker acts for them with the instance
@@ -271,9 +271,9 @@ class BundledWorker(Base):
     announced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     """Its latest announcement (each start)."""
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """When it last asked for work or renewed a lease (at most once per `SEEN_EVERY`; WP-107):
+    """When it last asked for work or renewed a lease (at most once per `SEEN_EVERY`):
     the liveness hint admins see."""
 
 
-# An export may name a dataset snapshot (WP-96): its table must be mapped wherever exports are.
+# An export may name a dataset snapshot: its table must be mapped wherever exports are.
 import ygg_api.snapshots.models  # noqa: E402, F401

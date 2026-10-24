@@ -1,5 +1,5 @@
 /**
- * A project's statistics (spec §6, WP-82): the dataset's figures and the annotations' (progress,
+ * A project's statistics (spec §6): the dataset's figures and the annotations' (progress,
  * agreement between annotators, each annotator's figures), computed in this browser from what
  * the member can decrypt. The server cannot compute them: it never sees answers. Nothing
  * computed here is stored.

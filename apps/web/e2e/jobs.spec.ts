@@ -1,5 +1,5 @@
 /**
- * The jobs list (WP-65): pages of jobs from the server, newest first, with "Show older jobs";
+ * The jobs list: pages of jobs from the server, newest first, with "Show older jobs";
  * filters by status, processor and creation date applied by the server; and each job's targets
  * named by the decrypted pseudonym, study and series, never by IDs.
  */

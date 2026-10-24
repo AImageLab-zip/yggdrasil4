@@ -255,7 +255,7 @@ const summaryMessage = defineMessage<{ files: number; series: number; patients: 
   defaultMessage:
     "{files, plural, one {# file} other {# files}}: {series, plural, one {# series} other {# series}} of {patients, plural, one {# patient} other {# patients}}.",
 });
-/** Why files are not uploaded, in the order the page lists them (WP-70). */
+/** Why files are not uploaded, in the order the page lists them. */
 type RejectReason =
   | "format"
   | "not-part10"
@@ -446,7 +446,7 @@ function ProjectUpload({ project }: { project: Project }) {
   });
   const sites = useQuery({ ...sitesQuery(project.id), enabled: allowed });
   const index = useQuery({ ...projectIndexQuery(project.id), enabled: allowed });
-  // An upload a reload or a crash stopped, kept in the encrypted draft store (WP-71).
+  // An upload a reload or a crash stopped, kept in the encrypted draft store.
   const kept = useQuery({
     queryKey: [...KEYED, project.id, "kept-upload"],
     queryFn: async () => (await loadKeptUpload(project.id)) ?? null,
@@ -615,7 +615,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
     },
     [host],
   );
-  // The review's pixel tools (WP-93): pictures from the ingest workers, text from the OCR worker.
+  // The review's pixel tools: pictures from the ingest workers, text from the OCR worker.
   const pixelServices = useMemo<PixelServices>(
     () => ({
       preview: (series, index) => host.preview(series, index),

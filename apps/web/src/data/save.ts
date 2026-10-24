@@ -1,5 +1,5 @@
 /**
- * Saving decrypted bytes on the reader's device (WP-84: an attachment's file), the way the local
+ * Saving decrypted bytes on the reader's device (an attachment's file), the way the local
  * mapping file is saved (`upload/mapping.ts`, architecture §4.7): a user-initiated save, never
  * through a Blob, a File or an object URL. Where the File System Access API exists the bytes are
  * written through its save dialog; elsewhere they go into a `data:` URL on a link the user's

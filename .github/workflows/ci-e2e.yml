@@ -73,7 +73,7 @@ jobs:
       # Postgres, RustFS and Mailpit, as in local development.
       - run: make dev-up
       - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
-      # The `ygg` command line's spec (e2e/cli.spec.ts) runs the compiled binary (WP-98).
+      # The `ygg` command line's spec (e2e/cli.spec.ts) runs the compiled binary.
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.7

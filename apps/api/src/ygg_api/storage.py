@@ -127,7 +127,7 @@ class Storage:
 
     # --- Presigned URLs (no network) ------------------------------------------------------
 
-    # The S3 host serves inert downloads only (WP-38, review finding H1): whatever an object
+    # The S3 host serves inert downloads only (review finding H1): whatever an object
     # holds, it never comes back as a page the browser would render or run.
     # - A single PUT must send `Content-Type: application/octet-stream`: the type is signed into
     #   the URL, so any other (or none) fails the signature.
@@ -135,7 +135,7 @@ class Storage:
     # - Downloads are answered as an octet-stream attachment, whatever the stored type.
     # Caddy enforces the same on the S3 host in production (deploy/caddy/Caddyfile).
     #
-    # Upload URLs store exactly the declared bytes (WP-39, review finding M6):
+    # Upload URLs store exactly the declared bytes (review finding M6):
     # - a single PUT signs its `Content-Length` and `x-amz-checksum-sha256`, so storage refuses
     #   any other length (403) or bytes (400), and the URL can only ever write the declared
     #   object again;
@@ -248,8 +248,8 @@ class Storage:
 
     async def list_parts(self, key: str, upload_id: str) -> list[PartTypeDef]:
         """Every uploaded part of a multipart upload, in part-number order: one per number, the
-        last stored. (SeaweedFS also lists the parts a later upload of the same number replaced,
-        WP-76; S3 keeps only the last.)"""
+        last stored. (SeaweedFS also lists the parts a later upload of the same number replaced;
+        S3 keeps only the last.)"""
 
         def list_all() -> list[PartTypeDef]:
             parts: dict[int, PartTypeDef] = {}

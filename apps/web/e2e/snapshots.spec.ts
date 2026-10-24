@@ -1,5 +1,5 @@
 /**
- * Dataset snapshots (WP-96, spec §14): an admin makes snapshot "v1.0" on the Snapshots page; a
+ * Dataset snapshots (spec §14): an admin makes snapshot "v1.0" on the Snapshots page; a
  * reader's annotation is then revised; a second snapshot "v1.1" is made and the two compared (the
  * annotation at another revision); the admin exports "v1.0" (from its row, with the hosting
  * server's worker) and the archive holds the annotation's old revision, its answer as it was,

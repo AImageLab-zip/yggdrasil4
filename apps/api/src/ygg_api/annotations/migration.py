@@ -1,4 +1,4 @@
-"""Annotation migration on manifest edits (WP-95, spec §6, §11; specs/README.md manifest rule 6).
+"""Annotation migration on manifest edits (spec §6, §11; specs/README.md manifest rule 6).
 
 A manifest version may remove or redefine a task, option, level, label or clinical form field
 that annotations or patients' answers use, when the same publication migrates or archives every
@@ -70,7 +70,7 @@ TaskId = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class Surveyed(ApiModel):
-    """What the publishing client surveyed before it chose the migration (WP-107; threat-model
+    """What the publishing client surveyed before it chose the migration (threat-model
     limit 12): the tasks whose annotations it read for what the version removes or changes, and
     the SHA-256 of `"<annotation ID>:<revision>\\n"` for each of their live annotations, in ID
     order. The server recomputes it under the project lock and refuses the version when an
@@ -84,10 +84,10 @@ class Surveyed(ApiModel):
 
 
 class Migration(ApiModel):
-    """What a manifest version's publication migrates (WP-95)."""
+    """What a manifest version's publication migrates."""
 
     surveyed: Surveyed | None = None
-    """The survey the client based it on (WP-107), checked before anything is migrated."""
+    """The survey the client based it on, checked before anything is migrated."""
 
     archive: Annotated[list[uuid.UUID], Field(max_length=MAX_MIGRATED)] = Field(
         default_factory=list

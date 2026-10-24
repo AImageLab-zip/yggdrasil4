@@ -251,7 +251,7 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   await actions(stayingEmail).click();
   await admin.getByRole("menuitem", { name: "Edit flags and site" }).click();
   const access = admin.getByRole("dialog", { name: "Flags and site" });
-  // Exporting is for admins only (WP-54b): no member flag grants it.
+  // Exporting is for admins only: no member flag grants it.
   await expect(access.getByText("Can export")).toHaveCount(0);
   await access.getByText("Can upload").click();
   await expectNoViolations(admin);

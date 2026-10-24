@@ -1,5 +1,5 @@
 /**
- * Display transforms of pictures (WP-85): crop, mirror and rotation, kept in the series' metadata
+ * Display transforms of pictures: crop, mirror and rotation, kept in the series' metadata
  * (`entity-meta-v1` `transforms`, one per image and frame), which members who may upload rewrite
  * like a calibration (a new `enc_meta` revision, sealed in the browser). The stored image never
  * changes and annotations keep its pixel coordinates.

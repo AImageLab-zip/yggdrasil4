@@ -1,4 +1,4 @@
-"""Annotation migration on manifest edits (WP-95): a version archives or migrates the
+"""Annotation migration on manifest edits: a version archives or migrates the
 annotations and patients' answers that use what it removes, in the publishing transaction."""
 
 import hashlib
@@ -291,7 +291,7 @@ async def test_a_refused_publication_changes_nothing(
 
 
 async def test_a_stale_survey_is_refused(lab: Lab) -> None:  # noqa: F811
-    """WP-107 (threat-model limit 12): the client states what it surveyed; an annotation of a
+    """Threat-model limit 12: the client states what it surveyed; an annotation of a
     surveyed task written after the survey makes the server refuse the version, so the option
     it uses is never orphaned silently."""
     tree = await lab.tree()

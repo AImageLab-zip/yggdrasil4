@@ -71,7 +71,7 @@ class InstanceInfo(ApiModel):
     it has none."""
     institution_name: str | None
     """The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
-    names none (WP-79)."""
+    names none."""
     site_url: str | None
     """The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null
     when the instance has none: the app links help pages there."""
@@ -117,7 +117,7 @@ class ProjectRequestIn(ApiModel):
     support: Support
     """A project hosted by the operator, or support for an on-prem installation."""
     locale: Locale | None = None
-    """The language of the form: replies are written in it (WP-80)."""
+    """The language of the form: replies are written in it."""
 
 
 class ProjectRequestReceipt(ApiModel):
@@ -205,8 +205,8 @@ async def send_request_email(
     locale: str | None = None,
 ) -> None:
     """Email a requester a superadmin's question or decision, in the language of their form,
-    unless the request is gone by now (retention deleted it while the job waited; WP-40). Jobs
-    queued before WP-40 name no request and are sent as before."""
+    unless the request is gone by now (retention deleted it while the job waited). Jobs
+    queued before jobs named their request name no request and are sent as before."""
     if request_id is not None:
         async with jobs.session() as db:
             row = await db.get(ProjectRequest, uuid.UUID(request_id))

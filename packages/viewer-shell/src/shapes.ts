@@ -27,11 +27,11 @@ export interface Shape {
   readonly own: boolean;
   /** It still needs answers to required region-level tasks: viewers mark it. */
   readonly pending?: boolean;
-  /** A processor's proposal (dashed, read-only), which the reader may take over (WP-60). */
+  /** A processor's proposal (dashed, read-only), which the reader may take over. */
   readonly proposal?: boolean;
-  /** How it is edited and measured (WP-83); its geometry's default kind when absent. */
+  /** How it is edited and measured; its geometry's default kind when absent. */
   readonly kind?: ShapeKind;
-  /** What was measured on it, as its body keeps it (WP-83). */
+  /** What was measured on it, as its body keeps it. */
   readonly measurements?: Measurements;
 }
 
@@ -47,13 +47,13 @@ export interface ShapeSketch {
   /**
    * `Box`: the first point of a two-point gesture (a box's corner, a line's or an ellipse's
    * start); `Polygon`: a polygon's or freehand outline's vertices; `Line`: an open line's points
-   * (a polyline, an angle, a Cobb angle; WP-83).
+   * (a polyline, an angle, a Cobb angle).
    */
   readonly geometry: SketchGeometry;
   readonly points: readonly (readonly [number, number, number])[];
   readonly color: string;
   readonly label: string;
-  /** A hole being cut into this polygon (its shape key), rather than a new shape (WP-59). */
+  /** A hole being cut into this polygon (its shape key), rather than a new shape. */
   readonly hole?: string;
 }
 
@@ -63,7 +63,7 @@ export type SketchGeometry = "Box" | "Polygon" | "Line";
 export interface DrawingTool {
   readonly taskId: string;
   readonly geometry: GeometryType;
-  /** The gesture and measurements of the task's type (WP-83). */
+  /** The gesture and measurements of the task's type. */
   readonly kind: ShapeKind;
   /** Whether new shapes go on the series (`series`) or the image drawn on (`asset`). */
   readonly level: "series" | "asset";
@@ -76,7 +76,7 @@ export interface DrawingTool {
    */
   readonly hole?: string;
   /**
-   * The task's annotation frame rate on videos (WP-87): shapes go only on its annotated frames.
+   * The task's annotation frame rate on videos: shapes go only on its annotated frames.
    */
   readonly frameRate?: number;
 }
@@ -103,7 +103,7 @@ export class ShapePlacers {
 }
 
 /**
- * The views that can move to show a shape (WP-106: a proposal shown from the task panel): each
+ * The views that can move to show a shape (a proposal shown from the task panel): each
  * view joins with a function that brings the selector's slice on screen, true when it did.
  */
 export class ShapeRevealers {
@@ -170,7 +170,7 @@ export interface ShapeLayer {
   /** The viewer of the open series shows another image (asset ID). */
   onImage?(seriesId: string, assetId: string): void;
   /**
-   * A picture's known-length calibration (WP-83): millimetres per pixel of frame `frame` of
+   * A picture's known-length calibration: millimetres per pixel of frame `frame` of
    * asset `assetId`, if it has one. Measurements on pictures without one stay in pixels.
    */
   calibration?(assetId: string, frame: number): number | undefined;
@@ -186,7 +186,7 @@ export interface ShapeLayer {
     length: number | null,
   ): Promise<void>;
   /**
-   * A picture's display transform (WP-85): crop, mirror and rotation of frame `frame` of asset
+   * A picture's display transform: crop, mirror and rotation of frame `frame` of asset
    * `assetId`, which viewers apply to the camera. Shapes stay in the stored image's coordinates.
    */
   transform?(assetId: string, frame: number): PictureTransform | undefined;

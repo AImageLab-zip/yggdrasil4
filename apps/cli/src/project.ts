@@ -415,7 +415,7 @@ export class Project {
 
   /**
    * A series' complete source assets with their decrypted metadata, as the web app reads them for
-   * a re-upload (WP-106). Only rows filed under this series, opened against it: one its writer
+   * a re-upload. Only rows filed under this series, opened against it: one its writer
    * sealed under another series does not open, and is left out like any that does not.
    */
   async storedAssets(seriesId: string): Promise<SealedMeta[]> {

@@ -1,5 +1,5 @@
 /**
- * The host the catalog's plugins get (WP-103, `PluginHost` in `@yggdrasil/plugin-api/author`): this app's
+ * The host the catalog's plugins get (`PluginHost` in `@yggdrasil/plugin-api/author`): this app's
  * own React, JSX runtime, React Intl, design system and plugin API runtime, so a plugin's
  * components share the app's React and contexts. Imported only when a catalog plugin loads.
  */

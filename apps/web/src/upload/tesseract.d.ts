@@ -1,5 +1,5 @@
 // The part of tesseract.js-core (Tesseract 5 compiled to WebAssembly, Apache-2.0) the OCR worker
-// uses (WP-93): the Emscripten module factory of its SIMD, LSTM-only build and the TessBaseAPI.
+// uses: the Emscripten module factory of its SIMD, LSTM-only build and the TessBaseAPI.
 declare module "tesseract.js-core/tesseract-core-simd-lstm.js" {
   export interface TessBaseApi {
     Init(datapath: string | null, language: string, oem: number): number;

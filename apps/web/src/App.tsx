@@ -28,7 +28,7 @@ export function App() {
   useEffect(() => {
     // The session ended under a signed-in page: drop everything and let the route guard send
     // the user to sign-in. On a cold start nobody is signed in yet and the guard handles it.
-    // Locking first keeps the work on screen in its device drafts (WP-51).
+    // Locking first keeps the work on screen in its device drafts.
     const onEnded = async () => {
       await lockKeys(queryClient, "sign-out").catch(() => {});
       if (!queryClient.getQueryData(meQuery.queryKey)) return;

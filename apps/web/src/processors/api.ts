@@ -9,7 +9,7 @@
  * to it, and creates the job. Log lines and failure details come back sealed to the epoch key and
  * are opened in the worker.
  *
- * Trust (WP-48): a registration is signed from the descriptor file the admin chose, after the
+ * Trust: a registration is signed from the descriptor file the admin chose, after the
  * server's copy of the manifest entry is checked against it (and full-project access confirmed);
  * the server's copy of the registration must then match before any key is wrapped. Members check
  * the served descriptor against the signed record (`descriptorCheckQuery`), and jobs read their
@@ -177,7 +177,7 @@ export interface JobParameters {
 
 /**
  * A job's parameters, opened in the worker under their derived key, checked against the
- * `parametersHash` its results state. Parameters sealed under a random key (before WP-50) do not
+ * `parametersHash` its results state. Parameters sealed under a random key (an older client's) do not
  * open: the query fails with `authentication-failed`.
  */
 export const jobParametersQuery = (projectId: string, job: JobDetail) =>
@@ -533,7 +533,7 @@ export async function removeProcessor(
 }
 
 /**
- * What a job of `processor` on `targets` will receive (WP-49): its inputs, each verified in the
+ * What a job of `processor` on `targets` will receive: its inputs, each verified in the
  * worker to lie inside its target, from the descriptor the admin signed; what did not verify is
  * left out and listed. The run dialog shows it before the member confirms.
  */
@@ -581,8 +581,8 @@ export interface CreatedJob {
 }
 
 /**
- * Creates a job as `runJob` does, or (`session`) an interactive session (WP-86,
- * `specs/processor/api-v1.md` §6): a job of an interactive processor on one series that the
+ * Creates a job as `runJob` does, or (`session`) an interactive session
+ * (`specs/processor/api-v1.md` §6): a job of an interactive processor on one series that the
  * member works with through `InteractiveSession`.
  */
 export async function createJob(
@@ -596,7 +596,7 @@ export async function createJob(
 ): Promise<CreatedJob> {
   let sealedRef: { id: string; epoch: number } | undefined;
   const text = new TextEncoder().encode(JSON.stringify(parameters));
-  // Also checks the served descriptor: an unverified processor cannot run (WP-48).
+  // Also checks the served descriptor: an unverified processor cannot run.
   const { inputs } = scope ?? (await jobScope(queryClient, projectId, processor, targets));
   const created = await onLatestLog(queryClient, projectId, async () => {
     const worker = keyWorker();

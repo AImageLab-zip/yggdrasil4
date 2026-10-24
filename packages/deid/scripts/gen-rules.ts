@@ -60,7 +60,7 @@ const EXTRA_ELEMENTS: Record<string, { keyword: string; vr: string }> = {
 };
 
 /**
- * Reviewed supplementary rules (WP-41, internal review M5): attributes Table E.1-1 does not list
+ * Reviewed supplementary rules (internal review M5): attributes Table E.1-1 does not list
  * whose values identify a person, with the reason. Every other person name (PN) of the PS3.6
  * registries that the table does not list, retired ones included, is added too. Keywords and VRs
  * come from the registries, so a wrong tag fails generation.
@@ -74,13 +74,13 @@ const SUPPLEMENT: readonly (readonly [
   ["00100033", "X", "a date of birth, in another calendar (LO)"],
   ["00100034", "X", "a date of death, in another calendar (LO)"],
   ["00321031", "X", "the requesting physician's name, IDs and institution"],
-  // Overlay text, which Clean Graphics cleans like the table's Overlay Comments (WP-72).
+  // Overlay text, which Clean Graphics cleans like the table's Overlay Comments.
   ["60xx0022", "X", "an overlay's description: free text", { "clean-graphics": "C" }],
   ["60xx1500", "X", "an overlay's label: free text", { "clean-graphics": "C" }],
 ];
 
 /**
- * VRs of Table E.3.10-1 that Retain Safe Private leaves out, with the reason (WP-72): a value that
+ * VRs of Table E.3.10-1 that Retain Safe Private leaves out, with the reason: a value that
  * cannot be checked is not kept, whatever the table says of it.
  */
 const SAFE_PRIVATE_EXCLUDED_VRS: Record<string, string> = {

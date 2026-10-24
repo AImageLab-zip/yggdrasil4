@@ -1,5 +1,5 @@
 /**
- * What a processor descriptor says, for the installation's catalog (WP-79): the console's entries
+ * What a processor descriptor says, for the installation's catalog: the console's entries
  * and the projects' lists show the same details. The badge says the installation offers it, never
  * that it is verified: a catalog entry is the server's offer (docs/architecture.md §12).
  */

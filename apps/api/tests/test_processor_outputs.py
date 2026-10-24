@@ -1,4 +1,4 @@
-"""The processor API, part II (WP-29b): logs, output uploads and results.
+"""The processor API, part II: logs, output uploads and results.
 
 As in `test_processors.py`, every request a test sends to the processor API and every response it
 gets back is validated against `specs/processor/api/`. The processor side encrypts with the SDK's
@@ -430,7 +430,7 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
     assert tail[-4:] == ["job.grant", "job.claim", "annotation.create", "job.complete"]
     assert actions.count("asset.upload") == len(assets) + 1
 
-    # A per-job lease that grants the output to a job (contracts 1.27.0, WP-107): `writtenBy`
+    # A per-job lease that grants the output to a job (contracts 1.27.0): `writtenBy`
     # repeats the sealed key the processor signed, which the grant replaces.
     # (As if a verified payload had named it: the row is added as the client's grant would be.)
     second = await bench.queued(proc, [series], [series, *assets])
@@ -493,7 +493,7 @@ async def test_output_urls_store_only_the_declared_bytes(
     storage: Storage,
     small_parts: Settings,
 ) -> None:
-    """Processor slots are bound like members' (WP-39, review finding M6): a PUT URL signs the
+    """Processor slots are bound like members' (review finding M6): a PUT URL signs the
     container's length and SHA-256, a part URL its length, and completion checks the digest."""
     proc = await bench.register()
     series, assets = await bench.series_with_assets(1)
@@ -736,7 +736,7 @@ async def test_auto_accept(bench: Bench) -> None:  # noqa: F811
 
 
 async def test_processor_writes_must_be_signed(bench: Bench) -> None:  # noqa: F811
-    """Review finding M2 (WP-49): a sealed key proves nothing about its writer, so the server
+    """Review finding M2: a sealed key proves nothing about its writer, so the server
     refuses a processor's log line, upload, result or failure details without its output
     signature (specs/ygg1 §6.2), stores the signature with the object and returns it to members,
     whose clients verify it."""

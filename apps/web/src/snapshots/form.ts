@@ -1,5 +1,5 @@
 /**
- * The New snapshot form's state and its device draft (WP-96): the name, notes and options
+ * The New snapshot form's state and its device draft: the name, notes and options
  * autosave to the encrypted draft store (specs/ygg1 §10.2) a moment after they change and come
  * back when the page opens again (CLAUDE.md's autosave invariant: no Save button).
  */

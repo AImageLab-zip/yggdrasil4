@@ -1,5 +1,5 @@
 /**
- * Regression tests for the internal review's finding L4 (WP-42): a gzip stream that inflates past
+ * Regression tests for the internal review's finding L4: a gzip stream that inflates past
  * what the file declares (or, for a labelmap, past the target's geometry) fails without
  * inflating much past it, in the readers the viewer and the labelmap workers run.
  */

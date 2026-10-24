@@ -94,7 +94,7 @@ export async function readVolumeFile(
  * {@link readVolumeFile} computes it: no voxel is read, and a gzipped NIfTI inflates only its
  * header. Fails as `readVolumeFile` does, and with `unsupported` for a file of more than one 3D
  * volume (dimensions beyond the third are outside v1 geometry). The upload writes it into the
- * series' metadata, where processors read it (WP-63).
+ * series' metadata, where processors read it.
  */
 export async function readVolumeGeometry(
   file: Uint8Array,
@@ -108,7 +108,7 @@ export async function readVolumeGeometry(
 /**
  * The canonical geometry of a NIfTI or attached NRRD file's volumes and how many it holds, from its
  * header alone, as {@link readVolumeGeometry} reads it: a 4D NIfTI file's volumes share the
- * geometry (volume-v1.md §7). The upload writes both into the series' metadata (WP-67).
+ * geometry (volume-v1.md §7). The upload writes both into the series' metadata.
  */
 export async function readVolumeLayout(
   file: Uint8Array,
@@ -524,7 +524,7 @@ async function readNrrd(file: Uint8Array, { dimensions: expected, volume = 0 }: 
     }
     raw = Float64Array.from(values.slice(skip, read));
   } else if (encoding === "hex") {
-    // Uploads de-identified before WP-68 kept hex data; newer ones are raw.
+    // Uploads de-identified by profile versions before 4 kept hex data; newer ones are raw.
     raw = voxels(hexBytes(data, read * bytes), skip * bytes, read - skip, type, little);
   } else throw fail("unsupported", `NRRD encoding ${encoding}`);
   if (listAxis === 0) raw = everyNth(raw, volumes, volume, n);

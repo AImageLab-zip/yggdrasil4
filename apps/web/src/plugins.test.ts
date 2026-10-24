@@ -36,9 +36,9 @@ describe("built-in plugins", () => {
       "ygg.signal",
       "ygg.forms",
     ]);
-    // WP-83 added nine geometry types (measurements and the remaining shapes), WP-84 ontology
-    // terms and attachments (relations withdrawn on 16 October 2026), WP-87 intervals and frame tags, WP-90 mesh regions, WP-91
-    // signal intervals and events.
+    // Nine geometry types (measurements and the remaining shapes), ontology terms and
+    // attachments (relations withdrawn on 16 October 2026), intervals and frame tags, mesh
+    // regions, signal intervals and events.
     expect(registry.annotationTypes()).toHaveLength(26);
     // Every type has an editor or needs none (boolean), so the wizard can configure it.
     const editorless = registry.annotationTypes().filter((type) => !type.configEditor);

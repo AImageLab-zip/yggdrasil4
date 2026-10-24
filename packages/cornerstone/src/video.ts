@@ -1,5 +1,5 @@
 /**
- * Video frames decoded from memory with WebCodecs (WP-87, `docs/architecture.md` §24). A `<video>`
+ * Video frames decoded from memory with WebCodecs (`docs/architecture.md` §24). A `<video>`
  * element needs a URL, which plaintext may never become (§4.7), so the player reads the
  * container's index (`@yggdrasil/deid/video`: MP4 sample tables, WebM blocks) through the host's
  * ranged reader, feeds the coded samples to a `VideoDecoder` and reads each frame's pixels from an

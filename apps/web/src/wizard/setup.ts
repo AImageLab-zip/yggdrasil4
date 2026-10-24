@@ -105,7 +105,7 @@ export async function publish(
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["projects", projectId] }),
     queryClient.invalidateQueries({ queryKey: projectKeysQuery(projectId).queryKey }),
-    // Migrated or archived annotations and answers (WP-95).
+    // Migrated or archived annotations and answers.
     ...(migration ? [queryClient.invalidateQueries({ queryKey: [...KEYED, projectId] })] : []),
   ]);
 }

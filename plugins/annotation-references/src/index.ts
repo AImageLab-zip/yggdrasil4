@@ -1,5 +1,5 @@
 /**
- * Annotation types that refer to something outside the answer itself (WP-84): coded terms of a
+ * Annotation types that refer to something outside the answer itself: coded terms of a
  * terminology (`ygg.ontology.term`) and files attached to a target (`ygg.attachment.file`).
  * Attachments need the host's services (`useAnnotationServices`): file storage. (Links between
  * annotations, `ygg.relation.link`, were withdrawn on 16 October 2026.)

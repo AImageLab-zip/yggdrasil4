@@ -1,4 +1,4 @@
-"""Captures OpenTelemetry spans and metrics in-process (WP-101 tests).
+"""Captures OpenTelemetry spans and metrics in-process for the telemetry tests.
 
 The SDK's global providers can be set once per process: :func:`capture` installs them on first
 use, and records only inside its block, so the rest of the suite runs as without telemetry.

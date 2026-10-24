@@ -1,5 +1,5 @@
 /**
- * Measurements on a CT volume (WP-83): in patient millimetres, with Hounsfield units.
+ * Measurements on a CT volume: in patient millimetres, with Hounsfield units.
  *
  * - a probe reads the CT value under it, in HU;
  * - an ellipse on the axial slice gives its area in mm² and the HU statistics inside it;

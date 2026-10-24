@@ -14,7 +14,7 @@
  *   of use and the privacy notice. Unset, those pages show placeholders: the software ships no
  *   operator's details.
  * - `YGG_INSTITUTION_NAME`: the institution that runs this installation, as the web app names it
- *   (spec §16, WP-79). The landing page's hero names it; unset, it names no institution.
+ *   (spec §16). The landing page's hero names it; unset, it names no institution.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
  *   with a "DRAFT, pending review" banner; set, every operator setting is required.
  * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's

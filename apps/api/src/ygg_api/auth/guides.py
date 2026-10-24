@@ -1,4 +1,4 @@
-"""What each account has seen of the in-page guides (spec §12, WP-77).
+"""What each account has seen of the in-page guides (spec §12).
 
 The web app offers a page's first-run tour, and the "what's new" tour after an upgrade, once per
 account. The account's state follows it across devices: the first-run keys it was offered

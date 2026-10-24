@@ -15,8 +15,8 @@ export { SegmentsSummary } from "./SegmentsSummary.tsx";
 
 /**
  * `ygg.segmentation.labelmap@1`: a multi-label mask in a derived NIfTI asset. The selector names
- * the whole volume (`voxel`) or the whole 2D frame (`pixel`). Volume viewers paint the mask
- * (WP-28); `input` summarizes which labels it holds.
+ * the whole volume (`voxel`) or the whole 2D frame (`pixel`). Volume viewers paint the mask;
+ * `input` summarizes which labels it holds.
  */
 export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, SegmentationLabelmapConfig> =
   {

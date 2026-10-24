@@ -1,5 +1,5 @@
 /**
- * Pictures of pixels for the review's pixel tools (WP-93): the first frame of an asset as 8-bit
+ * Pictures of pixels for the review's pixel tools: the first frame of an asset as 8-bit
  * RGBA, for OCR and for drawing masks on. They stay in the ingest worker's and the page's memory
  * (a canvas at most), never in a Blob or URL.
  *

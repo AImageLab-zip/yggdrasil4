@@ -39,7 +39,7 @@ function dicomSeries() {
   return { assets, read };
 }
 
-describe("slide sources (WP-88)", () => {
+describe("slide sources", () => {
   it("builds a DICOM slide's pyramid from its instances, the largest first", async () => {
     const { assets, read } = dicomSeries();
     const source = await slideSource(assets, read);

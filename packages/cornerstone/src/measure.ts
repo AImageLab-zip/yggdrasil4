@@ -1,5 +1,5 @@
 /**
- * Measurements of shapes (WP-83, `common/v1` `Measurements`): lengths, angles, areas, volumes and
+ * Measurements of shapes (`common/v1` `Measurements`): lengths, angles, areas, volumes and
  * image values, computed from a selector placed in the world. Pure, so each formula is
  * unit-tested; the overlay measures a shape when the reader draws or edits it, and the host keeps
  * the values in its body.
@@ -7,8 +7,8 @@
  * World units are millimetres where the view's world is the patient's or the image has a pixel
  * spacing (`spacing`); on a picture without one they are pixels, which a known-length calibration
  * turns into millimetres (`calibration`), or which stay pixels (`pixels`). On an ultrasound image
- * a shape inside a calibrated region measures through that region's physical deltas (`region`,
- * WP-89).
+ * a shape inside a calibrated region measures through that region's physical deltas
+ * (`region`).
  */
 import type { ShapeKind } from "@yggdrasil/plugin-api";
 import type { Measurements, Quantity, Selector, UltrasoundRegion } from "@yggdrasil/specs";
@@ -386,7 +386,7 @@ export const SHOWN: Readonly<Record<ShapeKind, readonly (keyof Measurements)[]>>
   "mesh-region": [],
 };
 
-// --- Ultrasound regions (WP-89) ------------------------------------------------------------------
+// --- Ultrasound regions ------------------------------------------------------------------
 
 /** Physical Units X and Y Direction code of centimetres (PS3.3 C.8.5.5.1.15). */
 const CENTIMETRES = 3;
@@ -455,7 +455,7 @@ export const REGION: Scale = { kind: "region", factor: 1 };
 
 /**
  * What a shape of `kind` with pixel selector `selector` measures in the calibrated ultrasound
- * region it lies in (WP-89): lengths and areas in millimetres through the region's Physical Delta
+ * region it lies in: lengths and areas in millimetres through the region's Physical Delta
  * X and Y (centimetres per pixel; anisotropic pixels allowed), angles in that physical space.
  * Undefined when it lies in no calibrated region.
  */

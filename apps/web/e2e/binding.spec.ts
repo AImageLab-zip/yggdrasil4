@@ -1,5 +1,5 @@
 /**
- * Context binding (YGG1 1.1, WP-47, review finding M2): a row's metadata is bound to the parent
+ * Context binding (YGG1 1.1, review finding M2): a row's metadata is bound to the parent
  * its writer saw. When the operator moves a row in the database, browsers do not show it under
  * its new parent; the worklist says a record could not be verified.
  */

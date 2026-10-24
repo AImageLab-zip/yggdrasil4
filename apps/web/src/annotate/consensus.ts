@@ -1,5 +1,5 @@
 /**
- * Several readers per item (spec §6, WP-81): each reader's annotation is their own opinion; a
+ * Several readers per item (spec §6): each reader's annotation is their own opinion; a
  * consensus is a derived annotation of its own that names the opinions it combines
  * (`provenance.derivedFrom`) and its rule, never a replacement for them. It is computed here, in
  * the browser, from the decrypted opinions: by the type's `consensus` for answers, by STAPLE or a
@@ -71,7 +71,7 @@ export function opinionsOf(
   annotations: readonly OpenedAnnotation[],
   taskId: string,
   targetId: string,
-  /** A video frame, for masks of video frames (WP-87): opinions of that frame only. */
+  /** A video frame, for masks of video frames: opinions of that frame only. */
   frame?: number,
 ): OpenedAnnotation[] {
   return annotations.filter(
@@ -191,7 +191,7 @@ export interface RecordConsensus {
   readonly assets?: readonly string[];
   /** The consensus there already, which gets a new revision. */
   readonly existing?: OpenedAnnotation;
-  /** The video frame of a consensus of a frame's masks (WP-87). */
+  /** The video frame of a consensus of a frame's masks. */
   readonly frame?: number;
 }
 

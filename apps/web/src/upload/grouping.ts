@@ -1,5 +1,5 @@
 /**
- * Fixing how the ingest grouped the files, before upload (WP-70): merge two series of one study,
+ * Fixing how the ingest grouped the files, before upload: merge two series of one study,
  * or split a series by an attribute its assets differ in, or into one series per file. Merged and
  * split series are `regrouped`: a rescan (more files added) finds the same assets again and
  * `regroup` puts them back the way the uploader left them.
@@ -48,7 +48,7 @@ function partOf(
 
 /**
  * Whether two series of one patient can become one: same plugin, format and a shared entry, in
- * one study or (WP-106) across the patient's studies, when a scanner split an acquisition over
+ * one study or across the patient's studies, when a scanner split an acquisition over
  * two. Series of different patients never merge: giving both the same pseudonym files them as one
  * patient instead.
  */
@@ -144,7 +144,7 @@ export function splitSeries(series: PlanSeries, by: SplitBy): PlanSeries[] {
 }
 
 /**
- * The patient with series `into` and `from` merged, where `into` was (in its study, WP-106): a
+ * The patient with series `into` and `from` merged, where `into` was (in its study): a
  * study left without series goes.
  */
 export function mergeInPatient(patient: PlanPatient, into: string, from: string): PlanPatient {

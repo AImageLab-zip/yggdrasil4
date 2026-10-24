@@ -2,7 +2,7 @@
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// WP-53: the `deid-uid` secret is create-only. An admin whose creation loses the race (409
+// The `deid-uid` secret is create-only. An admin whose creation loses the race (409
 // `secret-exists`) uses the stored secret, never its own.
 
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");

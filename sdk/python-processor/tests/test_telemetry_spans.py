@@ -1,4 +1,4 @@
-"""The telemetry helpers (WP-101): spans record an error's class, never its message."""
+"""The telemetry helpers: spans record an error's class, never its message."""
 
 from __future__ import annotations
 

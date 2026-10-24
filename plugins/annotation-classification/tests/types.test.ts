@@ -116,7 +116,7 @@ it("names the option and level IDs that bodies use (manifest rule 6)", () => {
   expect(yesNo.references).toBeUndefined();
 });
 
-it("renames and merges the IDs bodies use (WP-95)", () => {
+it("renames and merges the IDs bodies use", () => {
   const map = new Map([
     ["benign", "harmless"],
     ["unsure", "harmless"],
@@ -160,7 +160,7 @@ it("number keys pick, toggle and clear like the inputs (spec §12)", () => {
   expect(ordinal.pick(twelve, undefined, 9)).toEqual({ level: "l9" });
 });
 
-describe("consensus (WP-81)", () => {
+describe("consensus", () => {
   const scale = [
     { id: "low", name: "Low" },
     { id: "mid", name: "Mid" },
@@ -216,7 +216,7 @@ describe("consensus (WP-81)", () => {
   });
 });
 
-describe("agreement (WP-82)", () => {
+describe("agreement", () => {
   const config = { options: options as [Option, Option, ...Option[]] };
 
   it("gives each type's scale, value and categories", () => {

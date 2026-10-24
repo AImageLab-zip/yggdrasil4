@@ -82,7 +82,7 @@ def test_4d_nifti(tmp_path: Path) -> None:
         assert np.array_equal(volume.data, data[..., t])
     with pytest.raises(VolumeError, match="no volume 3"):
         load_series(series, volume=3)
-    # A 4D file uploaded before WP-67 (no geometry, no keys): its first volume.
+    # A 4D file uploaded before volume keys were recorded (no geometry, no keys): its first volume.
     assert np.array_equal(load_series(make_series(None, [asset])).data, data[..., 0])
 
 

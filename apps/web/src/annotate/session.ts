@@ -12,13 +12,13 @@
  * Their value is the whole payload (body and selector); clearing one deletes the annotation and
  * the slot.
  *
- * Region-level answers (WP-55) are slots on an annotation (`target.kind` `annotation`): a shape
+ * Region-level answers are slots on an annotation (`target.kind` `annotation`): a shape
  * or a mask of the reader's. Their first save waits until the parent is on the server, and they
  * leave the session with it (the server tombstones them when it deletes the parent).
  *
  * Before the keys lock (Lock, sign-out, an ended session, a Lock in another tab) the page calls
  * `keepLocal`, so every unsaved value is on the device while the worker can still seal it, then
- * `close`: server saves resume from the device drafts once the reader is back (WP-51). A device
+ * `close`: server saves resume from the device drafts once the reader is back. A device
  * write that fails is reported (`device`), and the server saves then carry everything.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
@@ -57,7 +57,7 @@ export interface SlotInfo {
    */
   readonly selector?: Selector;
   /**
-   * A mask of one video frame (WP-87): the frame, which the selector and the envelope name. A
+   * A mask of one video frame: the frame, which the selector and the envelope name. A
    * target has one slot per frame of such a task.
    */
   readonly frame?: number;
@@ -93,7 +93,7 @@ export interface SlotState {
   readonly error?: string;
   /**
    * The server refused the value for good (`error` says why): it is not retried, stays in its
-   * device draft and is listed until the reader changes or discards it (WP-52).
+   * device draft and is listed until the reader changes or discards it.
    */
   readonly stuck?: boolean;
   readonly conflict?: Conflict;
@@ -103,7 +103,7 @@ export interface SlotState {
   readonly derivedFrom?: readonly string[];
   /**
    * A region-level answer whose annotation (a shape, a mask) is not on the server yet: its first
-   * save waits for the parent's create (WP-55); the device draft keeps it meanwhile.
+   * save waits for the parent's create; the device draft keeps it meanwhile.
    */
   readonly waiting?: boolean;
 }
@@ -165,7 +165,7 @@ export interface LocalDraft {
   readonly savedAt: string;
   /** The annotations the value was made from, when it was (an edited proposal). */
   readonly derivedFrom?: readonly string[];
-  /** The video frame of a frame's mask (WP-87). */
+  /** The video frame of a frame's mask. */
   readonly frame?: number;
 }
 
@@ -221,7 +221,7 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
 }
 
 /**
- * A shape the reader is drawing and has not finished (WP-52): a polygon's vertices, or a box's
+ * A shape the reader is drawing and has not finished: a polygon's vertices, or a box's
  * first corner, in the viewer's world coordinates. It is kept on the device as the device draft of
  * the annotation the shape will become (`id`), never sent; finishing the shape replaces it.
  */
@@ -231,10 +231,10 @@ export interface Sketch {
   readonly taskId: string;
   readonly target: Target;
   readonly labelId: string;
-  /** `Line`: an open line's points (a polyline, an angle, a Cobb angle; WP-83). */
+  /** `Line`: an open line's points (a polyline, an angle, a Cobb angle). */
   readonly geometry: "Box" | "Polygon" | "Line";
   readonly points: readonly (readonly [number, number, number])[];
-  /** A hole being cut into this shape (its slot key) rather than a new shape (WP-59). */
+  /** A hole being cut into this shape (its slot key) rather than a new shape. */
   readonly hole?: string;
   readonly savedAt?: string;
 }
@@ -318,7 +318,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 export const slotKey = (taskId: string, targetId: string) => `${taskId}|${targetId}`;
-/** A video frame's mask's slot key (WP-87): its task, target and frame. */
+/** A video frame's mask's slot key: its task, target and frame. */
 export const frameKey = (taskId: string, targetId: string, frame: number) =>
   `${taskId}|${targetId}#${frame}`;
 /** A shape's slot key: its task, target and first annotation ID. */
@@ -927,7 +927,7 @@ export class AnnotationSession {
     if (choice === "mine" && reason !== "accepted") {
       const id = server?.id ?? uuidv7();
       // Deleted elsewhere: the reader's shape comes back as a new annotation, and its region
-      // answers (tombstoned with the old one on the server) move to it (WP-106).
+      // answers (tombstoned with the old one on the server) move to it.
       const regions = id !== state.id ? this.regionsOf(state.id) : [];
       if (regions.length > 0) this.dropRegions(state.id);
       this.set(key, {

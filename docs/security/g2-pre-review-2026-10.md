@@ -2,7 +2,7 @@
 
 A cryptography review of the G2 package, run before it goes to the external reviewers, in the manner of the [internal review](internal-review-2026-10.md). It is part of the package ([README.md](README.md)): the external reviewers see what it found and how each finding is handled.
 
-- **Revision:** `main` @ `d1b6d97` (the G2 revision of WP-78, with PR #100). Line numbers in the findings refer to it.
+- **Revision:** `main` @ `d1b6d97` (the G2 revision closing Phase 1b, with PR #100). Line numbers in the findings refer to it.
 - **Date:** 10 October 2026.
 - **Mode:** read-only. The reviewer read YGG1 (`specs/ygg1/README.md`) in full, both reference implementations (`packages/crypto/src/*`, `sdk/python-processor/src/yggdrasil_processor/crypto.py`, `trust.py`, `runner.py`), the crypto worker's RPC surface (`apps/web/src/crypto/service.ts`), the web paths that build grants and scopes, the export worker and the export link handling, and spot-checked the internal review's H and M resolutions. Parts of the web app, export and internal-review sweeps were done with helper agents; the cited lines of every finding were re-read before it was included.
 - **Tests run, all passing:** `pnpm --filter @yggdrasil/crypto test` (338 passed); the Python crypto, vector, trust and interop tests with `YGG_REQUIRE_INTEROP=1` (382 passed, 1 skipped by design).
@@ -37,7 +37,7 @@ What is sound:
   - The HMAC parameters hash (Q13): reusing the AEAD key is acceptable, but derive a subkey at the next version (G2-I1).
 
 The two format-level gaps:
-- **G2-H1:** a safety code binds two identities but not the project's log root. Comparing codes therefore does **not** detect a forged project history that lists the real admin's real keys. This is what YGG1 §14.4, threat-model limit 3 and the WP-74 alert reset rely on.
+- **G2-H1:** a safety code binds two identities but not the project's log root. Comparing codes therefore does **not** detect a forged project history that lists the real admin's real keys. This is what YGG1 §14.4, threat-model limit 3 and the alert reset (start over after a trust alert) rely on.
 - **G2-H2:** export key grants and export parameters are not bound to the export (its ID and destination). A server can replay an institution worker's grants into a new export with destination `host`.
 
 A smaller one, **G2-L3:** `job-parameters` are not bound to their job.
@@ -111,7 +111,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   4. The victim's client accepts or re-pins the forged root. Everything the victim uploads or annotates is then under the operator's epoch key.
 - **Impact:**
   - The documented detection for limit 3 does not hold.
-  - The WP-74 reset turns any alert into a silent re-pin of an operator history, once the user follows the designed procedure.
+  - The alert reset turns any alert into a silent re-pin of an operator history, once the user follows the designed procedure.
 - **Fix (spec):** define project safety codes that bind the root, for example `d = H("YGG1 safety-code-2" ‖ root ‖ A ‖ B)`, or require comparing a short root fingerprint alongside the code. Use the project-bound code in `reset()`, the member review dialog and the Projects page. Keep the v1 identity-only code only where no project is involved.
 - **Docs:** fix YGG1 §14.4, threat-model §4 and limit 3.
 - **Scope:** YGG1 spec change (§15, new vectors in `keys-safety-codes.json`; contracts bump), code (TS `identity.ts`, `service.ts` reset and review, UI), docs.

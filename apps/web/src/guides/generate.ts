@@ -83,13 +83,13 @@ export function taskSteps(
     ]),
   );
   const key = (value: string | undefined) => (value ? keyText(value) : "none");
-  // AI assist (WP-86): an interactive processor bound to the task offers it in the panel.
+  // AI assist: an interactive processor bound to the task offers it in the panel.
   const assisted = (manifest.processors ?? []).some(
     (entry) =>
       entry.trigger === "interactive" && (entry.outputs ?? []).some((o) => o.task === task.id),
   );
   const assist = assisted ? step("assist", [message("task.assist")], { within }) : [];
-  // Tasks on videos with an annotation frame rate (WP-87) say which frames they annotate.
+  // Tasks on videos with an annotation frame rate say which frames they annotate.
   const frames =
     task.frameRate !== undefined ? [message("task.frameRate", { rate: task.frameRate })] : [];
 
@@ -97,7 +97,7 @@ export function taskSteps(
     const geometry = type.shape.geometry.toLowerCase();
     const kind = shapeKind(type.shape);
     const shape = type.shape;
-    // Shapes on surface meshes (WP-90) are placed and painted in 3D.
+    // Shapes on surface meshes are placed and painted in 3D.
     const entry = manifest.modalities.find(({ id }) => id === task.modality);
     const onMesh =
       entry !== undefined &&
@@ -123,7 +123,7 @@ export function taskSteps(
         ),
       )
       .concat(
-        // Editing without dragging, and holes (WP-59), once the task has labels to draw.
+        // Editing without dragging, and holes, once the task has labels to draw.
         labels.length === 0
           ? []
           : step(
@@ -140,8 +140,8 @@ export function taskSteps(
       .concat(geometry === "polygon" ? assist : []);
   }
   if (type?.labelmap) {
-    // Masks of asset-level tasks lie on one image each (WP-57) and are painted on it (WP-58);
-    // on videos, one mask per annotated frame (WP-87).
+    // Masks of asset-level tasks lie on one image each and are painted on it;
+    // on videos, one mask per annotated frame.
     const image = task.level === "asset";
     const entry = manifest.modalities.find(({ id }) => id === task.modality);
     const video =
@@ -194,7 +194,7 @@ export function taskSteps(
       ...(image ? [] : assist),
     ];
   }
-  // Coded terms and files (WP-84) say how their control works.
+  // Coded terms and files say how their control works.
   const special = type?.id.startsWith("ygg.ontology.")
     ? "task.ontology"
     : type?.id.startsWith("ygg.attachment.")
@@ -224,7 +224,7 @@ export function taskSteps(
       : type?.input
         ? message("task.value")
         : message("task.other");
-  // Dictation (WP-92): a transcription processor bound to a free-text task.
+  // Dictation: a transcription processor bound to a free-text task.
   const dictated =
     assisted && type?.id === "ygg.value.text"
       ? step("dictation", [message("task.dictation")], { within })
@@ -233,7 +233,7 @@ export function taskSteps(
 }
 
 /**
- * The step of a geometry or labelmap task's region-level tasks (WP-56), on the task in the panel:
+ * The step of a geometry or labelmap task's region-level tasks, on the task in the panel:
  * which tasks each of its shapes or masks answers, and, when one is required, the mark on shapes
  * still missing it. Region tasks the panel does not offer (geometry, labelmaps) are left out.
  */
@@ -298,19 +298,19 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     }),
     ...step("workspace-worklist", [message("workspace.worklist")]),
     ...step("workspace-viewer", [message("workspace.viewer")]),
-    // Shown only on a picture, to members who may upload (WP-85).
+    // Shown only on a picture, to members who may upload.
     ...step("stack-picture", [message("workspace.picture")]),
-    // Shown only on a video (WP-87) or an ultrasound cine loop (WP-89).
+    // Shown only on a video or an ultrasound cine loop.
     ...step("video-bar", [message("workspace.video")]),
-    // Shown only on an ultrasound image with calibrated regions (WP-89).
+    // Shown only on an ultrasound image with calibrated regions.
     ...step("stack-regions", [message("workspace.regions")]),
-    // Shown only on a whole-slide image (WP-88).
+    // Shown only on a whole-slide image.
     ...step("slide-canvas", [message("workspace.slide")]),
-    // Shown only on a surface mesh (WP-90).
+    // Shown only on a surface mesh.
     ...step("mesh-canvas", [message("workspace.mesh")]),
-    // Shown only on a recording (WP-91).
+    // Shown only on a recording.
     ...step("signal-canvas", [message("workspace.signal")]),
-    // Shown only on a slide of several planes, a confocal stack (WP-88).
+    // Shown only on a slide of several planes, a confocal stack.
     ...step("slide-planes", [message("workspace.slidePlanes")]),
     ...step("workspace-task-panel", [
       message("workspace.tasks"),
@@ -388,13 +388,13 @@ export function uploadTour(options: GenerateOptions): Tour {
       : []),
     ...(imaging.length > 0 ? step("upload-series-modality", [message("upload.assign")]) : []),
     ...(imaging.length > 0 ? step("upload-review", [message("upload.review")]) : []),
-    // Shown only for ultrasound images with calibrated regions (WP-89).
+    // Shown only for ultrasound images with calibrated regions.
     ...(imaging.some(
       (entry) => registry.modality(entry.plugin)?.descriptor.category === "ultrasound",
     )
       ? step("upload-review-scan", [message("upload.scanRegions")])
       : []),
-    // Shown for series whose pixels can be previewed: pictures and image DICOM (WP-93).
+    // Shown for series whose pixels can be previewed: pictures and image DICOM.
     ...(imaging.length > 0 ? step("upload-review-pixels", [message("upload.pixels")]) : []),
     ...step("upload-start", [message("upload.start")]),
     ...(imaging.length > 0 ? step("upload-resume", [message("upload.kept")]) : []),

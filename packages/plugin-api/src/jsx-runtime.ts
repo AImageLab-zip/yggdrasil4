@@ -1,5 +1,5 @@
 /**
- * A JSX runtime for catalog plugins (`jsxImportSource: "@yggdrasil/plugin-api"`, WP-103): JSX
+ * A JSX runtime for catalog plugins (`jsxImportSource: "@yggdrasil/plugin-api"`): JSX
  * compiles to calls into the host's React (`host().jsxRuntime`), so a plugin's elements are the
  * app's elements and its bundle holds no React. Only for plugins built on their own: the app's
  * built-in plugins import React directly.

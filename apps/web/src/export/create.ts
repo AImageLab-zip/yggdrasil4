@@ -182,7 +182,7 @@ async function finish(
   return { row, link };
 }
 
-/** An export of a dataset snapshot (WP-96): its ID, and how its objects are worked out. */
+/** An export of a dataset snapshot: its ID, and how its objects are worked out. */
 export interface SnapshotSource {
   readonly id: string;
   readonly collect: (progress: (done: number) => void) => Promise<ExportScope>;

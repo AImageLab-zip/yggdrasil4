@@ -1,5 +1,5 @@
 /**
- * The storage host serves inert downloads only (WP-38, review finding H1). A member can store any
+ * The storage host serves inert downloads only (review finding H1). A member can store any
  * bytes, a page included; what comes back from the S3 host is an octet-stream attachment under a
  * sandbox CSP, on a domain apart from the WebAuthn RP ID, so it can neither run as a page nor ask
  * for passkeys or set the app's cookies.

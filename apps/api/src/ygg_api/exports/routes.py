@@ -83,7 +83,7 @@ class ExportCreateRequest(ApiModel):
     `bound-export-parameters` small object sealed at the current epoch, bound to the export ID
     and the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."""
     snapshot: uuid.UUID | None = None
-    """A sealed dataset snapshot of the project (WP-96) the export packages: its inputs must then
+    """A sealed dataset snapshot of the project the export packages: its inputs must then
     be the snapshot's entries, annotations at the snapshot's revisions (which may be older than
     their current ones, and tombstones the retention purge kept)."""
     statement: SignedStatement
@@ -164,7 +164,7 @@ class ExportOut(ApiModel):
     link_protected: bool
     """Whether downloads through the link need its code (`X-Ygg-Link-Code`)."""
     snapshot: uuid.UUID | None
-    """The dataset snapshot it packages (WP-96), while that snapshot exists."""
+    """The dataset snapshot it packages, while that snapshot exists."""
 
     @classmethod
     def of(cls, row: Export, parts: list[ExportPart] | None = None) -> ExportOut:
@@ -422,7 +422,7 @@ async def locate(
     at_revisions: dict[uuid.UUID, int] | None = None,
 ) -> dict[uuid.UUID, Located]:
     """The live objects of this kind among ``ids`` in the project. With ``at_revisions`` (an export
-    of a snapshot, WP-96), annotations are found at those revisions, tombstones included."""
+    of a snapshot), annotations are found at those revisions, tombstones included."""
     found: dict[uuid.UUID, Located] = {}
     if kind is ExportInputKind.ASSET:
         rows = await db.execute(
@@ -439,7 +439,7 @@ async def locate(
             select(Annotation.id, Annotation.revision).where(
                 Annotation.project_id == project_id,
                 Annotation.id.in_(ids),
-                # Archived annotations stay exportable (WP-95); a snapshot's, while kept (WP-96).
+                # Archived annotations stay exportable; a snapshot's, while kept.
                 annotation_service.kept() if at_revisions is None else true(),
             )
         )

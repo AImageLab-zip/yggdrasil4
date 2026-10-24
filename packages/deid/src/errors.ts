@@ -13,7 +13,7 @@ export type DeidErrorCode =
   | "format"
   /**
    * Pixel masks cannot be applied without encoding the pixels again (compressed pixels, JPEG,
-   * HEIC, video) or to this pixel layout (WP-93); or the masks are invalid.
+   * HEIC, video) or to this pixel layout; or the masks are invalid.
    */
   | "mask";
 

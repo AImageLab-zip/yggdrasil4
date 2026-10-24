@@ -1,4 +1,4 @@
-"""Dataset snapshots (WP-96): admin-only drafts, entries, the signed statement (YGG1 1.6 §6.4),
+"""Dataset snapshots: admin-only drafts, entries, the signed statement (YGG1 1.6 §6.4),
 the snapshot's annotations at their revisions, exports of a snapshot, the draft sweep and the
 retention purge's pin."""
 

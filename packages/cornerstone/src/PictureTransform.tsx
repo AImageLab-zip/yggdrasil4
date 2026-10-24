@@ -1,5 +1,5 @@
 /**
- * Picture editing (WP-85, Yggdrasil 3 parity P7): the stack viewer's tools to crop, mirror and
+ * Picture editing (Yggdrasil 3 parity P7): the stack viewer's tools to crop, mirror and
  * rotate a picture, kept as a display transform in the series' metadata through the workspace
  * (`ShapeLayer.setTransform`), and the mask that hides what a crop leaves out. The stored image
  * never changes; the viewer turns its camera (`transform.ts`), so shapes and masks follow.

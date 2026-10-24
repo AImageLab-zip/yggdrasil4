@@ -1,5 +1,5 @@
 /**
- * Videos (WP-87), on a 64 × 48 H.264 MP4 of 30 frames at 10 frames per second whose frame n has
+ * Videos, on a 64 × 48 H.264 MP4 of 30 frames at 10 frames per second whose frame n has
  * luma 8n, a key frame every 10 frames and two B-frames, with a patient's name, a doctor's, a
  * place and a date in its metadata (`packages/deid/tests/video/frames.mp4`):
  *

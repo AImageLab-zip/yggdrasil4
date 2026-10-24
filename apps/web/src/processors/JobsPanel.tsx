@@ -407,7 +407,7 @@ function dayStart(day: string, days = 0): string | undefined {
 export function JobsPanel({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
   const nameOf = useRegisteredNames(project.id);
-  // The filters live in the URL (WP-107), so a filtered list can be reloaded or linked.
+  // The filters live in the URL, so a filtered list can be reloaded or linked.
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const status: StatusChoice = STATUS_CHOICES.includes(search.status as StatusChoice)

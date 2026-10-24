@@ -5,7 +5,7 @@ import { siteUrl, sourceFile } from "./src/config.ts";
 
 // The landing page (`src/pages/index.astro`) and the docs (Starlight, under /docs/) are one static
 // site with no tracking: no cookies, no analytics, no third-party requests (spec §16). English is
-// at the root and Italian under /it/ (WP-80): Starlight's locales for the docs, `src/pages/it/`
+// at the root and Italian under /it/: Starlight's locales for the docs, `src/pages/it/`
 // with the strings of `src/i18n.ts` for the landing page and the security policy. A doc missing
 // from `src/content/docs/it/` falls back to the English page.
 export default defineConfig({

@@ -216,9 +216,9 @@ export interface TaskPanelProps {
   shapes: WorkspaceShapes;
   /** Labelmap tasks, the brush and the reader's masks (shared with the viewers). */
   labelmaps: WorkspaceLabelmaps;
-  /** The open series' video player, for temporal tasks (WP-87). */
+  /** The open series' video player, for temporal tasks. */
   media?: MediaServices;
-  /** The open series' waveform viewer, for signal tasks (WP-91). */
+  /** The open series' waveform viewer, for signal tasks. */
   signal?: SignalServices;
 }
 
@@ -353,7 +353,7 @@ export function TaskPanel({
   const writable = project.status === "active";
   const canWrite = writable && permissions.includes("annotations.write");
   const canReview = writable && permissions.includes("annotations.review");
-  // Members who do not review see the readers' opinions of a task with several readers (WP-81):
+  // Members who do not review see the readers' opinions of a task with several readers:
   // an annotator those of the items they submitted, a viewer all (the server decides).
   const seesOpinions = (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1);
   // How answers become submitted (spec §6): automatically unless the manifest asks for Submit.
@@ -380,7 +380,7 @@ export function TaskPanel({
   );
   const shapeTasks = shapes.tasks;
   const maskTasks = labelmaps.tasks;
-  // Region-level tasks (WP-55): the reader's shapes and saved masks on the item's targets have
+  // Region-level tasks: the reader's shapes and saved masks on the item's targets have
   // their slots; the selected shape and the masks show them in their section.
   const regionTasks = useMemo(() => {
     const byParent = new Map<string, Task[]>();
@@ -407,7 +407,7 @@ export function TaskPanel({
     () => parents.filter((parent) => parent.key === selectedShape || maskTasks.has(parent.taskId)),
     [parents, selectedShape, maskTasks],
   );
-  // A video's frames' masks (WP-87): each such task's slot on screen is the annotated frame the
+  // A video's frames' masks: each such task's slot on screen is the annotated frame the
   // player is on. Read as text, so playing a video re-renders the panel only when it changes.
   const framedTasks = useMemo(
     () => [...maskTasks.values()].filter((entry) => entry.framed).map((entry) => entry.task),
@@ -463,7 +463,7 @@ export function TaskPanel({
     const frameRefs: FrameRef[] = [];
     for (const opened of annotations.data ?? []) {
       const actor = opened.row.provenance.actor;
-      // A consensus a reviewer wrote is no reading of theirs (WP-81).
+      // A consensus a reviewer wrote is no reading of theirs.
       if (actor.kind !== "user" || actor.id !== userId || opened.row.consensus) continue;
       const taskId = opened.row.task.split("@")[0] ?? "";
       const targetId = opened.row.target.id;
@@ -504,7 +504,7 @@ export function TaskPanel({
     ];
   }, [manifest, sections, shapeTasks, maskTasks, mine, keptFrames, drafts.data, parents, registry]);
 
-  // Offline, an item not opened before is answered from its device drafts alone (WP-106): the
+  // Offline, an item not opened before is answered from its device drafts alone: the
   // list comes when the connection is back, and a reading saved meanwhile elsewhere meets the
   // reader's as a conflict at the first save.
   const unreachable =
@@ -824,7 +824,7 @@ export function TaskPanel({
     return result;
   };
 
-  // Drafts kept on this device and not on the server, with why: never dropped unseen (WP-52).
+  // Drafts kept on this device and not on the server, with why: never dropped unseen.
   const syncState = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
   useSyncExternalStore(reviews.subscribe, reviews.getSnapshot);
   const unsaved = useMemo((): UnsavedEntry[] => {
@@ -946,7 +946,7 @@ export function TaskPanel({
     [manifest],
   );
 
-  // Attachments (WP-84): files stored under the section's target.
+  // Attachments: files stored under the section's target.
   const services = useMemo(
     (): AnnotationServices => ({
       download: (file: StoredFile) => downloadFile(project.id, file),

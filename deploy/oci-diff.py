@@ -1,4 +1,4 @@
-"""Compare two single-platform OCI image archives (WP-76, deploy/reproducible.sh).
+"""Compare two single-platform OCI image archives (deploy/reproducible.sh).
 
     python3 deploy/oci-diff.py --digest image.tar   # the image manifest's digest
     python3 deploy/oci-diff.py --arch image.tar arm64   # the image and every ELF file in it are

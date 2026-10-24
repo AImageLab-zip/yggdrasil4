@@ -1,5 +1,5 @@
 /**
- * Plugins from the installation's plugin catalog (WP-103, `docs/architecture.md` §36): third-party
+ * Plugins from the installation's plugin catalog (`docs/architecture.md` §36): third-party
  * modality plugins and annotation types a superadmin enabled. The app loads them once, before it
  * renders, into the same registry as the built-ins (`plugins.ts`).
  *

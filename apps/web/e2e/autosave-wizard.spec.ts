@@ -1,5 +1,5 @@
 /**
- * The setup wizard's text autosaves (WP-52; scenarios in `autosave.ts`): there is no Save button.
+ * The setup wizard's text autosaves (scenarios in `autosave.ts`): there is no Save button.
  * Each scenario types the public summary and the encrypted protocol and is cut short; back in the
  * Basics step, both are in their fields and reach the server (the protocol as `project-text`
  * under the project key).

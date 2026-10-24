@@ -1,5 +1,5 @@
 /**
- * Performance pass (WP-37): upload and view a large CT series through the real ingest.
+ * Performance pass: upload and view a large CT series through the real ingest.
  * Skipped unless `YGG_PERF=1`; the size is `YGG_PERF_SLICES` slices of `YGG_PERF_SIZE`² pixels
  * (300 of 512² by default, about 150 MiB of DICOM). It reports, as attachments and on stdout,
  * how long scanning, the review, the upload and the first full view of the volume take.
@@ -109,7 +109,7 @@ test("a large CT series: scan, review, upload, first view", async ({ page }, tes
     );
   });
 
-  // The page's memory with the series open (WP-69), after two garbage collections: the JS heap
+  // The page's memory with the series open, after two garbage collections: the JS heap
   // and the ArrayBuffer backing stores (decrypted chunks, Part 10 instances, the volume).
   const cdp = await page.context().newCDPSession(page);
   for (let i = 0; i < 2; i++) await cdp.send("HeapProfiler.collectGarbage");

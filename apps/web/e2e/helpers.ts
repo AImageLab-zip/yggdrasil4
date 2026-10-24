@@ -167,7 +167,7 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
         const found = (await (
           await fetch(`${MAILPIT_API}/search?${query}`)
         ).json()) as MailpitSearch;
-        // Superadmins also get notices of new project requests (WP-75), which hold no code.
+        // Superadmins also get notices of new project requests, which hold no code.
         const newest = found.messages.find(
           (m) => new Date(m.Created) >= after && !m.Subject.startsWith(NOTICE_SUBJECT),
         );
@@ -356,7 +356,7 @@ export async function signInAsSuperadmin(page: Page): Promise<string> {
 }
 
 /**
- * The terms of use and the privacy notice inside `scope` (WP-54): links to the landing site's
+ * The terms of use and the privacy notice inside `scope`: links to the landing site's
  * pages, which resolve and still carry their draft banner.
  */
 export async function expectLegalLinks(scope: Locator): Promise<void> {

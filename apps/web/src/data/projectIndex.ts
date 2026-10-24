@@ -75,7 +75,7 @@ export interface PatientQuery {
 
 /** Margin of re-syncs: a late commit can carry an older `updatedAt` (architecture §5). */
 const RESYNC_MARGIN_MS = 60_000;
-/** 2 since YGG1 1.1 (WP-47): entries carry their revision, and `revisions` is kept. */
+/** 2 since YGG1 1.1: entries carry their revision, and `revisions` is kept. */
 const SNAPSHOT_VERSION = 2;
 
 /** One row as a delta records it: what the index holds for it now (nothing: it was removed). */

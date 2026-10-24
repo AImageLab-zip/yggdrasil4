@@ -1,5 +1,5 @@
 /**
- * Known-length calibration of pictures (WP-83, Yggdrasil 3 parity P9): on an image without a
+ * Known-length calibration of pictures (Yggdrasil 3 parity P9): on an image without a
  * pixel spacing, the reader draws a line over an object of known length (a ruler, a coin) and
  * types its length; the image's millimetres per pixel go to the series' metadata through the
  * workspace (`ShapeLayer.calibrate`), and every measurement on the image uses it. The tool shows

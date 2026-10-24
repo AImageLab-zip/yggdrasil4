@@ -1,4 +1,4 @@
-"""The export worker's formats beyond the native layout (WP-54g, ``specs/export/native-v1.md``
+"""The export worker's formats beyond the native layout (``specs/export/native-v1.md``
 §6 to §8), against the in-memory fake: tables of answers, shapes and the clinical form in CSV,
 JSON Lines and Parquet; NIfTI labelmaps restricted to the selected labels; the full dataset card.
 """
@@ -681,7 +681,7 @@ def test_a_consensus_document_names_its_rule_and_inputs() -> None:
 
 
 def test_an_archived_annotation_document_says_so() -> None:
-    """WP-95: archived annotations keep their envelope's `archived`; migrated revisions their
+    """Archived annotations keep their envelope's `archived`; migrated revisions their
     `provenance.migratedBy`."""
     from yggdrasil_processor.export.native import annotation_document
 
@@ -713,7 +713,7 @@ def test_an_archived_annotation_document_says_so() -> None:
 
 
 def test_measurement_columns_and_new_shapes() -> None:
-    """WP-83: measurement shapes list their geometry and the values their bodies keep."""
+    """Measurement shapes list their geometry and the values their bodies keep."""
     from yggdrasil_processor.export import tables
 
     names = [c.name for c in tables.measurement_columns("ygg.geometry.line@1")]
@@ -764,7 +764,7 @@ def test_measurement_columns_and_new_shapes() -> None:
 
 
 def test_mesh_shapes_in_tables() -> None:
-    """WP-90: landmarks and regions of a surface mesh keep their coordinates and indices."""
+    """Landmarks and regions of a surface mesh keep their coordinates and indices."""
     from yggdrasil_processor.export import native, tables
 
     landmark = tables.geometry_values(
@@ -794,7 +794,7 @@ def test_mesh_shapes_in_tables() -> None:
 
 
 def test_reference_types_columns() -> None:
-    """WP-84: coded terms, links and attachments in the task tables, and attachments' suffixes."""
+    """Coded terms, links and attachments in the task tables, and attachments' suffixes."""
     from yggdrasil_processor.export import native, tables
 
     snomed = {"system": "http://snomed.info/sct", "code": "786838002"}
@@ -857,7 +857,7 @@ def test_reference_types_columns() -> None:
 
 
 def test_temporal_types_columns() -> None:
-    """WP-87: intervals and frame tags in the task tables, and videos' suffixes."""
+    """Intervals and frame tags in the task tables, and videos' suffixes."""
     from yggdrasil_processor.export import native, tables
 
     config = {"labels": [{"id": "cut", "name": "Cutting", "color": "#E5484D"}]}
@@ -886,7 +886,7 @@ def test_temporal_types_columns() -> None:
 
 
 def test_signal_types_columns() -> None:
-    """WP-91: signal intervals and events in the task tables, and recordings' names."""
+    """Signal intervals and events in the task tables, and recordings' names."""
     from yggdrasil_processor.export import native, tables
 
     config = {"labels": [{"id": "qrs", "name": "QRS", "color": "#E5484D"}]}
@@ -922,7 +922,7 @@ def test_signal_types_columns() -> None:
     assert native.wfdb_name(edf) is None
 
 
-# --- Masks of video frames as image sequences (§9, WP-87) ---------------------------------------
+# --- Masks of video frames as image sequences (§9) ---------------------------------------
 
 VIDEO_MANIFEST: dict[str, Any] = {
     "manifestVersion": 3,
@@ -1233,7 +1233,7 @@ def test_geojson_feature_names_its_plane() -> None:
 
 
 def test_dictated_text_columns() -> None:
-    """WP-92: a free-text task that keeps voices lists its recordings; recordings are `.wav`."""
+    """A free-text task that keeps voices lists its recordings; recordings are `.wav`."""
     from yggdrasil_processor.export import native, tables
 
     names = [c.name for c in tables.answer_columns(None, "ygg.value.text@1", {})]
@@ -1310,7 +1310,7 @@ def test_a_bad_snapshot_fails_the_export(tmp_path: Path) -> None:
 
 
 def test_annotation_documents_carry_their_signature(exported: dict[str, Any]) -> None:
-    """WP-100: a member's annotation document names who signed it, with the signature."""
+    """A member's annotation document names who signed it, with the signature."""
     fake = exported["fake"]
     documents = [
         json.loads(data)
@@ -1325,7 +1325,7 @@ def test_annotation_documents_carry_their_signature(exported: dict[str, Any]) ->
 
 @pytest.mark.parametrize("forgery", ["another-author", "unsigned", "flipped"])
 def test_a_forged_author_fails_the_export(tmp_path: Path, forgery: str) -> None:
-    """WP-100 (YGG1 1.7 §6.5): the worker verifies each member's annotation signature against its
+    """YGG1 1.7 §6.5: the worker verifies each member's annotation signature against its
     replayed log and compares the signer with the envelope's writer."""
     fake = FakeExportApi()
     built = build(fake)
@@ -1348,7 +1348,7 @@ def test_a_forged_author_fails_the_export(tmp_path: Path, forgery: str) -> None:
 
 @pytest.mark.parametrize("case", ["unsigned", "no-sealed-key", "forged", "signed"])
 def test_a_processors_annotation_needs_its_output_signature(tmp_path: Path, case: str) -> None:
-    """WP-107 (contracts 1.27.0): a processor's annotation among an export's inputs is granted
+    """Contracts 1.27.0: a processor's annotation among an export's inputs is granted
     to the worker, so its sealed key is replaced; ``writtenBy`` repeats it, and the worker
     verifies the output signature (YGG1 §6.2) over it and the sealed payload before it exports
     the annotation."""
@@ -1401,7 +1401,7 @@ def test_a_processors_annotation_needs_its_output_signature(tmp_path: Path, case
 
 
 def test_asset_level_masks_are_checked_against_the_image_grid() -> None:
-    """WP-107 (WP-57's follow-up): an asset-level mask of a single-frame image is restricted on
+    """An asset-level mask of a single-frame image is restricted on
     the image's pixel grid, so one of another size fails rather than being exported as is."""
     from yggdrasil_processor.export.worker import _pixel_grid
 

@@ -149,7 +149,7 @@ const processorsRoute = createRoute({
   component: gatedPage(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
 });
 
-/** A project's exports, for admins (spec §14); `snapshot` opens a new export of one (WP-96). */
+/** A project's exports, for admins (spec §14); `snapshot` opens a new export of one. */
 const exportRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/export",
@@ -158,28 +158,28 @@ const exportRoute = createRoute({
   component: gatedPage(() => import("./pages/Export.tsx"), "ExportPage"),
 });
 
-/** A project's dataset snapshots, for admins (WP-96). */
+/** A project's dataset snapshots, for admins. */
 const snapshotsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/snapshots",
   component: gatedPage(() => import("./pages/Snapshots.tsx"), "SnapshotsPage"),
 });
 
-/** A project's statistics, computed in the browser (WP-82). */
+/** A project's statistics, computed in the browser. */
 const statisticsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/statistics",
   component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
 });
 
-/** A project's key changes, for every member (WP-107). */
+/** A project's key changes, for every member. */
 const keyChangesRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/key-changes",
   component: gatedPage(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage", SHELL),
 });
 
-/** Annotations and answers manifest edits archived (WP-95). */
+/** Annotations and answers manifest edits archived. */
 const archiveRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/archive",
@@ -190,7 +190,7 @@ const archiveRoute = createRoute({
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
  * (`volume`, from 0; volume-v1.md §7), and the worklist's clinical-form filters (`form`: choices and
- * number ranges, WP-73).
+ * number ranges).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -317,14 +317,14 @@ const adminAuditRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/AuditPage.tsx"), "AdminAuditPage"),
 });
 
-/** The installation's processor catalog (WP-79). */
+/** The installation's processor catalog. */
 const adminProcessorsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "processors",
   component: lazyRouteComponent(() => import("./admin/ProcessorsPage.tsx"), "AdminProcessorsPage"),
 });
 
-/** The installation's plugin catalog (WP-103). */
+/** The installation's plugin catalog. */
 const adminPluginsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "plugins",

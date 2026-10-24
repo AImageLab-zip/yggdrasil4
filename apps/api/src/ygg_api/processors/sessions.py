@@ -1,4 +1,4 @@
-"""Interactive sessions (WP-86, `specs/processor/api-v1.md` §6): the WebSockets of a session's
+"""Interactive sessions (`specs/processor/api-v1.md` §6): the WebSockets of a session's
 member and processor, and the relay between them.
 
 A session is a job (`jobs.session`) its creator keeps open while they work. The member's client

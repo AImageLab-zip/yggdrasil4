@@ -1,5 +1,5 @@
 /**
- * The plugin catalog (WP-103): the template plugin (`examples/plugin-template`), built as the
+ * The plugin catalog: the template plugin (`examples/plugin-template`), built as the
  * guide "Writing a task plugin" says, is added in the console's Plugins section, enabled, loaded
  * by the app under its CSP with its integrity checked, and used in a project: a reader answers its
  * task with the plugin's control, which autosaves and submits like any answer. A module whose

@@ -18,7 +18,7 @@ const badge = (annotation: OpenedAnnotation) =>
   );
 
 describe("the author badge", () => {
-  it("marks a revision signed with a retired key (WP-107), and nothing for a current one", () => {
+  it("marks a revision signed with a retired key, and nothing for a current one", () => {
     badge(item({ verified: true, signer: "u1", current: false }));
     expect(screen.getByText("Signed with an earlier key")).toBeTruthy();
     cleanup();

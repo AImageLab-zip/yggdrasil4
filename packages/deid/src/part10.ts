@@ -212,7 +212,7 @@ export function checkPart10(file: Uint8Array): void {
 const PIXEL_TAGS = new Set([0x7fe00010, 0x7fe00008, 0x7fe00009]);
 
 /**
- * How many leading bytes of a DICOM Part 10 file come before its pixel data (WP-71): the offset
+ * How many leading bytes of a DICOM Part 10 file come before its pixel data: the offset
  * of the top-level Pixel Data element (or Float or Double Float Pixel Data), or `size` when the
  * file has none. `prefix` is the file's first bytes and `size` the whole file's length. Returns
  * undefined when `prefix` ends before that can be told, so the caller reads more, and for a

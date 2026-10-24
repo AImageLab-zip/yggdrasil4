@@ -1,7 +1,7 @@
-"""Exports, part II (WP-54c): archive parts, completion, links, downloads, expiry, revocation,
+"""Exports, part II: archive parts, completion, links, downloads, expiry, revocation,
 purges and the export quota, against the real storage service.
 
-The worker's side uploads through the worker routes as WP-54d's worker will: a URL per chunk,
+The worker's side uploads through the worker routes as the export worker does: a URL per chunk,
 bound to its length and SHA-256, a PUT with the slot's headers, then the part's and the export's
 completion. Every worker request and response is validated against `specs/export/api/`. Links
 are followed by a client with no cookies and no `Origin`, as anyone holding one would.
@@ -497,7 +497,7 @@ async def shell(command: str, cwd: Path) -> None:
 
 @pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl")
 async def test_curl_downloads(bench: Bench, app: FastAPI, tmp_path: Path) -> None:
-    """The owner's decision on WP-54c: plain curl downloads a link, without a browser or JSON
+    """An owner decision: plain curl downloads a link, without a browser or JSON
     tools: `curl -L -O` (and `-o`, and `-C -` to resume) for one part, `--remote-name-all` over
     the URL list (or `xargs`) for several."""
     worker = await bench.register()
@@ -590,7 +590,7 @@ async def test_a_restore_without_the_archives_ends_ready_exports(
     storage: Storage,
     settings: Settings,
 ) -> None:
-    """WP-76: backups leave exports/ out, so on a restored instance a ready export's archive is
+    """Backups leave exports/ out, so on a restored instance a ready export's archive is
     gone. The sweep (also `ygg-admin sweep-exports`) ends it as expired and purged: its link
     answers that its files are deleted instead of redirecting to a missing object. A ready export
     whose archive is there stays ready."""
@@ -727,7 +727,7 @@ async def test_downloads_are_counted_and_audited_per_network_and_hour(
     assert (await bench.detail(export_id))["downloads"] == 12
 
 
-# --- Protected links (owner decision on WP-54f) -----------------------------------------------
+# --- Protected links (an owner decision) -------------------------------------------------------
 
 
 async def test_protected_links_need_their_code(

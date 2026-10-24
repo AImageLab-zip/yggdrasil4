@@ -1,5 +1,5 @@
 /**
- * Dictation audio (WP-92, `specs/processor/api-v1.md` §6.3): 16-bit PCM, mono, at 16 kHz, as the
+ * Dictation audio (`specs/processor/api-v1.md` §6.3): 16-bit PCM, mono, at 16 kHz, as the
  * `transcribe` mode streams it, and the WAV files a task that keeps voices stores. Everything
  * here works on arrays in memory: audio is never put in a Blob, a File or an object URL (§4.7).
  */

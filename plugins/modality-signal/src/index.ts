@@ -8,7 +8,7 @@ import { SIGNAL_INGEST } from "./ingest.ts";
 import { signalSamples } from "./sample.ts";
 
 /**
- * `ygg.signal@1`: physiological signals (spec §5, WP-91) from DICOM waveforms, EDF and BDF files
+ * `ygg.signal@1`: physiological signals (spec §5) from DICOM waveforms, EDF and BDF files
  * and WFDB records. The waveform viewer draws their channels on a canvas; annotations are
  * intervals and point events in seconds (`ygg.signal.interval@1`, `ygg.signal.event@1`).
  */

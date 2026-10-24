@@ -11,7 +11,7 @@
  * `sealed` key on a member-written kind never opens.
  *
  * Processors' outputs (`sealed` keys: payloads, assets, job logs) are trusted only with their
- * output signature (§6.2, WP-49): by a processor the verified log registered, over the sealed
+ * output signature (§6.2): by a processor the verified log registered, over the sealed
  * key and the content. Anyone can seal a key to the epoch public key, the server included.
  */
 import {

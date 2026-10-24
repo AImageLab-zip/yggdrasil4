@@ -1,8 +1,8 @@
 # Spike: decrypting loaders for Cornerstone3D
 
-> **Superseded in production by WP-23.** The loaders live in `packages/cornerstone` (`docs/architecture.md` §11) and the spike test became `apps/web/e2e/viewer.spec.ts`. WP-23 deleted the spike page; its NIfTI worker, MPR helpers and the NIfTI and MPR test steps are in git history at commit `c0ace70` (`apps/web/spike/`, `apps/web/e2e/cs3d-spike.spec.ts`) for WP-24.
+> **Superseded in production by `packages/cornerstone`.** The loaders live there (`docs/architecture.md` §11) and the spike test became `apps/web/e2e/viewer.spec.ts`. The production loaders replaced the spike page; its NIfTI worker, MPR helpers and the NIfTI and MPR test steps are in git history at commit `c0ace70` (`apps/web/spike/`, `apps/web/e2e/cs3d-spike.spec.ts`).
 
-WP-12, Cornerstone3D 5.11.4 (`@cornerstonejs/core`, `dicom-image-loader`, `metadata`, `utils`), nifti-reader-js 0.8.0, Vite 8, Chromium 1243 (Playwright 1.63).
+Cornerstone3D 5.11.4 (`@cornerstonejs/core`, `dicom-image-loader`, `metadata`, `utils`), nifti-reader-js 0.8.0, Vite 8, Chromium 1243 (Playwright 1.63).
 
 **Verdict.** Decrypted bytes feed Cornerstone3D without ever becoming a Blob, File or URL, for DICOM (uncompressed and JPEG-LS) and NIfTI, in stack and MPR viewports. WebGL2 rendering is testable in headless CI on SwiftShader. The asset model does not change: **one asset per DICOM instance, one per NIfTI file**.
 
@@ -80,7 +80,7 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'
 
 - No `blob:`, no `data:` workers and no `'unsafe-eval'` are needed.
 - `'wasm-unsafe-eval'` is needed wherever libsodium runs. Without it, `ready()` fails with a CompileError on the page (the spike decrypts there; production decrypts in the crypto worker).
-- A `<meta>` CSP does not reach workers: a worker's policy comes from the headers of its script response. The crypto worker and the decode worker (codecs) both compile WASM, so the production headers (WP-36) must allow `'wasm-unsafe-eval'` for them.
+- A `<meta>` CSP does not reach workers: a worker's policy comes from the headers of its script response. The crypto worker and the decode worker (codecs) both compile WASM, so the production headers must allow `'wasm-unsafe-eval'` for them.
 
 **Local volumes.**
 
@@ -104,14 +104,14 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'
 **Memory.**
 
 - For DICOM, the naturalized metadata keeps every registered instance's pixel data (the `PixelData` of the parsed file), while the image cache holds the decoded frame and a volume holds its voxels and a GPU texture. Expect two to three plaintext copies of a series in memory.
-- WP-23 should set `cache.setMaxCacheSize` and drop an instance's naturalized entry once its frames are decoded.
+- `packages/cornerstone` should set `cache.setMaxCacheSize` and drop an instance's naturalized entry once its frames are decoded.
 - In the NIfTI path the decrypted file is transferred, not copied, to the worker. `readImage` slices a copy of the voxel block, and that copy is transferred back.
 
-**Not covered** (no MVP need found, or left to the WPs below): JPEG 2000/HTJ2K and JPEG baseline (same mechanism as JPEG-LS, other codecs), RLE, multi-frame instances, colour images, NRRD, tools (crosshairs, W/L), and the GPU memory ceiling on large volumes.
+**Not covered** (no MVP need found, or left to the production code below): JPEG 2000/HTJ2K and JPEG baseline (same mechanism as JPEG-LS, other codecs), RLE, multi-frame instances, colour images, NRRD, tools (crosshairs, W/L), and the GPU memory ceiling on large volumes.
 
 ## Asset granularity: keep one asset per DICOM instance
 
-- **The loader wants Part 10 files.** `prefetchPart10Instance` takes one instance, as the de-identifier (WP-17) and processors (WP-29/30) handle them, so no container format inside the asset is needed.
+- **The loader wants Part 10 files.** `prefetchPart10Instance` takes one instance, as the de-identifier and processors handle them, so no container format inside the asset is needed.
 - **Stacks load lazily.** Each slice is fetched and decrypted on demand, in parallel and independently.
 - **Uploads stay simple.** Upload and retry happen per file, with no index to rebuild.
 - **The overhead is small.** Per asset it is one database row, one presigned URL, and YGG1 framing of 37 bytes plus 16 per 64 KiB chunk. `POST …/assets/downloads` signs up to 1,000 IDs in one call, so a 500-slice CT costs one call plus 500 range GETs (multiplexed when storage is reached over HTTP/2).
@@ -120,7 +120,7 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'
 - **Range reads** matter for large single assets: uncompressed NIfTI now, whole-slide images later. They give nothing for per-instance DICOM, which is read whole.
 - **Multi-frame and other formats.** A multi-frame DICOM instance is one asset. NIfTI, NRRD, PNG and JPEG are one asset per file.
 
-## What WP-19 must build (data access layer)
+## What the data access layer must build
 
 - **The reader belongs in the crypto worker.** `EncryptedReader` (`spike/ygg-loader.ts`) runs there: read the 37-byte header, coalesce the chunk spans of a plaintext range into one Range GET, decrypt with `decryptChunk`, and return an exact-length ArrayBuffer by **transfer**.
 - **Keys stay in the worker**, for both the `derived` and `sealed` modes. The main thread asks by asset ID and never holds a key; the spike's main-thread key is test material.
@@ -131,11 +131,11 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'
   - Reject a response other than 206, or one of the wrong length.
 - **No Blob, File or object URL** on any path. Keep the spike's instrumentation as a regression test.
 
-## What WP-23 must build (`packages/cornerstone`)
+## What `packages/cornerstone` must build
 
-- **Initialization, once per page:** core `init()`, `dicom-image-loader` `init({ maxWebWorkers })`, the streaming volume loader, and the `ygg:` image loader. The loader maps image IDs to assets and calls WP-19's `readAsset` before `prefetchPart10Instance`.
+- **Initialization, once per page:** core `init()`, `dicom-image-loader` `init({ maxWebWorkers })`, the streaming volume loader, and the `ygg:` image loader. The loader maps image IDs to assets and calls the data access layer's `readAsset` before `prefetchPart10Instance`.
 - **NIfTI and NRRD:** a worker per `specs/geometry/volume-v1.md` §4–§5 (sform precedence, units), then `createLocalVolume` with a colon-free volume ID and `invalidate()`.
 - **The viewer as a lazily imported chunk**, with the Vite settings above. They live in `apps/web/vite.config.ts` and stay there; `nifti-reader-js` moves with the worker.
 - **A cache policy** (`setMaxCacheSize`, dropping naturalized pixel data), and NEAREST interpolation at high zoom (spec §12).
 - **Tests:** turn `e2e/cs3d-spike.spec.ts` into the production loader test with the same phantoms and leak instrumentation, then delete `apps/web/spike/` and the spike-only dependencies that remain unused.
-- **CSP:** WP-36 sets the headers with `'wasm-unsafe-eval'` for the crypto and decode workers, and no `blob:`.
+- **CSP:** the production deployment sets the headers with `'wasm-unsafe-eval'` for the crypto and decode workers, and no `blob:`.

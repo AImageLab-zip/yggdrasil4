@@ -1,5 +1,5 @@
 /**
- * Two snapshots compared (WP-96): per kind of object and per task, how many each holds, and what
+ * Two snapshots compared: per kind of object and per task, how many each holds, and what
  * the later one added, removed or holds at another revision (or with another status). Both are
  * verified first (their statements over the entries the server lists); a snapshot that does not
  * verify is not compared.

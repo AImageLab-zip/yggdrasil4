@@ -9,7 +9,7 @@ import { DescriptorDetails, OfferedBadge } from "./CatalogDetails.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
 import { isProblem, parseDescriptor } from "./descriptor.ts";
 
-// WP-79: the catalog is the installation's offer. Its badge names the institution (or this
+// The catalog is the installation's offer. Its badge names the institution (or this
 // installation, never AImageLab in its place) and never says verified; entries whose bytes do
 // not hold a valid descriptor are left out, whatever the server's parsed copy says.
 

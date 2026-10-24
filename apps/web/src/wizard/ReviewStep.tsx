@@ -4,9 +4,9 @@
  * over the exact UTF-8 bytes of the draft. Afterwards the step shows the published version and
  * whether the project is active yet.
  *
- * A draft of the next version (WP-16b) also shows its changes from the published version, and
+ * A draft of the next version also shows its changes from the published version, and
  * publishing it first surveys the annotations and patients' answers that use what it removes or
- * changes (rule 6): when any do, the migration dialog (WP-95) lets the admin map or archive them,
+ * changes (rule 6): when any do, the migration dialog lets the admin map or archive them,
  * and publishes the version with that migration.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -446,10 +446,10 @@ function Publish({ wizard }: { wizard: WizardState }) {
     mutationFn: async (): Promise<Survey | null> => {
       if (wizard.base !== undefined) {
         // Rule 6 for what only clients can read: annotations and answers that use what the draft
-        // removes or changes are migrated or archived first (WP-95).
+        // removes or changes are migrated or archived first.
         const found = await surveyUses(queryClient, project.id, wizard.base, wizard.text, registry);
         if (!nothingToMigrate(found)) return found;
-        // Nothing to migrate: the server still checks that nothing was written since (WP-107).
+        // Nothing to migrate: the server still checks that nothing was written since.
         await publish(
           queryClient,
           project.id,

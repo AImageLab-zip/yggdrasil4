@@ -201,7 +201,7 @@ export function assetPixelGeometry(meta: AssetMeta): VolumeGeometry | null {
   const { dicom, image, video } = meta;
   if (dicom?.columns && dicom.rows) return pixelGeometry(dicom.columns, dicom.rows);
   if (image?.width && image.height) return pixelGeometry(image.width, image.height);
-  // A video's frames (WP-87): each annotated frame has a mask of its own on this grid.
+  // A video's frames: each annotated frame has a mask of its own on this grid.
   if (video?.width && video.height) return pixelGeometry(video.width, video.height);
   return null;
 }

@@ -14,7 +14,7 @@ if (!root) {
   throw new Error("index.html is missing the #root element");
 }
 
-// The installation's catalog plugins join the registry before anything reads it (WP-103).
+// The installation's catalog plugins join the registry before anything reads it.
 await loadCatalogPlugins(registry);
 
 createRoot(root).render(

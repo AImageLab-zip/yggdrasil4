@@ -68,7 +68,7 @@ function* textFields(manifest: Holder): Generator<[Holder, string]> {
 }
 
 /**
- * The fields an export worker may be given opened (WP-54g, `specs/export/native-v1.md` §1): the
+ * The fields an export worker may be given opened (`specs/export/native-v1.md` §1): the
  * names of the clinical form's fields and of the given tasks, with their options, levels and
  * labels, and their guidelines when `guidelines`.
  */

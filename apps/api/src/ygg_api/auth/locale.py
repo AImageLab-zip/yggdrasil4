@@ -1,4 +1,4 @@
-"""The account's language (WP-80): the web app's interface and the emails it is sent.
+"""The account's language: the web app's interface and the emails it is sent.
 
 A plaintext account setting (spec §4), like the guides it has seen: the language follows the
 account to every device. Null until the person chooses one; the web app then follows the

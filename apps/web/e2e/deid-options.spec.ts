@@ -1,4 +1,4 @@
-// De-identification options (WP-72): a modality entry with Retain Safe Private, Clean Structured
+// De-identification options: a modality entry with Retain Safe Private, Clean Structured
 // Content and Clean Graphics uploads a radiograph carrying a safe and an unsafe private block, a
 // structured text item and a graphic annotation. The review screen lists the cleaned text, and the
 // stored instance, decrypted, keeps the safe private value, the cleaned SR text and the cleaned

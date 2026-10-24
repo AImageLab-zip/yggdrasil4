@@ -10,7 +10,7 @@ YGG1's vectors live in [`specs/ygg1/vectors/`](../../specs/ygg1/vectors) as JSON
 | `hpke.json` | §6 HPKE sealing with `info` (fixed ephemeral keys), and wrong purpose, subject, epoch or recipient | TypeScript, Python |
 | `rfc9180.json` | The RFC 9180 vector of this suite in base mode (from the CFRG repository) | TypeScript, Python |
 | `keys-bundles.json` | §11 bundles and every slot kind | TypeScript |
-| `keys-bundle-updates.json` | §11.5 bundle updates signed by the identity (WP-43), and every change the server must refuse | TypeScript, Python |
+| `keys-bundle-updates.json` | §11.5 bundle updates signed by the identity, and every change the server must refuse | TypeScript, Python |
 | `keys-epochs.json` | §12 epoch secrets, wraps and the chain | TypeScript, Python |
 | `keys-log.json` | §13–§14: 18 records of every type, the replayed state, and 39 rejected histories (signers who are not admins, bad signatures, tampered or trailing bytes, forks, replays, gaps, a changed root, removing the last admin, reused invitations, and since 1.3 an ID the log already used for another kind) | TypeScript, Python |
 | `keys-safety-codes.json` | §15, and since 1.2 project safety codes (§15.1) under the log's root and a forged history's root | TypeScript |

@@ -1,5 +1,5 @@
 /**
- * Export on the production stack (WP-54f acceptance), with the hosting server's export worker
+ * Export on the production stack, with the hosting server's export worker
  * that deploy/smoke.sh turns on: an admin registers it and exports a small selection through the
  * UI; signed out, the link opens the app's link page and its part link downloads from the storage
  * host with its inert headers; curl downloads it through the plain-text URL list; revoking stops

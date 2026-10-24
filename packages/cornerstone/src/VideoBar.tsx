@@ -1,5 +1,5 @@
 /**
- * The video player's controls (WP-87): play and pause at a chosen rate, step between the frames a
+ * The video player's controls: play and pause at a chosen rate, step between the frames a
  * task annotates (its annotation frame rate, `annotationFrames`), and a scrubber marking them. The
  * stack viewer shows the frames; this bar only moves it.
  */

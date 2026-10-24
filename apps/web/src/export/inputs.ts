@@ -3,7 +3,7 @@
  * keys (spec §14, architecture §18). The browser is the only source of the selection: the server
  * never derives inputs.
  *
- * Verified scope (as for jobs, WP-49): the chosen patients, studies and series come from the
+ * Verified scope (as for jobs): the chosen patients, studies and series come from the
  * verified index, and each row listed by the server is opened in the worker against the parent the
  * index holds (`enc_meta` is bound to its parent, YGG1 1.1 §4.1) before its key is granted, so a
  * server that rewrote a parent column or added IDs cannot widen an export. A chosen series takes
@@ -47,10 +47,10 @@ export interface AnnotationChoice {
   readonly tasks: readonly TaskChoice[];
   /** The statuses taken; `null` for every status. */
   readonly statuses: readonly AnnotationStatus[] | null;
-  /** Whether archived annotations of the tasks are taken too (WP-95). */
+  /** Whether archived annotations of the tasks are taken too. */
   readonly archived?: boolean;
   /**
-   * Apply the consensus (a snapshot's, WP-96): where a task and target (and video frame) has a
+   * Apply the consensus (a snapshot's): where a task and target (and video frame) has a
    * consensus among the annotations taken, the readers' annotations there are left out.
    */
   readonly consensus?: boolean;
@@ -151,7 +151,7 @@ function names(value: unknown, id: string): boolean {
 export { taskIdOf };
 
 /**
- * The live annotations of one task, every page, and with `archived` its archived ones (WP-95):
+ * The live annotations of one task, every page, and with `archived` its archived ones:
  * kept, readable and exportable after a manifest edit took what they used.
  */
 export async function taskAnnotations(
@@ -273,7 +273,7 @@ export async function collectInputs(
     /** Reads a container's header (the asset loader by default). */
     readonly headerOf?: HeaderOf;
     readonly progress?: (done: number) => void;
-    /** Only these assets (a snapshot's, WP-96): source assets and derived ones alike. */
+    /** Only these assets (a snapshot's): source assets and derived ones alike. */
     readonly onlyAssets?: ReadonlySet<string>;
     /** The annotations taken, opened, instead of those `choice` matches (a snapshot's). */
     readonly matched?: () => Promise<{ matched: Matched[]; leftOut: LeftOut[] }>;
@@ -335,7 +335,7 @@ export async function collectInputs(
     list: (cursor: string | undefined) => Promise<{ items: T[]; next: string | null }>,
   ) => live(await pages(list));
   /**
-   * The chosen rows of `kind`: read one by one when few are chosen (WP-107: a small selection
+   * The chosen rows of `kind`: read one by one when few are chosen (a small selection
    * of a very large project no longer pages through every row), else from the whole listing.
    * A row answered for another ID is left out (`substituted-row`), a missing one skipped.
    */
@@ -460,7 +460,7 @@ export async function collectInputs(
         if (asset.state !== "complete" || asset.deletedAt) continue;
         if (asset.encMeta.keyMode === "derived") {
           // A member's: opened against its series, which must be one of the export's, or (an
-          // attachment, WP-84) the study or patient it is filed under, which must be.
+          // attachment) the study or patient it is filed under, which must be.
           const parent = parentColumn("asset", asset);
           const inside =
             asset.seriesId !== null

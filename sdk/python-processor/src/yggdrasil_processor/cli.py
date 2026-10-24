@@ -10,7 +10,7 @@ listings.
     ygg-processor run threshold:process --url … --processor <id> --root <root> …
     ygg-processor serve region_grow:handle --url … --processor <id> --root <root> …
 
-``serve`` answers interactive sessions (WP-86) with a handler (``yggdrasil_processor.session``)
+``serve`` answers interactive sessions with a handler (``yggdrasil_processor.session``)
 instead of running jobs with a function.
 
 ``--root`` is the project's root (``YGG_PROCESSOR_ROOT``), the trust anchor the registration
@@ -351,9 +351,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--once", action="store_true", help="exit after one job")
 
-    serve = commands.add_parser(
-        "serve", help="answer interactive sessions with module:handler (WP-86)"
-    )
+    serve = commands.add_parser("serve", help="answer interactive sessions with module:handler")
     serve.add_argument(
         "function",
         nargs="?",

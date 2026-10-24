@@ -282,7 +282,7 @@ def _plugin_ids(
                 and ref.startswith(MASK_PREFIX)
                 and TIMED_SPACE in descriptor.get("coordinateSpaces", [])
             ):
-                # Masks of videos lie on one frame of the video asset (WP-87).
+                # Masks of videos lie on one frame of the video asset.
                 yield _problem(
                     [*list_path, index, "level"],
                     "Masks of videos are painted on their frames: use the asset level.",
@@ -410,7 +410,7 @@ async def orphan_problems(
     ``document``.
 
     Options, levels and labels are used inside annotation bodies, which are encrypted: clients
-    check those before publishing (WP-16b).
+    check those before publishing.
     """
     if previous is None:
         return []
@@ -461,7 +461,7 @@ class PublishManifest(ApiModel):
     record: log.SignedRecord
     """The admin's `manifest` record for this version."""
     migration: Migration | None = None
-    """Annotations and patients' answers this version archives or migrates (WP-95), applied in
+    """Annotations and patients' answers this version archives or migrates, applied in
     the same transaction: what it removes or redefines may then be in use before."""
 
 
@@ -504,7 +504,7 @@ def _versions(project_id: uuid.UUID) -> Any:
 
 def voice_tasks(document: Json | None) -> set[str]:
     """The tasks that keep readers' voices: free-text tasks whose dictations keep their audio
-    (`voice` `transcript-and-audio`, WP-92). Voices are personal data, so a change is audited."""
+    (`voice` `transcript-and-audio`). Voices are personal data, so a change is audited."""
     if not document:
         return set()
     return {
@@ -581,7 +581,7 @@ async def publish_manifest(
     )
     migration = body.migration or Migration()
     if migration.surveyed is not None:
-        # Before anything is archived or migrated: the survey must still hold (WP-107).
+        # Before anything is archived or migrated: the survey must still hold.
         await annotation_migration.check_survey(db, project, migration.surveyed)
     if migration.archive or migration.revisions or migration.patients:
         if not latest:

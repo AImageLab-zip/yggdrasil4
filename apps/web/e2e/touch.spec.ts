@@ -1,5 +1,5 @@
 /**
- * Touch on a tablet (WP-61, spec §12): on a tablet-sized viewport with touch, a polygon drawn by
+ * Touch on a tablet (spec §12): on a tablet-sized viewport with touch, a polygon drawn by
  * taps and a mask painted by a finger's stroke reach the drawing and painting tools and not
  * Cornerstone's touch tools (the picture neither pans, zooms nor changes its window), while two
  * fingers still pinch to zoom, even with the brush armed, and paint nothing. Region growing by a
@@ -195,7 +195,7 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute("data-state", "ready", {
     timeout: 30_000,
   });
-  // A touch screen gets the comfortable density, the task panel's compact controls too (WP-106).
+  // A touch screen gets the comfortable density, the task panel's compact controls too.
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
   const submit = page.locator('[data-guide="submit-tasks"]').first();
   expect((await submit.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(39);

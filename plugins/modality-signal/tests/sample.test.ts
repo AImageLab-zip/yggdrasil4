@@ -2,7 +2,7 @@ import { edfChannels, readEdfHeader } from "@yggdrasil/deid/signal";
 import { expect, test } from "vitest";
 import { signal } from "../src/index.ts";
 
-test("the wizard preview's sample is an EDF whose channels are the ones ingest records (WP-106)", () => {
+test("the wizard preview's sample is an EDF whose channels are the ones ingest records", () => {
   const [series] = signal.previewSamples?.([]) ?? [];
   const [asset] = series?.assets ?? [];
   if (!asset) throw new Error("no sample");

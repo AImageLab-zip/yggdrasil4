@@ -1,5 +1,5 @@
 /**
- * De-identification of surface meshes (WP-90): what a mesh file says besides its geometry goes,
+ * De-identification of surface meshes: what a mesh file says besides its geometry goes,
  * and nothing is converted (the file stays STL, PLY or OBJ, its vertices and faces as they were).
  *
  * - STL: a binary file's 80-byte header (often the exporting program, sometimes a name) is zeroed

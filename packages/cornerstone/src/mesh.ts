@@ -1,5 +1,5 @@
 /**
- * The mesh viewer's geometry (WP-90), free of rendering: an orthographic camera turning about the
+ * The mesh viewer's geometry, free of rendering: an orthographic camera turning about the
  * mesh, rays through screen points, picking the triangle under one, the vertices a brush covers,
  * vertex normals and sorted index sets. `MeshViewer.tsx` draws with VTK.js from the same camera, so
  * what the reader clicks is what this module picks.

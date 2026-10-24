@@ -1,5 +1,5 @@
 /**
- * Display transforms of pictures (WP-85, Yggdrasil 3 parity P7): crop, mirror and rotation, kept
+ * Display transforms of pictures (Yggdrasil 3 parity P7): crop, mirror and rotation, kept
  * in the series' metadata (`entity-meta-v1` `transforms`) and applied by turning the camera, never
  * the pixels. Shapes and masks stay in the stored image's pixel coordinates, so they follow.
  *

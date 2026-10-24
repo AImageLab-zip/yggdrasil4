@@ -10,7 +10,7 @@ The API never sees an asset's bytes. An upload is:
    creator only (others get `id-taken`, as for any ID in use), and starts a new multipart
    upload if storage dropped the old one.
 2. **Transfer** straight to storage, under `p/{project_id}/a/{asset_id}`. The URLs sign the
-   length of what they store, and a single PUT also its SHA-256 (WP-39), so storage refuses any
+   length of what they store, and a single PUT also its SHA-256, so storage refuses any
    other bytes and a URL can never replace a completed object.
 3. **Completion** (`POST …/assets/{id}/complete`, by the creator): the server completes a
    multipart upload from ListParts, checks the object's size with HEAD and its SHA-256 (the
@@ -32,13 +32,13 @@ filed under the series of the annotation that will reference them, and are left 
 series' `assetCount`, `totalBytes` and asset lists: clients reach them through the annotation.
 They share the upload, completion, quota, download and deletion paths.
 
-**Thumbnails and example images** (WP-94). A `thumbnail` is a series' small picture, made by the
+**Thumbnails and example images**. A `thumbnail` is a series' small picture, made by the
 uploader's client at ingest (`data.upload`): filed under the series, left out of its counts and
 of the default listing (`role=thumbnail` lists them). An `example` is an example image of a
 label guideline (`manifest.edit`): it belongs to the project, with no parent row and no site, so
 every member of any site reads it (`role=example` lists them); the manifest names it.
 
-**Deleting a derived asset** (WP-40, review finding M7): one that a revision of a live
+**Deleting a derived asset** (review finding M7): one that a revision of a live
 annotation names is in use (409 `asset-in-use`), whoever asks; otherwise only the member who
 reserved it, or an admin (`members.manage`, or `processors.manage` for a processor's output),
 deletes it.
@@ -121,7 +121,7 @@ class AssetIn(ApiModel):
     id: UUID7
     series_id: uuid.UUID | None = None
     """The series the asset is filed under. A derived asset whose annotation is about a study or
-    a patient (an attachment, WP-84) names `studyId` or `patientId` instead: exactly one."""
+    a patient (an attachment) names `studyId` or `patientId` instead: exactly one."""
     study_id: uuid.UUID | None = None
     patient_id: uuid.UUID | None = None
     size: Annotated[int, Field(ge=HEADER_BYTES + TAG_BYTES)]
@@ -135,7 +135,7 @@ class AssetIn(ApiModel):
     """`source` (the default) for uploaded data; `derived` for data an annotation body will
     reference, filed under its target series (or its target study or patient); `thumbnail` for
     a series' thumbnail, filed under it; `example` for an example image of a label guideline,
-    filed under no row (WP-94)."""
+    filed under no row."""
 
     @model_validator(mode="after")
     def _one_parent(self) -> Self:
@@ -200,14 +200,14 @@ class StoredAssetMeta(EncMeta):
 
 class AssetOut(RowOut):
     site_id: uuid.UUID | None  # type: ignore[assignment]
-    """The site of the asset's parent; null for an example image (WP-94)."""
+    """The site of the asset's parent; null for an example image."""
     enc_meta: StoredAssetMeta
     series_id: uuid.UUID | None
     """The series the asset is filed under; null for an attachment of a study or a patient."""
     study_id: uuid.UUID | None
-    """An attachment's study, when it is filed under one (WP-84)."""
+    """An attachment's study, when it is filed under one."""
     patient_id: uuid.UUID | None
-    """An attachment's patient, when it is filed under one (WP-84)."""
+    """An attachment's patient, when it is filed under one."""
     size: int
     sha256: Base64Bytes
     chunk_size: int
@@ -216,7 +216,7 @@ class AssetOut(RowOut):
     signature: Base64Bytes | None
     """The processor's output signature over the sealed key and the container's header
     (specs/ygg1 §6.2) for a processor's output; null for members' assets (and for processor
-    outputs from before WP-49, which clients show as unverifiable)."""
+    outputs from before outputs were signed, which clients show as unverifiable)."""
     statement_hash: Base64Bytes | None
     """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
     that wrote it, which its signature (version 2, specs/ygg1 §6.2) binds."""
@@ -339,7 +339,7 @@ async def prepare_upload(storage: Storage, settings: Settings, row: Asset) -> No
 def mine(
     row: Asset, *, user_id: uuid.UUID | None = None, processor_id: uuid.UUID | None = None
 ) -> bool:
-    """Whether the caller reserved this asset (WP-39, review finding L5)."""
+    """Whether the caller reserved this asset (review finding L5)."""
     if user_id is not None:
         return row.creator_user_id == user_id
     return processor_id is not None and row.creator_processor_id == processor_id
@@ -429,7 +429,7 @@ async def count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
 
 def readable(access: ProjectAccess) -> Select[Asset]:
     """Assets of the project the caller may read: its site scope's, and the project's example
-    images (WP-94), which belong to no site."""
+    images, which belong to no site."""
     query = select(Asset).where(Asset.project_id == access.project.id, not_in_pending_series())
     if access.site_scope is not None:
         query = query.where(
@@ -519,7 +519,7 @@ async def request_slots(
     adding = 0
     for index, asset in enumerate(body.assets):
         site_id: uuid.UUID | None = None
-        if asset.role is not AssetRole.EXAMPLE:  # An example image has no parent (WP-94).
+        if asset.role is not AssetRole.EXAMPLE:  # An example image has no parent.
             member, kind, parent_id = (
                 ("seriesId", Series, asset.series_id)
                 if asset.series_id is not None
@@ -647,7 +647,7 @@ async def list_assets(
     limit: Limit = 500,
 ) -> AssetPage:
     """The source assets the caller may see (of one series with `seriesId`), pending ones
-    included; with `role`, the series' thumbnails or the project's example images (WP-94)
+    included; with `role`, the series' thumbnails or the project's example images
     instead. Derived assets are reached through the annotations that reference them."""
     query = readable(access).where(Asset.role == AssetRole(role))
     if series_id is not None:

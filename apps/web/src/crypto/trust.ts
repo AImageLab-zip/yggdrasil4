@@ -102,7 +102,7 @@ export interface TrustReset {
  * - `alert`: what stopped the project, if anything;
  * - `pin`: the root and head kept after the project went away (a 404: left, removed or deleted),
  *   so that coming back is checked against them rather than a first contact;
- * - `history`: the key changes replayed (absent on entries written before WP-74);
+ * - `history`: the key changes replayed (absent on entries older clients wrote);
  * - `resets`: the resets of this browser's trust after an alert.
  */
 export interface ProjectTrust {
@@ -143,7 +143,7 @@ export const UNREADABLE = "unreadable";
 interface StoredEntry {
   readonly userId: string;
   readonly id: string;
-  /** The identity that sealed it; absent on entries written before WP-50. */
+  /** The identity that sealed it; absent on entries older clients wrote. */
   readonly keyId?: string;
   readonly enc: Uint8Array;
 }

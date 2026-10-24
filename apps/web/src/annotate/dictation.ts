@@ -1,5 +1,5 @@
 /**
- * Dictation (WP-92, spec §6, §12): readers speak a free-text answer. On a free-text task bound to
+ * Dictation (spec §6, §12): readers speak a free-text answer. On a free-text task bound to
  * an interactive processor of mode `transcribe`, the reader opens a session (a job of that
  * processor: no keys granted, since it reads nothing of the project; its statement signed), then
  * holds push-to-talk: the microphone's audio goes to the processor as it is captured, sealed

@@ -1,5 +1,5 @@
 /**
- * The waveform viewer's geometry and display filters (WP-91), apart from React and the canvas so
+ * The waveform viewer's geometry and display filters, apart from React and the canvas so
  * they are unit-tested: where a time lies on screen at a paper speed, how a channel's values map
  * to its lane at a gain, how many samples a pixel column draws, which mark lies under the pointer,
  * and biquad filters (high-pass, low-pass, notch) applied for display only.

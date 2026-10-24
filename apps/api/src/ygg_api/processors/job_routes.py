@@ -95,7 +95,7 @@ class JobCreateRequest(ApiModel):
     """One per input object for per-job access; absent for full-project access."""
     parameters: GrantedPayload | None = None
     session: Annotated[bool | None, Field(exclude_if=is_none)] = None
-    """An interactive session (WP-86, `api-v1.md` §6): the processor must be interactive and
+    """An interactive session (`api-v1.md` §6): the processor must be interactive and
     the job have parameters, from whose key the session key derives (YGG1 1.5 §4.4)."""
     statement: SignedStatement
     """The job statement the triggering member signed (YGG1 1.3 §6.3; review finding R1-M3):
@@ -359,7 +359,7 @@ async def create_job(
 
 def _check_session(processor: Processor, body: JobCreateRequest) -> None:
     """A session needs an interactive processor (descriptor `interaction`), one series and
-    parameters; a processor that only runs sessions takes no other job (WP-86)."""
+    parameters; a processor that only runs sessions takes no other job."""
     descriptor = processor.descriptor
     triggers = set(descriptor.get("triggers") or [])
     interactive = "interactive" in triggers and isinstance(descriptor.get("interaction"), dict)

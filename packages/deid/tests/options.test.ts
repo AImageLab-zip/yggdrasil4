@@ -1,6 +1,6 @@
-// Conformance of the options WP-72 adds: Retain Safe Private (PS3.15 Table E.3.10-1), Clean
+// Conformance of the options of profile version 5: Retain Safe Private (PS3.15 Table E.3.10-1), Clean
 // Structured Content and Clean Graphics. Each case checks what the option keeps and what it still
-// removes, and that without it the WP-41 behaviour stands (sequences replaced, private removed).
+// removes, and that without it the default behaviour stands (sequences replaced, private removed).
 import { type DicomDataset, type DicomElement, data } from "dcmjs";
 import { describe, expect, it } from "vitest";
 import {
@@ -140,12 +140,12 @@ describe("Retain Safe Private", () => {
     });
     // The output keeps the implicit VR transfer syntax: check the data set it was written from.
     const out = result.dataset.dict;
-    // A decimal string keeps its text (WP-106), checked as a number.
+    // A decimal string keeps its text, checked as a number.
     expect(out["70531000"]?.Value).toEqual(["0.50"]);
     expect(latin1(result.bytes)).toContain("0.50");
     expect(out["2001101B"]?.Value).toEqual([2.5]);
     expect(out["20011060"]?.Value).toEqual([-3]);
-    // An attribute tag read as UN is kept as the tag (WP-106).
+    // An attribute tag read as UN is kept as the tag.
     expect(out["200110D0"]).toEqual({ vr: "AT", Value: [0x00540080] });
     expect(out["0019109E"]?.Value).toEqual(["X"]);
     expect(latin1(result.bytes)).not.toContain("Rossi");
@@ -337,7 +337,7 @@ describe("Clean Graphics", () => {
   });
 });
 
-describe("cleaned code sequences (Clean Descriptors, WP-41 follow-up)", () => {
+describe("cleaned code sequences (Clean Descriptors)", () => {
   it("keeps a diagnosis's codes, cleaned, instead of emptying its item", async () => {
     const { dataset } = await run(
       { "00081084": { vr: "SQ", Value: [code("C50.9", "I10", "Neoplasm, Rossi family")] } },

@@ -1,4 +1,4 @@
-// HEIC de-identification (spec §7, WP-93): a HEIF still image coded with HEVC, as phones save
+// HEIC de-identification (spec §7): a HEIF still image coded with HEVC, as phones save
 // photos, kept as it is (no conversion) with its metadata emptied in place, so that no offset
 // moves:
 //

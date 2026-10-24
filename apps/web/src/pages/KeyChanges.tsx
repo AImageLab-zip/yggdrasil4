@@ -1,5 +1,5 @@
 /**
- * A project's key changes for every member (WP-107): what the signed log changed about members'
+ * A project's key changes for every member: what the signed log changed about members'
  * and processors' keys, each with the admin who signed it, as this browser replayed and verified
  * it (specs/ygg1 §14.3), and the trust resets made here. Admins see the same list on the Members
  * page; other members had no page for it. Names: this account, the admins (any member may list

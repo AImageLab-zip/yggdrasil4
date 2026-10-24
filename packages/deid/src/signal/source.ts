@@ -1,5 +1,5 @@
 /**
- * A recording as viewers read it (WP-91): its channels and samples over any stretch of time, read
+ * A recording as viewers read it: its channels and samples over any stretch of time, read
  * by range through the host's decrypting reader in chunks of about ten seconds, kept in memory.
  * DICOM waveforms are small and read whole.
  */

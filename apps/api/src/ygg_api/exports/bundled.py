@@ -1,4 +1,4 @@
-"""The hosting server's export worker (WP-54e; architecture §18, "Two deployments").
+"""The hosting server's export worker (architecture §18, "Two deployments").
 
 The optional `export-worker` service of `deploy/compose.yml` runs `ygg-export-worker bundled`:
 one identity for the instance, its keys made in its own volume. On every start it announces its
@@ -124,7 +124,7 @@ class BundledWorkerOut(ApiModel):
     announced: datetime
     """Its latest start."""
     seen: datetime | None
-    """When it last asked for work or renewed a lease (WP-107); null before its first claim."""
+    """When it last asked for work or renewed a lease; null before its first claim."""
     live: bool
     """Whether it was seen within the last few minutes: false means it stopped (or cannot reach
     this server), so new exports would wait."""

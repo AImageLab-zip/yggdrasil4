@@ -1,4 +1,4 @@
-"""The plugin catalog's table (WP-103, spec §4, docs/architecture.md §36)."""
+"""The plugin catalog's table (spec §4, docs/architecture.md §36)."""
 
 import uuid
 from datetime import datetime

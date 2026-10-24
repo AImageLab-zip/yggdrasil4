@@ -2,8 +2,6 @@
 
 **Yggdrasil by AImageLab** is an open-source, patient-centred platform to collect, view, annotate, process and export 2D and 3D medical images. Files are de-identified and end-to-end encrypted in the browser, so the hosting operator stores only ciphertext.
 
-> **Status: feature complete, in a final human review before the first release.** Yggdrasil 4 is a from-scratch rewrite. Every planned feature is built and tested end to end, and the cryptography review (gate G2) passed on 10 October 2026 ([docs/security/](docs/security/README.md)). What remains open, known limits included, is in [docs/status.md](docs/status.md).
-
 ## How it works
 
 - **The manifest is the product.** A project's versioned JSON manifest decides which modalities, annotation tasks, processors and guides appear.
@@ -22,9 +20,9 @@ The full specification is in [docs/spec/yggdrasil-4-platform-specification.md](d
 | `apps/api` | Python FastAPI server (metadata, wrapped keys, presigned URLs) |
 | `apps/web` | React + TypeScript single-page app |
 | `apps/landing` | Landing page and documentation site (Astro + Starlight) |
-| `packages/`, `plugins/`, `specs/`, `sdk/` | Shared libraries, plugins, public contracts and the processor SDK (built work package by work package) |
+| `packages/`, `plugins/`, `specs/`, `sdk/` | Shared libraries, plugins, public contracts and the processor SDK |
 | `deploy/` | Docker Compose files, service configuration, the smoke suite, the restore drill and the reproducibility check |
-| `docs/` | Specification, architecture decisions, the implementation plan and the security review package |
+| `docs/` | Specification, architecture decisions and the security review package |
 
 ## Development
 
@@ -40,7 +38,7 @@ make seed      # an encrypted demo project with synthetic images (after dev-up)
 make e2e       # the browser suite (after dev-up)
 ```
 
-What is open is tracked in [docs/status.md](docs/status.md). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 

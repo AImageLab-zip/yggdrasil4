@@ -1,6 +1,6 @@
 /**
  * The strings of the landing site's own pages (the landing page, the security policy's frame, the
- * header and footer) in every language the site has (WP-80). The docs are Starlight content, one
+ * header and footer) in every language the site has. The docs are Starlight content, one
  * file per language under `src/content/docs/<locale>/`; Starlight's own interface strings come with
  * Starlight.
  *

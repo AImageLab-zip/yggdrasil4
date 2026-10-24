@@ -1,5 +1,5 @@
 /**
- * The landing page's pictures and its hero video (WP-109, spec §16), captured from the E2E stack
+ * The landing page's pictures and its hero video (spec §16), captured from the E2E stack
  * on public research data whose licences allow reuse, credited on the page (`hero.credits` in
  * `apps/landing/src/i18n.ts`):
  *

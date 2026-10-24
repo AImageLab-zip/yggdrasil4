@@ -1,13 +1,13 @@
 /**
  * The English catalog (src/i18n/en.json) is extracted from the message descriptors in the source,
  * including the viewer shell's, the Cornerstone viewers' and the built-in plugins' sources, which
- * render inside the app. The Italian catalog (src/i18n/it.json, WP-80) is translated by hand from
+ * render inside the app. The Italian catalog (src/i18n/it.json) is translated by hand from
  * it, ID by ID.
  *
  *   node scripts/messages.ts extract   rewrite en.json; drop the IDs en.json no longer has from
  *                                      it.json, and list those it.json still lacks
  *   node scripts/messages.ts check     fail on missing or unused IDs, IDs without a namespace, a
- *                                      "Save" message (work autosaves: CLAUDE.md, WP-52), and on
+ *                                      "Save" message (work autosaves: CLAUDE.md), and on
  *                                      an Italian catalog with a missing or stale ID, or a message
  *                                      whose arguments, plural and select cases or tags differ
  *                                      from the English, or that does not parse

@@ -1,7 +1,7 @@
 /**
  * `node scripts/export.ts`: register export workers and start exports on the `seed-demo` project
- * as its admin Ada's browser will from the Export page (WP-54f), so both shapes of the export
- * worker can be exercised before that page exists (WP-54e). It needs `make seed` first. Like
+ * as its admin Ada's browser will from the Export page, so both shapes of the export
+ * worker can be exercised before that page exists. It needs `make seed` first. Like
  * `scripts/processor.ts` it runs its own API (port 8192) and job worker against the development
  * database while it works, or uses an API that is already running with `YGG_SEED_API_URL` (and
  * `YGG_SEED_WEB_ORIGIN`, `YGG_MAILPIT_API`, `YGG_SEED_DIR`; the smoke test's stack).

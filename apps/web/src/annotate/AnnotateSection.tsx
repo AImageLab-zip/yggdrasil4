@@ -246,13 +246,13 @@ export interface AnnotateSectionProps {
   guidelines?: Readonly<Record<string, Text | undefined>>;
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
-  /** The reader's shapes and saved masks on the section's target (WP-55). */
+  /** The reader's shapes and saved masks on the section's target. */
   parents?: readonly RegionParent[];
   /** The region-level tasks the panel renders for a geometry or labelmap task. */
   regionTasks?: (taskId: string) => readonly Task[];
-  /** Stores a file attached on the section's target (WP-84); none for readers who may not. */
+  /** Stores a file attached on the section's target; none for readers who may not. */
   attach?: (file: File) => Promise<StoredFile>;
-  /** Where dictation recordings on the section's target are filed (WP-92). */
+  /** Where dictation recordings on the section's target are filed. */
   recordParent?: AssetParent;
   /**
    * How answers become submitted (manifest `settings.submission`, spec §6): `auto` (the default)
@@ -300,7 +300,7 @@ export function AnnotateSection({
   // Masks not saved yet: their strokes are saved before the section is submitted.
   const { store } = labelmaps;
   useSyncExternalStore(store.subscribe, store.getVersion);
-  /** A video's frames' masks of a task here (WP-87): one slot per frame. */
+  /** A video's frames' masks of a task here: one slot per frame. */
   const framesOf = (task: Task) =>
     [...slots].filter(
       ([, state]) =>
@@ -660,7 +660,7 @@ export function AnnotateSection({
     );
   };
 
-  /** A shape's or mask's region-level tasks, under it (WP-55). */
+  /** A shape's or mask's region-level tasks, under it. */
   const regionBlock = (region: RegionSection | undefined): ReactNode => {
     if (!region) return null;
     const tasks = regionTasks(region.parent.taskId);

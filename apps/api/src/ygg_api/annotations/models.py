@@ -14,10 +14,10 @@ body and the selector.
 
 One live annotation per task, target and reader (user or processor): partial unique indexes.
 Geometry types are the exception: each of their annotations is one shape, and a reader draws as
-many as the target needs (`tasks.SEVERAL`). Masks of video frames (WP-87) carry their `frame`,
+many as the target needs (`tasks.SEVERAL`). Masks of video frames carry their `frame`,
 which the indexes include (nulls not distinct): one per task, target, reader and frame.
 
-A **consensus** (WP-81, `consensus` set to its rule) is an annotation a reviewer derives from
+A **consensus** (`consensus` set to its rule) is an annotation a reviewer derives from
 several readers' annotations of one task and target, which its revisions name in
 `derived_from`. It is no reader's: the reader indexes leave it out, and a task and target have
 at most one live consensus (geometry types again excepted: one per picked shape; a video's masks:
@@ -194,13 +194,13 @@ class Annotation(ScopedRow, Base):
     """The reviewer's reason, an `EncryptedText` (small-object type `audit-reason`), which the
     review's audit event carries too."""
     consensus: Mapped[str | None] = mapped_column(String(32))
-    """For a consensus (WP-81): the rule it was derived with (`ConsensusRule`); null for a
+    """For a consensus: the rule it was derived with (`ConsensusRule`); null for a
     reader's annotation."""
     frame: Mapped[int | None]
-    """For a mask of one video frame (WP-87, envelope `frame`): the zero-based frame its
+    """For a mask of one video frame (envelope `frame`): the zero-based frame its
     payload's `pixel` selector names; null otherwise. Fixed for the annotation's life."""
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    """When a manifest edit archived it (WP-95, envelope `archived`). An archived annotation is
+    """When a manifest edit archived it (envelope `archived`). An archived annotation is
     also a tombstone (`deleted_at` set at the same moment), so live queries and the reader
     indexes leave it out; unlike other tombstones it is listed with `archived`, exported and
     never purged while its patient lives."""
@@ -249,12 +249,13 @@ class AnnotationRevision(Base):
     sealed_key: Mapped[bytes | None] = mapped_column(LargeBinary)
     signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
-    processor outputs written since WP-49, which members' clients verify before trusting them."""
+    processor outputs written since outputs are signed, which members' clients verify before
+    trusting them."""
     statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """For a processor's revision written since YGG1 1.3: the SHA-256 of its job's statement,
     which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
     signed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    """For a member's revision written since YGG1 1.7 (WP-100): the member who wrote and signed it
+    """For a member's revision written since YGG1 1.7: the member who wrote and signed it
     (the author, the admin who migrated it, or the reviewer who revised a consensus; plaintext,
     spec §4)."""
     member_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -262,6 +263,6 @@ class AnnotationRevision(Base):
     the server verified against the log when the revision was written and readers verify again."""
     migrated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     """For a revision an admin's client wrote while publishing a manifest version that renamed
-    or merged IDs its body names (WP-95, provenance `migratedBy`): that admin."""
+    or merged IDs its body names (provenance `migratedBy`): that admin."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     """When the revision was written (the envelope's `modified`)."""

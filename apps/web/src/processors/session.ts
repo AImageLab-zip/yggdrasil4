@@ -1,5 +1,5 @@
 /**
- * Interactive sessions (WP-86, `specs/processor/api-v1.md` §6): a job of an interactive processor
+ * Interactive sessions (`specs/processor/api-v1.md` §6): a job of an interactive processor
  * that the member keeps open while they work. The page creates the job (`createJob` with
  * `session`: the series' keys granted, the parameters sealed, the statement signed), opens the
  * session's WebSocket and exchanges messages with the processor, each sealed and opened in the

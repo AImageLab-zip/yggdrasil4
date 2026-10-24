@@ -1,4 +1,4 @@
-"""The installation's processor catalog and institution name (WP-79), against the compose
+"""The installation's processor catalog and institution name, against the compose
 services."""
 
 import base64

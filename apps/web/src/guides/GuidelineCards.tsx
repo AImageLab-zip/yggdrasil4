@@ -1,6 +1,6 @@
 /**
  * A task's written guidance (spec §12): the task's guideline and a card per option, level or label
- * that has a guideline or example images (WP-94), with the label's colour. Example images are
+ * that has a guideline or example images, with the label's colour. Example images are
  * encrypted assets of the project, decrypted and drawn in page memory.
  */
 import type { GuidelineItem, PluginRegistry, TextLookup } from "@yggdrasil/plugin-api";

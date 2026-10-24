@@ -74,7 +74,7 @@ async def test_sign_in_happy_path_sets_session_cookies(
     assert body["user"]["passkeyRequired"] is False
     assert body["user"]["hasKeys"] is False
     cookies = {c.split("=", 1)[0]: c for c in response.headers.get_list("set-cookie")}
-    # `__Host-` names (WP-38): browsers accept them only from this host, Secure, with Path=/ and
+    # `__Host-` names: browsers accept them only from this host, Secure, with Path=/ and
     # no Domain, so a sibling host cannot plant or shadow them.
     for name in ("__Host-ygg_access", "__Host-ygg_refresh"):
         attributes = [a.strip() for a in cookies[name].lower().split(";")]
@@ -284,9 +284,9 @@ async def test_malformed_input_is_a_validation_problem(client: httpx2.AsyncClien
     assert bad_email.json()["errors"][0]["pointer"] == "/body/email"
 
 
-# --- WP-44: sign-in abuse resistance (review findings M9, L2, L13, L15) -------------------------
+# --- Sign-in abuse resistance (review findings M9, L2, L13, L15) --------------------------------
 
-# Test values of the WP-44 settings (FIXED_SETTINGS in conftest.py repeats them).
+# Test values of the abuse-resistance settings (FIXED_SETTINGS in conftest.py repeats them).
 FAILURES_PER_DAY = 10
 REQUESTS_PER_EMAIL_TOTAL = 8
 

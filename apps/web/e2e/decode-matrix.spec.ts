@@ -1,5 +1,5 @@
 /**
- * The decode matrix (WP-69): every transfer syntax and photometric interpretation the DICOM
+ * The decode matrix: every transfer syntax and photometric interpretation the DICOM
  * loader decodes, multi-frame instances, PNG and JPEG pictures of each colour type, bit depth and
  * coding, and every EXIF orientation (`matrix.ts`), uploaded through the real ingest and opened in
  * the viewer, which must decode each to the values its fixture holds. Then the pictures again with

@@ -19,11 +19,11 @@ export interface ModalityPlugin {
   readonly descriptor: ModalityDescriptor;
   /** Labels and defaults for every profile and option `descriptor.deid` lists. */
   readonly deid?: DeidCatalog;
-  /** File signatures and structures the plugin recognizes (WP-22). */
+  /** File signatures and structures the plugin recognizes. */
   readonly accept?: readonly AcceptRule[];
   /** Starts one ingest worker serving an `IngestPipeline` (`serveIngest`); the host pools them. */
   readonly ingest?: () => Worker;
-  /** Viewer components by layout ID from `descriptor.layouts` (WP-20, WP-23). */
+  /** Viewer components by layout ID from `descriptor.layouts`. */
   readonly viewers?: Readonly<Record<string, ComponentType<ViewerProps>>>;
   /**
    * The layouts that can show a series of these assets (since 1.3.0), from `descriptor.layouts`:
@@ -32,7 +32,7 @@ export interface ModalityPlugin {
    * series has no assets yet, every layout with a viewer is offered.
    */
   readonly layoutsFor?: (assets: readonly ViewerAsset[]) => readonly string[];
-  /** Hanging protocols by ID from `descriptor.hangingProtocols` (WP-24). */
+  /** Hanging protocols by ID from `descriptor.hangingProtocols`. */
   readonly hangingProtocols?: Readonly<Record<string, HangingProtocol>>;
   /** Format adapters for export. Export is Phase 2; nothing implements this yet. */
   readonly exporters?: readonly never[];
@@ -146,7 +146,7 @@ export type IngestPipeline = {
   /**
    * Parses and groups the opened files into series of the given manifest entries. With
    * `progress`, the index of each file is posted on that port once the scan is done with it, so
-   * the host shows how far it got (WP-71); the host transfers the port.
+   * the host shows how far it got; the host transfers the port.
    */
   scan(entries: readonly ManifestModality[], progress?: MessagePort): Promise<ScanResult>;
   /** The de-identified study and series metadata and the receipt of one scanned series. */
@@ -159,11 +159,11 @@ export type IngestPipeline = {
    * The SOP Instance UID each asset of a DICOM series will carry once de-identified (remapped
    * with the context's key), read without de-identifying the files; null for an asset without
    * one and for every asset of other formats. The host matches assets uploaded before a reload
-   * by it (WP-71), and the other formats by a hash of their prepared bytes.
+   * by it, and the other formats by a hash of their prepared bytes.
    */
   identify(series: ScannedSeries, context: IngestContext): Promise<readonly (string | null)[]>;
   /**
-   * A picture of asset `index`'s pixels for the review's pixel tools (WP-93): the first frame,
+   * A picture of asset `index`'s pixels for the review's pixel tools: the first frame,
    * display-ready, read from the file before de-identification touches anything but metadata.
    * Only series the scan marked `pixels` have one; others, and pixels no decoder here reads, fail
    * with the code `no-preview`. Its buffer is transferred; it never leaves the device.
@@ -179,7 +179,7 @@ export interface PixelMask {
   readonly height: number;
 }
 
-/** One asset's pixels as the review shows them (WP-93). */
+/** One asset's pixels as the review shows them. */
 export interface PixelPreview {
   readonly width: number;
   readonly height: number;
@@ -238,13 +238,13 @@ export interface ScannedSeries {
    */
   readonly riskFlags: readonly string[];
   /**
-   * Attributes the uploader may split the series by (WP-70), by name: each holds one value per
+   * Attributes the uploader may split the series by, by name: each holds one value per
    * asset (`values[i]` is asset `i`'s; empty where the asset has none). The upload page offers
    * those whose values differ. Read before de-identification, so they never leave the device.
    */
   readonly attributes?: Readonly<Record<string, readonly string[]>>;
   /**
-   * Its pixels can be previewed for the review's pixel tools (WP-93): OCR and masks. Pictures
+   * Its pixels can be previewed for the review's pixel tools: OCR and masks. Pictures
    * and image DICOM have it; volume files, videos, slides, meshes and signals do not.
    */
   readonly pixels?: boolean;
@@ -261,8 +261,8 @@ export interface IngestContext {
   /** The pseudonym the uploader assigned to the series' patient. */
   readonly pseudonym: string;
   /**
-   * Rectangles to black out in every image of the series before it is encrypted (spec §7 step 4,
-   * WP-93). Only pixels stored as they are take them (`PixelPreview.maskProblem`); `prepare`
+   * Rectangles to black out in every image of the series before it is encrypted (spec §7 step 4).
+   * Only pixels stored as they are take them (`PixelPreview.maskProblem`); `prepare`
    * fails with the code `mask` otherwise.
    */
   readonly masks?: readonly PixelMask[];
@@ -287,7 +287,7 @@ export interface AssetReview {
    */
   readonly changes: readonly AssetChange[];
   /**
-   * Where the pixels likely hold burned-in text (WP-89): an ultrasound image's size and its
+   * Where the pixels likely hold burned-in text: an ultrasound image's size and its
    * calibrated regions (Sequence of Ultrasound Regions), outside which scanners write the
    * patient's name, the date and the settings. A hint for the uploader's check, never uploaded.
    */
@@ -332,7 +332,7 @@ export interface ViewerProps extends ViewerData {
 }
 
 /**
- * The target's data as the host decrypts it (WP-19): plugins cannot reach the API or the keys, so
+ * The target's data as the host decrypts it: plugins cannot reach the API or the keys, so
  * the host lists the assets and reads their plaintext, which stays in memory (never a Blob or URL).
  */
 export interface ViewerData {
@@ -349,6 +349,6 @@ export interface ViewerData {
 export interface ViewerAsset {
   readonly id: string;
   readonly meta: AssetMeta;
-  /** Plaintext bytes, where the host knows them: videos are read by range (WP-87). */
+  /** Plaintext bytes, where the host knows them: videos are read by range. */
   readonly size?: number;
 }

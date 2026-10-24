@@ -11,7 +11,7 @@ from test_auth_keys import keys
 from ygg_api.auth.models import AccessToken, Session, User, UserStatus
 from ygg_api.settings import Settings
 
-# The names are part of the contract with browsers (WP-38): `__Host-` cookies cannot be set by a
+# The names are part of the contract with browsers: `__Host-` cookies cannot be set by a
 # sibling host, nor with a Domain or a narrower Path.
 ACCESS = "__Host-ygg_access"
 REFRESH = "__Host-ygg_refresh"
@@ -316,7 +316,7 @@ async def test_sign_out_everywhere_else(sign_in: SignIn) -> None:
 
 
 async def test_the_operators_reset_can_remove_passkeys(sign_in: SignIn, settings: Settings) -> None:
-    """WP-107: `ygg-admin reset-identity --remove-passkeys`, for a lost authenticator, as the
+    """`ygg-admin reset-identity --remove-passkeys`, for a lost authenticator, as the
     console's reset offers."""
     from test_auth_passkeys import register
     from webauthn_soft import SoftAuthenticator

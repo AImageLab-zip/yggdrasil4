@@ -1,5 +1,5 @@
 /**
- * Processors from the web app (WP-31), with the SDK's threshold processor
+ * Processors from the web app, with the SDK's threshold processor
  * (`sdk/python-processor/examples/threshold`) run against the suite's API:
  *
  * - an admin registers it from the descriptor file and the operator's public keys, and gets its
@@ -7,15 +7,15 @@
  * - uploading a CT series fires the on-upload trigger: a job with exactly the series' keys
  *   granted, which the admin cancels from the jobs list;
  * - a manual run from the workspace with a parameter from the descriptor's form, after the
- *   dialog shows what the job receives (each input verified inside the series, WP-49), which the
+ *   dialog shows what the job receives (each input verified inside the series), which the
  *   processor runs; its signed log decrypts in the jobs list and its signed proposal, accepted
  *   in the task panel, is the threshold's mask;
  * - the setup wizard's Processors step adds an entry, and a task for its output, from a
  *   descriptor, which the register dialog offers once published (kept on the device), and the
  *   proposal of the processor so registered carries the descriptor's name;
- * - a NIfTI series gets its geometry at upload (WP-63), so the processor reads it on that
+ * - a NIfTI series gets its geometry at upload, so the processor reads it on that
  *   geometry and its proposal lies on it;
- * - a superadmin offers the threshold descriptor in the installation's catalog (WP-79); a project
+ * - a superadmin offers the threshold descriptor in the installation's catalog; a project
  *   admin adds it from the catalog in the wizard, publishes, registers it with keys and runs a
  *   job, under the badge "Offered by {institution}"; a withdrawn entry is no longer offered and
  *   the project keeps its processor.
@@ -174,7 +174,7 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   const processorId = await id.inputValue();
   const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
   expect(token).toMatch(/^yggp_/);
-  // The processor's trust anchor (WP-48): the hash of the project's genesis record.
+  // The processor's trust anchor: the hash of the project's genesis record.
   const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
   expect(root).toBe(await project.root());
   await dialog.locator('[data-guide="processor-token-done"]').click();
@@ -274,7 +274,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     await page.locator('[data-guide="run-processor-open"]').click();
     const dialog = page.locator('[data-guide="run-dialog"]');
     await expect(dialog.locator('[data-guide="run-target"]')).toContainText("On the series");
-    // What the job will receive, each input verified inside the series (WP-49).
+    // What the job will receive, each input verified inside the series.
     await expect(dialog.locator('[data-guide="run-scope"]')).toContainText(
       /The job receives 1 series and \d+ assets?\./,
     );
@@ -567,7 +567,7 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
       .filter({ has: page.locator('[data-status="succeeded"]') });
     await expect(done).toHaveCount(1, { timeout: 20_000 });
     await done.locator('[data-guide="job-toggle"]').click();
-    // No warning that the series lacked a geometry (the SDK's fallback, WP-63).
+    // No warning that the series lacked a geometry (the SDK's fallback).
     const lines = done.locator('[data-guide="job-log-line"]');
     await expect(lines.first()).toContainText(/info: series 1 of 1: \d+ voxels above 300/);
     await expect(lines.filter({ hasText: "warning" })).toHaveCount(0);

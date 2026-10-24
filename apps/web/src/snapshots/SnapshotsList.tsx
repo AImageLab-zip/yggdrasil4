@@ -1,5 +1,5 @@
 /**
- * The project's snapshots (WP-96): name (decrypted), when and by whom each was sealed, its
+ * The project's snapshots: name (decrypted), when and by whom each was sealed, its
  * manifest version, whether consensus was applied, what it holds, and whether its signed
  * statement verifies over the entries the server lists. Export opens the Export page on it;
  * Delete asks first. A draft (a creation that did not finish) shows as such; the server deletes

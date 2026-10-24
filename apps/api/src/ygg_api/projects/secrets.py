@@ -4,8 +4,8 @@ whose ciphertext is a `project-secret` small object, and never opens it.
 
 Admins set them (`manifest.edit`); every member who reads data can read them. Clients create a
 secret with ``POST …/secrets/{name}``, which answers 409 ``secret-exists`` when it is there
-already: two admins creating one at once keep the first, and the second reads and uses it
-(WP-53). ``PUT`` replaces, for deliberate rotation only: it changes what the secret derives, so
+already: two admins creating one at once keep the first, and the second reads and uses it.
+``PUT`` replaces, for deliberate rotation only: it changes what the secret derives, so
 re-uploads would no longer map to the same UIDs.
 """
 

@@ -69,7 +69,7 @@ const holeMessage = defineMessage<{ label: string }>({
 export interface ArmedTool {
   readonly taskId: string;
   readonly labelId: string;
-  /** Cutting a hole into this shape (its slot key) rather than drawing a new one (WP-59). */
+  /** Cutting a hole into this shape (its slot key) rather than drawing a new one. */
   readonly hole?: string;
 }
 
@@ -114,7 +114,7 @@ export function labelOf(entry: ShapeTask, value: unknown): string | undefined {
   return body ? entry.type.shape.label(body as never) : undefined;
 }
 
-/** What a shape slot's value measured (WP-83), for types that measure. */
+/** What a shape slot's value measured, for types that measure. */
 export function measurementsOf(entry: ShapeTask, value: unknown): Measurements | undefined {
   const body = (value as AnnotationPayload | undefined)?.body;
   return body ? entry.type.shape.measurements?.(body as never) : undefined;
@@ -139,17 +139,17 @@ export interface WorkspaceShapes {
   cutHole(key: string): void;
   /**
    * Settles a shape's conflict (`session.resolve`); taking the saved version also drops a hole
-   * in progress into it, drawn against the outline the reader gave up (WP-106).
+   * in progress into it, drawn against the outline the reader gave up.
    */
   resolve(key: string, choice: "mine" | "theirs"): void;
   /**
    * Brings a saved shape (a processor's proposal) on screen: its image for a pixel selector on an
-   * image of the open series, else its slice in every view that can move there (WP-106).
+   * image of the open series, else its slice in every view that can move there.
    */
   reveal(annotation: OpenedAnnotation): void;
   /** Places the armed shape at the centre of a view (the keyboard's way to draw). */
   place(): boolean;
-  /** The reader's shapes (slot keys) still missing a required region-level answer (WP-55). */
+  /** The reader's shapes (slot keys) still missing a required region-level answer. */
   readonly pending: ReadonlySet<string>;
   /**
    * Takes a processor's shape over as the reader's own (a new shape of its task on its target,
@@ -160,7 +160,7 @@ export interface WorkspaceShapes {
   readonly taken: ReadonlySet<string>;
   /**
    * Adds a shape of the reader's with label `labelId` of task `taskId` on `target` at
-   * `selector`, on the undo stack, selected: a kept AI assist proposal (WP-86). False when the
+   * `selector`, on the undo stack, selected: a kept AI assist proposal. False when the
    * reader cannot draw now.
    */
   addShape(taskId: string, labelId: string, target: Target, selector: Selector): boolean;
@@ -184,11 +184,11 @@ export interface ShapesOptions {
   readonly undo: UndoStack;
   /** The open item's path, for the show-if conditions of region-level tasks. */
   readonly path?: TargetPath;
-  /** A picture's calibration (mm per pixel), from its series' metadata (WP-83). */
+  /** A picture's calibration (mm per pixel), from its series' metadata. */
   readonly calibration?: (assetId: string, frame: number) => number | undefined;
   /** Sets or removes a calibration; absent when the reader may not (no upload permission). */
   readonly calibrate?: ShapeLayer["calibrate"];
-  /** A picture's display transform, from its series' metadata (WP-85). */
+  /** A picture's display transform, from its series' metadata. */
   readonly transform?: ShapeLayer["transform"];
   /** Sets or removes a display transform; absent when the reader may not (no upload permission). */
   readonly setTransform?: ShapeLayer["setTransform"];
@@ -294,7 +294,7 @@ export function useWorkspaceShapes({
         ...(drawing && pending.has(key) && { pending: true }),
       });
     }
-    // In review, a task's several readers' shapes show each in its reader's colour (WP-81).
+    // In review, a task's several readers' shapes show each in its reader's colour.
     const colours = readerColours(annotations ?? []);
     for (const opened of annotations ?? []) {
       const { row, payload } = opened;
@@ -305,7 +305,7 @@ export function useWorkspaceShapes({
       const actor = row.provenance.actor;
       const own = actor.kind === "user" && actor.id === userId && !isConsensus(row);
       // Processors' proposals show while annotating too, until the reader takes one over or a
-      // reviewer rejects it (WP-60); they open only with their processor's signature.
+      // reviewer rejects it; they open only with their processor's signature.
       const proposal = actor.kind === "processor";
       const shown = proposal
         ? review || (row.status !== "rejected" && !taken.has(row.id))

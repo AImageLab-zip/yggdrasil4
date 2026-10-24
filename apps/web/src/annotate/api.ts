@@ -116,7 +116,7 @@ export async function openAnnotations(
   return rows.map((row, i) => {
     const result = opened[i];
     if (!result || "error" in result) return { row, error: result?.error ?? "missing" };
-    // A video frame's mask (WP-87): the frame the server lists is the one its payload names
+    // A video frame's mask: the frame the server lists is the one its payload names
     // (the column is not bound into the ciphertext).
     if (row.frame !== undefined && row.frame !== null) {
       const selector = result.payload.selector;
@@ -284,8 +284,8 @@ export function isProblem(error: unknown, ...slugs: string[]): error is ApiError
 
 /**
  * Whether a write failed because the project's key moved on: the server refused the epoch
- * (`stale-epoch`), or the worker saw objects of a later epoch than its verified log (WP-107,
- * `epoch-behind`). Either way the keys are read again before the write is retried.
+ * (`stale-epoch`), or the worker saw objects of a later epoch than its verified log
+ * (`epoch-behind`). Either way the keys are read again before the write is retried.
  */
 export function isStaleEpoch(error: unknown): boolean {
   return (
@@ -327,7 +327,7 @@ export interface WriteInput {
   /** How it was made: by hand (the default), or computed (a consensus by a rule). */
   readonly method?: "manual" | "automatic";
   /**
-   * Writes a consensus with this rule (reviewers, WP-81); `derivedFrom` names its inputs. A
+   * Writes a consensus with this rule (reviewers); `derivedFrom` names its inputs. A
    * revision of a consensus names its rule too: it is signed (YGG1 1.7 §6.5), not sent.
    */
   readonly consensus?: ConsensusRule;
@@ -336,7 +336,7 @@ export interface WriteInput {
    * annotation an admin migrates): signed (YGG1 1.7 §6.5), not sent.
    */
   readonly author?: string;
-  /** The video frame of a frame's mask (WP-87), which its selector names too. */
+  /** The video frame of a frame's mask, which its selector names too. */
   readonly frame?: number;
   /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
   readonly keepalive?: boolean;

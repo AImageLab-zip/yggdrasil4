@@ -1,4 +1,4 @@
-"""Tables of dataset snapshots (WP-96, spec §4 Snapshot row, §14; architecture §33).
+"""Tables of dataset snapshots (spec §4 Snapshot row, §14; architecture §33).
 
 A snapshot is a frozen dataset release: the exact objects of a project and the revision of each
 annotation it holds, which an admin's client chose, listed and signed (YGG1 1.6 §6.4). The server

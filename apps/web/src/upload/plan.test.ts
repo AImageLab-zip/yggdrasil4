@@ -211,7 +211,7 @@ describe("upload plan", () => {
   });
 });
 
-describe("pseudonyms of DICOM data (WP-70)", () => {
+describe("pseudonyms of DICOM data", () => {
   const index = new ProjectIndex();
   const patient = (pseudonym: string, withSeries = true) => ({
     ...at(planFromScan(withSeries ? [series("a", "MRN-1", "S1")] : []), 0),
@@ -244,7 +244,7 @@ describe("pseudonyms of DICOM data (WP-70)", () => {
   });
 });
 
-describe("default timepoints (WP-70)", () => {
+describe("default timepoints", () => {
   const TIMEPOINTS = ["baseline", "follow-up", "late"];
   /** An index whose patient `pseudonym` has studies at these timepoints. */
   function indexWithStudies(pseudonym: string, timepoints: string[]): ProjectIndex {

@@ -60,7 +60,7 @@ async def expire_leases(db: AsyncSession, now: datetime | None = None) -> tuple[
 async def delete_stale_drafts(
     db: AsyncSession, settings: Settings, now: datetime | None = None
 ) -> int:
-    """Delete the export drafts and the snapshot drafts (WP-96) older than the draft TTL; the
+    """Delete the export drafts and the snapshot drafts older than the draft TTL; the
     caller commits. Returns how many."""
     cutoff = (now or datetime.now(UTC)) - timedelta(hours=settings.export_draft_ttl_hours)
     rows = (
@@ -78,7 +78,7 @@ async def delete_stale_drafts(
             object_id=export_id,
             project_id=project_id,
         )
-    # Snapshot drafts (WP-96) not sealed within the same time.
+    # Snapshot drafts not sealed within the same time.
     snapshots = (
         await db.execute(
             delete(Snapshot)

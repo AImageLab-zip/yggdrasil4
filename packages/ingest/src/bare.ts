@@ -1,5 +1,5 @@
 /**
- * DICOM files without the Part 10 preamble (WP-70). Some archives and older tools write a data
+ * DICOM files without the Part 10 preamble. Some archives and older tools write a data
  * set without the 128-byte preamble and `DICM`: either starting with its file meta information
  * (group 0002) or with no meta at all, starting with group 0008. Such files are recognized by
  * walking their first elements, and wrapped as Part 10 in memory before parsing, so the
@@ -143,7 +143,7 @@ function part10(meta: readonly Uint8Array[], rest: Uint8Array): Uint8Array {
  * preamble and (again) its group length; a bare data set gets the preamble and minimal meta
  * information naming its transfer syntax. De-identification then writes new meta information
  * (`@yggdrasil/deid`), so what is wrapped here never reaches the output. `file` may be the first
- * bytes of a file of `size` bytes (its header, WP-71). Throws when the file is not DICOM.
+ * bytes of a file of `size` bytes (its header). Throws when the file is not DICOM.
  */
 export function wrapPart10(file: Uint8Array, size = file.length): Uint8Array {
   const layout = dicomLayout(file.subarray(0, 64 * 1024), size);

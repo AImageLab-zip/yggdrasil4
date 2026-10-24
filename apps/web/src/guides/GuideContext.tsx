@@ -1,7 +1,7 @@
 /**
  * The in-page guides of the app (spec §12): every page registers its tour (`usePageGuide`), the
  * Guide button starts it, and the page's first-run tour or the "what's new" tour is offered once
- * per account (on any of its devices, WP-77), in the header, without starting on its own.
+ * per account (on any of its devices), in the header, without starting on its own.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";

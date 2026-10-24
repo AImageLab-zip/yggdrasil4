@@ -6,7 +6,7 @@ slots (adding or removing a way to unlock), signed by the identity (§11.5): a s
 as one opened with an emailed code, cannot replace or wipe them. The keys a change replaced are
 kept (the last few) for ``ygg-admin restore-keys``. A new identity replaces the old one only
 through a reset: the person starts over (``POST /v1/me/keys/start-over``, signed in with an email
-code and nothing else, WP-108), or an operator resets it (``reset_identity``, which also ends the
+code and nothing else), or an operator resets it (``reset_identity``, which also ends the
 account's sessions). Project admins then re-share each project key to the new identity once they
 have compared a safety code with the person, which is what stops someone who took over the
 mailbox (specs/ygg1 §14.4); the account's other sessions and its email address are told.
@@ -391,7 +391,7 @@ async def start_over(body: StartOver, auth: CurrentAuth, db: Session) -> StoredK
     this session is all it takes, so the server cannot tell the person from someone who took over
     their mailbox. Their memberships wait for an admin to confirm the new keys after comparing a
     safety code with them (`awaiting_key`); the account's other sessions stay signed in and show
-    a notice, and its address gets one (WP-108, specs/ygg1 §10, §14.4).
+    a notice, and its address gets one (specs/ygg1 §10, §14.4).
     """
     user = await db.get_one(User, auth.user.id, with_for_update=True)
     stored = _identity(user)

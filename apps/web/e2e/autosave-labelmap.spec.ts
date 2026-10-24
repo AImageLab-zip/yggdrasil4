@@ -1,5 +1,5 @@
 /**
- * Labelmap strokes survive the tab going away and the keys locking (WP-51, CLAUDE.md's autosave
+ * Labelmap strokes survive the tab going away and the keys locking (CLAUDE.md's autosave
  * invariant): each scenario paints a stroke at its own point of the orientation phantom's axial
  * slice and then, without waiting for the mask to upload, (a) closes the page without
  * `beforeunload`, (b) crashes it, (c) goes offline and reloads, (d) locks, (e) signs out, (f) has

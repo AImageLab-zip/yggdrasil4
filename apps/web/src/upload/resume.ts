@@ -1,5 +1,5 @@
 /**
- * An upload kept to resume after a reload or a crash (WP-71), in the encrypted draft store
+ * An upload kept to resume after a reload or a crash, in the encrypted draft store
  * (specs/ygg1 §10.2, one draft per project and identity on this device): the site, the plan
  * (pseudonyms, forms, assignments, and the real patient IDs, which never leave the device), the
  * imported mapping and the run's state without plaintext (`UploadRun.snapshot`: row IDs, the

@@ -136,7 +136,7 @@ const removeExampleLabel = defineMessage<{ name: string; number: number }>({
 const encrypted = (text: Text | undefined) => text !== undefined && typeof text !== "string";
 
 /**
- * The example images of one option, level or label (WP-94): each is stored encrypted as the
+ * The example images of one option, level or label: each is stored encrypted as the
  * project's asset when it is picked, and the draft names it at once (it autosaves with the
  * draft). Removing one takes it out of the draft; the asset stays, as earlier versions may name it.
  */

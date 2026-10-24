@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 #
-# The export worker image (`yggdrasil-export-worker`, WP-54e): the processor SDK with its `export`,
-# `parquet`, `formats` and `otel` extras (pyarrow, for Parquet tables: WP-54g; highdicom, numpy, nibabel
-# and pydicom, for the standard formats: WP-97; OpenTelemetry export: WP-101) and nothing else. It runs as the
+# The export worker image (`yggdrasil-export-worker`): the processor SDK with its `export`,
+# `parquet`, `formats` and `otel` extras (pyarrow, for Parquet tables; highdicom, numpy, nibabel
+# and pydicom, for the standard formats; OpenTelemetry export) and nothing else. It runs as the
 # hosting server's export worker (the `export-worker` service of deploy/compose.yml:
 # `ygg-export-worker bundled`), or on an institution's machine (`ygg-export-worker run`, the SDK
 # README). Build from the repository root:
@@ -18,7 +18,7 @@ ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:c3e521df8b2b498a7a682e7e18676771
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.7@sha256:95f2aa1fe59274951cfe9b0cbc7972e879ff1004bc8945d130a32eb0dbd85945
 
 # Everything that runs a program runs here, on the build machine's platform; the image's own stage
-# below only copies (WP-76), so an image for another platform needs no emulation (as in
+# below only copies, so an image for another platform needs no emulation (as in
 # api.Dockerfile: uv installs the target platform's wheels).
 FROM --platform=$BUILDPLATFORM ${UV_IMAGE} AS uv
 
@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY sdk/python-processor/src sdk/python-processor/src
 # A regular install (not editable): the runtime image holds the virtual environment only.
 # uv records when it built the workspace packages (uv_cache.json, the sources' modification
-# times): only uv reads it, and it would make every build differ, so it goes (WP-76).
+# times): only uv reads it, and it would make every build differ, so it goes.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --extra formats --extra otel --no-editable \
       --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40" \
@@ -51,7 +51,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && sed -i '/\/uv_cache.json,/d' /app/.venv/lib/python*/site-packages/*.dist-info/RECORD \
     && install -d -m 0700 /out/state
 # Fails the build unless the worker starts, reads Parquet, has the standard formats' libraries
-# (WP-97) and its descriptor: where the
+# and its descriptor: where the
 # environment runs here (the build machine's platform); a cross build copies the same files.
 RUN if [ "$TARGETARCH" = "$BUILDARCH" ]; then \
       .venv/bin/ygg-export-worker descriptor > /dev/null \
@@ -64,7 +64,7 @@ BUNDLED_DESCRIPTOR.read_bytes()"; \
 FROM ${PYTHON_IMAGE}
 ARG YGG_VERSION=0.0.0
 # The labels release.yml publishes, from the build arguments, so a rebuild with the release's
-# arguments gives the same image configuration (WP-76).
+# arguments gives the same image configuration.
 ARG YGG_COMMIT=unknown
 ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil export worker" \

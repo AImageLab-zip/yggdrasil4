@@ -1,6 +1,6 @@
 # Head CT/MRI defacing (processor)
 
-AImageLab's defacing of head CT and MRI as a **processor** of Yggdrasil 4 (WP-93, spec §7 step 4:
+AImageLab's defacing of head CT and MRI as a **processor** of Yggdrasil 4 (spec §7 step 4:
 "Head CT/MRI defacing is offered as a processor"). It reads a head volume and returns the voxels to
 remove (the face, and the ears when asked) as a **labelmap proposal** on the series' geometry.
 
@@ -11,11 +11,11 @@ it runs on a GPU machine with the SDK, implemented and activated later.
 
 ## Why a mask, not a new series
 
-The platform needs no new output type (decision of WP-93): the output is an ordinary
+The platform needs no new output type (a platform decision): the output is an ordinary
 `ygg.segmentation.labelmap@1` with the label `face`, signed like every processor output and
 reviewed like every proposal. The encrypted original stays untouched, so a wrong mask is never
 destructive. Producing a defaced copy from an accepted mask (zeroing the voxels in a derived
-series, or in the export) is a later platform step listed in WP-93's follow-ups.
+series, or in the export) is a later platform step.
 
 ## What the platform gives it
 

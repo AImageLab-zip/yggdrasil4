@@ -1,4 +1,4 @@
-"""The installation's processor catalog (WP-79, spec §10, docs/architecture.md §12).
+"""The installation's processor catalog (spec §10, docs/architecture.md §12).
 
 Superadmins keep a list of processor descriptors the installation offers to its projects, each
 with an optional container image pinned by digest and a short note on who runs it and how to get

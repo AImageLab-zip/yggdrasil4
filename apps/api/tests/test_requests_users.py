@@ -1,4 +1,4 @@
-"""Project requests and user administration (WP-32b), against the compose Postgres and Mailpit."""
+"""Project requests and user administration, against the compose Postgres and Mailpit."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -184,7 +184,7 @@ async def test_requests_are_limited_per_ip_and_per_email(
 async def test_the_instance_links_its_legal_texts_on_the_landing_site(
     app: FastAPI, client: httpx2.AsyncClient, settings: Settings
 ) -> None:
-    """WP-54: the terms of use and the privacy notice live on the docs site (YGG_SITE_URL)."""
+    """The terms of use and the privacy notice live on the docs site (YGG_SITE_URL)."""
     app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
         update={"site_url": "https://www.ygg.example.org/"}
     )
@@ -196,7 +196,7 @@ async def test_the_instance_links_its_legal_texts_on_the_landing_site(
     assert info["privacyUrl"] == "https://www.ygg.example.org/privacy/"
     assert info["siteUrl"] == "https://www.ygg.example.org"
 
-    # WP-107: an institution that publishes its own texts elsewhere links them instead.
+    # An institution that publishes its own texts elsewhere links them instead.
     app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
         update={
             "site_url": "https://www.ygg.example.org/",

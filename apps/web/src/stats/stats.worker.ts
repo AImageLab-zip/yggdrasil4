@@ -1,5 +1,5 @@
 /**
- * The statistics worker (WP-82): figures are computed off the page's thread, so a large project
+ * The statistics worker: figures are computed off the page's thread, so a large project
  * keeps the page responsive while it reports progress. It holds the decrypted answers it was
  * given in memory only, like the page, and sends nothing anywhere but back to the page.
  */

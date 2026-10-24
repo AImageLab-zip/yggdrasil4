@@ -247,7 +247,7 @@ async function main(): Promise<void> {
   await copySdkSchemas(schemas);
 }
 
-/** The processor SDK validates the payloads it posts (WP-64): the schemas it needs ship in its
+/** The processor SDK validates the payloads it posts: the schemas it needs ship in its
  * wheel, copied byte for byte (`sdk/python-processor/tests/test_payloads.py` checks they match). */
 const sdkSchemaDir = path.resolve(root, "../sdk/python-processor/src/yggdrasil_processor/schemas");
 const sdkSchema = (file: string) =>

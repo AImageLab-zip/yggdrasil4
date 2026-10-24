@@ -348,7 +348,7 @@ describe("removal", () => {
     expect(rotation.wraps.some((w) => w.recipientId === leaving.bundle.userId)).toBe(false);
   });
 
-  it("seals nothing under an epoch older than an object it was shown (L19, WP-107)", async () => {
+  it("seals nothing under an epoch older than an object it was shown (L19)", async () => {
     const { keys, bundle, log } = await adminWorker();
     await sync(keys, log);
     const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;

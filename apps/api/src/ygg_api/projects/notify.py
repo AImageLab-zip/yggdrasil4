@@ -1,9 +1,9 @@
 """Emails about projects, sent from background jobs.
 
 A queued email names its project and membership. The worker sends it only if both still exist
-and the membership is not removed (WP-40, unconfirmed item 7 of the review): a crypto-shred
+and the membership is not removed (unconfirmed item 7 of the review): a crypto-shred
 deletes the project's queued emails, and an invitation revoked, or a project deleted, while the
-job waited is not announced. Jobs queued before WP-40 name neither and are sent as before.
+job waited is not announced. Jobs queued before jobs named them name neither and are sent as before.
 """
 
 import html
@@ -83,7 +83,7 @@ async def send_invitation_email(
 ) -> None:
     """Tell someone they were made a member of a project (invited, or named its first admin),
     unless the project or the invitation is gone by now. In the invitee's language, else the
-    inviter's (``locale``; WP-80)."""
+    inviter's (``locale``)."""
     if (
         project_id is not None
         and user_id is not None

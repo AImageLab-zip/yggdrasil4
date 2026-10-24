@@ -1,5 +1,5 @@
 /**
- * The review's pixel tools (spec §7 step 4, WP-93), per series whose pixels can be previewed: a
+ * The review's pixel tools (spec §7 step 4), per series whose pixels can be previewed: a
  * picture of one of its images, text Tesseract finds in it highlighted, and rectangles that are
  * blacked out in every image of the series before it is encrypted. The picture and the text stay
  * in this page's memory (a canvas), never in a Blob or URL; the masks are part of the upload plan.

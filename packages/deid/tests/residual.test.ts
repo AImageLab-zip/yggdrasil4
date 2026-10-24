@@ -1,4 +1,4 @@
-// Regression tests for the internal review's finding L3 (WP-42): free-text channels that survived
+// Regression tests for the internal review's finding L3: free-text channels that survived
 // de-identification of NRRD, JPEG and PNG files. Each probe plants the identifier where the review
 // found a channel and asserts that it is absent from the output, decoded where the output is
 // compressed or encoded, or that the file is refused.

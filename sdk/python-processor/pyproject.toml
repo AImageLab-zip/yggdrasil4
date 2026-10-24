@@ -28,9 +28,9 @@ dependencies = [
     "jsonschema>=4.23",
     "referencing>=0.36",
     "pynacl>=1.6",
-    # `ygg-processor serve`: interactive sessions over a WebSocket (WP-86).
+    # `ygg-processor serve`: interactive sessions over a WebSocket.
     "websockets>=13",
-    # Spans and metrics (WP-101): the API alone, a no-op until the `otel` extra's SDK is set up.
+    # Spans and metrics: the API alone, a no-op until the `otel` extra's SDK is set up.
     "opentelemetry-api>=1.27",
 ]
 
@@ -41,7 +41,7 @@ volumes = [
     "numpy>=1.26",
     "pydicom>=3.0",
 ]
-# OpenTelemetry export over OTLP/HTTP (WP-101): `ygg-export-worker` sends traces and metrics
+# OpenTelemetry export over OTLP/HTTP: `ygg-export-worker` sends traces and metrics
 # when OTEL_EXPORTER_OTLP_ENDPOINT is set and these are installed. The export worker's image
 # installs it.
 otel = [
@@ -51,12 +51,12 @@ otel = [
 # `ygg-export-worker`: the export worker (specs/export/api-v1.md). Standard library only beyond
 # the SDK's own dependencies; the extra names the feature for installers and images.
 export = []
-# The export worker's Parquet tables (`tables-parquet`, WP-54g): a separate extra, since pyarrow
+# The export worker's Parquet tables (`tables-parquet`): a separate extra, since pyarrow
 # is large and CSV and JSON Lines need nothing. The export worker's image installs it.
 parquet = [
     "pyarrow>=21",
 ]
-# The export worker's standard formats (WP-97): DICOM SEG and SR written with highdicom, and the
+# The export worker's standard formats: DICOM SEG and SR written with highdicom, and the
 # dataset layouts (nnU-Net, MONAI, BIDS) whose images are volumes converted to NIfTI. A separate
 # extra, as `parquet`: the native export needs none of it. The export worker's image installs it.
 formats = [
@@ -70,7 +70,7 @@ formats = [
 ygg-processor = "yggdrasil_processor.cli:main"
 ygg-export-worker = "yggdrasil_processor.export.cli:main"
 
-# The export worker's exporter plugins (WP-97, `yggdrasil_processor.export.plugins`): its own
+# The export worker's exporter plugins (`yggdrasil_processor.export.plugins`): its own
 # standard formats register here like any third-party exporter.
 [project.entry-points."yggdrasil.exporters"]
 coco = "yggdrasil_processor.export.standard.coco:CocoExporter"

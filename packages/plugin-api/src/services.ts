@@ -1,5 +1,5 @@
 /**
- * What the host offers a type's input beyond its value (WP-84): attachments store and fetch
+ * What the host offers a type's input beyond its value: attachments store and fetch
  * encrypted files, temporal and signal types follow the player or the waveform viewer. The task
  * panel provides them through `AnnotationServicesContext`; elsewhere (the wizard's preview, a
  * conflict's saved version) there are none, and inputs show their value without them.
@@ -30,7 +30,7 @@ export interface StoredFile {
   readonly size: number;
 }
 
-/** Where the open series' video player is (WP-87). */
+/** Where the open series' video player is. */
 export interface MediaPosition {
   /** The frame on screen, from 0 in presentation order. */
   readonly frame: number;
@@ -63,7 +63,7 @@ export function useMediaPosition(media: MediaServices | undefined): MediaPositio
   return useSyncExternalStore(source.subscribe, source.position, source.position);
 }
 
-/** Where the open series' waveform viewer is (WP-91). */
+/** Where the open series' waveform viewer is. */
 export interface SignalPosition {
   /** The cursor, in seconds from the recording's first sample. */
   readonly time: number;
@@ -108,9 +108,9 @@ export interface AnnotationServices {
   readonly attach?: (file: File) => Promise<StoredFile>;
   /** Decrypts a stored file and saves it on the reader's device (never in browser storage). */
   readonly download?: (file: StoredFile) => Promise<void>;
-  /** The open series' video player (WP-87), for temporal types. */
+  /** The open series' video player, for temporal types. */
   readonly media?: MediaServices;
-  /** The open series' waveform viewer (WP-91), for signal types. */
+  /** The open series' waveform viewer, for signal types. */
   readonly signal?: SignalServices;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Measurements as text (WP-83): what the viewer writes beside a shape and the task panel lists
+ * Measurements as text: what the viewer writes beside a shape and the task panel lists
  * with it, from the values its body keeps (`common/v1` `Measurements`).
  */
 import type { ShapeKind } from "@yggdrasil/plugin-api";

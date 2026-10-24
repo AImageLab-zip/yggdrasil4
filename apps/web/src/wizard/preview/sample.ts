@@ -1,6 +1,6 @@
 /**
- * Sample series for the wizard's workspace preview (spec §11, WP-73): what each modality plugin
- * declares with `previewSamples` (WP-106), as viewer data. Plugins make their samples in the page;
+ * Sample series for the wizard's workspace preview (spec §11): what each modality plugin
+ * declares with `previewSamples`, as viewer data. Plugins make their samples in the page;
  * no project data is read and nothing here comes from a patient. The bytes stay in memory, as the
  * viewers expect of every plaintext (never a Blob or an object URL).
  */

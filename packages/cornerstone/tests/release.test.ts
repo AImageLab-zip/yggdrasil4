@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Part 10 buffers leave the metadata store once their frames are decoded (WP-69): the decoded
+ * Part 10 buffers leave the metadata store once their frames are decoded: the decoded
  * frames are the one copy of an open series, and a frame needed again (evicted from Cornerstone's
  * cache) reads its instance again from the source.
  */
@@ -88,7 +88,7 @@ describe("Part 10 release", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects a frame that fails to load with a FrameLoadError, marked handled (WP-106)", async () => {
+  it("rejects a frame that fails to load with a FrameLoadError, marked handled", async () => {
     const asset = "0192f0c4-0001-7a51-9b3e-5c2a1f0e0099";
     registerSource(asset, {
       mediaType: "application/dicom",

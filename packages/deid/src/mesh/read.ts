@@ -1,5 +1,5 @@
 /**
- * Surface meshes (WP-90): STL (binary and ASCII), PLY (ASCII and binary, either byte order) and
+ * Surface meshes: STL (binary and ASCII), PLY (ASCII and binary, either byte order) and
  * Wavefront OBJ, read into one form for ingest and viewers, with no mesh library. The numbering of
  * vertices is the contract's (`data/entity-meta-v1` `MeshAssetStructure`), since `mesh` selectors
  * name vertices by index: PLY and OBJ vertices in file order; STL, which repeats a vertex in every

@@ -96,7 +96,7 @@ it("names the label IDs that bodies use (manifest rule 6)", () => {
   }
 });
 
-describe("measurement types (WP-83)", () => {
+describe("measurement types", () => {
   const measured = {
     label: "lesion",
     measurements: { scale: "pixels", length: { value: 30, unit: "px" } },
@@ -197,7 +197,7 @@ describe("measurement types (WP-83)", () => {
   });
 });
 
-describe("mesh regions (WP-90)", () => {
+describe("mesh regions", () => {
   const region = (indices: number[]) => ({
     body,
     selector: { space: "mesh", geometry: { type: "VertexSet", indices } },

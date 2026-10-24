@@ -1,5 +1,5 @@
 /**
- * Where a slide viewer's tiles come from (WP-88): a tiled TIFF (one asset: its pyramid, and its
+ * Where a slide viewer's tiles come from: a tiled TIFF (one asset: its pyramid, and its
  * planes for a stack) or a DICOM whole-slide image (a series of instances, each a level, read
  * from each instance by range). A tile comes back as its decoder takes it: a JPEG for the
  * browser's `ImageDecoder`, a codestream for the DICOM image loader's codecs (JPEG 2000, HTJ2K),

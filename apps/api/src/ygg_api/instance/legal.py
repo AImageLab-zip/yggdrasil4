@@ -1,4 +1,4 @@
-"""The notices the terms of use promise, sent by the platform (WP-107; terms §"Projects end",
+"""The notices the terms of use promise, sent by the platform (terms §"Projects end",
 §"Changes"): a project's admins are told before the project ends, so that they can export what
 they need, and every project's admins are told of a change to the terms at least 30 days before
 it applies (sooner only when the law requires it).

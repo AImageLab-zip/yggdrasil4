@@ -1,5 +1,5 @@
 /**
- * The mesh viewer (spec §5, WP-90): a surface mesh (STL, PLY, OBJ) drawn in 3D with VTK.js, read
+ * The mesh viewer (spec §5): a surface mesh (STL, PLY, OBJ) drawn in 3D with VTK.js, read
  * whole through the host's decrypting reader and parsed in memory (`@yggdrasil/deid/mesh`), never
  * through a Blob or URL. The camera is orthographic and turns about the mesh: drag to turn it,
  * right or middle drag to pan, the wheel or a pinch to zoom, with keys and buttons for each.

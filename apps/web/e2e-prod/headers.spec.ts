@@ -37,7 +37,7 @@ function expectPageHeaders(response: APIResponse): void {
   expect(headers["referrer-policy"]).toBe("no-referrer");
   expect(headers["cross-origin-opener-policy"]).toBe("same-origin");
   expect(headers["permissions-policy"]).toContain("camera=()");
-  // Dictation (WP-92): the app's own pages only.
+  // Dictation: the app's own pages only.
   expect(headers["permissions-policy"]).toContain("microphone=(self)");
   const policy = csp(response);
   expect(policy.get("frame-ancestors")).toEqual(["'none'"]);
@@ -145,7 +145,7 @@ test("the API answers under /v1 only; its docs and metrics are not exposed", asy
 });
 
 test("export links go to the API, not the app", async ({ request }) => {
-  // An unknown token: the API's problem, not the single-page app's page (WP-54c).
+  // An unknown token: the API's problem, not the single-page app's page.
   const token = `ygx_${"A".repeat(43)}`;
   for (const path of [`/x/${token}`, `/x/${token}/2`]) {
     const response = await request.get(path, { maxRedirects: 0 });

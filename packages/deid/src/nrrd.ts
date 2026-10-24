@@ -2,7 +2,7 @@
 // of its geometry and encoding fields; comments, key/value pairs, descriptive fields and anything
 // that does not parse go (review finding L3). The data keeps exactly the declared voxels: raw
 // bytes are copied, gzip data is inflated (bounded) and recompressed, text data is parsed and
-// written again, and hex data becomes raw bytes (WP-68). A detached header and its data files (one,
+// written again, and hex data becomes raw bytes. A detached header and its data files (one,
 // or several: `data file: LIST` and `%d` name patterns) become one attached NRRD, so the data
 // files' names go too.
 import { ascii, concat, gunzip, gzip, INFLATE_SLACK, latin1 } from "./bytes.ts";
@@ -367,7 +367,7 @@ function parseFields(fields: ReadonlyMap<string, string>): Parsed {
   if (encoding === "bzip2") {
     throw invalid("bzip2 encoding is not supported: save the volume as raw or gzip");
   }
-  // Hex data is written as raw bytes (WP-68).
+  // Hex data is written as raw bytes.
   kept.set("encoding", `encoding: ${encoding === "hex" ? "raw" : encodingName}`);
 
   if (fields.has("endian")) {
@@ -571,7 +571,7 @@ function droppedLines(header: Header, parsed: Parsed): FieldChange[] {
 }
 
 /**
- * What {@link deidentifyNrrd} changes, from the header alone (the review, WP-106): `head` is the
+ * What {@link deidentifyNrrd} changes, from the header alone (the review): `head` is the
  * start of the file, through the header's empty line for an attached NRRD; `sizes` are the data's
  * sizes in bytes (an attached NRRD's file size, a detached header's data files'). Skipped and
  * trailing bytes are listed for raw data, whose layout the sizes give; with other encodings,

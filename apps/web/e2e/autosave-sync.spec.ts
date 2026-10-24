@@ -1,5 +1,5 @@
 /**
- * Background sync of device drafts (WP-52): drafts reach the server without their item being
+ * Background sync of device drafts: drafts reach the server without their item being
  * opened again, and a draft the server cannot take is shown with its reason, never dropped
  * unseen.
  */

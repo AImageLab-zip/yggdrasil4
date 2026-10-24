@@ -1,4 +1,4 @@
-/** The jobs list's filters, kept in the URL so a filtered list can be reloaded or linked (WP-107). */
+/** The jobs list's filters, kept in the URL so a filtered list can be reloaded or linked. */
 export interface JobsSearch {
   readonly status?: string;
   readonly processor?: string;

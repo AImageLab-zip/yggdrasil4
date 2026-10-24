@@ -6,7 +6,7 @@
  * without one, the reader drags a shape's handles or body to edit it. The workspace saves, undoes
  * and deletes; this layer converts between the screen and selectors (`shapes.ts`).
  *
- * Every edit also has a single-pointer and a keyboard path (WP-59, WCAG 2.5.7 and 2.1.1): a click
+ * Every edit also has a single-pointer and a keyboard path (WCAG 2.5.7 and 2.1.1): a click
  * on a selected shape's handle (a vertex, a corner, or the centre, which stands for the whole
  * shape) picks it and the next click on the image puts it there; arrow keys nudge the selected
  * shape or its picked handle (Shift: ten times further), `.` and `,` pick the next or previous
@@ -14,7 +14,7 @@
  * centre. The hole tool draws an inner ring into the selected polygon with the polygon gestures.
  *
  * A shape in progress (a polygon's vertices, a box's first corner) is the workspace's too
- * (`ShapeLayer.sketches`), kept on the device like a finished one (WP-52): it survives tool and
+ * (`ShapeLayer.sketches`), kept on the device like a finished one: it survives tool and
  * label changes, other items, reloads and the keys locking, and arming its task again continues
  * it. A move or reshape in progress is committed when the pointer is cancelled or the page is
  * hidden.
@@ -167,25 +167,25 @@ export interface ShapeView {
   /** The series' canonical geometry, which voxel selectors need; none for pictures. */
   readonly volume?: () => VolumeGeometry | null;
   /**
-   * Whether world units are millimetres here (WP-83): patient space or an image with a pixel
+   * Whether world units are millimetres here: patient space or an image with a pixel
    * spacing. Pictures measure in pixels, or through their calibration. True when absent.
    */
   readonly millimetres?: () => boolean;
-  /** Where probes and ROI statistics read image values (WP-83); none when it cannot. */
+  /** Where probes and ROI statistics read image values; none when it cannot. */
   readonly values?: () => ValueSource | null;
   /**
-   * Whether a video's frame is one a task annotates at `rate` frames per second (WP-87); absent
+   * Whether a video's frame is one a task annotates at `rate` frames per second; absent
    * on images that are not a video's frames.
    */
   readonly annotationFrame?: (frame: number, rate: number) => boolean;
   /**
    * Whether the series is one image in this view whatever its assets (a whole-slide image, whose
-   * DICOM levels are assets of their own; WP-88): its series-level shapes are pixel selectors of
+   * DICOM levels are assets of their own): its series-level shapes are pixel selectors of
    * the view's image, the frame being the image's (a slide's plane).
    */
   readonly seriesImage?: boolean;
   /**
-   * Moves the view so that world position `world` is on screen (its slice; WP-106), true when it
+   * Moves the view so that world position `world` is on screen (its slice), true when it
    * did. Views without slices of the patient (pictures) have none.
    */
   readonly goTo?: (world: Vec3) => boolean;
@@ -373,7 +373,7 @@ interface Visible {
 
 type Draft =
   | {
-      /** Two points: a box's corners, a line's or an ellipse's (WP-83). */
+      /** Two points: a box's corners, a line's or an ellipse's. */
       readonly kind: "box";
       readonly from: Vec3;
       readonly to: Vec3;
@@ -457,7 +457,7 @@ function drawingIn(
       space: { space: "pixel", frame: image.frame, pixels: image.pixels },
     };
   } else if (image && assets.length === 1) {
-    // One picture, or one video (WP-87) or multi-frame instance (an ultrasound cine loop, WP-89)
+    // One picture, or one video or multi-frame instance (an ultrasound cine loop)
     // whose frames the selector names.
     drawing = {
       ok: true,
@@ -630,7 +630,7 @@ function Overlay({
   const canvasWorld = (x: number, y: number): Vec3 => vec(view.viewport.canvasToWorld([x, y]));
 
   /**
-   * What `selector` measures as a shape of `kind` on `target` in this view (WP-83): lengths in
+   * What `selector` measures as a shape of `kind` on `target` in this view: lengths in
    * millimetres, or in pixels on a picture without calibration; image values where the view
    * reads them. Undefined for kinds that measure nothing (points).
    */
@@ -660,7 +660,7 @@ function Overlay({
     const source = values ? (view.values?.() ?? null) : null;
     let result = source ? measureAll(kind, shape, scale, source, now) : measure(kind, shape, scale);
     // Inside an ultrasound image's calibrated region, lengths and areas are the region's
-    // millimetres (WP-89); image values stay the view's.
+    // millimetres; image values stay the view's.
     if (coords && selector.space === "pixel" && view.millimetres?.() === false) {
       const assetId = target.kind === "asset" ? target.id : shown?.assetId;
       const regions = assets.find(({ id }) => id === assetId)?.meta.dicom?.ultrasoundRegions;
@@ -701,7 +701,7 @@ function Overlay({
     changeShape,
   };
 
-  // A new calibration of the image on screen measures the reader's shapes on it again (WP-83).
+  // A new calibration of the image on screen measures the reader's shapes on it again.
   const calibration = image ? layer.calibration?.(image.assetId, image.frame) : undefined;
   const calibrated = useRef<{ key: string; value: number | undefined } | null>(null);
   useEffect(() => {
@@ -875,7 +875,7 @@ function Overlay({
       const [x, y] = project(from);
       const at = current.current.canvasWorld;
       const selector = nudgeShape(item.view, target, sub(at(x + dx, y + dy), at(x, y)));
-      // Nudges coalesce into one undo entry while they follow each other (WP-106).
+      // Nudges coalesce into one undo entry while they follow each other.
       if (selector) change(item.shape, selector, "nudge");
     },
     removePicked: () => {
@@ -901,7 +901,7 @@ function Overlay({
   const editing = editable !== undefined;
   useEffect(() => drafts.report(handle, editing), [drafts, handle, editing]);
   useEffect(() => layer.placers?.join(() => handle.place()), [layer.placers, handle]);
-  // The host asks the views to show a shape (a proposal from the task panel, WP-106).
+  // The host asks the views to show a shape (a proposal from the task panel).
   useEffect(
     () =>
       layer.revealers?.join((selector) => {
@@ -920,7 +920,7 @@ function Overlay({
     let pressed: { start: [number, number]; from: Vec3 } | null = null;
     /** A finger's press that places a vertex or a corner when it lifts. */
     let tap: { start: [number, number]; from: Vec3; event: PointerEvent } | null = null;
-    /** A freehand outline being dragged, in world points (WP-83). */
+    /** A freehand outline being dragged, in world points. */
     let stroke: Vec3[] | null = null;
     let strokeEnd: [number, number] = [0, 0];
     const touches = new Set<number>();
@@ -1490,7 +1490,7 @@ function Overlay({
   );
 }
 
-/** A shape's measurements, written right of its rightmost point (WP-83). */
+/** A shape's measurements, written right of its rightmost point. */
 function Caption({ at, text }: { at: readonly [number, number][]; text: string }) {
   if (text === "" || at.length === 0) return null;
   const right = at.reduce((best, point) => (point[0] > best[0] ? point : best));

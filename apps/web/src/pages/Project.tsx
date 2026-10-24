@@ -449,7 +449,7 @@ export function ProjectPage() {
   const canSetUp =
     (data.status === "shell" || data.status === "keyed") &&
     !!data.membership?.permissions.includes("manifest.edit");
-  // Edits after publishing go through the setup wizard too (WP-16b).
+  // Edits after publishing go through the setup wizard too.
   const canEditManifest =
     data.status === "active" &&
     (data.manifestVersion ?? 0) > 0 &&

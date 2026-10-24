@@ -1,5 +1,5 @@
 /**
- * Dataset snapshots (WP-96, spec §14, architecture §33): a frozen release of the project, every
+ * Dataset snapshots (spec §14, architecture §33): a frozen release of the project, every
  * object it holds and each annotation at a revision, so that an export of it comes out the same
  * however the annotations change later.
  *

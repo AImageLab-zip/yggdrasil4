@@ -404,7 +404,7 @@ export function verifyJobStatement(
   return s;
 }
 
-// Signed snapshot statements (specs/ygg1 §6.4, YGG1 1.6; WP-96): the admin who freezes a dataset
+// Signed snapshot statements (specs/ygg1 §6.4, YGG1 1.6): the admin who freezes a dataset
 // release signs what it holds, so a server cannot add, drop or swap an object or a revision.
 
 const SNAPSHOT_DOMAIN = ascii("YGG1-SNAPSHOT");

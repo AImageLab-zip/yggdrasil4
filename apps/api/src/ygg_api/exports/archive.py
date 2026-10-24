@@ -1,4 +1,4 @@
-"""The export worker's half of `specs/export/api-v1.md` that WP-54c implements: archive parts,
+"""The export worker's half of `specs/export/api-v1.md` implemented here: archive parts,
 completion and purge confirmations (architecture §18).
 
 **Parts** (`host` destination). The worker cuts its zip stream into chunks held in memory and,
@@ -307,7 +307,7 @@ async def complete_part(
         item["PartNumber"]: item for item in await storage.list_parts(row.object_key, row.upload_id)
     }
     # Some S3 implementations (SeaweedFS, RustFS) verify a part's SHA-256 when it is stored but
-    # leave it out of ListParts (WP-76): a part URL signs the checksum, so only a different one
+    # leave it out of ListParts: a part URL signs the checksum, so only a different one
     # proves other bytes. The completed object's checksum is compared below where storage
     # reports it.
     for number, chunk in issued.items():

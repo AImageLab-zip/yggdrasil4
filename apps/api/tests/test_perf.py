@@ -1,4 +1,4 @@
-"""Index scale (WP-37 performance pass): listing a project's rows when it holds many.
+"""Index scale (the performance pass): listing a project's rows when it holds many.
 
 Skipped unless ``YGG_PERF=1``. It fills a project with 100,000 patients (plus a study and a
 series for a tenth of them) directly in the database, then lists them through the API the way
@@ -75,7 +75,7 @@ async def test_index_lists_scale(
 
     rows, full = await list_all(data, "patients")
     assert rows == PATIENTS
-    # Inside the sync horizon (90-day tombstone retention by default, WP-54).
+    # Inside the sync horizon (90-day tombstone retention by default).
     since = (datetime.now(UTC) - timedelta(days=30)).isoformat()
     synced, incremental = await list_all(data, "patients", since)
     assert synced == PATIENTS
@@ -99,7 +99,7 @@ async def test_index_lists_scale(
     assert "Sort" not in plan.split("\n")[0]
 
 
-# --- The console's projects table (WP-75) ------------------------------------------------------
+# --- The console's projects table ------------------------------------------------------
 
 PROJECTS = 1000
 PATIENTS_EACH = 100

@@ -1,7 +1,7 @@
 /**
  * What each account has seen of the guides: the first-run tours it was offered (taken or
  * declined) and the last "what's new" entry. The account's state lives on the server
- * (`/v1/me/guides`, WP-77), so a tour seen on one device is not offered on another; this device
+ * (`/v1/me/guides`), so a tour seen on one device is not offered on another; this device
  * keeps a copy in localStorage per account, used until the server answers and when it cannot,
  * and sends what it learned offline the next time. Tour keys and roles only, nothing about
  * projects or patients.

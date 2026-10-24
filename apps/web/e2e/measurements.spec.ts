@@ -1,5 +1,5 @@
 /**
- * Measurements and the remaining shapes (WP-83) on a picture without pixel spacing:
+ * Measurements and the remaining shapes on a picture without pixel spacing:
  *
  * - each new type is drawn with its key and gesture (line, polyline, angle, Cobb angle,
  *   bidirectional, ellipse, freehand, probe, oriented box), shows what it measures beside it and

@@ -1,5 +1,5 @@
 /**
- * The OCR worker (WP-93): Tesseract (tesseract.js-core, WebAssembly) with its English LSTM model,
+ * The OCR worker: Tesseract (tesseract.js-core, WebAssembly) with its English LSTM model,
  * both served by this app (no CDN: the CSP allows none), recognizes words in a previewed image
  * for the review's pixel tools. The pixels and the text stay in this worker's memory (Tesseract's
  * in-memory file system included) and go back only to the page.

@@ -77,7 +77,7 @@ export interface WorkspaceShellProps {
   /** The page's own undo stack, when code outside the shell pushes to it too; else the shell's. */
   undo?: UndoStack;
   /**
-   * Inside another page (the setup wizard's preview, WP-73): the shell fills its container rather
+   * Inside another page (the setup wizard's preview): the shell fills its container rather
    * than the window, takes keys only while the focus is inside it, uses no landmarks (the page has
    * its own) and has no Guide button (the page's covers it).
    */

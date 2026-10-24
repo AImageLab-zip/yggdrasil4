@@ -832,7 +832,7 @@ export function NewExport({
 }: {
   project: Project;
   manifest: Manifest | undefined;
-  /** A snapshot to export, as the Snapshots page asks (WP-96). */
+  /** A snapshot to export, as the Snapshots page asks. */
   snapshot?: string | undefined;
 }) {
   const intl = useIntl();

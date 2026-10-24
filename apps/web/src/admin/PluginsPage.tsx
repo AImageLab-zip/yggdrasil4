@@ -1,5 +1,5 @@
 /**
- * The installation's plugin catalog (WP-103, spec §13, `docs/architecture.md` §36): third-party
+ * The installation's plugin catalog (spec §13, `docs/architecture.md` §36): third-party
  * modality plugins and annotation types a superadmin adds from their package (the manifest and the
  * ES module), enables, disables and removes. Enabled plugins load in every member's app from its
  * next start; this page also says whether each loaded in this browser.

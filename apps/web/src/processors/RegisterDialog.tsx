@@ -336,7 +336,7 @@ export function RegisterDialog({
           (d) => entryProblems(d.descriptor, chosenEntry, tasks, modalities).length === 0,
         )
       : undefined;
-  // Else a descriptor the installation's catalog offers that fits the entry (WP-79): picked in
+  // Else a descriptor the installation's catalog offers that fits the entry: picked in
   // the wizard on another device, or registered again. Its bytes are hashed like a file's.
   const catalog = useQuery(offeredProcessorsQuery);
   const catalogOffer =

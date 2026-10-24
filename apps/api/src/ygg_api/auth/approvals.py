@@ -1,4 +1,4 @@
-"""Device approval (WP-108, specs/ygg1 §11.6): a trusted device hands the bundle key to a new
+"""Device approval (specs/ygg1 §11.6): a trusted device hands the bundle key to a new
 device of the same account, through the server, which relays public values and one HPKE
 ciphertext.
 

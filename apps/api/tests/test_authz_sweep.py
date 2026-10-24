@@ -1,4 +1,4 @@
-"""Authorization sweep (WP-37): every operation of the OpenAPI document by every kind of caller.
+"""Authorization sweep: every operation of the OpenAPI document by every kind of caller.
 
 ``GATES`` is the reviewed contract: what each operation requires. The sweep fails when the
 document gains an operation the table does not list, so a new route cannot ship without a
@@ -10,7 +10,7 @@ past it (any answer but those refusals; most then fail validation or find no suc
 
 The project gates are swept again in every other project status, where a member's role may
 allow what the status refuses (409 `project-status`), and among the callers is a member scoped
-to one site. A third sweep (WP-40) calls every project operation with the real IDs of another
+to one site. A third sweep calls every project operation with the real IDs of another
 site's objects, a derived asset behind an accepted annotation among them: the site-scoped
 member must reach none of them and see none of their IDs, and another annotator must not be
 able to break them (review findings M7 and M10).
@@ -18,7 +18,7 @@ able to break them (review findings M7 and M10).
 A last sweep sends every unsafe operation from a foreign origin and without one: only the
 processor API (bearer tokens, no cookies) is exempt from the ``Origin`` check.
 
-WebSocket routes (interactive sessions, WP-86) are not in the OpenAPI document: they have their
+WebSocket routes (interactive sessions) are not in the OpenAPI document: they have their
 own table, ``WEBSOCKET_GATES``, checked against the app's routes and swept by every actor.
 """
 
@@ -107,7 +107,7 @@ GATES: dict[str, GateSpec] = {
     "admin_list_project_chain": Gate.SUPERADMIN,
     "admin_update_quotas": Gate.SUPERADMIN,
     "admin_change_status": Gate.SUPERADMIN,
-    # The notices the terms promise (WP-107).
+    # The notices the terms promise.
     "admin_send_end_notice": Gate.SUPERADMIN,
     "admin_send_terms_notice": Gate.SUPERADMIN,
     "admin_list_users": Gate.SUPERADMIN,
@@ -116,7 +116,7 @@ GATES: dict[str, GateSpec] = {
     "admin_update_catalog_entry": Gate.SUPERADMIN,
     "admin_withdraw_catalog_entry": Gate.SUPERADMIN,
     "catalog_list_offered": Gate.USER,
-    # The plugin catalog (WP-103): enabled plugins and their modules are public.
+    # The plugin catalog: enabled plugins and their modules are public.
     "admin_list_plugins": Gate.SUPERADMIN,
     "admin_add_plugin": Gate.SUPERADMIN,
     "admin_enable_plugin": Gate.SUPERADMIN,
@@ -154,7 +154,7 @@ GATES: dict[str, GateSpec] = {
     "me_get_keys": Gate.USER,
     "me_put_keys": Gate.USER,
     "me_start_over": Gate.USER,
-    # Device approval (WP-108): within the account only; the steps check the sessions.
+    # Device approval: within the account only; the steps check the sessions.
     "me_create_approval": Gate.USER,
     "me_lookup_approval": Gate.USER,
     "me_get_approval": Gate.USER,
@@ -194,7 +194,7 @@ GATES: dict[str, GateSpec] = {
     "processor_complete_export": Gate.PROCESSOR,
     "processor_list_purges": Gate.PROCESSOR,
     "processor_confirm_purge": Gate.PROCESSOR,
-    # The hosting server's export worker (WP-54e): its instance token; members read its keys.
+    # The hosting server's export worker: its instance token; members read its keys.
     "processor_announce_export_worker": Gate.INSTANCE_WORKER,
     "processor_claim_bundled_export": Gate.INSTANCE_WORKER,
     "exports_get_bundled_worker": Gate.USER,
@@ -264,7 +264,7 @@ GATES: dict[str, GateSpec] = {
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,
     # Accepting needs annotations.review (the sample body accepts); submitting, writing.
     "annotations_set_status": P.ANNOTATIONS_REVIEW,
-    # Task assignments (WP-81): members read them; admins set them, as part of the manifest.
+    # Task assignments: members read them; admins set them, as part of the manifest.
     "annotations_list_assignments": P.PROJECT_READ,
     "annotations_set_assignment": P.MANIFEST_EDIT,
     "processors_list_processors": P.PROJECT_READ,
@@ -590,7 +590,7 @@ async def bench(
 
 
 WEBSOCKET_GATES: dict[str, GateSpec] = {
-    # Interactive sessions (WP-86, `specs/processor/api-v1.md` §6): the job's creator only, which
+    # Interactive sessions (`specs/processor/api-v1.md` §6): the job's creator only, which
     # the route checks once past the gate (another member's session is 4403, tested in
     # test_sessions.py).
     "/v1/projects/{project_id}/jobs/{job_id}/session": P.JOBS_RUN,
@@ -694,7 +694,7 @@ async def test_project_gates_in_every_status(
         assert (await db.get_one(Project, bench.project_id)).status is status
 
 
-# --- Another site's objects (WP-40) -----------------------------------------------------------
+# --- Another site's objects -----------------------------------------------------------
 
 
 @dataclass

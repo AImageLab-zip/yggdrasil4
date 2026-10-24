@@ -1,1 +1,1 @@
-"""Dataset snapshots (WP-96, spec §14, architecture §33)."""
+"""Dataset snapshots (spec §14, architecture §33)."""

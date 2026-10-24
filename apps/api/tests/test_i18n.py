@@ -1,4 +1,4 @@
-"""Emails in the recipient's language (WP-80): complete catalogs and the account's choice."""
+"""Emails in the recipient's language: complete catalogs and the account's choice."""
 
 import importlib
 import uuid

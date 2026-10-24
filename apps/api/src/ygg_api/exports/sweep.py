@@ -12,7 +12,7 @@ else writes; nothing here lists or deletes a key outside ``exports/``:
   ready exports past `expires_at` become `expired` (`export.expire`); started exports not ready
   within `export_build_timeout_hours` fail (`export.fail`); ready `host` exports whose archive
   storage no longer holds (an instance restored from a backup, which leaves ``exports/`` out)
-  become `expired` too (`end_lost`, WP-76), so their links stop; every ended `host` export not yet
+  become `expired` too (`end_lost`), so their links stop; every ended `host` export not yet
   purged is purged; and ``exports/`` is reconciled (`reconcile`).
 
 The bucket may be shared by several databases (the API tests, the E2E suite and the development

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore drill (WP-76): proves that a backup taken as the install guide says ("Backups") brings
+# Restore drill: proves that a backup taken as the install guide says ("Backups") brings
 # an instance back that members can read, and that it holds no export archive.
 #
 #  1. Starts the production stack (deploy/compose.yml with the smoke overlay: Mailpit, self-signed

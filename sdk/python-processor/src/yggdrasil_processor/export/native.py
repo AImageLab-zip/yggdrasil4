@@ -105,7 +105,7 @@ class Parameters:
     texts: dict[str, str] = field(default_factory=dict)
     """Encrypted manifest texts the admin's client opened, by ``EncryptedText`` ID."""
     snapshot: dict[str, Any] | None = None
-    """The dataset snapshot the export packages (WP-96), as the admin's client verified it."""
+    """The dataset snapshot the export packages, as the admin's client verified it."""
 
     def labels_of(self, task: str) -> set[str] | None:
         """The labels selected for ``task``; None when every label is."""
@@ -325,7 +325,7 @@ _ATTACHMENT_SUFFIXES = {
     "audio/wav": ".wav",
     "video/mp4": ".mp4",
 }
-"""An attachment's suffix by its media type (WP-84): a fixed table, so the same inputs give the
+"""An attachment's suffix by its media type: a fixed table, so the same inputs give the
 same archive whatever the worker's platform knows of media types."""
 
 
@@ -347,7 +347,7 @@ _WFDB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 def wfdb_name(meta: Mapping[str, Any] | None) -> str | None:
     """A WFDB record's file name as its de-identified header names it (``record.hea``,
-    ``record.dat``; WP-91), or ``None`` for any other asset."""
+    ``record.dat``), or ``None`` for any other asset."""
     if not meta or meta.get("format") != "wfdb":
         return None
     signal = meta.get("signal")

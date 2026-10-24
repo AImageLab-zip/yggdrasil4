@@ -6,7 +6,7 @@
  * (`bound-object-key-grant`, YGG1 1.1): a processor shown a forged log cannot open them.
  *
  * Job log lines and failure details are version 2 small objects bound to their job, signed by
- * the job's processor (§6.2, WP-49): a line the server sealed to the epoch key itself, or one of
+ * the job's processor (§6.2): a line the server sealed to the epoch key itself, or one of
  * another job, does not open.
  */
 import {
@@ -200,7 +200,7 @@ function openJobParameters(
  * (HMAC-SHA256 under that key, YGG1 §4.2; review finding L20). `null` is a job without
  * parameters. Since YGG1 1.2 they are bound to the job: another job's do not open
  * (`authentication-failed`); a version 1 `job-parameters` object (a job created before 1.2)
- * opens with `bound: false`. Parameters sealed under a random key (before WP-50) cannot be
+ * opens with `bound: false`. Parameters sealed under a random key (an older client's) cannot be
  * opened by members: `authentication-failed`.
  */
 export async function openParameters(

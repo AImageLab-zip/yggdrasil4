@@ -1,8 +1,8 @@
 /**
- * An export link and the curl command that downloads it, to copy (owner decision on WP-54c):
+ * An export link and the curl command that downloads it, to copy:
  * one part with `-o export.zip` (`-O` would name the file after the secret token) and `-C -` to
  * resume; several parts (or an unknown number) through the plain-text URL list (`?format=txt`),
- * each saved under its file name. A protected link (owner decision on WP-54f) also shows its
+ * each saved under its file name. A protected link also shows its
  * code, and its commands send the code in the `X-Ygg-Link-Code` header, never in the URL.
  * Shared by the exports list, the New export page and the signed-out link page.
  */

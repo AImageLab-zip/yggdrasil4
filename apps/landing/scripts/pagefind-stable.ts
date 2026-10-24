@@ -1,6 +1,6 @@
 /**
  * Pagefind writes `pagefind-entry.json` with its languages in hash-map order, which changes from
- * one build to the next once the site has two languages (WP-80). Sort them, so the image build
+ * one build to the next once the site has two languages. Sort them, so the image build
  * stays reproducible (`deploy/reproducible.sh`).
  *
  *   node scripts/pagefind-stable.ts [dist]

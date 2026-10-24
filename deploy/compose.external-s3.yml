@@ -1,4 +1,4 @@
-# An external S3 service instead of RustFS (WP-76; install guide, "External S3"):
+# An external S3 service instead of RustFS (install guide, "External S3"):
 #
 #   docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --wait
 #

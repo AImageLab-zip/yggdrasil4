@@ -1,4 +1,4 @@
-// Whole-slide images (WP-88): tiled TIFF pyramids read for viewers, and de-identified for upload.
+// Whole-slide images: tiled TIFF pyramids read for viewers, and de-identified for upload.
 export { deidentifySlide, type SlideDeid } from "./deid.ts";
 export {
   DICOM_SLIDE_SYNTAXES,

@@ -1,5 +1,5 @@
 /**
- * The MVP's golden path in one run (WP-37), every step through the app as its people use it:
+ * The MVP's golden path in one run, every step through the app as its people use it:
  *
  * 1. a researcher requests a project on the public form; a superadmin approves it;
  * 2. the requester, now its first admin, sets it up in the wizard (an imported manifest, a site,
@@ -427,7 +427,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await dialog.locator('[data-guide="register-submit"]').click();
     const processorId = await dialog.getByRole("textbox", { name: "Registration ID" }).inputValue();
     const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
-    // The trust anchor the operator configures (WP-48): the project's root.
+    // The trust anchor the operator configures: the project's root.
     const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
     expect(root).toMatch(/^[0-9a-f]{64}$/);
     await dialog.locator('[data-guide="processor-token-done"]').click();

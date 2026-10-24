@@ -1,5 +1,5 @@
 /**
- * 2D labelmaps (WP-57): masks of an asset-level labelmap task lie on the pixel grid of one image
+ * 2D labelmaps: masks of an asset-level labelmap task lie on the pixel grid of one image
  * (`specs/geometry/volume-v1.md` §6, 2D targets) and show over it in the stack viewer, under the
  * strict Content Security Policy:
  *
@@ -9,11 +9,11 @@
  * - the reader's own saved 2D mask shows at once, and "Show my mask" hides it;
  * - a proposal whose mask is on another grid is refused (`geometry`), and nothing else breaks.
  *
- * And painting them (WP-58): the brush (sized in pixels on a picture), the threshold brush and the
+ * And painting them: the brush (sized in pixels on a picture), the threshold brush and the
  * eraser paint the reader's mask of the image on screen, undo and redo walk the strokes, and the
  * mask is there after a reload and on the server; a proposal's mask is taken as the start of the
  * reader's, edited and submitted; and a 2D stroke survives a closed tab, a crash, going offline
- * and a Lock (WP-51's autosave matrix).
+ * and a Lock (the autosave matrix).
  */
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
@@ -332,7 +332,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   });
 });
 
-// --- Painting (WP-58) ---------------------------------------------------------------------------
+// --- Painting ---------------------------------------------------------------------------
 
 /** The reader's own masks: drawn at the default opacity, 0.55. */
 const OWN = 140;
@@ -560,7 +560,7 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
 });
 
 /**
- * WP-51's autosave matrix for a 2D stroke: each scenario paints its own pixel and then, without
+ * The autosave matrix for a 2D stroke: each scenario paints its own pixel and then, without
  * waiting for the upload, (a) closes the page without `beforeunload`, (b) crashes it, (c) goes
  * offline and reloads, or (d) locks. After reopening the stroke is on screen and on the server.
  */

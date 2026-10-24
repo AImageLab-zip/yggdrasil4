@@ -1,5 +1,5 @@
 // What happens to standard attributes that neither Table E.1-1 nor the supplementary rules list
-// (WP-41, internal review M5). PS3.15 warns that the table "may not be sufficient": new, retired
+// (internal review M5). PS3.15 warns that the table "may not be sufficient": new, retired
 // and unknown attributes can identify too. So an unlisted attribute stays only when its VR cannot
 // carry a name, a date or free text, or when rendering needs it (TECHNICAL_TEXT).
 import type { OptionColumn } from "./generated/rules.ts";

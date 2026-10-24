@@ -1,5 +1,5 @@
 /**
- * Inter-reader agreement measures (WP-82), computed in the browser on decrypted answers. Each
+ * Inter-reader agreement measures, computed in the browser on decrypted answers. Each
  * returns null when the measure is undefined for its data (too few items, or no variation to
  * agree beyond chance on), never a misleading number.
  *

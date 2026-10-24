@@ -17,7 +17,7 @@ ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.7@sha256:95f2aa1fe59274951cfe9b0cbc7972e8
 ARG POSTGRES_IMAGE=postgres:17-trixie@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
 
 # Everything that runs a program runs here, on the build machine's platform; the image's own stage
-# below only copies (WP-76). So an image for another platform (linux/arm64 on an amd64 machine)
+# below only copies. So an image for another platform (linux/arm64 on an amd64 machine)
 # needs no emulation: uv installs the target platform's wheels (`--python-platform`, the same
 # glibc baseline either way, so a native and a cross build pick the same files), and bytecode is
 # the same on every platform.
@@ -46,7 +46,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY apps/api/src apps/api/src
 COPY sdk/python-processor/src sdk/python-processor/src
 # uv records when it built the workspace packages (uv_cache.json, the sources' modification
-# times): only uv reads it, and it would make every build differ, so it goes (WP-76).
+# times): only uv reads it, and it would make every build differ, so it goes.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package ygg-api \
       --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40" \
@@ -77,7 +77,7 @@ FROM ${POSTGRES_IMAGE} AS postgres
 FROM ${PYTHON_IMAGE}
 ARG YGG_VERSION=0.0.0
 # The labels release.yml publishes, from the build arguments, so a rebuild with the release's
-# arguments gives the same image configuration (WP-76).
+# arguments gives the same image configuration.
 ARG YGG_COMMIT=unknown
 ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil API" \

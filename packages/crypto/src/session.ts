@@ -3,7 +3,7 @@ import { ascii, concat, hkdf, requireLength } from "./bytes.ts";
 import { KEY_BYTES } from "./keys.ts";
 import { uuidToBytes } from "./uuid.ts";
 
-// Messages of an interactive session (specs/ygg1 §4.4, YGG1 1.5; WP-86): a processor job kept
+// Messages of an interactive session (specs/ygg1 §4.4, YGG1 1.5): a processor job kept
 // open while a member works, whose messages both ways are context-bound small objects under a key
 // derived from the job's parameters' key.
 

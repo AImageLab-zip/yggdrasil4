@@ -1,6 +1,7 @@
 """Project, site and project-audit routes.
 
-On-prem, a superadmin creates a project shell for its first admin (the request flow is WP-32).
+On-prem, a superadmin creates a project shell for its first admin (the request flow is
+``ygg_api.instance.requests``).
 That admin is the project's creator, the signer of its genesis record and of its first key epoch.
 Memberships and keys are in ``members`` and ``epochs``.
 """

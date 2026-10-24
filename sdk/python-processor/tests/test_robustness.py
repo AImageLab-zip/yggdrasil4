@@ -1,4 +1,4 @@
-"""WP-64 against the fake API: invalid payloads fail the job before anything is posted, dropped
+"""Robustness against the fake API: invalid payloads fail the job before anything is posted, dropped
 downloads resume with Range requests, and one process runs several jobs at once."""
 
 from __future__ import annotations

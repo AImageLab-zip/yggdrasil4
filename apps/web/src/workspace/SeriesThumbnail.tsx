@@ -3,8 +3,8 @@ import { PictureCanvas } from "../data/PictureCanvas.tsx";
 import { seriesThumbnailQuery } from "../data/pictures.ts";
 
 /**
- * A series' thumbnail in the worklist (WP-94): decorative, since the series' name is beside it.
- * Nothing shows for a series without one (volume files, videos, uploads before WP-94).
+ * A series' thumbnail in the worklist: decorative, since the series' name is beside it.
+ * Nothing shows for a series without one (volume files, videos, uploads that predate thumbnails).
  */
 export function SeriesThumbnail({ projectId, seriesId }: { projectId: string; seriesId: string }) {
   const { data } = useQuery(seriesThumbnailQuery(projectId, seriesId));

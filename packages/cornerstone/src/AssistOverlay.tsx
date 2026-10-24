@@ -1,5 +1,5 @@
 /**
- * AI assist over a volume view (WP-86, spec §12): while the workspace's AI assist is on for this
+ * AI assist over a volume view (spec §12): while the workspace's AI assist is on for this
  * series, the primary button places prompts instead of reaching Cornerstone's tools, the brush or
  * the shape tools: a click is a point inside the object, Shift-click a point outside it. The
  * overlay converts the click into a voxel of the series' canonical geometry (the index axis across

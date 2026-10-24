@@ -1,5 +1,5 @@
 /**
- * Typed answers survive the keys locking and the session ending (WP-51, CLAUDE.md's autosave
+ * Typed answers survive the keys locking and the session ending (CLAUDE.md's autosave
  * invariant): each scenario types an answer and at once (d) locks, (e) signs out, (f) has its
  * session revoked, or (g) is locked from a second tab. After signing in and unlocking again the
  * answer is in its field, and it reaches the server (read back through the API).

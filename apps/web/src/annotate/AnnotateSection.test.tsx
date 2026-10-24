@@ -306,7 +306,7 @@ describe("AnnotateSection", () => {
     session.dispose();
   });
 
-  it("deletes a hidden task's draft even when every shown answer is submitted (WP-106)", async () => {
+  it("deletes a hidden task's draft even when every shown answer is submitted", async () => {
     const api = backend();
     const session = new AnnotationSession(api);
     const stamp = new Date().toISOString();

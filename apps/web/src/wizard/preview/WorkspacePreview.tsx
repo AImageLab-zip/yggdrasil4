@@ -1,5 +1,5 @@
 /**
- * The live workspace preview of the setup wizard (spec §11, WP-73): the workspace a draft manifest
+ * The live workspace preview of the setup wizard (spec §11): the workspace a draft manifest
  * generates — the viewer of each modality entry, with its layout and hanging protocol, on
  * synthetic sample images made in the page (`sample.ts`), and the task panel members will see —
  * updated as the draft changes. It reads no project data. Shown on request (it loads the viewers);

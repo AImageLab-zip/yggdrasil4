@@ -1,5 +1,5 @@
 /**
- * The mesh plugin's sample for the wizard's workspace preview (WP-106): a synthetic ellipsoid as
+ * The mesh plugin's sample for the wizard's workspace preview: a synthetic ellipsoid as
  * a binary STL, made in the page. Its vertices are numbered as an STL's first appearances give
  * them (`entity-meta-v1` `mesh`), so landmarks drawn on it name them as on an uploaded STL.
  */

@@ -10,7 +10,7 @@
   `proposal`, `accepted` or `rejected` → `accepted` or `rejected`, with an optional reason;
 - **delete** (`annotations.write`, the author): anything but `accepted`.
 
-**Several readers** (WP-81): each reader keeps their own annotation. A **consensus** (`consensus`
+**Several readers**: each reader keeps their own annotation. A **consensus** (`consensus`
 set to its rule) is created by a reviewer from readers' annotations of one task and target,
 which `provenance.derivedFrom` names; any reviewer revises, submits or deletes it. A task whose
 manifest entry says `assignment: "assigned"` takes new annotations only from its assignees
@@ -18,7 +18,7 @@ manifest entry says `assignment: "assigned"` takes new annotations only from its
 they submit their own (`independence`).
 
 Processors' outputs (`proposal`, or `accepted` when the task auto-accepts) come through
-``service.insert_processor_result`` (WP-29b). An accepted annotation is final for its author.
+``service.insert_processor_result``. An accepted annotation is final for its author.
 Every write locks the project row, checks the current epoch, stays in the writer's site and is
 audited. Revisions are append-only: a new one names the number it will have (409
 `revision-conflict` otherwise), and a retry of the newest returns it.
@@ -106,7 +106,7 @@ class AnnotationIn(ApiModel):
     """Creates a consensus with this rule (reviewers): `provenance.derivedFrom` names the
     readers' annotations of the same task and target it combines."""
     frame: Annotated[int | None, Field(ge=0, le=2**31 - 1)] = None
-    """For a mask of a video (WP-87), required there: the zero-based frame its payload's `pixel`
+    """For a mask of a video, required there: the zero-based frame its payload's `pixel`
     selector names. A reader keeps one such mask per task, target and frame."""
 
 
@@ -165,11 +165,11 @@ class Provenance(ApiModel):
     derived_from: Annotated[list[uuid.UUID] | None, Field(exclude_if=_is_none)] = None
     migrated_by: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
     """The admin whose client wrote this revision while publishing a manifest version that
-    renamed or merged IDs its body names (WP-95); the actor stays the author."""
+    renamed or merged IDs its body names; the actor stays the author."""
 
 
 class Archive(ApiModel):
-    """The envelope's `archived` (WP-95)."""
+    """The envelope's `archived`."""
 
     at: datetime
     manifest_version: int
@@ -222,11 +222,11 @@ class AnnotationOut(RevisionOut):
     created: datetime
     """When revision 1 was written."""
     consensus: Annotated[ConsensusRule | None, Field(exclude_if=_is_none)] = None
-    """The rule of a consensus (WP-81); absent on readers' annotations."""
+    """The rule of a consensus; absent on readers' annotations."""
     frame: Annotated[int | None, Field(exclude_if=_is_none)] = None
-    """The video frame of a mask of one (WP-87); absent otherwise."""
+    """The video frame of a mask of one; absent otherwise."""
     archived: Annotated[Archive | None, Field(exclude_if=_is_none)] = None
-    """Set on an annotation a manifest edit archived (WP-95), which lists return with
+    """Set on an annotation a manifest edit archived, which lists return with
     `archived=true` (and, as a tombstone, with `updatedSince`)."""
     review: Review | None
     """The latest acceptance or rejection of the current revision."""
@@ -630,7 +630,7 @@ async def list_annotations(
     series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
     task: Annotated[str | None, Query(description="A task ID.", max_length=64)] = None,
     archived: Annotated[
-        bool, Query(description="List the archived annotations (WP-95) instead of live ones.")
+        bool, Query(description="List the archived annotations instead of live ones.")
     ] = False,
     cursor: Cursor = None,
     limit: Limit = 500,

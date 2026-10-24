@@ -1,5 +1,5 @@
 /**
- * The slide viewer (spec §5, WP-88): a whole-slide image's pyramid drawn tile by tile on a
+ * The slide viewer (spec §5): a whole-slide image's pyramid drawn tile by tile on a
  * canvas, from a tiled TIFF or a DICOM whole-slide image's instances (`slideSource.ts`). Only the
  * tiles on screen are read, by range, through the host's decrypting reader, and decoded in memory
  * (JPEG tiles with `ImageDecoder`, JPEG 2000 and HTJ2K frames, and JPEG where the browser has no
@@ -657,7 +657,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
   useShortcut(shortcut("zoom-in", "=", "zoomIn", () => view?.zoomBy(STEP)));
   useShortcut(shortcut("zoom-out", "-", "zoomOut", () => view?.zoomBy(1 / STEP)));
   useShortcut(shortcut("fit", "r", "fit", () => view?.fit()));
-  // While the selected shape is on screen with no tool armed, the arrow keys move it (WP-59).
+  // While the selected shape is on screen with no tool armed, the arrow keys move it.
   const panning = controls && !editingShape;
   useShortcut(panning ? shortcut("left", "arrowleft", "left", () => view?.panPart(-1, 0)) : null);
   useShortcut(panning ? shortcut("right", "arrowright", "right", () => view?.panPart(1, 0)) : null);

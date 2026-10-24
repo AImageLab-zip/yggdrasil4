@@ -1,5 +1,5 @@
 /**
- * Recordings in the workspace (WP-91): what the waveform viewer draws and marks, and what the
+ * Recordings in the workspace: what the waveform viewer draws and marks, and what the
  * host asks of it. The host lists the open series' signal tasks with the reader's marks (each
  * task's answer); the viewer reports its cursor and selection (the task panel's signal fields mark
  * them) and hands back a task's marks when the reader adds, moves or removes one.

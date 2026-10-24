@@ -1,4 +1,4 @@
-"""The instance token of the hosting server's export worker and its announced keys (WP-54e).
+"""The instance token of the hosting server's export worker and its announced keys.
 
 Kept apart from the routes (`exports.bundled`) so that the processor API's authentication can
 accept the instance token without importing them.
@@ -73,7 +73,7 @@ def holds_keys(worker: Processor, bundled: BundledWorker | None) -> bool:
 
 def runs_descriptor(worker: Processor, bundled: BundledWorker | None) -> bool:
     """Whether the bundled worker runs with the descriptor the registration signed: a new
-    version of the worker (other formats, WP-54g) announces other descriptor bytes, and its
+    version of the worker (other formats) announces other descriptor bytes, and its
     trust check refuses a record that commits to the old ones."""
     return (
         bundled is not None

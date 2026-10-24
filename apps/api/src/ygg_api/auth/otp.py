@@ -6,7 +6,7 @@ answers 202 whatever the address and does the same work either way: the email jo
 whether there is an account to mail, since sign-in codes go only to existing accounts (review
 finding L15).
 
-Abuse resistance (WP-44, review findings M9 and L2):
+Abuse resistance (review findings M9 and L2):
 
 - Requests are limited per client network, per (address, network) and, higher, per address, so
   a third party elsewhere cannot use up the address's requests.
@@ -142,7 +142,7 @@ TEXTS = catalog(
 async def send_otp_email(
     to: str, purpose: str, sealed_code: str, locale: str | None = None
 ) -> None:
-    """Mail a code, in the account's language, else the request's (WP-80). A sign-in code is
+    """Mail a code, in the account's language, else the request's. A sign-in code is
     mailed only when the address has an account: the request queued this job either way, so
     its answer and timing do not tell (review finding L15)."""
     settings = get_settings()
@@ -169,7 +169,7 @@ class OtpRequest(ApiModel):
     email: Email
     purpose: OtpPurpose
     locale: Locale | None = None
-    """The page's language: the code email uses it unless the account chose one (WP-80)."""
+    """The page's language: the code email uses it unless the account chose one."""
 
 
 Code = Annotated[str, StringConstraints(pattern=rf"^[0-9]{{{CODE_DIGITS}}}$")]

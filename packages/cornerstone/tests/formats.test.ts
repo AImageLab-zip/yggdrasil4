@@ -1,4 +1,4 @@
-// WP-68: 16-bit PNGs at full depth, orientation letters from Patient Orientation, and linked
+// 16-bit PNGs at full depth, orientation letters from Patient Orientation, and linked
 // navigation of stacks (nearest image by position, or by index).
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
 import { GREY16_PNG, grey16Png, photoPng } from "@yggdrasil/scripts/synthetic";

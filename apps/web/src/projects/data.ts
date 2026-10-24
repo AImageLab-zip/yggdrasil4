@@ -87,7 +87,7 @@ export const secretsQuery = (projectId: string) =>
 const AUDIT_PAGE = 100;
 
 /**
- * The project's audit chain, newest first, a page at a time (WP-75): long chains no longer load
+ * The project's audit chain, newest first, a page at a time: long chains no longer load
  * whole. Each next page holds the events before the last one shown.
  */
 export const auditQuery = (projectId: string) =>

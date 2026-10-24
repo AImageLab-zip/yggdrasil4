@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible images (WP-76): builds each production image twice from this checkout, without
+# Reproducible images: builds each production image twice from this checkout, without
 # cache, as release.yml builds it (the commit's time as SOURCE_DATE_EPOCH, layer timestamps
 # rewritten to it), and compares the image manifests' digests. When they differ, it lists the
 # files (and configuration fields) that differ, layer by layer (deploy/oci-diff.py), and fails.

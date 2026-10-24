@@ -5,14 +5,14 @@
  *
  * A project's cache is a **generation**: a full snapshot (part 0) and the deltas written after it
  * (parts 1, 2, …), each sealed on its own, so a sync that changes one row writes one small part
- * instead of the whole index (WP-74). Each part carries its generation and number in the clear,
+ * instead of the whole index. Each part carries its generation and number in the clear,
  * for the checks below, and again inside the sealed plaintext, which is what a reader trusts.
  * A new snapshot starts a new generation and deletes the parts of the old one.
  */
 import { request } from "./idb.ts";
 
 const NAME = "ygg-index";
-/** 2 since WP-74: parts keyed by `[userId, projectId, part]` (version 1 kept one entry). */
+/** 2: parts keyed by `[userId, projectId, part]` (version 1 kept one entry). */
 const VERSION = 2;
 const STORE = "parts";
 

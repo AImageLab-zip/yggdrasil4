@@ -179,7 +179,7 @@ describe("rules", () => {
     ["Allergies", ["retain-patient-chars", "clean-descriptors"], "C"],
     ["ContentSequence", [], "D"],
     ["ReferencedImageSequence", [], "U"],
-    // Composite codes on sequences: Z when offered, else X (WP-41, internal review M4).
+    // Composite codes on sequences: Z when offered, else X (internal review M4).
     ["InstitutionCodeSequence", [], "Z"],
     ["InstitutionCodeSequence", ["retain-institution-id"], "K"],
     ["ReferencedStudySequence", [], "Z"],
@@ -210,7 +210,7 @@ describe("rules", () => {
   });
 });
 
-describe("attributes no rule lists (WP-41)", () => {
+describe("attributes no rule lists", () => {
   const settings = (options: readonly DeidOption[]) => ({
     profile: "ps3.15-basic",
     options,

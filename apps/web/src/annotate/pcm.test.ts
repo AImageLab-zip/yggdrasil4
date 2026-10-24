@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeWav, encodeWav, pcmBytes, Resampler, SAMPLE_RATE, toPcm16 } from "./pcm.ts";
 
-describe("dictation audio (WP-92)", () => {
+describe("dictation audio", () => {
   it("resamples a stream block by block, as if it were one block", () => {
     const tone = (n: number) => Math.sin((2 * Math.PI * 440 * n) / 48_000);
     const input = Float32Array.from({ length: 48_000 }, (_, n) => tone(n));

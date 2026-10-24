@@ -129,9 +129,9 @@ async function requestSlots<S extends SlotRequest>(
 }
 
 /**
- * The type every object is stored and served as (WP-38). A part's is ignored by storage, so
+ * The type every object is stored and served as. A part's is ignored by storage, so
  * parts send it too; a single PUT sends its slot's `headers`, which its URL signs with the
- * container's SHA-256 (WP-39).
+ * container's SHA-256.
  */
 const CONTENT_TYPE: Readonly<Record<string, string>> = {
   "Content-Type": "application/octet-stream",

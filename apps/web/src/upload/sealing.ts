@@ -48,8 +48,8 @@ export async function sealMeta(
 }
 
 /**
- * Where an asset is filed: a series, or (an attachment, WP-84) a study or a patient. Its
- * `enc_meta` is bound to that row. An example image of a label guideline (WP-94) is the
+ * Where an asset is filed: a series, or (an attachment) a study or a patient. Its
+ * `enc_meta` is bound to that row. An example image of a label guideline is the
  * project's (`example`): filed under no row, its `enc_meta` is bound to the project's ID.
  */
 export type AssetParent =

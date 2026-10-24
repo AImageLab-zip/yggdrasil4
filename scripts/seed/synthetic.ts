@@ -163,7 +163,7 @@ export interface CtSeriesOptions {
   /** The acquisition plane (axial): the images' row and column directions. */
   readonly plane?: CtPlane;
   /**
-   * A projection image (WP-68): no Image Position or Orientation (Patient), no frame of reference
+   * A projection image: no Image Position or Orientation (Patient), no frame of reference
    * and no slice location, and this Patient Orientation (0020,0020), as radiographs carry.
    */
   readonly patientOrientation?: readonly [string, string];
@@ -346,7 +346,7 @@ function brainTissue(x: number, y: number, z: number): BrainTissue | null {
 }
 
 /**
- * One sequence of a synthetic brain MR study (WP-73): a head of scalp, skull, brain, ventricles and
+ * One sequence of a synthetic brain MR study: a head of scalp, skull, brain, ventricles and
  * an enhancing lesion, each tissue at its sequence's signal, as an MR {@link ctSeries} (32×32
  * pixels of 4 mm, 12 slices 5 mm apart, centred on the origin). The signal spans the series'
  * stored window (centre 40, width 400); outside the head is −1000.
@@ -375,7 +375,7 @@ export function brainSeries(
 }
 
 /**
- * A Part 10 file without its 128-byte preamble and `DICM` (WP-70): starting with its file meta
+ * A Part 10 file without its 128-byte preamble and `DICM`: starting with its file meta
  * information (`meta`), or with its data set alone (`bare`, group 0008 first).
  */
 export function withoutPreamble(file: Uint8Array, start: "meta" | "bare"): Uint8Array {
@@ -444,7 +444,7 @@ export interface ColourJpegOptions {
 
 /**
  * A secondary capture of {@link COLOUR_JPEG}: 8-bit colour (YBR_FULL_422) in JPEG Baseline, the
- * transfer syntax the DICOM image loader would otherwise decode through a Blob (WP-38, M8).
+ * transfer syntax the DICOM image loader would otherwise decode through a Blob (M8).
  */
 export function colourJpegDicom(pseudonym: string, options: ColourJpegOptions = {}): Uint8Array {
   const instanceUid = newUid();
@@ -488,7 +488,7 @@ export function colourJpegDicom(pseudonym: string, options: ColourJpegOptions = 
   ]);
 }
 
-// --- Ultrasound (WP-89) ---------------------------------------------------------------------------
+// --- Ultrasound ---------------------------------------------------------------------------
 
 const US_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.6.1";
 const US_MULTI_FRAME_STORAGE = "1.2.840.10008.5.1.4.1.1.3.1";
@@ -633,7 +633,7 @@ type NiftiTransform =
       readonly qfac: 1 | -1;
     };
 
-// --- Burned-in text (WP-93) -------------------------------------------------------------------
+// --- Burned-in text -------------------------------------------------------------------
 
 /** A 5 × 7 pixel font of capitals, digits and a few signs, for text burned into pixels. */
 const GLYPHS: Readonly<Record<string, readonly string[]>> = {
@@ -714,7 +714,7 @@ export const burnedInValue = (x: number, y: number) =>
   Math.round(110 + 50 * Math.sin(x / 23) * Math.cos(y / 17));
 
 /**
- * A synthetic ultrasound still with text burned into its pixels (WP-93): {@link BURNED_IN}.text in
+ * A synthetic ultrasound still with text burned into its pixels: {@link BURNED_IN}.text in
  * white on a black band, written in the 5 × 7 font at four pixels a font pixel, which OCR reads,
  * above a smooth image ({@link burnedInValue}). 8-bit grey, uncompressed, Burned In Annotation
  * YES. Instances of one `seriesUid` make one series.
@@ -1125,7 +1125,7 @@ export function photoPng(width = 256, height = 192): Uint8Array {
 export const GREY16_PNG = { width: 64, height: 32, left: 1000, right: 1100 } as const;
 
 /**
- * A 16-bit greyscale PNG (WP-68) of {@link GREY16_PNG}'s size: the left half `left`, the right
+ * A 16-bit greyscale PNG of {@link GREY16_PNG}'s size: the left half `left`, the right
  * half `right`, with a ramp of ±8 down the rows, so an 8-bit reduction (value / 257) shows the two
  * halves nearly alike while a window on 1000–1100 tells them apart. Each row uses a filter in turn
  * (none, sub, up, average, Paeth), and `interlaced` stores it with Adam7, so a decoder's every path
@@ -1192,7 +1192,7 @@ export interface SynthPngOptions {
 }
 
 /**
- * A PNG of any colour type at 8 bits or fewer (WP-69): `pixel(x, y)` gives the samples the colour
+ * A PNG of any colour type at 8 bits or fewer: `pixel(x, y)` gives the samples the colour
  * type stores (a palette index for type 3), packed most significant first below 8 bits. Each row
  * uses a filter in turn (none, sub, up, average, Paeth), and `interlaced` stores it with Adam7.
  */
@@ -1323,7 +1323,7 @@ export function orientationPng(orientation?: number): Uint8Array {
   ]);
 }
 
-// --- Surface meshes (WP-90) ----------------------------------------------------------------------
+// --- Surface meshes ----------------------------------------------------------------------
 
 /** The synthetic mesh: a UV sphere of `radius` millimetres around `centre`. */
 export const SPHERE = {
@@ -1432,7 +1432,7 @@ export function sphereObj(comment = ""): Uint8Array {
   return new TextEncoder().encode(`${lines.join("\n")}\n`);
 }
 
-// --- Signals (WP-91) -----------------------------------------------------------------------------
+// --- Signals -----------------------------------------------------------------------------
 
 /**
  * The synthetic electrocardiogram: beats every `period` seconds, each a P wave, a QRS complex and

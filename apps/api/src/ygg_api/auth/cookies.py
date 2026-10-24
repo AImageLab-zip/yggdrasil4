@@ -1,4 +1,4 @@
-"""Session cookie names and the checks that keep them from being planted (WP-38).
+"""Session cookie names and the checks that keep them from being planted.
 
 Both session cookies carry the ``__Host-`` prefix: browsers accept such a cookie only when it is
 Secure, has ``Path=/`` and no ``Domain``, and is set by the host itself. A page on a sibling host
@@ -27,7 +27,7 @@ COOKIE_PATH = "/"
 """``__Host-`` cookies must have ``Path=/``."""
 SESSION_COOKIES = (ACCESS_COOKIE, REFRESH_COOKIE)
 LEGACY_COOKIES = (("ygg_access", "/v1"), ("ygg_refresh", "/v1/auth"))
-"""Names and paths the session cookies had before WP-38."""
+"""Names and paths the session cookies had before they were renamed."""
 
 
 def cookie_names(headers: Iterable[tuple[bytes, bytes]]) -> Counter[str]:

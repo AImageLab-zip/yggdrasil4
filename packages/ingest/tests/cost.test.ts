@@ -1,4 +1,4 @@
-// What ingest reads and de-identifies per file (WP-71): the scan reads a DICOM file only up to its
+// What ingest reads and de-identifies per file: the scan reads a DICOM file only up to its
 // pixel data, the review and `describe` de-identify headers alone, and only `prepare` reads and
 // de-identifies the whole file, once.
 
@@ -72,7 +72,7 @@ const context: IngestContext = {
 describe("ingest cost", () => {
   it("scans a large DICOM series from its headers and de-identifies each file once", async () => {
     // Three 2048² slices: 8 MiB of pixel data each, behind a header of about a kilobyte; the last
-    // one without its preamble (WP-70).
+    // one without its preamble.
     const slices = ctSeries("Doe^Jane", {
       slices: 3,
       size: 2048,
@@ -171,7 +171,7 @@ describe("ingest cost", () => {
     return out;
   }
 
-  it("reviews a NIfTI file from its header alone, gzipped or not (WP-106)", async () => {
+  it("reviews a NIfTI file from its header alone, gzipped or not", async () => {
     const plain = noisyNifti();
     const gzipped = new Uint8Array(gzipSync(plain));
     expect(gzipped.length).toBeGreaterThan(512 * 1024);
@@ -194,7 +194,7 @@ describe("ingest cost", () => {
     }
   });
 
-  it("reviews an NRRD file from its header alone (WP-106)", async () => {
+  it("reviews an NRRD file from its header alone", async () => {
     const voxels = new Uint8Array(128 * 128 * 64 * 2 + 10);
     const header = [
       "NRRD0004",

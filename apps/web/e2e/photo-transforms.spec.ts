@@ -1,5 +1,5 @@
 /**
- * Picture editing (WP-85, Yggdrasil 3 parity P7) on a 64×32 picture with a red marker at its
+ * Picture editing (Yggdrasil 3 parity P7) on a 64×32 picture with a red marker at its
  * top-left corner and a blue one at its top-right:
  *
  * - an uploader turns it a quarter clockwise and mirrors it, and the camera follows; each change

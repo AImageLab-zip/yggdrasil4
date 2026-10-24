@@ -1,6 +1,6 @@
 # Template plugin: `org.example.rating`
 
-A catalog plugin for Yggdrasil 4 (WP-103): the annotation type `org.example.rating@1`, a rating from one star to a task's maximum, at any level. Copy it to start your own; the guide is "Writing a task plugin" on the landing site (`apps/landing/src/content/docs/docs/task-plugin.mdx`).
+A catalog plugin for Yggdrasil 4: the annotation type `org.example.rating@1`, a rating from one star to a task's maximum, at any level. Copy it to start your own; the guide is "Writing a task plugin" on the landing site (`apps/landing/src/content/docs/docs/task-plugin.mdx`).
 
 ```bash
 pnpm --filter @yggdrasil/plugin-template test    # the control, the editor and the contract

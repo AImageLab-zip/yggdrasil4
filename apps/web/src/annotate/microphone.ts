@@ -1,5 +1,5 @@
 /**
- * The microphone while the reader holds push-to-talk (WP-92): opened on press, closed on
+ * The microphone while the reader holds push-to-talk: opened on press, closed on
  * release, so the browser shows it in use only then. Its audio goes through the capture worklet
  * (`capture.worklet.ts`), which hands 16 kHz, 16-bit PCM chunks to `onChunk`.
  */

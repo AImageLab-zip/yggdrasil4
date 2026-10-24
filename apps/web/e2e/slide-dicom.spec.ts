@@ -1,5 +1,5 @@
 /**
- * DICOM whole-slide images and slides of several planes (WP-88).
+ * DICOM whole-slide images and slides of several planes.
  *
  * - A DICOM slide (`packages/deid/tests/slide/dicom/`, made by `make-dicom-fixtures.ts` from the
  *   tissue of `slide.svs`): three levels, one per instance (JPEG tiles TILED_FULL with a Basic

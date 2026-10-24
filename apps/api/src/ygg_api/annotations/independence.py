@@ -1,4 +1,4 @@
-"""Independent opinions (WP-81): an annotator sees the others' annotations of a task on a target
+"""Independent opinions: an annotator sees the others' annotations of a task on a target
 only once they have submitted their own there, when the task is `independent` (the manifest's
 default). Processors' proposals and the annotator's own work always show. Reviewers, admins and
 members who do not annotate (viewers) see everything.

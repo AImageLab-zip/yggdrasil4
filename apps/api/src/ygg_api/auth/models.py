@@ -85,22 +85,21 @@ class User(IdMixin, TimestampMixin, Base):
     keys_updated_at: Mapped[datetime | None] = _ts(nullable=True)
     keys_replaced_at: Mapped[datetime | None] = _ts(nullable=True)
     """When the account's identity was last replaced (started over, or reset by an operator): its
-    other sessions show a notice (WP-108)."""
+    other sessions show a notice."""
     keys_replaced_session: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     """The session that started over, which needs no notice; null after an operator's reset."""
 
-    # Superadmins' console settings (WP-75).
+    # Superadmins' console settings.
     request_notices: Mapped[bool] = mapped_column(server_default=true(), default=True)
     """Email this superadmin when a verified project request arrives."""
     requests_seen_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin last opened the requests inbox: newer open requests are unread."""
     request_digest: Mapped[bool] = mapped_column(server_default=false(), default=False)
-    """Email this superadmin one daily digest of new requests instead of one email each
-    (WP-107)."""
+    """Email this superadmin one daily digest of new requests instead of one email each."""
     request_digest_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin's last digest was sent: it lists the requests that arrived since."""
 
-    # In-page guides the account has seen (WP-77, spec §12): first-run tour keys and roles
+    # In-page guides the account has seen (spec §12): first-run tour keys and roles
     # (`projects`, `project.admin`, …) and the last "what's new" entry, nothing about projects.
     guide_tours: Mapped[list[str]] = mapped_column(
         ARRAY(String(64)), server_default="{}", default=list
@@ -110,7 +109,7 @@ class User(IdMixin, TimestampMixin, Base):
     """The last "what's new" entry this account saw; null before its first visit."""
 
     locale: Mapped[str | None] = mapped_column(String(8))
-    """The account's interface and email language (``en``, ``it``; WP-80); null until chosen:
+    """The account's interface and email language (``en``, ``it``); null until chosen:
     the web app then follows the browser."""
 
 
@@ -202,7 +201,8 @@ class OtpChallenge(IdMixin, Base):
     grant_expires_at: Mapped[datetime | None] = _ts(nullable=True)
     network_tag: Mapped[bytes | None] = mapped_column(LargeBinary)
     """HMAC of the requesting client's network: a new request replaces only the live codes
-    requested from the same network (review finding L2). Null on codes from before WP-44."""
+    requested from the same network (review finding L2). Null on codes from before it was
+    recorded."""
 
 
 class OtpGuard(Base):

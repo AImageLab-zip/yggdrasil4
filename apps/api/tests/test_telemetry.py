@@ -1,4 +1,4 @@
-"""OpenTelemetry (WP-101): spans and metrics name and time operations, and carry no request
+"""OpenTelemetry: spans and metrics name and time operations, and carry no request
 bodies, queries, paths with IDs or tokens, headers, job arguments or error messages."""
 
 import re
@@ -166,7 +166,7 @@ def test_endpoint_setting_is_a_base_url() -> None:
 async def test_the_access_line_carries_the_trace_id(
     superadmin: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """WP-107 (WP-101's follow-up): the access log line is written after the request's span
+    """The access log line is written after the request's span
     ended, so it takes the trace ID the span had while the response started."""
     with capture() as captured, caplog.at_level("INFO", logger="ygg_api.access"):
         assert (await superadmin.get("/v1/admin/users")).status_code == 200

@@ -1,4 +1,4 @@
-"""The S3 host serves inert downloads only (WP-38, review finding H1), against the compose RustFS.
+"""The S3 host serves inert downloads only (review finding H1), against the compose RustFS.
 
 An uploader must not be able to store a page that the S3 host then serves as one: presigned PUTs
 sign ``Content-Type: application/octet-stream`` and presigned GETs override the type and the

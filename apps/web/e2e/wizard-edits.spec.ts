@@ -3,10 +3,10 @@ import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
-// Edits after publishing (spec §6, §11; WP-16b): an admin edits the published manifest as the
+// Edits after publishing (spec §6, §11): an admin edits the published manifest as the
 // next version's draft, sees its changes, and publishes it. What annotations or answers use is
-// found by the admin's app, which decrypts them, and migrated or archived in the same publication
-// (WP-95); the server refuses a version that would still orphan annotations.
+// found by the admin's app, which decrypts them, and migrated or archived in the same publication;
+// the server refuses a version that would still orphan annotations.
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -170,7 +170,7 @@ test("published manifests are edited as the next version and checked for orphans
     { body: { choice: "absent" } },
   );
   await dialog.locator('[data-guide="migration-publish"]').click();
-  // Since WP-107 the server sees that the survey is out of date (`survey-stale`).
+  // The server sees that the survey is out of date (`survey-stale`).
   await expect(dialog).toContainText("written or revised since they were checked");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
@@ -191,7 +191,7 @@ test("published manifests are edited as the next version and checked for orphans
   ]);
 });
 
-// WP-62: clinical form answers are found like annotations (and mapped, WP-95), a code's display
+// Clinical form answers are found like annotations (and mapped), a code's display
 // and an unused task's type are editable, and retyping a task in use archives its annotations.
 const SNOMED = "http://snomed.info/sct";
 const FORMS = `${JSON.stringify(

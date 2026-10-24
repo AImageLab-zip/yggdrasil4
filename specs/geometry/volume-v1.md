@@ -4,7 +4,7 @@ Status: v1, frozen at gate G1 (`specs-v1.0.0`). Schema: [`volume-v1.schema.json`
 
 This document defines **one canonical geometry per volumetric series**, how to compute it from DICOM, NIfTI and NRRD, the coordinate spaces used by annotation selectors, and the layout of labelmaps. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
-Viewers (WP-24), ingest (WP-22), labelmap tools (WP-28) and processors all use this definition, so a voxel index means the same thing everywhere. Shared test vectors for §3 to §5 are in [`vectors/volume-v1.json`](vectors/volume-v1.json) (informative).
+Viewers, ingest, labelmap tools and processors all use this definition, so a voxel index means the same thing everywhere. Shared test vectors for §3 to §5 are in [`vectors/volume-v1.json`](vectors/volume-v1.json) (informative).
 
 ## 1. Coordinate spaces
 
@@ -92,9 +92,9 @@ Readers MUST reject a 2D mask whose `W` or `H` differ from the image's, or whose
 
 ## 7. Series with several volumes
 
-Added in a minor release (WP-67). A series whose instances §3.3 finds at the same position (echoes, phases, diffusion directions), a NIfTI file with a fourth dimension (§4.3), or a 4D NRRD file (below, since WP-106) holds several volumes. Each volume follows §3, §4 or §5 on its own.
+Added in a minor release. A series whose instances §3.3 finds at the same position (echoes, phases, diffusion directions), a NIfTI file with a fourth dimension (§4.3), or a 4D NRRD file (below, since contracts 1.26.0) holds several volumes. Each volume follows §3, §4 or §5 on its own.
 
-**Splitting a DICOM series.** The distinguishing attributes are, in this order: Echo Numbers (0018,0086, its first value), Temporal Position Identifier (0020,0100), the diffusion b-value (0018,9087) with the Diffusion Gradient Orientation (0018,9089), and Trigger Time (0018,1060; since WP-106), read from each instance's top-level data set. An MR instance without a Diffusion b-value takes its vendor's private one, read before de-identification (since WP-106): Siemens (0019,xx0C) of private creator `SIEMENS MR HEADER`, with its gradient direction (0019,xx0E), in the patient's LPS axes like the standard attribute; GE (0043,xx39) of `GEMS_PARM_01`, its first value less 10⁹ when it is at least 10⁹; Philips (2001,xx03) of `Philips Imaging DD 001` (GE and Philips give no direction this way). A series is split only when it is not one volume because of instances at the same position (§3.3):
+**Splitting a DICOM series.** The distinguishing attributes are, in this order: Echo Numbers (0018,0086, its first value), Temporal Position Identifier (0020,0100), the diffusion b-value (0018,9087) with the Diffusion Gradient Orientation (0018,9089), and Trigger Time (0018,1060; since contracts 1.26.0), read from each instance's top-level data set. An MR instance without a Diffusion b-value takes its vendor's private one, read before de-identification (since contracts 1.26.0): Siemens (0019,xx0C) of private creator `SIEMENS MR HEADER`, with its gradient direction (0019,xx0E), in the patient's LPS axes like the standard attribute; GE (0043,xx39) of `GEMS_PARM_01`, its first value less 10⁹ when it is at least 10⁹; Philips (2001,xx03) of `Philips Imaging DD 001` (GE and Philips give no direction this way). A series is split only when it is not one volume because of instances at the same position (§3.3):
 
 1. Take the attributes in order, keeping each one whose values differ between the instances (b-value and orientation count as one), until no group of instances with equal kept values has two instances at the same position (§3.3, applied to the group). Trigger Time is taken only when it has as many distinct values as there are instances at the most crowded position (positions within 0.01 mm along the normal of the first instance's orientation): one value per cardiac phase. Phases acquired slice by slice in separate breath holds have trigger times that differ between slices, and such a series is not split by them.
 2. If no such set exists, if it makes a single group, or if a group's instances have none of the kept attributes, the series is not split (it is not a volume).
@@ -104,7 +104,7 @@ A volume whose instances fail §3 is not a volume; the others still are.
 
 **Splitting a NIfTI file.** With `dim[0] ≥ 4`, every index `t` from 0 to `dim[4]·…·dim[dim[0]] − 1` is a volume: its voxels are the `t`-th block of `dim[1]·dim[2]·dim[3]` voxels in the file, on the geometry of §4 (the same for every volume).
 
-**Splitting an NRRD file** (since WP-106). With `dimension: 4`, exactly one axis has `none` in `space directions` (not spatial: a list, a vector, time), and it is the first or the last; the other three follow §5. Every index `t` along it is a volume: along the last axis, the `t`-th block of the spatial axes' voxels; along the first, every voxel's `t`-th value. A 4D NRRD with its non-spatial axis elsewhere, or with more than one, is not read.
+**Splitting an NRRD file** (since contracts 1.26.0). With `dimension: 4`, exactly one axis has `none` in `space directions` (not spatial: a list, a vector, time), and it is the first or the last; the other three follow §5. Every index `t` along it is a volume: along the last axis, the `t`-th block of the spatial axes' voxels; along the first, every voxel's `t`-th value. A 4D NRRD with its non-spatial axis elsewhere, or with more than one, is not read.
 
 **Metadata.** The series' `geometry` (`data/entity-meta-v1`) is the geometry of volume 0, and its `volumes` lists each volume's key: the kept attribute values its instances share (`echoNumber`, `temporalPosition`, `diffusionBValue`, `diffusionDirection`, `triggerTime`, as the DICOM asset structure records them), or the file's index `t` (`index`). The attributes that appear in any key are the kept ones: an instance belongs to the volume whose key is exactly its own values of the kept attributes.
 

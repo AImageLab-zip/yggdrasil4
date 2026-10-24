@@ -149,7 +149,7 @@ export function TaskPanelPreview({
   draft: Draft;
   entry?: string;
   guide?: string;
-  /** The project, whose example images the guideline cards show (WP-94). */
+  /** The project, whose example images the guideline cards show. */
   projectId?: string;
 }) {
   const intl = useIntl();

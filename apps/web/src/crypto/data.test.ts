@@ -163,7 +163,7 @@ describe("rows", () => {
   });
 
   it("refuses a member-written row sealed with only the epoch public key (M2)", async () => {
-    // Before WP-47 this row opened as valid: anyone holding `pk_e` (the operator) could write a
+    // Once this row opened as valid: anyone holding `pk_e` (the operator) could write a
     // patient's metadata. Members derive their keys, so `sealed` is refused for member kinds.
     const project = await keyedProject();
     const patient = { kind: "patient", pseudonym: "P-forged", form: {} } as const;
@@ -415,7 +415,7 @@ describe("annotation payloads", () => {
     ).toEqual([
       // Sealed without a signature, as before YGG1 1.7: opened, its author not verified.
       { id: good.id, revision: 3, payload: PAYLOAD, authorship: UNSIGNED },
-      // The registration that signed it, which names the proposal (WP-65).
+      // The registration that signed it, which names the proposal.
       { id: sealedId, revision: 1, payload: PAYLOAD, signer: processor.processorId },
       { id: good.id, revision: 4, error: "authentication-failed" },
       { id: invalid.id, revision: 1, error: "invalid-payload" },
@@ -555,7 +555,7 @@ describe("annotation payloads", () => {
     ]);
 
     // The server makes a "proposal" itself: anyone can seal a key to the epoch public key.
-    // Before WP-49 this opened as a valid processor proposal.
+    // Once this opened as a valid processor proposal.
     const injected = await processorPayload(project, processor);
     const { signature: _, ...unsigned } = injected.payload;
     // Signed by a key the log never registered (the server's own "processor").

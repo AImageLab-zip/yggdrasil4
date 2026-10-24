@@ -1,5 +1,5 @@
 /**
- * AI assist in viewers (WP-86, spec §12): while the reader works with an interactive processor,
+ * AI assist in viewers (spec §12): while the reader works with an interactive processor,
  * a click on the open series is a prompt rather than a brush stroke or a vertex. The host (the
  * workspace) owns the session, the prompts and the proposals; a viewer converts the click into a
  * voxel of the series' canonical geometry and draws the points placed on the slice on screen.

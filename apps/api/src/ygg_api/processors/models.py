@@ -10,7 +10,7 @@ A job lists what it runs on (targets) and every object it may read (inputs). For
 each input carries the object key its triggering client sealed to the processor (a grant); the
 server stores grants and parameters without being able to open them.
 
-What a job writes (WP-29b) is recorded as its outputs: each derived asset with the target it was
+What a job writes is recorded as its outputs: each derived asset with the target it was
 requested for, and each result annotation. Its log lines are sealed `job-log` small objects.
 """
 
@@ -54,7 +54,7 @@ class ProcessorKind(StrEnum):
 
 class Deployment(StrEnum):
     BUNDLED = "bundled"
-    """The hosting server's export worker (WP-54e): the operator can see what it packages."""
+    """The hosting server's export worker: the operator can see what it packages."""
     EXTERNAL = "external"
     """Run by the project's institution or another party, with keys the host never holds."""
 
@@ -214,7 +214,7 @@ class Job(IdMixin, TimestampMixin, Base):
     statement_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The member's Ed25519 signature over `statement`."""
     session: Mapped[bool] = mapped_column(default=False, server_default="false")
-    """An interactive session (WP-86, `specs/processor/api-v1.md` §6): a job its creator keeps
+    """An interactive session (`specs/processor/api-v1.md` §6): a job its creator keeps
     open while the processor answers their prompts over the relayed WebSockets. It never
     requeues: an expired lease cancels it."""
     session_member_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -303,12 +303,13 @@ class JobLog(Base):
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
     signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
-    processor outputs written since WP-49, which members' clients verify before trusting them."""
+    processor outputs written since outputs are signed, which members' clients verify before
+    trusting them."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CatalogEntry(IdMixin, TimestampMixin, Base):
-    """An entry of the installation's processor catalog (WP-79, spec §10): a processor descriptor
+    """An entry of the installation's processor catalog (spec §10): a processor descriptor
     a superadmin offers to every project of the installation, with an optional container image
     and a note on who runs it. Plaintext instance metadata (spec §4): it describes a program,
     never patients, and holds no keys. A project adds an entry's descriptor to its manifest and

@@ -851,7 +851,7 @@ def open_bound_object(
     return plaintext
 
 
-# Interactive session messages (§4.4, YGG1 1.5; WP-86).
+# Interactive session messages (§4.4, YGG1 1.5).
 
 _SESSION_KEY_LABEL = b"YGG1 session-key"
 
@@ -2234,7 +2234,7 @@ def verify_job_statement(
     return s
 
 
-# Signed snapshot statements (§6.4, YGG1 1.6; WP-96): the admin who freezes a dataset release
+# Signed snapshot statements (§6.4, YGG1 1.6): the admin who freezes a dataset release
 # signs what it holds, so a server cannot add, drop or swap an object or a revision.
 
 _SNAPSHOT_DOMAIN = b"YGG1-SNAPSHOT"
@@ -2381,7 +2381,7 @@ def verify_snapshot_statement(
     return s
 
 
-# Annotation signatures (§6.5, YGG1 1.7; WP-100): the member who writes an annotation revision
+# Annotation signatures (§6.5, YGG1 1.7): the member who writes an annotation revision
 # signs it with their identity's Ed25519 key, so a reader can tell who wrote it whatever the
 # server's plaintext columns say.
 

@@ -1,4 +1,4 @@
-// DICOM whole-slide images (WP-88): an instance of a VL Whole Slide Microscopy series (Modality
+// DICOM whole-slide images: an instance of a VL Whole Slide Microscopy series (Modality
 // SM) is one level of its series' pyramid, its frames the level's tiles. This module reads what a
 // viewer needs from an instance, by range and without a DICOM library: the header up to the pixel
 // data (sizes, tile layout, scale, transfer syntax, sparse tiles' positions), then where each frame

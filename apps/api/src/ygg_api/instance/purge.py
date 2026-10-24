@@ -6,7 +6,7 @@
 It runs once right away and once more after a presigned upload URL issued before the deletion
 has expired, so a PUT that was still in flight leaves nothing behind.
 
-**The reconciler** (`reconcile_storage`, daily; WP-40) catches what those two runs missed: a
+**The reconciler** (`reconcile_storage`, daily) catches what those two runs missed: a
 purge job that gave up after its attempts, or one lost with a restored queue. It lists the
 project prefixes in the bucket and purges each that belongs to a project this instance deleted
 (a `project.delete` event in the instance chain) once upload URLs issued before the deletion
@@ -18,7 +18,7 @@ the project existed) are only reported in the log: nothing here proves they are 
 
 - complete derived assets that no revision of a live annotation references (a superseded
   processor result, a labelmap save that never became a revision) are tombstoned once a day old
-  and no unfinished job wrote them, under each project's row lock (WP-40);
+  and no unfinished job wrote them, under each project's row lock;
 - pending assets whose last upload URLs were issued more than `pending_asset_ttl_seconds` ago
   (a day by default) are abandoned uploads: they are tombstoned, which frees their quota;
 - the objects of tombstoned assets are deleted (their multipart uploads aborted) once any upload
@@ -238,7 +238,7 @@ async def tombstone_orphans(db: AsyncSession, now: datetime | None = None) -> in
     )
     orphaned = (
         Asset.role == AssetRole.DERIVED,
-        # Complete ones only (WP-107): a pending upload is the abandoned-upload rule's, which
+        # Complete ones only: a pending upload is the abandoned-upload rule's, which
         # goes by when its URLs were last issued, so an old slot its creator re-issues is kept.
         Asset.state == AssetState.COMPLETE,
         Asset.deleted_at.is_(None),
@@ -347,7 +347,7 @@ async def _audit_deletions(
     for asset_id, project_id, site_id in sorted(rows, key=lambda row: (row[1], row[0])):
         await audit.append(
             db,
-            # An example image (WP-94) is the project's, not a site's.
+            # An example image is the project's, not a site's.
             audit.AuditAction.ASSET_DELETE
             if site_id is not None
             else audit.AuditAction.EXAMPLE_DELETE,

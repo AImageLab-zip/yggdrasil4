@@ -1,5 +1,5 @@
 /**
- * A plugin package as a superadmin picks it (WP-103): the package manifest
+ * A plugin package as a superadmin picks it: the package manifest
  * (`yggdrasil-plugin.json`, `urn:ygg:schema:plugin:package:1`) and the plugin's ES module, checked
  * here before anything is sent. The server checks the same again.
  */

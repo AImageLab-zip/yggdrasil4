@@ -8,8 +8,8 @@ small object of type `entity-meta` under the row's object key, which the row's `
 Each row repeats its project and site. Composite foreign keys tie a child to its parent's
 project *and* site, so site scoping is one indexed filter on any table and a child can never
 land in another site than its parent. Deletion sets `deleted_at` (a tombstone); bulk lists
-keep returning tombstones to clients syncing with `updated_since`. The purge (WP-32,
-`ygg_api.instance.purge`) deletes a tombstoned asset's object and sets `purged_at`; the rows stay.
+keep returning tombstones to clients syncing with `updated_since`. The purge
+(`ygg_api.instance.purge`) deletes a tombstoned asset's object and sets `purged_at`; the rows stay.
 """
 
 import uuid
@@ -56,10 +56,10 @@ class AssetRole(StrEnum):
     """Referenced by an annotation body (a labelmap, a processor output): filed under the
     annotation's target series but left out of its counts and listings (architecture §8)."""
     THUMBNAIL = "thumbnail"
-    """A small picture of its series made by the uploader's client at ingest (WP-94): filed under
+    """A small picture of its series made by the uploader's client at ingest: filed under
     the series, left out of its counts and of the source listing (`role=thumbnail` lists them)."""
     EXAMPLE = "example"
-    """An example image of a label guideline (WP-94): the project's, under no patient, series
+    """An example image of a label guideline: the project's, under no patient, series
     or site; the manifest names it. Every member of any site may read it."""
 
 
@@ -168,7 +168,7 @@ class Series(EncryptedRow, Base):
     """Their ciphertext bytes."""
     deid_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The de-identification receipt (spec §7): profile, options and tool versions; plaintext.
-    Its format is WP-17's and WP-18's."""
+    Its format is `specs/deid/receipt-v1`."""
     derived_from_series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     """For a derived series (architecture §39; plaintext, spec §4): the series a processor
     derived it from, in the same study. Its signed metadata's `derivedFrom` repeats it."""
@@ -221,7 +221,7 @@ class Asset(EncryptedRow, Base):
         CheckConstraint(
             "creator_user_id IS NULL OR creator_processor_id IS NULL", name="one_creator"
         ),
-        # An attachment (WP-84) is filed under its target: a series, or a study or patient.
+        # An attachment is filed under its target: a series, or a study or patient.
         ForeignKeyConstraint(
             ["project_id", "site_id", "study_id"],
             ["studies.project_id", "studies.site_id", "studies.id"],
@@ -232,7 +232,7 @@ class Asset(EncryptedRow, Base):
             ["patients.project_id", "patients.site_id", "patients.id"],
             name="fk_assets_patient",
         ),
-        # An example image (WP-94) is the project's: no parent and no site.
+        # An example image is the project's: no parent and no site.
         CheckConstraint(
             "num_nonnulls(series_id, study_id, patient_id) = (CASE role WHEN 'example' THEN 0"
             " ELSE 1 END)",
@@ -245,12 +245,12 @@ class Asset(EncryptedRow, Base):
     )
 
     site_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)  # type: ignore[assignment]
-    """The site of the asset's parent; null only for an example image (WP-94), which belongs to
+    """The site of the asset's parent; null only for an example image, which belongs to
     the project."""
 
     series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     """The series the asset is filed under; null only for a derived asset filed under a study or
-    a patient (an attachment, WP-84), which `study_id` or `patient_id` names instead."""
+    a patient (an attachment), which `study_id` or `patient_id` names instead."""
     study_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     patient_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     object_key: Mapped[str] = mapped_column(String(128), unique=True)
@@ -267,20 +267,21 @@ class Asset(EncryptedRow, Base):
     role: Mapped[AssetRole] = mapped_column(
         enum_column(AssetRole), default=AssetRole.SOURCE, server_default=AssetRole.SOURCE.value
     )
-    """`source` (uploaded data), `derived` (referenced by annotations), `thumbnail` or `example`
-    (WP-94); plaintext."""
+    """`source` (uploaded data), `derived` (referenced by annotations), `thumbnail` or `example`;
+    plaintext."""
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When the purge deleted the object of this tombstoned asset (and aborted its upload)."""
     creator_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    """The member who reserved the asset (WP-39): only they get its upload URLs and complete
-    it. Null for processor outputs and for assets reserved before WP-39."""
+    """The member who reserved the asset: only they get its upload URLs and complete
+    it. Null for processor outputs and for assets reserved before creators were recorded."""
     creator_processor_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("processors.id", ondelete="CASCADE")
     )
     """The processor whose job reserved the asset, for processor outputs."""
     signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
-    processor outputs written since WP-49, which members' clients verify before trusting them."""
+    processor outputs written since outputs are signed, which members' clients verify before
+    trusting them."""
     statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
     that wrote it, which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
@@ -294,7 +295,7 @@ class Asset(EncryptedRow, Base):
         its series, or an attachment's study or patient."""
         parent = self.series_id or self.study_id or self.patient_id
         if parent is None and self.role is AssetRole.EXAMPLE:
-            return self.project_id  # The project's own (WP-94).
+            return self.project_id  # The project's own.
         if parent is None:  # The `one_parent` check rules it out.
             raise ValueError(f"Asset {self.id} has no parent.")
         return parent

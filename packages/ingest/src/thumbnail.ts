@@ -1,5 +1,5 @@
 /**
- * Series thumbnails (WP-94, spec §5 "generate thumbnails"): a small picture of one image of a
+ * Series thumbnails (spec §5 "generate thumbnails"): a small picture of one image of a
  * series, made from the review's pixel preview with the series' masks applied, written as an
  * 8-bit RGBA PNG and uploaded as an encrypted asset of role `thumbnail`. It is a new, small
  * object beside the series' files, never a conversion of them, so `prepare` is unchanged.
@@ -17,7 +17,7 @@ export interface Thumbnail {
 }
 
 /**
- * `preview` with `masks` blacked out (as `prepare` blacks them out in the stored pixels, WP-93),
+ * `preview` with `masks` blacked out (as `prepare` blacks them out in the stored pixels),
  * scaled down by area averaging so its longest side is at most `size` pixels (never up).
  */
 export function thumbnailOf(

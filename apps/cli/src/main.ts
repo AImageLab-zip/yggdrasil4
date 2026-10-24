@@ -1,5 +1,5 @@
 /**
- * `ygg`: the Yggdrasil command line for bulk uploads (Phase 2 item 3, WP-98). It de-identifies and
+ * `ygg`: the Yggdrasil command line for bulk uploads (Phase 2 item 3). It de-identifies and
  * encrypts on this machine with the same code as the browser (`@yggdrasil/ingest`,
  * `@yggdrasil/deid`, `@yggdrasil/crypto`); the server receives what a browser upload sends. It is
  * compiled to a standalone binary with Deno (`deno task compile`), and runs with Node too.

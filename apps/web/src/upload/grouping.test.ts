@@ -42,7 +42,7 @@ describe("merging series", () => {
     expect(canMerge(a, series("b", [2]))).toBe(true);
     expect(canMerge(a, a)).toBe(false);
     expect(canMerge(a, series("b", [2], { format: "nifti" }))).toBe(false);
-    // Across the patient's studies (WP-106), never across patients.
+    // Across the patient's studies, never across patients.
     expect(canMerge(a, series("b", [2], { study: "S2" }))).toBe(true);
     expect(canMerge(a, series("b", [2], { patient: "MRN-2" }))).toBe(false);
     expect(canMerge(a, series("b", [2], { entries: ["xray"] }))).toBe(false);
@@ -92,7 +92,7 @@ describe("merging series", () => {
     ]);
   });
 
-  it("merges across a patient's studies into the first one's study, which a study left empty leaves (WP-106)", () => {
+  it("merges across a patient's studies into the first one's study, which a study left empty leaves", () => {
     const [patient] = planFromScan([
       series("a", [0]),
       series("b", [1], { study: "S2" }),

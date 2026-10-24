@@ -5,12 +5,12 @@
  *
  * Every row gets its client UUIDv7 once (`UploadRun`), so creating it again after an
  * interruption returns the same row. Assets go in batches; a batch keeps its sealed sources in
- * memory until it is complete. Assets are known by their identity (WP-71): a DICOM instance's
+ * memory until it is complete. Assets are known by their identity: a DICOM instance's
  * remapped SOP Instance UID, else the SHA-256 of its de-identified bytes. The run's state without
  * plaintext (`snapshot`) is kept on disk (`state.ts`) before each batch is sent, and after the
  * upload finishes, so running the command again maps the same files to the rows and assets already
  * written and uploads only the others; rows deleted since are written again. Without the kept
- * state, DICOM series go into the patient's stored series that hold their instances (WP-106).
+ * state, DICOM series go into the patient's stored series that hold their instances.
  * Plaintext never outlives its batch and never touches the disk.
  */
 import {
@@ -100,7 +100,7 @@ export class UploadRun {
   readonly identified = new Set<string>();
   /**
    * Plan series that go into a series the server already held (a re-upload without this run's
-   * kept state, WP-106), by plan key: their row is that series', not one this run created.
+   * kept state), by plan key: their row is that series', not one this run created.
    */
   readonly adopted = new Set<string>();
 
@@ -235,7 +235,7 @@ export interface RunDeps {
   readonly batchAssets?: number;
   /**
    * The complete assets of a series on the server, with their decrypted metadata: a re-upload
-   * without this run's kept state finds the DICOM instances already stored by them (WP-106).
+   * without this run's kept state finds the DICOM instances already stored by them.
    * Without it, such a re-upload makes new series.
    */
   readonly storedAssets?: (seriesId: string) => Promise<readonly SealedMeta[]>;
@@ -637,7 +637,7 @@ export async function runUpload(
 
   /**
    * A re-upload without this run's kept state (from another machine, after `--restart`, or by an
-   * older version of this command; WP-106): when an existing series of the patient, of the same
+   * older version of this command): when an existing series of the patient, of the same
    * modality entry and plugin, holds some of the DICOM instances of `series` (by remapped SOP
    * Instance UID, read from its assets' decrypted metadata), `series` goes into it: its instances
    * already stored count as uploaded, and only the others are sent. Other formats have no
@@ -716,7 +716,7 @@ export async function runUpload(
   }
 
   /**
-   * The series' thumbnail (WP-94) where the ingest previews its pixels without a browser
+   * The series' thumbnail where the ingest previews its pixels without a browser
    * (uncompressed DICOM; pictures need the browser's decoders and get none here). A thumbnail
    * that fails is left out, never failing the upload.
    */

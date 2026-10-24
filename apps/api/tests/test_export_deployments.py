@@ -1,4 +1,4 @@
-"""The export worker's two deployments (WP-54e) against the real API, storage and database.
+"""The export worker's two deployments against the real API, storage and database.
 
 - **Bundled:** the hosting server's worker (`ygg-export-worker bundled`) makes its keys in its
   state directory, announces them with the instance token and packages the exports of every
@@ -169,7 +169,7 @@ async def test_the_bundled_worker(
     assert shown["publicKeys"] == worker.keys.public_keys()
     assert base64.b64decode(shown["descriptorBytes"]) == BUNDLED_BYTES
     assert shown["descriptor"]["destinations"] == ["host"]
-    # Announced but never seen asking for work (WP-107): not live yet.
+    # Announced but never seen asking for work: not live yet.
     assert (shown["seen"], shown["live"]) == (None, False)
 
     # The full descriptor (with `worker`) is not what it announced.
@@ -213,7 +213,7 @@ async def test_the_bundled_worker(
     assert claimed["root"] == root.hex()
     detail = await rig.detail(export_id)
     assert detail["status"] == "ready", detail
-    # Its claims and heartbeats stamp it as seen: the liveness hint (WP-107).
+    # Its claims and heartbeats stamp it as seen: the liveness hint.
     seen = (await rig.admin.get("/v1/export-worker")).json()["bundled"]
     assert seen["seen"] is not None and seen["live"] is True
     archive = await rig.download(export_id)
@@ -295,7 +295,7 @@ async def test_lost_keys_make_registrations_stale(
 async def test_an_upgraded_worker_makes_registrations_stale(
     rig: Rig, instance_token: str, clean_announcement: None, tmp_path: Path
 ) -> None:
-    """A new version of the bundled worker (other formats: WP-54g) announces other descriptor
+    """A new version of the bundled worker (other formats) announces other descriptor
     bytes with the same keys: registrations of the old bytes are stale (its trust check would
     refuse their records), their queued exports are cancelled, and registering again works."""
     old = json.loads(BUNDLED_BYTES)
@@ -567,7 +567,7 @@ class Forging(httpx2.AsyncBaseTransport):
 
 async def test_a_forged_log_is_refused(rig: Rig, app: FastAPI) -> None:
     """The institution's worker, anchored at the project's root, refuses a log whose history is
-    another (WP-48's anchor): it decrypts nothing."""
+    another (the root anchor): it decrypts nothing."""
     from yggdrasil_processor.export import ExportWorker
 
     item = await patient_with(rig, "F-1", assets=1)

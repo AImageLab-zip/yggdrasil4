@@ -1,5 +1,5 @@
 /**
- * Where the open series' video player is (WP-87), kept outside React state: a playing video moves
+ * Where the open series' video player is, kept outside React state: a playing video moves
  * every frame, and only the temporal fields that show the position re-render.
  */
 import type { MediaPosition, MediaServices } from "@yggdrasil/plugin-api";
@@ -82,7 +82,7 @@ const annotated = new WeakMap<readonly number[], Map<number, ReadonlySet<number>
 
 /**
  * The annotated frame the player is on at the annotation frame rate `rate` (every frame without
- * one), or null: not on such a frame, or no video open. Masks of video frames (WP-87) are
+ * one), or null: not on such a frame, or no video open. Masks of video frames are
  * painted there.
  */
 export function annotatedFrame(

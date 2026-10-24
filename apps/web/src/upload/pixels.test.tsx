@@ -17,7 +17,7 @@ import {
   wordsOfTsv,
 } from "./pixels.ts";
 
-// WP-93: the review's pixel tools. OCR's words become highlights, then masks over each line; the
+// The review's pixel tools. OCR's words become highlights, then masks over each line; the
 // masks are the plan's, and pixels and text stay in the page.
 
 afterEach(() => {

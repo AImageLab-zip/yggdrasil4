@@ -809,7 +809,7 @@ function VolumeViews({
               },
               patient: true,
               volume: () => geometry,
-              // Probes and ROI statistics read the volume shown, every smallest spacing (WP-83).
+              // Probes and ROI statistics read the volume shown, every smallest spacing.
               values: () => ({
                 unit: shown.modality === "CT" ? "HU" : "1",
                 world: {
@@ -1030,7 +1030,7 @@ function VolumeViews({
   useShortcut(shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")));
   useShortcut(shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom")));
   useShortcut(shortcut("reset", "r", intl.formatMessage(messages.reset), resetView));
-  // While the selected shape is on screen with no tool armed, the arrow keys move it (WP-59).
+  // While the selected shape is on screen with no tool armed, the arrow keys move it.
   useShortcut(
     editingShape
       ? null

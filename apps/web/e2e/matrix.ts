@@ -1,5 +1,5 @@
 /**
- * The decode matrix (WP-69): synthetic, generated files for every transfer syntax and photometric
+ * The decode matrix: synthetic, generated files for every transfer syntax and photometric
  * interpretation the viewer's DICOM loader decodes, multi-frame instances, PNG and JPEG pictures
  * of each kind the picture decoder meets, and every EXIF orientation. Each fixture knows a few of
  * its pixel values, which `decode-matrix.spec.ts` reads back from the decoded image.

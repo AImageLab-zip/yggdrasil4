@@ -22,7 +22,7 @@ def test_models_match_the_migrated_schema(settings: Settings) -> None:
 
 
 def test_0015_reports_stored_addresses_the_grammar_refuses(settings: Settings) -> None:
-    """WP-44 (L13): the upgrade lists rows whose address is not plain local@domain."""
+    """Review finding L13: the upgrade lists rows whose address is not plain local@domain."""
     module = importlib.import_module(
         "ygg_api.migrations.versions.0015_otp_guards_and_address_check"
     )

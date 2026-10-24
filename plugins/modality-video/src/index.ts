@@ -7,7 +7,7 @@ import descriptor from "../descriptor.json" with { type: "json" };
 import { VIDEO_INGEST } from "./ingest.ts";
 
 /**
- * `ygg.video@1`: endoscopy, laparoscopy and surgical videos from MP4 and WebM (spec §5, WP-87).
+ * `ygg.video@1`: endoscopy, laparoscopy and surgical videos from MP4 and WebM (spec §5).
  * The player is the stack viewer showing the video's frames, decoded with WebCodecs.
  */
 export const video: ModalityPlugin = {

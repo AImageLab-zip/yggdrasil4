@@ -8,7 +8,7 @@ const messages = defineMessages({
   unavailable: { id: "guidelines.exampleUnavailable", defaultMessage: "Example unavailable" },
 });
 
-/** An example image of a guideline card (WP-94), decrypted and drawn in page memory. */
+/** An example image of a guideline card, decrypted and drawn in page memory. */
 export function ExampleImage({
   projectId,
   assetId,

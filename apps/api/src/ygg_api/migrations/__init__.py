@@ -1,6 +1,6 @@
 """Alembic migrations of the API database.
 
-History is linear: one head, one migration per work package that needs one, and a migration
+History is linear: one head, one migration per change that needs one, and a migration
 that has reached ``main`` is never edited. Create one from the repository root with
 ``uv run alembic revision --autogenerate --rev-id NNNN -m "summary"``.
 """

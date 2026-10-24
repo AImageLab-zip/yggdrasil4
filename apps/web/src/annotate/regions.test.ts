@@ -56,7 +56,7 @@ const state = (info: SlotState["info"], value: unknown, id: string): SlotState =
   saving: false,
 });
 
-it("reads an asset-level condition on the shape's own image, not the panel's (WP-106)", () => {
+it("reads an asset-level condition on the shape's own image, not the panel's", () => {
   const withContrast = "img-1";
   const without = "img-2";
   const box = {

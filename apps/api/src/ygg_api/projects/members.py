@@ -335,7 +335,7 @@ async def admit(
     them: admits an invitee, or records a confirmed key change of a member.
 
     The account row is locked, as an identity reset locks it, so a reset and an admission
-    never interleave (WP-40): a reset that commits first leaves no keys to bind (409
+    never interleave: a reset that commits first leaves no keys to bind (409
     `no-identity`), and one that waits turns the new membership into `awaiting_key`."""
     project = access.project
     membership, user = await _member(db, project, user_id, lock=True)

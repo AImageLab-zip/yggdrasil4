@@ -1,5 +1,5 @@
 /**
- * The interface language (WP-80): the browser's language until the account chooses one; the
+ * The interface language: the browser's language until the account chooses one; the
  * account's choice follows it across reloads and to its other browsers.
  */
 import { expect, test } from "@playwright/test";

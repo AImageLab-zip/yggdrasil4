@@ -75,7 +75,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: make seed && make seed
 
-  # The same tests against another S3 implementation (WP-76): SeaweedFS instead of RustFS, as a
+  # The same tests against another S3 implementation: SeaweedFS instead of RustFS, as a
   # self-hoster's external S3 service would be (install guide, "External S3"). Provider
   # differences are recorded in docs/architecture.md §8.
   s3-compat:

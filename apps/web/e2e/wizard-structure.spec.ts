@@ -256,7 +256,7 @@ test("the workspace preview follows the draft, on sample images only", async ({ 
   await expect(panel.locator('[data-guide="preview-task-tumour"]')).toBeVisible();
   await expectNoViolations(page);
 
-  // Plugins declare their own samples (WP-106): a mesh and a signal recording.
+  // Plugins declare their own samples: a mesh and a signal recording.
   await goToStep(page, "modalities", "Modalities");
   const teeth = await addModality(page, "Surface mesh");
   await teeth.getByRole("textbox", { name: "Display name" }).fill("Teeth");

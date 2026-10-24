@@ -14,7 +14,7 @@ test("email code sign-in and sign-out", async ({ page }) => {
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await expect(page).toHaveURL("/");
-  // The signed-in app's footer links the terms of use and the privacy notice (WP-54).
+  // The signed-in app's footer links the terms of use and the privacy notice.
   await expectLegalLinks(page.locator("footer"));
 
   await page.getByRole("button", { name: email }).click();

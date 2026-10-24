@@ -163,7 +163,7 @@ test("the public request form", async ({ page }) => {
   await page.goto("/request");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.getByRole("textbox", { name: "Email" }).fill("someone@example.org");
-  // The API names the landing site's legal texts (YGG_SITE_URL, passed by compose; WP-54).
+  // The API names the landing site's legal texts (YGG_SITE_URL, passed by compose).
   const terms = page.locator('[data-guide="request-terms"] [data-guide="legal-terms"]');
   await expect(terms).toHaveAttribute("href", `${smoke.siteUrl}/terms/`);
   expect(violations, "CSP violations").toEqual([]);

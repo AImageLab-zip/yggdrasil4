@@ -1,5 +1,5 @@
 /**
- * The review's pixel tools (spec §7 step 4, WP-93), the parts without a page: what OCR found and
+ * The review's pixel tools (spec §7 step 4), the parts without a page: what OCR found and
  * the masks drawn from it. Pixels and recognized text stay on the device, in memory.
  */
 import type { PixelMask } from "@yggdrasil/plugin-api";

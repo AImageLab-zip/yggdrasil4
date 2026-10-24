@@ -1,5 +1,5 @@
 /**
- * A project's Snapshots page (WP-96, spec §14), for admins only: make a dataset snapshot (a
+ * A project's Snapshots page (spec §14), for admins only: make a dataset snapshot (a
  * frozen release, consensus applied when asked, every annotation at its revision), list the
  * snapshots with their signature checked, export one, and compare two. Members without
  * `data.export` get the not-found page, as the server refuses them.

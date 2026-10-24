@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * JPEG Baseline colour DICOM decodes in the codec worker, never through a Blob or a `data:` URL
- * (WP-38, review finding M8; architecture §4.7). The DICOM image loader's own branch for these
+ * (review finding M8; architecture §4.7). The DICOM image loader's own branch for these
  * frames draws them with an `<img>` from a `data:` URL made of a Blob; the patch in
  * `patches/@cornerstonejs__dicom-image-loader*.patch` sends them to the worker like every other
  * transfer syntax.

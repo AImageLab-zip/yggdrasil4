@@ -1,5 +1,5 @@
 /**
- * Dictation on a free-text task (WP-92, spec §6, §12): when a transcription processor is bound to
+ * Dictation on a free-text task (spec §6, §12): when a transcription processor is bound to
  * the task, the reader opens a session, holds "Hold to talk" (pointer, touch, or Space and Enter
  * on the focused button) and sees the text heard so far while speaking; releasing gives the final
  * text as a proposal they keep (appended to the answer, autosaved) or discard. Before anything is

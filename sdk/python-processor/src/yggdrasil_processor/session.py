@@ -1,4 +1,4 @@
-"""Interactive sessions (WP-86, ``specs/processor/api-v1.md`` §6): ``ygg-processor serve``.
+"""Interactive sessions (``specs/processor/api-v1.md`` §6): ``ygg-processor serve``.
 
 An interactive processor answers a member while they work. Each session is a job: the runner
 claims it, verifies its statement and opens its inputs as for any job, then connects to the
@@ -23,7 +23,7 @@ a coroutine function), one message at a time, in order::
 The ``segment`` mode's messages (``prompt``, ``mask``, ``error``) have helpers here:
 :class:`Prompt`, :func:`mask_message`, :func:`encode_mask` and :func:`decode_mask`.
 
-The ``transcribe`` mode (WP-92: live dictation) has :class:`AudioChunk`, :func:`partial_message`,
+The ``transcribe`` mode (live dictation) has :class:`AudioChunk`, :func:`partial_message`,
 :func:`final_message` and, for most processors, :func:`transcription_handler`, which gathers each
 utterance's audio and calls a function with it: often enough for partial text while the member
 speaks, and once more for the final text when they release push-to-talk::

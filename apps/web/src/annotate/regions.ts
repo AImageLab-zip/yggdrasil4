@@ -1,5 +1,5 @@
 /**
- * Region-level answers (spec §6, WP-55): tasks whose `regionOf` names a geometry or labelmap task
+ * Region-level answers (spec §6): tasks whose `regionOf` names a geometry or labelmap task
  * annotate the reader's shapes and masks. Their slots target the parent annotation
  * (`{kind: "annotation", id}`); a parent's required region tasks count toward its section's
  * completion, and a shape still missing one is marked in the shape list and the viewer.
@@ -50,7 +50,7 @@ export function isRegionField(task: Task, registry: PluginRegistry): boolean {
 /**
  * Whether a type's answer is a file (a mask, attached files) rather than a value a form control
  * holds. Not every type that references assets: a free-text answer may list its dictation
- * recordings (WP-92) and is still typed in a field.
+ * recordings and is still typed in a field.
  */
 export function holdsFiles(type: { readonly id: string; readonly labelmap?: unknown }): boolean {
   return type.labelmap !== undefined || type.id.startsWith("ygg.attachment.");
@@ -80,7 +80,7 @@ export type RegionOf = Pick<RegionParent, "id" | "targetId" | "targetKind">;
 /**
  * The region answers' context: the open item's path, down to the parent annotation. A parent on
  * an image puts that image in the path, so an asset-level condition reads the shape's own image,
- * not the one the panel shows (WP-106).
+ * not the one the panel shows.
  */
 export const regionContext = (context: FieldContext, parent: RegionOf): FieldContext => ({
   ...context,

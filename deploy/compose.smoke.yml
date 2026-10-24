@@ -26,7 +26,7 @@ services:
       client:
         ipv4_address: ${YGG_SMOKE_CADDY_CLIENT_IP:-172.30.38.10}
 
-  # WP-44 (review finding L14): signs in from `client` and prints the network the API recorded
+  # Review finding L14: signs in from `client` and prints the network the API recorded
   # (deploy/smoke-client-address.py). Run by smoke.sh only.
   client-probe:
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}

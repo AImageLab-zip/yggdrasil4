@@ -108,7 +108,7 @@ describe("generated tours", () => {
     expect(lines.filter((line) => line.startsWith("shape-label-"))).toEqual([
       "shape-label-y (in task-b) | B | Pick Y, then click the image (P).",
     ]);
-    // Then how to change shapes without dragging (WP-59).
+    // Then how to change shapes without dragging.
     expect(lines.filter((line) => line.startsWith("shape-labels"))).toEqual([
       "shape-labels (in task-b) | B | To change a shape, select it: click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
     ]);
@@ -162,7 +162,7 @@ describe("generated tours", () => {
     );
   });
 
-  it("tell coded terms and attachments how their controls work (WP-84)", () => {
+  it("tell coded terms and attachments how their controls work", () => {
     const tasks = [
       { id: "code", name: "Code", type: "ygg.ontology.term@1", level: "series", modality: "mri" },
       { id: "file", name: "File", type: "ygg.attachment.file@1", level: "study" },
@@ -177,7 +177,7 @@ describe("generated tours", () => {
     );
   });
 
-  it("tell video tasks how to mark frames and which frames they annotate (WP-87)", () => {
+  it("tell video tasks how to mark frames and which frames they annotate", () => {
     const labels = [{ id: "a", name: "Cutting", color: "#E5484D" }];
     const tasks = [
       {
@@ -243,7 +243,7 @@ describe("generated tours", () => {
     expect(taskSteps(task as never, { ...options, manifest: brain })).toEqual([]);
   });
 
-  it("say how AI assist works on tasks bound to an interactive processor (WP-86)", () => {
+  it("say how AI assist works on tasks bound to an interactive processor", () => {
     const tasks = [
       {
         id: "seg",
@@ -284,7 +284,7 @@ describe("generated tours", () => {
     }
   });
 
-  it("say how dictation works on free-text tasks bound to a transcription processor (WP-92)", () => {
+  it("say how dictation works on free-text tasks bound to a transcription processor", () => {
     const task = {
       id: "caption",
       name: "Caption",

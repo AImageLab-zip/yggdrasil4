@@ -135,7 +135,7 @@ const bandMessage = defineMessage<{ rows: number }>({
     "Check the {rows, plural, one {pixel row} other {# pixel rows}} above the scan region first.",
 });
 
-/** The bounds of an image's calibrated regions together, and the image's size (WP-89). */
+/** The bounds of an image's calibrated regions together, and the image's size. */
 interface ScanLayout {
   readonly count: number;
   readonly left: number;
@@ -166,7 +166,7 @@ function scanLayouts(assets: readonly AssetReview[]): ScanLayout[] {
 }
 
 /**
- * Where an ultrasound image's burned-in text likely is (WP-89): outside the regions the scanner
+ * Where an ultrasound image's burned-in text likely is: outside the regions the scanner
  * calibrated, drawn as a sketch of the frame (the band outside shaded) with the bounds in words.
  */
 function ScanHints({ assets }: { readonly assets: readonly AssetReview[] }) {
@@ -274,7 +274,7 @@ function FileChanges({ assets }: { readonly assets: readonly AssetReview[] }) {
   );
 }
 
-/** What the pixel tools need from the page (WP-93): previews and text finding. */
+/** What the pixel tools need from the page: previews and text finding. */
 export interface PixelServices {
   readonly preview: (series: PlanSeries, index: number) => Promise<PixelPreview>;
   readonly findText: (preview: PixelPreview) => Promise<TextBox[]>;

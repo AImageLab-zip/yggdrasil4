@@ -1,5 +1,5 @@
 /**
- * A new dataset snapshot (WP-96): its name and notes, whether the recorded consensus replaces
+ * A new dataset snapshot: its name and notes, whether the recorded consensus replaces
  * the readers' annotations it combines, and which statuses it takes. The form autosaves to the
  * device draft (`form.ts`); making the snapshot works out every object of the project, seals the
  * name and notes, posts the entries and signs the statement (`api.ts`).

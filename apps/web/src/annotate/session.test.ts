@@ -441,7 +441,7 @@ describe("submit", () => {
   });
 });
 
-describe("withdraw (WP-62)", () => {
+describe("withdraw", () => {
   it("deletes drafts on the server and the device, and leaves submitted work", async () => {
     const other: SlotInfo = { ...info, taskId: "notes", taskRef: "notes@1" };
     const otherKey = slotKey("notes", info.target.id);
@@ -488,7 +488,7 @@ it("encodes drafts and compares values structurally", () => {
     savedAt: "2026-10-04T10:00:00.000Z",
   };
   expect(decodeDraft(draft.id, encodeDraft(draft))).toEqual(draft);
-  // A video frame's mask's draft names its frame (WP-87).
+  // A video frame's mask's draft names its frame.
   const framed = { ...draft, frame: 12 };
   expect(decodeDraft(draft.id, encodeDraft(framed))).toEqual(framed);
   expect(decodeDraft(draft.id, encodeDraft({ ...draft, frame: -1 }))).toEqual(draft);
@@ -596,7 +596,7 @@ describe("shapes", () => {
   });
 });
 
-describe("region answers (WP-55)", () => {
+describe("region answers", () => {
   const series = { kind: "series" as const, id: uuidv7() };
   const box = (id: string): SlotInfo & { shape: string } => ({
     taskId: "extent",
@@ -694,7 +694,7 @@ describe("region answers (WP-55)", () => {
     ]);
   });
 
-  it("moves to the shape kept after a deletion elsewhere (Keep mine, WP-106)", async () => {
+  it("moves to the shape kept after a deletion elsewhere (Keep mine)", async () => {
     const parent = uuidv7();
     const shape = session.add(box(parent), payload);
     session.load([region(parent)], new Map(), []);
@@ -745,7 +745,7 @@ describe("region answers (WP-55)", () => {
   });
 });
 
-describe("refusals that retrying cannot fix (WP-52)", () => {
+describe("refusals that retrying cannot fix", () => {
   it("does not retry a value the server refused for good, keeps its draft, and discards it on request", async () => {
     session.load([info], new Map(), []);
     backend.create = async () => {
@@ -798,7 +798,7 @@ describe("refusals that retrying cannot fix (WP-52)", () => {
   });
 });
 
-describe("shapes in progress (WP-52)", () => {
+describe("shapes in progress", () => {
   const target = { kind: "series" as const, id: uuidv7() };
   const sketch = (id: string, points: [number, number, number][]) => ({
     id,

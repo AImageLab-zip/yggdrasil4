@@ -527,7 +527,7 @@ class _Run:
         (the lease's, or under a grant the one ``writtenBy`` repeats) and ``content`` (an
         asset's header, an annotation's payload). Anyone can seal a key to the epoch key, the
         server included (YGG1 §2.2, §2.3), and a grant says only that a member passed a key on
-        (``trust.check_written_by``; per-job access since WP-107, threat-model limit 20)."""
+        (``trust.check_written_by``; per-job access too, threat-model limit 20)."""
         check_written_by(self.runner.context.state, obj, output_type, object_id, content, revision)
 
     def check_meta_signature(self, obj: dict[str, Any]) -> None:
@@ -721,7 +721,7 @@ class _Run:
                         obj, "annotation-payload", envelope["id"], sealed, int(envelope["revision"])
                     )
                 else:
-                    # Its author's signature (YGG1 1.7 §6.5; WP-107): the server cannot pass an
+                    # Its author's signature (YGG1 1.7 §6.5): the server cannot pass an
                     # annotation of its own, or another member's, off as this author's.
                     check_member_signature(
                         self.runner.context.state,
@@ -1126,7 +1126,7 @@ class Runner:
             raise ValueError("give a processor function (run) or a session handler (serve)")
         self.function = function
         self.session_handler = session_handler
-        """Serve interactive sessions (WP-86) with this handler instead of running jobs."""
+        """Serve interactive sessions with this handler instead of running jobs."""
         self.connect: Connector = connect or websocket_connect
         self.processor_id = processor_id
         self.keys = keys
@@ -1397,7 +1397,7 @@ class Runner:
         if inspect.isawaitable(result):
             await result
 
-    # --- Interactive sessions (WP-86) ---------------------------------------------------------
+    # --- Interactive sessions ---------------------------------------------------------
 
     async def _serve(self, run: _Run, job: Job, handler: SessionHandler) -> None:
         """Serves the session of ``run``'s job until it ends (`api-v1.md` §6): connects, says

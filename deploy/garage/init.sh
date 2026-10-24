@@ -32,6 +32,6 @@ if ! garage bucket info "$bucket" >/dev/null; then
   garage bucket create "$bucket" >/dev/null
   echo "garage: bucket $bucket created"
 fi
-# Owner rights let the API configure bucket CORS and lifecycle rules (WP-04).
+# Owner rights let the API configure bucket CORS and lifecycle rules.
 garage bucket allow --read --write --owner --key "$key_id" "$bucket" >/dev/null
 echo "garage: ready (bucket $bucket at $YGG_S3_ENDPOINT_URL)"

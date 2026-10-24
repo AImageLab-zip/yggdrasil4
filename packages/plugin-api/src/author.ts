@@ -1,5 +1,5 @@
 /**
- * The authoring kit of catalog plugins (`@yggdrasil/plugin-api/author`, WP-103): what a plugin
+ * The authoring kit of catalog plugins (`@yggdrasil/plugin-api/author`): what a plugin
  * bundles into its own module. It imports no runtime code, so a plugin's bundle stays small; the
  * app's libraries come from the host.
  *

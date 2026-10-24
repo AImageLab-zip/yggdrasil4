@@ -2,7 +2,7 @@ import { deidentifyMesh, readMesh } from "@yggdrasil/deid/mesh";
 import { expect, test } from "vitest";
 import { mesh } from "../src/index.ts";
 
-test("the wizard preview's sample is an STL whose structure is the one ingest records (WP-106)", () => {
+test("the wizard preview's sample is an STL whose structure is the one ingest records", () => {
   const [series] = mesh.previewSamples?.([]) ?? [];
   const [asset] = series?.assets ?? [];
   if (!asset) throw new Error("no sample");

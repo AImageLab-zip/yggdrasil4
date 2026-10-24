@@ -1,4 +1,4 @@
-// Retain Safe Private (WP-72, PS3.15 E.3.10): which private attributes of a data set Table
+// Retain Safe Private (PS3.15 E.3.10): which private attributes of a data set Table
 // E.3.10-1 lists as safe. A private attribute (gggg,bbee) belongs to the block its Private
 // Creator (gggg,00bb) reserves; it is safe only when the table lists that group, creator and
 // element byte, and its value has the listed VR. Values read as UN (implicit VR, where dcmjs does
@@ -76,7 +76,7 @@ function fromUN(element: DicomElement, vr: string): DicomElement | undefined {
   const bytes = element.Value?.find((value) => value instanceof ArrayBuffer);
   if (!bytes) return undefined;
   if (vr === "AT") {
-    // Tags as dcmjs holds them: group and element in one number (WP-106).
+    // Tags as dcmjs holds them: group and element in one number.
     if (bytes.byteLength % 4 !== 0) return undefined;
     const view = new DataView(bytes);
     const values: number[] = [];
@@ -117,7 +117,7 @@ function fromUN(element: DicomElement, vr: string): DicomElement | undefined {
     if (numbers.some((n) => !Number.isFinite(n) || (vr === "IS" && !Number.isInteger(n)))) {
       return undefined;
     }
-    // Kept as the text it was (WP-106): a number would be written again in dcmjs's format.
+    // Kept as the text it was: a number would be written again in dcmjs's format.
     return { vr, Value: parts.map((part) => part.trim()) };
   }
   if (vr === "UI" && parts.some((part) => !/^[0-9.]*$/.test(part.replace(/\0$/, "")))) {

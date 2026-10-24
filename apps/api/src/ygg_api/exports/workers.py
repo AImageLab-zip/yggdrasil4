@@ -69,7 +69,7 @@ class ExportWorkerOut(ProcessorOut):
 
     kind: ProcessorKind
     deployment: Deployment
-    """`external` (run by the institution), or `bundled` (the hosting server's, WP-54e: the
+    """`external` (run by the institution), or `bundled` (the hosting server's: the
     server sets it when the registration names the keys that worker announced)."""
     stale: bool
     """`bundled` only: the hosting server's worker announced other keys since (it lost them),

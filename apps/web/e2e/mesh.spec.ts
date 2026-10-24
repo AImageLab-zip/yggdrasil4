@@ -1,5 +1,5 @@
 /**
- * Surface meshes (WP-90), on a synthetic UV sphere (`scripts/seed/synthetic.ts` `sphereStl`: 20 mm
+ * Surface meshes, on a synthetic UV sphere (`scripts/seed/synthetic.ts` `sphereStl`: 20 mm
  * around (5, −3, 12), a scanner's text with a patient's name in its binary STL header):
  *
  * - uploaded through the real ingest: a point cloud beside it is refused with its message, the

@@ -1,4 +1,4 @@
-# The development OpenTelemetry Collector (WP-101; compose.dev.yml, profile `otel`): OTLP/HTTP on
+# The development OpenTelemetry Collector (compose.dev.yml, profile `otel`): OTLP/HTTP on
 # 127.0.0.1:4318, every span and metric printed to its log (`docker compose -f
 # deploy/compose.dev.yml --profile otel logs -f otel-collector`). Point the API at it with
 # YGG_OTEL_ENDPOINT=http://127.0.0.1:4318, the export worker with OTEL_EXPORTER_OTLP_ENDPOINT.

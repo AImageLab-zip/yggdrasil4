@@ -6,7 +6,7 @@
  *
  * Once a version is published the steps show it read-only, until the admin edits it: the next
  * version's draft starts from the published text (names opened) and is published as version n+1
- * after the orphan checks (WP-16b).
+ * after the orphan checks.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";

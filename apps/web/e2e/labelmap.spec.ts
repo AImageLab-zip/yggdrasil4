@@ -1,5 +1,5 @@
 /**
- * Labelmap segmentation (WP-28), on the orientation phantom uploaded through the real ingest and
+ * Labelmap segmentation, on the orientation phantom uploaded through the real ingest and
  * shown in MPR under the strict Content Security Policy:
  *
  * - the threshold brush paints the right marker on the axial slice through its centre; undo and
@@ -421,7 +421,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
   const tumour = page.locator('[data-guide="task-tumour"]');
 
   await test.step("the series has the single-frame phantom's geometry, from the frames' positions", async () => {
-    // Written by the uploading client (WP-31), for processors.
+    // Written by the uploading client, for processors.
     const { geometry } = (await project.seriesMeta(seriesId)) as { geometry?: unknown };
     expect(geometry).toEqual({
       dimensions: [64, 64, 32],

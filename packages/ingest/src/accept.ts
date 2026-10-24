@@ -30,11 +30,11 @@ export interface IngestConfig {
   readonly dicomModalities: readonly string[];
   /**
    * Pixel risk flags the plugin adds to series of other formats, besides the format's own: a cine
-   * loop's MP4 is flagged `ultrasound` as well as `video` (WP-89).
+   * loop's MP4 is flagged `ultrasound` as well as `video`.
    */
   readonly fileRiskFlags?: Partial<Readonly<Record<FileFormat, readonly string[]>>>;
   /**
-   * Each DICOM instance is a series of its own (WP-91): a waveform instance is one recording,
+   * Each DICOM instance is a series of its own: a waveform instance is one recording,
    * and a series is one recording.
    */
   readonly seriesPerInstance?: boolean;
@@ -53,9 +53,9 @@ export const isDicom = (head: Uint8Array) => ascii(head, 128, 4) === "DICM";
 export const isPng = (head: Uint8Array) => startsWith(head, PNG);
 export const isJpeg = (head: Uint8Array) => startsWith(head, [0xff, 0xd8, 0xff]);
 export const isGzip = (head: Uint8Array) => startsWith(head, [0x1f, 0x8b]);
-/** Brands of HEVC-coded HEIF still images (WP-93); AVIF and image sequences are not among them. */
+/** Brands of HEVC-coded HEIF still images; AVIF and image sequences are not among them. */
 const HEIC_BRANDS = new Set(["heic", "heix", "heim", "heis"]);
-/** Brands of HEIF and AVIF images and image sequences: pictures, not videos (WP-93). */
+/** Brands of HEIF and AVIF images and image sequences: pictures, not videos. */
 const HEIF_BRANDS = new Set([
   ...HEIC_BRANDS,
   "mif1",
@@ -77,7 +77,7 @@ function ftypBrands(head: Uint8Array): string[] {
   return brands;
 }
 
-/** A HEIC still image: a file type box naming a HEIC brand, major or compatible (WP-93). */
+/** A HEIC still image: a file type box naming a HEIC brand, major or compatible. */
 export const isHeic = (head: Uint8Array) =>
   ftypBrands(head).some((brand) => HEIC_BRANDS.has(brand));
 
@@ -94,24 +94,24 @@ export function isMp4({ head, name }: FileProbe): boolean {
 }
 /** A WebM or Matroska file: the EBML magic number. */
 export const isWebm = (head: Uint8Array) => startsWith(head, [0x1a, 0x45, 0xdf, 0xa3]);
-/** A TIFF or BigTIFF file, either byte order (whole-slide images, WP-88). */
+/** A TIFF or BigTIFF file, either byte order (whole-slide images). */
 export const isTiff = (head: Uint8Array) =>
   startsWith(head, [0x49, 0x49, 0x2a, 0x00]) ||
   startsWith(head, [0x4d, 0x4d, 0x00, 0x2a]) ||
   startsWith(head, [0x49, 0x49, 0x2b, 0x00]) ||
   startsWith(head, [0x4d, 0x4d, 0x00, 0x2b]);
-/** A PLY mesh: its magic line (WP-90). */
+/** A PLY mesh: its magic line. */
 export const isPly = (head: Uint8Array) =>
   ascii(head, 0, 4) === "ply\n" || ascii(head, 0, 5) === "ply\r\n";
-/** An STL mesh, binary or ASCII, by its name: binary STL has no signature (WP-90). */
+/** An STL mesh, binary or ASCII, by its name: binary STL has no signature. */
 export const isStl = (name: string) => /\.stl$/i.test(name);
-/** A Wavefront OBJ mesh, by its name: OBJ is text with no signature (WP-90). */
+/** A Wavefront OBJ mesh, by its name: OBJ is text with no signature. */
 export const isObj = (name: string) => /\.obj$/i.test(name);
-/** An EDF or EDF+ file (`0` and seven spaces), or BDF (0xFF `BIOSEMI`) (WP-91). */
+/** An EDF or EDF+ file (`0` and seven spaces), or BDF (0xFF `BIOSEMI`). */
 export const isEdf = (head: Uint8Array) =>
   ascii(head, 0, 8) === "0       " ||
   startsWith(head, [0xff, 0x42, 0x49, 0x4f, 0x53, 0x45, 0x4d, 0x49]);
-/** A WFDB record's header, by its name: WFDB headers are text with no signature (WP-91). */
+/** A WFDB record's header, by its name: WFDB headers are text with no signature. */
 export const isWfdbHeader = (name: string) => /\.hea$/i.test(name);
 /** A WFDB signal file, by its name: its header names it, so the ingest worker pairs them. */
 export const isWfdbData = (name: string) => /\.dat$/i.test(name);
@@ -121,7 +121,7 @@ export const isNrrd = (head: Uint8Array) => ascii(head, 0, 7) === "NRRD000";
 /**
  * A single-file NIfTI-1 or NIfTI-2 (either byte order), or a gzipped `.nii.gz` by its name; or
  * either file of a two-file pair: the header (`.hdr`, by its magic, or `.hdr.gz` by name) and the
- * voxels (`.img`, `.img.gz`, by name), which the ingest worker pairs (WP-68).
+ * voxels (`.img`, `.img.gz`, by name), which the ingest worker pairs.
  */
 export function isNifti(probe: FileProbe): boolean {
   return niftiKind(probe) !== undefined;
@@ -163,7 +163,7 @@ export const isDicomName = (name: string) => /\.(?:dcm|dicom|dic)$/i.test(name);
 /**
  * The Modality of a DICOM file from its first bytes: the value, null when the data set has none,
  * or undefined when the bytes do not tell (a deflated data set, one whose elements before
- * Modality do not fit in them, or not DICOM). Files without the Part 10 preamble count (WP-70).
+ * Modality do not fit in them, or not DICOM). Files without the Part 10 preamble count.
  */
 export function dicomModality(head: Uint8Array, size = head.length): string | null | undefined {
   const layout = dicomLayout(head, size);

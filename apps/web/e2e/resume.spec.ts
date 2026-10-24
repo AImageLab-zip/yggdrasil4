@@ -4,7 +4,7 @@ import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
 import { FreshProject } from "./fresh.ts";
 import { signInWithDevice, unlockHere } from "./helpers.ts";
 
-// Ingest resume (WP-71): an upload stopped by a reload or a crashed tab is kept in the encrypted
+// Ingest resume: an upload stopped by a reload or a crashed tab is kept in the encrypted
 // draft store; picking the same files again continues it, with no new series and only the
 // assets missing on the server uploaded.
 
@@ -154,7 +154,7 @@ for (const how of ["reload", "crash"] as const) {
     ).filter((asset) => asset.state === "complete" && !asset.deletedAt).length;
     expect(completeBefore).toBeGreaterThan(0);
     expect(completeBefore).toBeLessThan(TOTAL);
-    // Each series also gets a thumbnail (WP-94), one PUT of its own once the series is done.
+    // Each series also gets a thumbnail, one PUT of its own once the series is done.
     const thumbnails = async () =>
       (
         (
@@ -196,7 +196,7 @@ for (const how of ["reload", "crash"] as const) {
   });
 }
 
-test("a re-upload without the kept upload goes into the series the server holds (WP-106)", async ({
+test("a re-upload without the kept upload goes into the series the server holds", async ({
   context,
   page,
 }, testInfo) => {

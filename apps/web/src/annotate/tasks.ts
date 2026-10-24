@@ -4,7 +4,7 @@
  * asset-level tasks only for the series' modality entry. A task of a built-in type withdrawn since
  * (relations, #172), which a later manifest may keep (#180), is left out: nobody can answer it.
  * Region-level tasks annotate what a
- * reader draws (WP-55): a section lists those of the shapes and masks it is asked to show (the
+ * reader draws: a section lists those of the shapes and masks it is asked to show (the
  * selected shape, saved masks) under them, and every shape and mask of the reader's has their slots.
  *
  * Geometry tasks (types with a `shape`) have one slot per shape the reader drew, from the server
@@ -47,7 +47,7 @@ export interface Section {
   /** The region-level tasks of the shapes and masks shown on this target. */
   readonly regions?: readonly RegionSection[];
   /**
-   * Tasks whose masks are masks of single video frames (WP-87), with the annotated frame the
+   * Tasks whose masks are masks of single video frames, with the annotated frame the
    * player is on (null: none). Their slot on screen is that frame's.
    */
   readonly frames?: ReadonlyMap<string, number | null>;
@@ -177,7 +177,7 @@ export function slotsOf(
   );
 }
 
-/** A video frame's mask of the reader's: its task, target and frame (WP-87). */
+/** A video frame's mask of the reader's: its task, target and frame. */
 export interface FrameRef {
   readonly taskId: string;
   readonly targetId: string;
@@ -185,7 +185,7 @@ export interface FrameRef {
 }
 
 /**
- * The slots of the sections' video frame mask tasks (WP-87): one per frame the reader has a mask
+ * The slots of the sections' video frame mask tasks: one per frame the reader has a mask
  * of, on the server or kept on this device (`frames`).
  */
 export function frameSlotsOf(

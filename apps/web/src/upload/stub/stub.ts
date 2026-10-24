@@ -1,7 +1,7 @@
 /**
- * A stub modality ingest for tests (WP-21): it exercises the ingest seam end to end without
+ * A stub modality ingest for tests: it exercises the ingest seam end to end without
  * parsing a real format. Builds with `VITE_YGG_STUB_INGEST=1` (the E2E web server) put it in
- * front of the built-in plugins' real ingest (WP-22): stub files go to the stub, others to the
+ * front of the built-in plugins' real ingest: stub files go to the stub, others to the
  * plugin.
  *
  * A stub file is `YGG-STUB 1`, a newline, a JSON header line, then the payload:

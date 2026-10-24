@@ -9,7 +9,7 @@ import { FreshProject, openRowMeta } from "./fresh.ts";
 import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { openSeries } from "./phantom.ts";
 
-// Real ingest (WP-22): synthetic DICOM MR studies go through the volume plugin's ingest worker,
+// Real ingest: synthetic DICOM MR studies go through the volume plugin's ingest worker,
 // are grouped, assigned to sequences and timepoints, reviewed and uploaded.
 
 const SEQUENCES = [

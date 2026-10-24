@@ -1,6 +1,6 @@
 /**
- * The volume plugin's sample for the wizard's workspace preview (spec §11, WP-73; declared by the
- * plugin since WP-106): a synthetic head as a NIfTI-1 volume per MR-like sequence, made in the
+ * The volume plugin's sample for the wizard's workspace preview (spec §11; declared by the
+ * plugin): a synthetic head as a NIfTI-1 volume per MR-like sequence, made in the
  * page. Nothing here comes from a patient.
  */
 import type { PreviewSequence, PreviewSeries } from "@yggdrasil/plugin-api";

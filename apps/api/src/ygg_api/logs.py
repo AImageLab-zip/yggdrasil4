@@ -52,7 +52,7 @@ class JsonFormatter(logging.Formatter):
             entry["request_id"] = request_id
         span = trace.get_current_span().get_span_context()
         if span.is_valid:
-            # Correlates the line with its trace (WP-101), when telemetry export is on.
+            # Correlates the line with its trace, when telemetry export is on.
             entry["trace_id"] = trace.format_trace_id(span.trace_id)
         entry.update({k: v for k, v in vars(record).items() if k not in _RECORD_FIELDS})
         if record.exc_info:
@@ -110,7 +110,7 @@ class RequestIdMiddleware:
             nonlocal status, trace_id
             if message["type"] == "http.response.start":
                 status = message["status"]
-                # The request's span is current here, not once the app returned (WP-107): the
+                # The request's span is current here, not once the app returned: the
                 # access line carries its trace ID like the request's other lines.
                 context = trace.get_current_span().get_span_context()
                 if context.is_valid:

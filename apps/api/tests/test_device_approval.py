@@ -1,4 +1,4 @@
-"""Starting over and device approval (WP-108, specs/ygg1 §10, §11.6)."""
+"""Starting over and device approval (specs/ygg1 §10, §11.6)."""
 
 import base64
 import hashlib

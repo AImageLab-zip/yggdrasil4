@@ -1,4 +1,4 @@
-"""``ygg-export-worker bundled``: the hosting server's export worker (WP-54e; specs/export/api-v1.md
+"""``ygg-export-worker bundled``: the hosting server's export worker (specs/export/api-v1.md
 §7, architecture §18).
 
 One identity for the whole instance: on its first start the worker makes its keys in its state

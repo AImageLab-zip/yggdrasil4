@@ -1,5 +1,5 @@
 /**
- * EDF and BDF recordings (WP-91): the European Data Format (EDF, EDF+) and BioSemi's 24-bit
+ * EDF and BDF recordings: the European Data Format (EDF, EDF+) and BioSemi's 24-bit
  * variant (BDF, BDF+), read for viewers and de-identified for upload, never converted.
  *
  * A file is a 256-byte header, 256 bytes per signal, then data records of a fixed duration, each

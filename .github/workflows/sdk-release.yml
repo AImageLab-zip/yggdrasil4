@@ -1,6 +1,6 @@
 name: sdk-release
 
-# The processor SDK (`yggdrasil-processor`, sdk/python-processor) on PyPI (WP-64). A tag
+# The processor SDK (`yggdrasil-processor`, sdk/python-processor) on PyPI. A tag
 # `sdk-vX.Y.Z` builds and publishes it:
 #
 # 1. the package version is set from the tag (`__version__` reads the installed metadata);

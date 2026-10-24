@@ -8,7 +8,7 @@
   "properties": {
     "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
     "recordings": {
-      "description": "Since 1.18.0 (WP-92): the recordings of the dictations the reader kept, in order, on a task whose `voice` is `transcript-and-audio`. Each is an encrypted derived asset (format `attachment`), filed under the target as attachments are.",
+      "description": "Since 1.18.0: the recordings of the dictations the reader kept, in order, on a task whose `voice` is `transcript-and-audio`. Each is an encrypted derived asset (format `attachment`), filed under the target as attachments are.",
       "type": "array",
       "minItems": 1,
       "maxItems": 50,

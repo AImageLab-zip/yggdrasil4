@@ -1,5 +1,5 @@
 /**
- * Example images of label guidelines (WP-94, spec §11 step 5, §12): a project admin picks a PNG
+ * Example images of label guidelines (spec §11 step 5, §12): a project admin picks a PNG
  * or JPEG picture, which is de-identified as uploads are (metadata removed, pixels as they are,
  * never converted), encrypted on this device and stored as an asset of role `example`, the
  * project's own; the manifest then names its ID on the option, level or label.

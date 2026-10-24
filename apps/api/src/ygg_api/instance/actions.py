@@ -10,7 +10,7 @@ site contacts, the project secrets, the signed log and the memberships. Without 
 one can open the epoch keys any more, so the objects left in storage are unreadable at once;
 `purge.purge_project` then deletes them in the background (and the daily reconciler,
 `purge.reconcile_storage`, whatever a purge that gave up left). The same transaction deletes the
-project's invitation emails still queued or kept in the job table (WP-40). The audit chains
+project's invitation emails still queued or kept in the job table. The audit chains
 stay: events have no foreign key, and their encrypted reasons are now ciphertext nobody can
 open.
 """
@@ -132,7 +132,7 @@ async def delete_project(
         instance=True,
     )
     await db.execute(delete(Project).where(Project.id == project.id))
-    # Its queued emails go too (WP-40): nothing announces a project that no longer exists, and
+    # Its queued emails go too: nothing announces a project that no longer exists, and
     # the finished ones would keep addresses and the title in the queue for days. A job being
     # sent right now finds the project gone and sends nothing.
     await db.execute(
