@@ -785,6 +785,65 @@ describe("refusals that retrying cannot fix", () => {
     expect(state()).toMatchObject({ dirty: false, stuck: undefined, error: undefined });
   });
 
+  it("stays refused across edits, and never sends a refused value again unasked", async () => {
+    session.load([info], new Map(), []);
+    const bodies: string[] = [];
+    const create = backend.create.bind(backend);
+    let refuse = true;
+    backend.create = async (...args) => {
+      bodies.push(JSON.stringify(args[2]));
+      if (refuse) throw new SaveError("invalid-payload", "422", true);
+      return create(...args);
+    };
+    const seen: (boolean | undefined)[] = [];
+    session.subscribe(() => seen.push(session.get(KEY)?.stuck));
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state()).toMatchObject({ stuck: true, error: "invalid-payload" });
+    seen.length = 0;
+
+    // Edits back and forth: the refusal stays listed throughout; the refused body is not sent
+    // again, a different one is (and is refused too).
+    session.change(KEY, { choice: "normal" });
+    expect(state()).toMatchObject({ stuck: true, error: "invalid-payload" });
+    await vi.advanceTimersByTimeAsync(150);
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    await session.flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen.every((stuck) => stuck === true)).toBe(true);
+    expect(state()).toMatchObject({ stuck: true, error: "invalid-payload", dirty: true });
+    expect(bodies).toEqual([
+      JSON.stringify({ choice: "lesion" }),
+      JSON.stringify({ choice: "normal" }),
+      JSON.stringify({ choice: "lesion" }),
+    ]);
+    // Refused once more as it stands: still listed, nothing sent.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(bodies).toHaveLength(3);
+
+    // The reader retries it as it stands, once the server would take it.
+    refuse = false;
+    await session.retry(KEY);
+    expect(bodies).toHaveLength(4);
+    expect(state()).toMatchObject({ dirty: false, stuck: undefined, error: undefined });
+  });
+
+  it("a retry the server refuses again stays listed", async () => {
+    session.load([info], new Map(), []);
+    let calls = 0;
+    backend.create = async () => {
+      calls++;
+      throw new SaveError("invalid-payload", "422", true);
+    };
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    await session.retry(KEY);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toBe(2);
+    expect(state()).toMatchObject({ stuck: true, error: "invalid-payload", dirty: true });
+  });
+
   it("sends a save waiting for a retry at once when the connection comes back", async () => {
     session.load([info], new Map(), []);
     backend.offline = true;

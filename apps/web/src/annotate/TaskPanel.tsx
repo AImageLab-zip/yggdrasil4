@@ -868,6 +868,8 @@ export function TaskPanel({
           target,
           reason: { kind: "refused", code: state.error },
           text: JSON.stringify(state.value ?? null),
+          retry: () => void session.retry(key),
+          busy: state.saving,
           discard: () => session.discard(key),
           ...(!here && { open: openOf(target) }),
         });

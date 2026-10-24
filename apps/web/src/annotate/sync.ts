@@ -25,6 +25,7 @@ import {
   type LocalDraft,
   type ServerAnnotation,
   type SlotInfo,
+  sameValue,
 } from "./session.ts";
 
 export type DraftProblem =
@@ -45,6 +46,27 @@ export type DraftProblem =
       /** What the draft holds, as text the reader may copy (answers and shapes). */
       readonly text?: string;
     };
+
+/** A problem's identity while it is listed: its store and draft. */
+export const problemKey = (problem: DraftProblem): string => `${problem.store}|${problem.id}`;
+
+/**
+ * The problems a sync found, merged into those listed by key: a problem listed already keeps its
+ * entry (the list does not flicker as syncs run), and the listed array itself is kept when
+ * nothing changed.
+ */
+export function mergeProblems(
+  listed: readonly DraftProblem[],
+  found: readonly DraftProblem[],
+): readonly DraftProblem[] {
+  const before = new Map(listed.map((problem) => [problemKey(problem), problem]));
+  const merged = found.map((problem) => {
+    const kept = before.get(problemKey(problem));
+    return kept && sameValue(kept, problem) ? kept : problem;
+  });
+  const same = merged.length === listed.length && merged.every((p, i) => p === listed[i]);
+  return same ? listed : merged;
+}
 
 /** What the sync reads and deletes on the device, and reads from the server. */
 export interface SyncIo {
@@ -98,6 +120,8 @@ export class DraftSync {
   private running: Promise<void> | null = null;
   private again = false;
   private closed = false;
+  /** Problems discarded while a sync may still have read their draft: not listed again. */
+  private readonly discarded = new Set<string>();
 
   constructor(
     private readonly session: AnnotationSession,
@@ -217,7 +241,7 @@ export class DraftSync {
         savedAt,
       });
     }
-    this.set({ problems });
+    this.list(problems);
     // Oldest first, one at a time, as the session saves them.
     pending.sort((a, b) => a.draft.savedAt.localeCompare(b.draft.savedAt));
     for (const { info, draft } of pending) {
@@ -233,15 +257,30 @@ export class DraftSync {
     }
   }
 
+  /** Lists what a sync found, by key (`mergeProblems`), leaving out drafts discarded meanwhile. */
+  private list(found: readonly DraftProblem[]): void {
+    const keys = new Set(found.map(problemKey));
+    // A discarded draft no sync finds any more is gone for good.
+    for (const key of this.discarded) if (!keys.has(key)) this.discarded.delete(key);
+    const problems = mergeProblems(
+      this.snapshot.problems,
+      found.filter((problem) => !this.discarded.has(problemKey(problem))),
+    );
+    if (problems !== this.snapshot.problems) this.set({ problems });
+  }
+
   /** Forgets a listed draft: deletes it from the device. */
   async discard(problem: DraftProblem): Promise<void> {
-    if (problem.store === "answer") await this.io.deleteAnswer(problem.id);
-    else if (problem.store === "mask") await this.io.deleteMask(problem.id);
-    this.set({
-      problems: this.snapshot.problems.filter(
-        (p) => !(p.id === problem.id && p.store === problem.store),
-      ),
-    });
+    const key = problemKey(problem);
+    this.discarded.add(key);
+    try {
+      if (problem.store === "answer") await this.io.deleteAnswer(problem.id);
+      else if (problem.store === "mask") await this.io.deleteMask(problem.id);
+    } catch (error) {
+      this.discarded.delete(key);
+      throw error;
+    }
+    this.set({ problems: this.snapshot.problems.filter((p) => problemKey(p) !== key) });
   }
 
   // As a keeper of the page's autosave (`../autosave.ts`): it keeps nothing of its own.

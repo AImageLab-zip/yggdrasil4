@@ -148,6 +148,32 @@ describe("background sync", () => {
     session.dispose();
   });
 
+  it("merges problems by key: the list holds still across syncs, and discards stay gone", async () => {
+    const session = new AnnotationSession(backend());
+    const [gone, broken, p] = [uuidv7(), uuidv7(), uuidv7()];
+    const syncIo = io([
+      { annotationId: gone, text: draft(gone, "extra", p, "orphaned", "2026-10-07T10:00:00Z") },
+      { annotationId: broken, error: "no-epoch-key" },
+    ]);
+    const sync = new DraftSync(session, syncIo);
+    await sync.run(tasks);
+    const first = sync.getSnapshot().problems;
+    expect(first).toHaveLength(2);
+    let changes = 0;
+    sync.subscribe(() => {
+      if (sync.getSnapshot().problems !== first) changes++;
+    });
+    await sync.run(tasks);
+    expect(sync.getSnapshot().problems).toBe(first);
+    expect(changes).toBe(0);
+    // Discarded while a sync may still read its draft (this device store keeps it).
+    await sync.discard(first[0] as never);
+    await sync.run(tasks);
+    expect(sync.getSnapshot().problems).toEqual([first[1]]);
+    expect(sync.getSnapshot().problems[0]).toBe(first[1]);
+    session.dispose();
+  });
+
   it("leaves drafts the session already holds to it", async () => {
     const api = backend();
     const session = new AnnotationSession(api);

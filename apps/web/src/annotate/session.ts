@@ -92,8 +92,9 @@ export interface SlotState {
   /** Why the last save failed (a problem slug, `offline`); it is retried unless `stuck`. */
   readonly error?: string;
   /**
-   * The server refused the value for good (`error` says why): it is not retried, stays in its
-   * device draft and is listed until the reader changes or discards it.
+   * The server refused the value for good (`error` says why): the same value is never sent
+   * again unless the reader retries (`retry`). It stays in its device draft and is listed, edits
+   * included, until a save gets through or the reader discards it.
    */
   readonly stuck?: boolean;
   readonly conflict?: Conflict;
@@ -367,6 +368,11 @@ export class AnnotationSession {
   private readonly localTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly serverTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly retries = new Map<string, number>();
+  /** What the server refused for good, by slot: never sent again as it stands. */
+  private readonly refusals = new Map<
+    string,
+    { readonly value: unknown; readonly status: "draft" | "submitted" }
+  >();
   /** Saves in flight, so a flush can wait for them. */
   private readonly inflight = new Map<string, Promise<void>>();
   /** Device writes in flight, so `keepLocal` can wait for them. */
@@ -636,6 +642,7 @@ export class AnnotationSession {
     clearTimeout(this.serverTimers.get(key));
     this.serverTimers.delete(key);
     this.retries.delete(key);
+    this.refusals.delete(key);
     const slots = new Map(this.slots);
     slots.delete(key);
     this.slots = slots;
@@ -662,13 +669,13 @@ export class AnnotationSession {
       return;
     }
     const dirty = !sameValue(value, state.server?.body);
+    // A failure stays shown until a save gets through: an edit does not clear it, so a refused
+    // slot does not leave the list at every stroke and come back with the next refusal.
     this.set(key, {
       ...state,
       value,
       dirty,
       recovered: false,
-      error: undefined,
-      stuck: undefined,
       ...(derivedFrom && { derivedFrom }),
     });
     this.scheduleLocal(key);
@@ -800,6 +807,9 @@ export class AnnotationSession {
     const resubmit = status === "submitted" && state.server?.status === "rejected";
     if (!state.dirty && !resubmit) return;
     const { value, info } = state;
+    // Never the same refused request again: only a change, or the reader's retry, sends it.
+    const refusal = this.refusals.get(key);
+    if (refusal && refusal.status === status && sameValue(refusal.value, value)) return;
     if (!state.server && info.target.kind === "annotation" && isPayload(value)) {
       // A region answer on a shape or mask that has not reached the server: its create would be
       // refused (unknown target), so it waits for the parent's (`release`).
@@ -850,6 +860,7 @@ export class AnnotationSession {
         );
       }
       this.retries.delete(key);
+      this.refusals.delete(key);
       const now = this.slots.get(key) ?? state;
       const dirty = !sameValue(now.value, value);
       const oldId = state.id;
@@ -872,16 +883,22 @@ export class AnnotationSession {
         this.update(key, { local: false });
       }
     } catch (error) {
-      await this.failed(key, error);
+      await this.failed(key, error, { value, status });
     }
   }
 
-  private async failed(key: string, error: unknown): Promise<void> {
+  private async failed(
+    key: string,
+    error: unknown,
+    sent: { readonly value: unknown; readonly status: "draft" | "submitted" },
+  ): Promise<void> {
     const kind = error instanceof SaveError ? error.kind : "error";
     if (error instanceof SaveError && error.permanent) {
-      // Refused for good (validation, a task gone from the manifest): retrying cannot help. The
-      // value stays in its device draft and is listed until the reader changes or discards it.
+      // Refused for good (validation, a task gone from the manifest): the same request cannot
+      // get through. The value stays in its device draft and is listed until a changed value
+      // or the reader's retry gets through, or the reader discards it.
       this.retries.delete(key);
+      this.refusals.set(key, sent);
       this.update(key, { saving: false, error: kind, stuck: true });
       return;
     }
@@ -910,13 +927,29 @@ export class AnnotationSession {
     if (!state) return;
     if (server && sameValue(server.body, state.value)) {
       // Our own earlier attempt got through.
-      this.set(key, { ...state, id: server.id, server, dirty: false, saving: false });
+      this.refusals.delete(key);
+      this.set(key, {
+        ...state,
+        id: server.id,
+        server,
+        dirty: false,
+        saving: false,
+        error: undefined,
+        stuck: undefined,
+      });
       void this.saveLocal(key);
       return;
     }
     const reason: ConflictReason =
       server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
-    this.set(key, { ...state, saving: false, error: undefined, conflict: { reason, server } });
+    this.refusals.delete(key);
+    this.set(key, {
+      ...state,
+      saving: false,
+      error: undefined,
+      stuck: undefined,
+      conflict: { reason, server },
+    });
   }
 
   /** Settles a conflict: keep the reader's value (saved on top of the server's) or take theirs. */
@@ -978,10 +1011,11 @@ export class AnnotationSession {
         this.update(key, { saving: true });
         try {
           const server = await this.backend.submit(current.server);
+          this.refusals.delete(key);
           const now = this.slots.get(key) ?? current;
-          this.set(key, { ...now, server, saving: false, error: undefined });
+          this.set(key, { ...now, server, saving: false, error: undefined, stuck: undefined });
         } catch (error) {
-          await this.failed(key, error);
+          await this.failed(key, error, { value: current.value, status: "submitted" });
           throw error;
         }
       }
@@ -1016,6 +1050,7 @@ export class AnnotationSession {
     clearTimeout(this.localTimers.get(key));
     this.localTimers.delete(key);
     this.retries.delete(key);
+    this.refusals.delete(key);
     if (state.info.shape !== undefined && !state.server) {
       this.drop(key, state.id);
       return;
@@ -1030,6 +1065,22 @@ export class AnnotationSession {
       recovered: false,
     });
     void this.deleteLocal(state.id).catch(() => {});
+  }
+
+  /**
+   * Sends a refused slot's value again (`stuck`), as it stands: the reader asks, after what made
+   * the server refuse it may have changed (a permission given back, a task published again).
+   */
+  retry(key: string): Promise<void> {
+    const state = this.slots.get(key);
+    if (!state?.stuck || state.saving) return Promise.resolve();
+    const refusal = this.refusals.get(key);
+    this.refusals.delete(key);
+    // A refused submission of a value already saved is submitted again; failures stay listed.
+    if (!state.dirty && refusal?.status === "submitted") {
+      return this.submit([key]).catch(() => {});
+    }
+    return this.saveServer(key, refusal?.status);
   }
 
   /** Sends every save waiting for a retry now (the connection came back). */

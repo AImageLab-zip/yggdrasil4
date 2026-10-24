@@ -38,6 +38,7 @@ const messages = defineMessages({
   open: { id: "unsavedDrafts.open", defaultMessage: "Open" },
   copy: { id: "unsavedDrafts.copy", defaultMessage: "Copy" },
   copied: { id: "unsavedDrafts.copied", defaultMessage: "Copied" },
+  retry: { id: "unsavedDrafts.retry", defaultMessage: "Retry" },
   discard: { id: "unsavedDrafts.discard", defaultMessage: "Discard" },
   patient: { id: "unsavedDrafts.level.patient", defaultMessage: "Patient" },
   study: { id: "unsavedDrafts.level.study", defaultMessage: "Study" },
@@ -53,7 +54,7 @@ const unreadable = defineMessage<{ code: string }>({
 });
 const refused = defineMessage<{ code: string }>({
   id: "unsavedDrafts.refused",
-  defaultMessage: "The server refused it ({code}). Change it in its item, or discard it.",
+  defaultMessage: "The server refused it ({code}). Change it in its item, retry, or discard it.",
 });
 const savedAtMessage = defineMessage<{ time: Date }>({
   id: "unsavedDrafts.savedAt",
@@ -76,6 +77,10 @@ export interface UnsavedEntry {
   readonly text?: string;
   /** Opens its item, when it can be opened. */
   readonly open?: () => void;
+  /** Sends it again as it stands (a value the server refused). */
+  readonly retry?: () => void;
+  /** A retry is being sent. */
+  readonly busy?: boolean;
   readonly discard?: () => void;
 }
 
@@ -161,13 +166,23 @@ function Entry({ entry }: { entry: UnsavedEntry }) {
             <FormattedMessage {...messages.open} />
           </Button>
         )}
+        {entry.retry && (
+          <Button onPress={entry.retry} isDisabled={entry.busy} data-guide="unsaved-draft-retry">
+            <FormattedMessage {...messages.retry} />
+          </Button>
+        )}
         {entry.text !== undefined && (
           <Button onPress={() => void copy()} data-guide="unsaved-draft-copy">
             <FormattedMessage {...(copied ? messages.copied : messages.copy)} />
           </Button>
         )}
         {entry.discard && (
-          <Button variant="danger" onPress={entry.discard} data-guide="unsaved-draft-discard">
+          <Button
+            variant="danger"
+            onPress={entry.discard}
+            isDisabled={entry.busy}
+            data-guide="unsaved-draft-discard"
+          >
             <FormattedMessage {...messages.discard} />
           </Button>
         )}
