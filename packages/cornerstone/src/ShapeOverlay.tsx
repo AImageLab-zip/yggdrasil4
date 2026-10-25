@@ -1552,9 +1552,9 @@ function boxCorners(a: Vec3, b: Vec3, plane: ViewPlane): Vec3[] {
 
 /**
  * The drawing keys of one viewer, while it is the open series' viewer and holds the keys: Enter
- * closes a polygon or places the armed shape at the view's centre, Escape cancels, drops the
- * picked handle, puts the tool down or deselects, Delete removes the picked vertex or the selected
- * shape, Backspace a polygon's last vertex (or as Delete). While the selected shape is on screen
+ * closes a polygon or places the armed shape at the view's centre (else it goes on), Escape
+ * cancels, drops the picked handle, puts the tool down or deselects, Delete removes the picked
+ * vertex or the selected shape, Backspace a polygon's last vertex (or as Delete). While the selected shape is on screen
  * with no tool armed, the arrow keys move it or its picked handle (Shift: ten pixels), and `.` and
  * `,` pick its handles in turn; the viewer's own arrow keys step slices otherwise.
  */
@@ -1583,7 +1583,8 @@ export function ShapeKeys({
     shortcut("finish", "enter", intl.formatMessage(messages.finish), () => {
       const active = drafts.active();
       if (active) active.finish();
-      else drafts.place();
+      // Nothing to finish or place: Enter goes on (it accepts a smart segment result).
+      else if (!drafts.place()) return false;
     }),
   );
   useShortcut(

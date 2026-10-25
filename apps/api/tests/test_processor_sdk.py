@@ -898,6 +898,30 @@ GROW_DESCRIPTOR = (GROW_EXAMPLE / "descriptor.json").read_bytes()
 REGION = {"id": "region", "name": "Region", "color": "#3E63DD"}
 
 
+def test_region_grow_keeps_to_a_box_and_grows_from_its_centre() -> None:
+    """A box alone seeds the region at its centre and keeps it inside the box, as smart
+    segment's drag sends it."""
+    volume = np.zeros((20, 20, 3), dtype=np.int16)
+    volume[2:18, 2:18, 1] = 500
+    session = type(
+        "FakeSession",
+        (),
+        {
+            "state": {"volume": volume},
+            "job": type("FakeJob", (), {"parameters": {"tolerance": 10}}),
+        },
+    )()
+    prompt = Message.of(
+        "prompt", id=1, axis=2, slice=1, points=[], box={"min": [5, 6], "max": [9, 12]}
+    )
+    answer = region_grow.handle(session, prompt)
+    assert answer is not None and answer.type == "mask"
+    mask = np.frombuffer(bytes(decode_mask(answer.body, 20, 20)), dtype=np.uint8).reshape(20, 20).T
+    expected = np.zeros((20, 20), dtype=np.uint8)
+    expected[5:10, 6:13] = 1
+    assert np.array_equal(mask, expected)
+
+
 class _AsgiSocket:
     """The SDK's view of a session WebSocket (``send``, ``recv``) over the in-process app."""
 

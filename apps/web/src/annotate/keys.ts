@@ -41,3 +41,6 @@ export const INTERPOLATE_KEY = "i";
 
 /** "Next item" from the reader's queue. */
 export const NEXT_KEY = "n";
+
+/** Arming smart segment (an interactive processor) on the task on screen bound to one. */
+export const SMART_SEGMENT_KEY = "s";

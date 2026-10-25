@@ -53,6 +53,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | sign in / sign out | accedi / esci; accesso | |
 | signature, sign (a change) | firma, firmare | |
 | slice | slice | f., as in Italian radiology software |
+| smart segment (SAM) | segmentazione intelligente (SAM) | the interactive segmentation tool; not "AI assist" |
 | snapshot | snapshot | m., invariable |
 | statistics | statistiche | |
 | submit, submitted | invia, inviata/o | the spec §6 status change |

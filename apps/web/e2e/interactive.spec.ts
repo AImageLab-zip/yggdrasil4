@@ -1,13 +1,14 @@
 /**
- * Interactive processors: AI assist with the SDK's region-grow test processor
+ * Interactive processors: smart segment with the SDK's region-grow test processor
  * (`sdk/python-processor/examples/region-grow`, `ygg-processor serve`) against the suite's API.
  *
- * The reader opens a session from a labelmap task, clicks on the orientation phantom's right
- * marker on the axial slice through its centre and gets a mask of that slice back (sealed both
- * ways under the session key; the server relays ciphertext), applied at once (painted on their
- * mask, autosaved); a second click refines it in place, so one undo (the panel's, or mod+z)
- * discards it. On a polygon task the applied outline is a polygon of theirs.
- * Ending the session completes the job.
+ * Opening the series in annotation mode opens a session (the processor loads the series). S arms
+ * the tool on the labelmap task; a drag around the orientation phantom's right marker on the axial
+ * slice through its centre, and clicks there (a right click outside it), get a mask of that slice
+ * back (sealed both ways under the session key; the server relays ciphertext), shown as a preview
+ * that Escape discards and Enter accepts into the label: one undoable change, autosaved. On a
+ * polygon task the accepted outline is a polygon of the reader's. Leaving annotation mode ends the
+ * session, which completes the job.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -73,7 +74,7 @@ const RIGHT: Point3 = [-35, 0, 0];
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
-test("AI assist: click, the mask is applied at once, refined in place, undone", async ({
+test("smart segment: a preview from a box or clicks, Escape discards, Enter accepts", async ({
   page,
 }, testInfo) => {
   test.setTimeout(300_000);
@@ -97,6 +98,15 @@ test("AI assist: click, the mask is applied at once, refined in place, undone", 
   const settings = project.processorSettings(keys);
   const work = testInfo.outputPath("work");
   mkdirSync(work, { recursive: true });
+  const { api } = project.admin.session;
+  const jobs = async () =>
+    (
+      await api.GET("/v1/projects/{project_id}/jobs", {
+        params: { path: { project_id: project.id } },
+      })
+    ).data?.items ?? [];
+  const saved = async (seriesId: string, task: string) =>
+    (await project.annotations(seriesId)).filter(({ row }) => row.task.startsWith(`${task}@`));
 
   let processor: ChildProcess | undefined;
   let log = "";
@@ -134,117 +144,115 @@ test("AI assist: click, the mask is applied at once, refined in place, undone", 
     const seriesId = await openSeries(page, project, true);
     await axialThroughCentre(page, seriesId);
     const organ = page.locator('[data-guide="task-organ"]');
-    const assist = organ.locator('[data-guide="assist"]');
-    const status = assist.locator('[data-guide="assist-status"]');
+    const panel = organ.locator('[data-guide="smart-segment-panel"]');
+    const status = panel.locator('[data-guide="smart-segment-status"]');
+    const result = panel.locator('[data-guide="smart-segment-result"]');
 
-    await test.step("open a session; the processor takes it and opens the series", async () => {
-      await expect(assist).toContainText("keys of this series only");
-      await assist.locator('[data-guide="assist-toggle"]').click();
+    await test.step("the item opens a session; S arms the tool on the labelmap task", async () => {
+      // Before the tool is armed, the processor already has the session.
+      await expect
+        .poll(async () => (await jobs()).map((job) => job.session), { timeout: 30_000 })
+        .toEqual([true]);
+      await expect(page.locator('[data-guide="palette-smart-segment"]')).toBeVisible();
+      await page.keyboard.press("s");
+      await expect(organ.locator('[data-guide="labelmap-mode-smart"]')).toHaveAttribute(
+        "data-selected",
+        "true",
+      );
       await expect(status).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
       await expect(status).toHaveText(
-        "Click inside the object on a slice; Shift-click outside it.",
+        "Click inside the object on a slice, right-click outside it, or drag a box around it.",
       );
       await expectNoViolations(page);
     });
 
-    await test.step("click on the marker: the mask is applied at once and autosaved", async () => {
-      const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
-      await page.mouse.click(x, y);
-      await expect(page.locator('[data-guide="assist-point"]').first()).toBeVisible();
-      const result = assist.locator('[data-guide="assist-proposal"]');
-      await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
-      await expect(result).toContainText("Applied on slice");
-      await expect(assist.locator('[data-guide="assist-latency"]')).toHaveText(
+    await test.step("a box around the marker: a preview, which Escape discards", async () => {
+      const hook = volumeHook(page, seriesId);
+      const [x0, y0] = await hook.clientPoint("axial", [RIGHT[0] - 6, RIGHT[1] - 6, 0]);
+      const [x1, y1] = await hook.clientPoint("axial", [RIGHT[0] + 6, RIGHT[1] + 6, 0]);
+      await page.mouse.move(x0, y0);
+      await page.mouse.down();
+      await page.mouse.move(x1, y1, { steps: 5 });
+      await page.mouse.up();
+      await expect(page.locator('[data-guide="assist-box"]').first()).toBeVisible();
+      await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
+      await expect(panel.locator('[data-guide="smart-segment-latency"]')).toHaveText(
         /^Last result in [\d,]+ ms$/,
       );
       await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
-      await expectSynced(page);
-      const [saved] = (await project.annotations(seriesId)).filter(({ row }) =>
-        row.task.startsWith("organ@"),
+      // Shown, not kept.
+      expect(await saved(seriesId, "organ")).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(result).toHaveCount(0);
+      await expect(page.locator('[data-guide="assist-box"]')).toHaveCount(0);
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
+      // The tool stays armed.
+      await expect(status).toHaveAttribute("data-status", "ready");
+    });
+
+    await test.step("clicks refine the preview; Enter accepts it as one change", async () => {
+      const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
+      await page.mouse.click(x, y);
+      await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
+      // A right click is a point outside the object.
+      const [bx, by] = await volumeHook(page, seriesId).clientPoint("axial", [0, -40, 0]);
+      await page.mouse.click(bx, by, { button: "right" });
+      await expect(page.locator('[data-guide="assist-point"]')).toHaveCount(2);
+      await expect(page.locator('[data-guide="assist-point"][data-positive="false"]')).toHaveCount(
+        1,
       );
-      expect(saved?.row.provenance.actor.kind).toBe("user");
+      await expect(status).toHaveText(/drag a box/, { timeout: 30_000 });
+      await expect(result).toHaveAttribute("data-result", "preview");
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      await page.keyboard.press("Enter");
+      await expect(result).toHaveCount(0);
+      await expect(page.locator('[data-guide="assist-point"]')).toHaveCount(0);
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      await expectSynced(page);
+      const [mask] = await saved(seriesId, "organ");
+      expect(mask?.row.provenance.actor.kind).toBe("user");
+      // One undo takes it away, redo puts it back.
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
+      await page.keyboard.press("ControlOrMeta+Shift+z");
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      await expectSynced(page);
       await expectNoViolations(page);
     });
 
-    await test.step("another click refines it in place: one undo discards it", async () => {
-      const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
-      await page.mouse.click(x + 2, y);
-      await expect(page.locator('[data-guide="assist-point"]')).toHaveCount(2);
-      await expect(assist.locator('[data-guide="assist-status"]')).toHaveText(
-        "Click inside the object on a slice; Shift-click outside it.",
-        { timeout: 30_000 },
-      );
-      const result = assist.locator('[data-guide="assist-proposal"]');
-      await expect(result).toHaveAttribute("data-result", "applied");
-      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
-      // The refined result replaced the first one: a single undo clears the marker.
-      await result.locator('[data-guide="assist-undo"]').click();
-      await expect(result).toHaveCount(0);
-      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
-      // A new click applies again, and mod+z discards it as well.
-      await page.mouse.click(x, y);
-      await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
-      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
-      await page.keyboard.press("ControlOrMeta+z");
-      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
-      await expect(result).toHaveCount(0);
-      // Applied once more, it is what the reader keeps.
-      await page.mouse.click(x, y);
-      await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
-      await expectSynced(page);
-    });
-
-    await test.step("on a polygon task, the applied outline is a polygon of the reader's", async () => {
+    await test.step("on a polygon task, the accepted outline is a polygon of the reader's", async () => {
       const outline = page.locator('[data-guide="task-outline"]');
-      const panel = outline.locator('[data-guide="assist"]');
-      await panel.locator('[data-guide="assist-toggle"]').click();
-      await expect(panel.locator('[data-guide="assist-status"]')).toHaveAttribute(
+      await outline.locator('[data-guide="smart-segment-toggle"]').click();
+      await expect(organ.locator('[data-guide="smart-segment-panel"]')).toHaveCount(0);
+      const outlinePanel = outline.locator('[data-guide="smart-segment-panel"]');
+      await expect(outlinePanel.locator('[data-guide="smart-segment-status"]')).toHaveAttribute(
         "data-status",
         "ready",
-        { timeout: 60_000 },
       );
       const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
       await page.mouse.click(x, y);
-      await expect(panel.locator('[data-guide="assist-proposal"]')).toHaveAttribute(
-        "data-result",
-        "applied",
-        { timeout: 30_000 },
-      );
+      const accept = outlinePanel.locator('[data-guide="smart-segment-accept"]');
+      await expect(accept).toBeVisible({ timeout: 30_000 });
+      await accept.click();
       await expectSynced(page);
       await expect
-        .poll(
-          async () =>
-            (await project.annotations(seriesId)).filter(({ row }) =>
-              row.task.startsWith("outline@"),
-            ).length,
-          { timeout: 20_000 },
-        )
+        .poll(async () => (await saved(seriesId, "outline")).length, { timeout: 20_000 })
         .toBe(1);
-      const [polygon] = (await project.annotations(seriesId)).filter(({ row }) =>
-        row.task.startsWith("outline@"),
-      );
+      const [polygon] = await saved(seriesId, "outline");
       const payload = polygon?.payload as
         | { selector?: { geometry?: { type?: string } } }
         | undefined;
-      const selector = payload?.selector;
-      expect(selector?.geometry?.type).toBe("Polygon");
-      await panel.locator('[data-guide="assist-stop"]').click();
-      await expect(panel.locator('[data-guide="assist-status"]')).toHaveCount(0);
+      expect(payload?.selector?.geometry?.type).toBe("Polygon");
     });
 
-    await test.step("ended sessions complete their jobs", async () => {
-      const { api } = project.admin.session;
+    await test.step("leaving annotation mode ends the session, which completes its job", async () => {
+      await page.locator('[data-guide="exit-annotate"]').click();
+      await expect(page.locator('[data-guide="smart-segment-panel"]')).toHaveCount(0);
       await expect
-        .poll(
-          async () =>
-            (
-              await api.GET("/v1/projects/{project_id}/jobs", {
-                params: { path: { project_id: project.id } },
-              })
-            ).data?.items.map((job) => `${job.session}:${job.status}`) ?? [],
-          { timeout: 30_000 },
-        )
-        .toEqual(["true:succeeded", "true:succeeded"]);
+        .poll(async () => (await jobs()).map((job) => `${job.session}:${job.status}`), {
+          timeout: 30_000,
+        })
+        .toEqual(["true:succeeded"]);
     });
   } finally {
     processor?.kill("SIGINT");

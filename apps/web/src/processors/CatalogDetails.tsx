@@ -33,7 +33,10 @@ const messages = defineMessages({
   triggers: { id: "catalog.triggers", defaultMessage: "Triggers" },
   manual: { id: "catalog.trigger.manual", defaultMessage: "manual" },
   onUpload: { id: "catalog.trigger.onUpload", defaultMessage: "on upload" },
-  interactive: { id: "catalog.trigger.interactive", defaultMessage: "interactive (AI assist)" },
+  interactive: {
+    id: "catalog.trigger.interactive",
+    defaultMessage: "interactive (a tool in tasks)",
+  },
   dictation: { id: "catalog.trigger.dictation", defaultMessage: "interactive (dictation)" },
   image: { id: "catalog.image", defaultMessage: "Container image" },
   note: { id: "catalog.note", defaultMessage: "Note" },

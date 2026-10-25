@@ -2,7 +2,8 @@
 
 On each prompt it grows a region on the prompted slice from the points inside the object, over
 the connected pixels whose value lies within ``tolerance`` of each point's, and takes away what
-grows from the points outside it. It stands in for a real model (``processors/sam-click/``) in
+grows from the points outside it. A box keeps the region inside it, and grows from its centre
+when no point is inside the object. It stands in for a real model (``processors/sam-click/``) in
 the end-to-end tests, on the CPU, with numpy only.
 
     ygg-processor serve region_grow:handle --descriptor descriptor.json …
@@ -63,8 +64,15 @@ def handle(session: Session, message: Message) -> Message | None:
     tolerance = float(session.job.parameters["tolerance"])
     inside = [(p.x, p.y) for p in prompt.points if p.positive]
     outside = [(p.x, p.y) for p in prompt.points if not p.positive]
-    region = grow(plane, inside, tolerance) & ~grow(plane, outside, tolerance)
     width, height = plane.shape
+    within = np.ones(plane.shape, dtype=bool)
+    if prompt.box is not None:
+        (x0, y0), (x1, y1) = prompt.box
+        within[:] = False
+        within[max(0, x0) : min(width, x1 + 1), max(0, y0) : min(height, y1 + 1)] = True
+        if not inside:
+            inside = [((x0 + x1) // 2, (y0 + y1) // 2)]
+    region = grow(plane, inside, tolerance) & ~grow(plane, outside, tolerance) & within
     # The body runs over x + width·y: the transpose, row by row.
     mask = region.T.astype(np.uint8).tobytes()
     return mask_message(prompt, mask, width, height, score=1.0 if region.any() else 0.0)

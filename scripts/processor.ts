@@ -5,10 +5,14 @@
  * runs its own API (port 8191) and job worker while it works.
  *
  *   register --descriptor <descriptor.json> --keys <public keys JSON> [--entry <id>]
- *            [--access per-job|full-project] [--modality ct] [--labels a,b] [--token-out <file>]
+ *            [--access per-job|full-project] [--modality ct] [--labels a,b] [--task <id>]
+ *            [--token-out <file>]
  *       Adds the processor to the manifest (a new version, with a labelmap task per labelmap
  *       output unless one exists), signs its registration and prints its ID, its token and the
- *       project's root (the processor's trust anchor, `--root` / `YGG_PROCESSOR_ROOT`).
+ *       project's root (the processor's trust anchor, `--root` / `YGG_PROCESSOR_ROOT`). An
+ *       interactive processor (smart segment) gets trigger `interactive`, and its labelmap and
+ *       polygon outputs are bound as a tool to the first series-level task of their type on the
+ *       modality (`--task` names one), a new labelmap task only when there is none.
  *   series
  *       Lists the series with their modality, description and asset count.
  *   job --processor <id> --series <id> [--series <id>…] [--parameters <JSON>]
@@ -51,6 +55,7 @@ interface Descriptor {
   name: string;
   inputs: { level: string };
   outputs: { id: string; type: string; labels?: string[] }[];
+  triggers: string[];
   access: "per-job" | "full-project";
 }
 
@@ -62,6 +67,7 @@ interface Manifest {
 }
 
 const LABELMAP = "ygg.segmentation.labelmap@1";
+const POLYGON = "ygg.geometry.polygon@1";
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const decoder = new TextDecoder();
 
@@ -115,7 +121,24 @@ async function register(values: Record<string, string | string[] | boolean | und
     fail(`the manifest already has a processor ${entry}; pass another --entry`);
   }
   const outputs = [];
+  // An interactive processor is a tool of the annotators' own tasks: no task of its own.
+  const interactive =
+    !descriptor.triggers.includes("manual") && descriptor.triggers.includes("interactive");
+  const toolTask = values.task === undefined ? undefined : String(values.task);
   for (const output of descriptor.outputs) {
+    if (interactive && (output.type === LABELMAP || output.type === POLYGON)) {
+      const existing = tasks.find(
+        (t) =>
+          t.type === output.type &&
+          t.level === "series" &&
+          t.modality === modality &&
+          (toolTask === undefined || t.id === toolTask),
+      );
+      if (existing) {
+        outputs.push({ output: output.id, task: String(existing.id) });
+        continue;
+      }
+    }
     if (output.type !== LABELMAP) {
       console.error(`processor: output ${output.id} (${output.type}) is left unbound`);
       continue;
@@ -137,7 +160,11 @@ async function register(values: Record<string, string | string[] | boolean | und
     }
     outputs.push({ output: output.id, task });
   }
-  const entryBody: Record<string, unknown> = { id: entry, trigger: "manual", access };
+  const entryBody: Record<string, unknown> = {
+    id: entry,
+    trigger: interactive ? "interactive" : "manual",
+    access,
+  };
   if (outputs.length > 0) entryBody.outputs = outputs;
   const version = manifest.manifestVersion + 1;
   const text = JSON.stringify(
@@ -479,6 +506,7 @@ const { positionals, values } = parseArgs({
     access: { type: "string" },
     modality: { type: "string" },
     labels: { type: "string" },
+    task: { type: "string" },
     "token-out": { type: "string" },
     processor: { type: "string" },
     series: { type: "string", multiple: true },

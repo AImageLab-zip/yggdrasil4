@@ -116,6 +116,14 @@
       "config": { "labels": [{ "id": "lesion", "name": "Lesion", "color": "#FFB224" }] }
     },
     {
+      "id": "lesion-mask",
+      "name": "Lesion mask",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "ct",
+      "config": { "labels": [{ "id": "lesion", "name": "Lesion", "color": "#12A594" }] }
+    },
+    {
       "id": "lesion-outline",
       "name": "Lesion outline",
       "type": "ygg.geometry.polygon@1",

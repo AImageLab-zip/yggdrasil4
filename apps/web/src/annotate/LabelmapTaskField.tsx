@@ -27,10 +27,12 @@ import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
-import { MODE_KEYS } from "./keys.ts";
+import { useAssist } from "./assist.ts";
+import { MODE_KEYS, SMART_SEGMENT_KEY } from "./keys.ts";
 import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
+import { smartSegmentMessages } from "./SmartSegment.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 
@@ -210,7 +212,17 @@ export function LabelmapTaskField({
   const proposer = useProposerName();
   const [note, setNote] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  const armed = labelmaps.tool?.taskId === task.id ? labelmaps.tool.labelId : null;
+  // Smart segment, when an interactive processor is bound to the task: a mode next to the
+  // brush's, whose label the label buttons pick while it is armed.
+  const assist = useAssist();
+  const smart =
+    assist !== null && target.kind === "series" && assist.processorsFor(task.id).length > 0;
+  const smartOn = assist?.on?.taskId === task.id ? assist.on : null;
+  const armed = smartOn
+    ? smartOn.labelId
+    : labelmaps.tool?.taskId === task.id
+      ? labelmaps.tool.labelId
+      : null;
   const { brush, geometry, store } = labelmaps;
   const working = store.state(slotKey);
   const loadError = store.loadError(slotKey);
@@ -312,7 +324,10 @@ export function LabelmapTaskField({
           isDisabled={!writable}
           onSelectionChange={(keys) => {
             const [key] = [...keys];
-            if (key === undefined) labelmaps.disarm();
+            if (smartOn) {
+              if (key === undefined) assist?.disarm();
+              else assist?.setLabel(String(key));
+            } else if (key === undefined) labelmaps.disarm();
             else labelmaps.arm(task.id, String(key));
           }}
           data-guide="labelmap-labels"
@@ -385,11 +400,20 @@ export function LabelmapTaskField({
             label={intl.formatMessage(messages.mode)}
             selectionMode="single"
             disallowEmptySelection
-            selectedKeys={[brush.mode]}
+            selectedKeys={[smartOn ? "smart" : brush.mode]}
             onSelectionChange={(keys) => {
               const [key] = [...keys];
-              if (key === "brush" || key === "threshold" || key === "eraser" || key === "grow") {
+              if (key === "smart") {
+                assist?.arm(task.id, armed ?? undefined);
+              } else if (
+                key === "brush" ||
+                key === "threshold" ||
+                key === "eraser" ||
+                key === "grow"
+              ) {
                 labelmaps.setBrush({ mode: key });
+                // From smart segment, the brush takes over with the same label.
+                if (smartOn) labelmaps.arm(task.id, smartOn.labelId, key);
               }
             }}
             data-guide="labelmap-mode"
@@ -405,24 +429,36 @@ export function LabelmapTaskField({
                 <Kbd aria-hidden>{MODE_KEYS[mode].toUpperCase()}</Kbd>
               </ToggleButton>
             ))}
+            {smart && (
+              <ToggleButton
+                id="smart"
+                className="gap-1.5 px-2 text-xs"
+                data-guide="labelmap-mode-smart"
+              >
+                {intl.formatMessage(smartSegmentMessages.tool)}
+                <Kbd aria-hidden>{SMART_SEGMENT_KEY.toUpperCase()}</Kbd>
+              </ToggleButton>
+            )}
           </ToggleButtonGroup>
-          <Slider
-            label={intl.formatMessage(messages.size)}
-            unit={millimetres ? "mm" : "px"}
-            minValue={BRUSH_SIZES.min}
-            maxValue={BRUSH_SIZES.max}
-            step={1}
-            value={brush.size}
-            onChange={(value) => labelmaps.setBrush({ size: value })}
-            description="[ ]"
-            data-guide="labelmap-size"
-          />
-          {!millimetres && (
+          {!smartOn && (
+            <Slider
+              label={intl.formatMessage(messages.size)}
+              unit={millimetres ? "mm" : "px"}
+              minValue={BRUSH_SIZES.min}
+              maxValue={BRUSH_SIZES.max}
+              step={1}
+              value={brush.size}
+              onChange={(value) => labelmaps.setBrush({ size: value })}
+              description="[ ]"
+              data-guide="labelmap-size"
+            />
+          )}
+          {!millimetres && !smartOn && (
             <p className="text-xs text-fg-muted" data-guide="labelmap-size-pixels">
               {intl.formatMessage(messages.sizePixels)}
             </p>
           )}
-          {(brush.mode === "threshold" || brush.mode === "grow") && (
+          {!smartOn && (brush.mode === "threshold" || brush.mode === "grow") && (
             <div className="grid grid-cols-2 gap-2" data-guide="labelmap-range">
               <NumberField
                 label={intl.formatMessage(messages.from)}
@@ -447,7 +483,7 @@ export function LabelmapTaskField({
               </p>
             </div>
           )}
-          {brush.mode === "grow" && onSeries && (
+          {!smartOn && brush.mode === "grow" && onSeries && (
             <div className="flex flex-col gap-1" data-guide="labelmap-grow3d">
               <Checkbox
                 isSelected={brush.grow3d}
@@ -471,7 +507,7 @@ export function LabelmapTaskField({
           {onSeries && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                isDisabled={!armed || brush.mode === "eraser"}
+                isDisabled={!armed || smartOn !== null || brush.mode === "eraser"}
                 onPress={() =>
                   setNote(
                     intl.formatMessage(

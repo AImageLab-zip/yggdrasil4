@@ -20,7 +20,6 @@ import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { AssetParent } from "../upload/sealing.ts";
-import { AssistPanel } from "./AssistPanel.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
@@ -31,6 +30,7 @@ import type { OnVerdict } from "./ReviewSection.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
 import type { ReviewDrafts } from "./reviews.ts";
 import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
+import { SmartSegment } from "./SmartSegment.tsx";
 import {
   type AnnotationSession,
   editable,
@@ -712,10 +712,11 @@ export function AnnotateSection({
                   region={regionBlock(regionOfTask(task))}
                 />
                 {entry.type.shape.geometry === "Polygon" && (
-                  <AssistPanel
+                  <SmartSegment
                     task={task}
                     target={section.target}
                     labels={entry.labels}
+                    kind="polygon"
                     canWrite={canWrite}
                     text={(name) => (typeof name === "string" ? name : "…")}
                   />
@@ -802,10 +803,11 @@ export function AnnotateSection({
                       .sort((a, b) => a.frame - b.frame),
                   })}
                 />
-                <AssistPanel
+                <SmartSegment
                   task={task}
                   target={section.target}
                   labels={mask.labels}
+                  kind="labelmap"
                   canWrite={canWrite}
                   text={(name) => (typeof name === "string" ? name : "…")}
                 />

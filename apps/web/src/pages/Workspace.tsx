@@ -659,15 +659,14 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     undo,
     media,
   });
-  // AI assist: an interactive processor's proposals on the open series' tasks.
+  // Smart segment: an interactive processor as a segmentation tool on the open series' tasks.
   const assist = useAiAssist({
     project,
     manifest,
-    series: series && { id: series.id, plugin: series.plugin },
+    series: series && { id: series.id, modality: series.modality, plugin: series.plugin },
     labelmaps,
     shapes,
     canWrite: annotating,
-    undo,
   });
   // Dictation: transcription processors on the open series' free-text tasks.
   const dictation = useDictationHost({
@@ -912,8 +911,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       annotate: {
                         active: annotating,
                         onChange: setAnnotating,
-                        // Escape puts the brush down before it leaves annotation mode.
+                        // Escape discards a smart segment prompt or puts the tool or the brush
+                        // down before it leaves annotation mode.
                         cancel: () => {
+                          if (assist.cancel()) return true;
                           if (labelmaps.tool === null) return false;
                           labelmaps.disarm();
                           return true;

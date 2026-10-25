@@ -1,41 +1,34 @@
 /**
- * AI assist (spec §12): an interactive processor answers the reader while they work. On a
- * labelmap or polygon task of the open series bound to an interactive processor's output, the
- * reader opens a session (a job of that processor on the series: its keys granted, its
- * statement signed), clicks points on a slice (Shift-click: outside the object) and gets a mask
- * of that slice back. Each result is applied at once (the owner's review, 16 October 2026): it is
- * painted on the reader's mask with the chosen label (labelmap tasks) or added as a polygon of the
- * reader's (polygon tasks), one undoable change that autosaves like every other. Further clicks on
- * the same slice refine that result in place: the previous one is undone first while it is still
- * the latest change, so a refined result stays one undo entry. Undo (mod+z, or the panel's Undo)
- * discards it. A saved mask not opened yet is opened for the result, which is applied once it
- * has loaded; a mask the reader cannot change keeps the result as a preview and says so.
+ * Smart segment (spec §12): a segmentation tool backed by an interactive processor (SAM, for
+ * example), next to paint, threshold, erase and grow on labelmap tasks and next to the drawing
+ * tools on polygon tasks bound to the processor's outputs. A session (a job of that processor on
+ * the open series: its keys granted, its statement signed) opens when the item opens in
+ * annotation mode, so the processor loads the series while the reader looks at it. With the tool
+ * armed (S), a click on a slice is a point inside the object, a right click (or Alt-click) a point
+ * outside it, and a drag a box around it when the processor takes boxes; every prompt on the same
+ * slice refines the result. The result is a preview: Enter accepts it into the current label as
+ * one undoable change that autosaves like every other (painted on the reader's mask, or added as
+ * a polygon of theirs), Escape discards it. A saved mask not opened yet is opened first, and the
+ * result is applied once it has loaded; a mask the reader cannot change keeps the preview and says
+ * so.
  *
- * The session ends when the reader stops it, leaves the series or the workspace, locks or signs
- * out, and on the server's side after the idle time. Its prompts and masks are sealed in the
- * crypto worker (`processors/session.ts`); a mask lives only in page memory until it is applied.
+ * The session ends when the reader leaves the series, annotation mode or the workspace, locks or
+ * signs out, and on the server's side after the idle time; arming the tool again opens another.
+ * Its prompts and masks are sealed in the crypto worker (`processors/session.ts`); a mask lives
+ * only in page memory until it is accepted.
  */
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { indexToWorld } from "@yggdrasil/cornerstone/geometry";
 import type { Manifest, ProcessorDescriptor, Selector, VolumeGeometry } from "@yggdrasil/specs";
 import {
+  type AssistBox,
   type AssistLayer,
   type AssistPoint,
   Labelmap,
   type Shape,
   type ShownLabelmap,
-  type UndoCommand,
-  type UndoStack,
 } from "@yggdrasil/viewer-shell";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, useIntl } from "react-intl";
 import { beforeLock } from "../crypto/keys.ts";
 import { descriptorCheckQuery, type Processor, processorsQuery } from "../processors/api.ts";
@@ -51,8 +44,8 @@ import { maskOutline } from "./outline.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 
 const applyMessage = defineMessage<{ label: string }>({
-  id: "assist.undo.keep",
-  defaultMessage: "AI assist {label}",
+  id: "smartSegment.undo",
+  defaultMessage: "Smart segment {label}",
 });
 
 /** An interactive processor a task can use: registered, verified, bound to the task. */
@@ -61,7 +54,7 @@ export interface AssistProcessor {
   readonly descriptor: ProcessorDescriptor;
 }
 
-/** What the reader gets AI assist for: a task, one of its labels, and how a result is applied. */
+/** What the smart segment tool is armed for: a task, one of its labels, and the processor. */
 export interface AssistTask {
   readonly taskId: string;
   readonly labelId: string;
@@ -81,54 +74,70 @@ export interface AssistProposal {
   readonly score?: number;
 }
 
+/** The prompt on one slice: every point placed there, and the box dragged. */
+export interface AssistPrompt {
+  readonly axis: 0 | 1 | 2;
+  readonly slice: number;
+  readonly points: readonly AssistPoint[];
+  readonly box: AssistBox | null;
+}
+
 export interface WorkspaceAssist {
-  /** For the viewers: where clicks prompt, and the points placed. */
+  /** For the viewers: where the pointer prompts, and the points and box placed. */
   readonly layer: AssistLayer;
-  /** The interactive processors task `taskId` can use on the open series (none: no assist). */
+  /** The interactive processors task `taskId` can use on the open series (none: no tool). */
   processorsFor(taskId: string): readonly AssistProcessor[];
-  /** The task AI assist works for, while a session is open. */
+  /** The task the tool is armed for. */
   readonly on: AssistTask | null;
-  /** Whether clicks prompt now (the brush and the drawing tools put down). */
-  readonly clicking: boolean;
+  /** The session's state (opened with the item, before the tool is armed). */
   readonly status: SessionStatus | null;
   /** How long the last result took, in milliseconds. */
   readonly latency: number | null;
   /** A prompt waits for its result. */
   readonly pending: boolean;
+  /** Points or a box are placed. */
+  readonly prompting: boolean;
   /** The latest result on the slice prompted. */
   readonly proposal: AssistProposal | null;
   /**
-   * Where that result stands: applied to the reader's work (`applied`: still the latest change,
-   * so Undo discards it), nothing to apply (`empty`), waiting for the mask to open (`opening`),
-   * or not applicable because the reader cannot change the mask (`locked`).
+   * Where that result stands: shown, waiting for Enter (`preview`), nothing found (`empty`),
+   * accepted and waiting for the mask to open (`opening`), or not accepted because the reader
+   * cannot change the mask (`locked`).
    */
-  readonly result: "applied" | "empty" | "opening" | "locked" | null;
+  readonly result: "preview" | "empty" | "opening" | "locked" | null;
   /** What the processor could not answer, in its words. */
   readonly error: string | null;
-  start(task: Omit<AssistTask, "kind">): void;
-  /** Clicks prompt again (after the brush or a drawing tool took them). */
-  resume(): void;
+  /**
+   * Arms the tool on `taskId` (with `labelId`, else the label it had, else the first; with
+   * `processorId`, else the session's processor, else the first bound to the task).
+   */
+  arm(taskId: string, labelId?: string, processorId?: string): void;
+  /** Puts the tool down, discarding the prompt. */
+  disarm(): void;
   setLabel(labelId: string): void;
-  stop(): void;
-  /** Reverts the applied result (as mod+z does while it is the latest change). */
-  undo(): void;
-  /** A result not applied, as the labelmap layer shows it (labelmap tasks). */
+  /** Accepts the result into the current label (Enter); false when there is none. */
+  accept(): boolean;
+  /** Discards the prompt and its result. */
+  discard(): void;
+  /** Escape: discards the prompt, else puts the tool down; false when neither applies. */
+  cancel(): boolean;
+  /** A result not accepted, as the labelmap layer shows it (labelmap tasks). */
   readonly shownLabelmap: ShownLabelmap | null;
-  /** A result not applied, its outline as the shape layer shows it (polygon tasks). */
+  /** A result not accepted, its outline as the shape layer shows it (polygon tasks). */
   readonly shownShape: Shape | null;
 }
 
 export interface AssistOptions {
   readonly project: Project;
   readonly manifest: Manifest | undefined;
-  /** The open series: its ID and modality plugin. */
-  readonly series: { readonly id: string; readonly plugin: string } | undefined;
+  /** The open series: its ID, modality entry and modality plugin. */
+  readonly series:
+    | { readonly id: string; readonly modality: string; readonly plugin: string }
+    | undefined;
   readonly labelmaps: WorkspaceLabelmaps;
   readonly shapes: WorkspaceShapes;
-  /** The reader may write (annotate mode, not review). */
+  /** The reader may write (annotation mode, not review). */
   readonly canWrite: boolean;
-  /** The workspace's undo stack, which applied results go on. */
-  readonly undo: UndoStack;
 }
 
 /** The other two index axes of a slice across `axis`, in increasing order: its x and y. */
@@ -262,7 +271,6 @@ export function useAiAssist({
   labelmaps,
   shapes,
   canWrite,
-  undo,
 }: AssistOptions): WorkspaceAssist {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -278,78 +286,62 @@ export function useAiAssist({
         : new Map<string, AssistProcessor[]>(),
     [canRun, processors, manifest, verifiedKey, series?.plugin],
   );
+  // The processor a session opens with when the item opens: the first bound to a task of the
+  // series (series-level, of its modality entry).
+  const warmProcessor = useMemo(() => {
+    if (!series) return undefined;
+    for (const task of manifest?.tasks ?? []) {
+      if (task.level !== "series" || task.modality !== series.modality) continue;
+      const first = byTask.get(task.id)?.[0];
+      if (first) return first;
+    }
+    return undefined;
+  }, [byTask, manifest, series?.modality]);
 
   const [on, setOn] = useState<AssistTask | null>(null);
   const [status, setStatus] = useState<SessionStatus | null>(null);
-  const [clicking, setClicking] = useState(false);
-  const [points, setPoints] = useState<readonly AssistPoint[]>([]);
+  const [prompt, setPrompt] = useState<AssistPrompt | null>(null);
   const [proposal, setProposal] = useState<AssistProposal | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const session = useRef<InteractiveSession | null>(null);
+  /** Why the accepted result is not applied yet (`opening`) or at all (`locked`). */
+  const [held, setHeld] = useState<"opening" | "locked" | null>(null);
+  const session = useRef<{
+    readonly session: InteractiveSession;
+    readonly processorId: string;
+    /** The processor takes a box. */
+    readonly boxes: boolean;
+  } | null>(null);
   const nextId = useRef(1);
   const sentAt = useRef(new Map<number, number>());
-  /** The result applied for the slice prompted, and the undo entry that applied it. */
-  const applied = useRef<{
-    readonly id: number;
-    /** Nothing to apply: the processor found nothing there. */
-    readonly empty: boolean;
-    /** The change that applied it; null when it changed nothing. */
-    readonly command: UndoCommand | null;
-  } | null>(null);
-  // Renders again once a result is applied (the ref alone would not).
-  const [, setAppliedId] = useState<number | null>(null);
-  /** Why the latest result is not applied yet (`opening`) or at all (`locked`). */
-  const [held, setHeld] = useState<"opening" | "locked" | null>(null);
-  // Undo and redo elsewhere change whether the applied result is still the latest change.
-  useSyncExternalStore(undo.subscribe.bind(undo), () => undo.getState());
+  /** The latest prompt, sent once the session is ready. */
+  const queued = useRef<AssistPrompt | null>(null);
+  /** The series a session was opened for with the item (not again until it changes). */
+  const warmed = useRef<string | null>(null);
 
-  const reset = () => {
-    setPoints([]);
+  const resetPrompt = () => {
+    setPrompt(null);
     setProposal(null);
     setPendingId(null);
     setError(null);
     setHeld(null);
-    applied.current = null;
     sentAt.current.clear();
+    queued.current = null;
+  };
+  const close = () => {
+    session.current?.session.close();
+    session.current = null;
+    setStatus(null);
+    setLatency(null);
   };
   const stop = () => {
-    session.current?.close();
-    session.current = null;
+    close();
     setOn(null);
-    setStatus(null);
-    setClicking(false);
-    setLatency(null);
-    reset();
+    resetPrompt();
   };
   const stopRef = useRef(stop);
   stopRef.current = stop;
-
-  // The session ends with the workspace, another series, and before the keys lock.
-  useEffect(() => () => stopRef.current(), []);
-  const seriesId = series?.id;
-  // Another series ends the session.
-  useEffect(() => {
-    stopRef.current();
-  }, [seriesId]);
-  // Review mode, or a reader who may no longer run processors, ends it too.
-  useEffect(() => {
-    if (!canRun) stopRef.current();
-  }, [canRun]);
-  useEffect(
-    () =>
-      beforeLock(async () => {
-        stopRef.current();
-      }),
-    [],
-  );
-
-  // The brush or a drawing tool takes the clicks back.
-  const toolArmed = labelmaps.tool !== null || shapes.tool !== null;
-  useEffect(() => {
-    if (toolArmed) setClicking(false);
-  }, [toolArmed]);
 
   const onMessage = (message: SessionMessage) => {
     const { header } = message;
@@ -378,6 +370,7 @@ export function useAiAssist({
       if (started !== undefined) setLatency(Math.round(performance.now() - started));
       setPendingId(null);
       setError(null);
+      setHeld(null);
       setProposal({
         id,
         axis,
@@ -394,21 +387,128 @@ export function useAiAssist({
     }
   };
 
-  const geometry = series ? labelmaps.geometryOf({ kind: "series", id: series.id }) : undefined;
-  const entryOf = (task: AssistTask | null) => {
-    if (!task) return undefined;
-    return task.kind === "labelmap"
-      ? labelmaps.tasks.get(task.taskId)?.labels.find(({ id }) => id === task.labelId)
-      : shapes.tasks.get(task.taskId)?.labels.find(({ id }) => id === task.labelId);
+  /** Sends `next` now, or once the session is ready. */
+  const send = (next: AssistPrompt) => {
+    const current = session.current;
+    if (!current) return;
+    if (current.session.status.kind !== "ready") {
+      queued.current = next;
+      return;
+    }
+    queued.current = null;
+    const [u, v] = planeAxes(next.axis);
+    const id = nextId.current++;
+    sentAt.current.set(id, performance.now());
+    setPendingId(id);
+    const { box } = next;
+    void current.session
+      .send({
+        header: {
+          type: "prompt",
+          id,
+          axis: next.axis,
+          slice: next.slice,
+          points: next.points.map((p) => ({ x: p.index[u], y: p.index[v], positive: p.positive })),
+          ...(box &&
+            current.boxes && {
+              box: {
+                min: [Math.min(box.from[u], box.to[u]), Math.min(box.from[v], box.to[v])],
+                max: [Math.max(box.from[u], box.to[u]), Math.max(box.from[v], box.to[v])],
+              },
+            }),
+        },
+        body: new Uint8Array(),
+      })
+      .then((sent) => {
+        if (!sent) setPendingId(null);
+      });
   };
-  const label = entryOf(on);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
+  const open = (choice: AssistProcessor) => {
+    close();
+    if (!series) return;
+    const opened = new InteractiveSession(
+      queryClient,
+      project.id,
+      choice.processor,
+      { kind: "series", id: series.id },
+      {
+        status: (next) => {
+          if (session.current?.session !== opened) return;
+          setStatus(next);
+          // A prompt placed while the processor loaded the series goes now.
+          const waiting = queued.current;
+          if (next.kind === "ready" && waiting) sendRef.current(waiting);
+        },
+        message: (message) => {
+          if (session.current?.session === opened) onMessage(message);
+        },
+      },
+    );
+    session.current = {
+      session: opened,
+      processorId: choice.processor.id,
+      boxes: choice.descriptor.interaction?.prompts?.includes("box") ?? false,
+    };
+    nextId.current = 1;
+    setStatus(opened.status);
+    opened.start({}).catch(() => {});
+  };
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  // The session ends with the workspace, another series, and before the keys lock.
+  useEffect(() => () => stopRef.current(), []);
+  const seriesId = series?.id;
+  useEffect(() => {
+    stopRef.current();
+    warmed.current = null;
+  }, [seriesId]);
+  // Leaving annotation mode, or a reader who may no longer run processors, ends it too; coming
+  // back opens another.
+  useEffect(() => {
+    if (!canRun) {
+      stopRef.current();
+      warmed.current = null;
+    }
+  }, [canRun]);
+  useEffect(
+    () =>
+      beforeLock(async () => {
+        stopRef.current();
+      }),
+    [],
+  );
+  // Opening the item opens a session, so the processor has the series loaded by the first prompt.
+  useEffect(() => {
+    if (!canRun || !seriesId || !warmProcessor || session.current) return;
+    if (warmed.current === seriesId) return;
+    warmed.current = seriesId;
+    openRef.current(warmProcessor);
+  }, [canRun, seriesId, warmProcessor]);
+
+  // The brush or a drawing tool puts the tool down.
+  const toolArmed = labelmaps.tool !== null || shapes.tool !== null;
+  useEffect(() => {
+    if (toolArmed) {
+      setOn(null);
+      resetPrompt();
+    }
+  }, [toolArmed]);
+
+  const geometry = series ? labelmaps.geometryOf({ kind: "series", id: series.id }) : undefined;
+  const labelsOf = (task: { kind: AssistTask["kind"]; taskId: string }) =>
+    (task.kind === "labelmap"
+      ? labelmaps.tasks.get(task.taskId)?.labels
+      : shapes.tasks.get(task.taskId)?.labels) ?? [];
+  const label = on ? labelsOf(on).find(({ id }) => id === on.labelId) : undefined;
   const labelName = label ? (typeof label.name === "string" ? label.name : "…") : "";
   const color = label?.color ?? "#ffffff";
 
-  // The proposal over the volume: one scratch mask per session, its last slice cleared.
+  // The result over the volume: one scratch mask per session, its last slice cleared.
   const scratch = useRef<{ labelmap: Labelmap; painted: number[] } | null>(null);
-  const isApplied = proposal !== null && applied.current?.id === proposal.id;
-  const preview = isApplied ? null : proposal;
   const shownLabelmap = useMemo((): ShownLabelmap | null => {
     if (on?.kind !== "labelmap" || !series || !geometry) {
       scratch.current = null;
@@ -422,7 +522,7 @@ export function useAiAssist({
     }
     const { labelmap } = kept;
     for (const index of kept.painted) labelmap.voxels[index] = 0;
-    kept.painted = preview ? proposalVoxels(preview, geometry) : [];
+    kept.painted = proposal ? proposalVoxels(proposal, geometry) : [];
     for (const index of kept.painted) labelmap.voxels[index] = 1;
     labelmap.changed();
     return {
@@ -433,11 +533,11 @@ export function useAiAssist({
       editable: false,
       own: false,
     };
-  }, [on, series, geometry, preview, color, labelName, labelmaps.tasks]);
+  }, [on, series, geometry, proposal, color, labelName, labelmaps.tasks]);
 
   const shownShape = useMemo((): Shape | null => {
-    if (on?.kind !== "polygon" || !series || !geometry || !preview) return null;
-    const selector = proposalSelector(preview, geometry);
+    if (on?.kind !== "polygon" || !series || !geometry || !proposal) return null;
+    const selector = proposalSelector(proposal, geometry);
     if (!selector) return null;
     return {
       key: "assist|proposal",
@@ -450,107 +550,93 @@ export function useAiAssist({
       own: false,
       proposal: true,
     };
-  }, [on, series, geometry, preview, color, labelName]);
+  }, [on, series, geometry, proposal, color, labelName]);
 
-  /**
-   * Applies the latest result, replacing the one applied for the same slice while that is still
-   * the latest change; tried again on later renders while the mask opens.
-   */
-  const applyLatest = () => {
-    if (!on || !proposal || !geometry || !series) return;
-    if (applied.current?.id === proposal.id) return;
-    const previous = applied.current;
-    if (previous) {
-      if (previous.command && undo.latest() === previous.command) undo.undo();
-      applied.current = null;
-    }
-    const empty = !proposal.mask.some((value) => value !== 0);
-    if (empty) {
-      applied.current = { id: proposal.id, empty: true, command: null };
-      setAppliedId(proposal.id);
-      setHeld(null);
-      return;
-    }
-    const before = undo.latest();
-    const label = intl.formatMessage(applyMessage, { label: labelName });
-    let outcome: "applied" | "opening" | "locked";
+  const empty = proposal !== null && !proposal.mask.some((value) => value !== 0);
+  /** Applies the result to the reader's work, as one undoable change. */
+  const apply = (): "applied" | "opening" | "locked" | "none" => {
+    if (!on || !proposal || empty || !geometry || !series) return "none";
+    const undoLabel = intl.formatMessage(applyMessage, { label: labelName });
     if (on.kind === "labelmap") {
       const painted = labelmaps.paint(
         on.taskId,
         on.labelId,
         proposalVoxels(proposal, geometry),
-        label,
+        undoLabel,
       );
-      outcome =
-        painted === "painted" || painted === "unchanged"
-          ? "applied"
-          : painted === "loading"
-            ? "opening"
-            : "locked";
-    } else {
-      const selector = proposalSelector(proposal, geometry);
-      outcome =
-        selector !== null &&
-        shapes.addShape(on.taskId, on.labelId, { kind: "series", id: series.id }, selector)
-          ? "applied"
+      return painted === "painted" || painted === "unchanged"
+        ? "applied"
+        : painted === "loading"
+          ? "opening"
           : "locked";
     }
-    if (outcome === "applied") {
-      const after = undo.latest();
-      applied.current = {
-        id: proposal.id,
-        empty: false,
-        command: after !== before ? (after ?? null) : null,
-      };
-      setAppliedId(proposal.id);
-      setHeld(null);
-    } else {
-      setHeld(outcome);
-    }
+    const selector = proposalSelector(proposal, geometry);
+    return selector !== null &&
+      shapes.addShape(on.taskId, on.labelId, { kind: "series", id: series.id }, selector)
+      ? "applied"
+      : "locked";
   };
-  const applyRef = useRef(applyLatest);
-  applyRef.current = applyLatest;
-  // Every render: a new result, or the mask it waits for having opened.
+  const accept = (): boolean => {
+    if (!proposal || empty) return false;
+    const outcome = apply();
+    if (outcome === "applied") resetPrompt();
+    else if (outcome === "opening" || outcome === "locked") setHeld(outcome);
+    return outcome !== "none";
+  };
+  const acceptRef = useRef(accept);
+  acceptRef.current = accept;
+  // An accepted result waits for the mask to open: tried again on every render until it has.
   useEffect(() => {
-    applyRef.current();
+    if (held === "opening") acceptRef.current();
   });
 
-  const ready = status?.kind === "ready";
+  const disarm = () => {
+    setOn(null);
+    resetPrompt();
+  };
+  /** Sends `next`, opening another session first when the last one ended. */
+  const prompted = (next: AssistPrompt, same: boolean) => {
+    if (!on) return;
+    if (!same) {
+      // Another slice: the result shown for the last one goes.
+      setProposal(null);
+      setHeld(null);
+    }
+    setPrompt(next);
+    const current = session.current;
+    if (!current || current.session.status.kind === "ended") {
+      const choice = (byTask.get(on.taskId) ?? []).find((p) => p.processor.id === on.processorId);
+      if (!choice) return;
+      open(choice);
+    }
+    send(next);
+  };
+
   const layer: AssistLayer = {
-    active: on && series && clicking && ready ? { seriesId: series.id, color } : null,
-    points,
+    active:
+      on && series ? { seriesId: series.id, color, box: session.current?.boxes ?? false } : null,
+    points: prompt?.points ?? [],
+    box: prompt?.box ?? null,
     click: (seriesId, index, axis, negative) => {
-      const current = session.current;
-      if (!current || !series || seriesId !== series.id || !on) return;
+      if (!on || !series || seriesId !== series.id) return;
       const slice = index[axis];
-      const same =
-        points.length > 0 && points.every((p) => p.axis === axis && p.index[axis] === slice);
-      const next = [...(same ? points : []), { index, axis, positive: !negative }];
-      setPoints(next);
-      if (!same) {
-        // Another slice: the result applied here stays, as its own change.
-        setProposal(null);
-        setHeld(null);
-        applied.current = null;
-      }
-      const [u, v] = planeAxes(axis);
-      const id = nextId.current++;
-      sentAt.current.set(id, performance.now());
-      setPendingId(id);
-      void current
-        .send({
-          header: {
-            type: "prompt",
-            id,
-            axis,
-            slice,
-            points: next.map((p) => ({ x: p.index[u], y: p.index[v], positive: p.positive })),
-          },
-          body: new Uint8Array(),
-        })
-        .then((sent) => {
-          if (!sent) setPendingId(null);
-        });
+      const same = prompt !== null && prompt.axis === axis && prompt.slice === slice;
+      const point: AssistPoint = { index, axis, positive: !negative };
+      prompted(
+        {
+          axis,
+          slice,
+          points: [...(same ? prompt.points : []), point],
+          box: same ? prompt.box : null,
+        },
+        same,
+      );
+    },
+    drag: (seriesId, from, to, axis) => {
+      if (!on || !series || seriesId !== series.id) return;
+      const slice = from[axis];
+      const same = prompt !== null && prompt.axis === axis && prompt.slice === slice;
+      prompted({ axis, slice, points: same ? prompt.points : [], box: { from, to, axis } }, same);
     },
   };
 
@@ -558,70 +644,60 @@ export function useAiAssist({
     layer,
     processorsFor: (taskId) => byTask.get(taskId) ?? [],
     on,
-    clicking,
     status,
     latency,
-    pending: pendingId !== null,
+    pending: pendingId !== null || queued.current !== null,
+    prompting: prompt !== null,
     proposal,
-    result:
-      proposal === null
-        ? null
-        : isApplied
-          ? applied.current?.empty
-            ? "empty"
-            : applied.current?.command === null || undo.latest() === applied.current?.command
-              ? "applied"
-              : null
-          : held,
+    result: proposal === null ? null : empty ? "empty" : (held ?? "preview"),
     error,
-    start: ({ taskId, labelId, processorId }) => {
-      const choice = (byTask.get(taskId) ?? []).find((p) => p.processor.id === processorId);
+    arm: (taskId, labelId, processorId) => {
+      const choices = byTask.get(taskId) ?? [];
+      const current = session.current;
+      const choice =
+        choices.find((p) => p.processor.id === (processorId ?? current?.processorId)) ?? choices[0];
       if (!choice || !series) return;
       const kind = labelmaps.tasks.has(taskId) ? "labelmap" : "polygon";
-      stop();
+      const labels = labelsOf({ kind, taskId });
+      const kept = on?.taskId === taskId ? on.labelId : undefined;
+      const chosen =
+        labels.find(({ id }) => id === labelId) ??
+        labels.find(({ id }) => id === kept) ??
+        labels[0];
+      if (!chosen) return;
       labelmaps.disarm();
       shapes.disarm();
-      const opened = new InteractiveSession(
-        queryClient,
-        project.id,
-        choice.processor,
-        { kind: "series", id: series.id },
-        {
-          status: (next) => {
-            if (session.current !== opened) return;
-            setStatus(next);
-          },
-          message: (message) => {
-            if (session.current === opened) onMessage(message);
-          },
-        },
-      );
-      session.current = opened;
-      nextId.current = 1;
-      setOn({ taskId, labelId, kind, processorId });
-      setStatus(opened.status);
-      setClicking(true);
-      opened.start({}).catch(() => {});
+      if (
+        !current ||
+        current.processorId !== choice.processor.id ||
+        current.session.status.kind === "ended"
+      ) {
+        open(choice);
+      }
+      if (on?.taskId !== taskId) resetPrompt();
+      setOn({ taskId, labelId: chosen.id, kind, processorId: choice.processor.id });
     },
-    resume: () => {
-      if (!on) return;
-      labelmaps.disarm();
-      shapes.disarm();
-      setClicking(true);
-    },
+    disarm,
     setLabel: (labelId) => setOn((current) => current && { ...current, labelId }),
-    stop,
-    undo: () => {
-      const current = applied.current;
-      if (current?.command && undo.latest() === current.command) undo.undo();
-      reset();
+    accept,
+    discard: resetPrompt,
+    cancel: () => {
+      if (prompt !== null || proposal !== null) {
+        resetPrompt();
+        return true;
+      }
+      if (on) {
+        disarm();
+        return true;
+      }
+      return false;
     },
     shownLabelmap,
     shownShape,
   };
 }
 
-/** The workspace's AI assist, for the task panel. */
+/** The workspace's smart segment tool, for the task panel. */
 export const AssistContext = createContext<WorkspaceAssist | null>(null);
 
 export function useAssist(): WorkspaceAssist | null {

@@ -79,7 +79,8 @@ const messages = defineMessages({
   },
   interactive: {
     id: "wizard.processors.interactive",
-    defaultMessage: "Interactive: AI assist on the tasks its outputs are bound to",
+    defaultMessage:
+      "Interactive: a tool in the tasks its outputs are bound to (smart segment, dictation)",
   },
   access: { id: "wizard.processors.access", defaultMessage: "Access" },
   perJob: {
@@ -139,6 +140,10 @@ const inputMessage = defineMessage<{ input: string; type: string }>({
 const outputMessage = defineMessage<{ output: string; type: string }>({
   id: "wizard.processors.output",
   defaultMessage: "Output {output} ({type})",
+});
+const toolMessage = defineMessage<{ output: string; type: string }>({
+  id: "wizard.processors.toolIn",
+  defaultMessage: "Use {output} ({type}) as a tool in",
 });
 const describedMessage = defineMessage<{ name: string; version: string }>({
   id: "wizard.processors.described",
@@ -330,10 +335,11 @@ function EntryCard({
             return (
               <Select
                 key={binding.output}
-                label={intl.formatMessage(outputMessage, {
-                  output: binding.output,
-                  type: type ?? "?",
-                })}
+                // An interactive processor's output is a tool of the task it is bound to.
+                label={intl.formatMessage(
+                  entry.trigger === "interactive" ? toolMessage : outputMessage,
+                  { output: binding.output, type: type ?? "?" },
+                )}
                 value={binding.task}
                 onChange={(key) =>
                   at((e) => {

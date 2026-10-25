@@ -19,7 +19,10 @@ const messages = defineMessages({
 const triggerMessages = defineMessages({
   manual: { id: "processors.trigger.manual", defaultMessage: "Run manually" },
   "on-upload": { id: "processors.trigger.onUpload", defaultMessage: "Runs on upload" },
-  interactive: { id: "processors.trigger.interactive", defaultMessage: "AI assist in tasks" },
+  interactive: {
+    id: "processors.trigger.interactive",
+    defaultMessage: "Interactive tool in tasks",
+  },
 });
 
 const triggerLooks: Record<ManifestProcessor["trigger"], { tone: BadgeTone; icon: typeof Cpu }> = {

@@ -969,10 +969,10 @@ const generated = defineMessages({
     defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
   },
   "guide.task.other": { id: "guide.task.other", defaultMessage: "Answer it in the task panel." },
-  "guide.task.assist": {
-    id: "guide.task.assist",
+  "guide.task.smartSegment": {
+    id: "guide.task.smartSegment",
     defaultMessage:
-      "AI assist opens a session with an interactive processor: click inside the object on a slice (Shift-click outside it). Each mask it returns is applied to your work at once and saves as you go; click again to refine it, Undo to discard it.",
+      "Smart segment ({key}) segments with an interactive processor: click inside the object on a slice, right-click outside it, or drag a box around it. The result is shown until you accept it with Enter, into the current label, or discard it with Escape; click again to refine it.",
   },
   "guide.task.dictation": {
     id: "guide.task.dictation",

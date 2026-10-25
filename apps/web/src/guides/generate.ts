@@ -7,7 +7,14 @@
  */
 import { type PluginRegistry, shapeKind, type TextLookup } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggdrasil/specs";
-import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "../annotate/keys.ts";
+import {
+  HOLE_KEY,
+  INTERPOLATE_KEY,
+  MODE_KEYS,
+  NEXT_KEY,
+  SMART_SEGMENT_KEY,
+  TOOL_KEYS,
+} from "../annotate/keys.ts";
 import { holdsFiles } from "../annotate/regions.ts";
 
 export interface GenerateOptions {
@@ -85,12 +92,17 @@ export function taskSteps(
     ]),
   );
   const key = (value: string | undefined) => (value ? keyText(value) : "none");
-  // AI assist: an interactive processor bound to the task offers it in the panel.
+  // Smart segment: an interactive processor bound to the task is one of its tools.
   const assisted = (manifest.processors ?? []).some(
     (entry) =>
       entry.trigger === "interactive" && (entry.outputs ?? []).some((o) => o.task === task.id),
   );
-  const assist = assisted ? step("assist", [message("task.assist")], { within }) : [];
+  const smart = (anchor: string) =>
+    assisted
+      ? step(anchor, [message("task.smartSegment", { key: SMART_SEGMENT_KEY.toUpperCase() })], {
+          within,
+        })
+      : [];
   // Tasks on videos with an annotation frame rate say which frames they annotate.
   const frames =
     task.frameRate !== undefined ? [message("task.frameRate", { rate: task.frameRate })] : [];
@@ -139,7 +151,7 @@ export function taskSteps(
               { within, title },
             ),
       )
-      .concat(geometry === "polygon" ? assist : []);
+      .concat(geometry === "polygon" ? smart("smart-segment-toggle") : []);
   }
   if (type?.labelmap) {
     // Masks of asset-level tasks lie on one image each and are painted on it;
@@ -193,7 +205,7 @@ export function taskSteps(
             [message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() })],
             { within },
           )),
-      ...(image ? [] : assist),
+      ...(image ? [] : smart("labelmap-mode-smart")),
     ];
   }
   // Coded terms and files say how their control works.

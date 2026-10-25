@@ -92,7 +92,7 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 ## Interactive processors (`serve`)
 
-An interactive processor (descriptor trigger `interactive` with `interaction`, per-job access, `series` level; `specs/processor/api-v1.md` §6) answers a member while they work: the web app's AI assist sends prompts and shows each result as a proposal. Each **session** is a job: `ygg-processor serve module:handler` claims sessions only, verifies their statement and opens their inputs as for any job, then connects to the session's WebSocket, sends `ready`, and calls the handler once per member message:
+An interactive processor (descriptor trigger `interactive` with `interaction`, per-job access, `series` level; `specs/processor/api-v1.md` §6) answers a member while they work: the web app's smart segment tool sends prompts and shows each result as a preview the member accepts or discards. Each **session** is a job: `ygg-processor serve module:handler` claims sessions only, verifies their statement and opens their inputs as for any job, then connects to the session's WebSocket, sends `ready`, and calls the handler once per member message:
 
 ```python
 from yggdrasil_processor import Message, Prompt, Session

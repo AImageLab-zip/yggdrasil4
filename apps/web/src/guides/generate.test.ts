@@ -256,7 +256,7 @@ describe("generated tours", () => {
     expect(taskSteps(task as never, { ...options, manifest: brain })).toEqual([]);
   });
 
-  it("say how AI assist works on tasks bound to an interactive processor", () => {
+  it("say how smart segment works on tasks bound to an interactive processor", () => {
     const tasks = [
       {
         id: "seg",
@@ -290,10 +290,11 @@ describe("generated tours", () => {
     } as Manifest;
     for (const task of tasks) {
       const steps = taskSteps(task as never, { ...options, manifest });
-      expect(steps.at(-1)?.anchor).toBe("assist");
+      const anchor = task.id === "seg" ? "labelmap-mode-smart" : "smart-segment-toggle";
+      expect(steps.at(-1)?.anchor).toBe(anchor);
       expect(steps.at(-1)?.within).toBe(`task-${task.id}`);
       const unbound = taskSteps(task as never, { ...options, manifest: brain });
-      expect(unbound.some((step) => step.anchor === "assist")).toBe(false);
+      expect(unbound.some((step) => step.anchor === anchor)).toBe(false);
     }
   });
 

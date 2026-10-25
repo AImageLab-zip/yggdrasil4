@@ -43,9 +43,17 @@ import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
+import { useAssist } from "./assist.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
-import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
+import {
+  HOLE_KEY,
+  INTERPOLATE_KEY,
+  MODE_KEYS,
+  SMART_SEGMENT_KEY,
+  TOOL_KEYS,
+  TOOL_KINDS,
+} from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
 import { annotatedFrame } from "./player.ts";
@@ -53,6 +61,7 @@ import { ReviewSection } from "./ReviewSection.tsx";
 import { attachFile, downloadFile } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
+import { smartSegmentMessages } from "./SmartSegment.tsx";
 import type { UnsavedBoard } from "./SyncIndicator.tsx";
 import {
   type AnnotationSession,
@@ -122,6 +131,7 @@ const messages = defineMessages({
   encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
   drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
   segmentationGroup: { id: "tasks.segmentationGroup", defaultMessage: "Segmentation" },
+  smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept the smart segment result" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
   smaller: { id: "tasks.brushSmaller", defaultMessage: "Smaller brush" },
   larger: { id: "tasks.brushLarger", defaultMessage: "Larger brush" },
@@ -489,25 +499,39 @@ export function TaskPanel({
     ? registry.annotationType(active.task.type)?.config.validate(active.task.config ?? {})
     : undefined;
   const drawing = editing && mode === "annotate";
-  // Digits pick the labels of a geometry task while its tool is armed or its field has focus.
+  const assist = useAssist();
+  const smartTask = assist?.on?.taskId;
+  // Digits pick the labels of a geometry task while its tool (or smart segment) is armed or its
+  // field has focus.
   const shapeTargets = sections.flatMap((section) =>
     section.tasks
       .filter((task) => shapeTasks.has(task.id))
-      .map((task) => ({ key: keyOf(section, task), task })),
+      .map((task) => ({
+        key: keyOf(section, task),
+        task,
+        series: section.target.kind === "series",
+      })),
   );
   const activeShape = drawing
     ? (shapeTargets.find(({ task }) => task.id === shapes.tool?.taskId) ??
+      shapeTargets.find(({ task }) => task.id === smartTask) ??
       shapeTargets.find(({ key }) => key === focused))
     : undefined;
-  // Digits pick the labels of a labelmap task while its brush is armed or its field has focus.
+  // Digits pick the labels of a labelmap task while its brush (or smart segment) is armed or its
+  // field has focus.
   const maskTargets = sections.flatMap((section) =>
     section.tasks
       .filter((task) => maskTasks.has(task.id))
-      .map((task) => ({ key: keyOf(section, task), task })),
+      .map((task) => ({
+        key: keyOf(section, task),
+        task,
+        series: section.target.kind === "series",
+      })),
   );
   const activeMask =
     drawing && !activeShape
       ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
+        maskTargets.find(({ task }) => task.id === smartTask) ??
         maskTargets.find(({ key }) => key === focused))
       : undefined;
   const activeLabels = activeShape
@@ -552,6 +576,12 @@ export function TaskPanel({
   };
 
   const pick = (index: number) => {
+    const smartOn = activeShape ?? activeMask;
+    if (assist && smartOn && smartOn.task.id === smartTask) {
+      const label = activeLabels[index];
+      if (label) assist.setLabel(label.id);
+      return;
+    }
     if (activeShape) {
       const label = activeLabels[index];
       if (label) shapes.arm(activeShape.task.id, label.id);
@@ -692,6 +722,62 @@ export function TaskPanel({
         }
       : null,
   );
+  // Smart segment: S arms it on the task on screen bound to an interactive processor (the armed
+  // one, else the brush's, else the first labelmap task, else the first polygon task), and puts
+  // it down when pressed again. A volume viewer of one plane keeps S for its sagittal plane.
+  const smartTargets = drawing
+    ? [
+        ...maskTargets,
+        ...shapeTargets.filter(
+          ({ task }) => shapeTasks.get(task.id)?.type.shape.geometry === "Polygon",
+        ),
+      ].filter(({ task, series }) => series && (assist?.processorsFor(task.id).length ?? 0) > 0)
+    : [];
+  const smartTarget =
+    smartTargets.find(({ task }) => task.id === smartTask) ??
+    smartTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
+    smartTargets[0];
+  const toggleSmart = () => {
+    if (!assist || !smartTarget) return;
+    if (smartTask !== undefined) assist.disarm();
+    else {
+      setFocused(smartTarget.key);
+      const brushLabel =
+        labelmaps.tool?.taskId === smartTarget.task.id ? labelmaps.tool.labelId : undefined;
+      assist.arm(smartTarget.task.id, brushLabel);
+    }
+  };
+  useShortcut(
+    smartTarget
+      ? {
+          id: "tasks.smart-segment",
+          keys: SMART_SEGMENT_KEY,
+          label: intl.formatMessage(smartSegmentMessages.tool),
+          group: intl.formatMessage(messages.segmentationGroup),
+          run: toggleSmart,
+          fallback: true,
+        }
+      : null,
+  );
+  // Enter accepts the result shown (when no drawing tool has a shape to finish).
+  useShortcut(
+    assist?.result === "preview"
+      ? {
+          id: "tasks.smart-segment-accept",
+          keys: "enter",
+          label: intl.formatMessage(messages.smartAccept),
+          group: intl.formatMessage(messages.segmentationGroup),
+          run: () => assist.accept(),
+          fallback: true,
+        }
+      : null,
+  );
+  // The tool goes down with its task leaving the screen, or annotation mode.
+  const smartOnScreen = smartTargets.some(({ task }) => task.id === smartTask);
+  useEffect(() => {
+    if (smartTask !== undefined && !smartOnScreen) assist?.disarm();
+  }, [smartTask, smartOnScreen, assist]);
+
   const armedMask = labelmaps.tool?.taskId;
   const maskOnScreen = maskTargets.some(({ task }) => task.id === armedMask);
   useEffect(() => {
@@ -1029,6 +1115,8 @@ export function TaskPanel({
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
+            smart={smartTarget ? smartTask !== undefined : null}
+            onSmart={toggleSmart}
           />
         )}
         {summary}
@@ -1068,7 +1156,8 @@ export function TaskPanel({
 
 /**
  * The tools of the tasks on screen in the viewer toolbar (annotation mode): the brush modes of
- * the labelmap task the brush keys reach, and a button per drawing tool the tool keys reach. Each
+ * the labelmap task the brush keys reach, a button per drawing tool the tool keys reach, and smart
+ * segment when a task on screen offers it. Each
  * works as its key does: pressed again, it puts the tool down.
  */
 function TaskTools({
@@ -1077,6 +1166,8 @@ function TaskTools({
   onBrush,
   shapeKinds,
   onShape,
+  smart,
+  onSmart,
 }: {
   brushTarget: { task: Task } | undefined;
   /** The armed brush's mode, if the brush is armed. */
@@ -1084,9 +1175,12 @@ function TaskTools({
   onBrush: (mode: keyof typeof MODE_KEYS) => void;
   shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
+  /** Whether smart segment is armed; null when no task on screen offers it. */
+  smart: boolean | null;
+  onSmart: () => void;
 }) {
   const intl = useIntl();
-  if (!brushTarget && shapeKinds.length === 0) return null;
+  if (!brushTarget && shapeKinds.length === 0 && smart === null) return null;
   return (
     <ToolbarGroup label={intl.formatMessage(messages.paletteTools)} data-guide="palette-tools">
       {brushTarget &&
@@ -1114,6 +1208,17 @@ function TaskTools({
           <Kbd aria-hidden>{TOOL_KEYS[kind].toUpperCase()}</Kbd>
         </ToggleButton>
       ))}
+      {smart !== null && (
+        <ToggleButton
+          isSelected={smart}
+          onChange={onSmart}
+          className="gap-1.5 px-2 text-xs"
+          data-guide="palette-smart-segment"
+        >
+          {intl.formatMessage(smartSegmentMessages.tool)}
+          <Kbd aria-hidden>{SMART_SEGMENT_KEY.toUpperCase()}</Kbd>
+        </ToggleButton>
+      )}
     </ToolbarGroup>
   );
 }

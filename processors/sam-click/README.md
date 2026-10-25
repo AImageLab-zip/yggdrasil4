@@ -1,9 +1,10 @@
 # SAM click-to-segment (interactive processor)
 
 AImageLab's SAM-based click-to-segment model as an **interactive processor** of Yggdrasil 4:
-a member turns on **AI assist** on a labelmap or polygon task, clicks inside an object on
-a slice of a CT or MR series (Shift-click outside it to correct), and the mask comes back while
-they work, as a proposal they keep, edit or discard.
+a member arms **Smart segment (SAM)** (key S) on a labelmap or polygon task bound to it, clicks
+inside an object on a slice of a CT or MR series (right-click outside it to correct, or drags a box
+around it), and the mask comes back while they work, as a preview they accept (Enter) or discard
+(Escape).
 
 This directory holds the processor's **descriptor** (`descriptor.json`), which an installation
 offers in its processor catalog and projects add to their manifest, and this README for the
@@ -62,8 +63,10 @@ after the series is loaded.
 3. Run the container with `--gpus all`, `YGG_PROCESSOR_URL`, `YGG_PROCESSOR_ID`,
    `YGG_PROCESSOR_TOKEN`, `YGG_PROCESSOR_ROOT`, the keys mounted read-only and a volume at
    `/state` for the trust file. It must reach the API over HTTPS and WebSockets (`wss://`).
-4. In the workspace, open a CT series of the project, turn on AI assist on a bound task and
-   click: the status reads "Click inside the object…" once the processor opened the series.
+4. In the workspace, open a CT series of the project in annotation mode (the session opens with
+   the item), press S on a bound task and click: the status reads "Click inside the object…" once
+   the processor opened the series. `node scripts/processor.ts register` binds the descriptor's
+   outputs to the seed project's labelmap task as a tool.
 
 The installation's superadmin can then offer the descriptor in the console's **Processors**
 section with the image pinned by digest and a note saying who runs it.

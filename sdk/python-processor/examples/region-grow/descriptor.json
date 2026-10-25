@@ -15,6 +15,6 @@
     "additionalProperties": false
   },
   "triggers": ["interactive"],
-  "interaction": { "mode": "segment", "prompts": ["point", "negative-point"] },
+  "interaction": { "mode": "segment", "prompts": ["point", "negative-point", "box"] },
   "access": "per-job"
 }

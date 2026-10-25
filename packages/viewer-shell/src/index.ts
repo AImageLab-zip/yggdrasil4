@@ -1,4 +1,5 @@
 export {
+  type AssistBox,
   type AssistLayer,
   AssistLayerContext,
   type AssistPoint,
