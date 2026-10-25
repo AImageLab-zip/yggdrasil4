@@ -11,9 +11,22 @@
  * (`region`).
  */
 import type { ShapeKind } from "@yggdrasil/plugin-api";
-import type { Measurements, Quantity, Selector, UltrasoundRegion } from "@yggdrasil/specs";
+import type {
+  Measurements,
+  Quantity,
+  Selector,
+  UltrasoundRegion,
+  VolumeGeometry,
+} from "@yggdrasil/specs";
 import { cross, dot, norm, sub, type Vec3 } from "./geometry.ts";
-import { type Coords, ellipsePoints, orientedCorners, type P } from "./shapeKinds.ts";
+import {
+  type Coords,
+  ellipsePoints,
+  lpsCoords,
+  orientedCorners,
+  type P,
+  voxelCoords,
+} from "./shapeKinds.ts";
 import type { PixelFrame } from "./shapes.ts";
 
 /** How world units become the stored units. */
@@ -198,6 +211,36 @@ export function measure(kind: ShapeKind, shape: WorldShape, scale: Scale): Measu
     (q) => (q as Quantity).unit !== "deg" && (q as Quantity).unit !== undefined,
   );
   return { ...(hasLength && { scale: scale.kind }), ...(out as Measurements) };
+}
+
+/**
+ * A stored selector measured without a view, for a shape stored without measurements (drawn
+ * before its client measured shapes): pixel and slide selectors in pixels (no calibration or
+ * pixel spacing is applied), patient selectors in millimetres, voxel selectors through the
+ * series' geometry (`volume`; none without it). Mesh selectors have no measurements.
+ */
+export function measureSelector(
+  kind: ShapeKind,
+  selector: Selector,
+  volume: VolumeGeometry | null,
+): Measurements | undefined {
+  let coords: Coords | null = null;
+  let scale = SPACING;
+  if (selector.space === "pixel" || selector.space === "slide") {
+    coords = {
+      dims: 2,
+      toWorld: (p) => [p[0] ?? 0, p[1] ?? 0, 0],
+      fromWorld: (w) => [w[0], w[1]],
+      make: () => selector,
+    };
+    scale = PIXELS;
+  } else if (selector.space === "voxel") {
+    coords = volume ? voxelCoords(volume) : null;
+  } else if (selector.space !== "mesh") {
+    coords = lpsCoords(selector.frameOfReference);
+  }
+  const shape = coords ? worldShape(selector, coords) : undefined;
+  return shape ? measure(kind, shape, scale) : undefined;
 }
 
 /** The outline a shape's image values are read inside, in world positions, if it has an area. */

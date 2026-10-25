@@ -34,10 +34,26 @@
       ]
     },
     {
-      "anchor": "stats-task-progress",
+      "anchor": "stats-labels",
       "body": [
         {
-          "message": "guide.statistics.progress"
+          "message": "guide.statistics.labels"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-coverage",
+      "body": [
+        {
+          "message": "guide.statistics.coverage"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-split",
+      "body": [
+        {
+          "message": "guide.statistics.split"
         }
       ]
     },
@@ -46,6 +62,22 @@
       "body": [
         {
           "message": "guide.statistics.agreement"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-task-progress",
+      "body": [
+        {
+          "message": "guide.statistics.progress"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-details",
+      "body": [
+        {
+          "message": "guide.statistics.details"
         }
       ]
     },
@@ -78,6 +110,14 @@
       "body": [
         {
           "message": "guide.statistics.masks"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-hard",
+      "body": [
+        {
+          "message": "guide.statistics.hard"
         }
       ]
     }

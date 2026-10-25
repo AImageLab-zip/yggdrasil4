@@ -1,8 +1,10 @@
 /**
- * The statistics page's content: filters, the dataset's figures, and per task its
- * progress, the agreement between its readers and each reader's figures. Everything is computed
- * here, in the browser, from what this member can decrypt; the statistics worker does the
- * counting, and nothing computed is sent to the server.
+ * The statistics page's content: filters; the dataset for deep learning (counts, acquisition,
+ * label prevalence and extent, annotated items by site, a split helper); the agreement between
+ * annotators, always shown where the data supports a measure, concise first and with each task's
+ * tables behind "Details"; and the hard examples. Sections appear when their data exists.
+ * Everything is computed here, in the browser, from what this member can decrypt; the statistics
+ * worker does the counting, and nothing computed is sent to the server.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { assetPixelGeometry } from "@yggdrasil/cornerstone/labelmap";
@@ -13,7 +15,6 @@ import {
   Cell,
   Column,
   EmptyState,
-  Meter,
   ProgressBar,
   Row,
   Select,
@@ -46,8 +47,10 @@ import { membersQuery } from "../projects/members.ts";
 import { BarChart, type ChartRow } from "./charts.tsx";
 import { StatsWorker } from "./client.ts";
 import type {
+  DatasetRows,
   Figure,
   Filters,
+  MaskExtent,
   MaskOverlap,
   Measure,
   StatsResult,
@@ -57,6 +60,14 @@ import type {
 import { statsInput } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
+import {
+  CoverageTable,
+  HardExamples,
+  type ItemRef,
+  LabelTables,
+  SplitHelper,
+  unitText,
+} from "./sections.tsx";
 
 const unverifiedMessage = defineMessage<{ count: number }>({
   id: "stats.unverified",
@@ -80,7 +91,7 @@ const messages = defineMessages({
   clear: { id: "stats.filter.clear", defaultMessage: "Clear filters" },
   loadingIndex: { id: "stats.loadingIndex", defaultMessage: "Decrypting the dataset…" },
   computing: { id: "stats.computing", defaultMessage: "Computing" },
-  dataset: { id: "stats.dataset", defaultMessage: "Dataset" },
+  dataset: { id: "stats.datasetForLearning", defaultMessage: "Dataset for deep learning" },
   patients: { id: "stats.patients", defaultMessage: "Patients" },
   studies: { id: "stats.studies", defaultMessage: "Studies" },
   series: { id: "stats.series", defaultMessage: "Series" },
@@ -92,10 +103,18 @@ const messages = defineMessages({
   modalityColumn: { id: "stats.modalityColumn", defaultMessage: "Modality" },
   timepointColumn: { id: "stats.timepointColumn", defaultMessage: "Timepoint" },
   noTimepoint: { id: "stats.noTimepoint", defaultMessage: "No timepoint" },
-  annotations: { id: "stats.annotations", defaultMessage: "Annotations" },
+  byScanner: { id: "stats.byScanner", defaultMessage: "Series by scanner" },
+  bySpacing: { id: "stats.bySpacing", defaultMessage: "Series by pixel spacing (mm)" },
+  byThickness: { id: "stats.byThickness", defaultMessage: "Series by slice thickness (mm)" },
+  scannerColumn: { id: "stats.scannerColumn", defaultMessage: "Scanner" },
+  spacingColumn: { id: "stats.spacingColumn", defaultMessage: "Pixel spacing (mm)" },
+  thicknessColumn: { id: "stats.thicknessColumn", defaultMessage: "Slice thickness (mm)" },
+  notRecorded: { id: "stats.notRecorded", defaultMessage: "Not recorded" },
+  between: { id: "stats.between", defaultMessage: "Agreement between annotators" },
   noTasks: { id: "stats.noTasks", defaultMessage: "No task matches the filters." },
-  progress: { id: "stats.progress", defaultMessage: "Done" },
   agreement: { id: "stats.agreement", defaultMessage: "Agreement" },
+  details: { id: "stats.details", defaultMessage: "Details" },
+  region: { id: "stats.region", defaultMessage: "Region" },
   measure: { id: "stats.measure", defaultMessage: "Measure" },
   value: { id: "stats.value", defaultMessage: "Value" },
   items: { id: "stats.items", defaultMessage: "Items" },
@@ -111,11 +130,15 @@ const messages = defineMessages({
   count: { id: "stats.count", defaultMessage: "Count" },
   noMeasure: {
     id: "stats.noMeasure",
-    defaultMessage: "Free text has no agreement measure.",
+    defaultMessage: "This type has no agreement measure.",
   },
   noShared: {
     id: "stats.noShared",
-    defaultMessage: "No item has two annotators' answers yet, so there is no agreement to measure.",
+    defaultMessage: "Needs two annotators' answers on the same item.",
+  },
+  needsMasks: {
+    id: "stats.needsMasks",
+    defaultMessage: "Needs the masks read: Compare masks in the task below.",
   },
   undefinedValue: { id: "stats.undefined", defaultMessage: "n/a" },
   you: { id: "stats.you", defaultMessage: "You" },
@@ -125,7 +148,7 @@ const messages = defineMessages({
   masksNote: {
     id: "stats.masksNote",
     defaultMessage:
-      "Mask agreement needs the masks themselves: comparing downloads and decrypts every mask of the items with two or more.",
+      "Mask volumes and agreement need the masks themselves: comparing downloads and decrypts every mask of the task.",
   },
   partial: {
     id: "stats.partial",
@@ -159,6 +182,7 @@ const measureNames: Record<Measure, MessageDescriptor> = defineMessages({
   percent: { id: "stats.measure.percent", defaultMessage: "Same answer" },
   dice: { id: "stats.measure.dice", defaultMessage: "Dice" },
   iou: { id: "stats.measure.iou", defaultMessage: "IoU" },
+  distance: { id: "stats.measure.distance", defaultMessage: "Mean distance" },
   mean: { id: "stats.measure.mean", defaultMessage: "Mean" },
 });
 
@@ -169,7 +193,9 @@ const kindNames: Record<TaskKind, MessageDescriptor> = defineMessages({
   set: { id: "stats.kind.set", defaultMessage: "Several choices, compared option by option" },
   shape: { id: "stats.kind.shape", defaultMessage: "Shapes, compared by area" },
   mask: { id: "stats.kind.mask", defaultMessage: "Masks, compared by voxel" },
-  none: { id: "stats.kind.none", defaultMessage: "Free text" },
+  overlap: { id: "stats.kind.overlap", defaultMessage: "Compared by overlap" },
+  distance: { id: "stats.kind.distance", defaultMessage: "Positions, compared by distance" },
+  none: { id: "stats.kind.none", defaultMessage: "Not compared" },
 });
 
 const loadingMessage = defineMessage<{ count: number }>({
@@ -197,6 +223,14 @@ const summaryMessage = defineMessage<{ opinions: number; shared: number }>({
   defaultMessage:
     "{opinions, plural, one {# answer} other {# answers}}; {shared, plural, one {# item} other {# items}} with two or more annotators.",
 });
+const doneMessage = defineMessage<{ progress: string }>({
+  id: "stats.done",
+  defaultMessage: "Done: {progress}",
+});
+const imageOf = defineMessage<{ series: string }>({
+  id: "stats.imageOf",
+  defaultMessage: "{series}, one image",
+});
 const itemsOf = defineMessage<{ items: number }>({
   id: "stats.itemsOf",
   defaultMessage: "{items, plural, one {# item} other {# items}}",
@@ -211,6 +245,11 @@ function formatFigure(intl: IntlShape, figure: Figure): string {
   if (figure.value === null) return intl.formatMessage(messages.undefinedValue);
   if (figure.measure === "percent") {
     return intl.formatNumber(figure.value, { style: "percent", maximumFractionDigits: 0 });
+  }
+  if (figure.measure === "distance") {
+    const unit = unitText(intl, figure.unit);
+    const value = intl.formatNumber(figure.value, { maximumFractionDigits: 2 });
+    return unit === "" ? value : `${value} ${unit}`;
   }
   return intl.formatNumber(figure.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -290,10 +329,15 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     [annotations.data],
   );
   const [masks, setMasks] = useState<readonly MaskOverlap[]>([]);
-  const input = useMemo(() => {
+  const [maskExtents, setMaskExtents] = useState<readonly MaskExtent[]>([]);
+  const base = useMemo(() => {
     if (!index.data || !annotations.data) return undefined;
-    return { ...statsInput(manifest, registry, annotations.data, index.data), masks };
-  }, [manifest, annotations.data, index.data, masks]);
+    return statsInput(manifest, registry, annotations.data, index.data);
+  }, [manifest, annotations.data, index.data]);
+  const input = useMemo(
+    () => (base ? { ...base, masks, maskExtents } : undefined),
+    [base, masks, maskExtents],
+  );
 
   // One worker for the page's life.
   const worker = useRef<StatsWorker | null>(null);
@@ -375,6 +419,73 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       ? intl.formatMessage(messages.noTimepoint)
       : nameOf(manifest.structure?.timepoints?.find((t) => t.id === id)?.name, id);
   const tasksById = new Map(manifest.tasks.map((task) => [task.id, task]));
+  const taskName = (id: string) => nameOf(tasksById.get(id)?.name, id);
+  const recorded = (key: string) => (key === "" ? intl.formatMessage(messages.notRecorded) : key);
+  const categoryMaps = useMemo(
+    () => new Map(manifest.tasks.map((task) => [task.id, categoryNames(task, intl, placeholder)])),
+    [manifest, intl, placeholder],
+  );
+  const categoryName = (task: string, id: string) => categoryMaps.get(task)?.get(id) ?? id;
+  // Where each annotated target is, to name it and link it in the hard examples.
+  const targetRows = useMemo(() => {
+    const map = new Map<string, { kind: string; series: string | null }>();
+    for (const { row } of annotations.data ?? []) {
+      map.set(row.target.id, { kind: row.target.kind, series: row.seriesId });
+    }
+    return map;
+  }, [annotations.data]);
+  const itemOf = (target: string): ItemRef => {
+    const where = targetRows.get(target);
+    const data = index.data;
+    const pseudonym = (patient: string | undefined) =>
+      (patient && data?.patients.get(patient)?.meta.pseudonym) || placeholder;
+    const seriesName = (id: string) => {
+      const series = data?.series.get(id);
+      const study = series ? data?.studies.get(series.studyId) : undefined;
+      return [
+        pseudonym(study?.patientId),
+        series && modalityName(series.modality),
+        series?.meta.description,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    };
+    if (where?.kind === "patient") return { name: pseudonym(target), search: { item: target } };
+    if (where?.kind === "study") {
+      const study = data?.studies.get(target);
+      return {
+        name: `${pseudonym(study?.patientId)} · ${timepointName(study?.meta.timepoint ?? "")}`,
+        search: { item: target },
+      };
+    }
+    if (where?.kind === "series") return { name: seriesName(target), search: { item: target } };
+    if (where?.kind === "asset" && where.series) {
+      return {
+        name: intl.formatMessage(imageOf, { series: seriesName(where.series) }),
+        search: { item: where.series, asset: target },
+      };
+    }
+    return { name: intl.formatMessage(messages.region) };
+  };
+  // The split helper's rows: the dataset under the site and modality filters.
+  const splitRows = useMemo((): DatasetRows | undefined => {
+    const rows = input?.dataset;
+    if (!rows) return undefined;
+    const site = (row: { site: string }) => !filters.site || row.site === filters.site;
+    const series = rows.series.filter(
+      (row) => site(row) && (!filters.modality || row.modality === filters.modality),
+    );
+    const withSeries = filters.modality ? new Set(series.map((row) => row.patient)) : undefined;
+    const patients = rows.patients.filter(
+      (row) => site(row) && (!withSeries || withSeries.has(row.id)),
+    );
+    const kept = new Set(patients.map((row) => row.id));
+    return {
+      patients,
+      studies: rows.studies.filter((row) => kept.has(row.patient)),
+      series,
+    };
+  }, [input?.dataset, filters.site, filters.modality]);
 
   // Mask comparisons, task by task, on request.
   const [maskProgress, setMaskProgress] = useState<{
@@ -402,7 +513,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     for (const { target, frame } of targets.values()) {
       const opinions = opinionsOf(all, taskId, target.id, frame);
       const consensus = consensusOf(all, taskId, target.id, frame);
-      if (opinions.length + (consensus ? 1 : 0) < 2) continue;
+      if (opinions.length + (consensus ? 1 : 0) === 0) continue;
       groups.push({ target, opinions, ...(consensus && { consensus }) });
     }
     setMaskError(null);
@@ -424,10 +535,16 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           const asset = assets.assets.find((a) => a.row.id === group.target.id);
           return asset ? assetPixelGeometry(asset.meta) : null;
         },
-        overlaps: (pairs, labels) => worker.current?.overlaps(pairs, labels) ?? Promise.resolve([]),
+        count: (masks, pairs, labels) =>
+          worker.current?.masks(masks, pairs, labels) ??
+          Promise.resolve({ counts: [], overlaps: [] }),
         onProgress: (done, total) => setMaskProgress({ task: taskId, done, total }),
       });
-      setMasks((previous) => [...previous.filter((m) => m.task !== taskId), ...found]);
+      setMasks((previous) => [...previous.filter((m) => m.task !== taskId), ...found.overlaps]);
+      setMaskExtents((previous) => [
+        ...previous.filter((m) => m.task !== taskId),
+        ...found.extents,
+      ]);
     } catch (error) {
       setMaskError(errorMessage(intl, error));
     } finally {
@@ -592,7 +709,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       )}
       {result && (
         <>
-          <section className="flex flex-col gap-3" data-guide="stats-dataset">
+          <section className="flex flex-col gap-4" data-guide="stats-dataset">
             <h2 className="text-lg font-semibold">
               <FormattedMessage {...messages.dataset} />
             </h2>
@@ -632,53 +749,77 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
                     messages.timepointColumn,
                     1,
                   ],
+                  ["byScanner", result.dataset.byScanner, recorded, messages.scannerColumn, 2],
+                  ["bySpacing", result.dataset.bySpacing, recorded, messages.spacingColumn, 2],
+                  [
+                    "byThickness",
+                    result.dataset.byThickness,
+                    recorded,
+                    messages.thicknessColumn,
+                    2,
+                  ],
                 ] as const
-              ).map(([key, counts, label, column, first]) => {
-                const values = (c: (typeof counts)[number]) => [
-                  c.patients,
-                  c.studies,
-                  c.series,
-                  c.images,
-                ];
-                const order = [first, ...[0, 1, 2, 3].filter((i) => i !== first)];
-                const names = [
-                  messages.patients,
-                  messages.studies,
-                  messages.series,
-                  messages.images,
-                ];
-                const rows: ChartRow[] = counts
-                  .map((c) => ({
-                    key: c.key || "none",
-                    label: label(c.key),
-                    values: order.map((i) => values(c)[i] as number),
-                  }))
-                  .sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
-                return (
-                  <BarChart
-                    key={key}
-                    title={intl.formatMessage(messages[key])}
-                    rows={rows}
-                    columns={[
-                      intl.formatMessage(column),
-                      ...order.map((i) => intl.formatMessage(names[i] as MessageDescriptor)),
-                    ]}
-                    guide={`stats-${key}`}
-                  />
-                );
-              })}
+              )
+                // Acquisition charts only where some series records it.
+                .filter(([, counts]) => counts.some((c) => c.key !== "") || counts.length === 0)
+                .map(([key, counts, label, column, first]) => {
+                  const values = (c: (typeof counts)[number]) => [
+                    c.patients,
+                    c.studies,
+                    c.series,
+                    c.images,
+                  ];
+                  const order = [first, ...[0, 1, 2, 3].filter((i) => i !== first)];
+                  const names = [
+                    messages.patients,
+                    messages.studies,
+                    messages.series,
+                    messages.images,
+                  ];
+                  const rows: ChartRow[] = counts
+                    .map((c) => ({
+                      key: c.key || "none",
+                      label: label(c.key),
+                      values: order.map((i) => values(c)[i] as number),
+                    }))
+                    .sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
+                  return (
+                    <BarChart
+                      key={key}
+                      title={intl.formatMessage(messages[key])}
+                      rows={rows}
+                      columns={[
+                        intl.formatMessage(column),
+                        ...order.map((i) => intl.formatMessage(names[i] as MessageDescriptor)),
+                      ]}
+                      guide={`stats-${key}`}
+                    />
+                  );
+                })}
             </div>
+            <LabelTables tasks={result.tasks} taskName={taskName} categoryName={categoryName} />
+            <CoverageTable tasks={result.tasks} taskName={taskName} siteName={siteName} />
+            {splitRows && (
+              <SplitHelper
+                rows={splitRows}
+                pseudonymOf={(id) => index.data?.patients.get(id)?.meta.pseudonym ?? ""}
+                siteName={siteName}
+                fileName={`${project.slug}-split.csv`}
+              />
+            )}
           </section>
           <section className="flex flex-col gap-4" data-guide="stats-tasks">
             <h2 className="text-lg font-semibold">
-              <FormattedMessage {...messages.annotations} />
+              <FormattedMessage {...messages.between} />
             </h2>
-            {result.tasks.length === 0 && (
+            {result.tasks.length === 0 ? (
               <EmptyState
                 size="compact"
                 icon={BarChart3}
                 title={intl.formatMessage(messages.noTasks)}
               />
+            ) : (
+              <AgreementSummary tasks={result.tasks} taskName={taskName} />
             )}
             {result.tasks.map((stats) => {
               const task = tasksById.get(stats.task);
@@ -688,7 +829,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
                   key={stats.task}
                   task={task}
                   stats={stats}
-                  categories={categoryNames(task, intl, placeholder)}
+                  categoryName={(id) => categoryName(stats.task, id)}
                   readerName={readerName}
                   maskProgress={maskProgress?.task === stats.task ? maskProgress : null}
                   maskBusy={maskProgress !== null}
@@ -701,16 +842,85 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
               <FormattedMessage {...messages.notDefinedNote} />
             </p>
           </section>
+          <HardExamples
+            projectId={project.id}
+            tasks={result.tasks}
+            taskName={taskName}
+            categoryName={categoryName}
+            itemOf={itemOf}
+          />
         </>
       )}
     </div>
   );
 }
 
+/** What a task's agreement figure needs when it has none; undefined when it has one. */
+function missingFigure(stats: TaskStats): MessageDescriptor | undefined {
+  if (stats.kind === "none") return messages.noMeasure;
+  if (stats.shared === 0) return messages.noShared;
+  if (stats.kind === "mask" && (stats.group[0]?.items ?? 0) === 0) return messages.needsMasks;
+  return undefined;
+}
+
+/** Every task's main agreement figure, or what it needs, in one table. */
+function AgreementSummary({
+  tasks,
+  taskName,
+}: {
+  readonly tasks: readonly TaskStats[];
+  readonly taskName: (id: string) => string;
+}) {
+  const intl = useIntl();
+  const title = intl.formatMessage(messages.between);
+  return (
+    <Table aria-label={title} data-guide="stats-agreement">
+      <TableHeader>
+        <Column id="task" isRowHeader>
+          {intl.formatMessage(messages.task)}
+        </Column>
+        <Column id="measure">{intl.formatMessage(messages.measure)}</Column>
+        <Column id="value" className="text-end">
+          {intl.formatMessage(messages.value)}
+        </Column>
+        <Column id="items" className="text-end">
+          {intl.formatMessage(messages.items)}
+        </Column>
+      </TableHeader>
+      <TableBody items={tasks.map((stats) => ({ id: stats.task, stats }))}>
+        {({ stats }) => {
+          const missing = missingFigure(stats);
+          const figure = stats.group[0];
+          return (
+            <Row id={stats.task}>
+              <Cell>{taskName(stats.task)}</Cell>
+              <Cell>
+                {missing ? (
+                  <span className="text-fg-muted">{intl.formatMessage(missing)}</span>
+                ) : figure ? (
+                  intl.formatMessage(measureNames[figure.measure])
+                ) : (
+                  ""
+                )}
+              </Cell>
+              <Cell className="text-end font-mono tabular-nums">
+                {!missing && figure ? formatFigure(intl, figure) : ""}
+              </Cell>
+              <Cell className="text-end font-mono tabular-nums">
+                {!missing && figure ? intl.formatNumber(figure.items) : ""}
+              </Cell>
+            </Row>
+          );
+        }}
+      </TableBody>
+    </Table>
+  );
+}
+
 interface TaskCardProps {
   readonly task: Task;
   readonly stats: TaskStats;
-  readonly categories: ReadonlyMap<string, string>;
+  readonly categoryName: (id: string) => string;
   readonly readerName: (key: string) => string;
   readonly maskProgress: { done: number; total: number } | null;
   readonly maskBusy: boolean;
@@ -721,7 +931,7 @@ interface TaskCardProps {
 function TaskCard({
   task,
   stats,
-  categories,
+  categoryName,
   readerName,
   maskProgress,
   maskBusy,
@@ -730,11 +940,12 @@ function TaskCard({
 }: TaskCardProps) {
   const intl = useIntl();
   const name = nameOf(task.name, task.id);
-  const categoryName = (id: string) => categories.get(id) ?? id;
-  const categorical = stats.kind !== "interval" && stats.kind !== "none";
+  const categorical = stats.kind !== "interval" && stats.distribution.length > 0;
+  const missing = missingFigure(stats);
+  const [details, setDetails] = useState(false);
   return (
     <article
-      className="flex flex-col gap-4 rounded-panel border border-line bg-surface p-4"
+      className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
       aria-labelledby={`stats-task-${task.id}`}
       data-guide="stats-task"
     >
@@ -742,25 +953,20 @@ function TaskCard({
         <h3 id={`stats-task-${task.id}`} className="text-base font-semibold">
           {name}
         </h3>
-        <p className="text-xs text-fg-muted">
-          {intl.formatMessage(kindNames[stats.kind])} ·{" "}
-          {intl.formatMessage(summaryMessage, { opinions: stats.opinions, shared: stats.shared })}
+        <p className="text-xs text-fg-muted">{intl.formatMessage(kindNames[stats.kind])}</p>
+        <p className="text-sm" data-guide="stats-task-progress">
+          {intl.formatMessage(doneMessage, {
+            progress:
+              stats.targets === null
+                ? intl.formatMessage(progressUnknown, { done: stats.completed })
+                : intl.formatMessage(progressValue, {
+                    done: stats.completed,
+                    total: stats.targets,
+                  }),
+          })}{" "}
+          · {intl.formatMessage(summaryMessage, { opinions: stats.opinions, shared: stats.shared })}
         </p>
       </header>
-      <Meter
-        label={intl.formatMessage(messages.progress)}
-        value={stats.completed}
-        maxValue={Math.max(1, stats.targets ?? stats.completed)}
-        showValue
-        valueLabel={
-          stats.targets === null
-            ? intl.formatMessage(progressUnknown, { done: stats.completed })
-            : intl.formatMessage(progressValue, { done: stats.completed, total: stats.targets })
-        }
-        warnAt={2}
-        errorAt={2}
-        data-guide="stats-task-progress"
-      />
       {stats.kind === "mask" && (
         <div className="flex flex-col gap-2" data-guide="stats-masks">
           <p className="text-xs text-fg-muted">
@@ -769,7 +975,7 @@ function TaskCard({
           <Button
             variant="secondary"
             className="self-start"
-            isDisabled={maskBusy || (stats.maskTargets ?? 0) === 0}
+            isDisabled={maskBusy || (stats.maskCount ?? 0) === 0}
             onPress={onCompareMasks}
           >
             <FormattedMessage {...messages.compareMasks} />
@@ -789,146 +995,157 @@ function TaskCard({
           )}
         </div>
       )}
-      {stats.kind === "none" ? (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.noMeasure} />
-        </p>
-      ) : stats.shared === 0 ? (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.noShared} />
-        </p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <Table
-            aria-label={`${intl.formatMessage(messages.agreement)}: ${name}`}
-            data-guide="stats-agreement"
-          >
-            <TableHeader>
-              <Column id="measure" isRowHeader>
-                {intl.formatMessage(messages.measure)}
-              </Column>
-              <Column id="value" className="text-end">
-                {intl.formatMessage(messages.value)}
-              </Column>
-              <Column id="items" className="text-end">
-                {intl.formatMessage(messages.items)}
-              </Column>
-            </TableHeader>
-            <TableBody items={stats.group.map((figure) => ({ id: figure.measure, figure }))}>
-              {({ figure }) => (
-                <Row id={figure.measure}>
-                  <Cell>{intl.formatMessage(measureNames[figure.measure])}</Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {formatFigure(intl, figure)}
-                  </Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {intl.formatNumber(figure.items)}
-                  </Cell>
-                </Row>
-              )}
-            </TableBody>
-          </Table>
-          {stats.pairs.length > 0 && (
-            <Table
-              aria-label={`${intl.formatMessage(messages.pairs)}: ${name}`}
-              data-guide="stats-pairs"
-            >
-              <TableHeader>
-                <Column id="a" isRowHeader>
-                  {intl.formatMessage(messages.readerA)}
-                </Column>
-                <Column id="b">{intl.formatMessage(messages.readerB)}</Column>
-                {(stats.pairs[0]?.figures ?? []).map((figure) => (
-                  <Column key={figure.measure} id={figure.measure} className="text-end">
-                    {intl.formatMessage(measureNames[figure.measure])}
-                  </Column>
-                ))}
-                <Column id="items" className="text-end">
-                  {intl.formatMessage(messages.items)}
-                </Column>
-              </TableHeader>
-              <TableBody items={stats.pairs.map((pair) => ({ id: `${pair.a}|${pair.b}`, pair }))}>
-                {({ pair }) => (
-                  <Row id={`${pair.a}|${pair.b}`}>
-                    <Cell>{readerName(pair.a)}</Cell>
-                    <Cell>{readerName(pair.b)}</Cell>
-                    {pair.figures.map((figure) => (
-                      <Cell key={figure.measure} className="text-end font-mono tabular-nums">
-                        {formatFigure(intl, figure)}
-                      </Cell>
-                    ))}
-                    <Cell className="text-end font-mono tabular-nums">
-                      {intl.formatNumber(pair.figures[0]?.items ?? 0)}
-                    </Cell>
-                  </Row>
+      {/* The tables render only while open: a closed disclosure's content is not rendered, and
+          transitions there would never finish. */}
+      <details
+        className="group text-sm"
+        data-guide="stats-details"
+        open={details}
+        onToggle={(event) => setDetails(event.currentTarget.open)}
+      >
+        <summary className="w-fit cursor-pointer rounded-control text-fg-muted underline underline-offset-2 outline-none focus-visible:focus-ring">
+          <FormattedMessage {...messages.details} />
+        </summary>
+        {details && (
+          <div className="mt-3 flex flex-col gap-4">
+            {missing ? (
+              <p className="text-sm text-fg-muted">
+                <FormattedMessage {...missing} />
+              </p>
+            ) : (
+              <>
+                <Table aria-label={`${intl.formatMessage(messages.agreement)}: ${name}`}>
+                  <TableHeader>
+                    <Column id="measure" isRowHeader>
+                      {intl.formatMessage(messages.measure)}
+                    </Column>
+                    <Column id="value" className="text-end">
+                      {intl.formatMessage(messages.value)}
+                    </Column>
+                    <Column id="items" className="text-end">
+                      {intl.formatMessage(messages.items)}
+                    </Column>
+                  </TableHeader>
+                  <TableBody items={stats.group.map((figure) => ({ id: figure.measure, figure }))}>
+                    {({ figure }) => (
+                      <Row id={figure.measure}>
+                        <Cell>{intl.formatMessage(measureNames[figure.measure])}</Cell>
+                        <Cell className="text-end font-mono tabular-nums">
+                          {formatFigure(intl, figure)}
+                        </Cell>
+                        <Cell className="text-end font-mono tabular-nums">
+                          {intl.formatNumber(figure.items)}
+                        </Cell>
+                      </Row>
+                    )}
+                  </TableBody>
+                </Table>
+                {stats.pairs.length > 0 && (
+                  <Table
+                    aria-label={`${intl.formatMessage(messages.pairs)}: ${name}`}
+                    data-guide="stats-pairs"
+                  >
+                    <TableHeader>
+                      <Column id="a" isRowHeader>
+                        {intl.formatMessage(messages.readerA)}
+                      </Column>
+                      <Column id="b">{intl.formatMessage(messages.readerB)}</Column>
+                      {(stats.pairs[0]?.figures ?? []).map((figure) => (
+                        <Column key={figure.measure} id={figure.measure} className="text-end">
+                          {intl.formatMessage(measureNames[figure.measure])}
+                        </Column>
+                      ))}
+                      <Column id="items" className="text-end">
+                        {intl.formatMessage(messages.items)}
+                      </Column>
+                    </TableHeader>
+                    <TableBody
+                      items={stats.pairs.map((pair) => ({ id: `${pair.a}|${pair.b}`, pair }))}
+                    >
+                      {({ pair }) => (
+                        <Row id={`${pair.a}|${pair.b}`}>
+                          <Cell>{readerName(pair.a)}</Cell>
+                          <Cell>{readerName(pair.b)}</Cell>
+                          {pair.figures.map((figure) => (
+                            <Cell key={figure.measure} className="text-end font-mono tabular-nums">
+                              {formatFigure(intl, figure)}
+                            </Cell>
+                          ))}
+                          <Cell className="text-end font-mono tabular-nums">
+                            {intl.formatNumber(pair.figures[0]?.items ?? 0)}
+                          </Cell>
+                        </Row>
+                      )}
+                    </TableBody>
+                  </Table>
                 )}
-              </TableBody>
-            </Table>
-          )}
-        </div>
-      )}
-      {stats.readers.length > 0 && (
-        <Table
-          aria-label={`${intl.formatMessage(messages.readers)}: ${name}`}
-          data-guide="stats-readers"
-        >
-          <TableHeader>
-            <Column id="reader" isRowHeader>
-              {intl.formatMessage(messages.readerA)}
-            </Column>
-            <Column id="items" className="text-end">
-              {intl.formatMessage(messages.itemsDone)}
-            </Column>
-            {stats.kind === "interval" ? (
-              <Column id="median" className="text-end">
-                {intl.formatMessage(messages.median)}
-              </Column>
-            ) : null}
-            <Column id="consensus" className="text-end">
-              {intl.formatMessage(messages.withConsensus)}
-            </Column>
-          </TableHeader>
-          <TableBody items={stats.readers.map((r) => ({ id: r.reader, r }))}>
-            {({ r }) => {
-              const figure = mainFigure(r.withConsensus);
-              return (
-                <Row id={r.reader}>
-                  <Cell>{readerName(r.reader)}</Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {intl.formatNumber(r.items)}
-                  </Cell>
+              </>
+            )}
+            {stats.readers.length > 0 && (
+              <Table
+                aria-label={`${intl.formatMessage(messages.readers)}: ${name}`}
+                data-guide="stats-readers"
+              >
+                <TableHeader>
+                  <Column id="reader" isRowHeader>
+                    {intl.formatMessage(messages.readerA)}
+                  </Column>
+                  <Column id="items" className="text-end">
+                    {intl.formatMessage(messages.itemsDone)}
+                  </Column>
                   {stats.kind === "interval" ? (
-                    <Cell className="text-end font-mono tabular-nums">
-                      {r.median === undefined ? "" : intl.formatNumber(r.median)}
-                    </Cell>
+                    <Column id="median" className="text-end">
+                      {intl.formatMessage(messages.median)}
+                    </Column>
                   ) : null}
-                  <Cell className="text-end font-mono tabular-nums">
-                    {figure
-                      ? `${intl.formatMessage(measureNames[figure.measure])} ${formatFigure(intl, figure)} (${intl.formatMessage(itemsOf, { items: figure.items })})`
-                      : ""}
-                  </Cell>
-                </Row>
-              );
-            }}
-          </TableBody>
-        </Table>
-      )}
-      {categorical && stats.distribution.length > 0 && (
-        <BarChart
-          title={`${intl.formatMessage(messages.distribution)}: ${name}`}
-          rows={stats.distribution.map(({ category, count }) => ({
-            key: category,
-            label: categoryName(category),
-            values: [count, ...stats.readers.map((r) => r.distribution[category] ?? 0)],
-          }))}
-          columns={[
-            intl.formatMessage(messages.label),
-            intl.formatMessage(messages.count),
-            ...stats.readers.map((r) => readerName(r.reader)),
-          ]}
-          guide="stats-distribution"
-        />
-      )}
+                  <Column id="consensus" className="text-end">
+                    {intl.formatMessage(messages.withConsensus)}
+                  </Column>
+                </TableHeader>
+                <TableBody items={stats.readers.map((r) => ({ id: r.reader, r }))}>
+                  {({ r }) => {
+                    const figure = mainFigure(r.withConsensus);
+                    return (
+                      <Row id={r.reader}>
+                        <Cell>{readerName(r.reader)}</Cell>
+                        <Cell className="text-end font-mono tabular-nums">
+                          {intl.formatNumber(r.items)}
+                        </Cell>
+                        {stats.kind === "interval" ? (
+                          <Cell className="text-end font-mono tabular-nums">
+                            {r.median === undefined ? "" : intl.formatNumber(r.median)}
+                          </Cell>
+                        ) : null}
+                        <Cell className="text-end font-mono tabular-nums">
+                          {figure
+                            ? `${intl.formatMessage(measureNames[figure.measure])} ${formatFigure(intl, figure)} (${intl.formatMessage(itemsOf, { items: figure.items })})`
+                            : ""}
+                        </Cell>
+                      </Row>
+                    );
+                  }}
+                </TableBody>
+              </Table>
+            )}
+            {categorical && (
+              <BarChart
+                title={`${intl.formatMessage(messages.distribution)}: ${name}`}
+                rows={stats.distribution.map(({ category, count }) => ({
+                  key: category,
+                  label: categoryName(category),
+                  values: [count, ...stats.readers.map((r) => r.distribution[category] ?? 0)],
+                }))}
+                columns={[
+                  intl.formatMessage(messages.label),
+                  intl.formatMessage(messages.count),
+                  ...stats.readers.map((r) => readerName(r.reader)),
+                ]}
+                guide="stats-distribution"
+              />
+            )}
+          </div>
+        )}
+      </details>
     </article>
   );
 }

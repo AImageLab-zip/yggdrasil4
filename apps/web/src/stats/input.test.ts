@@ -1,12 +1,13 @@
 import { classificationTypes } from "@yggdrasil/annotation-classification";
 import { geometryTypes } from "@yggdrasil/annotation-geometry";
 import { segmentationTypes } from "@yggdrasil/annotation-segmentation";
+import { temporalTypes } from "@yggdrasil/annotation-temporal";
 import { valueTypes } from "@yggdrasil/annotation-values";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, OpenedAnnotation } from "../annotate/api.ts";
-import { statsOpinion, statsTasks } from "./input.ts";
+import { acquisitionOf, pairComparisons, statsOpinion, statsTasks } from "./input.ts";
 
 const registry = new PluginRegistry();
 for (const type of [
@@ -14,6 +15,7 @@ for (const type of [
   ...valueTypes,
   ...segmentationTypes,
   ...geometryTypes,
+  ...temporalTypes,
 ]) {
   registry.registerAnnotationType(type);
 }
@@ -166,5 +168,176 @@ describe("the statistics' input", () => {
       registry,
     );
     expect(mask?.labels).toEqual(["liver"]);
+  });
+});
+
+describe("extents and comparisons the types declare", () => {
+  const labels = { labels: [{ id: "les", name: "Lesion", color: "#E5484D" }] };
+  const typed = {
+    manifestVersion: 1,
+    modalities: [{ id: "ct", plugin: "ygg.volume@1" }],
+    tasks: [
+      { id: "pt", name: "Pt", type: "ygg.geometry.point@1", level: "series", config: labels },
+      { id: "len", name: "Len", type: "ygg.geometry.line@1", level: "series", config: labels },
+      { id: "poly", name: "Poly", type: "ygg.geometry.polygon@1", level: "series", config: labels },
+      {
+        id: "phase",
+        name: "Phase",
+        type: "ygg.temporal.interval@1",
+        level: "series",
+        config: { labels: [{ id: "cut", name: "Cut", color: "#0091FF" }] },
+      },
+    ],
+  } as unknown as Manifest;
+  const [pt, len, poly, phase] = statsTasks(typed, registry);
+  const shape = (
+    task: string,
+    type: string,
+    geometry: object,
+    body: object,
+    reader = "u1",
+  ): OpenedAnnotation => {
+    const item = opened(task, type, body, {
+      target: { kind: "series", id: "x1" },
+      seriesId: "x1",
+      provenance: { actor: { kind: "user", id: reader }, method: "manual" },
+    } as Partial<Annotation>);
+    return { ...item, payload: { body, selector: { space: "pixel", geometry } } } as never;
+  };
+
+  it("compares points by distance, areas by overlap, and lines not at all", () => {
+    expect([pt?.kind, len?.kind, poly?.kind, phase?.kind]).toEqual([
+      "distance",
+      "none",
+      "shape",
+      "overlap",
+    ]);
+    expect([pt?.extent, len?.extent, poly?.extent, phase?.extent]).toEqual([
+      undefined,
+      "length",
+      "area",
+      "duration",
+    ]);
+  });
+
+  it("measures a shape stored without measurements, and keeps the stored ones", () => {
+    const line = {
+      type: "LineString",
+      coordinates: [
+        [0, 0],
+        [3, 4],
+      ],
+    };
+    const config = { config: labels };
+    expect(
+      statsOpinion(
+        shape("len", "ygg.geometry.line@1", line, { label: "les" }),
+        len,
+        registry,
+        config,
+      )?.extent,
+    ).toEqual([{ label: "les", value: 5, unit: "px" }]);
+    expect(
+      statsOpinion(
+        shape("len", "ygg.geometry.line@1", line, {
+          label: "les",
+          measurements: { scale: "spacing", length: { value: 2.5, unit: "mm" } },
+        }),
+        len,
+        registry,
+        config,
+      )?.extent,
+    ).toEqual([{ label: "les", value: 2.5, unit: "mm" }]);
+  });
+
+  it("compares intervals from their bodies and points from their selectors", () => {
+    const interval = (start: number, end: number) => ({
+      label: "cut",
+      start,
+      end,
+      startTime: start / 10,
+      endTime: end / 10,
+    });
+    const phases = [
+      shape("phase", "ygg.temporal.interval@1", {}, { intervals: [interval(0, 9)] }, "u1"),
+      shape("phase", "ygg.temporal.interval@1", {}, { intervals: [interval(5, 14)] }, "u2"),
+    ];
+    const points = [
+      shape(
+        "pt",
+        "ygg.geometry.point@1",
+        { type: "Point", coordinates: [0, 0] },
+        { label: "les" },
+        "u1",
+      ),
+      shape(
+        "pt",
+        "ygg.geometry.point@1",
+        { type: "Point", coordinates: [3, 4] },
+        { label: "les" },
+        "u2",
+      ),
+    ];
+    const tasks = statsTasks(typed, registry);
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const configs = new Map(typed.tasks.map((task) => [task.id, task.config ?? {}]));
+    const counted = [...phases, ...points].flatMap((item) => {
+      const task = byId.get(item.row.task.split("@")[0] ?? "");
+      const opinion = statsOpinion(item, task, registry, {
+        config: configs.get(task?.id ?? ""),
+      });
+      return opinion ? [{ opened: item, opinion }] : [];
+    });
+    expect(counted).toHaveLength(4);
+    expect(counted[0]?.opinion).toMatchObject({
+      labels: ["cut"],
+      extent: [{ label: "cut", value: 10, unit: "frames" }],
+    });
+    expect(pairComparisons(tasks, counted, registry, configs, () => null)).toEqual([
+      {
+        task: "phase",
+        target: "x1",
+        a: "u1",
+        b: "u2",
+        overlaps: [{ label: "cut", a: 10, b: 10, both: 5 }],
+      },
+      {
+        task: "pt",
+        target: "x1",
+        a: "u1",
+        b: "u2",
+        distances: [{ label: "les", distance: 5, unit: "px", a: 1, b: 1 }],
+      },
+    ]);
+  });
+
+  it("reads a series' scanner, pixel spacing and slice thickness", () => {
+    expect(
+      acquisitionOf({
+        kind: "series",
+        header: {
+          Manufacturer: "ACME",
+          ManufacturerModelName: "Scan 9",
+          PixelSpacing: [0.7, 0.7],
+          SliceThickness: "1.25",
+        },
+      }),
+    ).toEqual({ scanner: "ACME Scan 9", spacing: 0.7, thickness: 1.25 });
+    expect(
+      acquisitionOf({
+        kind: "series",
+        geometry: {
+          dimensions: [10, 10, 5],
+          spacing: [0.5, 0.5, 3],
+          origin: [0, 0, 0],
+          direction: [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+          ],
+        },
+      } as never),
+    ).toEqual({ spacing: 0.5, thickness: 3 });
+    expect(acquisitionOf({ kind: "series" })).toEqual({});
   });
 });

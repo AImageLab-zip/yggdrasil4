@@ -331,7 +331,31 @@ const pageTours = defineMessages({
   "guide.statistics.dataset": {
     id: "guide.statistics.dataset",
     defaultMessage:
-      "Patients, studies, series and images, by site, modality and timepoint. Each chart has a table view.",
+      "Patients, studies, series and images, by site, modality, timepoint, scanner, pixel spacing and slice thickness. Each chart has a table view.",
+  },
+  "guide.statistics.labels": {
+    id: "guide.statistics.labels",
+    defaultMessage:
+      "Per task, the share of annotated items with each label, and how large its annotations are: volume, area, length, duration, count or characters.",
+  },
+  "guide.statistics.coverage": {
+    id: "guide.statistics.coverage",
+    defaultMessage: "Per site and task, the items annotated and the share still missing.",
+  },
+  "guide.statistics.split": {
+    id: "guide.statistics.split",
+    defaultMessage:
+      "A split for training, validation and test that keeps each patient on one side and each site in the same shares. Download it as a CSV file.",
+  },
+  "guide.statistics.details": {
+    id: "guide.statistics.details",
+    defaultMessage:
+      "Details: every measure, each pair of annotators, each annotator and the answers by label.",
+  },
+  "guide.statistics.hard": {
+    id: "guide.statistics.hard",
+    defaultMessage:
+      "The items annotators disagree on most, with soft labels: open one in the workspace to look again.",
   },
   "guide.statistics.progress": {
     id: "guide.statistics.progress",
@@ -341,7 +365,7 @@ const pageTours = defineMessages({
   "guide.statistics.agreement": {
     id: "guide.statistics.agreement",
     defaultMessage:
-      "Agreement between all annotators: Fleiss' kappa and Krippendorff's alpha for choices, ICC for numbers, Dice and IoU for shapes and masks, each with the items it rests on.",
+      "Agreement between annotators, one figure per task as soon as the data allows it: Fleiss' kappa for choices, ICC for numbers, Dice for shapes, masks and intervals, the mean distance for points and events. Where there is none, what it needs.",
   },
   "guide.statistics.pairs": {
     id: "guide.statistics.pairs",

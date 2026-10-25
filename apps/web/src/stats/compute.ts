@@ -5,7 +5,16 @@
  * reports, so it runs in the statistics worker (`stats.worker.ts`) and in unit tests alike.
  * Nothing it computes leaves the browser.
  */
-import { majoritySubset, majorityVote, mean, median } from "@yggdrasil/plugin-api";
+import {
+  type ExtentKind,
+  type ExtentPart,
+  type LabelDistance,
+  type LabelOverlap,
+  majoritySubset,
+  majorityVote,
+  mean,
+  median,
+} from "@yggdrasil/plugin-api";
 import type { ConsensusRule, Selector } from "@yggdrasil/specs";
 import {
   cohenKappa,
@@ -21,8 +30,21 @@ import {
 } from "./metrics.ts";
 import { shapeOverlap } from "./shapes.ts";
 
-/** How a task's answers are compared. */
-export type TaskKind = "nominal" | "ordinal" | "interval" | "set" | "shape" | "mask" | "none";
+/**
+ * How a task's answers are compared: on a scale (`nominal`, `ordinal`, `interval`, `set`), by
+ * the host's overlap of shapes (`shape`) or masks (`mask`), by overlap or distance the type
+ * computes from bodies or the host from points (`overlap`, `distance`), or not at all.
+ */
+export type TaskKind =
+  | "nominal"
+  | "ordinal"
+  | "interval"
+  | "set"
+  | "shape"
+  | "mask"
+  | "overlap"
+  | "distance"
+  | "none";
 
 export interface StatsTask {
   readonly id: string;
@@ -34,6 +56,8 @@ export interface StatsTask {
   readonly categories: readonly string[];
   /** The rule a consensus follows when none was recorded (answers only). */
   readonly rule: ConsensusRule;
+  /** What its type's extent measures, if it declares one. */
+  readonly extent?: ExtentKind;
 }
 
 /** One reader's annotation (or a consensus), as the statistics need it. */
@@ -54,8 +78,10 @@ export interface StatsOpinion {
   readonly value?: string | number | readonly string[];
   /** A shape: its label and selector. */
   readonly shape?: { readonly label: string; readonly selector: Selector };
-  /** A mask: the labels it holds. */
+  /** The labels it holds (masks, shapes, types compared from their bodies). */
   readonly labels?: readonly string[];
+  /** Its extent, per label where its type has labels (masks: read on request). */
+  readonly extent?: readonly ExtentPart[];
 }
 
 export interface DatasetRows {
@@ -73,6 +99,12 @@ export interface DatasetRows {
     readonly site: string;
     readonly modality: string;
     readonly images: number;
+    /** Manufacturer and model, from the de-identified header. */
+    readonly scanner?: string;
+    /** In-plane pixel spacing, millimetres. */
+    readonly spacing?: number;
+    /** Slice thickness, millimetres. */
+    readonly thickness?: number;
   }[];
 }
 
@@ -86,12 +118,37 @@ export interface MaskOverlap {
   readonly overlap: Overlap;
 }
 
+/** A mask's volume of one label (read on request, as comparisons are). */
+export interface MaskExtent {
+  readonly task: string;
+  readonly target: string;
+  /** The reader; empty for the recorded consensus. */
+  readonly reader: string;
+  readonly label: string;
+  readonly value: number;
+  readonly unit: string;
+}
+
+/** Two readers' annotations of one target compared by overlap or distance, per label. */
+export interface PairComparison {
+  readonly task: string;
+  readonly target: string;
+  readonly a: string;
+  readonly b: string;
+  readonly overlaps?: readonly LabelOverlap[];
+  readonly distances?: readonly LabelDistance[];
+}
+
 export interface StatsInput {
   readonly tasks: readonly StatsTask[];
   readonly opinions: readonly StatsOpinion[];
   readonly dataset: DatasetRows;
   /** Mask comparisons made so far (they need the masks read: on request). */
   readonly masks: readonly MaskOverlap[];
+  /** Mask volumes read so far. */
+  readonly maskExtents: readonly MaskExtent[];
+  /** Pairwise comparisons of tasks compared by overlap or distance (`TaskKind`). */
+  readonly pairs: readonly PairComparison[];
 }
 
 export interface Filters {
@@ -118,6 +175,7 @@ export type Measure =
   | "percent"
   | "dice"
   | "iou"
+  | "distance"
   | "mean";
 
 /** One figure and the number of items (or target-label units) it rests on. */
@@ -125,6 +183,8 @@ export interface Figure {
   readonly measure: Measure;
   readonly value: number | null;
   readonly items: number;
+  /** A distance's unit (`mm`, `px`, `s`, `frames`). */
+  readonly unit?: string;
 }
 
 export interface Count {
@@ -144,6 +204,48 @@ export interface DatasetStats {
   readonly byModality: readonly Count[];
   /** Studies by timepoint (`""`: none). */
   readonly byTimepoint: readonly Count[];
+  /** Series by scanner (`""`: not recorded). */
+  readonly byScanner: readonly Count[];
+  /** Series by in-plane pixel spacing, millimetres to two decimals (`""`: not recorded). */
+  readonly bySpacing: readonly Count[];
+  /** Series by slice thickness, millimetres to two decimals (`""`: not recorded). */
+  readonly byThickness: readonly Count[];
+}
+
+/** The extents of one label's annotations, in one unit. */
+export interface LabelExtent {
+  /** The label; empty when the type's extent has none (a text's characters). */
+  readonly label: string;
+  readonly unit: string;
+  /** Annotations (or their parts with the label) measured. */
+  readonly n: number;
+  readonly median: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+/** An item readers disagree on, with how much. */
+export interface HardExample {
+  readonly target: string;
+  /** Readers who gave an opinion on it. */
+  readonly readers: number;
+  /**
+   * How much they disagree: `answers` 1 − the share of the most given answer (sets: averaged
+   * over options), `overlap` 1 − mean Dice, `spread` the largest minus the smallest number,
+   * `distance` the mean distance.
+   */
+  readonly basis: "answers" | "overlap" | "spread" | "distance";
+  readonly score: number;
+  readonly unit?: string;
+  /** Soft labels: the share of readers giving each category (choices, levels, options). */
+  readonly soft?: readonly { readonly category: string; readonly share: number }[];
+}
+
+/** One site's targets of a task, and how many have an annotation. */
+export interface SiteCoverage {
+  readonly site: string;
+  readonly targets: number;
+  readonly annotated: number;
 }
 
 export interface ReaderStats {
@@ -180,7 +282,22 @@ export interface TaskStats {
   readonly distribution: readonly { readonly category: string; readonly count: number }[];
   /** Mask tasks: targets with two or more masks, which a mask comparison reads. */
   readonly maskTargets?: number;
+  /** Mask tasks: targets with a mask, whose volumes reading the masks gives. */
+  readonly maskCount?: number;
+  /** Targets with at least one reader's opinion. */
+  readonly annotated: number;
+  /** Per label, the targets at least one reader gave it (label prevalence). */
+  readonly prevalence: readonly { readonly label: string; readonly targets: number }[];
+  /** Per label and unit, the annotations' extents. */
+  readonly extents: readonly LabelExtent[];
+  /** Items ranked by disagreement, most first (at most `HARD_EXAMPLES`). */
+  readonly hard: readonly HardExample[];
+  /** Per site, its targets and how many are annotated; none at the region level. */
+  readonly coverage: readonly SiteCoverage[];
 }
+
+/** How many hard examples a task lists. */
+export const HARD_EXAMPLES = 10;
 
 export interface StatsResult {
   readonly dataset: DatasetStats;
@@ -223,6 +340,11 @@ export function datasetStats(rows: DatasetRows, filters: Filters): DatasetStats 
   const bySite = new Map<string, Tally>();
   const byModality = new Map<string, Tally>();
   const byTimepoint = new Map<string, Tally>();
+  const byScanner = new Map<string, Tally>();
+  const bySpacing = new Map<string, Tally>();
+  const byThickness = new Map<string, Tally>();
+  const millimetres = (value: number | undefined) =>
+    value === undefined ? "" : String(Math.round(value * 100) / 100);
   const timepointOf = new Map(studies.map((row) => [row.id, row.timepoint ?? ""]));
   for (const row of patients) tally(bySite, row.site).patients.add(row.id);
   for (const row of studies) {
@@ -239,6 +361,16 @@ export function datasetStats(rows: DatasetRows, filters: Filters): DatasetStats 
     ]) {
       entry.series += 1;
       entry.images += row.images;
+    }
+    for (const entry of [
+      tally(byScanner, row.scanner ?? ""),
+      tally(bySpacing, millimetres(row.spacing)),
+      tally(byThickness, millimetres(row.thickness)),
+    ]) {
+      entry.series += 1;
+      entry.images += row.images;
+      entry.studies.add(row.study);
+      entry.patients.add(row.patient);
     }
     const m = tally(byModality, row.modality);
     m.studies.add(row.study);
@@ -260,12 +392,16 @@ export function datasetStats(rows: DatasetRows, filters: Filters): DatasetStats 
     bySite: counts(bySite),
     byModality: counts(byModality),
     byTimepoint: counts(byTimepoint),
+    byScanner: counts(byScanner),
+    bySpacing: counts(bySpacing),
+    byThickness: counts(byThickness),
   };
 }
 
 /** Targets at a task's level in the filtered dataset; null where the dataset cannot tell. */
 function targetsOf(task: StatsTask, rows: DatasetRows, filters: Filters): number | null {
   const site = (row: { site: string }) => !filters.site || row.site === filters.site;
+  if (task.level === "region") return null;
   if (task.level === "patient") return rows.patients.filter(site).length;
   if (task.level === "study") return rows.studies.filter(site).length;
   const series = rows.series.filter(
@@ -420,7 +556,7 @@ const pairKey = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u000
 /** Each pair of readers' shape overlaps, per target and label either drew. */
 function shapeOverlaps(
   opinions: readonly StatsOpinion[],
-): Map<string, { a: string; b: string; units: Overlap[] }> {
+): Map<string, { a: string; b: string; units: Overlap[]; targets: string[] }> {
   // target → label → reader → selectors
   const byTarget = new Map<string, Map<string, Map<string, Selector[]>>>();
   for (const opinion of opinions) {
@@ -439,8 +575,8 @@ function shapeOverlaps(
     if (list) list.push(opinion.shape.selector);
     else readers.set(opinion.reader, [opinion.shape.selector]);
   }
-  const pairs = new Map<string, { a: string; b: string; units: Overlap[] }>();
-  for (const labels of byTarget.values()) {
+  const pairs = new Map<string, { a: string; b: string; units: Overlap[]; targets: string[] }>();
+  for (const [target, labels] of byTarget) {
     // Readers who drew anything on the target: a label one drew and the other did not is a miss.
     const present = new Set<string>();
     for (const readers of labels.values()) for (const reader of readers.keys()) present.add(reader);
@@ -453,10 +589,11 @@ function shapeOverlaps(
           const key = pairKey(a, b);
           let pair = pairs.get(key);
           if (!pair) {
-            pair = { a, b, units: [] };
+            pair = { a, b, units: [], targets: [] };
             pairs.set(key, pair);
           }
           pair.units.push(shapeOverlap(shapes.get(a) ?? [], shapes.get(b) ?? []));
+          pair.targets.push(target);
         }
       }
     }
@@ -518,6 +655,15 @@ export function taskStats(
   let pairs: PairStats[] = [];
   const withConsensus = new Map<string, Figure[]>();
   const medians = new Map<string, number | undefined>();
+  // Per target, the overlap units or distances its pairs of readers give (hard examples).
+  const targetOverlaps = new Map<string, Overlap[]>();
+  const targetDistances = new Map<string, { sum: number; n: number; unit: string }>();
+  const addOverlap = (target: string, overlap: Overlap) => {
+    const list = targetOverlaps.get(target);
+    if (list) list.push(overlap);
+    else targetOverlaps.set(target, [overlap]);
+  };
+  let hard: HardExample[] = [];
 
   if (
     task.kind === "nominal" ||
@@ -577,6 +723,7 @@ export function taskStats(
         medians.set(reader, median([...(byReader.get(reader)?.values() ?? [])] as number[]));
       }
     }
+    hard = answerDisagreement(task, readings);
   } else if (task.kind === "shape") {
     for (const o of readings) if (o.shape) count(o.reader, o.shape.label);
     const overlaps = shapeOverlaps(readings);
@@ -586,6 +733,46 @@ export function taskStats(
       figures: overlapFigures(units),
     }));
     group = overlapFigures([...overlaps.values()].flatMap(({ units }) => units));
+    for (const { units, targets } of overlaps.values()) {
+      units.forEach((unit, i) => {
+        addOverlap(targets[i] as string, unit);
+      });
+    }
+  } else if (task.kind === "overlap" || task.kind === "distance") {
+    for (const o of readings) for (const label of o.labels ?? []) count(o.reader, label);
+    const live = new Set(readings.map((o) => `${o.target}\u0000${o.reader}`));
+    const compared = input.pairs.filter(
+      (p) =>
+        p.task === task.id &&
+        live.has(`${p.target}\u0000${p.a}`) &&
+        live.has(`${p.target}\u0000${p.b}`),
+    );
+    const between = new Map<string, { a: string; b: string; list: PairComparison[] }>();
+    for (const p of compared) {
+      const key = pairKey(p.a, p.b);
+      let pair = between.get(key);
+      if (!pair) {
+        pair = { a: p.a < p.b ? p.a : p.b, b: p.a < p.b ? p.b : p.a, list: [] };
+        between.set(key, pair);
+      }
+      pair.list.push(p);
+      for (const overlap of p.overlaps ?? []) {
+        if (overlap.a + overlap.b > 0) addOverlap(p.target, overlap);
+      }
+      for (const d of p.distances ?? []) {
+        if (d.distance === null) continue;
+        const entry = targetDistances.get(p.target) ?? { sum: 0, n: 0, unit: d.unit };
+        entry.sum += d.distance;
+        entry.n += 1;
+        targetDistances.set(p.target, entry);
+      }
+    }
+    const figuresOf = (list: readonly PairComparison[]) =>
+      task.kind === "overlap"
+        ? overlapFigures(list.flatMap((p) => (p.overlaps ?? []).filter((o) => o.a + o.b > 0)))
+        : distanceFigures(list.flatMap((p) => p.distances ?? []));
+    pairs = [...between.values()].map(({ a, b, list }) => ({ a, b, figures: figuresOf(list) }));
+    group = figuresOf(compared);
   } else if (task.kind === "mask") {
     for (const o of readings) for (const label of o.labels ?? []) count(o.reader, label);
     const live = new Set(readings.map((o) => `${o.target}\u0000${o.reader}`));
@@ -605,6 +792,7 @@ export function taskStats(
         between.set(key, pair);
       }
       pair.units.push(m.overlap);
+      addOverlap(m.target, m.overlap);
     }
     pairs = [...between.values()].map(({ a, b, units }) => ({
       a,
@@ -642,6 +830,105 @@ export function taskStats(
     task.kind === "mask"
       ? [...byTarget].filter(([target, r]) => r.size + (consensus.has(target) ? 1 : 0) >= 2).length
       : undefined;
+  const maskCount = task.kind === "mask" ? byTarget.size : undefined;
+
+  // Hard examples of tasks compared by overlap or distance.
+  if (task.kind === "shape" || task.kind === "mask" || task.kind === "overlap") {
+    hard = [...targetOverlaps].map(([target, units]) => ({
+      target,
+      readers: byTarget.get(target)?.size ?? 0,
+      basis: "overlap" as const,
+      score: 1 - (meanOf(units.map(dice)) ?? 1),
+    }));
+  } else if (task.kind === "distance") {
+    hard = [...targetDistances].map(([target, { sum, n, unit }]) => ({
+      target,
+      readers: byTarget.get(target)?.size ?? 0,
+      basis: "distance" as const,
+      score: sum / n,
+      unit,
+    }));
+  }
+  hard = hard
+    .filter((example) => example.score > 0)
+    .sort((x, y) => y.score - x.score || (x.target < y.target ? -1 : 1))
+    .slice(0, HARD_EXAMPLES);
+
+  // Prevalence: targets any reader gave each label.
+  const withLabel = new Map<string, Set<string>>();
+  for (const o of readings) {
+    for (const label of labelsOf(task, o)) {
+      let targets = withLabel.get(label);
+      if (!targets) {
+        targets = new Set();
+        withLabel.set(label, targets);
+      }
+      targets.add(o.target);
+    }
+  }
+  const prevalenceOrder = [
+    ...task.categories.filter((c) => withLabel.has(c)),
+    ...[...withLabel.keys()].filter((c) => !task.categories.includes(c)).sort(),
+  ];
+
+  // Extents per label and unit: the opinions' own, and masks' volumes read so far.
+  const samples = new Map<string, { label: string; unit: string; values: number[] }>();
+  const sample = (label: string, unit: string, value: number) => {
+    const key = `${label}\u0000${unit}`;
+    const entry = samples.get(key);
+    if (entry) entry.values.push(value);
+    else samples.set(key, { label, unit, values: [value] });
+  };
+  for (const o of readings)
+    for (const part of o.extent ?? []) sample(part.label ?? "", part.unit, part.value);
+  if (task.kind === "mask") {
+    const live = new Set(readings.map((o) => `${o.target}\u0000${o.reader}`));
+    for (const m of input.maskExtents) {
+      if (m.task === task.id && live.has(`${m.target}\u0000${m.reader}`)) {
+        sample(m.label, m.unit, m.value);
+      }
+    }
+  }
+  const extents: LabelExtent[] = [...samples.values()]
+    .map(({ label, unit, values }) => {
+      const sorted = [...values].sort((x, y) => x - y);
+      return {
+        label,
+        unit,
+        n: sorted.length,
+        median: median(sorted) ?? 0,
+        min: sorted[0] ?? 0,
+        max: sorted[sorted.length - 1] ?? 0,
+      };
+    })
+    .sort((x, y) => {
+      const rank = (label: string) => {
+        const i = task.categories.indexOf(label);
+        return i < 0 ? task.categories.length : i;
+      };
+      return rank(x.label) - rank(y.label) || (x.label < y.label ? -1 : 1);
+    });
+
+  // Coverage per site: the site's targets, and those with an opinion.
+  const sites = [...new Set(input.dataset.patients.map((p) => p.site))]
+    .filter((site) => !filters.site || site === filters.site)
+    .sort();
+  const annotatedAt = new Map<string, Set<string>>();
+  for (const o of readings) {
+    let set = annotatedAt.get(o.site);
+    if (!set) {
+      set = new Set();
+      annotatedAt.set(o.site, set);
+    }
+    set.add(o.target);
+  }
+  const coverage: SiteCoverage[] = [];
+  for (const site of sites) {
+    const targets = targetsOf(task, input.dataset, { ...filters, site });
+    if (targets === null || targets === 0) continue;
+    coverage.push({ site, targets, annotated: annotatedAt.get(site)?.size ?? 0 });
+  }
+
   return {
     task: task.id,
     kind: task.kind,
@@ -654,7 +941,95 @@ export function taskStats(
     readers,
     distribution: ordered.map((category) => ({ category, count: totals.get(category) ?? 0 })),
     ...(maskTargets !== undefined && { maskTargets }),
+    ...(maskCount !== undefined && { maskCount }),
+    annotated: byTarget.size,
+    prevalence: prevalenceOrder.map((label) => ({
+      label,
+      targets: withLabel.get(label)?.size ?? 0,
+    })),
+    extents,
+    hard,
+    coverage,
   };
+}
+
+/** The labels or categories an opinion gives (none for numbers and free text). */
+function labelsOf(task: StatsTask, o: StatsOpinion): readonly string[] {
+  if (task.kind === "set" && Array.isArray(o.value)) return o.value as readonly string[];
+  if ((task.kind === "nominal" || task.kind === "ordinal") && typeof o.value === "string") {
+    return [o.value];
+  }
+  return o.labels ?? [];
+}
+
+/** The mean distance over every label's defined distance, with its unit. */
+function distanceFigures(distances: readonly LabelDistance[]): Figure[] {
+  const defined = distances.filter((d) => d.distance !== null);
+  const unit = defined[0]?.unit;
+  return [
+    {
+      measure: "distance",
+      value: meanOf(defined.map((d) => d.distance)),
+      items: defined.length,
+      ...(unit !== undefined && { unit }),
+    },
+  ];
+}
+
+/**
+ * Items with two or more readers' answers, by how much the answers differ: 1 − the share of the
+ * most given answer (sets: averaged over the options, each yes or no), or the spread of numbers;
+ * with the share of readers giving each category (soft labels).
+ */
+function answerDisagreement(task: StatsTask, readings: readonly StatsOpinion[]): HardExample[] {
+  const byTarget = new Map<string, Map<string, string | number | readonly string[]>>();
+  for (const o of readings) {
+    if (o.value === undefined) continue;
+    let readers = byTarget.get(o.target);
+    if (!readers) {
+      readers = new Map();
+      byTarget.set(o.target, readers);
+    }
+    readers.set(o.reader, o.value);
+  }
+  const out: HardExample[] = [];
+  for (const [target, readers] of byTarget) {
+    const values = [...readers.values()];
+    const n = values.length;
+    if (n < 2) continue;
+    if (task.kind === "interval") {
+      const numbers = values as number[];
+      out.push({
+        target,
+        readers: n,
+        basis: "spread",
+        score: Math.max(...numbers) - Math.min(...numbers),
+      });
+      continue;
+    }
+    const tally = new Map<string, number>();
+    for (const value of values) {
+      for (const category of task.kind === "set"
+        ? (value as readonly string[])
+        : [value as string]) {
+        tally.set(category, (tally.get(category) ?? 0) + 1);
+      }
+    }
+    const soft = [...tally]
+      .map(([category, count]) => ({ category, share: count / n }))
+      .sort((x, y) => y.share - x.share);
+    const score =
+      task.kind === "set"
+        ? task.categories.length === 0
+          ? 0
+          : task.categories.reduce((sum, category) => {
+              const yes = (tally.get(category) ?? 0) / n;
+              return sum + (1 - Math.max(yes, 1 - yes));
+            }, 0) / task.categories.length
+        : 1 - Math.max(...tally.values()) / n;
+    out.push({ target, readers: n, basis: "answers", score, soft });
+  }
+  return out;
 }
 
 /** Every figure of the page under `filters`; `progress` hears of each task done. */

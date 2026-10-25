@@ -7,8 +7,11 @@ export type StatsRequest =
   | { readonly id: number; readonly type: "compute"; readonly filters: Filters }
   | {
       readonly id: number;
-      readonly type: "overlaps";
-      readonly pairs: readonly [ArrayLike<number>, ArrayLike<number>][];
+      readonly type: "masks";
+      /** Masks mapped to label values 1…`labels`. */
+      readonly masks: readonly ArrayLike<number>[];
+      /** The pairs of `masks` (indices) to compare. */
+      readonly pairs: readonly (readonly [number, number])[];
       readonly labels: number;
     };
 
@@ -23,6 +26,7 @@ export type StatsReply =
       readonly id: number;
       readonly type: "done";
       readonly result?: StatsResult;
+      readonly counts?: number[][];
       readonly overlaps?: Overlap[][];
     }
   | { readonly id: number; readonly type: "error"; readonly message: string };

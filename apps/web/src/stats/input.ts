@@ -1,16 +1,38 @@
 /**
  * What the statistics worker reads, made from what the page decrypted: the manifest's
- * tasks with the scale their type compares on, every reader's opinion (and each consensus) as a
- * plain value, and the dataset's rows from the project index. Drafts are no one's opinion and
- * stay out, as in a consensus; corrections (a task's second stage) are no independent opinion and
- * stay out too.
+ * tasks with the scale or comparison their type declares, every reader's opinion (and each
+ * consensus) as a plain value with its extent, the pairwise comparisons types compute from their
+ * bodies, and the dataset's rows from the project index. Drafts are no one's opinion and stay
+ * out, as in a consensus; corrections (a task's second stage) are no independent opinion and stay
+ * out too. Plugins' functions run here, on the page, since the worker has no plugins.
  */
-import type { PluginRegistry } from "@yggdrasil/plugin-api";
-import type { Manifest } from "@yggdrasil/specs";
+import { indexToWorld } from "@yggdrasil/cornerstone/geometry";
+import { measureSelector } from "@yggdrasil/cornerstone/measure";
+import {
+  type AnnotationTypePlugin,
+  type ExtentPart,
+  type PluginRegistry,
+  shapeKind,
+} from "@yggdrasil/plugin-api";
+import type {
+  Manifest,
+  Measurements,
+  Selector,
+  SeriesMeta,
+  VolumeGeometry,
+} from "@yggdrasil/specs";
 import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
-import type { DatasetRows, StatsInput, StatsOpinion, StatsTask, TaskKind } from "./compute.ts";
+import type {
+  DatasetRows,
+  PairComparison,
+  StatsInput,
+  StatsOpinion,
+  StatsTask,
+  TaskKind,
+} from "./compute.ts";
+import { pointDistances } from "./shapes.ts";
 
 const OPINION = new Set(["submitted", "proposal"]);
 
@@ -33,6 +55,14 @@ export function statsTasks(manifest: Manifest, registry: PluginRegistry): StatsT
       categories =
         valid === undefined ? [] : (type.agreement.categories?.(valid) ?? []).map(({ id }) => id);
     }
+    if (type?.shape) {
+      // A shape compared by distance (points), or not at all (lines, angles: measurements).
+      if (type.compare?.measure === "distance") kind = "distance";
+      else if (type.compare?.measure !== "overlap") kind = "none";
+    } else if (!type?.labelmap && !type?.agreement && type?.compare) {
+      // Compared from its bodies (intervals, tagged frames, events).
+      kind = type.compare.measure;
+    }
     return {
       id: task.id,
       level: task.level,
@@ -41,6 +71,7 @@ export function statsTasks(manifest: Manifest, registry: PluginRegistry): StatsT
       kind,
       categories,
       rule: ruleOf(task, type),
+      ...(type?.extent && { extent: type.extent.kind }),
     };
   });
 }
@@ -50,6 +81,7 @@ export function statsOpinion(
   opened: OpenedAnnotation,
   task: StatsTask | undefined,
   registry: PluginRegistry,
+  context: OpinionContext = {},
 ): StatsOpinion | undefined {
   const { row, body, payload } = opened;
   if (
@@ -75,20 +107,91 @@ export function statsOpinion(
     series: row.seriesId,
     date: Date.parse(row.modified),
   };
-  if (task.kind === "mask" && type?.labelmap) {
+  if (type?.labelmap) {
+    // A mask's volume needs its voxels: read on request (`masks.ts`).
     return { ...base, labels: type.labelmap.segments(body as never).map(({ label }) => label) };
   }
-  if (task.kind === "shape" && type?.shape) {
+  const config = taskConfig(type, context.config);
+  if (type?.shape) {
     if (!payload?.selector) return undefined;
+    const label = type.shape.label(body as never);
+    const extent = shapeExtent(type, body, config, payload.selector, () =>
+      row.seriesId ? (context.geometryOf?.(row.seriesId) ?? null) : null,
+    );
     return {
       ...base,
-      shape: { label: type.shape.label(body as never), selector: payload.selector },
+      shape: { label, selector: payload.selector },
+      labels: [label],
+      ...(extent.length > 0 && { extent }),
     };
   }
+  const extent = config.ok && type?.extent?.of ? type.extent.of(body as never, config.value) : [];
+  const withExtent = { ...base, ...(extent.length > 0 && { extent }) };
   if (type?.agreement && task.kind !== "none") {
-    return { ...base, value: type.agreement.value(body as never) };
+    return { ...withExtent, value: type.agreement.value(body as never) };
   }
-  return { ...base };
+  // Labels of a type compared from its bodies are those its extent names.
+  const labels = [...new Set(extent.flatMap(({ label }) => (label === undefined ? [] : [label])))];
+  return { ...withExtent, ...(labels.length > 0 && { labels }) };
+}
+
+type Plugin = AnnotationTypePlugin<unknown, unknown>;
+type Config = { ok: true; value: unknown } | { ok: false };
+
+/** What an opinion's extent may need besides the annotation. */
+export interface OpinionContext {
+  /** Its task's config, as the manifest has it. */
+  readonly config?: unknown;
+  /** A series' volume geometry, for shapes in voxels. */
+  readonly geometryOf?: (series: string) => VolumeGeometry | null;
+}
+
+/** The validated config of a task, as its type reads it. */
+function taskConfig(type: Plugin | undefined, config: unknown): Config {
+  if (!type) return { ok: false };
+  const result = type.config.validate(config ?? {});
+  return result.ok ? { ok: true, value: result.value } : { ok: false };
+}
+
+/**
+ * A shape's extent: what its type reads from the body (the measurements its client stored), else
+ * its selector measured here (a shape stored without measurements); a mesh region's vertices.
+ */
+function shapeExtent(
+  type: Plugin,
+  body: unknown,
+  config: Config,
+  selector: Selector,
+  geometry: () => VolumeGeometry | null,
+): readonly ExtentPart[] {
+  const extent = type.extent;
+  const shape = type.shape;
+  if (!extent || !shape) return [];
+  const label = shape.label(body as never);
+  if (extent.of && config.ok) {
+    const parts = extent.of(body as never, config.value);
+    if (parts.length > 0) return parts;
+  }
+  if (extent.kind === "count") {
+    return selector.geometry?.type === "VertexSet"
+      ? [{ label, value: selector.geometry.indices.length, unit: "1" }]
+      : [];
+  }
+  const kind = shapeKind(shape);
+  const measured: Measurements | undefined = measureSelector(
+    kind,
+    selector,
+    selector.space === "voxel" ? geometry() : null,
+  );
+  const quantity =
+    extent.kind === "area"
+      ? measured?.area
+      : extent.kind === "length"
+        ? kind === "bidirectional"
+          ? measured?.longAxis
+          : measured?.length
+        : undefined;
+  return quantity ? [{ label, value: quantity.value, unit: quantity.unit }] : [];
 }
 
 /** The project index's rows the dataset figures count. */
@@ -101,21 +204,57 @@ export function datasetRows(index: ProjectIndex): DatasetRows {
       site: siteId,
       ...(meta.timepoint !== undefined && { timepoint: meta.timepoint }),
     })),
-    series: [...index.series.values()].flatMap(({ id, studyId, siteId, modality, assetCount }) => {
-      const study = index.studies.get(studyId);
-      return study
-        ? [
-            {
-              id,
-              study: studyId,
-              patient: study.patientId,
-              site: siteId,
-              modality,
-              images: assetCount,
-            },
-          ]
-        : [];
-    }),
+    series: [...index.series.values()].flatMap(
+      ({ id, studyId, siteId, modality, assetCount, meta }) => {
+        const study = index.studies.get(studyId);
+        if (!study) return [];
+        const acquisition = acquisitionOf(meta);
+        return [
+          {
+            id,
+            study: studyId,
+            patient: study.patientId,
+            site: siteId,
+            modality,
+            images: assetCount,
+            ...acquisition,
+          },
+        ];
+      },
+    ),
+  };
+}
+
+const first = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
+const positive = (value: unknown): number | undefined => {
+  const number = typeof value === "string" ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number) && number > 0 ? number : undefined;
+};
+
+/**
+ * A series' scanner (manufacturer and model, from the de-identified header), in-plane pixel
+ * spacing and slice thickness in millimetres (the header's, else the volume geometry's).
+ */
+export function acquisitionOf(meta: SeriesMeta): {
+  scanner?: string;
+  spacing?: number;
+  thickness?: number;
+} {
+  const header = meta.header ?? {};
+  const scanner = [first(header.Manufacturer), first(header.ManufacturerModelName)]
+    .filter((part): part is string | number => part !== undefined && String(part).trim() !== "")
+    .map((part) => String(part).trim())
+    .join(" ");
+  const spacing = positive(first(header.PixelSpacing)) ?? positive(meta.geometry?.spacing[0]);
+  const thickness =
+    positive(first(header.SliceThickness)) ??
+    (meta.geometry && meta.geometry.dimensions[2] > 1
+      ? positive(meta.geometry.spacing[2])
+      : undefined);
+  return {
+    ...(scanner !== "" && { scanner }),
+    ...(spacing !== undefined && { spacing }),
+    ...(thickness !== undefined && { thickness }),
   };
 }
 
@@ -128,9 +267,145 @@ export function statsInput(
 ): StatsInput {
   const tasks = statsTasks(manifest, registry);
   const byId = new Map(tasks.map((task) => [task.id, task]));
-  const opinions = annotations.flatMap((opened) => {
-    const opinion = statsOpinion(opened, byId.get(taskIdOf(opened.row.task)), registry);
-    return opinion ? [opinion] : [];
-  });
-  return { tasks, opinions, dataset: datasetRows(index), masks: [] };
+  const configs = new Map(manifest.tasks.map((task) => [task.id, task.config ?? {}]));
+  const geometryOf = (series: string) => index.series.get(series)?.meta.geometry ?? null;
+  const counted: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
+  for (const opened of annotations) {
+    const id = taskIdOf(opened.row.task);
+    const opinion = statsOpinion(opened, byId.get(id), registry, {
+      config: configs.get(id),
+      geometryOf,
+    });
+    if (opinion) counted.push({ opened, opinion });
+  }
+  return {
+    tasks,
+    opinions: counted.map(({ opinion }) => opinion),
+    dataset: datasetRows(index),
+    masks: [],
+    maskExtents: [],
+    pairs: pairComparisons(tasks, counted, registry, configs, geometryOf),
+  };
+}
+
+/**
+ * Each pair of readers' comparison on a target, for tasks compared by overlap or by distance:
+ * from their bodies where the type compares them (`compare.of`), else, for shapes compared by
+ * distance (points), from their selectors. A reader with several annotations of a type compared
+ * from bodies is compared by the latest; a reader's points are all compared.
+ */
+export function pairComparisons(
+  tasks: readonly StatsTask[],
+  counted: readonly { opened: OpenedAnnotation; opinion: StatsOpinion }[],
+  registry: PluginRegistry,
+  configs: ReadonlyMap<string, unknown>,
+  geometryOf: (series: string) => VolumeGeometry | null,
+): PairComparison[] {
+  const compared = new Map(
+    tasks.filter((t) => t.kind === "overlap" || t.kind === "distance").map((t) => [t.id, t]),
+  );
+  // task → target → reader → annotations
+  const groups = new Map<string, Map<string, Map<string, OpenedAnnotation[]>>>();
+  for (const { opened, opinion } of counted) {
+    if (opinion.consensus || !compared.has(opinion.task)) continue;
+    let targets = groups.get(opinion.task);
+    if (!targets) {
+      targets = new Map();
+      groups.set(opinion.task, targets);
+    }
+    let readers = targets.get(opinion.target);
+    if (!readers) {
+      readers = new Map();
+      targets.set(opinion.target, readers);
+    }
+    const list = readers.get(opinion.reader);
+    if (list) list.push(opened);
+    else readers.set(opinion.reader, [opened]);
+  }
+  const out: PairComparison[] = [];
+  for (const [taskId, targets] of groups) {
+    const task = compared.get(taskId) as StatsTask;
+    for (const [target, readers] of targets) {
+      const keys = [...readers.keys()].sort();
+      if (keys.length < 2) continue;
+      const first = readers.get(keys[0] as string)?.[0];
+      const type = first ? registry.annotationType(first.row.type) : undefined;
+      const compare = type?.compare;
+      if (!type || !compare) continue;
+      const config = type.config.validate(configs.get(taskId) ?? {});
+      for (let i = 0; i < keys.length; i += 1) {
+        for (let j = i + 1; j < keys.length; j += 1) {
+          const a = keys[i] as string;
+          const b = keys[j] as string;
+          const left = readers.get(a) ?? [];
+          const right = readers.get(b) ?? [];
+          if (compare.of) {
+            if (!config.ok) continue;
+            const x = latest(left)?.body;
+            const y = latest(right)?.body;
+            if (x === undefined || y === undefined) continue;
+            const found = compare.of(x as never, y as never, config.value);
+            out.push(
+              compare.measure === "overlap"
+                ? { task: task.id, target, a, b, overlaps: found as PairComparison["overlaps"] }
+                : { task: task.id, target, a, b, distances: found as PairComparison["distances"] },
+            );
+          } else if (compare.measure === "distance" && type.shape) {
+            const shape = type.shape;
+            const positions = (list: readonly OpenedAnnotation[]) =>
+              list.flatMap(({ row, body, payload }) => {
+                if (!payload?.selector || body === undefined) return [];
+                const label = shape.label(body as never);
+                return pointsOf(payload.selector, label, () =>
+                  row.seriesId ? geometryOf(row.seriesId) : null,
+                );
+              });
+            out.push({
+              task: task.id,
+              target,
+              a,
+              b,
+              distances: pointDistances(positions(left), positions(right)),
+            });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const latest = (list: readonly OpenedAnnotation[]) =>
+  [...list].sort((x, y) => Date.parse(y.row.modified) - Date.parse(x.row.modified))[0];
+
+/** A point selector's position, in millimetres where the space has them, else pixels. */
+function pointsOf(
+  selector: Selector,
+  label: string,
+  geometry: () => VolumeGeometry | null,
+): { label: string; plane: string; at: readonly number[]; unit: string }[] {
+  const g = selector.geometry;
+  if (g?.type !== "Point") return [];
+  const p = g.coordinates as readonly number[];
+  if (selector.space === "pixel") {
+    return [{ label, plane: `pixel:${selector.frame ?? 0}`, at: p, unit: "px" }];
+  }
+  if (selector.space === "slide") {
+    return [{ label, plane: `slide:${selector.plane ?? 0}`, at: p, unit: "px" }];
+  }
+  if (selector.space === "voxel") {
+    const volume = geometry();
+    return volume
+      ? [
+          {
+            label,
+            plane: "series",
+            at: indexToWorld(volume, [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0]),
+            unit: "mm",
+          },
+        ]
+      : [];
+  }
+  if (selector.space === "mesh") return [];
+  return [{ label, plane: `lps:${selector.frameOfReference}`, at: p, unit: "mm" }];
 }

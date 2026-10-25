@@ -6,6 +6,7 @@ import {
   cobbAngle,
   measure,
   measureAll,
+  measureSelector,
   PIXELS,
   pictureScale,
   regionMeasures,
@@ -381,5 +382,40 @@ describe("ultrasound regions", () => {
     expect(regionMeasures("line", inDoppler, undefined, coords)).toBeUndefined();
     const shape = worldShape(inDoppler, coords);
     expect(shape && regionOf([doppler], shape)).toBeUndefined();
+  });
+});
+
+describe("stored selectors without a view", () => {
+  it("measures pixel selectors in pixels, voxel ones through the series' geometry", () => {
+    const box = pixel({ type: "Box", min: [0, 0], max: [4, 3] });
+    expect(measureSelector("box", box, null)?.area).toEqual({ value: 12, unit: "px2" });
+    const line = lps({
+      type: "LineString",
+      coordinates: [
+        [0, 0, 0],
+        [3, 4, 0],
+      ],
+    });
+    expect(measureSelector("line", line, null)?.length).toEqual({ value: 5, unit: "mm" });
+    const voxels: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [0, 0, 2], max: [10, 20, 2] },
+    };
+    expect(measureSelector("box", voxels, null)).toBeUndefined();
+    const volume = {
+      dimensions: [64, 64, 20],
+      spacing: [0.5, 0.5, 2],
+      origin: [0, 0, 0],
+      direction: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    } as VolumeGeometry;
+    // 5 × 10 mm on one slice.
+    expect(measureSelector("box", voxels, volume)?.area).toEqual({ value: 50, unit: "mm2" });
+    const mesh = { space: "mesh", geometry: { type: "VertexSet", indices: [1, 2] } } as Selector;
+    expect(measureSelector("point", mesh, null)).toBeUndefined();
   });
 });

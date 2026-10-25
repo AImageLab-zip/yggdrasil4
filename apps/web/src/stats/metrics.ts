@@ -309,3 +309,13 @@ export function labelOverlaps(
     both: both[i + 1] as number,
   }));
 }
+
+/** For each label value 1…`labels`, the voxels of it in `mask`. */
+export function labelCounts(mask: ArrayLike<number>, labels: number): number[] {
+  const counts = new Float64Array(labels + 1);
+  for (let i = 0; i < mask.length; i += 1) {
+    const x = mask[i] as number;
+    if (x !== 0 && x <= labels) counts[x] = (counts[x] ?? 0) + 1;
+  }
+  return Array.from(counts.subarray(1));
+}

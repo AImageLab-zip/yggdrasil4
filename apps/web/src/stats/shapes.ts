@@ -7,6 +7,8 @@
  * of a surface mesh are compared by their vertices: the size of a reader's union of vertex
  * sets, and of both readers' intersection.
  */
+
+import type { LabelDistance } from "@yggdrasil/plugin-api";
 import type { Selector } from "@yggdrasil/specs";
 import type { Overlap } from "./metrics.ts";
 
@@ -193,4 +195,54 @@ function vertices(selectors: readonly Selector[]): Set<number> {
     }
   }
   return set;
+}
+
+/** A marked position: its label, the plane it lies in, its coordinates and their unit. */
+export interface Position {
+  readonly label: string;
+  readonly plane: string;
+  readonly at: readonly number[];
+  readonly unit: string;
+}
+
+const between = (p: readonly number[], q: readonly number[]) =>
+  Math.hypot(...p.map((value, i) => value - (q[i] ?? 0)));
+
+/**
+ * Per label either reader marked, the mean distance from each of either reader's positions to
+ * the nearest of the other's in the same plane (a frame, a slice's space), as
+ * `positionDistances` in `@yggdrasil/plugin-api` does on one axis. A position whose plane the
+ * other reader marked nothing of that label in is left out; the label's distance is null when no
+ * position has a counterpart.
+ */
+export function pointDistances(a: readonly Position[], b: readonly Position[]): LabelDistance[] {
+  const labels = [...new Set([...a, ...b].map(({ label }) => label))];
+  return labels.map((label) => {
+    const x = a.filter((p) => p.label === label);
+    const y = b.filter((p) => p.label === label);
+    let sum = 0;
+    let matched = 0;
+    for (const [from, to] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      for (const p of from) {
+        let nearest = Infinity;
+        for (const q of to)
+          if (q.plane === p.plane) nearest = Math.min(nearest, between(p.at, q.at));
+        if (Number.isFinite(nearest)) {
+          sum += nearest;
+          matched += 1;
+        }
+      }
+    }
+    const unit = (x[0] ?? y[0])?.unit ?? "px";
+    return {
+      label,
+      distance: matched === 0 ? null : sum / matched,
+      unit,
+      a: x.length,
+      b: y.length,
+    };
+  });
 }

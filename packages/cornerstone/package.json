@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./geometry": "./src/geometry.ts",
     "./labelmap": "./src/labelmapFile.ts",
+    "./measure": "./src/measure.ts",
     "./volume-file": "./src/volumeFile.ts"
   },
   "scripts": {

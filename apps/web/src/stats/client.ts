@@ -70,22 +70,22 @@ export class StatsWorker {
     return reply.result;
   }
 
-  /** Each pair's overlaps per label value 1…`labels`; the masks move to the worker. */
-  async overlaps(
-    pairs: readonly [
-      ArrayLike<number> & { buffer: ArrayBufferLike },
-      ArrayLike<number> & { buffer: ArrayBufferLike },
-    ][],
+  /**
+   * Each mask's voxels per label value 1…`labels`, and each pair's overlaps (`pairs` index
+   * `masks`); the masks move to the worker.
+   */
+  async masks(
+    masks: readonly (ArrayLike<number> & { buffer: ArrayBufferLike })[],
+    pairs: readonly (readonly [number, number])[],
     labels: number,
-  ): Promise<Overlap[][]> {
+  ): Promise<{ counts: number[][]; overlaps: Overlap[][] }> {
     const buffers = new Set<ArrayBuffer>();
-    for (const [a, b] of pairs) {
-      for (const mask of [a, b]) if (mask.buffer instanceof ArrayBuffer) buffers.add(mask.buffer);
-    }
-    const reply = await this.send({ type: "overlaps", pairs, labels } as Omit<StatsRequest, "id">, [
-      ...buffers,
-    ]);
-    return reply.overlaps ?? [];
+    for (const mask of masks) if (mask.buffer instanceof ArrayBuffer) buffers.add(mask.buffer);
+    const reply = await this.send(
+      { type: "masks", masks, pairs, labels } as Omit<StatsRequest, "id">,
+      [...buffers],
+    );
+    return { counts: reply.counts ?? [], overlaps: reply.overlaps ?? [] };
   }
 
   terminate(): void {

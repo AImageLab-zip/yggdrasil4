@@ -4,7 +4,7 @@
  * given in memory only, like the page, and sends nothing anywhere but back to the page.
  */
 import { computeStats, type StatsInput } from "./compute.ts";
-import { labelOverlaps } from "./metrics.ts";
+import { labelCounts, labelOverlaps } from "./metrics.ts";
 import type { StatsReply, StatsRequest } from "./protocol.ts";
 
 const scope = self as unknown as {
@@ -17,6 +17,8 @@ let input: StatsInput = {
   opinions: [],
   dataset: { patients: [], studies: [], series: [] },
   masks: [],
+  maskExtents: [],
+  pairs: [],
 };
 
 scope.addEventListener("message", ({ data }) => {
@@ -30,8 +32,11 @@ scope.addEventListener("message", ({ data }) => {
       );
       scope.postMessage({ id: data.id, type: "done", result });
     } else {
-      const overlaps = data.pairs.map(([a, b]) => labelOverlaps(a, b, data.labels));
-      scope.postMessage({ id: data.id, type: "done", overlaps });
+      const counts = data.masks.map((mask) => labelCounts(mask, data.labels));
+      const overlaps = data.pairs.map(([a, b]) =>
+        labelOverlaps(data.masks[a] ?? [], data.masks[b] ?? [], data.labels),
+      );
+      scope.postMessage({ id: data.id, type: "done", counts, overlaps });
     }
   } catch (error) {
     scope.postMessage({

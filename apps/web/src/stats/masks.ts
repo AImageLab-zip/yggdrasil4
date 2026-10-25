@@ -1,15 +1,15 @@
 /**
- * Mask agreement: the readers' masks of a labelmap task on one target, read and mapped to
- * the task's labels as a consensus maps them, then compared label by label. Masks are
- * read only on request (each is an encrypted asset to download and decrypt); the overlaps are
- * counted in the statistics worker.
+ * Mask volumes and agreement: the readers' masks of a labelmap task on one target, read and
+ * mapped to the task's labels as a consensus maps them, then measured and compared label by
+ * label. Masks are read only on request (each is an encrypted asset to download and decrypt); the
+ * voxels and overlaps are counted in the statistics worker.
  */
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { Labelmap } from "@yggdrasil/viewer-shell";
 import type { OpenedAnnotation } from "../annotate/api.ts";
 import { readerKey } from "../annotate/consensus.ts";
 import type { LabelmapIo, LabelmapTask } from "../annotate/labelmaps.ts";
-import type { MaskOverlap } from "./compute.ts";
+import type { MaskExtent, MaskOverlap } from "./compute.ts";
 import type { Overlap } from "./metrics.ts";
 
 type Voxels = Labelmap["voxels"];
@@ -27,21 +27,29 @@ export interface CompareMasks {
   readonly groups: readonly MaskGroup[];
   /** The grid a target's masks lie on; null when it cannot be known. */
   readonly geometryOf: (group: MaskGroup) => Promise<VolumeGeometry | null>;
-  /** Counts each pair's label overlaps (the statistics worker). */
-  readonly overlaps: (pairs: readonly [Voxels, Voxels][], labels: number) => Promise<Overlap[][]>;
+  /** Counts each mask's labels and each pair's overlaps (the statistics worker). */
+  readonly count: (
+    masks: readonly Voxels[],
+    pairs: readonly (readonly [number, number])[],
+    labels: number,
+  ) => Promise<{ counts: number[][]; overlaps: Overlap[][] }>;
   readonly onProgress?: (done: number, total: number) => void;
   readonly signal?: AbortSignal;
 }
 
 /**
- * Reads every group's masks and compares each pair of readers, and each reader with the
- * consensus (`b` empty), label by label; a label neither drew is left out.
+ * Reads every group's masks, measures each label's volume (millimetres cubed on a series' volume,
+ * pixels on an image) and compares each pair of readers, and each reader with the consensus
+ * (`b` empty), label by label; a label neither drew is left out.
  */
-export async function compareMasks(input: CompareMasks): Promise<MaskOverlap[]> {
+export async function compareMasks(
+  input: CompareMasks,
+): Promise<{ overlaps: MaskOverlap[]; extents: MaskExtent[] }> {
   const { io, entry, groups } = input;
   const tool = entry.type.labelmap;
   const labels = entry.labels.length;
   const out: MaskOverlap[] = [];
+  const extents: MaskExtent[] = [];
   let done = 0;
   for (const group of groups) {
     input.signal?.throwIfAborted();
@@ -70,23 +78,40 @@ export async function compareMasks(input: CompareMasks): Promise<MaskOverlap[]> 
         }
       }
     }
-    const pairs: { a: string; b: string; masks: [Voxels, Voxels] }[] = [];
+    const pairs: { a: string; b: string; indices: [number, number] }[] = [];
     for (let i = 0; i < masks.length; i += 1) {
       for (let j = i + 1; j < masks.length; j += 1) {
         const x = masks[i] as (typeof masks)[number];
         const y = masks[j] as (typeof masks)[number];
         // The consensus always on the `b` side.
         const [a, b] = x.reader === "" ? [y, x] : [x, y];
-        pairs.push({ a: a.reader, b: b.reader, masks: [a.voxels, b.voxels] });
+        pairs.push({ a: a.reader, b: b.reader, indices: x.reader === "" ? [j, i] : [i, j] });
       }
     }
-    if (pairs.length > 0) {
-      const counted = await input.overlaps(
-        pairs.map(({ masks: m }) => m),
+    if (masks.length > 0 && geometry) {
+      const series = group.target.kind === "series";
+      const [sx, sy, sz] = geometry.spacing;
+      const voxel = series ? sx * sy * sz : 1;
+      const counted = await input.count(
+        masks.map(({ voxels }) => voxels),
+        pairs.map(({ indices }) => indices),
         labels,
       );
+      masks.forEach(({ reader }, n) => {
+        (counted.counts[n] ?? []).forEach((voxels, label) => {
+          if (voxels === 0) return;
+          extents.push({
+            task: entry.task.id,
+            target: group.target.id,
+            reader,
+            label: entry.labels[label]?.id ?? String(label + 1),
+            value: voxels * voxel,
+            unit: series ? "mm3" : "px2",
+          });
+        });
+      });
       pairs.forEach(({ a, b }, n) => {
-        (counted[n] ?? []).forEach((overlap, label) => {
+        (counted.overlaps[n] ?? []).forEach((overlap, label) => {
           if (overlap.a + overlap.b === 0) return;
           out.push({
             task: entry.task.id,
@@ -102,5 +127,5 @@ export async function compareMasks(input: CompareMasks): Promise<MaskOverlap[]> 
     done += 1;
     input.onProgress?.(done, groups.length);
   }
-  return out;
+  return { overlaps: out, extents };
 }
