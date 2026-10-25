@@ -19,13 +19,13 @@ An export's parameters are the plaintext of its `bound-export-parameters` small 
 | `snapshot` | Since contracts 1.22.0: the dataset snapshot the export packages, as the admin's client verified its signed statement (specs/ygg1 §6.4): `id`, `name`, `created`, `signer`, `manifestVersion`, `consensus` and `statementSha256`. Absent for an export of a selection. |
 | `texts` | Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and their guidelines when the admin includes the protocol. A worker cannot open manifest text itself (it holds no epoch secret); a name it is not given appears as its ID. |
 
-The **inputs** are what the admin's client selected and granted: patients, studies, series and assets, and annotations by task, label and status with the derived assets they reference (labels live inside encrypted bodies, so the client filters them). The worker exports exactly the inputs; `tasks` and `statuses` describe the selection in the manifest and the card. An export of a snapshot takes the snapshot's objects, and its annotations at the revisions the snapshot names, which may be older than their current ones: the annotation documents (§5) are those revisions'.
+The **inputs** are what the admin's client selected and granted: patients, studies, series and assets, and annotations by task, label and status with the derived assets they reference (labels live inside encrypted bodies, so the client filters them); since 1.37.0 also, when the admin includes it, the batches of the readers' process log (`annotation-log`, §12). The worker exports exactly the inputs; `tasks` and `statuses` describe the selection in the manifest and the card. An export of a snapshot takes the snapshot's objects, and its annotations at the revisions the snapshot names, which may be older than their current ones: the annotation documents (§5) are those revisions'.
 
 ## 2. Archive parts
 
 An export is one or more **archive parts** `part-0001.zip` … `part-NNNN.zip`, each a complete zip. Entries use ZIP64 fields and data descriptors and UTF-8 names; originals, masks, NIfTI labelmaps and Parquet tables are stored, generated JSON, Markdown, CSV and JSON Lines deflated. Every entry carries the same modification time, the export's creation time (the time its UUIDv7 ID carries), so the same inputs give the same bytes.
 
-Objects are assigned to parts by a pure function of the ordered inputs and the lease's limits (`partMaxBytes` of asset ciphertext, `partMaxEntries` zip entries): the inputs are taken by kind (patients, studies, series, annotations, assets), each kind in object ID order, and a part ends before the object that would take it past either limit. A patient, study, series or annotation is one entry; an asset is one, plus one for its metadata, plus two for each NIfTI labelmap (§8) and each frame's PNG (§9) made from it. **Part 1** also holds `project/`, the tables (§7), the dataset card and `manifest.json` (not counted), which lists every file of every part: a worker writes parts 2 to n first and part 1 last. A worker that resumes an export under a new lease keeps the parts the lease lists, writes each of them again without uploading it to recover its files' digests for the manifest, and MUST fail the export if one does not come out byte for byte the same.
+Objects are assigned to parts by a pure function of the ordered inputs and the lease's limits (`partMaxBytes` of asset ciphertext, `partMaxEntries` zip entries): the inputs are taken by kind (patients, studies, series, annotations, assets), each kind in object ID order, and a part ends before the object that would take it past either limit. A patient, study, series or annotation is one entry; an asset is one, plus one for its metadata, plus two for each NIfTI labelmap (§8) and each frame's PNG (§9) made from it. **Part 1** also holds `project/`, the tables (§7), the process log (§12; its batches are not counted), the dataset card and `manifest.json` (not counted), which lists every file of every part: a worker writes parts 2 to n first and part 1 last. A worker that resumes an export under a new lease keeps the parts the lease lists, writes each of them again without uploading it to recover its files' digests for the manifest, and MUST fail the export if one does not come out byte for byte the same.
 
 ## 3. Layout
 
@@ -48,6 +48,8 @@ frames/{task id}/{target id}/{reader}/{frame}.png    a video frame's mask, as an
 frames/{task id}/{target id}/{reader}/{frame}.json   its sidecar
 geojson/{task id}/{target id}/{reader}.geojson       a reader's shapes on a whole-slide image (§10), part 1
 {format}/…                                     an exporter plugin's files: the standard formats (§11), part 1
+annotation_log.jsonl                           the readers' process log (§12), part 1
+annotation_log.schema.json                     its schema, part 1
 ```
 
 - **Folders.** With `names: "ids"` every folder under `data/` is the entity's ID. With `pseudonyms`, a patient's folder is its pseudonym code, a study's its label, timepoint or date, a series' its sequence or description, each the ID when the metadata has none. Names keep letters, digits, `.`, `_`, `-` and spaces (anything else becomes `_`), at most 64 characters, and never end in `.json`; siblings that would share a name all get `_{id}` appended. An entity whose parent is not exported sits under `data/_unlisted/{parent id}/`.
@@ -221,3 +223,14 @@ A raw BIDS dataset (BIDS 1.10.0) of the MR series of labelmap tasks: `bids/sub-{
 ### 11.8 `huggingface`
 
 A Hugging Face dataset repository: `huggingface/README.md`, the dataset card (§6) under a YAML header with the licence (`license`, the SPDX identifier in lower case, else `other` with `license_name`), `pretty_name` and one configuration per task table (§7) and for the clinical form (`config_name` the task ID or `clinical-form`, split `train`, `data/{name}.jsonl`); each row has the table's columns, JSON-valued columns as JSON text, and `file`, the path of the annotated image or series folder (or the patient's folder for the clinical form) in this layout.
+
+## 12. The process log
+
+Since 1.37.0. When the inputs hold batches of the readers' process log (kind `annotation-log`, `specs/processor/api-v1.md` lease `AnnotationLogObject`: what members' clients recorded while they annotated, spec §12), part 1 holds:
+
+- `annotation_log.jsonl`: one `AnnotationLogLine` (`urn:ygg:schema:annotation-log:1`) per event, UTF-8 JSON without spaces, one per line: the event, its `session`, `reader` (the member's user ID, the reader the task tables name: no names or e-mail addresses), the batch's `seq` and `level`, and `discarded` (the member deleted the session: its work was reverted, its log kept, flagged). Lines are ordered by session (its ID), then batch, then the event's place in it.
+- `annotation_log.schema.json`: the schema, so the file reads without this specification.
+
+Both are listed in `manifest.json` with the role `process-log`.
+
+A worker opens each batch as an `annotation-log` small object (YGG1 1.9 §4.1) with the input's `session`, `seq` and `id`, and MUST fail the export when one does not open or does not validate, or when its `session` or `seq` differ from the input's. An event that names an item (`item`) whose patient the export does not hold is left out, so the log says nothing of what was not exported; events without an item (the device, active and idle time, tools, undo and redo) are kept. Without such inputs neither file is written.

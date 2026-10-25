@@ -24,6 +24,8 @@ Device drafts never leave the device unencrypted, and they open only with the pr
 
 **History.** Each time you enter annotation mode and leave it is one session. In view mode, **History** at the bottom of the task panel lists the sessions that changed the open item: who, when, for how long and which tasks. **Preview** shows a session's masks and shapes as they were at its end; **Restore** brings that state back as a new revision; **Delete this session** reverts every change one of your sessions made, on every item, once it has ended (delete later sessions first if you changed the same answers again). A deleted session stays in the history, marked deleted. Shapes you deleted during a session do not come back.
 
+**Process log.** While you annotate, your browser records how, for research on the annotation process: the items you open, your active and idle time, navigation, the tools you arm, mask strokes, which answers and shapes changed (never what they say), undo and redo, guidelines opened and AI tool use. It is encrypted like your annotations and stored per session. The project's setup chooses everything (the default), summaries per item only, or nothing; admins can include it in exports.
+
 ## Tasks and answers
 
 - **Classifications and values:** click an option or type the answer; number keys pick options of the focused task.

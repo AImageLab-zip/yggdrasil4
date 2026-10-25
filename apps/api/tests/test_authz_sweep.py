@@ -268,6 +268,8 @@ GATES: dict[str, GateSpec] = {
     "annotations_heartbeat_session": P.ANNOTATIONS_WRITE,
     "annotations_end_session": P.ANNOTATIONS_WRITE,
     "annotations_discard_session": P.ANNOTATIONS_WRITE,
+    "annotations_store_log_batch": P.ANNOTATIONS_WRITE,
+    "annotations_list_log_batches": P.DATA_EXPORT,
     # An item's session history: readers see their own sessions, admins and viewers everyone's.
     "annotations_list_sessions": P.DATA_READ,
     # Task assignments: members read them; admins set them, as part of the manifest.

@@ -41,6 +41,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | passkey | passkey | f., invariable: *la passkey* |
 | patient, pseudonym | paziente, pseudonimo | |
 | plugin | plugin | m., invariable |
+| process log | registro di processo | what readers' browsers record of how they annotate (spec §12) |
 | processor | processore | an algorithm service (SDK: *SDK dei processori*) |
 | proposal | proposta | |
 | quota | quota | |

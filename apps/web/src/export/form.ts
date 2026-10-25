@@ -26,6 +26,8 @@ export interface PendingExport {
   readonly worker: string;
   readonly destination: Destination;
   readonly protect: boolean;
+  /** The process log was included (absent in drafts kept before). */
+  readonly processLog?: boolean;
 }
 
 export interface ExportForm {
@@ -51,6 +53,8 @@ export interface ExportForm {
   readonly statuses: readonly AnnotationStatus[] | null;
   /** Archived annotations of the tasks taken too; absent in forms kept before. */
   readonly archived?: boolean;
+  /** The readers' process log too (spec §12); absent in forms kept before: not taken. */
+  readonly processLog?: boolean;
   /** Chosen patient, study and series IDs. */
   readonly chosen: readonly string[];
   readonly filters: Filters;

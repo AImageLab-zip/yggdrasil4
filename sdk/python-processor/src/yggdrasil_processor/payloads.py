@@ -103,3 +103,20 @@ def validate_payload(type_ref: str, payload: Mapping[str, Any], what: str = "the
     error = best_match(_validator(schema_id).iter_errors(document["body"]))
     if error is not None:
         raise PayloadError(f"{what} is not a valid {type_ref} body: {_problem(error, 'body')}")
+
+
+ANNOTATION_LOG_SCHEMA = "urn:ygg:schema:annotation-log:1"
+
+
+def validate_annotation_log(batch: Any, what: str = "the log batch") -> None:
+    """Raises :class:`PayloadError` unless ``batch`` is a valid process log batch
+    (``urn:ygg:schema:annotation-log:1``, contracts 1.37.0)."""
+    error = best_match(_validator(ANNOTATION_LOG_SCHEMA).iter_errors(batch))
+    if error is not None:
+        raise PayloadError(f"{what} is not a valid process log batch: {_problem(error, '')}")
+
+
+def annotation_log_schema() -> bytes:
+    """The process log's schema file, byte for byte, which exports copy into archives."""
+    root = resources.files(__package__ or "yggdrasil_processor") / "schemas"
+    return (root / "annotation-log" / "v1.schema.json").read_bytes()

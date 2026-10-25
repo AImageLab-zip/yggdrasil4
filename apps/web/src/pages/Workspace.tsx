@@ -39,6 +39,7 @@ import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
+import { logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
@@ -582,6 +583,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // session, so coming back to an item brings its history back (never undoing what is off screen).
   const undoScope = `${item ?? ""}/${followsViewer ? (asset ?? "") : ""}`;
   useEffect(() => undo.use(undoScope), [undo, undoScope]);
+  useEffect(() => undo.onStep((step) => logProcess({ type: step })), [undo]);
   const openPath = useMemo(() => pathOf(open), [open]);
   const queryClient = useQueryClient();
   // Label colours this reader chose on this device, in place of the manifest's.
@@ -681,6 +683,26 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     series: series && { id: series.id, plugin: series.plugin },
     canWrite: annotating,
   });
+  // The tool armed, for the process log.
+  const armed = assist.on
+    ? { tool: "smart-segment", task: assist.on.taskId, label: assist.on.labelId }
+    : labelmaps.tool
+      ? { tool: labelmaps.brush.mode, task: labelmaps.tool.taskId, label: labelmaps.tool.labelId }
+      : shapes.tool
+        ? {
+            tool: shapes.tool.hole
+              ? "hole"
+              : (shapeWord(shapes.tasks.get(shapes.tool.taskId)?.task.type) ?? "shape"),
+            task: shapes.tool.taskId,
+            label: shapes.tool.labelId,
+          }
+        : null;
+  const armedKey = annotating ? JSON.stringify(armed) : "";
+  const armedRef = useRef(armed);
+  armedRef.current = armed;
+  useEffect(() => {
+    if (armedKey) logProcess({ type: "tool", ...(armedRef.current ?? { tool: "none" }) });
+  }, [armedKey]);
   const labelmapLayer = assist.shownLabelmap
     ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, assist.shownLabelmap] }
     : labelmaps.layer;
@@ -745,6 +767,18 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     await labelmaps.store.flush(); // A saved mask then waits in the session.
     await session.flush();
   };
+  // The process log (spec §12): what the reader does in each session, encrypted.
+  useProcessLog({
+    projectId: project.id,
+    recorder,
+    level: manifest?.settings?.processLog ?? "full",
+    annotating,
+    item: located.patient && {
+      patient: located.patient.id,
+      ...(located.study && { study: located.study.id }),
+      ...(located.series && { series: located.series.id }),
+    },
+  });
   useSessionRecorder(recorder, annotating, flushAll);
   const setAnnotating = (on: boolean) => {
     if (on === annotating) return;
@@ -990,4 +1024,9 @@ export function WorkspacePage() {
       {notFound && <ProjectForgotten projectId={projectId} />}
     </main>
   );
+}
+
+/** A shape type's word for the process log: `ygg.geometry.polygon@1` is `polygon`. */
+function shapeWord(type: string | undefined): string | undefined {
+  return word(type?.split("@")[0]?.split(".").at(-1));
 }

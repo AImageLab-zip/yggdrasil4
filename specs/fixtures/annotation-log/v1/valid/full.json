@@ -1,0 +1,80 @@
+{
+  "session": "01900000-0000-7000-8000-000000000101",
+  "seq": 0,
+  "level": "full",
+  "events": [
+    {
+      "at": "2026-10-25T09:00:00.000Z",
+      "type": "device",
+      "input": "fine",
+      "hover": true,
+      "screen": { "width": 1920, "height": 1080 },
+      "viewport": { "width": 1600, "height": 900 },
+      "pixelRatio": 2
+    },
+    {
+      "at": "2026-10-25T09:00:01.250Z",
+      "type": "item-open",
+      "item": {
+        "patient": "01900000-0000-7000-8000-000000000001",
+        "study": "01900000-0000-7000-8000-000000000002",
+        "series": "01900000-0000-7000-8000-000000000003"
+      }
+    },
+    {
+      "at": "2026-10-25T09:00:02.000Z",
+      "type": "navigate",
+      "item": { "patient": "01900000-0000-7000-8000-000000000001" },
+      "what": "slice",
+      "viewport": "axial",
+      "count": 14,
+      "durationMs": 820
+    },
+    {
+      "at": "2026-10-25T09:00:03.000Z",
+      "type": "tool",
+      "tool": "brush",
+      "task": "tumor-seg",
+      "label": "tumor"
+    },
+    {
+      "at": "2026-10-25T09:00:04.000Z",
+      "type": "stroke",
+      "task": "tumor-seg",
+      "annotation": "01900000-0000-7000-8000-000000000010",
+      "target": { "kind": "series", "id": "01900000-0000-7000-8000-000000000003" },
+      "label": "tumor",
+      "mode": "paint",
+      "added": 1200,
+      "removed": 0,
+      "slices": [41, 43],
+      "durationMs": 640
+    },
+    {
+      "at": "2026-10-25T09:00:05.000Z",
+      "type": "edit",
+      "task": "grade",
+      "annotation": "01900000-0000-7000-8000-000000000011",
+      "target": { "kind": "series", "id": "01900000-0000-7000-8000-000000000003" },
+      "action": "change",
+      "count": 2,
+      "derivedFrom": 1
+    },
+    { "at": "2026-10-25T09:00:06.000Z", "type": "undo" },
+    { "at": "2026-10-25T09:00:07.000Z", "type": "guideline", "task": "tumor-seg" },
+    {
+      "at": "2026-10-25T09:00:08.000Z",
+      "type": "assist",
+      "task": "tumor-seg",
+      "action": "request"
+    },
+    { "at": "2026-10-25T09:01:08.000Z", "type": "idle", "reason": "no-input" },
+    {
+      "at": "2026-10-25T09:02:00.000Z",
+      "type": "summary",
+      "item": { "patient": "01900000-0000-7000-8000-000000000001" },
+      "activeMs": 61000,
+      "counts": { "navigate": 14, "stroke": 1, "edit": 2, "undo": 1 }
+    }
+  ]
+}

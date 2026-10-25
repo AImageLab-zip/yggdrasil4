@@ -623,7 +623,7 @@ def open_small_object(
 
 
 # Context-bound small objects, version 2 (§4.1, YGG1 1.1; job and export parameters bound to
-# their job and export since YGG1 1.2).
+# their job and export since YGG1 1.2; process log batches since YGG1 1.9).
 
 BOUND_OBJECT_VERSION = 2
 BOUND_TYPES = frozenset(
@@ -640,6 +640,7 @@ BOUND_TYPES = frozenset(
         "bound-job-parameters",
         "bound-export-parameters",
         "session-message",
+        "annotation-log",
     }
 )
 """The small-object types whose layout is version 2; readers reject version 1 for them."""
@@ -679,6 +680,7 @@ class BoundContext:
     destination: str | None = None
     sender: str | None = None
     seq: int | None = None
+    session_id: str | None = None
 
     @classmethod
     def entity_meta(cls, project_id: str, kind: str, parent_id: str | None) -> BoundContext:
@@ -722,6 +724,12 @@ class BoundContext:
         """Message ``seq`` (from 0) of ``sender`` (``member`` or ``processor``) in the interactive
         session of job ``job_id`` (``session-message``, YGG1 1.5 §4.4)."""
         return cls("session-message", project_id, job_id=job_id, sender=sender, seq=seq)
+
+    @classmethod
+    def annotation_log(cls, project_id: str, session_id: str, seq: int) -> BoundContext:
+        """Batch ``seq`` (from 0) of the process log of annotation session ``session_id``
+        (``annotation-log``, YGG1 1.9)."""
+        return cls("annotation-log", project_id, session_id=session_id, seq=seq)
 
     @classmethod
     def project_text(cls, object_type: str, project_id: str) -> BoundContext:
@@ -778,6 +786,13 @@ def encode_bound_context(context: BoundContext) -> bytes:
         if not isinstance(seq, int) or not _is_uint(seq, MAX_EPOCH):
             raise _invalid("session seq out of range")
         return project + _id_bytes(context.job_id) + _label_bytes(sender) + seq.to_bytes(4, "big")
+    if context.type == "annotation-log":
+        if context.session_id is None:
+            raise _invalid("a log batch names its session")
+        seq = context.seq
+        if not isinstance(seq, int) or not _is_uint(seq, MAX_EPOCH):
+            raise _invalid("log seq out of range")
+        return project + _id_bytes(context.session_id) + seq.to_bytes(4, "big")
     if context.type in _PROJECT_TEXT:
         return project
     raise _invalid("not a context-bound type")

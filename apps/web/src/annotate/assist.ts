@@ -41,6 +41,7 @@ import {
 import type { Project } from "../projects/data.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { maskOutline } from "./outline.ts";
+import { logProcess } from "./processLog.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 
 const applyMessage = defineMessage<{ label: string }>({
@@ -299,6 +300,9 @@ export function useAiAssist({
   }, [byTask, manifest, series?.modality]);
 
   const [on, setOn] = useState<AssistTask | null>(null);
+  // The task armed, for messages handled outside a render (the process log).
+  const onRef = useRef(on);
+  onRef.current = on;
   const [status, setStatus] = useState<SessionStatus | null>(null);
   const [prompt, setPrompt] = useState<AssistPrompt | null>(null);
   const [proposal, setProposal] = useState<AssistProposal | null>(null);
@@ -367,7 +371,14 @@ export function useAiAssist({
         return;
       }
       const started = sentAt.current.get(id);
-      if (started !== undefined) setLatency(Math.round(performance.now() - started));
+      const took = started === undefined ? undefined : Math.round(performance.now() - started);
+      if (took !== undefined) setLatency(took);
+      logProcess({
+        type: "assist",
+        ...(onRef.current && { task: onRef.current.taskId }),
+        action: "result",
+        ...(took !== undefined && { durationMs: took }),
+      });
       setPendingId(null);
       setError(null);
       setHeld(null);
@@ -400,6 +411,7 @@ export function useAiAssist({
     const id = nextId.current++;
     sentAt.current.set(id, performance.now());
     setPendingId(id);
+    logProcess({ type: "assist", ...(on && { task: on.taskId }), action: "request" });
     const { box } = next;
     void current.session
       .send({
@@ -579,8 +591,10 @@ export function useAiAssist({
   const accept = (): boolean => {
     if (!proposal || empty) return false;
     const outcome = apply();
-    if (outcome === "applied") resetPrompt();
-    else if (outcome === "opening" || outcome === "locked") setHeld(outcome);
+    if (outcome === "applied") {
+      if (on) logProcess({ type: "assist", task: on.taskId, action: "accept" });
+      resetPrompt();
+    } else if (outcome === "opening" || outcome === "locked") setHeld(outcome);
     return outcome !== "none";
   };
   const acceptRef = useRef(accept);
@@ -680,9 +694,13 @@ export function useAiAssist({
     disarm,
     setLabel: (labelId) => setOn((current) => current && { ...current, labelId }),
     accept,
-    discard: resetPrompt,
+    discard: () => {
+      if (on && proposal) logProcess({ type: "assist", task: on.taskId, action: "discard" });
+      resetPrompt();
+    },
     cancel: () => {
       if (prompt !== null || proposal !== null) {
+        if (on && proposal) logProcess({ type: "assist", task: on.taskId, action: "discard" });
         resetPrompt();
         return true;
       }

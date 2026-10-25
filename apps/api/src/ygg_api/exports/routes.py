@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.annotations import service as annotation_service
-from ygg_api.annotations.models import Annotation, AnnotationRevision
+from ygg_api.annotations.models import Annotation, AnnotationLogBatch, AnnotationRevision
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import Asset, AssetState, Patient, Series, Study
 from ygg_api.db import Session
@@ -434,6 +434,13 @@ async def locate(
             )
         )
         return {row_id: (epoch, size, None) for row_id, epoch, size in rows}
+    if kind is ExportInputKind.ANNOTATION_LOG:
+        batches = await db.execute(
+            select(AnnotationLogBatch.id, AnnotationLogBatch.epoch).where(
+                AnnotationLogBatch.project_id == project_id, AnnotationLogBatch.id.in_(ids)
+            )
+        )
+        return {row_id: (epoch, 0, None) for row_id, epoch in batches}
     if kind is ExportInputKind.ANNOTATION:
         annotations = await db.execute(
             select(Annotation.id, Annotation.revision).where(
@@ -603,8 +610,8 @@ async def _snapshot_entries(
     db: AsyncSession, snapshot_id: uuid.UUID, inputs: list[ExportInputIn]
 ) -> dict[uuid.UUID, int]:
     """For an export of a snapshot: each input must be one of the snapshot's entries, of its
-    kind and, for an annotation, at its revision (422 `outside-snapshot`). Returns the
-    annotations' revisions."""
+    kind and, for an annotation, at its revision (422 `outside-snapshot`); the process log is
+    no snapshot's and may come with any. Returns the annotations' revisions."""
     entries = {
         entry.object_id: entry
         for entry in await db.scalars(
@@ -617,8 +624,11 @@ async def _snapshot_entries(
     if outside := [
         f"/body/inputs/{index}/id"
         for index, item in enumerate(inputs)
-        if (entry := entries.get(item.id)) is None
-        or (entry.kind, entry.revision) != (item.kind, item.revision)
+        if item.kind is not ExportInputKind.ANNOTATION_LOG
+        and (
+            (entry := entries.get(item.id)) is None
+            or (entry.kind.value, entry.revision) != (item.kind.value, item.revision)
+        )
     ]:
         raise _problem(
             422,

@@ -7,7 +7,7 @@ import { lib } from "./sodium.ts";
 import { uuidToBytes } from "./uuid.ts";
 
 // Context-bound small objects, version 2 (specs/ygg1 §4.1, YGG1 1.1; job and export parameters
-// bound to their job and export since YGG1 1.2).
+// bound to their job and export since YGG1 1.2; process log batches since YGG1 1.9).
 
 export const BOUND_OBJECT_VERSION = 2;
 
@@ -28,6 +28,7 @@ export type BoundType =
   | "bound-job-parameters"
   | "bound-export-parameters"
   | "session-message"
+  | "annotation-log"
   | ProjectTextType;
 
 /** Who sent a session message (§4.4, YGG1 1.5): the member's client or the processor. */
@@ -76,6 +77,17 @@ export type BoundContext =
       /** 0 for the sender's first message, one more for each later one. */
       readonly seq: number;
     }
+  | {
+      /**
+       * A batch of a member's process log (1.9): bound to its annotation session and its place
+       * in the session's batches.
+       */
+      readonly type: "annotation-log";
+      readonly projectId: string;
+      readonly sessionId: string;
+      /** 0 for the session's first batch, one more for each later one. */
+      readonly seq: number;
+    }
   | { readonly type: ProjectTextType; readonly projectId: string };
 
 export interface BoundRef {
@@ -98,6 +110,7 @@ export const BOUND_TYPES: readonly BoundType[] = [
   "bound-job-parameters",
   "bound-export-parameters",
   "session-message",
+  "annotation-log",
 ];
 const PROJECT_TEXT: readonly string[] = [
   "manifest-text",
@@ -154,6 +167,10 @@ export function encodeBoundContext(context: BoundContext): Uint8Array<ArrayBuffe
       if (!SENDERS.includes(context.sender)) throw invalidArgument("bad session sender");
       if (!isUint(context.seq, MAX_U32)) throw invalidArgument("session seq out of range");
       return concat(project, uuidToBytes(context.jobId), label(context.sender), u32be(context.seq));
+    }
+    case "annotation-log": {
+      if (!isUint(context.seq, MAX_U32)) throw invalidArgument("log seq out of range");
+      return concat(project, uuidToBytes(context.sessionId), u32be(context.seq));
     }
     default:
       if (!PROJECT_TEXT.includes(context.type)) throw invalidArgument("not a context-bound type");

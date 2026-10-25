@@ -24,6 +24,8 @@ Le bozze sul dispositivo non lasciano mai il dispositivo in chiaro, e si aprono 
 
 **Cronologia.** Ogni volta che entri in modalità annotazione e ne esci è una sessione. In modalità visualizzazione, **Cronologia** in fondo al pannello delle attività elenca le sessioni che hanno modificato l'elemento aperto: chi, quando, per quanto tempo e quali attività. **Anteprima** mostra le maschere e le forme di una sessione come erano alla sua fine; **Ripristina** riporta quello stato come nuova revisione; **Elimina questa sessione** annulla ogni modifica fatta da una tua sessione, su ogni elemento, una volta terminata (elimina prima le sessioni successive se hai modificato di nuovo le stesse risposte). Una sessione eliminata resta nella cronologia, segnata come eliminata. Le forme che hai eliminato durante una sessione non tornano.
 
+**Registro di processo.** Mentre annoti, il browser registra come lo fai, per la ricerca sul processo di annotazione: gli elementi che apri, il tempo attivo e inattivo, la navigazione, gli strumenti che attivi, i tratti delle maschere, quali risposte e forme sono cambiate (mai cosa dicono), annullamenti e ripristini, le linee guida aperte e l'uso degli strumenti di IA. È cifrato come le tue annotazioni e salvato per sessione. La configurazione del progetto sceglie tutto (l'impostazione predefinita), solo riepiloghi per elemento, oppure niente; gli amministratori possono includerlo nelle esportazioni.
+
 ## Attività e risposte
 
 - **Classificazioni e valori:** fai clic su un'opzione o digita la risposta; i tasti numerici scelgono le opzioni dell'attività attiva.

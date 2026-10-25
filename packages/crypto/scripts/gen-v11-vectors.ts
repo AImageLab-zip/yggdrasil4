@@ -69,6 +69,8 @@ const ids = {
   jobParameters: "0190f8a6-4000-7000-8000-000000000003",
   export: "0190f8a6-5000-7000-8000-000000000001",
   exportParameters: "0190f8a6-5000-7000-8000-000000000002",
+  session: "0190f8a6-6000-7000-8000-000000000001",
+  logBatch: "0190f8a6-6000-7000-8000-000000000002",
   other: "0190f8a6-ffff-7000-8000-000000000001",
   otherProject: "0190f8a6-ffff-7000-8000-000000000002",
 };
@@ -214,6 +216,17 @@ boundObject(
   '{"formats":["ygg-native"]}',
 );
 
+// YGG1 1.9: a batch of a member's process log, bound to its session and place (§4.1).
+boundObject(
+  "annotation-log",
+  {
+    context: { type: "annotation-log", projectId: project, sessionId: ids.session, seq: 2 },
+    objectId: ids.logBatch,
+    revision: 0,
+  },
+  '{"events":[{"type":"undo"}]}',
+);
+
 const study = boundSealed.get("study") ?? new Uint8Array();
 const v1Study = sealSmallObjectWithNonce(
   deriveObjectKey(epochSecret, ids.study),
@@ -230,7 +243,7 @@ const v1JobParameters = sealSmallObjectWithNonce(
 const otherKey = toHex(seeded("v1.1 other key", 32));
 write("small-objects-v2.json", {
   description:
-    'YGG1 1.1 and 1.2 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` "version-1" opens it with the version 1 reader of §4 instead, with the base\'s type, ID and revision.',
+    'YGG1 1.1, 1.2 and 1.9 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` "version-1" opens it with the version 1 reader of §4 instead, with the base\'s type, ID and revision.',
   positive: bound,
   negative: [
     {
@@ -365,6 +378,34 @@ write("small-objects-v2.json", {
       base: "bound-export-parameters",
       mutations: [],
       context: { destination: "Host" },
+      error: "invalid-argument",
+    },
+    {
+      name: "log-batch-of-another-session",
+      base: "annotation-log",
+      mutations: [],
+      context: { sessionId: ids.other },
+      error: "authentication-failed",
+    },
+    {
+      name: "log-batch-reordered",
+      base: "annotation-log",
+      mutations: [],
+      context: { seq: 1 },
+      error: "authentication-failed",
+    },
+    {
+      name: "log-batch-read-as-job-log",
+      base: "annotation-log",
+      mutations: [],
+      context: { type: "job-log", jobId: ids.session },
+      error: "authentication-failed",
+    },
+    {
+      name: "log-batch-seq-out-of-range",
+      base: "annotation-log",
+      mutations: [],
+      context: { seq: 4294967296 },
       error: "invalid-argument",
     },
     {

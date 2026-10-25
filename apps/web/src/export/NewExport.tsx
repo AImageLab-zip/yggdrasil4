@@ -158,6 +158,11 @@ const messages = defineMessages({
   labels: { id: "export.new.labels", defaultMessage: "Labels" },
   statuses: { id: "export.new.statuses", defaultMessage: "Statuses" },
   submittedOnly: { id: "export.new.submittedOnly", defaultMessage: "Submitted only" },
+  processLog: {
+    id: "export.new.processLog",
+    defaultMessage:
+      "Also the readers' process log: how they annotated, as annotation_log.jsonl (readers by user ID)",
+  },
   archived: {
     id: "export.new.archived",
     defaultMessage:
@@ -694,6 +699,13 @@ function AnnotationChoices({
         >
           <FormattedMessage {...messages.archived} />
         </Checkbox>
+        <Checkbox
+          isSelected={form.processLog ?? false}
+          onChange={(on) => update({ processLog: on })}
+          data-guide="export-process-log"
+        >
+          <FormattedMessage {...messages.processLog} />
+        </Checkbox>
         <div className="flex flex-wrap gap-2">
           <Button
             onPress={() => update({ statuses: ["submitted"] })}
@@ -1007,6 +1019,7 @@ export function NewExport({
       destination,
       days: form.days,
       protectLink: destination === "host" && form.protectLink,
+      processLog: form.processLog ?? false,
       parameters,
     };
   };
@@ -1028,6 +1041,7 @@ export function NewExport({
               worker: chosen.worker,
               destination: chosen.destination,
               protect: chosen.protectLink,
+              processLog: chosen.processLog ?? false,
             },
           }),
       });

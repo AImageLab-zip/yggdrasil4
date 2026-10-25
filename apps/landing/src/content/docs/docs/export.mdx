@@ -28,6 +28,7 @@ An export takes a chosen subset, never necessarily everything:
 - **Data:** patients, studies and series, by the filters (site, modality, completion, a clinical form field) and by choosing rows in the tree. A chosen series takes all its images.
 - **Annotations:** the tasks to include and, for tasks with labels, which labels. Annotations of labels left out are not exported; in a segmentation, voxels of labels left out are set to 0.
 - **Statuses** (optional): every status by default, or for example **submitted only**.
+- **Process log** (optional, off by default): how the readers annotated (items, active time, navigation, tools, strokes, edits, AI tools), from the project's process log.
 
 The page counts what the export takes as you choose, and estimates its size. The archive counts against the project's storage quota until it is deleted.
 
@@ -60,6 +61,7 @@ Once the export has started you may close the page or sign out: it goes on witho
 
 - `manifest.json`: every file of every part, with its part, size, SHA-256 and role.
 - `dataset-card.md` and `dataset-card.json`: the dataset card (below).
+- `annotation_log.jsonl` and `annotation_log.schema.json`, when you included the process log: one event per line, with its session and reader (user ID), for the exported items and events of no item.
 - `project/`: the project manifest versions the annotations were made under.
 - `data/`: a folder per patient, study and series with the de-identified originals and the metadata of each (surface meshes keep their `.stl`, `.ply` or `.obj`; recordings their `.edf`, `.bdf` or `.dcm`, and a WFDB record its `record.hea` and `record.dat`, so WFDB tools open it as `record` in its folder).
 - `annotations/`: each annotation as a W3C Web Annotation-shaped JSON file, by task, naming the member who signed it (`signedBy`, checked by the export worker; answers whose author's signature does not verify are left out), and under `annotations/assets/` the files they reference, such as segmentation masks, attached files and the `.wav` recordings of dictated answers on tasks that keep voices.

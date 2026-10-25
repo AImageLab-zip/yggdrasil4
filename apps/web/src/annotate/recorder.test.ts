@@ -105,4 +105,25 @@ describe("SessionRecorder", () => {
     await recorder.finish(Promise.resolve(), true);
     expect(calls.filter((call) => call.startsWith("end"))).toEqual([`end ${calls[0]?.slice(6)} 0`]);
   });
+
+  it("tells listeners when sessions begin and end, and which the server has", async () => {
+    const { io, state } = fakeIo();
+    const recorder = new SessionRecorder(io);
+    const heard: string[] = [];
+    recorder.listen((change) => heard.push(`${change.kind} ${change.id}`));
+    state.offline = true;
+    recorder.begin();
+    const first = recorder.openId() ?? "";
+    await settle();
+    expect(recorder.known(first)).toBe(false);
+    state.offline = false;
+    await recorder.beat(); // The start failed: another session begins.
+    const second = recorder.openId() ?? "";
+    await settle();
+    expect(second).not.toBe(first);
+    expect(recorder.known(second)).toBe(true);
+    await recorder.finish();
+    expect(heard).toEqual([`begin ${first}`, `begin ${second}`, `end ${second}`]);
+    expect(recorder.openId()).toBeUndefined();
+  });
 });

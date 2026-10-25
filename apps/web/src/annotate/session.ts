@@ -25,6 +25,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import type { Selector } from "@yggdrasil/specs";
 import type { AnnotationStatus, Target } from "./api.ts";
 import { DeviceDrafts } from "./deviceDrafts.ts";
+import { logProcess } from "./processLog.ts";
 
 /** The reader's annotation of a slot on the server, at its current revision. */
 export interface ServerAnnotation {
@@ -357,6 +358,28 @@ export function withdrawable(state: SlotState): boolean {
   return editable(state) && (!state.server || state.server.status === "draft");
 }
 
+/**
+ * The process log's record of a reader's change (spec §12): which annotation, never its value.
+ * Masks are logged by their strokes instead, so their saves do not count twice.
+ */
+function logEdit(
+  info: SlotInfo,
+  annotation: string,
+  action: "add" | "change" | "remove",
+  derivedFrom: readonly string[] | undefined,
+): void {
+  if (info.selector !== undefined || info.frame !== undefined) return;
+  logProcess({
+    type: "edit",
+    task: info.taskId,
+    annotation,
+    target: info.target,
+    action,
+    count: 1,
+    ...(derivedFrom && { derivedFrom: derivedFrom.length }),
+  });
+}
+
 export class AnnotationSession {
   private slots = new Map<string, SlotState>();
   private snapshot: ReadonlyMap<string, SlotState> = this.slots;
@@ -627,6 +650,7 @@ export class AnnotationSession {
     });
     this.scheduleLocal(key);
     this.scheduleServer(key);
+    logEdit(info, info.shape, "add", derivedFrom);
     return key;
   }
 
@@ -658,6 +682,7 @@ export class AnnotationSession {
   ): void {
     const state = this.slots.get(key);
     if (!state || !editable(state)) return;
+    logEdit(state.info, state.id, value === undefined ? "remove" : "change", derivedFrom);
     // A shape deleted before it reached the server: nothing to tell the server.
     if (state.info.shape !== undefined && value === undefined && !state.server && !state.saving) {
       this.drop(key, state.id);

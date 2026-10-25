@@ -247,11 +247,13 @@ async function main(): Promise<void> {
   await copySdkSchemas(schemas);
 }
 
-/** The processor SDK validates the payloads it posts: the schemas it needs ship in its
- * wheel, copied byte for byte (`sdk/python-processor/tests/test_payloads.py` checks they match). */
+/** The processor SDK validates the payloads it posts, and its export worker the process log it
+ * writes (and copies its schema into archives): the schemas it needs ship in its wheel, copied
+ * byte for byte (`sdk/python-processor/tests/test_payloads.py` checks they match). */
 const sdkSchemaDir = path.resolve(root, "../sdk/python-processor/src/yggdrasil_processor/schemas");
 const sdkSchema = (file: string) =>
   file === "common/v1.schema.json" ||
+  file === "annotation-log/v1.schema.json" ||
   file.startsWith("annotation/payload-") ||
   file.startsWith("annotation/selectors-") ||
   /^types\/[^/]+\/body-v[0-9]+\.schema\.json$/.test(file);

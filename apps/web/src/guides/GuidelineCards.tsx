@@ -9,6 +9,7 @@ import { Button } from "@yggdrasil/ui";
 import { BookOpen, ChevronDown, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { defineMessage, FormattedMessage, useIntl } from "react-intl";
+import { logProcess } from "../annotate/processLog.ts";
 import { ExampleImage } from "./ExampleImage.tsx";
 
 const toggleMessage = defineMessage<{ count: number }>({
@@ -72,7 +73,11 @@ export function GuidelineCards({
         className="self-start"
         aria-expanded={open}
         aria-controls={id}
-        onPress={() => setOpen((value) => !value)}
+        onPress={() => {
+          // The process log counts guidelines opened while annotating.
+          if (!open) logProcess({ type: "guideline", task: task.id });
+          setOpen(!open);
+        }}
         data-guide="guidelines-toggle"
       >
         {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}

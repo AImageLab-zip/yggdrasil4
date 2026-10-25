@@ -34,8 +34,10 @@ import {
 import {
   type AnnotationChoice,
   collectInputs,
+  collectProcessLog,
   type ExportInput,
   type ExportScope,
+  type LogInput,
 } from "./inputs.ts";
 import type { Resolved } from "./selection.ts";
 
@@ -52,6 +54,8 @@ export interface ExportOptions {
   readonly parameters: ExportParameters;
   /** Protect the link with a code (host destination). */
   readonly protectLink: boolean;
+  /** Include the readers' process log (spec §12): every batch of the project's. */
+  readonly processLog?: boolean;
 }
 
 export type Phase = "collect" | "draft" | "inputs" | "link" | "start";
@@ -115,7 +119,7 @@ async function postInputs(
   projectId: string,
   workerId: string,
   exportId: string,
-  inputs: readonly ExportInput[],
+  inputs: readonly (ExportInput | LogInput)[],
   progress: (p: Progress) => void,
 ): Promise<void> {
   const worker = keyWorker();
@@ -150,7 +154,7 @@ async function postInputs(
         id: input.ref.id,
         epoch: grant.epoch,
         grant: toBase64(grant.key),
-        ...(input.revision !== undefined && { revision: input.revision }),
+        ...("revision" in input && input.revision !== undefined && { revision: input.revision }),
       });
     });
     if (batch.length >= INPUT_BATCH) await flush();
@@ -265,7 +269,8 @@ export async function createExport(
     );
   });
   if (draft.id !== exportId) throw new DraftMismatch();
-  await postInputs(projectId, options.worker, exportId, scope.inputs, progress);
+  const logs = options.processLog ? await collectProcessLog(projectId) : [];
+  await postInputs(projectId, options.worker, exportId, [...scope.inputs, ...logs], progress);
   const { row, link } = await finish(
     queryClient,
     projectId,
@@ -283,6 +288,8 @@ export interface Started {
   readonly worker: string;
   readonly destination: Destination;
   readonly protect: boolean;
+  /** The process log was included (absent in drafts kept before). */
+  readonly processLog?: boolean;
 }
 
 /**
@@ -318,7 +325,8 @@ export async function resumeExport(
         progress: collected,
       });
   const held = await heldInputs(projectId, draft.id);
-  const missing = scope.inputs.filter((input) => !held.has(input.ref.id));
+  const logs = started.processLog ? await collectProcessLog(projectId) : [];
+  const missing = [...scope.inputs, ...logs].filter((input) => !held.has(input.ref.id));
   await postInputs(projectId, started.worker, started.id, missing, progress);
   const { row, link } = await finish(
     queryClient,

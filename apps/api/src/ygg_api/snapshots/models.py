@@ -10,6 +10,7 @@ these revisions, however they changed since.
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, LargeBinary
@@ -18,10 +19,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ygg_api.annotations.models import RevisionStatus
 from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
-from ygg_api.exports.models import ExportInputKind
 
-SnapshotEntryKind = ExportInputKind
-"""What a snapshot holds: the kinds an export packages."""
+
+class SnapshotEntryKind(StrEnum):
+    """What a snapshot holds: the kinds of objects an export packages, the process log aside."""
+
+    PATIENT = "patient"
+    STUDY = "study"
+    SERIES = "series"
+    ASSET = "asset"
+    ANNOTATION = "annotation"
 
 
 class Snapshot(IdMixin, TimestampMixin, Base):

@@ -145,7 +145,8 @@
       "oneOf": [
         { "$ref": "#/$defs/entityObject" },
         { "$ref": "#/$defs/assetObject" },
-        { "$ref": "#/$defs/annotationObject" }
+        { "$ref": "#/$defs/annotationObject" },
+        { "$ref": "#/$defs/annotationLogObject" }
       ]
     },
     "entityObject": {
@@ -229,6 +230,32 @@
         "metaRevision": { "$ref": "#/$defs/metaRevision" },
         "key": { "$ref": "#/$defs/keyAccess" },
         "writtenBy": { "$ref": "#/$defs/writtenBy" }
+      },
+      "additionalProperties": false
+    },
+    "annotationLogObject": {
+      "title": "AnnotationLogObject",
+      "description": "Since 1.37.0, export inputs only: one batch of a member's process log (`urn:ygg:schema:annotation-log:1`), an `annotation-log` small object (YGG1 1.9 §4.1) whose object ID is `id`, bound to the project, `session` and `seq`. `reader` and `discarded` are the session's plaintext row (spec §4).",
+      "type": "object",
+      "required": ["kind", "id", "session", "reader", "seq", "discarded", "payload", "key"],
+      "properties": {
+        "kind": { "const": "annotation-log" },
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "session": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "reader": {
+          "description": "The member whose session it is (user ID).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "seq": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "discarded": {
+          "description": "Whether the member deleted the session (its work was reverted).",
+          "type": "boolean"
+        },
+        "payload": {
+          "description": "The encrypted batch (YGG1 small object).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        "key": { "$ref": "#/$defs/keyAccess" }
       },
       "additionalProperties": false
     },

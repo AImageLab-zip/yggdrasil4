@@ -42,6 +42,8 @@ _CONTEXT_FIELDS = {
     "jobId": "job_id",
     "exportId": "export_id",
     "destination": "destination",
+    "sessionId": "session_id",
+    "seq": "seq",
 }
 
 

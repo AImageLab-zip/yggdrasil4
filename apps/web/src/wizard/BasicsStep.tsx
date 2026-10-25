@@ -115,6 +115,23 @@ const messages = defineMessages({
     defaultMessage:
       "Either way answers save as readers work. A reader who edits a submitted answer revises it.",
   },
+  processLogTitle: { id: "wizard.basics.processLogTitle", defaultMessage: "Process log" },
+  processLog: { id: "wizard.basics.processLog", defaultMessage: "What readers' browsers record" },
+  processLogText: {
+    id: "wizard.basics.processLogText",
+    defaultMessage:
+      "How readers annotate, for research on the annotation process: encrypted like annotations, exported with them. IDs, counts and times only, never answers or image content.",
+  },
+  processLogFull: {
+    id: "wizard.basics.processLogFull",
+    defaultMessage:
+      "Full: every event (items, active and idle time, navigation, tools, strokes, edits, undo, guidelines, AI tools) and a summary per item.",
+  },
+  processLogAggregate: {
+    id: "wizard.basics.processLogAggregate",
+    defaultMessage: "Summaries: per item, the active time and how many events of each kind.",
+  },
+  processLogOff: { id: "wizard.basics.processLogOff", defaultMessage: "Off: nothing is recorded." },
   pseudonymsTitle: { id: "wizard.basics.pseudonymsTitle", defaultMessage: "Pseudonyms" },
   pseudonymsText: {
     id: "wizard.basics.pseudonymsText",
@@ -472,7 +489,14 @@ function Settings({ wizard }: { wizard: WizardState }) {
   const ethics = typeof settings.ethicsReference === "string" ? settings.ethicsReference : "";
   const encryptedEthics = typeof settings.ethicsReference === "object";
   const submission = settings.submission === "explicit" ? "explicit" : "auto";
-  const setSetting = (key: "retentionMonths" | "ethicsReference" | "submission", value: unknown) =>
+  const processLog =
+    settings.processLog === "off" || settings.processLog === "aggregate"
+      ? settings.processLog
+      : "full";
+  const setSetting = (
+    key: "retentionMonths" | "ethicsReference" | "submission" | "processLog",
+    value: unknown,
+  ) =>
     wizard.setText(
       editManifest(wizard.text, (draft) => {
         const next = { ...((draft.settings as Record<string, unknown> | undefined) ?? {}) };
@@ -520,6 +544,21 @@ function Settings({ wizard }: { wizard: WizardState }) {
         >
           <Radio value="auto">{intl.formatMessage(messages.submissionAuto)}</Radio>
           <Radio value="explicit">{intl.formatMessage(messages.submissionExplicit)}</Radio>
+        </RadioGroup>
+      </Section>
+      <Section title={intl.formatMessage(messages.processLogTitle)} guide="wizard-process-log">
+        <RadioGroup
+          label={intl.formatMessage(messages.processLog)}
+          description={intl.formatMessage(messages.processLogText)}
+          value={processLog}
+          // Full is the default: the manifest names only the others.
+          onChange={(value) => setSetting("processLog", value === "full" ? undefined : value)}
+          isDisabled={wizard.readOnly}
+          data-guide="wizard-process-log-level"
+        >
+          <Radio value="full">{intl.formatMessage(messages.processLogFull)}</Radio>
+          <Radio value="aggregate">{intl.formatMessage(messages.processLogAggregate)}</Radio>
+          <Radio value="off">{intl.formatMessage(messages.processLogOff)}</Radio>
         </RadioGroup>
       </Section>
     </>

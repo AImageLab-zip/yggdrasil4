@@ -70,6 +70,7 @@ from ..crypto import (
 )
 from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
+from ..payloads import PayloadError, annotation_log_schema, validate_annotation_log
 from ..runner import Runner
 from ..telemetry import error_type, span
 from ..trust import (
@@ -182,6 +183,18 @@ class Boundary:
     first: str
 
 
+@dataclass(frozen=True)
+class _LogBatch:
+    """A batch of the process log, opened and checked (native-v1 §12)."""
+
+    session: str
+    seq: int
+    reader: str
+    discarded: bool
+    level: str
+    events: list[dict[str, Any]]
+
+
 @dataclass
 class PartPlan:
     number: int
@@ -290,6 +303,10 @@ class _Plan:
     """The exporter plugins of the formats asked for (§11)."""
     wanted: dict[str, tuple[dict[str, Any], str | None]] = field(default_factory=dict)
     """Assets exporters will read, with the input before each (to fetch it again)."""
+    patient_ids: set[str] = field(default_factory=set)
+    """The exported patients: the process log keeps only their items' events (§12)."""
+    logs: list[_LogBatch] = field(default_factory=list)
+    """The process log's batches, by session and place (§12)."""
     spool_tables: bool = False
     """Whether annotations' rows are spooled: table formats, or an exporter that reads them."""
 
@@ -686,6 +703,7 @@ class _Export:
                 plan.names.finish()
             if kind == "annotation":
                 await self.load_manifests(plan)
+        await self.read_logs(plan)
         if not plan.parts:
             plan.parts.append(PartPlan(1, None))
         if len(plan.parts) > _MAX_PARTS:
@@ -791,6 +809,7 @@ class _Export:
             for exporter in plan.exporters:
                 exporter.entity(self.view, entity_info)
         if kind == "patient":
+            plan.patient_ids.add(str(obj["id"]))
             plan.sites[str(obj.get("site") or "")] += 1
             if plan.spool_tables:
                 found = meta.get("form")
@@ -827,6 +846,71 @@ class _Export:
                 for flag in receipt.get("riskFlags") or []:
                     plan.risk_flags[str(flag)] += 1
         return 1, 0
+
+    async def read_logs(self, plan: _Plan) -> None:
+        """The process log's batches (native-v1 §12): each opened with its session and place
+        and validated, or the export fails. Not part of any part's count: part 1 holds them."""
+        after: str | None = None
+        while True:
+            self.check()
+            page = await self.page("annotation-log", after)
+            for obj in page["objects"]:
+                if obj["kind"] != "annotation-log":
+                    raise TrustError(f"an input page of log batches lists a {obj['kind']}")
+                plan.logs.append(self.log_batch(obj))
+            following = page.get("next")
+            if following is None:
+                break
+            after = str(following)
+        plan.logs.sort(key=lambda batch: (batch.session, batch.seq))
+
+    def log_batch(self, obj: dict[str, Any]) -> _LogBatch:
+        batch_id, session, seq = str(obj["id"]), str(obj["session"]), int(obj["seq"])
+        key = self.open_grant(batch_id, obj["key"])
+        try:
+            plaintext = open_bound_object(
+                key,
+                _unb64(obj["payload"]),
+                BoundContext.annotation_log(self.project, session, seq),
+                object_id=batch_id,
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"log batch {batch_id} does not open for its session and place ({error.code})"
+            ) from None
+        try:
+            document = json.loads(plaintext)
+            validate_annotation_log(document, f"log batch {batch_id}")
+        except (ValueError, PayloadError) as error:
+            raise ExportFailure(str(error)) from None
+        if (document["session"], document["seq"]) != (session, seq):
+            raise TrustError(f"log batch {batch_id} names another session or place")
+        return _LogBatch(
+            session,
+            seq,
+            str(obj["reader"]),
+            bool(obj["discarded"]),
+            str(document["level"]),
+            list(document["events"]),
+        )
+
+    @staticmethod
+    def log_lines(plan: _Plan) -> Iterator[bytes]:
+        """``annotation_log.jsonl``: the events of exported items, and those of none (§12)."""
+        for batch in plan.logs:
+            for event in batch.events:
+                item = event.get("item")
+                if isinstance(item, dict) and str(item.get("patient")) not in plan.patient_ids:
+                    continue
+                line = {
+                    "session": batch.session,
+                    "reader": batch.reader,
+                    "seq": batch.seq,
+                    "level": batch.level,
+                    "discarded": batch.discarded,
+                    "event": event,
+                }
+                yield (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 
     def note_annotation(
         self, plan: _Plan, envelope: dict[str, Any], payload: dict[str, Any]
@@ -1685,6 +1769,17 @@ class _Export:
             path = f"geojson/{task_id}/{target_id}/{reader}.geojson"
             size, digest = stream.add(path, dumps(geojson.collection(features)))
             records.add(path, 1, size, digest, "geojson")
+            await sink.pump()
+        if plan.logs:
+            entry = stream.open("annotation_log.jsonl", compress=True)
+            for line in self.log_lines(plan):
+                entry.write(line)
+                await sink.pump()
+            size, digest = entry.close()
+            records.add("annotation_log.jsonl", 1, size, digest, "process-log")
+            size, digest = stream.add("annotation_log.schema.json", annotation_log_schema())
+            records.add("annotation_log.schema.json", 1, size, digest, "process-log")
+            self.objects_done += len(plan.logs)
             await sink.pump()
         await self.write_exporters(plan, stream, sink, records)
         card = self.card(plan)

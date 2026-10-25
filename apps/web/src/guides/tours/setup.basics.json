@@ -42,6 +42,14 @@
       ]
     },
     {
+      "anchor": "wizard-process-log",
+      "body": [
+        {
+          "message": "guide.setup.basics.processLog"
+        }
+      ]
+    },
+    {
       "anchor": "wizard-manifest-text",
       "body": [
         {

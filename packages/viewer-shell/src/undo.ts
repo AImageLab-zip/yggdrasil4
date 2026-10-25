@@ -34,6 +34,7 @@ export class UndoStack {
   private readonly undone: UndoCommand[] = [];
   private state: UndoState = { canUndo: false, canRedo: false };
   private readonly listeners = new Set<() => void>();
+  private readonly steps = new Set<(step: "undo" | "redo") => void>();
   /** The histories of the scopes not in use. */
   private readonly others = new Map<string, { done: UndoCommand[]; undone: UndoCommand[] }>();
   private scope = "";
@@ -71,6 +72,12 @@ export class UndoStack {
     return this.done.at(-1);
   }
 
+  /** Hears each undo and redo that changed something (the process log); returns the unsubscribe. */
+  onStep(listener: (step: "undo" | "redo") => void): () => void {
+    this.steps.add(listener);
+    return () => this.steps.delete(listener);
+  }
+
   /**
    * Reverts the latest change and returns it, or undefined when there is none. If its `undo`
    * throws, the stack is left as it was and the error propagates.
@@ -83,6 +90,7 @@ export class UndoStack {
     this.done.pop();
     this.undone.push(command);
     this.changed();
+    for (const listener of this.steps) listener("undo");
     return command;
   }
 
@@ -95,6 +103,7 @@ export class UndoStack {
     this.undone.pop();
     this.done.push(command);
     this.changed();
+    for (const listener of this.steps) listener("redo");
     return command;
   }
 

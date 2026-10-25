@@ -7,7 +7,8 @@
  * heartbeat it refuses, 409 `session-ended`, starts another too).
  *
  * Revisions name the session (`current`) once the server has it; while it starts, and outside
- * annotation mode, they name none.
+ * annotation mode, they name none. The process log (`processLog.ts`) hears when a session begins
+ * and ends (`listen`), and keeps its batches for the sessions the server has (`known`).
  */
 import { uuidv7 } from "@yggdrasil/crypto";
 import { useEffect, useState } from "react";
@@ -28,6 +29,9 @@ export interface RecorderIo {
   now(): number;
 }
 
+/** A session began (entering annotation mode, or after a long break) or is ending. */
+export type SessionChange = { readonly kind: "begin" | "end"; readonly id: string };
+
 interface Open {
   readonly id: string;
   /** Resolves with whether the server has it. */
@@ -44,8 +48,31 @@ export class SessionRecorder {
   /** A session ending, which revisions still name until it has. */
   private closing: Open | null = null;
   private lastInput = Number.NEGATIVE_INFINITY;
+  private readonly listeners = new Set<(change: SessionChange) => void>();
+  /** The sessions the server confirmed, in this page. */
+  private readonly confirmed = new Set<string>();
 
   constructor(private readonly io: RecorderIo) {}
+
+  /** Hears sessions begin and end; returns the unsubscribe. */
+  listen(listener: (change: SessionChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** The open session's ID, whether or not the server has it yet. */
+  openId(): string | undefined {
+    return this.open?.id;
+  }
+
+  /** Whether the server has session `id` (its start was confirmed in this page). */
+  known(id: string): boolean {
+    return this.confirmed.has(id);
+  }
+
+  private emit(change: SessionChange): void {
+    for (const listener of this.listeners) listener(change);
+  }
 
   /** Whether a session is open (annotation mode). */
   get running(): boolean {
@@ -71,6 +98,7 @@ export class SessionRecorder {
     const now = this.io.now();
     if (this.open && now - this.lastInput > IDLE_MS) {
       // Back after a long break: that session is over, a new one starts.
+      this.emit({ kind: "end", id: this.open.id });
       void this.close(this.open, Promise.resolve(), false);
       this.start();
     }
@@ -108,6 +136,7 @@ export class SessionRecorder {
   finish(pending: Promise<unknown> = Promise.resolve(), keepalive = false): Promise<void> {
     const open = this.open;
     if (!open) return Promise.resolve();
+    this.emit({ kind: "end", id: open.id });
     this.open = null;
     return this.close(open, pending, keepalive);
   }
@@ -119,6 +148,7 @@ export class SessionRecorder {
       started: this.io.start(id).then(
         () => {
           open.confirmed = true;
+          this.confirmed.add(id);
           return true;
         },
         () => false,
@@ -128,6 +158,7 @@ export class SessionRecorder {
       reported: 0,
     };
     this.open = open;
+    this.emit({ kind: "begin", id });
   }
 
   private restart(failed: Open): void {

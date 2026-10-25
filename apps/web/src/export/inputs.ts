@@ -35,7 +35,8 @@ import { fetchRow, parentColumn, type RowsOf, SubstitutedRow } from "../data/ver
 import type { TaskTypes } from "../projects/published.ts";
 import type { Resolved } from "./selection.ts";
 
-export type InputKind = Schemas["ExportInputKind"];
+/** The kinds of data an export packages; the process log's batches are added on their own. */
+export type InputKind = Exclude<Schemas["ExportInputKind"], "annotation-log">;
 
 /** A task taken, with the labels taken (`null`: every label, or a task without labels). */
 export interface TaskChoice {
@@ -513,4 +514,31 @@ export async function collectInputs(
   };
   for (const { kind } of inputs.values()) counts[kind]++;
   return { inputs: [...inputs.values()], counts, bytes, leftOut };
+}
+
+/** A batch of the process log to grant (contracts 1.37.0): its key is derived from its ID. */
+export interface LogInput {
+  readonly kind: "annotation-log";
+  readonly ref: ObjectKeyRef;
+}
+
+/** Every batch of the project's process log, for an export that includes it (spec §12, §14). */
+export async function collectProcessLog(projectId: string): Promise<LogInput[]> {
+  const found: LogInput[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = unwrap(
+      await api.GET("/v1/projects/{project_id}/annotation-log", {
+        params: { path: { project_id: projectId }, query: { ...(after && { after }) } },
+      }),
+    );
+    for (const batch of page.batches) {
+      found.push({
+        kind: "annotation-log",
+        ref: { id: batch.id, epoch: batch.epoch, keyMode: "derived" },
+      });
+    }
+    if (!page.next) return found;
+    after = page.next;
+  }
 }

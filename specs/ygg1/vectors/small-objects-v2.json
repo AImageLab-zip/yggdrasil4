@@ -1,5 +1,5 @@
 {
-  "description": "YGG1 1.1 and 1.2 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` \"version-1\" opens it with the version 1 reader of §4 instead, with the base's type, ID and revision.",
+  "description": "YGG1 1.1, 1.2 and 1.9 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` \"version-1\" opens it with the version 1 reader of §4 instead, with the base's type, ID and revision.",
   "positive": [
     {
       "name": "patient",
@@ -259,6 +259,24 @@
       "nonce": "7c794df15c2ddf8d96bf94d58eec7f02c55cff88be73db5d",
       "plaintext": "7b22666f726d617473223a5b227967672d6e6174697665225d7d",
       "sealed": "027c794df15c2ddf8d96bf94d58eec7f02c55cff88be73db5de94271ff9b0a1abc902d59d1b75e958b7ea5bb237dacee26c90c0631120ce8ce83860cafb93972bd8e13"
+    },
+    {
+      "name": "annotation-log",
+      "key": "f4a62749459668fcef5e149a6539bc3a31e1451664aaa0bcec4f38a1a4ef87f1",
+      "type": "annotation-log",
+      "objectId": "0190f8a6-6000-7000-8000-000000000002",
+      "revision": 0,
+      "context": {
+        "type": "annotation-log",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "sessionId": "0190f8a6-6000-7000-8000-000000000001",
+        "seq": 2
+      },
+      "contextBytes": "0190f8a53000700080000000000000010190f8a660007000800000000000000100000002",
+      "aad": "59474731020e616e6e6f746174696f6e2d6c6f670190f8a660007000800000000000000200000000045a42a572a84b4174446d0376ab26bd85bc085a4b3e5db953786d57b3d85f2e",
+      "nonce": "da7b1811d1bfd47da5f515e5c9e85ee8b31d6c51aab5960a",
+      "plaintext": "7b226576656e7473223a5b7b2274797065223a22756e646f227d5d7d",
+      "sealed": "02da7b1811d1bfd47da5f515e5c9e85ee8b31d6c51aab5960a6a3dc7dbcbd4df933c1e52255cdc33d8dcca9861d95911f4424a2301fb19afc31b1e91ef861e93d297e72cb2"
     }
   ],
   "negative": [
@@ -429,6 +447,43 @@
       "mutations": [],
       "context": {
         "destination": "Host"
+      },
+      "error": "invalid-argument"
+    },
+    {
+      "name": "log-batch-of-another-session",
+      "base": "annotation-log",
+      "mutations": [],
+      "context": {
+        "sessionId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "log-batch-reordered",
+      "base": "annotation-log",
+      "mutations": [],
+      "context": {
+        "seq": 1
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "log-batch-read-as-job-log",
+      "base": "annotation-log",
+      "mutations": [],
+      "context": {
+        "type": "job-log",
+        "jobId": "0190f8a6-6000-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "log-batch-seq-out-of-range",
+      "base": "annotation-log",
+      "mutations": [],
+      "context": {
+        "seq": 4294967296
       },
       "error": "invalid-argument"
     },

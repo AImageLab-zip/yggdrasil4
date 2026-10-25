@@ -40,6 +40,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -47,6 +48,7 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     String,
+    UniqueConstraint,
     func,
     text,
 )
@@ -272,6 +274,33 @@ class AnnotationSession(IdMixin, Base):
     targets lie in), counted when it ends."""
     discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When its work was reverted ("Delete this session"); its row stays, flagged."""
+
+
+class AnnotationLogBatch(IdMixin, Base):
+    """One batch of a member's process log (spec §12, `settings.processLog`): what their client
+    recorded during an annotation session, an `annotation-log` small object (YGG1 1.9) bound to
+    the project, the session and `seq`. The ID is the client's (the batch's key is derived from
+    it). The server keeps the ciphertext and these plaintext columns (spec §4)."""
+
+    __tablename__ = "annotation_log_batches"
+    __table_args__ = (
+        UniqueConstraint("session_id", "seq"),
+        CheckConstraint("seq BETWEEN 0 AND 4294967295", name="seq"),
+        CheckConstraint("epoch >= 1", name="epoch"),
+        # Exports list a project's batches in ID order.
+        Index("ix_annotation_log_batches_project_id_id", "project_id", "id"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("annotation_sessions.id", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(BigInteger)
+    """The batch's place among the session's batches, from 0."""
+    epoch: Mapped[int]
+    """The epoch of the batch's key."""
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AnnotationRevision(Base):

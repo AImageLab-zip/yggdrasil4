@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "settings": {
+    "processLog": "aggregate"
+  },
+  "modalities": [
+    {
+      "id": "forms",
+      "plugin": "ygg.forms@1"
+    }
+  ],
+  "tasks": []
+}

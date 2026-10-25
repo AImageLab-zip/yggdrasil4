@@ -78,6 +78,8 @@ class ExportInputKind(StrEnum):
     SERIES = "series"
     ASSET = "asset"
     ANNOTATION = "annotation"
+    ANNOTATION_LOG = "annotation-log"
+    """A batch of the process log (contracts 1.37.0)."""
 
 
 class Export(IdMixin, TimestampMixin, Base):

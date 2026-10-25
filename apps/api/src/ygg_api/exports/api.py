@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations.models import current_status
+from ygg_api.annotations.models import AnnotationLogBatch, AnnotationSession, current_status
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -44,6 +44,7 @@ from ygg_api.processors.api import (
     CLAIM_POLL_SECONDS,
     Caller,
     ClaimRequest,
+    GrantedKey,
     InputObject,
     ManifestVersionDocument,
     ProcessorCaller,
@@ -53,7 +54,7 @@ from ygg_api.processors.api import (
 from ygg_api.processors.models import Deployment, Processor, ProcessorKind, ProcessorStatus
 from ygg_api.processors.schema import GrantedPayload, SignedJobError, is_none, utc
 from ygg_api.projects.models import Project, ProjectStatus, Site
-from ygg_api.schema import UUID7, ApiModel, SignedStatement
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, SignedStatement
 from ygg_api.settings import Settings
 from ygg_api.snapshots.models import SnapshotEntry
 from ygg_api.storage import AppStorage
@@ -137,10 +138,27 @@ class ExportLease(ApiModel):
     """The project's slug and title (plaintext, spec §4), for the export manifest and card."""
 
 
+class AnnotationLogObject(ApiModel):
+    """A batch of the process log (contracts 1.37.0, export inputs only): the lease schema's
+    `AnnotationLogObject`."""
+
+    kind: Literal["annotation-log"] = "annotation-log"
+    id: uuid.UUID
+    session: uuid.UUID
+    reader: uuid.UUID
+    """The member whose session it is."""
+    seq: int
+    discarded: bool
+    """Whether the member deleted the session."""
+    payload: Base64Bytes
+    """The `annotation-log` small object (YGG1 1.9)."""
+    key: GrantedKey
+
+
 class ExportInputsPage(ApiModel):
     """`urn:ygg:schema:export:api:inputs-page:1`."""
 
-    objects: list[InputObject]
+    objects: list[InputObject | AnnotationLogObject]
     next: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
 
 
@@ -385,8 +403,46 @@ async def list_export_inputs(
             ).all()
             if status is not None
         }
-    objects = await input_objects(db, caller.project, rows, storage, settings, statuses=statuses)
+    logs = [row for row in rows if row.kind is ExportInputKind.ANNOTATION_LOG]
+    objects: list[InputObject | AnnotationLogObject] = list(
+        await input_objects(
+            db,
+            caller.project,
+            [row for row in rows if row.kind is not ExportInputKind.ANNOTATION_LOG],
+            storage,
+            settings,
+            statuses=statuses,
+        )
+    )
+    objects.extend(await _log_objects(db, caller.project.id, logs))
     return ExportInputsPage(objects=objects, next=rows[-1].object_id if more else None)
+
+
+async def _log_objects(
+    db: AsyncSession, project_id: uuid.UUID, inputs: list[ExportInput]
+) -> list[AnnotationLogObject]:
+    """The process log batches among ``inputs``, in ID order, with their sessions' rows."""
+    if not inputs:
+        return []
+    given = {row.object_id: row for row in inputs}
+    found = await db.execute(
+        select(AnnotationLogBatch, AnnotationSession)
+        .join(AnnotationSession, AnnotationSession.id == AnnotationLogBatch.session_id)
+        .where(AnnotationLogBatch.project_id == project_id, AnnotationLogBatch.id.in_(list(given)))
+        .order_by(AnnotationLogBatch.id)
+    )
+    return [
+        AnnotationLogObject(
+            id=batch.id,
+            session=session.id,
+            reader=session.user_id,
+            seq=batch.seq,
+            discarded=session.discarded_at is not None,
+            payload=batch.ciphertext,
+            key=GrantedKey(epoch=given[batch.id].epoch, grant=given[batch.id].grant),
+        )
+        for batch, session in found
+    ]
 
 
 @router.get("/{export_id}/manifests/{version}")

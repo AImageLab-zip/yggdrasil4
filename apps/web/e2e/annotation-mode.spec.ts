@@ -167,7 +167,7 @@ test("the sync cloud: saved, kept on the device while offline, saved once back",
   await expect(page.locator('[data-guide="annotation-status"]')).toHaveCount(0);
 });
 
-test("a span of annotation mode is one session: revisions name it, leaving ends it", async ({
+test("a span of annotation mode is one session: revisions name it, leaving ends it and stores its log", async ({
   page,
 }) => {
   const { project, patient } = await create("mode-session", "auto");
@@ -195,6 +195,21 @@ test("a span of annotation mode is one session: revisions name it, leaving ends 
       return response.status;
     })
     .toBe(409);
+  // Its process log reached the server, encrypted, once the session ended (spec §12).
+  await expect
+    .poll(
+      async () => {
+        const { data } = await project.admin.session.api.GET(
+          "/v1/projects/{project_id}/annotation-log",
+          { params: { path: { project_id: project.id } } },
+        );
+        return (data?.batches ?? [])
+          .filter((batch) => batch.sessionId === session)
+          .map((batch) => batch.seq);
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual([0]);
   // Entering again starts another.
   await annotate(page);
   await field(page).fill("written in the next one");

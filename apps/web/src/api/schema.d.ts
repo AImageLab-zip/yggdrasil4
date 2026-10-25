@@ -1923,6 +1923,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotation-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Log Batches
+         * @description The project's process log batches in ID order, without their ciphertext: what an
+         *     admin's client grants to an export worker.
+         */
+        get: operations["annotations_list_log_batches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotation-sessions": {
         parameters: {
             query?: never;
@@ -2012,6 +2033,28 @@ export interface paths {
          *     An ended session answers 409 `session-ended` (the client starts another).
          */
         post: operations["annotations_heartbeat_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotation-sessions/{session_id}/log/{seq}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store Log Batch
+         * @description Store batch `seq` of the process log of one of the caller's annotation sessions. The
+         *     same batch again answers 200; another one at that place 409 `log-batch-exists`. A project
+         *     whose manifest turns the log off answers 409 `process-log-off`.
+         */
+        put: operations["annotations_store_log_batch"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4077,6 +4120,48 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * AnnotationLogObject
+         * @description A batch of the process log (contracts 1.37.0, export inputs only): the lease schema's
+         *     `AnnotationLogObject`.
+         */
+        AnnotationLogObject: {
+            /**
+             * Discarded
+             * @description Whether the member deleted the session.
+             */
+            discarded: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            key: components["schemas"]["GrantedKey"];
+            /**
+             * Kind
+             * @default annotation-log
+             * @constant
+             */
+            kind: "annotation-log";
+            /**
+             * Payload
+             * @description The `annotation-log` small object (YGG1 1.9).
+             */
+            payload: string;
+            /**
+             * Reader
+             * Format: uuid
+             * @description The member whose session it is.
+             */
+            reader: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Session
+             * Format: uuid
+             */
+            session: string;
+        };
         /** AnnotationObject */
         AnnotationObject: {
             envelope: components["schemas"]["Envelope"];
@@ -5596,7 +5681,7 @@ export interface components {
          * ExportInputKind
          * @enum {string}
          */
-        ExportInputKind: "patient" | "study" | "series" | "asset" | "annotation";
+        ExportInputKind: "patient" | "study" | "series" | "asset" | "annotation" | "annotation-log";
         /** ExportInputOut */
         ExportInputOut: {
             /**
@@ -5621,7 +5706,7 @@ export interface components {
             /** Next */
             next?: string | null;
             /** Objects */
-            objects: components["schemas"]["InputObject"][];
+            objects: (components["schemas"]["InputObject"] | components["schemas"]["AnnotationLogObject"])[];
         };
         /** ExportInputsRequest */
         ExportInputsRequest: {
@@ -6717,6 +6802,70 @@ export interface components {
         LocaleState: {
             /** Locale */
             locale: ("en" | "it") | null;
+        };
+        /** LogBatchIn */
+        LogBatchIn: {
+            /**
+             * Ciphertext
+             * @description The `annotation-log` small object.
+             */
+            ciphertext: string;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             * @description The batch's ID, chosen by the client: its key is derived from it.
+             */
+            id: string;
+        };
+        /** LogBatchOut */
+        LogBatchOut: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Discarded
+             * @description Whether the member deleted the session (its work was reverted).
+             */
+            discarded: boolean;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            /**
+             * Size
+             * @description The ciphertext's size in bytes.
+             */
+            size: number;
+            /**
+             * Userid
+             * Format: uuid
+             * @description The member whose session it is.
+             */
+            userId: string;
+        };
+        /** LogBatchesPage */
+        LogBatchesPage: {
+            /** Batches */
+            batches: components["schemas"]["LogBatchOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page; null on the last.
+             */
+            next?: string | null;
         };
         /** LogEntry */
         LogEntry: {
@@ -9056,13 +9205,19 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            kind: components["schemas"]["ExportInputKind"];
+            kind: components["schemas"]["SnapshotEntryKind"];
             /**
              * Revision
              * @description For annotations (required): the current revision.
              */
             revision?: number | null;
         };
+        /**
+         * SnapshotEntryKind
+         * @description What a snapshot holds: the kinds of objects an export packages, the process log aside.
+         * @enum {string}
+         */
+        SnapshotEntryKind: "patient" | "study" | "series" | "asset" | "annotation";
         /** SnapshotEntryOut */
         SnapshotEntryOut: {
             /**
@@ -9070,7 +9225,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            kind: components["schemas"]["ExportInputKind"];
+            kind: components["schemas"]["SnapshotEntryKind"];
             /**
              * Revision
              * @description The annotation's revision (annotations only).
@@ -13896,6 +14051,50 @@ export interface operations {
             };
         };
     };
+    annotations_list_log_batches: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogBatchesPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     annotations_list_sessions: {
         parameters: {
             query: {
@@ -14100,6 +14299,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_store_log_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                seq: number;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogBatchIn"];
+            };
+        };
+        responses: {
+            /** @description Already stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogBatchOut"];
                 };
             };
             /** @description Client error */
@@ -17579,7 +17831,7 @@ export interface operations {
                 /** @description `next` of the previous page. */
                 after?: string | null;
                 /** @description Only entries of this kind. */
-                kind?: components["schemas"]["ExportInputKind"] | null;
+                kind?: components["schemas"]["SnapshotEntryKind"] | null;
                 limit?: number;
             };
             header?: never;

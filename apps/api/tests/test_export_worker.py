@@ -1232,3 +1232,64 @@ async def test_bounded_memory_at_4_gib(rig: Rig, app: FastAPI) -> None:
     print(f"export of 4 GiB: peak RSS {peak / MIB:.0f} MiB in {seconds:.1f} s")
     assert detail["size"] >= 4 * 2**30
     assert peak < 512 * MIB, f"peak RSS {peak / MIB:.0f} MiB"
+
+
+async def test_the_process_log(rig: Rig) -> None:
+    """A session's log batches (contracts 1.37.0) granted with the export: part 1 holds
+    `annotation_log.jsonl`, the events of exported items and those of none, by session and
+    place, and the log's schema (native-v1 §12)."""
+    kept = await patient_with(rig, "L-1", assets=1, size=1000)
+    elsewhere = await patient_with(rig, "L-2", assets=1, size=1000)
+    http = rig.lab.annotator.http
+    session = str(uuid.uuid7())
+    started = await http.post(f"{rig.url}/annotation-sessions", json={"id": session})
+    assert started.status_code == 201, started.text
+    at = "2026-10-25T09:00:00.000Z"
+    batches = [
+        [
+            {"at": at, "type": "device", "input": "fine", "hover": True},
+            {"at": at, "type": "item-open", "item": {"patient": kept.patient}},
+            {"at": at, "type": "item-open", "item": {"patient": elsewhere.patient}},
+        ],
+        [{"at": at, "type": "undo"}],
+    ]
+    ids = [str(uuid.uuid7()) for _ in batches]
+    # The second batch is stored first: the archive orders them by place.
+    for seq in (1, 0):
+        document = {"session": session, "seq": seq, "level": "full", "events": batches[seq]}
+        schema_check("annotation-log:1", document)
+        sealed = seal_bound_object(
+            rig.key(ids[seq]),
+            json.dumps(document).encode(),
+            BoundContext.annotation_log(rig.project, session, seq),
+            object_id=ids[seq],
+        )
+        stored = await http.put(
+            f"{rig.url}/annotation-sessions/{session}/log/{seq}",
+            json={"id": ids[seq], "epoch": 1, "ciphertext": b64(sealed)},
+        )
+        assert stored.status_code == 201, stored.text
+    root = await rig.root()
+    items = entity_items(rig, root, kept)
+    items += [rig.grant("annotation-log", batch_id, root) for batch_id in ids]
+    export_id = await rig.start(items, {"formats": ["ygg-native"]})
+    await rig.run()
+
+    detail = await rig.detail(export_id)
+    assert detail["status"] == "ready", detail
+    assert detail["progress"] == detail["totals"]
+    archive = await rig.download(export_id)
+    lines = [json.loads(line) for line in archive.files["annotation_log.jsonl"].splitlines()]
+    assert [(line["seq"], line["event"]["type"]) for line in lines] == [
+        (0, "device"),
+        (0, "item-open"),
+        (1, "undo"),
+    ]
+    assert lines[1]["event"]["item"] == {"patient": kept.patient}
+    assert {(line["session"], line["reader"], line["discarded"]) for line in lines} == {
+        (session, str(rig.lab.annotator.id), False)
+    }
+    schema = Path(__file__).parents[3] / "specs/annotation-log/v1.schema.json"
+    assert archive.files["annotation_log.schema.json"] == schema.read_bytes()
+    roles = {entry["path"]: entry["role"] for entry in archive.manifest["files"]}
+    assert roles["annotation_log.jsonl"] == roles["annotation_log.schema.json"] == "process-log"

@@ -37,7 +37,7 @@ import { verifiedTaskTypes } from "../projects/published.ts";
 
 export type SnapshotRow = Schemas["SnapshotOut"];
 export type SnapshotEntryRow = Schemas["SnapshotEntryOut"];
-export type EntryKind = Schemas["ExportInputKind"];
+export type EntryKind = Schemas["SnapshotEntryKind"];
 
 /** At most this many entries per request (the server's limit). */
 const ENTRY_BATCH = 10_000;

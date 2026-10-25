@@ -45,6 +45,7 @@ from ygg_api.annotations.routes import AnnotationOut, annotation_out
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.exports.models import ExportInputKind
 from ygg_api.exports.routes import locate
 from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
@@ -273,7 +274,7 @@ async def add_entries(
         by_kind[item.kind].append(item.id)
     current: dict[uuid.UUID, int | None] = {}
     for kind, ids in by_kind.items():
-        found = await locate(db, access.project.id, kind, ids)
+        found = await locate(db, access.project.id, ExportInputKind(kind), ids)
         current.update({object_id: found[object_id][2] for object_id in ids if object_id in found})
     if unknown := [
         f"/body/entries/{index}/id" for index, item in enumerate(entries) if item.id not in current

@@ -622,6 +622,11 @@ const pageTours = defineMessages({
     id: "guide.setup.basics.sites",
     defaultMessage: "Sites of a multi-centre project. Members can be scoped to one.",
   },
+  "guide.setup.basics.processLog": {
+    id: "guide.setup.basics.processLog",
+    defaultMessage:
+      "What readers' browsers record of how they annotate, encrypted. Full by default; summaries only, or off.",
+  },
   "guide.setup.basics.text": {
     id: "guide.setup.basics.text",
     defaultMessage:

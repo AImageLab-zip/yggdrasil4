@@ -1290,6 +1290,63 @@
         "title": "AnnotationIn",
         "type": "object"
       },
+      "AnnotationLogObject": {
+        "additionalProperties": false,
+        "description": "A batch of the process log (contracts 1.37.0, export inputs only): the lease schema's\n`AnnotationLogObject`.",
+        "properties": {
+          "discarded": {
+            "description": "Whether the member deleted the session.",
+            "title": "Discarded",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/GrantedKey"
+          },
+          "kind": {
+            "const": "annotation-log",
+            "default": "annotation-log",
+            "title": "Kind",
+            "type": "string"
+          },
+          "payload": {
+            "contentEncoding": "base64",
+            "description": "The `annotation-log` small object (YGG1 1.9).",
+            "title": "Payload",
+            "type": "string"
+          },
+          "reader": {
+            "description": "The member whose session it is.",
+            "format": "uuid",
+            "title": "Reader",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "session": {
+            "format": "uuid",
+            "title": "Session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "reader",
+          "seq",
+          "discarded",
+          "payload",
+          "key"
+        ],
+        "title": "AnnotationLogObject",
+        "type": "object"
+      },
       "AnnotationObject": {
         "additionalProperties": false,
         "properties": {
@@ -4500,7 +4557,8 @@
           "study",
           "series",
           "asset",
-          "annotation"
+          "annotation",
+          "annotation-log"
         ],
         "title": "ExportInputKind",
         "type": "string"
@@ -4560,7 +4618,14 @@
           },
           "objects": {
             "items": {
-              "$ref": "#/components/schemas/InputObject"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/InputObject"
+                },
+                {
+                  "$ref": "#/components/schemas/AnnotationLogObject"
+                }
+              ]
             },
             "title": "Objects",
             "type": "array"
@@ -6701,6 +6766,121 @@
           "locale"
         ],
         "title": "LocaleState",
+        "type": "object"
+      },
+      "LogBatchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "ciphertext": {
+            "contentEncoding": "base64",
+            "description": "The `annotation-log` small object.",
+            "title": "Ciphertext",
+            "type": "string"
+          },
+          "epoch": {
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The batch's ID, chosen by the client: its key is derived from it.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "epoch",
+          "ciphertext"
+        ],
+        "title": "LogBatchIn",
+        "type": "object"
+      },
+      "LogBatchOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "discarded": {
+            "description": "Whether the member deleted the session (its work was reverted).",
+            "title": "Discarded",
+            "type": "boolean"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "sessionId": {
+            "format": "uuid",
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "size": {
+            "description": "The ciphertext's size in bytes.",
+            "title": "Size",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "The member whose session it is.",
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "userId",
+          "seq",
+          "epoch",
+          "size",
+          "discarded",
+          "created"
+        ],
+        "title": "LogBatchOut",
+        "type": "object"
+      },
+      "LogBatchesPage": {
+        "additionalProperties": false,
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/LogBatchOut"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "LogBatchesPage",
         "type": "object"
       },
       "LogEntry": {
@@ -11337,7 +11517,7 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/ExportInputKind"
+            "$ref": "#/components/schemas/SnapshotEntryKind"
           },
           "revision": {
             "anyOf": [
@@ -11360,6 +11540,18 @@
         "title": "SnapshotEntryIn",
         "type": "object"
       },
+      "SnapshotEntryKind": {
+        "description": "What a snapshot holds: the kinds of objects an export packages, the process log aside.",
+        "enum": [
+          "patient",
+          "study",
+          "series",
+          "asset",
+          "annotation"
+        ],
+        "title": "SnapshotEntryKind",
+        "type": "string"
+      },
       "SnapshotEntryOut": {
         "additionalProperties": false,
         "properties": {
@@ -11369,7 +11561,7 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/ExportInputKind"
+            "$ref": "#/components/schemas/SnapshotEntryKind"
           },
           "revision": {
             "anyOf": [
@@ -18911,6 +19103,91 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/annotation-log": {
+      "get": {
+        "description": "The project's process log batches in ID order, without their ciphertext: what an\nadmin's client grants to an export worker.",
+        "operationId": "annotations_list_log_batches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogBatchesPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Log Batches",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/annotation-sessions": {
       "get": {
         "description": "An item's history: the sessions whose revisions touched the annotations on it (of the\npatient, and of the study and series named; without one, none of that level), newest first,\nwith what each changed. Members who annotate see their own sessions; admins and viewers\neveryone's. Only the annotations the caller may see count (site, independence).",
@@ -19285,6 +19562,94 @@
           }
         },
         "summary": "Heartbeat Session",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotation-sessions/{session_id}/log/{seq}": {
+      "put": {
+        "description": "Store batch `seq` of the process log of one of the caller's annotation sessions. The\nsame batch again answers 200; another one at that place 409 `log-batch-exists`. A project\nwhose manifest turns the log off answers 409 `process-log-off`.",
+        "operationId": "annotations_store_log_batch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already stored"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogBatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Store Log Batch",
         "tags": [
           "annotations"
         ]
@@ -25149,7 +25514,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/ExportInputKind"
+                  "$ref": "#/components/schemas/SnapshotEntryKind"
                 },
                 {
                   "type": "null"

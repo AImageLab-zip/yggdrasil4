@@ -70,6 +70,7 @@ import {
   type LabelmapDraftHeader,
 } from "./labelmapDraft.ts";
 import { annotatedFrame } from "./player.ts";
+import { logProcess, strokeExtent, strokeMs } from "./processLog.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
@@ -1422,8 +1423,23 @@ export function useWorkspaceLabelmaps({
   }, [tool, armed, armedKey, painting, brush]);
 
   /** Records a change of slot `key`'s mask on the undo stack and saves it. */
-  const record = (key: string, label: string, diff: LabelmapDiff) => {
+  const record = (key: string, label: string, diff: LabelmapDiff, mode: string) => {
     store.edited(key);
+    const state = session.get(key);
+    const labelmap = store.labelmap(key);
+    if (state && labelmap) {
+      logProcess({
+        type: "stroke",
+        task: state.info.taskId,
+        annotation: state.id,
+        target: state.info.target,
+        ...(tool && tool.taskId === state.info.taskId && { label: tool.labelId }),
+        mode,
+        ...strokeExtent(diff, labelmap.geometry.dimensions),
+        ...(mode !== "interpolate" &&
+          mode !== "assist" && { durationMs: Math.round(strokeMs() ?? 0) }),
+      });
+    }
     undo.push({
       label,
       undo: () => {
@@ -1459,7 +1475,7 @@ export function useWorkspaceLabelmaps({
           : intl.formatMessage(now?.mode === "grow" ? growMessage : paintMessage, {
               label: now?.label ?? "",
             });
-      record(key, label, diff);
+      record(key, label, diff, now?.mode === "brush" || !now ? "paint" : now.mode);
     },
     disarm: () => setTool(null),
   };
@@ -1510,6 +1526,7 @@ export function useWorkspaceLabelmaps({
         segmentationTool.key,
         intl.formatMessage(interpolateMessage, { label: segmentationTool.label }),
         diff,
+        "interpolate",
       );
       return true;
     },
@@ -1568,7 +1585,7 @@ export function useWorkspaceLabelmaps({
       const diff = edit.finish();
       if (!diff) return "unchanged";
       labelmap.changed();
-      record(key, label, diff);
+      record(key, label, diff, "assist");
       setVisible(key, true);
       return "painted";
     },
