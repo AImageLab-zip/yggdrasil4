@@ -1061,14 +1061,10 @@ const generated = defineMessages({
     defaultMessage:
       "{submits, select, yes {Exit (Esc) leaves annotation mode and submits your answers on screen.} other {Exit (Esc) leaves annotation mode. Your answers are already saved.}}",
   },
-  "guide.workspace.submit": {
-    id: "guide.workspace.submit",
-    defaultMessage: "Submit sends a section's answers for review. Until then they stay drafts.",
-  },
-  "guide.workspace.autoSubmit": {
-    id: "guide.workspace.autoSubmit",
+  "guide.workspace.sync": {
+    id: "guide.workspace.sync",
     defaultMessage:
-      "Answers save as you work, and each is submitted for review as soon as it is complete. Editing a submitted answer revises it.",
+      "{submits, select, yes {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Leaving annotation mode submits your answers.} other {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted for review once it is complete.}}",
   },
   "guide.workspace.next": {
     id: "guide.workspace.next",

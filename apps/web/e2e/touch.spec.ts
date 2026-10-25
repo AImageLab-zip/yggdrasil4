@@ -11,7 +11,13 @@ import { pixelGeometry, readLabelmap } from "../../../packages/cornerstone/src/l
 import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const LABELMAP = "ygg.segmentation.labelmap@1";
@@ -197,8 +203,8 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   });
   // A touch screen gets the comfortable density, the task panel's compact controls too.
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-  const submit = page.locator('[data-guide="submit-tasks"]').first();
-  expect((await submit.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(39);
+  const label = page.locator('[data-guide="task-outline"] [data-guide="shape-label-organ"]');
+  expect((await label.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(39);
   const hook = viewerHook(page, series);
   const at = (pixel: [number, number]) => hook.clientPointOfImage(pixel);
   const fingers = await Fingers.of(page);
@@ -300,12 +306,7 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   });
 
   await test.step("the shape and the mask are on the server", async () => {
-    await expect(lesion.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
-      timeout: 30_000,
-    });
-    await expect(
-      page.locator('[data-guide="task-section-asset"] [data-guide="save-state"]'),
-    ).toHaveText("All changes saved.", { timeout: 30_000 });
+    await expectSynced(page);
     const shapes = (await project.annotationsOf({ task: "outline" })).filter(
       ({ row }) => row.deletedAt === null,
     );

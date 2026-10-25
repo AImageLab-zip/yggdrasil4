@@ -15,7 +15,7 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { type Place, unlockInPlace, watchErrors } from "./autosave.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { openSeries, type Point3, uploadPhantom, volumeLoaded } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook, volumeHook } from "./viewer.ts";
 
@@ -280,9 +280,7 @@ test("a processor's 3D box shows on each slice it spans while annotating, and is
   expect(selector).toEqual(PROPOSED);
   await expect(item.locator('[data-guide="proposal-taken"]')).toBeVisible();
   await expect(item.locator('[data-guide="proposal-adopt"]')).toBeDisabled();
-  await expect(
-    page.locator('[data-guide="task-section-series"] [data-guide="save-state"]'),
-  ).toHaveText("All changes saved.", { timeout: 30_000 });
+  await expectSynced(page);
   const mine = async () =>
     (await project.annotationsOf({ task: "extent" })).filter(
       ({ row }) => row.deletedAt === null && row.provenance.actor.kind === "user",

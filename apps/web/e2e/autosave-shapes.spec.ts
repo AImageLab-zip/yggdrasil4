@@ -10,7 +10,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { interrupt, type Place, SCENARIOS, type Scenario, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -147,9 +147,7 @@ async function isBack(page: Page, n: number): Promise<void> {
   await page.keyboard.press("o");
   await click(page, corners[1]);
   await expect.poll(async () => (await drawnSketches(page, "axial")).length).toBe(0);
-  await expect(
-    page.locator('[data-guide="task-section-series"] [data-guide="save-state"]'),
-  ).toHaveText("All changes saved.", { timeout: 30_000 });
+  await expectSynced(page);
   await expect
     .poll(
       async () => {

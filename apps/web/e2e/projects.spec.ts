@@ -4,14 +4,18 @@ import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
 import {
   annotate,
+  expectSynced,
   operatorSql,
   setUpKeys,
   signInWithOtp,
+  submitByLeaving,
+  syncCloud,
   uniqueEmail,
   unlockHere,
 } from "./helpers.ts";
 import {
   ADA,
+  adaStatuses,
   BRUNO,
   CHIARA,
   clearAdaAnnotations,
@@ -669,8 +673,8 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(finding.getByRole("radio", { name: "Lesion" })).toBeChecked();
   const description = panel.getByRole("textbox", { name: "Lesion description" });
   await description.fill("Hyperdense lesion");
-  const saveState = panel.locator('[data-guide="task-section-series"] [data-guide="save-state"]');
-  await expect(saveState).toHaveText("All changes saved.", { timeout: 15_000 });
+  // The top bar's sync cloud says where the work stands.
+  await expectSynced(page);
   // Each change is on the undo stack.
   await expect(page.locator('[data-guide="undo"]')).toBeEnabled();
 
@@ -679,14 +683,20 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await unlockAgain(page, ADA);
   await expect(finding.getByRole("radio", { name: "Lesion" })).toBeChecked({ timeout: 20_000 });
   await expect(description).toHaveValue("Hyperdense lesion");
-  await expect(finding.locator('[data-guide="annotation-status"]')).toHaveText("Draft");
+  // No status chip on her own answers; on the server they are drafts.
+  await expect(finding.locator('[data-guide="annotation-status"]')).toHaveCount(0);
+  expect(await adaStatuses(["finding", "description"])).toEqual(["draft", "draft"]);
 
   // The server is unreachable: the change is kept on the device only, and the tab is closed.
   await page.route(/\/annotations(\/[^/?]+\/revisions)?(\?.*)?$/, (route) =>
     route.request().method() === "POST" ? route.abort() : route.continue(),
   );
   await description.fill("Hyperdense lesion, 12 mm");
-  await expect(saveState).toContainText("Cannot reach the server", { timeout: 15_000 });
+  await expect(syncCloud(page)).toHaveAttribute("data-state", "offline", { timeout: 15_000 });
+  await syncCloud(page).click();
+  await expect(page.locator('[data-guide="sync-details-state"]')).toContainText(
+    "Changes are kept on this device",
+  );
   const url = page.url();
   await page.close();
 
@@ -701,14 +711,13 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   );
   // The device draft brings it back, unless the closing tab's last save (sent `keepalive` when
   // it was hidden, past the page's routes) reached the server first.
-  const againState = again.locator('[data-guide="task-section-series"] [data-guide="save-state"]');
-  await expect(againState).toHaveText("All changes saved.", { timeout: 15_000 });
+  await expectSynced(page);
 
-  await again.locator('[data-guide="submit-tasks"]').click();
-  await expect(again.locator('[data-guide="annotation-status"]')).toHaveText([
-    "Submitted",
-    "Submitted",
-  ]);
+  // Leaving annotation mode submits (the seed's explicit submission).
+  await submitByLeaving(page, { stay: true });
+  await expect
+    .poll(() => adaStatuses(["finding", "description"]), { timeout: 30_000 })
+    .toEqual(["submitted", "submitted"]);
   await expectNoViolations(page);
   // Nothing else in her scope needs the finding.
   await page.locator('[data-guide="next-item"]').click();
@@ -791,8 +800,6 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await expect(mpr).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
   const ct = volumeHook(page, await seriesId(page));
   const panel = page.locator('[data-guide="workspace-task-panel"]');
-  const section = panel.locator('[data-guide="task-section-series"]');
-  const saveState = section.locator('[data-guide="save-state"]');
   const landmarks = panel.locator('[data-guide="task-landmarks"]');
   const boxes = panel.locator('[data-guide="task-lesion-box"]');
   // The required finding first, so the section can be submitted at the end.
@@ -828,7 +835,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   expectNear(box.min ?? [], [centre[0] - 30, centre[1] - 30, centre[2]], 1.5);
   expectNear(box.max ?? [], [centre[0] - 10, centre[1] + 10, centre[2]], 1.5);
   expect(box.min?.[2]).toBe(box.max?.[2]);
-  await expect(saveState).toHaveText("All changes saved.", { timeout: 15_000 });
+  await expectSynced(page);
 
   // Undo takes the box away, redo draws it again.
   await page.keyboard.press("Control+z");
@@ -865,8 +872,8 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await page.keyboard.press("Control+z");
   axial = await shapesOn(page, "axial", 2);
   expect(byTask(axial.shapes, "lesion-box").selector.geometry).toEqual(box);
-  await expect(saveState).toHaveText("All changes saved.", { timeout: 15_000 });
-  await expect(boxes.locator('[data-guide="annotation-status"]')).toHaveText("Draft");
+  await expectSynced(page);
+  await expect(boxes.locator('[data-guide="annotation-status"]')).toHaveCount(0);
   await expectNoViolations(page);
 
   // Draw → save → reload: the same selectors, drawn at the same places.
@@ -890,17 +897,13 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   );
   expectNear(drawnAt, [px, py], 1);
 
-  // Submitting the section submits the shapes with the finding.
-  await section.locator('[data-guide="submit-tasks"]').click();
-  await expect(section.locator('[data-guide="annotation-status"]')).toHaveText([
-    "Submitted",
-    "Submitted",
-    "Submitted",
-  ]);
-
-  // The photo (2D): a polygon in pixel coordinates on its one image, closed with Enter. The
-  // worklist is outside annotation mode.
-  await page.locator('[data-guide="exit-annotate"]').click();
+  // Leaving annotation mode submits the shapes with the finding; the photo (2D), a polygon in
+  // pixel coordinates on its one image closed with Enter, is next: the worklist is outside
+  // annotation mode.
+  await submitByLeaving(page, { stay: true });
+  await expect
+    .poll(() => adaStatuses(["finding", ...SHAPE_TASKS]), { timeout: 30_000 })
+    .toEqual(["submitted", "submitted", "submitted"]);
   await expand(page, "SEED-002");
   const rows = page.locator('[data-guide="worklist-tree"]').getByRole("row");
   const patientRow = (await rows.allInnerTexts()).findIndex((text) => text.includes("SEED-002"));
@@ -935,10 +938,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   expect(ring).toHaveLength(5);
   expect(ring[4]).toEqual(ring[0]);
   for (const [i, vertex] of vertices.entries()) expectNear(ring[i] ?? [], vertex, 0.75);
-  const imageSection = panel.locator('[data-guide="task-section-asset"]');
-  await expect(imageSection.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 15_000,
-  });
+  await expectSynced(page);
   await page.reload();
   await unlockAgain(page, ADA);
   await openViewer(page);

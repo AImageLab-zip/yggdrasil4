@@ -20,7 +20,13 @@ import { labelmapNifti, writeLabelmap } from "../../../packages/cornerstone/src/
 import { ORIENTATION_PHANTOM, orientationPhantomValue } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   axialThroughCentre,
   maskAt,
@@ -204,10 +210,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
     await page.keyboard.press("Control+Shift+z");
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(100);
-    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
-      timeout: 20_000,
-    });
-    await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.");
+    await expectSynced(page);
   });
 
   await test.step("a label's colour chosen on this device, and the project's back", async () => {
@@ -264,7 +267,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await axialThroughCentre(page, seriesId);
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
     expect((await maskAt(page, seriesId, BESIDE))[3]).toBe(0);
-    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.");
+    await expectSynced(page);
   });
 
   let proposal = "";
@@ -313,9 +316,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expectNoViolations(page);
 
     await item.locator('[data-guide="labelmap-proposal-edit"]').click();
-    await expect(organ.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
-      timeout: 20_000,
-    });
+    await expectSynced(page);
     // The reader's own copy: the lung label, made from the proposal.
     const [copy] = (await project.annotations(seriesId)).filter(
       ({ row }) => row.task === "organ@1" && row.provenance.actor.kind === "user",
@@ -333,13 +334,17 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
   });
 
   await test.step("submit, then reject and accept the proposal in review mode", async () => {
-    const section = page.locator('[data-guide="task-section-series"]');
-    await section.locator('[data-guide="submit-tasks"]').click();
-    await expect(tumour.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
-    await expect(organ.locator('[data-guide="annotation-status"]').first()).toHaveText("Submitted");
-
-    // Review is outside annotation mode.
-    await page.locator('[data-guide="exit-annotate"]').click();
+    // Leaving annotation mode submits; review is outside it.
+    await submitByLeaving(page, { stay: true });
+    // The tumour and the copy of the organ's proposal, both submitted.
+    await expect
+      .poll(async () => {
+        const mine = (await project.annotations(seriesId)).filter(
+          ({ row }) => row.provenance.actor.kind === "user",
+        );
+        return mine.length >= 2 && mine.every(({ row }) => row.status === "submitted");
+      })
+      .toBe(true);
     await page.locator('[data-guide="task-mode"]').getByRole("radio", { name: "Review" }).click();
     const review = page
       .locator('[data-guide="review-item"]')
@@ -473,9 +478,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
     await page.mouse.up();
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
     expect((await maskAt(page, seriesId, BESIDE))[3]).toBe(0);
-    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
-      timeout: 20_000,
-    });
+    await expectSynced(page);
     const [mine] = (await project.annotations(seriesId)).filter(
       ({ row }) => row.task === "tumour@1",
     );
@@ -496,7 +499,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
     await axialThroughCentre(page, seriesId);
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
     expect((await maskAt(page, seriesId, BESIDE))[3]).toBe(0);
-    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.");
+    await expectSynced(page);
   });
 
   expect(await leaks(page)).toEqual([]);

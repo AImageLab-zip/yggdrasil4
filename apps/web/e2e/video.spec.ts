@@ -23,7 +23,14 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotate, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotate,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -112,10 +119,7 @@ const viewerReady = (page: Page) =>
     timeout: 30_000,
   });
 
-const saved = (page: Page) =>
-  expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 
 async function drag(page: Page, from: [number, number], to: [number, number]) {
   const hook = viewerHook(page, series);
@@ -358,9 +362,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await tissue.locator('[data-guide="labelmap-frame-seek"]').first().click();
     await expectFrame(page, 10);
     await expect.poll(() => maskAlpha(page, [48, 32])).toBeGreaterThan(50);
-    await expect(
-      page.locator('[data-guide="task-section-asset"] [data-guide="save-state"]'),
-    ).toHaveText("All changes saved.", { timeout: 30_000 });
+    await expectSynced(page);
     await expect
       .poll(
         async () =>
@@ -437,16 +439,14 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     // Submitted, so the export (which leaves drafts out) takes them: both masks at once.
     // Leaving annotation mode to play submitted the sections on screen; the rest here.
     await annotate(page);
-    for (const section of ["series", "asset"]) {
-      const submit = page.locator(
-        `[data-guide="task-section-${section}"] [data-guide="submit-tasks"]`,
-      );
-      if (await submit.isEnabled()) await submit.click();
-      await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
-    }
-    expect(
-      (await project.annotations(series)).filter(({ row }) => row.status !== "submitted"),
-    ).toEqual([]);
+    await submitByLeaving(page, { stay: true });
+    await expect
+      .poll(
+        async () =>
+          (await project.annotations(series)).filter(({ row }) => row.status !== "submitted"),
+        { timeout: 30_000 },
+      )
+      .toEqual([]);
   });
 
   expect(await leaks(page)).toEqual([]);

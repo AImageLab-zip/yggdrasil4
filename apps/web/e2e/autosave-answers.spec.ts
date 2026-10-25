@@ -9,6 +9,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
   annotating,
+  expectSynced,
   signInWithOtp,
   unlockAgain,
   unlockHere,
@@ -76,9 +77,7 @@ async function unlockInPlace(page: Page): Promise<void> {
 /** The answer is back in its field, then on the server. */
 async function answerIsBack(page: Page, text: string): Promise<void> {
   await expect(field(page)).toHaveValue(text);
-  await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+  await expectSynced(page);
   await expect
     .poll(async () => {
       const notes = await project.annotationsOf({ task: "note" });

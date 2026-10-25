@@ -21,7 +21,13 @@ import { ECG, ecgWfdb } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -103,10 +109,7 @@ const viewerReady = (page: Page) =>
     timeout: 30_000,
   });
 
-const saved = (page: Page) =>
-  expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 
 async function openSeries(page: Page): Promise<void> {
   await page.goto(annotating(`/projects/${project.id}/workspace?item=${series}`));

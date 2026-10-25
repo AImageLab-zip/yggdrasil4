@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { classificationTypes } from "@yggdrasil/annotation-classification";
 import { valueTypes } from "@yggdrasil/annotation-values";
@@ -15,6 +15,7 @@ import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import { LeaveHooks } from "./leave.ts";
 import type { OnVerdict } from "./ReviewSection.tsx";
 import { testReviews } from "./reviews.ts";
 import {
@@ -169,13 +170,14 @@ function renderSection(
     annotations?: OpenedAnnotation[];
     canReview?: boolean;
     onVerdict?: OnVerdict;
-    /** The manifest's submission mode; these tests press Submit unless they say `auto`. */
+    /** The manifest's submission mode; these tests leave to submit unless they say `auto`. */
     submission?: "auto" | "explicit";
     /** Another section of the same series (its tasks also the show-if context). */
     section?: Section;
   } = {},
 ) {
   const shown = extra.section ?? section;
+  const leave = new LeaveHooks();
   const Host = () => {
     const slots = useSyncExternalStore(
       (listener) => session.subscribe(listener),
@@ -215,16 +217,20 @@ function renderSection(
         labelmaps={noLabelmaps(session)}
         annotations={extra.annotations ?? []}
         toolKeys={new Map()}
+        leave={leave}
       />
     );
   };
-  return render(
+  const rendered = render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages}>
         <Host />
       </IntlProvider>
     </QueryClientProvider>,
   );
+  /** Leaves annotation mode: with explicit submission, the section submits (spec §6). */
+  const leaveMode = () => act(() => leave.run());
+  return { ...rendered, leaveMode };
 }
 
 describe("AnnotateSection", () => {
@@ -232,24 +238,25 @@ describe("AnnotateSection", () => {
     const api = backend();
     const session = new AnnotationSession(api);
     session.load(slotsOf(manifest, [section]), new Map(), []);
-    renderSection(session);
+    const { leaveMode } = renderSection(session);
     const user = userEvent.setup();
 
     expect(screen.getByRole("radiogroup", { name: "Finding" })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Lesion description" })).toBeNull();
+    // No Submit button, no status chips: leaving annotation mode submits.
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
     // Nothing answered: nothing to submit.
-    const submit = screen.getByRole("button", { name: "Submit" });
-    expect(submit.hasAttribute("disabled") || submit.getAttribute("data-disabled")).toBeTruthy();
+    leaveMode();
+    expect(screen.queryByRole("alert")).toBeNull();
 
     await user.click(screen.getByRole("radio", { name: /Lesion/ }));
     const description = await screen.findByRole("textbox", { name: "Lesion description" });
     await user.type(description, "Hyperdense");
-    expect(screen.getByText("Unsaved changes.")).toBeTruthy();
     await expectNoAxeViolations();
 
-    await user.click(screen.getByRole("button", { name: "Submit" }));
-    await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(2));
-    expect(api.create).toHaveBeenCalledTimes(2);
+    leaveMode();
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Submitted")).toBeNull();
     expect(api.create.mock.calls.map((call) => call[3])).toEqual(["submitted", "submitted"]);
     session.dispose();
   });
@@ -292,17 +299,16 @@ describe("AnnotateSection", () => {
     } as Task;
     const withRelation: Section = { ...section, tasks: [...tasks, relation] };
     session.load(slotsOf(manifest, [withRelation]), new Map(), []);
-    renderSection(session, { section: withRelation });
+    const { leaveMode } = renderSection(session, { section: withRelation });
     const user = userEvent.setup();
 
     expect(
       screen.getByText("Same lesion: this field type or its settings are not usable here."),
     ).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: /Normal/ }));
-    await user.click(screen.getByRole("button", { name: "Submit" }));
+    leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
     expect(api.create.mock.calls[0]?.[3]).toBe("submitted");
-    await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(1));
     session.dispose();
   });
 
@@ -333,16 +339,12 @@ describe("AnnotateSection", () => {
       ]),
       [],
     );
-    renderSection(session);
-    const user = userEvent.setup();
+    const { leaveMode } = renderSection(session);
     expect(screen.queryByRole("textbox", { name: "Lesion description" })).toBeNull();
-    const submit = screen.getByRole("button", { name: "Submit" });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-    await user.click(submit);
+    leaveMode();
     await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1));
     expect(api.remove.mock.calls[0]?.[0]).toMatchObject({ id: description.id });
     expect(api.submit).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Submitted." })).toBeTruthy());
     session.dispose();
   });
 
@@ -376,7 +378,6 @@ describe("AnnotateSection", () => {
     const radios = screen.getAllByRole("radio", { name: /Lesion/ });
     expect(radios[0]).toHaveProperty("checked", true);
     expect(radios[0]).toHaveProperty("disabled", true);
-    expect(screen.getByText("Choose which version to keep.")).toBeTruthy();
     await expectNoAxeViolations();
 
     await user.click(within(card).getByRole("button", { name: "Keep my answer" }));
@@ -406,7 +407,11 @@ describe("AnnotateSection", () => {
       body: { choice: "lesion" },
     } as unknown as OpenedAnnotation;
     const onVerdict = vi.fn<OnVerdict>(async () => "sent");
-    renderSection(session, { annotations: [proposal], canReview: true, onVerdict });
+    const { leaveMode } = renderSection(session, {
+      annotations: [proposal],
+      canReview: true,
+      onVerdict,
+    });
     const user = userEvent.setup();
 
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
@@ -414,7 +419,7 @@ describe("AnnotateSection", () => {
     await expectNoAxeViolations();
     await user.click(within(item).getByRole("button", { name: "Use this answer" }));
     expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
-    await user.click(screen.getByRole("button", { name: "Submit" }));
+    leaveMode();
     await waitFor(() => expect(api.create).toHaveBeenCalled());
     const finding = api.create.mock.calls.find((call) => call[0].taskId === "finding");
     expect(finding?.[4]).toEqual([proposalId]);

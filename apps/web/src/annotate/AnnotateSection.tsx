@@ -1,7 +1,8 @@
 /**
  * One target of the open item in the task panel: its tasks rendered with `FieldRenderer`, each
- * with its annotation's status and, when a save met another version, the choice between the two.
- * The section's footer says how far its answers are saved and submits them.
+ * with, when a save met another version, the choice between the two. Where the answers stand on
+ * the server is the workspace's sync cloud's (spec §12); in a project with explicit submission,
+ * leaving annotation mode submits the section's answers (spec §6).
  */
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -38,25 +39,14 @@ import {
   withdrawable,
 } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
-import { statusMessages, statusTones } from "./status.ts";
+import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 import { keyOf, type RegionParent, type RegionSection, type Section } from "./tasks.ts";
 
 const messages = defineMessages({
-  saving: { id: "annotate.saving", defaultMessage: "Saving…" },
-  saved: { id: "annotate.saved", defaultMessage: "All changes saved." },
-  savedLocally: { id: "annotate.savedLocally", defaultMessage: "Saved on this device." },
-  unsaved: { id: "annotate.unsaved", defaultMessage: "Unsaved changes." },
-  offline: {
-    id: "annotate.offline",
-    defaultMessage: "Cannot reach the server. Changes are kept on this device and saved later.",
-  },
-  choose: { id: "annotate.choose", defaultMessage: "Choose which version to keep." },
   recovered: {
     id: "annotate.recovered",
     defaultMessage: "Recovered unsaved changes from this device.",
   },
-  submit: { id: "annotate.submit", defaultMessage: "Submit" },
-  submitted: { id: "annotate.submitted", defaultMessage: "Submitted." },
   missing: { id: "annotate.missing", defaultMessage: "Answer the required tasks first." },
   readOnly: {
     id: "annotate.readOnly",
@@ -106,27 +96,6 @@ const saveError = defineMessage<{ code: string }>({
   id: "annotate.saveError",
   defaultMessage: "Not saved ({code}).",
 });
-
-/** How far the section's answers are saved, worst first; `masks` are labelmaps not saved yet. */
-function saveState(states: readonly SlotState[], masks: "saving" | "unsaved" | null): ReactNode {
-  if (states.some((s) => s.conflict)) return <FormattedMessage {...messages.choose} />;
-  if (masks === "saving") return <FormattedMessage {...messages.saving} />;
-  if (masks === "unsaved") return <FormattedMessage {...messages.unsaved} />;
-  const failed = states.find((s) => s.error && s.error !== "offline");
-  if (failed?.error) return <FormattedMessage {...saveError} values={{ code: failed.error }} />;
-  if (states.some((s) => s.error === "offline")) return <FormattedMessage {...messages.offline} />;
-  if (states.some((s) => s.saving)) return <FormattedMessage {...messages.saving} />;
-  const dirty = states.filter((s) => s.dirty);
-  if (dirty.length > 0) {
-    return dirty.every((s) => s.local) ? (
-      <FormattedMessage {...messages.savedLocally} />
-    ) : (
-      <FormattedMessage {...messages.unsaved} />
-    );
-  }
-  if (states.some((s) => s.server)) return <FormattedMessage {...messages.saved} />;
-  return null;
-}
 
 /** The rejection reason of the reader's annotation, decrypted. */
 function ReviewReason({ projectId, row }: { projectId: string; row: OpenedAnnotation["row"] }) {
@@ -257,15 +226,15 @@ export interface AnnotateSectionProps {
   recordParent?: AssetParent;
   /**
    * How answers become submitted (manifest `settings.submission`, spec §6): `auto` (the default)
-   * submits each complete, valid answer as it saves, with no Submit button; `explicit` waits for
-   * the reader's Submit.
+   * submits each complete, valid answer as it saves; `explicit` submits when the reader leaves
+   * annotation mode or the item (`leave`).
    */
   submission?: "auto" | "explicit";
   /** The reader may answer, outside annotation mode (spec §12): the panel says how, not this. */
   viewing?: boolean;
   /**
    * What leaving annotation mode or the item runs: with explicit submission, the section submits
-   * what the reader answered (spec §6), as its Submit button does.
+   * what the reader answered (spec §6).
    */
   leave?: LeaveHooks;
 }
@@ -332,7 +301,8 @@ export function AnnotateSection({
       : null;
   const maskError = maskStates.find((m) => m?.error)?.error;
   const [queued, setQueued] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  // A submission under way: leaving again does not start another.
+  const submitting = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   /** The reader's live shapes of a geometry task on the section's target. */
   const shapesOf = (task: Task) =>
@@ -417,21 +387,6 @@ export function AnnotateSection({
   const recovered = states.some((state) => state.recovered);
   const done = (state: SlotState | undefined) =>
     state?.server?.status === "submitted" || state?.server?.status === "accepted";
-  const allSubmitted =
-    answerable.length > 0 &&
-    answerable.every(({ field }) => {
-      const task = field as Task;
-      if (isFramed(task)) {
-        const answered = framesOf(task).filter(([, state]) => state.value !== undefined);
-        return answered.length > 0 && answered.every(([, state]) => done(state));
-      }
-      if (!isShape(task)) return done(slots.get(keyOf(section, task)));
-      return shapesOf(task).every(([, state]) => done(state));
-    }) &&
-    missing.length === 0 &&
-    regionSlots.every(([, state]) => state.value === undefined || done(state)) &&
-    states.some((state) => done(state));
-
   /** What the reader calls a shape or mask: its list name ("Lesion 2"), or its task's name. */
   const parentNames = new Map<string, string>();
   for (const task of section.tasks) {
@@ -541,7 +496,8 @@ export function AnnotateSection({
       );
       return;
     }
-    setSubmitting(true);
+    if (submitting.current) return;
+    submitting.current = true;
     try {
       await session.submit(toSubmit.map(([key]) => key));
       await session.withdraw(toWithdraw);
@@ -550,7 +506,7 @@ export function AnnotateSection({
       const code = error instanceof Error && "kind" in error ? String(error.kind) : "error";
       setSubmitError(intl.formatMessage(saveError, { code }));
     } finally {
-      setSubmitting(false);
+      submitting.current = false;
     }
   };
 
@@ -595,7 +551,7 @@ export function AnnotateSection({
     nested = false,
   ): ReactNode => {
     const state = slots.get(key);
-    const status = state?.server?.status;
+    const status = reviewedStatus(state?.server?.status);
     const row = state?.server ? mine.get(state.server.id) : undefined;
     const hasKeys = registry.annotationType(task.type)?.numberKeys !== undefined;
     return (
@@ -869,37 +825,6 @@ export function AnnotateSection({
           }
           return fieldBlock(key, task, values, context, section.target.id);
         })}
-        {canWrite && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p
-              role="status"
-              aria-live="polite"
-              className="min-w-0 flex-1 text-xs text-fg-muted"
-              data-guide="save-state"
-            >
-              {saveState(states, masks)}
-            </p>
-            {!auto && (
-              <Button
-                variant="primary"
-                onPress={() => void submit()}
-                // Hidden tasks' drafts alone still make Submit worth pressing: it deletes them.
-                isDisabled={
-                  submitting ||
-                  queued ||
-                  (toSubmit.length === 0 && toWithdraw.length === 0 && masks === null)
-                }
-                data-guide="submit-tasks"
-              >
-                <FormattedMessage
-                  {...(allSubmitted && toSubmit.length === 0 && toWithdraw.length === 0
-                    ? messages.submitted
-                    : messages.submit)}
-                />
-              </Button>
-            )}
-          </div>
-        )}
         {submitError && (
           <p role="alert" className="text-sm text-error-fg" data-guide="submit-error">
             {submitError}

@@ -7,7 +7,7 @@ Gli annotatori rispondono alle **attività** di un progetto nell'area di lavoro:
 
 ## Modalità annotazione
 
-L'area di lavoro si apre in **modalità visualizzazione**: scorri la worklist, usa ogni strumento del visualizzatore e leggi le risposte. Per rispondere, premi **Annota** nella barra in alto (o **Shift+A**). La modalità annotazione nasconde la worklist e i pannelli laterali, mostra solo le attività dell'elemento aperto e aggiunge gli strumenti delle attività (modalità del pennello, strumenti di disegno) alla barra degli strumenti sopra l'immagine; su un video il lettore si ferma e resta sul suo fotogramma. **Elemento successivo** resta nella barra in alto. **Esci** (o **Esc**, quando non resta nient'altro da annullare) torna alla modalità visualizzazione: ciò che è in sospeso viene salvato subito e, in un progetto con il pulsante Invia, le tue risposte sullo schermo vengono inviate. La modalità annotazione fa parte dell'indirizzo della pagina, quindi un ricaricamento o Blocca ti riportano lì.
+L'area di lavoro si apre in **modalità visualizzazione**: scorri la worklist, usa ogni strumento del visualizzatore e leggi le risposte. Per rispondere, premi **Annota** nella barra in alto (o **Shift+A**). La modalità annotazione nasconde la worklist e i pannelli laterali, mostra solo le attività dell'elemento aperto e aggiunge gli strumenti delle attività (modalità del pennello, strumenti di disegno) alla barra degli strumenti sopra l'immagine; su un video il lettore si ferma e resta sul suo fotogramma. **Elemento successivo** resta nella barra in alto. **Esci** (o **Esc**, quando non resta nient'altro da annullare) torna alla modalità visualizzazione: ciò che è in sospeso viene salvato subito e, in un progetto che invia all'uscita, le tue risposte sullo schermo vengono inviate. La modalità annotazione fa parte dell'indirizzo della pagina, quindi un ricaricamento o Blocca ti riportano lì.
 
 ## Il lavoro si salva da solo
 
@@ -16,16 +16,16 @@ Non esiste un pulsante per salvare. Ogni risposta, forma e tratto di pennello vi
 1. **Su questo dispositivo, subito**, cifrato con la chiave del progetto: un ricaricamento, una scheda chiusa, un crash del browser, una connessione persa, Blocca, l'uscita o una sessione scaduta non fanno perdere nulla.
 2. **Sul server, pochi secondi dopo**, cifrato allo stesso modo. Le bozze che il server non ha ancora ricevuto vengono inviate quando tornano la connessione o la sessione, la prossima volta che il progetto viene aperto su questo dispositivo.
 
-Il pannello delle attività segnala quando qualcosa non è ancora salvato. **Bozze non salvate** elenca ciò che è conservato solo su questo dispositivo, ciascuna con il motivo: il server l'ha rifiutata, la sua attività non è più nel manifest, è stata modificata altrove nel frattempo, oppure i tratti di maschera attendono che la loro serie venga aperta. Apri ti porta all'elemento; Copia e Scarta servono per ciò che non può più essere salvato.
+La **nuvola** nella barra in alto dice a che punto è il tuo lavoro: salvato sul server, in salvataggio, conservato su questo dispositivo mentre sei offline, oppure un problema. Premila per i dettagli: ciò che è conservato solo su questo dispositivo, ciascuna voce con il motivo (il server l'ha rifiutata, la sua attività non è più nel manifest, è stata modificata altrove nel frattempo, oppure i tratti di maschera attendono che la loro serie venga aperta). Apri ti porta all'elemento, Riprova invia di nuovo una modifica rifiutata, e Copia e Scarta servono per ciò che non può più essere salvato.
 
 Le bozze sul dispositivo non lasciano mai il dispositivo in chiaro, e si aprono solo con la chiave del progetto. Una bozza scritta su un altro computer resta su quel computer finché non raggiunge il server.
 
-**Invio.** Per impostazione predefinita ogni risposta viene inviata, pronta per la revisione, appena è completa e valida: non c'è un pulsante Invia, e modificare una risposta inviata la revisiona (il verdetto di un revisore ricomincia da capo). I progetti che conducono studi in cieco con più lettori scelgono invece un pulsante **Invia**: le risposte restano bozze, salvate e visibili a te, finché non invii una sezione, e vedi le risposte degli altri lettori solo dopo aver inviato le tue. I revisori poi accettano o rifiutano le risposte inviate. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
+**Invio.** Non c'è un pulsante Invia. Per impostazione predefinita ogni risposta viene inviata, pronta per la revisione, appena è completa e valida, e modificare una risposta inviata la revisiona (il verdetto di un revisore ricomincia da capo). I progetti che conducono studi in cieco con più lettori inviano invece all'uscita: le risposte restano bozze, salvate e visibili a te, finché non esci dalla modalità annotazione o dall'elemento, e vedi le risposte degli altri lettori solo dopo aver inviato le tue. I revisori poi accettano o rifiutano le risposte inviate. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
 
 ## Attività e risposte
 
 - **Classificazioni e valori:** fai clic su un'opzione o digita la risposta; i tasti numerici scelgono le opzioni dell'attività attiva.
-- **Le attività obbligatorie** vanno risposte prima che la loro sezione possa essere inviata (con il pulsante Invia) o che l'elemento sia completo. Alcune attività possono essere mostrate solo per certe risposte di un'altra attività.
+- **Le attività obbligatorie** vanno risposte prima che la loro sezione possa essere inviata (all'uscita, nei progetti che inviano all'uscita) o che l'elemento sia completo. Alcune attività possono essere mostrate solo per certe risposte di un'altra attività.
 - **Elemento successivo** (il tasto indicato dalla guida) apre l'elemento successivo che richiede ancora le tue risposte, comprese le risposte obbligatorie per regione.
 
 ## Forme
@@ -53,7 +53,7 @@ Le attività di segmentazione si dipingono con un pennello:
 
 ## Attività per regione
 
-Un'**attività per regione** chiede qualcosa su ogni forma o su ogni maschera etichettata di un'altra attività, per esempio il tipo di ciascuna lesione che hai contornato. Seleziona una forma (o una maschera salvata): le sue attività per regione compaiono sotto di essa nel pannello delle attività. Un punto segnala una forma a cui manca ancora una risposta obbligatoria, e Invia chiede prima quelle risposte. Eliminare una forma elimina le sue risposte per regione.
+Un'**attività per regione** chiede qualcosa su ogni forma o su ogni maschera etichettata di un'altra attività, per esempio il tipo di ciascuna lesione che hai contornato. Seleziona una forma (o una maschera salvata): le sue attività per regione compaiono sotto di essa nel pannello delle attività. Un punto segnala una forma a cui manca ancora una risposta obbligatoria, e l'invio chiede prima quelle risposte. Eliminare una forma elimina le sue risposte per regione.
 
 ## Proposte dei processori
 

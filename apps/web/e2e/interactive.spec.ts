@@ -15,7 +15,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { axialThroughCentre, maskAt, openSeries, type Point3, uploadPhantom } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, volumeHook } from "./viewer.ts";
 
@@ -158,12 +158,7 @@ test("AI assist: click, the mask is applied at once, refined in place, undone", 
         /^Last result in [\d,]+ ms$/,
       );
       await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
-      await expect(organ.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
-        timeout: 30_000,
-      });
-      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-        timeout: 20_000,
-      });
+      await expectSynced(page);
       const [saved] = (await project.annotations(seriesId)).filter(({ row }) =>
         row.task.startsWith("organ@"),
       );
@@ -196,9 +191,7 @@ test("AI assist: click, the mask is applied at once, refined in place, undone", 
       // Applied once more, it is what the reader keeps.
       await page.mouse.click(x, y);
       await expect(result).toHaveAttribute("data-result", "applied", { timeout: 30_000 });
-      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-        timeout: 20_000,
-      });
+      await expectSynced(page);
     });
 
     await test.step("on a polygon task, the applied outline is a polygon of the reader's", async () => {
@@ -217,9 +210,7 @@ test("AI assist: click, the mask is applied at once, refined in place, undone", 
         "applied",
         { timeout: 30_000 },
       );
-      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-        timeout: 20_000,
-      });
+      await expectSynced(page);
       await expect
         .poll(
           async () =>

@@ -627,6 +627,11 @@ export class LabelmapStore {
     );
   }
 
+  /** Every working copy's saving state (the workspace's sync cloud). */
+  states(): WorkingState[] {
+    return [...this.working.keys()].flatMap((key) => this.state(key) ?? []);
+  }
+
   /** Whether some strokes are neither on the device nor on the server (the tab must not go). */
   unkept(): boolean {
     const device = !this.session.device.getSnapshot();

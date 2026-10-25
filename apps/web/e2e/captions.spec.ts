@@ -16,7 +16,7 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, apiEnv, WEB_URL } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { openSeries, uploadPhantom } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
@@ -210,9 +210,7 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
       await panel.locator('[data-guide="dictation-keep"]').click();
       await expect(panel.locator('[data-guide="dictation-proposal"]')).toHaveCount(0);
       await expect(finding.getByRole("textbox", { name: "Finding" })).toHaveValue(SCRIPT);
-      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-        timeout: 20_000,
-      });
+      await expectSynced(page);
       await expect
         .poll(async () => (await answerOf("finding"))?.payload.body)
         .toEqual({
@@ -234,9 +232,7 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
       await expect(report.locator('[data-guide="dictation-recording"]')).toHaveCount(1, {
         timeout: 30_000,
       });
-      await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-        timeout: 20_000,
-      });
+      await expectSynced(page);
       await expect
         .poll(async () => (await answerOf("report"))?.payload.body as { text?: string })
         .toMatchObject({ text: SCRIPT });

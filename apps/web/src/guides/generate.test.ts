@@ -219,22 +219,22 @@ describe("generated tours", () => {
     );
   });
 
-  it("tell readers how answers are submitted: automatically, or with Submit", () => {
+  it("tell readers where their work stands, and how answers are submitted", () => {
     const auto = readable(workspaceTour({ ...options, manifest: brain }));
-    expect(auto.find((line) => line.startsWith("save-state"))).toContain(
-      "submitted for review as soon as it is complete",
+    expect(auto.find((line) => line.startsWith("sync-state"))).toContain(
+      "submitted for review once it is complete",
     );
-    expect(auto.some((line) => line.startsWith("submit-tasks"))).toBe(false);
     const explicit = { ...brain, settings: { submission: "explicit" as const } };
     const lines = readable(workspaceTour({ ...options, manifest: explicit }));
-    expect(lines.some((line) => line.startsWith("submit-tasks"))).toBe(true);
-    expect(lines.some((line) => line.startsWith("save-state"))).toBe(false);
+    expect(lines.find((line) => line.startsWith("sync-state"))).toContain(
+      "Leaving annotation mode submits your answers.",
+    );
   });
 
   it("tell viewers they only read, and leave out submitting and the queue", () => {
     const lines = readable(workspaceTour({ ...options, manifest: brain, canWrite: false }));
     expect(lines.some((line) => line.includes("not change them"))).toBe(true);
-    expect(lines.some((line) => line.startsWith("submit-tasks"))).toBe(false);
+    expect(lines.some((line) => line.startsWith("sync-state"))).toBe(false);
     expect(lines.some((line) => line.startsWith("next-item"))).toBe(false);
   });
 

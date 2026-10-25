@@ -23,6 +23,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import {
   annotate,
+  expectSynced,
   readMail,
   readOtp,
   setUpKeys,
@@ -392,25 +393,12 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await requester.mouse.move(mx, my);
     await requester.mouse.down();
     await requester.mouse.up();
-    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
-      timeout: 30_000,
-    });
-    for (const section of [patient, series]) {
-      await expect(section.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-        timeout: 20_000,
-      });
-    }
+    // The sync cloud says where the work stands; no Submit button, no "Submitted" chips:
+    // automatic submission (the default) submits complete answers (checked on the server below).
+    await expectSynced(requester);
     await expectNoViolations(requester);
-
-    // Automatic submission (the default): no Submit button, complete answers are submitted.
-    await expect(panel.locator('[data-guide="submit-tasks"]')).toHaveCount(0);
-    await expect(patient.locator('[data-guide="annotation-status"]')).toHaveText(["Submitted"]);
-    await expect(
-      series.locator('[data-guide="task-extent"] [data-guide="annotation-status"]'),
-    ).toHaveText("Submitted");
-    await expect(
-      series.locator('[data-guide="task-tumour"] [data-guide="annotation-status"]'),
-    ).toHaveText("Submitted");
+    await expect(panel.getByRole("button", { name: "Submit" })).toHaveCount(0);
+    await expect(panel.locator('[data-guide="annotation-status"]')).toHaveCount(0);
   });
 
   await test.step("registers the threshold processor, runs it and accepts its proposal", async () => {

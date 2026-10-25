@@ -144,3 +144,25 @@ export async function clearAdaAnnotations(tasks: readonly string[]): Promise<voi
     }
   }
 }
+
+/** The statuses of Ada's live annotations of `tasks` in `seed-demo`, sorted. */
+export async function adaStatuses(tasks: readonly string[]): Promise<string[]> {
+  const { session, userId } = await adminClient();
+  const id = await projectId(session);
+  const statuses: string[] = [];
+  for (const task of tasks) {
+    const page = ok(
+      await session.api.GET("/v1/projects/{project_id}/annotations", {
+        params: { path: { project_id: id }, query: { task, limit: 500 } },
+      }),
+      `listing ${task} annotations`,
+    );
+    for (const item of page.items) {
+      const actor = item.provenance.actor;
+      if (actor.kind === "user" && actor.id === userId && item.deletedAt === null) {
+        statuses.push(item.status);
+      }
+    }
+  }
+  return statuses.sort();
+}

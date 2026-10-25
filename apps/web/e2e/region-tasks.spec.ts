@@ -13,7 +13,14 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { interrupt, type Place, type Scenario, unlockInPlace, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotate,
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -111,10 +118,7 @@ const place = (): Place => ({
 });
 
 const series = (page: Page) => page.locator('[data-guide="task-section-series"]');
-const saved = (page: Page) =>
-  expect(series(page).locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 const shapeItem = (page: Page, id: string) =>
   page.locator(`[data-guide="shape-item"][data-annotation="${id}"]`);
 /** The option of the region task's own field (a proposal's read-only answer comes after it). */
@@ -241,10 +245,12 @@ test("Submit names a required region task left unanswered; deleting the box dele
   ).toBeAttached();
 
   await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
-  await series(page).locator('[data-guide="submit-tasks"]').click();
+  // Leaving annotation mode submits (explicit submission): refused, and the section says why.
+  await page.locator('[data-guide="exit-annotate"]').click();
   await expect(series(page).locator('[data-guide="submit-error"]')).toHaveText(
     /^Answer Kind for Lesion \d+ first\.$/,
   );
+  await annotate(page);
   // The box is selected again, its region task shown and flagged.
   await expect(shapeItem(page, id)).toHaveAttribute("data-selected", "true");
   await expect(kind(shapeItem(page, id), "Cyst")).toBeVisible();
@@ -342,10 +348,7 @@ test("a reviewer accepts one region answer and rejects another with a reason", a
   const bad = await drawBox(page, 9);
   await pick(page, "Solid");
   await saved(page);
-  await series(page).locator('[data-guide="submit-tasks"]').click();
-  await expect(series(page).locator('[data-guide="submit-tasks"]')).toHaveText("Submitted.", {
-    timeout: 30_000,
-  });
+  await submitByLeaving(page);
 
   const region = (page: Page, box: string) =>
     page.locator(

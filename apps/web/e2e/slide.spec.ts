@@ -20,7 +20,14 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -123,10 +130,7 @@ const viewerReady = async (page: Page) => {
     .toBeGreaterThan(0);
 };
 
-const saved = (page: Page) =>
-  expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 
 async function openSeries(page: Page): Promise<void> {
   await page.goto(annotating(`/projects/${project.id}/workspace?item=${series}`));
@@ -287,9 +291,7 @@ test("upload a slide, pan and zoom across its levels, draw a polygon, reload", a
     await openSeries(page);
     await expect.poll(async () => (await drawnShapes(page, "slide")).shapes.length).toBe(1);
     await expectNoViolations(page);
-    const submit = page.locator('[data-guide="task-section-series"] [data-guide="submit-tasks"]');
-    await submit.click();
-    await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
+    await submitByLeaving(page, { stay: true });
   });
 
   expect(await leaks(page)).toEqual([]);

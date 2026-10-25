@@ -10,7 +10,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { axialThroughCentre, openSeries, type Point3, uploadPhantom } from "./phantom.ts";
 import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, volumeHook } from "./viewer.ts";
 
@@ -116,10 +116,7 @@ async function centreOf(page: Page, key: string) {
 const axial = (page: Page, selector: string) =>
   page.locator(`[data-guide="shape-overlay"][data-view="axial"] ${selector}`);
 const section = (page: Page) => page.locator('[data-guide="task-section-series"]');
-const saved = (page: Page) =>
-  expect(section(page).locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 const near = (a: readonly number[], b: readonly number[], tolerance = 1.5) =>
   a.length === b.length && a.every((value, i) => Math.abs(value - (b[i] ?? 0)) <= tolerance);
 

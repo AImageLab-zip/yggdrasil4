@@ -9,7 +9,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -150,9 +150,7 @@ test("probe, ellipse, bidirectional and a 3D box measure in millimetres and HU",
   // Within the screen pixels the clicks land on (about 1 %).
   expect(Math.abs((box.volume?.value ?? 0) / 8000 - 1)).toBeLessThan(0.04);
 
-  await expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+  await expectSynced(page);
   await page.reload();
   await unlockHere(page);
   await volumeLoaded(page);

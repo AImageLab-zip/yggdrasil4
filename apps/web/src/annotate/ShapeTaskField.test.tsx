@@ -13,6 +13,7 @@ import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import { LeaveHooks } from "./leave.ts";
 import { testReviews } from "./reviews.ts";
 import { AnnotationSession, type Backend, SaveError } from "./session.ts";
 import { useWorkspaceShapes } from "./shapes.ts";
@@ -133,6 +134,7 @@ function renderShapes(
     tasks: items,
   };
   const layer: { current?: ShapeLayer } = {};
+  const leave = new LeaveHooks();
   const Host = () => {
     const shapes = useWorkspaceShapes({
       session,
@@ -172,6 +174,7 @@ function renderShapes(
         labelmaps={noLabelmaps(session)}
         annotations={annotations}
         toolKeys={new Map([["landmarks", "p"]])}
+        leave={leave}
       />
     );
   };
@@ -182,7 +185,7 @@ function renderShapes(
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { ...view, layer };
+  return { ...view, layer, leave };
 }
 
 describe("geometry tasks in the panel", () => {
@@ -190,10 +193,9 @@ describe("geometry tasks in the panel", () => {
     const api = backend();
     const session = new AnnotationSession(api);
     const undo = new UndoStack();
-    const { layer, container } = renderShapes(session, undo);
+    const { layer, container, leave } = renderShapes(session, undo);
     const user = userEvent.setup();
 
-    // Required and empty: Submit says why.
     expect(screen.getByText("No shapes yet.")).toBeTruthy();
     expect(layer.current?.tool).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Spine" }));
@@ -237,10 +239,18 @@ describe("geometry tasks in the panel", () => {
     expect(layer.current?.shapes[0]?.selector).toEqual(point(1));
     await expectNoAxeViolations();
 
-    await user.click(screen.getByRole("button", { name: "Submit" }));
-    await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(2), {
-      timeout: 5000,
-    });
+    // Leaving annotation mode submits both shapes (explicit submission); no chip says so.
+    act(() => leave.run());
+    await waitFor(
+      () =>
+        expect(
+          [...session.getSnapshot().values()]
+            .filter((state) => state.value !== undefined)
+            .map((state) => state.server?.status),
+        ).toEqual(["submitted", "submitted"]),
+      { timeout: 5000 },
+    );
+    expect(screen.queryByText("Submitted")).toBeNull();
     session.dispose();
   }, 20_000);
 });

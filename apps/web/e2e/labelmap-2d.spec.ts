@@ -28,7 +28,9 @@ import {
   accountMenu,
   annotate,
   annotating,
+  expectSynced,
   signInWithOtp,
+  submitByLeaving,
   unlockAgain,
   unlockHere,
   unlockWithDeviceKey,
@@ -419,9 +421,6 @@ async function savedMask(project: FreshProject, task: string) {
   return { annotation, at: ([x, y]: [number, number]) => voxels[x + width * y] ?? 0 };
 }
 
-const saveState = (page: Page, task: string) =>
-  page.locator(`[data-guide="task-${task}"] [data-guide="labelmap-save-state"]`);
-
 test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal, edit, submit", async ({
   page,
 }) => {
@@ -505,7 +504,7 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     await expectMask(page, series, [15, 20], LESION, OWN);
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await expectMask(page, series, [15, 20], null);
-    await expect(saveState(page, "lesion")).toHaveText("Mask saved.", { timeout: 30_000 });
+    await expectSynced(page);
   });
 
   await test.step("after a reload the mask is there, and on the server", async () => {
@@ -534,7 +533,7 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     const outline = page.locator('[data-guide="task-outline"]');
     const row = outline.locator(`[data-proposal="${proposal.annotationId}"]`);
     await row.locator('[data-guide="labelmap-proposal-edit"]').click();
-    await expect(saveState(page, "outline")).toHaveText("Mask saved.", { timeout: 30_000 });
+    await expectSynced(page);
     await expectMask(page, series, RED, LESION, OWN);
     // Edit: erase a corner of it, paint a pixel outside it.
     await arm(page, "outline", "lesion", "eraser");
@@ -543,13 +542,17 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     await stroke(page, series, [30, 4]);
     await expectMask(page, series, [0, 0], null);
     await expectMask(page, series, [30, 4], LESION, OWN);
-    await page.locator('[data-guide="task-section-asset"] [data-guide="submit-tasks"]').click();
-    await expect(outline.locator('[data-guide="annotation-status"]')).toHaveText("Submitted", {
-      timeout: 30_000,
-    });
-    await expect(lesion.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
+    // Leaving annotation mode saves the strokes, then submits both masks.
+    await submitByLeaving(page, { stay: true });
+    await expect
+      .poll(async () => (await savedMask(project, "outline"))?.annotation.row.status, {
+        timeout: 30_000,
+      })
+      .toBe("submitted");
+    await expect
+      .poll(async () => (await savedMask(project, "lesion"))?.annotation.row.status)
+      .toBe("submitted");
     const saved = await savedMask(project, "outline");
-    expect(saved?.annotation.row.status).toBe("submitted");
     expect(saved?.annotation.row.provenance.derivedFrom).toEqual([proposal.annotationId]);
     expect(saved?.at(RED)).toBe(1);
     expect(saved?.at([0, 0])).toBe(0);
@@ -602,7 +605,7 @@ test.describe("2D strokes autosave", () => {
     );
   const strokeIsBack = async (page: Page, pixel: [number, number]) => {
     await expectMask(page, series, pixel, LESION, OWN);
-    await expect(saveState(page, "lesion")).toHaveText("Mask saved.", { timeout: 30_000 });
+    await expectSynced(page);
     await expect
       .poll(async () => (await savedMask(project, "lesion"))?.at(pixel), {
         message: "the server's mask holds the stroke",

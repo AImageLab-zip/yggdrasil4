@@ -6,7 +6,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { draftTime, enter, type Place, reopen, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotate } from "./helpers.ts";
+import { annotate, expectSynced, syncCloud } from "./helpers.ts";
 
 const manifest = (version: number, tasks: readonly string[]) =>
   JSON.stringify({
@@ -129,7 +129,7 @@ test("drafts written while the server is unreachable in two items reach it witho
       [patients.get("SYNC-1") ?? ""]: "first, unsaved",
       [patients.get("SYNC-2") ?? ""]: "second, unsaved",
     });
-  await expect(next.locator('[data-guide="unsaved-drafts"]')).toHaveCount(0);
+  await expectSynced(next);
   expect(errors).toEqual([]);
 });
 
@@ -151,7 +151,10 @@ test("a draft whose task a manifest edit removed is shown with its reason and ca
 
   const next = await context.newPage();
   await reopen(next, place("SYNC-4"));
-  const list = next.locator('[data-guide="unsaved-drafts"]');
+  // The sync cloud shows a problem; its details list the draft.
+  await expect(syncCloud(next)).toHaveAttribute("data-state", "problem", { timeout: 30_000 });
+  await syncCloud(next).click();
+  const list = next.locator('[data-guide="sync-details"] [data-guide="unsaved-drafts"]');
   const item = list.locator('[data-guide="unsaved-draft"]');
   await expect(item).toHaveCount(1, { timeout: 30_000 });
   await expect(item).toContainText("extra");
@@ -161,8 +164,9 @@ test("a draft whose task a manifest edit removed is shown with its reason and ca
   );
   await item.getByRole("button", { name: "Discard" }).click();
   await expect(list).toHaveCount(0);
+  await expectSynced(next);
   await reopen(next, place("SYNC-4"));
-  await expect(next.locator('[data-guide="unsaved-drafts"]')).toHaveCount(0);
+  await expectSynced(next);
   expect(await notes("extra")).toEqual({});
   expect(errors).toEqual([]);
 });

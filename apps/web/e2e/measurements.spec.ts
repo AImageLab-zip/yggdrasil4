@@ -18,7 +18,14 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const KINDS = [
@@ -139,10 +146,7 @@ async function bodies(): Promise<Map<string, Record<string, unknown>[]>> {
   return byTask;
 }
 
-const saved = (page: Page) =>
-  expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 
 test("draw, measure, edit and reload each new shape on a picture", async ({ page }) => {
   test.setTimeout(240_000);
@@ -351,9 +355,7 @@ test("a known-length calibration turns the measurements into millimetres", async
     })
     .toBe("calibration");
   // Submitted, so the export (which leaves drafts out) takes them.
-  const submit = page.locator('[data-guide="submit-tasks"]').first();
-  await submit.click();
-  await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
+  await submitByLeaving(page, { stay: true });
 });
 
 test("the export's tables hold the measured values", async ({ page }, testInfo) => {

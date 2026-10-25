@@ -17,7 +17,14 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const MANIFEST = JSON.stringify({
@@ -199,10 +206,7 @@ test("rotate, mirror and crop a picture, draw a polygon, reload: it stays on the
     await expect
       .poll(async () => (await drawnShapes(page, "stack")).shapes.length, { timeout: 30_000 })
       .toBe(1);
-    await expect(page.locator('[data-guide="save-state"]').first()).toHaveText(
-      "All changes saved.",
-      { timeout: 30_000 },
-    );
+    await expectSynced(page);
     await expect
       .poll(
         async () => {
@@ -242,10 +246,13 @@ test("rotate, mirror and crop a picture, draw a polygon, reload: it stays on the
       })
       .toBe(true);
     await expectNoViolations(page);
-    // Submitted, so the export (which leaves drafts out) takes it.
-    const submit = page.locator('[data-guide="submit-tasks"]').first();
-    await submit.click();
-    await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
+    // Submitted on leaving annotation mode, so the export (which leaves drafts out) takes it.
+    await submitByLeaving(page);
+    await expect
+      .poll(async () => (await project.annotationsOf({ seriesId: series }))[0]?.row.status, {
+        timeout: 30_000,
+      })
+      .toBe("submitted");
   });
 
   await test.step("the stored image is unchanged", async () => {

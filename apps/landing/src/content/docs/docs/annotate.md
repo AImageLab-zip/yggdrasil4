@@ -7,7 +7,7 @@ Annotators answer a project's **tasks** in the workspace: the worklist on the le
 
 ## Annotation mode
 
-The workspace opens in **view mode**: browse the worklist, use every viewer tool, and read the answers. To answer, press **Annotate** in the top bar (or **Shift+A**). Annotation mode hides the worklist and the side panels, shows only the open item's tasks, and adds the tools of the tasks (brush modes, drawing tools) to the toolbar above the image; on a video the player pauses and stays on its frame. **Next item** stays in the top bar. **Exit** (or **Esc**, once nothing else is left to cancel) goes back to view mode: what is pending is saved at once, and in a project with a Submit button your answers on screen are submitted. Annotation mode is part of the page's address, so a reload or a Lock brings you back to it.
+The workspace opens in **view mode**: browse the worklist, use every viewer tool, and read the answers. To answer, press **Annotate** in the top bar (or **Shift+A**). Annotation mode hides the worklist and the side panels, shows only the open item's tasks, and adds the tools of the tasks (brush modes, drawing tools) to the toolbar above the image; on a video the player pauses and stays on its frame. **Next item** stays in the top bar. **Exit** (or **Esc**, once nothing else is left to cancel) goes back to view mode: what is pending is saved at once, and in a project that submits on leaving your answers on screen are submitted. Annotation mode is part of the page's address, so a reload or a Lock brings you back to it.
 
 ## Work saves itself
 
@@ -16,16 +16,16 @@ There is no Save button. Every answer, shape and brush stroke is saved on its ow
 1. **On this device, at once**, encrypted under the project key: a reload, a closed tab, a browser crash, a lost connection, Lock, sign-out or an expired session loses nothing.
 2. **On the server, seconds later**, encrypted the same way. Drafts the server has not received yet are sent when the connection or the session comes back, the next time the project is opened on this device.
 
-The task panel says when something is not saved yet. **Drafts not saved** lists what is kept on this device only, each with the reason: the server refused it, its task left the manifest, it changed elsewhere meanwhile, or mask strokes wait for their series to open. Open takes you to the item; Copy and Discard are there for what cannot be saved any more.
+The **cloud** in the top bar says where your work stands: saved on the server, being saved, kept on this device while you are offline, or a problem. Press it for the details: what is kept on this device only, each with the reason (the server refused it, its task left the manifest, it changed elsewhere meanwhile, or mask strokes wait for their series to open). Open takes you to the item, Retry sends a refused change again, and Copy and Discard are there for what cannot be saved any more.
 
 Device drafts never leave the device unencrypted, and they open only with the project key. A draft written on another computer is on that computer until it reaches the server.
 
-**Submitting.** By default each answer is submitted, ready for review, as soon as it is complete and valid: there is no Submit button, and editing a submitted answer revises it (a reviewer's verdict then starts over). Projects that run blinded multi-reader studies choose a **Submit** button instead: answers stay drafts, saved and visible to you, until you submit a section, and you see the other readers' answers only after submitting yours. Reviewers then accept or reject submitted answers. Every change, before or after submitting, is kept as a new revision.
+**Submitting.** There is no Submit button. By default each answer is submitted, ready for review, as soon as it is complete and valid, and editing a submitted answer revises it (a reviewer's verdict then starts over). Projects that run blinded multi-reader studies submit when you leave instead: answers stay drafts, saved and visible to you, until you leave annotation mode or the item, and you see the other readers' answers only after submitting yours. Reviewers then accept or reject submitted answers. Every change, before or after submitting, is kept as a new revision.
 
 ## Tasks and answers
 
 - **Classifications and values:** click an option or type the answer; number keys pick options of the focused task.
-- **Required tasks** must be answered before their section can be submitted (with the Submit button) or before the item is done. Tasks may be shown only for some answers of another task.
+- **Required tasks** must be answered before their section can be submitted (when you leave, in projects that submit on leaving) or before the item is done. Tasks may be shown only for some answers of another task.
 - **Next item** (the key the guide names) opens the next item that still needs your answers, required region answers included.
 
 ## Shapes
@@ -53,7 +53,7 @@ Segmentation tasks are painted with a brush:
 
 ## Region tasks
 
-A **region task** asks about each shape or each labelled mask of another task, for example the type of every lesion you outlined. Select a shape (or a saved mask): its region tasks appear under it in the task panel. A dot marks a shape that still misses a required answer, and Submit asks for those answers first. Deleting a shape deletes its region answers.
+A **region task** asks about each shape or each labelled mask of another task, for example the type of every lesion you outlined. Select a shape (or a saved mask): its region tasks appear under it in the task panel. A dot marks a shape that still misses a required answer, and submitting asks for those answers first. Deleting a shape deletes its region answers.
 
 ## Processor proposals
 

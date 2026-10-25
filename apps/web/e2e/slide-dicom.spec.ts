@@ -17,7 +17,13 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { buildTiff, type Picture } from "../../../packages/deid/tests/slide/build.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotate, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotate,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -128,10 +134,7 @@ const pinkAt = async (page: Page) => {
     .toBeGreaterThan(30);
 };
 
-const saved = (page: Page) =>
-  expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+const saved = (page: Page) => expectSynced(page);
 
 /** Chooses the folder `root` to upload through the real ingest, as the project's admin. */
 async function choose(

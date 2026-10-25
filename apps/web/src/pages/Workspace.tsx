@@ -40,6 +40,7 @@ import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
 import { ReviewDrafts } from "../annotate/reviews.ts";
+import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { useWorkspaceSignals } from "../annotate/signals.ts";
@@ -419,6 +420,7 @@ function TopBar({
   index,
   located,
   next,
+  sync,
 }: {
   project: Project;
   manifest: Manifest | undefined;
@@ -426,6 +428,8 @@ function TopBar({
   located: Located;
   /** "Next item", for readers who annotate. */
   next: ReactNode;
+  /** The sync cloud: where the reader's work stands. */
+  sync: ReactNode;
 }) {
   const intl = useIntl();
   const { done, total } = index ? progress(index) : { done: 0, total: 0 };
@@ -450,6 +454,7 @@ function TopBar({
       <FullAccessBadges project={project} />
       <div className="flex-1" />
       {next}
+      {sync}
       <RunProcessorButton project={project} manifest={manifest} located={located} />
       {index && (
         <ProgressBar
@@ -723,6 +728,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // Leaving annotation mode, or the item while annotating: explicit submission submits (the
   // sections' hooks), and what is pending is saved now rather than on a timer.
   const [leaveHooks] = useState(() => new LeaveHooks());
+  const [unsaved] = useState(() => new UnsavedBoard());
   const leaveItem = () => {
     leaveHooks.run();
     void session.flush();
@@ -846,6 +852,17 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         manifest={manifest}
                         index={index.data}
                         located={located}
+                        sync={
+                          (canWrite || permissions.includes("annotations.review")) && (
+                            <SyncIndicator
+                              session={session}
+                              masks={labelmaps.store}
+                              reviews={reviews}
+                              sync={sync}
+                              unsaved={unsaved}
+                            />
+                          )
+                        }
                         next={
                           canWrite &&
                           manifest && (
@@ -873,6 +890,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         summary={<ItemSummary located={located} />}
                         session={session}
                         sync={sync}
+                        unsaved={unsaved}
                         reviews={reviews}
                         mode={mode}
                         onModeChange={setPanelMode}

@@ -5,11 +5,14 @@
  * submits; a Lock while annotating keeps the work and the mode.
  */
 import { expect, type Page, test } from "@playwright/test";
+import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
   annotate,
+  expectSynced,
   signInWithOtp,
+  syncCloud,
   unlockAgain,
   unlockHere,
   unlockWithDeviceKey,
@@ -132,4 +135,33 @@ test("a Lock while annotating keeps the work and the mode", async ({ page }) => 
   await expect
     .poll(() => notes(project), { timeout: 30_000 })
     .toEqual([["kept across a Lock", "draft"]]);
+});
+
+test("the sync cloud: saved, kept on the device while offline, saved once back", async ({
+  context,
+  page,
+}) => {
+  const { project, patient } = await create("mode-sync", "auto");
+  await open(page, project, patient);
+  // No Submit button and no status chips: the top bar's cloud says where the work stands.
+  await expectSynced(page);
+  await annotate(page);
+  await expect(page.getByRole("button", { name: "Submit" })).toHaveCount(0);
+
+  await context.setOffline(true);
+  await field(page).fill("typed offline");
+  await expect(syncCloud(page)).toHaveAttribute("data-state", "offline", { timeout: 30_000 });
+  await syncCloud(page).click();
+  await expect(page.locator('[data-guide="sync-details-state"]')).toHaveText(
+    "Offline. Changes are kept on this device and saved when the connection returns.",
+  );
+  await expectNoViolations(page);
+  await page.keyboard.press("Escape");
+
+  await context.setOffline(false);
+  await expectSynced(page);
+  await expect
+    .poll(() => notes(project), { timeout: 30_000 })
+    .toEqual([["typed offline", "submitted"]]);
+  await expect(page.locator('[data-guide="annotation-status"]')).toHaveCount(0);
 });

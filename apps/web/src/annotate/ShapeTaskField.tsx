@@ -1,7 +1,7 @@
 /**
  * A geometry task in the task panel (spec §6, §12): its labels arm the drawing tool (digits pick
  * them, its tool key arms the task), and the reader's shapes on the section's target are listed
- * with their status, to select, relabel, cut a hole in (polygons) or delete them. The shapes
+ * with a reviewer's verdict, to select, relabel, cut a hole in (polygons) or delete them. The shapes
  * themselves are drawn in the viewer; "Place in the view" draws the armed one without a pointer.
  */
 import { shapeKind } from "@yggdrasil/plugin-api";
@@ -26,7 +26,7 @@ import { LabelColoursButton } from "./LabelColourPicker.tsx";
 import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
 import { labelOf, measurementsOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
-import { statusMessages, statusTones } from "./status.ts";
+import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 
 const messages = defineMessages({
   hint: {
@@ -217,7 +217,7 @@ export function ShapeTaskField({
           {states.map(([key, state]) => {
             const label = labels.get(labelOf(entry, state.value) ?? "");
             const name = names.get(key) ?? "";
-            const status = state.server?.status;
+            const status = reviewedStatus(state.server?.status);
             const isSelected = selected === key;
             const pending = canWrite && shapes.pending.has(key);
             const measured = measurementText(

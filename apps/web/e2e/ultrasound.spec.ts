@@ -24,7 +24,14 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotate, annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotate,
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -142,11 +149,7 @@ async function drawLine(page: Page, id: string): Promise<void> {
   await page.keyboard.press("Escape");
 }
 
-const assetSaved = (page: Page) =>
-  expect(page.locator('[data-guide="task-section-asset"] [data-guide="save-state"]')).toHaveText(
-    "All changes saved.",
-    { timeout: 30_000 },
-  );
+const assetSaved = (page: Page) => expectSynced(page);
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);

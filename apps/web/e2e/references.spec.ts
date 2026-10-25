@@ -17,7 +17,14 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const SNOMED = "http://snomed.info/sct";
@@ -118,19 +125,9 @@ test.beforeAll(async () => {
   }
 });
 
-/** Every section on screen with answers has them on the server. */
+/** Every answer on screen is on the server. */
 async function saved(page: Page): Promise<void> {
-  const states = page.locator('[data-guide="save-state"]');
-  await expect
-    .poll(
-      async () =>
-        (await states.allTextContents()).filter(
-          (text) => text !== "" && text !== "All changes saved.",
-        ),
-      { timeout: 30_000 },
-    )
-    .toEqual([]);
-  await expect(states.filter({ hasText: "All changes saved." }).first()).toBeVisible();
+  await expectSynced(page);
 }
 
 async function open(page: Page, item: string, viewer = true): Promise<void> {
@@ -157,16 +154,9 @@ async function markLesion(page: Page, series: string, pixel: [number, number]): 
   ).toHaveCount(1);
 }
 
-/** Submits every section on screen that has something to submit. */
+/** Submits every section on screen: leaving annotation mode does (explicit submission). */
 async function submitAll(page: Page): Promise<void> {
-  const buttons = page.locator('[data-guide="submit-tasks"]');
-  for (let i = 0; i < (await buttons.count()); i++) {
-    const button = buttons.nth(i);
-    if (await button.isEnabled()) {
-      await button.click();
-      await expect(button).toHaveText("Submitted.", { timeout: 30_000 });
-    }
-  }
+  await submitByLeaving(page);
 }
 
 /** The live annotations' bodies of the patient, by task. */

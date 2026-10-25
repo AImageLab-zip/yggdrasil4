@@ -19,6 +19,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  expectSynced,
   holdDeviceKey,
   readOtp,
   signInAsSuperadmin,
@@ -360,13 +361,18 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await tabTo(page, grade.getByRole("radio", { name: "Low grade" }));
   await page.keyboard.press("ArrowDown");
   await expect(grade.getByRole("radio", { name: "High grade" })).toBeChecked();
-  const section = page.locator('[data-guide="task-section-patient"]');
-  await expect(section.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 20_000,
-  });
-  const submit = section.locator('[data-guide="submit-tasks"]');
-  await tabTo(page, submit);
+  await expectSynced(page);
+  // Exit leaves annotation mode, which submits (explicit submission).
+  await tabTo(page, page.locator('[data-guide="exit-annotate"]'));
   await page.keyboard.press("Enter");
-  await expect(grade.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
+  await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
+  await expect
+    .poll(
+      async () => (await project.annotationsOf({ task: "grade" })).map(({ row }) => row.status),
+      {
+        timeout: 30_000,
+      },
+    )
+    .toEqual(["submitted"]);
   await expectNoViolations(page);
 });

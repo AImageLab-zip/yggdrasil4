@@ -387,3 +387,24 @@ export async function annotate(page: Page): Promise<void> {
 export function annotating(path: string): string {
   return `${path}${path.includes("?") ? "&" : "?"}mode=annotate`;
 }
+
+/** The workspace's sync cloud (spec §12): where the reader's work stands. */
+export function syncCloud(page: Page): Locator {
+  return page.locator('[data-guide="sync-state"]');
+}
+
+/** Waits until the sync cloud says every change is on the server. */
+export async function expectSynced(page: Page, timeout = 30_000): Promise<void> {
+  await expect(syncCloud(page)).toHaveAttribute("data-state", "synced", { timeout });
+}
+
+/**
+ * Submits by leaving annotation mode (a project with explicit submission, spec §6), waits until
+ * everything is on the server, then annotates again unless `stay` says to remain in view mode.
+ */
+export async function submitByLeaving(page: Page, { stay = false } = {}): Promise<void> {
+  await page.locator('[data-guide="exit-annotate"]').click();
+  await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
+  await expectSynced(page);
+  if (!stay) await annotate(page);
+}

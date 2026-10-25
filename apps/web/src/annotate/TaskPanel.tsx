@@ -53,6 +53,7 @@ import { ReviewSection } from "./ReviewSection.tsx";
 import { attachFile, downloadFile } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
+import type { UnsavedBoard } from "./SyncIndicator.tsx";
 import {
   type AnnotationSession,
   decodeEntry,
@@ -83,7 +84,7 @@ import {
   shapeSlotsOf,
   slotsOf,
 } from "./tasks.ts";
-import { problemEntry, UnsavedDrafts, type UnsavedEntry } from "./UnsavedDrafts.tsx";
+import { problemEntry, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 
 const messages = defineMessages({
   offline: {
@@ -182,6 +183,8 @@ export interface TaskPanelProps {
   session: AnnotationSession;
   /** The background sync of device drafts, and what it could not send. */
   sync: DraftSync;
+  /** Where the drafts not on the server are listed (the workspace's sync cloud shows them). */
+  unsaved: UnsavedBoard;
   /** The reviewer's verdict drafts. */
   reviews: ReviewDrafts;
   mode: PanelMode;
@@ -259,6 +262,7 @@ export function TaskPanel({
   summary,
   session,
   sync,
+  unsaved: board,
   reviews,
   mode,
   onModeChange,
@@ -799,6 +803,8 @@ export function TaskPanel({
     onOpenItem,
     reviews,
   ]);
+  useEffect(() => board.set(unsaved), [board, unsaved]);
+  useEffect(() => () => board.set([]), [board]);
 
   const levelName: Record<SectionLevel, string> = {
     patient: intl.formatMessage(messages.patient),
@@ -1027,7 +1033,6 @@ export function TaskPanel({
         )}
         {summary}
         {canWrite && <DeviceDraftsNotice device={session.device} />}
-        <UnsavedDrafts entries={unsaved} />
         {canWrite && !annotating && manifest && patientId && (
           <p className="text-sm text-fg-muted" data-guide="view-mode-note">
             <FormattedMessage {...messages.viewing} />

@@ -32,7 +32,7 @@ import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
-import { statusMessages, statusTones } from "./status.ts";
+import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 
 const messages = defineMessages({
   hint: {
@@ -109,10 +109,6 @@ const messages = defineMessages({
   noSegments: { id: "labelmap.noSegments", defaultMessage: "Nothing segmented." },
   unknownLabel: { id: "labelmap.unknownLabel", defaultMessage: "Unknown label" },
   none: { id: "labelmap.none", defaultMessage: "No mask yet." },
-  saving: { id: "labelmap.saving", defaultMessage: "Saving the mask…" },
-  unsaved: { id: "labelmap.unsaved", defaultMessage: "Mask not saved yet." },
-  kept: { id: "labelmap.kept", defaultMessage: "Mask kept on this device, not saved yet." },
-  saved: { id: "labelmap.saved", defaultMessage: "Mask saved." },
   show: { id: "labelmap.show", defaultMessage: "Show" },
   edit: { id: "labelmap.edit", defaultMessage: "Start from this" },
   changed: {
@@ -129,10 +125,6 @@ const messages = defineMessages({
   },
   keepMine: { id: "labelmap.keepMine", defaultMessage: "Keep mine" },
   useSaved: { id: "labelmap.useSaved", defaultMessage: "Use the saved one" },
-});
-const saveFailed = defineMessage<{ code: string }>({
-  id: "labelmap.saveFailed",
-  defaultMessage: "The mask is not saved ({code}). Retrying.",
 });
 const unreadable = defineMessage<{ code: string }>({
   id: "labelmap.unreadable",
@@ -222,7 +214,7 @@ export function LabelmapTaskField({
   const { brush, geometry, store } = labelmaps;
   const working = store.state(slotKey);
   const loadError = store.loadError(slotKey);
-  const status = state?.server?.status;
+  const status = reviewedStatus(state?.server?.status);
   const onSeries = task.level === "series";
   // Where masks of the target lie, once known: the volume, or the image's pixel grid.
   const on = labelmaps.geometryOf(target);
@@ -291,21 +283,6 @@ export function LabelmapTaskField({
       </ul>
     );
   };
-
-  let saveState: string | null = null;
-  // A save waiting for its slot (a conflict to settle) is not a failure.
-  const waiting = working?.error === "not-editable" || working?.error === "no-slot";
-  if (working?.error && !waiting)
-    saveState = intl.formatMessage(saveFailed, { code: working.error });
-  else if (working?.saving) saveState = intl.formatMessage(messages.saving);
-  else if (working?.dirty)
-    saveState = intl.formatMessage(working.local ? messages.kept : messages.unsaved);
-  // The mask is uploaded, but the slot's body naming it may not be on the server yet.
-  else if (state?.saving) saveState = intl.formatMessage(messages.saving);
-  else if (state?.dirty)
-    saveState = intl.formatMessage(state.local ? messages.kept : messages.unsaved);
-  else if (state?.value !== undefined && state.server)
-    saveState = intl.formatMessage(messages.saved);
 
   const range = brush.range;
   const fromNumber = (value: number) => (Number.isFinite(value) ? value : undefined);
@@ -518,22 +495,18 @@ export function LabelmapTaskField({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {status && (
-          <Badge tone={statusTones[status]} data-guide="annotation-status">
-            {intl.formatMessage(statusMessages[status])}
-          </Badge>
-        )}
-        {state?.value === undefined && !working ? (
-          <span className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</span>
-        ) : (
-          saveState && (
-            <span className="text-xs text-fg-muted" data-guide="labelmap-save-state">
-              {saveState}
-            </span>
-          )
-        )}
-      </div>
+      {(status || (state?.value === undefined && !working)) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {status && (
+            <Badge tone={statusTones[status]} data-guide="annotation-status">
+              {intl.formatMessage(statusMessages[status])}
+            </Badge>
+          )}
+          {state?.value === undefined && !working && (
+            <span className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</span>
+          )}
+        </div>
+      )}
       {state?.value != null && segmentList(state.value as object, "labelmap-mask-segments")}
       {loadError && (
         <p role="alert" className="text-xs text-error-fg">

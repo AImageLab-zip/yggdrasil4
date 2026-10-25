@@ -17,7 +17,9 @@ import { WEB_URL } from "./env.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
   annotating,
+  expectSynced,
   signInWithOtp,
+  submitByLeaving,
   uniqueEmail,
   unlockHere,
   unlockWithDeviceKey,
@@ -88,16 +90,11 @@ async function openItem(browser: Browser, account: Account): Promise<Page> {
   return page;
 }
 
-/** Picks `choice` for the grade, waits for the server save, then submits. */
+/** Picks `choice` for the grade, waits for the server save, then submits by leaving. */
 async function answer(page: Page, choice: string): Promise<void> {
   await grade(page).getByText(choice, { exact: true }).click();
-  await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
-  await page.locator('[data-guide="submit-tasks"]').click();
-  await expect(page.locator('[data-guide="annotation-status"]').first()).toHaveText("Submitted", {
-    timeout: 30_000,
-  });
+  await expectSynced(page);
+  await submitByLeaving(page);
 }
 
 /** The IDs of the grade annotations `account` is shown by the API. */

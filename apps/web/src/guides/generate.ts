@@ -329,11 +329,9 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
         : step("annotate-mode", [message("workspace.annotate")])
       : []),
     ...perTask,
-    // Explicit submission has a Submit button; automatic submission tells where answers stand.
+    // The sync cloud says where answers stand, and the tour how they become submitted.
     ...(canWrite
-      ? manifest.settings?.submission === "explicit"
-        ? step("submit-tasks", [message("workspace.submit")])
-        : step("save-state", [message("workspace.autoSubmit")])
+      ? step("sync-state", [message("workspace.sync", { submits: explicit ? "yes" : "no" })])
       : []),
     ...(canWrite
       ? step("next-item", [message("workspace.next", { key: NEXT_KEY.toUpperCase() })])

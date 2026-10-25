@@ -15,6 +15,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
   annotating,
+  expectSynced,
   signInWithOtp,
   unlockAgain,
   unlockHere,
@@ -147,9 +148,7 @@ async function strokeIsBack(page: Page, point: Point3): Promise<void> {
       message: "the stroke shows again",
     })
     .toBeGreaterThan(100);
-  await expect(
-    page.locator('[data-guide="task-tumour"] [data-guide="labelmap-save-state"]'),
-  ).toHaveText("Mask saved.", { timeout: 30_000 });
+  await expectSynced(page);
   await expect
     .poll(
       async () => {

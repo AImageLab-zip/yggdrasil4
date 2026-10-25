@@ -11,9 +11,11 @@ import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   annotating,
+  expectSynced,
   operatorSql,
   signInAsSuperadmin,
   signInWithOtp,
+  submitByLeaving,
   unlockHere,
   unlockWithDeviceKey,
 } from "./helpers.ts";
@@ -118,15 +120,13 @@ test("a project's task uses the plugin's type; the answer autosaves and submits"
 
   const task = page.locator('[data-guide="task-quality"]');
   await task.getByText("★★★★", { exact: true }).click({ timeout: 30_000 });
-  await expect(page.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
-    timeout: 30_000,
-  });
+  await expectSynced(page);
   await expect
     .poll(async () =>
       (await project.annotationsOf({ patientId: patient })).map((a) => a.row.status),
     )
     .toEqual(["draft"]);
-  await page.locator('[data-guide="submit-tasks"]').click();
+  await submitByLeaving(page, { stay: true });
   await expect
     .poll(
       async () => (await project.annotationsOf({ patientId: patient })).map((a) => a.row.status),

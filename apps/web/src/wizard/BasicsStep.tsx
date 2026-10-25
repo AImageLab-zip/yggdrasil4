@@ -103,13 +103,12 @@ const messages = defineMessages({
   submission: { id: "wizard.basics.submission", defaultMessage: "How answers are submitted" },
   submissionAuto: {
     id: "wizard.basics.submissionAuto",
-    defaultMessage:
-      "Automatic: each answer is submitted as soon as it is complete and valid, with no Submit button.",
+    defaultMessage: "Automatic: each answer is submitted as soon as it is complete and valid.",
   },
   submissionExplicit: {
     id: "wizard.basics.submissionExplicit",
     defaultMessage:
-      "Submit button: for blinded multi-reader studies, since readers see others' answers only after they submit theirs.",
+      "On leaving: answers are submitted when the reader leaves annotation mode or the item. For blinded multi-reader studies, since readers see others' answers only after they submit theirs.",
   },
   submissionText: {
     id: "wizard.basics.submissionText",

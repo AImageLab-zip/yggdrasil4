@@ -5,7 +5,14 @@
  */
 import { expect, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -51,8 +58,7 @@ test("submitting a section deletes the drafts of the tasks it hides", async ({ p
   await finding.getByText("Lesion", { exact: true }).click({ timeout: 30_000 });
   const description = page.getByRole("textbox", { name: "Lesion description" });
   await description.fill("a hidden draft");
-  const saved = page.locator('[data-guide="save-state"]');
-  await expect(saved).toHaveText("All changes saved.", { timeout: 30_000 });
+  await expectSynced(page);
   // Both answers are drafts on the server.
   const statuses = async () =>
     Object.fromEntries(
@@ -63,10 +69,10 @@ test("submitting a section deletes the drafts of the tasks it hides", async ({ p
     );
   await expect.poll(statuses).toEqual({ finding: "draft", description: "draft" });
 
-  // "Normal" hides the description; submitting leaves only the finding, submitted.
+  // "Normal" hides the description; leaving annotation mode submits only the finding.
   await finding.getByText("Normal", { exact: true }).click();
   await expect(description).toHaveCount(0);
-  await page.locator('[data-guide="submit-tasks"]').click();
+  await submitByLeaving(page, { stay: true });
   await expect.poll(statuses, { timeout: 20_000 }).toEqual({ finding: "submitted" });
   const [answer] = await project.annotationsOf({ patientId: patient });
   expect(answer?.payload.body).toEqual({ choice: "normal" });
