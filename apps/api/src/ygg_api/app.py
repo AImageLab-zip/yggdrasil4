@@ -10,7 +10,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from ygg_api import __version__, db, health, jobs, telemetry
-from ygg_api.annotations import assignments, progress
+from ygg_api.annotations import assignments, progress, split
 from ygg_api.annotations import routes as annotations
 from ygg_api.auth import approvals, guides, keys, locale, otp, passkeys, sessions
 from ygg_api.auth.cookies import SessionCookieMiddleware
@@ -108,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         progress.router,  # Before `annotations/{id}`, which would take its paths.
         annotations.router,
         assignments.router,
+        split.router,
         registration.router,
         job_routes.router,
         processor_api.router,

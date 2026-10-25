@@ -5,7 +5,7 @@
  * ID renames that follow every reference to the renamed item.
  */
 import type { TaskLevel } from "@yggdrasil/plugin-api";
-import type { Condition, ConsensusRule, Name, Text } from "@yggdrasil/specs";
+import type { Condition, ConsensusRule, Name, Task, Text } from "@yggdrasil/specs";
 import { useCallback } from "react";
 import { editManifest, parseManifest } from "./manifest.ts";
 import type { WizardState } from "./parts.tsx";
@@ -53,6 +53,8 @@ export interface DraftTask extends DraftField {
   assignment?: "open" | "assigned";
   independent?: boolean;
   consensus?: ConsensusRule;
+  /** How items are split among the annotators. */
+  split?: Task["split"];
   /** Annotation frame rate on videos. */
   frameRate?: number;
 }

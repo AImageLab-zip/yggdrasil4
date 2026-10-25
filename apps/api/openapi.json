@@ -9399,6 +9399,33 @@
         "title": "QuotasUpdate",
         "type": "object"
       },
+      "ReaderLoad": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "description": "Of those, the items with the reader's submitted or accepted annotation.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Items the split gives the reader.",
+            "title": "Items",
+            "type": "integer"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "items",
+          "done"
+        ],
+        "title": "ReaderLoad",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "database": {
@@ -11127,6 +11154,24 @@
         "title": "SnapshotSealRequest",
         "type": "object"
       },
+      "Splits": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Every task of the current manifest with a split.",
+            "items": {
+              "$ref": "#/components/schemas/TaskSplitOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Splits",
+        "type": "object"
+      },
       "StartOver": {
         "additionalProperties": false,
         "description": "A new identity and bundle for an account that lost every way to unlock its keys.",
@@ -11692,6 +11737,35 @@
           "mine"
         ],
         "title": "TaskProgress",
+        "type": "object"
+      },
+      "TaskSplitOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Items of the task with at least one reader.",
+            "title": "Items",
+            "type": "integer"
+          },
+          "readers": {
+            "items": {
+              "$ref": "#/components/schemas/ReaderLoad"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "task": {
+            "description": "The task's ID in the current manifest.",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "items",
+          "readers"
+        ],
+        "title": "TaskSplitOut",
         "type": "object"
       },
       "TermsNotice": {
@@ -24511,6 +24585,60 @@
         "summary": "Seal Snapshot",
         "tags": [
           "snapshots"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/splits": {
+      "get": {
+        "description": "How the current manifest's split tasks share their items among annotators.",
+        "operationId": "annotations_list_splits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Splits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Splits",
+        "tags": [
+          "annotations"
         ]
       }
     },

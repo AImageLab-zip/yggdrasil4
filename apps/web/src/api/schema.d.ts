@@ -3199,6 +3199,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Splits
+         * @description How the current manifest's split tasks share their items among annotators.
+         */
+        get: operations["annotations_list_splits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/studies": {
         parameters: {
             query?: never;
@@ -7963,6 +7983,24 @@ export interface components {
             /** Storagebytes */
             storageBytes?: number | null;
         };
+        /** ReaderLoad */
+        ReaderLoad: {
+            /**
+             * Done
+             * @description Of those, the items with the reader's submitted or accepted annotation.
+             */
+            done: number;
+            /**
+             * Items
+             * @description Items the split gives the reader.
+             */
+            items: number;
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -8774,6 +8812,14 @@ export interface components {
              */
             statement: components["schemas"]["SignedStatement"];
         };
+        /** Splits */
+        Splits: {
+            /**
+             * Items
+             * @description Every task of the current manifest with a split.
+             */
+            items: components["schemas"]["TaskSplitOut"][];
+        };
         /**
          * StartOver
          * @description A new identity and bundle for an account that lost every way to unlock its keys.
@@ -9053,6 +9099,21 @@ export interface components {
              *     place.
              */
             targets: number | null;
+            /**
+             * Task
+             * @description The task's ID in the current manifest.
+             */
+            task: string;
+        };
+        /** TaskSplitOut */
+        TaskSplitOut: {
+            /**
+             * Items
+             * @description Items of the task with at least one reader.
+             */
+            items: number;
+            /** Readers */
+            readers: components["schemas"]["ReaderLoad"][];
             /**
              * Task
              * @description The task's ID in the current manifest.
@@ -17075,6 +17136,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SnapshotOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_list_splits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Splits"];
                 };
             };
             /** @description Client error */

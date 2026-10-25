@@ -214,6 +214,31 @@
           "enum": ["open", "assigned"],
           "default": "open"
         },
+        "split": {
+          "description": "How the task's items are split among its annotators (since 1.35.0): the server gives each item its readers, stored as item assignments, and offers it to them alone. The annotators are the task's assignees when `assignment` is `assigned`, else every active member with the annotator role. `everyone`: every annotator reads every item (`readers` is ignored); `balanced`: each item takes `readers` annotators, loads differing by at most one; `overlap`: `overlap` per cent of the items take two readers and the rest one (`readers` is ignored); `site`: as `balanced`, among the annotators scoped to the item's site (those of every site for a site none is scoped to). Items are ordered and ties broken by hashes of `seed`, so the same items and annotators give the same split. Absent: any annotator takes an item until it has `readers`. Not for region-level tasks.",
+          "type": "object",
+          "properties": {
+            "design": { "enum": ["everyone", "balanced", "overlap", "site"] },
+            "overlap": {
+              "description": "Per cent of the items read twice (`overlap` only).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "seed": {
+              "description": "Seed of the split's order; another seed gives another split of the same items.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          },
+          "required": ["design"],
+          "additionalProperties": false,
+          "if": { "properties": { "design": { "const": "overlap" } } },
+          "then": { "required": ["overlap"] },
+          "else": { "not": { "required": ["overlap"] } }
+        },
         "independent": {
           "description": "Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.",
           "type": "boolean",
@@ -241,7 +266,10 @@
         },
         {
           "if": { "properties": { "level": { "const": "region" } }, "required": ["level"] },
-          "then": { "required": ["regionOf"], "not": { "required": ["modality"] } },
+          "then": {
+            "required": ["regionOf"],
+            "not": { "anyOf": [{ "required": ["modality"] }, { "required": ["split"] }] }
+          },
           "else": { "not": { "required": ["regionOf"] } }
         },
         { "$ref": "#/$defs/configByType" }

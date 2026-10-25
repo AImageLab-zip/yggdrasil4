@@ -42,6 +42,14 @@
       ]
     },
     {
+      "anchor": "split-loads",
+      "body": [
+        {
+          "message": "guide.members.split"
+        }
+      ]
+    },
+    {
       "anchor": "two-admins",
       "body": [
         {

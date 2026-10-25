@@ -34,6 +34,14 @@
       ]
     },
     {
+      "anchor": "task-split",
+      "body": [
+        {
+          "message": "guide.setup.tasks.split"
+        }
+      ]
+    },
+    {
       "anchor": "task-assignment",
       "body": [
         {

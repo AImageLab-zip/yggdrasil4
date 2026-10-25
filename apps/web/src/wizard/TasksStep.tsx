@@ -2,7 +2,7 @@
  * Step 5, annotation tasks (spec §6, §11 step 5): a type from the catalog bound to a level and,
  * at the series and asset levels, to a modality entry whose descriptor lists the type (region
  * tasks name the geometry or segmentation task they refine); the type's config editor; required,
- * readers, how items are assigned, independent opinions and the consensus rule, review
+ * readers, how items are split and assigned, independent opinions and the consensus rule, review
  * workflow, auto-accept, show-if; and the task's written guideline.
  *
  * A task's type can change until annotations use it: then the server's rule 6 refuses
@@ -37,6 +37,7 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import { SPLIT_DESIGNS, type SplitDesign } from "../annotate/split.ts";
 import { api, unwrap } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import {
@@ -99,6 +100,14 @@ const messages = defineMessages({
     id: "wizard.tasks.assignmentText",
     defaultMessage: "Assigned members are chosen on the Members page once the task is published.",
   },
+  split: { id: "wizard.tasks.split", defaultMessage: "Split items" },
+  splitText: {
+    id: "wizard.tasks.splitText",
+    defaultMessage:
+      "Which annotator reads which item, fixed by the seed; the Members step previews it.",
+  },
+  overlap: { id: "wizard.tasks.overlap", defaultMessage: "Items read twice (%)" },
+  seed: { id: "wizard.tasks.seed", defaultMessage: "Seed" },
   consensus: { id: "wizard.tasks.consensus", defaultMessage: "Consensus" },
   consensusText: {
     id: "wizard.tasks.consensusText",
@@ -162,6 +171,20 @@ const assignmentMessages = defineMessages({
   assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned members" },
 });
 
+const splitMessages = defineMessages({
+  none: {
+    id: "wizard.tasks.split.none",
+    defaultMessage: "First come, until each item has its readers",
+  },
+  everyone: { id: "wizard.tasks.split.everyone", defaultMessage: "Everyone reads every item" },
+  balanced: { id: "wizard.tasks.split.balanced", defaultMessage: "Readers per item, balanced" },
+  overlap: {
+    id: "wizard.tasks.split.overlap",
+    defaultMessage: "One reader, some items read twice",
+  },
+  site: { id: "wizard.tasks.split.site", defaultMessage: "Readers per item, from the item's site" },
+});
+
 const consensusMessages = defineMessages({
   default: { id: "wizard.tasks.consensus.default", defaultMessage: "The type's rule" },
   "majority-vote": { id: "wizard.tasks.consensus.majority", defaultMessage: "Majority vote" },
@@ -183,6 +206,8 @@ const DEPTH: Readonly<Record<TaskLevel, number>> = {
 };
 const REVIEWS = ["none", "reviewer", "adjudicator"] as const;
 const ASSIGNMENTS = ["open", "assigned"] as const;
+/** `none` stands for no `split` in the manifest: first come, first served. */
+const SPLITS = ["none", ...SPLIT_DESIGNS] as const;
 /** `default` stands for no `consensus` in the manifest: the annotation type's own rule. */
 const CONSENSUS = ["default", "majority-vote", "median", "mean", "staple", "adjudicator"] as const;
 
@@ -249,6 +274,7 @@ function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
     }
   } else if (level === "region") {
     delete task.modality;
+    delete task.split;
     const targets = regionTargets(draft, task.id);
     if (!targets.some((t) => t.id === task.regionOf)) {
       const first = targets[0];
@@ -423,6 +449,11 @@ function TaskFields({
         };
   };
   const text = useText();
+  /** Whether some items take more than one reader: consensus and independence then apply. */
+  const multiReader =
+    task.split?.design === "everyone" ||
+    task.split?.design === "overlap" ||
+    (task.readers ?? 1) > 1;
   if (withdrawnTask(task, wizard.base)) {
     return (
       <Notice tone="warn" guide="task-withdrawn">
@@ -559,20 +590,85 @@ function TaskFields({
         }
       />
       <div className="flex flex-wrap items-start gap-3" data-guide="task-workflow">
-        <NumberField
-          label={intl.formatMessage(messages.readers)}
-          description={intl.formatMessage(messages.readersText)}
-          value={task.readers ?? 1}
-          onChange={(readers) =>
-            update((t) => {
-              t.readers = Number.isNaN(readers) ? 1 : readers;
-            })
-          }
-          minValue={1}
-          maxValue={20}
-          step={1}
-          className="w-40"
-        />
+        {task.level !== "region" && (
+          <Select
+            label={intl.formatMessage(messages.split)}
+            description={task.split ? intl.formatMessage(messages.splitText) : undefined}
+            value={task.split?.design ?? "none"}
+            onChange={(key) =>
+              key !== null &&
+              update((t) => {
+                if (key === "none") {
+                  delete t.split;
+                  return;
+                }
+                const design = key as SplitDesign;
+                const seed = t.split?.seed;
+                t.split = {
+                  design,
+                  ...(design === "overlap" ? { overlap: t.split?.overlap ?? 20 } : {}),
+                  ...(seed !== undefined ? { seed } : {}),
+                };
+              })
+            }
+            className="min-w-40"
+            data-guide="task-split"
+          >
+            {SPLITS.map((split) => (
+              <SelectItem key={split} id={split}>
+                {intl.formatMessage(splitMessages[split])}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+        {task.split?.design === "overlap" && (
+          <NumberField
+            label={intl.formatMessage(messages.overlap)}
+            value={task.split.overlap ?? 20}
+            onChange={(overlap) =>
+              update((t) => {
+                if (t.split) t.split.overlap = Number.isNaN(overlap) ? 20 : overlap;
+              })
+            }
+            minValue={1}
+            maxValue={100}
+            step={1}
+            className="w-40"
+          />
+        )}
+        {task.split && (
+          <NumberField
+            label={intl.formatMessage(messages.seed)}
+            value={task.split.seed ?? 0}
+            onChange={(seed) =>
+              update((t) => {
+                if (!t.split) return;
+                if (Number.isNaN(seed) || seed === 0) delete t.split.seed;
+                else t.split.seed = seed;
+              })
+            }
+            minValue={0}
+            maxValue={2147483647}
+            step={1}
+            className="w-32"
+          />
+        )}
+        {(!task.split || task.split.design === "balanced" || task.split.design === "site") && (
+          <NumberField
+            label={intl.formatMessage(messages.readers)}
+            description={intl.formatMessage(messages.readersText)}
+            value={task.readers ?? 1}
+            onChange={(readers) =>
+              update((t) => {
+                t.readers = Number.isNaN(readers) ? 1 : readers;
+              })
+            }
+            minValue={1}
+            maxValue={20}
+            step={1}
+            className="w-40"
+          />
+        )}
         <Select
           label={intl.formatMessage(messages.review)}
           value={task.review ?? "none"}
@@ -612,7 +708,7 @@ function TaskFields({
             </SelectItem>
           ))}
         </Select>
-        {(task.readers ?? 1) > 1 && (
+        {multiReader && (
           <Select
             label={intl.formatMessage(messages.consensus)}
             description={intl.formatMessage(messages.consensusText)}
@@ -654,7 +750,7 @@ function TaskFields({
         >
           <FormattedMessage {...messages.autoAccept} />
         </Checkbox>
-        {(task.readers ?? 1) > 1 && (
+        {multiReader && (
           <Checkbox
             isSelected={task.independent !== false}
             onChange={(on) =>

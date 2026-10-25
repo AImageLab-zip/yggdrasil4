@@ -103,6 +103,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Tasks that only assigned members annotate: tick who annotates each one. Changes apply at once.",
   },
+  "guide.members.split": {
+    id: "guide.members.split",
+    defaultMessage:
+      "Tasks that split their items: how many items each annotator has, and how many they finished.",
+  },
   "guide.members.confirm": {
     id: "guide.members.confirm",
     defaultMessage:
@@ -650,6 +655,11 @@ const pageTours = defineMessages({
     id: "guide.setup.tasks.workflow",
     defaultMessage: "Readers per item, review and whether the task is required.",
   },
+  "guide.setup.tasks.split": {
+    id: "guide.setup.tasks.split",
+    defaultMessage:
+      "How items are split: everyone reads every item, a number of readers per item, one reader with a share read twice, or readers from the item's site. The seed fixes who reads what.",
+  },
   "guide.setup.tasks.assignment": {
     id: "guide.setup.tasks.assignment",
     defaultMessage:
@@ -681,6 +691,11 @@ const pageTours = defineMessages({
   "guide.setup.members.admins": {
     id: "guide.setup.members.admins",
     defaultMessage: "Invite a second admin: with one, the data is lost if that admin loses access.",
+  },
+  "guide.setup.members.split": {
+    id: "guide.setup.members.split",
+    defaultMessage:
+      "Split tasks: the share of the items each annotator would read, and the agreement statistics the design allows.",
   },
   "guide.setup.guides.intro": {
     id: "guide.setup.guides.intro",

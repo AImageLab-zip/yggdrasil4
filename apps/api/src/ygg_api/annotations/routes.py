@@ -15,7 +15,8 @@ set to its rule) is created by a reviewer from readers' annotations of one task 
 which `provenance.derivedFrom` names; any reviewer revises, submits or deletes it. A task whose
 manifest entry says `assignment: "assigned"` takes new annotations only from its assignees
 (`assignments`), and an `independent` task's opinions stay hidden from other annotators until
-they submit their own (`independence`).
+they submit their own (`independence`); a task with a `split` takes them on an item only from
+the readers its split gives the item (`split`, 403 `not-a-reader`).
 
 Processors' outputs (`proposal`, or `accepted` when the task auto-accepts) come through
 ``service.insert_processor_result``. An accepted annotation is final for its author.
@@ -34,7 +35,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import assignments, independence, service, tasks
+from ygg_api.annotations import assignments, independence, service, split, tasks
 from ygg_api.annotations.models import (
     Annotation,
     AnnotationRevision,
@@ -366,14 +367,22 @@ def _author_only(row: Annotation, auth: CurrentAuth, access: ProjectAccess) -> N
 
 
 async def _check_assigned(
-    db: AsyncSession, access: ProjectAccess, task_id: str, user_id: uuid.UUID
+    db: AsyncSession, access: ProjectAccess, task_id: str, target: Target, user_id: uuid.UUID
 ) -> None:
     project = access.project
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     task = tasks.tasks_of(document).get(task_id)
-    if task is not None and not await assignments.may_annotate(db, project.id, task, user_id):
+    if task is None:
+        return
+    if not await assignments.may_annotate(db, project.id, task, user_id):
         raise ProblemError(
             403, "not-assigned", "Only the members assigned to this task annotate it."
+        )
+    if split.split_of(task) is not None and not await split.is_reader(
+        db, project, task, target.id, user_id
+    ):
+        raise ProblemError(
+            403, "not-a-reader", "The task's split gives this item to other annotators."
         )
 
 
@@ -452,7 +461,7 @@ async def create_annotation(
         return await _out(db, found)
     task_id, version = tasks.parse_ref(body.task)
     if body.consensus is None:
-        await _check_assigned(db, access, task_id, auth.user.id)
+        await _check_assigned(db, access, task_id, body.target, auth.user.id)
     row, _ = await service.insert(
         db,
         _scope(access),

@@ -266,6 +266,8 @@ GATES: dict[str, GateSpec] = {
     "annotations_set_status": P.ANNOTATIONS_REVIEW,
     # Task assignments: members read them; admins set them, as part of the manifest.
     "annotations_list_assignments": P.PROJECT_READ,
+    # Item splits: how split tasks share their items among annotators (brought up to date first).
+    "annotations_list_splits": P.PROJECT_READ,
     "annotations_set_assignment": P.MANIFEST_EDIT,
     "processors_list_processors": P.PROJECT_READ,
     "processors_get_processor": P.PROJECT_READ,

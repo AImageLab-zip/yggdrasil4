@@ -1,12 +1,14 @@
 /**
  * Step 7, members (spec §8, §11 step 7): the members page's invite flow and table. The project
- * needs at least two admins holding its key; it becomes active once they do.
+ * needs at least two admins holding its key; it becomes active once they do. Split tasks show
+ * how their items would be shared among the annotators.
  */
 import { useQuery } from "@tanstack/react-query";
 import { defineMessage, defineMessages, FormattedMessage } from "react-intl";
 import { InviteDialog, MembersPanel } from "../pages/Members.tsx";
 import { membersQuery } from "../projects/members.ts";
 import { Notice, type WizardState } from "./parts.tsx";
+import { SplitPreview } from "./SplitPreview.tsx";
 
 const messages = defineMessages({
   why: {
@@ -52,6 +54,7 @@ export function MembersStep({ wizard }: { wizard: WizardState }) {
         )
       )}
       <MembersPanel project={project} />
+      <SplitPreview wizard={wizard} />
     </div>
   );
 }

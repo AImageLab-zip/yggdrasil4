@@ -6,7 +6,10 @@
  * reader's colour, and records the consensus the majority vote gives; it names its two inputs.
  * The export (the hosting server's worker) holds the two opinions and the consensus, the
  * consensus's document and table row naming its rule and inputs. Last, with the task made
- * `assigned`, the admin assigns an annotator on the Members page (sent at once).
+ * `assigned`, the admin assigns an annotator on the Members page (sent at once). Then the task
+ * splits its items (balanced, one reader each): the server gives each new patient one of the two
+ * annotators, the queue offers each only theirs, and the Members page lists the items per
+ * annotator.
  */
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -60,6 +63,7 @@ test.describe.configure({ mode: "serial" });
 
 let project: FreshProject;
 let patientId = "";
+let siteId = "";
 let first: Account;
 let second: Account;
 
@@ -67,8 +71,8 @@ test.beforeAll(async () => {
   test.setTimeout(120_000);
   const created = await FreshProject.createActive("readers", MANIFEST, ["Modena"]);
   project = created.project;
-  const site = created.sites.get("Modena") ?? "";
-  ({ patient: patientId } = await project.createSeries(site, "READ-001", "ct", "ygg.volume@1"));
+  siteId = created.sites.get("Modena") ?? "";
+  ({ patient: patientId } = await project.createSeries(siteId, "READ-001", "ct", "ygg.volume@1"));
   first = await Account.create(uniqueEmail("reader-1"));
   second = await Account.create(uniqueEmail("reader-2"));
   await project.admit(first, "annotator");
@@ -294,5 +298,54 @@ test("an admin assigns a task's annotators on the Members page", async ({ browse
     "reading the queue",
   );
   expect(next.item).toBeNull();
+  await page.context().close();
+});
+
+test("a split task gives each item its reader, listed on the Members page", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const split = JSON.parse(MANIFEST);
+  split.manifestVersion = 3;
+  split.tasks[0].readers = 1;
+  split.tasks[0].split = { design: "balanced", seed: 3 };
+  await project.publish(JSON.stringify(split), 3);
+  for (const pseudonym of ["READ-002", "READ-003", "READ-004"]) {
+    await project.createSeries(siteId, pseudonym, "ct", "ygg.volume@1");
+  }
+
+  // The queue offers each annotator only their own items, never the same one.
+  const queue = async (account: Account): Promise<string[]> => {
+    const found: string[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const next = ok(
+        await account.session.api.GET("/v1/projects/{project_id}/annotations/next", {
+          params: { path: { project_id: project.id }, query: after ? { after } : {} },
+        }),
+        "reading the queue",
+      );
+      if (!next.item) return found;
+      found.push(next.item.target.id);
+      after = next.item.after;
+    }
+  };
+  const mine = await queue(first);
+  const theirs = await queue(second);
+  expect(mine.length + theirs.length).toBe(3);
+  expect(mine.filter((item) => theirs.includes(item))).toEqual([]);
+
+  const page = await (await browser.newContext()).newPage();
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-members"]').click();
+  const loads = page.locator('[data-guide="split-loads"][data-task="grade"]');
+  await expect(loads).toBeVisible({ timeout: 30_000 });
+  // READ-001 keeps both readers, who had answered it; the three new items are shared.
+  await expect(loads.getByRole("listitem")).toHaveCount(2);
+  for (const reader of [first, second]) {
+    const email = reader.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(loads.getByText(new RegExp(`^${email}: [23] items, 1 done$`))).toBeVisible();
+  }
+  await expectNoViolations(page);
   await page.context().close();
 });

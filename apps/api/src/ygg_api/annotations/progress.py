@@ -10,6 +10,10 @@ with a show-if condition are left out: their conditions read encrypted answers, 
 know whether they apply. A task only assigned members annotate (`assignment: "assigned"`) is
 offered to them alone. Consensus annotations are no reader's: no count includes them.
 
+**Split tasks** (manifest `split`, `ygg_api.annotations.split`) give each item its own readers:
+the queue offers an item of such a task only to them, and progress counts it complete once each
+of them submitted (or had accepted) an annotation of it.
+
 **Region-level tasks** annotate what a reader draws: a required one is open work on each
 of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
 the queue offers the target that annotation is on (its series or image). Their progress counts
@@ -29,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.types import Uuid
 
-from ygg_api.annotations import assignments, tasks
+from ygg_api.annotations import assignments, split, tasks
 from ygg_api.annotations.models import Annotation, AnnotationStatus, TargetKind
 from ygg_api.annotations.service import Scope, Target, in_scope
 from ygg_api.auth.sessions import CurrentAuth
@@ -257,7 +261,10 @@ async def progress(
         if task["level"] == "region" and targets is not None:
             # Answers on annotations that count: not on a processor's proposal.
             done = done.where(Annotation.target_id.in_(select(targets.subquery().c.target)))
-        completed = int(await db.scalar(select(func.count()).select_from(done.subquery())) or 0)
+        if split.split_of(task) is not None and targets is not None:
+            completed = await _split_completed(db, project, task, targets)
+        else:
+            completed = int(await db.scalar(select(func.count()).select_from(done.subquery())) or 0)
         result.append(
             TaskProgress(
                 task=task["id"],
@@ -271,6 +278,39 @@ async def progress(
             )
         )
     return Progress(manifest_version=project.manifest_version, tasks=result)
+
+
+async def _split_completed(
+    db: AsyncSession, project: Project, task: tasks.Json, targets: Select[Any]
+) -> int:
+    """Items of a split task in ``targets`` whose every reader submitted (or had accepted) an
+    annotation of it, as the stored split has it."""
+    live = targets.subquery()
+    reader = split.ItemAssignment
+    did = (
+        exists()
+        .where(
+            Annotation.project_id == reader.project_id,
+            Annotation.task_id == reader.task_id,
+            Annotation.target_id == reader.target_id,
+            Annotation.author_user_id == reader.user_id,
+            Annotation.deleted_at.is_(None),
+            Annotation.consensus.is_(None),
+            Annotation.status.in_(DONE),
+        )
+        .correlate(reader)
+    )
+    per_item = (
+        select(reader.target_id)
+        .where(
+            reader.project_id == project.id,
+            reader.task_id == task["id"],
+            reader.target_id.in_(select(live.c.target)),
+        )
+        .group_by(reader.target_id)
+        .having(func.count() == func.count().filter(did))
+    )
+    return int(await db.scalar(select(func.count()).select_from(per_item.subquery())) or 0)
 
 
 # --- Queue ------------------------------------------------------------------------------------
@@ -324,6 +364,7 @@ async def next_item(
         if best is None or found_key < best[0]:
             best = (found_key, kind, on)
 
+    await split.ensure_all(db, project, document)
     assigned: set[str] = set()
     for task in tasks.tasks_of(document).values():
         if assignments.assigned_task(task) and await assignments.may_annotate(
@@ -358,9 +399,20 @@ async def next_item(
             .scalar_subquery()
         )
         query = select(candidates.c.target, *key).where(
-            ~exists().where(on_target, Annotation.author_user_id == user_id),
-            readers < int(task.get("readers", 1)),
+            ~exists().where(on_target, Annotation.author_user_id == user_id)
         )
+        if split.split_of(task) is not None:
+            # The split names the item's readers: the caller must be one of them.
+            query = query.where(
+                exists().where(
+                    split.ItemAssignment.project_id == project.id,
+                    split.ItemAssignment.task_id == task["id"],
+                    split.ItemAssignment.target_id == candidates.c.target,
+                    split.ItemAssignment.user_id == user_id,
+                )
+            )
+        else:
+            query = query.where(readers < int(task.get("readers", 1)))
         if after is not None:
             query = query.where(tuple_(*key) > tuple_(*after))
         found = (await db.execute(query.order_by(*key).limit(1))).one_or_none()
@@ -439,4 +491,6 @@ async def get_next(
     """The next target the caller should annotate, in queue order."""
     key = _decode_after(after) if after is not None else None
     item = await next_item(db, access.project, access.site_scope, auth.user.id, key)
+    # `next_item` brings split tasks up to date first (`split.ensure`).
+    await db.commit()
     return Next(item=item)
