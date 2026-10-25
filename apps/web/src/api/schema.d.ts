@@ -1930,13 +1930,46 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Sessions
+         * @description An item's history: the sessions whose revisions touched the annotations on it (of the
+         *     patient, and of the study and series named; without one, none of that level), newest first,
+         *     with what each changed. Members who annotate see their own sessions; admins and viewers
+         *     everyone's. Only the annotations the caller may see count (site, independence).
+         */
+        get: operations["annotations_list_sessions"];
         put?: never;
         /**
          * Start Session
          * @description Start an annotation session (entering annotation mode); a retry returns it (200).
          */
         post: operations["annotations_start_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotation-sessions/{session_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Session
+         * @description Delete an ended session of one's own: the first call flags it discarded and lists the
+         *     annotations still at their state from it (`remaining`), which the client then reverts to
+         *     their state before it (a revision naming it in `reverts`, or deleting one the session
+         *     created); a call once none remains deletes the masks only the session's revisions name.
+         *     Refused while the session is open (409 `session-open`) and, before it is flagged, when an
+         *     annotation it touched was revised since (409 `session-superseded`): a later session's work
+         *     is deleted first.
+         */
+        post: operations["annotations_discard_session"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4127,6 +4160,11 @@ export interface components {
             patientId: string;
             payload: components["schemas"]["Payload"];
             provenance: components["schemas"]["Provenance"];
+            /**
+             * Reverts
+             * @description The discarded annotation session whose work the revision reverts; absent otherwise.
+             */
+            reverts?: string | null;
             /** Revision */
             revision: number;
             /** Seriesid */
@@ -4474,7 +4512,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5011,6 +5049,51 @@ export interface components {
             method: components["schemas"]["SignInMethod"];
             /** Useragent */
             userAgent: string | null;
+        };
+        /** DiscardOut */
+        DiscardOut: {
+            /** Activeseconds */
+            activeSeconds: number;
+            /**
+             * Discardedat
+             * @description When its member deleted it ("Delete this session"): its work was reverted.
+             */
+            discardedAt: string | null;
+            /** Endedat */
+            endedAt: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Items
+             * @description How many items its revisions touched, counted when it ends.
+             */
+            items: number;
+            /**
+             * Lastseenat
+             * Format: date-time
+             */
+            lastSeenAt: string;
+            /**
+             * Remaining
+             * @description The live annotations still at their state from the session, which the client reverts
+             *     before it calls again (a revision naming the session in `reverts`, with the state of revision
+             *     `before`, or, without one, deleting the annotation); once none remains, the session's masks
+             *     are deleted.
+             */
+            remaining: components["schemas"]["Remaining"][];
+            /**
+             * Startedat
+             * Format: date-time
+             */
+            startedAt: string;
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
         };
         /** Download */
         Download: {
@@ -8157,6 +8240,19 @@ export interface components {
              */
             token: string;
         };
+        /** Remaining */
+        Remaining: {
+            /**
+             * Annotationid
+             * Format: uuid
+             */
+            annotationId: string;
+            /**
+             * Before
+             * @description The revision with its state before the session (none: the session created it).
+             */
+            before: number | null;
+        };
         /** Removal */
         Removal: {
             /** @description The `removal` record: a member's user ID or a pending invitation's ID. */
@@ -8261,6 +8357,12 @@ export interface components {
             payload: components["schemas"]["Payload"];
             provenance?: components["schemas"]["ProvenanceIn"];
             /**
+             * Reverts
+             * @description A discarded annotation session of the caller's whose work this revision reverts: it puts
+             *     back the annotation's state from before that session (`annotation-sessions/{id}/discard`).
+             */
+            reverts?: string | null;
+            /**
              * Revision
              * @description The number of the new revision: the current one plus one.
              */
@@ -8297,6 +8399,11 @@ export interface components {
             modified: string;
             payload: components["schemas"]["Payload"];
             provenance: components["schemas"]["Provenance"];
+            /**
+             * Reverts
+             * @description The discarded annotation session whose work the revision reverts; absent otherwise.
+             */
+            reverts?: string | null;
             /** Revision */
             revision: number;
             /**
@@ -8543,10 +8650,103 @@ export interface components {
              */
             activeSeconds: number;
         };
+        /**
+         * SessionChange
+         * @description One annotation a session wrote revisions of.
+         */
+        SessionChange: {
+            /**
+             * Annotationid
+             * Format: uuid
+             */
+            annotationId: string;
+            /**
+             * Current
+             * @description Its revision now.
+             */
+            current: number;
+            /**
+             * First
+             * @description Its first revision written in the session: the state before it is revision `first - 1`
+             *     (none when `first` is 1, the session created it).
+             */
+            first: number;
+            /**
+             * Last
+             * @description Its last revision written in the session: the session's final state.
+             */
+            last: number;
+            /**
+             * Standing
+             * @description Where it stands now: still at its state from the session (`current`, though later
+             *     revisions of deleted sessions, or reverting them, may follow), `reverted` (the session was
+             *     deleted), `superseded` (revised since) or `deleted`.
+             * @enum {string}
+             */
+            standing: "current" | "reverted" | "superseded" | "deleted";
+            /**
+             * Targetid
+             * Format: uuid
+             */
+            targetId: string;
+            targetKind: components["schemas"]["TargetKind"];
+            /**
+             * Task
+             * @description The task's ID.
+             */
+            task: string;
+        };
+        /** SessionHistory */
+        SessionHistory: {
+            /** Activeseconds */
+            activeSeconds: number;
+            /**
+             * Changes
+             * @description The annotations of the item it wrote revisions of (those the caller may see).
+             */
+            changes: components["schemas"]["SessionChange"][];
+            /**
+             * Discardedat
+             * @description When its member deleted it ("Delete this session"): its work was reverted.
+             */
+            discardedAt: string | null;
+            /** Endedat */
+            endedAt: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Items
+             * @description How many items its revisions touched, counted when it ends.
+             */
+            items: number;
+            /**
+             * Lastseenat
+             * Format: date-time
+             */
+            lastSeenAt: string;
+            /**
+             * Startedat
+             * Format: date-time
+             */
+            startedAt: string;
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
+        };
         /** SessionOut */
         SessionOut: {
             /** Activeseconds */
             activeSeconds: number;
+            /**
+             * Discardedat
+             * @description When its member deleted it ("Delete this session"): its work was reverted.
+             */
+            discardedAt: string | null;
             /** Endedat */
             endedAt: string | null;
             /**
@@ -13696,6 +13896,50 @@ export interface operations {
             };
         };
     };
+    annotations_list_sessions: {
+        parameters: {
+            query: {
+                patientId: string;
+                studyId?: string | null;
+                seriesId?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionHistory"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     annotations_start_session: {
         parameters: {
             query?: never;
@@ -13725,6 +13969,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_discard_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscardOut"];
                 };
             };
             /** @description Client error */

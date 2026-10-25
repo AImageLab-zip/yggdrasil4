@@ -125,6 +125,9 @@ class RevisionIn(ApiModel):
     assets: References = Field(default_factory=list)
     session: uuid.UUID | None = None
     """The caller's annotation session it is written in (`annotation-sessions`)."""
+    reverts: uuid.UUID | None = None
+    """A discarded annotation session of the caller's whose work this revision reverts: it puts
+    back the annotation's state from before that session (`annotation-sessions/{id}/discard`)."""
 
 
 class StatusIn(ApiModel):
@@ -189,6 +192,8 @@ class _Revision(ApiModel):
     assets: list[uuid.UUID]
     session: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
     """The member's annotation session the revision was written in; absent outside one."""
+    reverts: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
+    """The discarded annotation session whose work the revision reverts; absent otherwise."""
 
 
 class RevisionOut(_Revision):
@@ -274,6 +279,7 @@ def _revision_fields(row: Annotation, revision: AnnotationRevision) -> dict[str,
         "payload": Payload.of(revision),
         "assets": list(revision.assets),
         "session": revision.session_id,
+        "reverts": revision.reverts_session_id,
     }
 
 
@@ -331,7 +337,9 @@ def _scope(access: ProjectAccess) -> Scope:
     return Scope(access.project, access.site_scope)
 
 
-def _content(body: AnnotationIn | RevisionIn, task_version: int) -> Content:
+def _content(
+    body: AnnotationIn | RevisionIn, task_version: int, reverts: uuid.UUID | None = None
+) -> Content:
     return Content(
         task_version=task_version,
         status=body.status,
@@ -340,6 +348,7 @@ def _content(body: AnnotationIn | RevisionIn, task_version: int) -> Content:
         assets=body.assets,
         derived_from=body.provenance.derived_from,
         session_id=body.session,
+        reverts_session_id=reverts,
     )
 
 
@@ -537,6 +546,7 @@ async def revise_annotation(
         raise ProblemError(422, "task-mismatch", f"The annotation belongs to task {row.task_id!r}.")
     scope = _scope(access)
     session = await sessions.check_for_write(db, access, auth.user.id, body.session)
+    reverts = await sessions.check_revert(db, access, auth.user.id, body.reverts)
     check_current(access.project, body.payload.epoch)
     target = Target(kind=row.target_kind, id=row.target_id)
     placement = await service.locate(db, scope, target)
@@ -560,7 +570,7 @@ async def revise_annotation(
         derived_from=body.provenance.derived_from,
         payload=body.payload,
     )
-    content = _content(body, version)
+    content = _content(body, version, reverts)
     db.add(service.revision_row(row, body.revision, content, Author(user_id=auth.user.id)))
     row.revision = body.revision
     row.status = content.status

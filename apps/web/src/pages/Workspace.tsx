@@ -28,7 +28,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
+import { type NextItem, type OpenedAnnotation, patientAnnotationsQuery } from "../annotate/api.ts";
 import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
@@ -521,6 +521,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   );
   const { session, sync, recorder } = useAnnotationSession(project.id, userId);
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
+  // A session of the item's history previewed in the viewer (view mode only).
+  const [preview, setPreview] = useState<{
+    readonly id: string;
+    readonly states: readonly OpenedAnnotation[];
+  } | null>(null);
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
   const onScreen = asset ?? item;
@@ -532,6 +537,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // Annotation mode (spec §12): readers who may annotate change answers only in it.
   const annotating = canWrite && urlMode === "annotate";
   const mode: PanelMode = annotating ? "annotate" : panelMode;
+  useEffect(() => setPreview(null), [item, annotating, mode]);
+  const previewed = preview?.states;
   // A picture's calibration changes every reader's measurements: uploaders and admins set it.
   const canCalibrate = project.status === "active" && permissions.includes("data.upload");
   // The guide covers the zones and the tasks on screen, in the project's own words.
@@ -591,6 +598,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     seriesId: series?.id,
     image: series ? asset : undefined,
     onImage,
+    preview: previewed,
     undo,
     path: openPath,
     calibration: (assetId, frame) => calibrationOf(series?.meta, assetId, frame),
@@ -655,6 +663,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     image: series ? asset : undefined,
     undo,
     media,
+    preview: previewed,
   });
   // Smart segment: an interactive processor as a segmentation tool on the open series' tasks.
   const assist = useAiAssist({
@@ -906,6 +915,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         labelmaps={labelmaps}
                         media={media}
                         signal={signals.services}
+                        previewing={preview?.id ?? null}
+                        onPreview={(id, states) => setPreview(id ? { id, states } : null)}
                       />
                     }
                     // Cleared on another item, or, in annotation mode, when the session ends.

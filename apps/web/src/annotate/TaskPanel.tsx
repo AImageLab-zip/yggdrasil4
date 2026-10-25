@@ -46,6 +46,7 @@ import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
+import { HistorySection } from "./HistorySection.tsx";
 import {
   HOLE_KEY,
   INTERPOLATE_KEY,
@@ -210,6 +211,10 @@ export interface TaskPanelProps {
   media?: MediaServices;
   /** The open series' waveform viewer, for signal tasks. */
   signal?: SignalServices;
+  /** The session of the item's history previewed in the viewer, if one is. */
+  previewing?: string | null;
+  /** Shows a session's final state in the viewer (`HistorySection`; null: none). */
+  onPreview?: (id: string | null, states: readonly OpenedAnnotation[]) => void;
 }
 
 /** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
@@ -279,6 +284,8 @@ export function TaskPanel({
   labelmaps,
   media,
   signal,
+  previewing = null,
+  onPreview,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -1116,6 +1123,22 @@ export function TaskPanel({
           )}
         </div>
         <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
+        {onPreview && manifest && patientId && ready && !annotating && mode === "annotate" && (
+          <HistorySection
+            projectId={project.id}
+            userId={userId}
+            item={{ patientId, studyId: opened.study?.id, seriesId: series?.id }}
+            session={session}
+            canWrite={canWrite}
+            canSeeMembers={permissions.includes("usage.read")}
+            taskName={(taskId) => {
+              const task = manifest.tasks.find((each) => each.id === taskId);
+              return task ? nameOf(task.name, placeholder) : taskId;
+            }}
+            previewing={previewing}
+            onPreview={onPreview}
+          />
+        )}
       </div>
     </AnnotationServicesContext.Provider>
   );

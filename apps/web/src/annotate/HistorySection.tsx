@@ -1,0 +1,290 @@
+/**
+ * The item's history in the task panel (view mode; spec §12): the annotation sessions that
+ * changed its annotations, newest first, with who, when, how long and what. Any session's final
+ * state can be previewed in the viewer; a member restores one of their own sessions, or deletes
+ * one that has ended (its work reverted on every item it touched, its masks deleted).
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Dialog, Modal } from "@yggdrasil/ui";
+import { type ReactNode, useState } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { membersQuery } from "../projects/members.ts";
+import type { OpenedAnnotation } from "./api.ts";
+import {
+  apiHistoryIo,
+  deletable,
+  deleteSession,
+  type HistoryItem,
+  previewOf,
+  refreshHistory,
+  restorable,
+  restoreSession,
+  type SessionHistory,
+  sessionHistoryQuery,
+  sessionState,
+} from "./history.ts";
+import type { AnnotationSession } from "./session.ts";
+
+const messages = defineMessages({
+  title: { id: "history.title", defaultMessage: "History" },
+  loading: { id: "history.loading", defaultMessage: "Loading the history…" },
+  empty: { id: "history.empty", defaultMessage: "No annotation sessions changed this item yet." },
+  you: { id: "history.you", defaultMessage: "You" },
+  someone: { id: "history.someone", defaultMessage: "Another member" },
+  open: { id: "history.open", defaultMessage: "In progress" },
+  discarded: { id: "history.discarded", defaultMessage: "Deleted" },
+  preview: { id: "history.preview", defaultMessage: "Preview" },
+  hidePreview: { id: "history.hidePreview", defaultMessage: "Hide preview" },
+  previewNote: {
+    id: "history.previewNote",
+    defaultMessage: "The viewer shows this session's masks and shapes as they were at its end.",
+  },
+  restore: { id: "history.restore", defaultMessage: "Restore" },
+  delete: { id: "history.delete", defaultMessage: "Delete this session" },
+  deleteTitle: { id: "history.deleteTitle", defaultMessage: "Delete this session?" },
+  deleteText: {
+    id: "history.deleteText",
+    defaultMessage:
+      "Every annotation it changed, on every item, goes back to its state before the session; the ones it created are deleted, and so are its masks. The session stays in the history, marked deleted.",
+  },
+  keep: { id: "history.keep", defaultMessage: "Keep it" },
+  superseded: {
+    id: "history.superseded",
+    defaultMessage: "Changed again since: delete the later sessions first.",
+  },
+});
+const activeTime = defineMessage<{ minutes: number }>({
+  id: "history.active",
+  defaultMessage: "{minutes, plural, one {# minute} other {# minutes}} active",
+});
+const changed = defineMessage<{ count: number; tasks: string }>({
+  id: "history.changed",
+  defaultMessage: "{count, plural, one {# annotation} other {# annotations}}: {tasks}",
+});
+
+export interface HistorySectionProps {
+  readonly projectId: string;
+  readonly userId: string;
+  readonly item: HistoryItem;
+  readonly session: AnnotationSession;
+  /** Whether the member may change annotations here (restore, delete their sessions). */
+  readonly canWrite: boolean;
+  /** Whether the member sees members' emails (`usage.read`). */
+  readonly canSeeMembers: boolean;
+  readonly taskName: (taskId: string) => string;
+  /** The session previewed, if one is. */
+  readonly previewing: string | null;
+  /** Shows a session's final state in the viewer (null: none). */
+  readonly onPreview: (id: string | null, states: readonly OpenedAnnotation[]) => void;
+}
+
+export function HistorySection({
+  projectId,
+  userId,
+  item,
+  session,
+  canWrite,
+  canSeeMembers,
+  taskName,
+  previewing,
+  onPreview,
+}: HistorySectionProps) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const history = useQuery(sessionHistoryQuery(projectId, item, userId));
+  const members = useQuery({ ...membersQuery(projectId), enabled: canSeeMembers });
+  const [deleting, setDeleting] = useState<SessionHistory | null>(null);
+  const io = apiHistoryIo(queryClient, projectId);
+  const done = async (ids: readonly string[]) => {
+    session.forget(ids);
+    onPreview(null, []);
+    await refreshHistory(queryClient, projectId, item);
+  };
+  const preview = useMutation({
+    mutationFn: async (entry: SessionHistory) => (await sessionState(io, entry)).map(previewOf),
+    onSuccess: (states, entry) => onPreview(entry.id, states),
+  });
+  const restore = useMutation({
+    mutationFn: (entry: SessionHistory) => restoreSession(io, entry),
+    onSettled: (ids) => done(ids ?? []),
+  });
+  const remove = useMutation({
+    mutationFn: (entry: SessionHistory) => deleteSession(io, entry.id),
+    onSuccess: async (ids) => {
+      setDeleting(null);
+      await done(ids);
+    },
+    // Partly done: what was written shows; deleting again finishes it.
+    onError: () => void refreshHistory(queryClient, projectId, item),
+  });
+
+  const who = (entry: SessionHistory) => {
+    if (entry.userId === userId) return intl.formatMessage(messages.you);
+    return (
+      members.data?.find((member) => member.userId === entry.userId)?.email ??
+      intl.formatMessage(messages.someone)
+    );
+  };
+  const failure = preview.error ?? restore.error;
+
+  let list: ReactNode;
+  if (history.isError) {
+    list = (
+      <p role="alert" className="text-sm text-error-fg">
+        {errorMessage(intl, history.error)}
+      </p>
+    );
+  } else if (!history.data) {
+    list = (
+      <p role="status" className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.loading} />
+      </p>
+    );
+  } else if (history.data.length === 0) {
+    list = (
+      <p className="text-sm text-fg-muted" data-guide="history-empty">
+        <FormattedMessage {...messages.empty} />
+      </p>
+    );
+  } else {
+    list = (
+      <ul className="flex flex-col gap-2" data-guide="history-sessions">
+        {history.data.map((entry) => {
+          const own = entry.userId === userId;
+          const tasks = [...new Set(entry.changes.map((change) => taskName(change.task)))];
+          const shown = previewing === entry.id;
+          const busy = restore.isPending || remove.isPending || preview.isPending;
+          const superseded =
+            own &&
+            entry.endedAt !== null &&
+            entry.discardedAt === null &&
+            entry.changes.some((change) => change.standing === "superseded");
+          return (
+            <li
+              key={entry.id}
+              className="flex flex-col gap-1 rounded-control border border-line p-2 text-sm"
+              data-guide="history-session"
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium">{who(entry)}</span>
+                <span className="text-fg-muted">
+                  {intl.formatDate(entry.startedAt, { dateStyle: "medium", timeStyle: "short" })}
+                </span>
+                {entry.endedAt === null && (
+                  <Badge tone="info">
+                    <FormattedMessage {...messages.open} />
+                  </Badge>
+                )}
+                {entry.discardedAt !== null && (
+                  <Badge tone="ash" data-guide="history-discarded">
+                    <FormattedMessage {...messages.discarded} />
+                  </Badge>
+                )}
+              </div>
+              <p className="text-fg-muted">
+                {intl.formatMessage(activeTime, {
+                  minutes: Math.max(1, Math.round(entry.activeSeconds / 60)),
+                })}
+                {" · "}
+                {intl.formatMessage(changed, {
+                  count: entry.changes.length,
+                  tasks: intl.formatList(tasks),
+                })}
+              </p>
+              {superseded && (
+                <p className="text-xs text-fg-muted">
+                  <FormattedMessage {...messages.superseded} />
+                </p>
+              )}
+              {entry.discardedAt === null && (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="ghost"
+                    className="px-2 text-xs"
+                    isDisabled={busy}
+                    isPending={preview.isPending && preview.variables?.id === entry.id}
+                    onPress={() => (shown ? onPreview(null, []) : preview.mutate(entry))}
+                    data-guide="history-preview"
+                  >
+                    <FormattedMessage {...(shown ? messages.hidePreview : messages.preview)} />
+                  </Button>
+                  {own && canWrite && restorable(entry) && (
+                    <Button
+                      variant="secondary"
+                      className="px-2 text-xs"
+                      isDisabled={busy}
+                      isPending={restore.isPending && restore.variables?.id === entry.id}
+                      onPress={() => restore.mutate(entry)}
+                      data-guide="history-restore"
+                    >
+                      <FormattedMessage {...messages.restore} />
+                    </Button>
+                  )}
+                  {own && canWrite && deletable(entry) && (
+                    <Button
+                      variant="danger"
+                      className="px-2 text-xs"
+                      isDisabled={busy}
+                      onPress={() => {
+                        remove.reset();
+                        setDeleting(entry);
+                      }}
+                      data-guide="history-delete"
+                    >
+                      <FormattedMessage {...messages.delete} />
+                    </Button>
+                  )}
+                </div>
+              )}
+              {shown && (
+                <p className="text-xs text-fg-muted">
+                  <FormattedMessage {...messages.previewNote} />
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <section className="flex flex-col gap-2 border-t border-line pt-3" data-guide="history">
+      <h3 className="text-sm font-semibold">
+        <FormattedMessage {...messages.title} />
+      </h3>
+      {failure && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, failure)}
+        </p>
+      )}
+      {list}
+      {deleting && (
+        <Modal isOpen onOpenChange={(open) => !open && setDeleting(null)}>
+          <Dialog title={intl.formatMessage(messages.deleteTitle)} role="alertdialog">
+            <p className="text-sm">{intl.formatMessage(messages.deleteText)}</p>
+            {remove.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, remove.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={() => setDeleting(null)}>
+                <FormattedMessage {...messages.keep} />
+              </Button>
+              <Button
+                variant="danger"
+                onPress={() => remove.mutate(deleting)}
+                isPending={remove.isPending}
+                data-guide="history-delete-confirm"
+              >
+                <FormattedMessage {...messages.delete} />
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
+      )}
+    </section>
+  );
+}

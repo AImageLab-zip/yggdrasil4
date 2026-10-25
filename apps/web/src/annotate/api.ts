@@ -317,6 +317,8 @@ export interface WriteInput {
   readonly frame?: number;
   /** The reader's annotation session it is written in (`recorder.ts`), while there is one. */
   readonly session?: string;
+  /** A deleted annotation session of the reader's whose work this revision reverts (`history.ts`). */
+  readonly reverts?: string;
   /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
   readonly keepalive?: boolean;
 }
@@ -374,6 +376,7 @@ export async function reviseAnnotation(
           payload: await sealPayload(projectId, input, input.revision),
           assets: [...(input.assets ?? [])],
           ...(input.session && { session: input.session }),
+          ...(input.reverts && { reverts: input.reverts }),
         },
       }),
     ),

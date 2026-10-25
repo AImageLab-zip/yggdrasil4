@@ -422,6 +422,25 @@ describe("annotation payloads", () => {
     ]);
   });
 
+  it("opens a past revision asked for by number, outside the revision floors", async () => {
+    const project = await keyedProject();
+    const id = uuidv7();
+    const first = derived(project, id, { revision: 1 });
+    const third = derived(project, id, { revision: 3 });
+    const { keys, projectId } = project;
+    expect(await keys.openAnnotations(projectId, [third])).toMatchObject([{ revision: 3 }]);
+    // As current, revision 1 is a rollback; asked for as revision 1 (history), it opens.
+    expect(await keys.openAnnotations(projectId, [first])).toMatchObject([{ error: "rejected" }]);
+    expect(await keys.openAnnotationRevisions(projectId, [first])).toMatchObject([
+      { revision: 1, payload: PAYLOAD },
+    ]);
+    // Still bound to its number, and the floor stays.
+    expect(
+      await keys.openAnnotationRevisions(projectId, [{ ...first, revision: 2 }]),
+    ).toMatchObject([{ error: "authentication-failed" }]);
+    expect(await keys.openAnnotations(projectId, [first])).toMatchObject([{ error: "rejected" }]);
+  });
+
   /** A payload as a processor writes it (YGG1 1.1): version 2, sealed to `pk_e`, signed. */
   async function processorPayload(
     project: Keyed,

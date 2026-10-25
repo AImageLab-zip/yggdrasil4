@@ -1447,6 +1447,19 @@
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
           },
+          "reverts": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The discarded annotation session whose work the revision reverts; absent otherwise.",
+            "title": "Reverts"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -2244,6 +2257,7 @@
           "annotation.migrate",
           "annotation-session.start",
           "annotation-session.end",
+          "annotation-session.discard",
           "task.assign",
           "processor.register",
           "processor.wrap",
@@ -3363,6 +3377,86 @@
           "current"
         ],
         "title": "DeviceSession",
+        "type": "object"
+      },
+      "DiscardOut": {
+        "additionalProperties": false,
+        "properties": {
+          "activeSeconds": {
+            "title": "Activeseconds",
+            "type": "integer"
+          },
+          "discardedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its member deleted it (\"Delete this session\"): its work was reverted.",
+            "title": "Discardedat"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "description": "How many items its revisions touched, counted when it ends.",
+            "title": "Items",
+            "type": "integer"
+          },
+          "lastSeenAt": {
+            "format": "date-time",
+            "title": "Lastseenat",
+            "type": "string"
+          },
+          "remaining": {
+            "description": "The live annotations still at their state from the session, which the client reverts\nbefore it calls again (a revision naming the session in `reverts`, with the state of revision\n`before`, or, without one, deleting the annotation); once none remains, the session's masks\nare deleted.",
+            "items": {
+              "$ref": "#/components/schemas/Remaining"
+            },
+            "title": "Remaining",
+            "type": "array"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "title": "Startedat",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "startedAt",
+          "lastSeenAt",
+          "endedAt",
+          "activeSeconds",
+          "items",
+          "discardedAt",
+          "remaining"
+        ],
+        "title": "DiscardOut",
         "type": "object"
       },
       "Download": {
@@ -9599,6 +9693,34 @@
         "title": "RegistrationResponse",
         "type": "object"
       },
+      "Remaining": {
+        "additionalProperties": false,
+        "properties": {
+          "annotationId": {
+            "format": "uuid",
+            "title": "Annotationid",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision with its state before the session (none: the session created it).",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "annotationId",
+          "before"
+        ],
+        "title": "Remaining",
+        "type": "object"
+      },
       "Removal": {
         "additionalProperties": false,
         "properties": {
@@ -9837,6 +9959,19 @@
           "provenance": {
             "$ref": "#/components/schemas/ProvenanceIn"
           },
+          "reverts": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A discarded annotation session of the caller's whose work this revision reverts: it puts\nback the annotation's state from before that session (`annotation-sessions/{id}/discard`).",
+            "title": "Reverts"
+          },
           "revision": {
             "description": "The number of the new revision: the current one plus one.",
             "maximum": 2147483647.0,
@@ -9904,6 +10039,19 @@
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
+          },
+          "reverts": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The discarded annotation session whose work the revision reverts; absent otherwise.",
+            "title": "Reverts"
           },
           "revision": {
             "title": "Revision",
@@ -10427,12 +10575,95 @@
         "title": "SessionBeat",
         "type": "object"
       },
-      "SessionOut": {
+      "SessionChange": {
+        "additionalProperties": false,
+        "description": "One annotation a session wrote revisions of.",
+        "properties": {
+          "annotationId": {
+            "format": "uuid",
+            "title": "Annotationid",
+            "type": "string"
+          },
+          "current": {
+            "description": "Its revision now.",
+            "title": "Current",
+            "type": "integer"
+          },
+          "first": {
+            "description": "Its first revision written in the session: the state before it is revision `first - 1`\n(none when `first` is 1, the session created it).",
+            "title": "First",
+            "type": "integer"
+          },
+          "last": {
+            "description": "Its last revision written in the session: the session's final state.",
+            "title": "Last",
+            "type": "integer"
+          },
+          "standing": {
+            "description": "Where it stands now: still at its state from the session (`current`, though later\nrevisions of deleted sessions, or reverting them, may follow), `reverted` (the session was\ndeleted), `superseded` (revised since) or `deleted`.",
+            "enum": [
+              "current",
+              "reverted",
+              "superseded",
+              "deleted"
+            ],
+            "title": "Standing",
+            "type": "string"
+          },
+          "targetId": {
+            "format": "uuid",
+            "title": "Targetid",
+            "type": "string"
+          },
+          "targetKind": {
+            "$ref": "#/components/schemas/TargetKind"
+          },
+          "task": {
+            "description": "The task's ID.",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "annotationId",
+          "task",
+          "targetKind",
+          "targetId",
+          "first",
+          "last",
+          "current",
+          "standing"
+        ],
+        "title": "SessionChange",
+        "type": "object"
+      },
+      "SessionHistory": {
         "additionalProperties": false,
         "properties": {
           "activeSeconds": {
             "title": "Activeseconds",
             "type": "integer"
+          },
+          "changes": {
+            "description": "The annotations of the item it wrote revisions of (those the caller may see).",
+            "items": {
+              "$ref": "#/components/schemas/SessionChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "discardedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its member deleted it (\"Delete this session\"): its work was reverted.",
+            "title": "Discardedat"
           },
           "endedAt": {
             "anyOf": [
@@ -10479,7 +10710,80 @@
           "lastSeenAt",
           "endedAt",
           "activeSeconds",
-          "items"
+          "items",
+          "discardedAt",
+          "changes"
+        ],
+        "title": "SessionHistory",
+        "type": "object"
+      },
+      "SessionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "activeSeconds": {
+            "title": "Activeseconds",
+            "type": "integer"
+          },
+          "discardedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its member deleted it (\"Delete this session\"): its work was reverted.",
+            "title": "Discardedat"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "description": "How many items its revisions touched, counted when it ends.",
+            "title": "Items",
+            "type": "integer"
+          },
+          "lastSeenAt": {
+            "format": "date-time",
+            "title": "Lastseenat",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "title": "Startedat",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "startedAt",
+          "lastSeenAt",
+          "endedAt",
+          "activeSeconds",
+          "items",
+          "discardedAt"
         ],
         "title": "SessionOut",
         "type": "object"
@@ -18608,6 +18912,106 @@
       }
     },
     "/v1/projects/{project_id}/annotation-sessions": {
+      "get": {
+        "description": "An item's history: the sessions whose revisions touched the annotations on it (of the\npatient, and of the study and series named; without one, none of that level), newest first,\nwith what each changed. Members who annotate see their own sessions; admins and viewers\neveryone's. Only the annotations the caller may see count (site, independence).",
+        "operationId": "annotations_list_sessions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Patientid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "studyId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Studyid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seriesId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seriesid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionHistory"
+                  },
+                  "title": "Response Annotations List Sessions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Sessions",
+        "tags": [
+          "annotations"
+        ]
+      },
       "post": {
         "description": "Start an annotation session (entering annotation mode); a retry returns it (200).",
         "operationId": "annotations_start_session",
@@ -18669,6 +19073,70 @@
           }
         },
         "summary": "Start Session",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotation-sessions/{session_id}/discard": {
+      "post": {
+        "description": "Delete an ended session of one's own: the first call flags it discarded and lists the\nannotations still at their state from it (`remaining`), which the client then reverts to\ntheir state before it (a revision naming it in `reverts`, or deleting one the session\ncreated); a call once none remains deletes the masks only the session's revisions name.\nRefused while the session is open (409 `session-open`) and, before it is flagged, when an\nannotation it touched was revised since (409 `session-superseded`): a later session's work\nis deleted first.",
+        "operationId": "annotations_discard_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Discard Session",
         "tags": [
           "annotations"
         ]

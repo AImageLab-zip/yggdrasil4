@@ -31,6 +31,8 @@ the reader counts leave out.
 An **annotation session** (`annotation_sessions`, spec §6) is one span of a member's annotation
 mode in a project: the revisions they write in it name it (`session_id`). When it ends, the
 derived assets only its intermediate revisions referenced are deleted (`annotations.sessions`).
+A session its member deleted is flagged `discarded_at`; the revisions that revert its work name it
+(`reverts_session_id`).
 """
 
 import uuid
@@ -334,5 +336,11 @@ class AnnotationRevision(Base):
     """The member's annotation session it was written in (plaintext, spec §4); null for
     processors' revisions, those written outside annotation mode (drafts kept on the device,
     synced later) and those written before sessions existed."""
+    reverts_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("annotation_sessions.id")
+    )
+    """For a revision that puts back the state from before a session its writer deleted ("Delete
+    this session"): that session (plaintext, spec §4). Such revisions, and those of discarded
+    sessions, do not stop an earlier session from being deleted too."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     """When the revision was written (the envelope's `modified`)."""

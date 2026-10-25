@@ -267,6 +267,9 @@ GATES: dict[str, GateSpec] = {
     "annotations_start_session": P.ANNOTATIONS_WRITE,
     "annotations_heartbeat_session": P.ANNOTATIONS_WRITE,
     "annotations_end_session": P.ANNOTATIONS_WRITE,
+    "annotations_discard_session": P.ANNOTATIONS_WRITE,
+    # An item's session history: readers see their own sessions, admins and viewers everyone's.
+    "annotations_list_sessions": P.DATA_READ,
     # Task assignments: members read them; admins set them, as part of the manifest.
     "annotations_list_assignments": P.PROJECT_READ,
     # Item splits: how split tasks share their items among annotators (brought up to date first).

@@ -22,6 +22,8 @@ Le bozze sul dispositivo non lasciano mai il dispositivo in chiaro, e si aprono 
 
 **Invio.** Non c'è un pulsante Invia. Per impostazione predefinita ogni risposta viene inviata appena è completa e valida, e modificare una risposta inviata la revisiona. I progetti che conducono studi in cieco con più lettori inviano invece all'uscita: le risposte restano bozze, salvate e visibili a te, finché non esci dalla modalità annotazione o dall'elemento, e vedi le risposte degli altri lettori solo dopo aver inviato le tue. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
 
+**Cronologia.** Ogni volta che entri in modalità annotazione e ne esci è una sessione. In modalità visualizzazione, **Cronologia** in fondo al pannello delle attività elenca le sessioni che hanno modificato l'elemento aperto: chi, quando, per quanto tempo e quali attività. **Anteprima** mostra le maschere e le forme di una sessione come erano alla sua fine; **Ripristina** riporta quello stato come nuova revisione; **Elimina questa sessione** annulla ogni modifica fatta da una tua sessione, su ogni elemento, una volta terminata (elimina prima le sessioni successive se hai modificato di nuovo le stesse risposte). Una sessione eliminata resta nella cronologia, segnata come eliminata. Le forme che hai eliminato durante una sessione non tornano.
+
 ## Attività e risposte
 
 - **Classificazioni e valori:** fai clic su un'opzione o digita la risposta; i tasti numerici scelgono le opzioni dell'attività attiva.

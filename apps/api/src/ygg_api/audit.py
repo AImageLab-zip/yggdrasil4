@@ -123,6 +123,8 @@ class AuditAction(StrEnum):
     """A member entered annotation mode (spec §12)."""
     ANNOTATION_SESSION_END = "annotation-session.end"
     """A member left annotation mode, or their session ended idle (no actor)."""
+    ANNOTATION_SESSION_DISCARD = "annotation-session.discard"
+    """A member deleted an annotation session of theirs ("Delete this session")."""
     TASK_ASSIGN = "task.assign"
     PROCESSOR_REGISTER = "processor.register"
     PROCESSOR_WRAP = "processor.wrap"

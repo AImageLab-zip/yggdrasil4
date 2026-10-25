@@ -461,6 +461,8 @@ class Content:
     parameters_hash: bytes | None = None
     session_id: uuid.UUID | None = None
     """The member's annotation session it is written in (`sessions`)."""
+    reverts_session_id: uuid.UUID | None = None
+    """The discarded session of the writer's whose work it reverts (`sessions`)."""
 
 
 def revision_row(
@@ -479,6 +481,7 @@ def revision_row(
         derived_from=content.derived_from,
         assets=content.assets,
         session_id=content.session_id,
+        reverts_session_id=content.reverts_session_id,
         payload=content.payload.enc,
         epoch=content.payload.epoch,
         key_mode=content.payload.key_mode,

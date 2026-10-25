@@ -1829,6 +1829,37 @@ export function createKeyService() {
     },
 
     /**
+     * Decrypts past revisions of members' annotations that the caller asked for by number (an
+     * item's history, `annotate/history.ts`), checked as `openAnnotations` checks them but outside
+     * the revision floors: the payload is bound to the revision it is asked as, so the server
+     * cannot pass one revision off as another, and opening an old one neither fails on nor lowers
+     * the floor of what this reader has seen as current.
+     */
+    async openAnnotationRevisions(
+      projectId: string,
+      items: readonly EncryptedPayload[],
+    ): Promise<OpenedPayload[]> {
+      const project = requireProject(projectId);
+      const opened = await openPayloads(
+        projectId,
+        items,
+        (ref) => objectKey(projectId, project, ref),
+        verifierOf(project),
+        new Map(),
+        (claim, signature) => ({
+          ...verifyAnnotation(project.trust.state, claim, signature),
+          admin: project.trust.state.members.get(claim.signer)?.role === "admin",
+        }),
+      );
+      // Members' revisions only: a processor's output is granted from its current one.
+      return opened.map((result, i) =>
+        items[i]?.writer === "member"
+          ? result
+          : { id: result.id, revision: result.revision, error: "rejected" },
+      );
+    },
+
+    /**
      * Keeps `text` on this device as the draft of annotation `annotationId`, sealed under the
      * annotation's key derived for the current epoch (specs/ygg1 §10.4).
      */

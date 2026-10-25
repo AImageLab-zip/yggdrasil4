@@ -1059,6 +1059,11 @@ export interface LabelmapsOptions {
   readonly media?: MediaServices;
   /** The label colours chosen on this device (`useLabelColours`). */
   readonly colours?: LabelColours;
+  /**
+   * A session's final state previewed from the item's history (`history.ts`): these masks show
+   * read-only in place of the annotations they are states of.
+   */
+  readonly preview?: readonly OpenedAnnotation[] | undefined;
 }
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
@@ -1150,6 +1155,7 @@ export function useWorkspaceLabelmaps({
   undo,
   media,
   colours,
+  preview,
 }: LabelmapsOptions): WorkspaceLabelmaps {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -1256,7 +1262,34 @@ export function useWorkspaceLabelmaps({
     const onScreen = new Set(framesOnScreen.split(";"));
     const list: ShownLabelmap[] = [];
     const held = new Set<string>();
+    // A previewed state replaces the annotation's own, read-only.
+    for (const { row, body, payload } of preview ?? []) {
+      held.add(row.id);
+      const on = geometryOf(row.target);
+      const entry = tasks.get(row.task.split("@")[0] ?? "");
+      if (!on || body === undefined || !entry) continue;
+      const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, on);
+      const selector = payload?.selector;
+      list.push({
+        key: `preview|${row.id}`,
+        seriesId,
+        ...placeOf(row.target),
+        ...(selector?.space === "pixel" && selector.frame && { frame: selector.frame }),
+        labelmap: loaded && "labelmap" in loaded ? loaded.labelmap : null,
+        segments: entry.type.labelmap.segments(body as never).map(({ value, label }) => {
+          const known = entry.labels.find(({ id }) => id === label);
+          return {
+            value,
+            color: known?.color ?? "#9a9a9a",
+            label: known ? nameOf(known.name) : label,
+          };
+        }),
+        editable: false,
+        own: true,
+      });
+    }
     for (const [key, { state, entry }] of ownSlots) {
+      if (state.server && held.has(state.server.id)) continue;
       if (state.server) held.add(state.server.id);
       const target = state.info.target;
       const on = geometryOf(target);
@@ -1337,6 +1370,7 @@ export function useWorkspaceLabelmaps({
     store,
     version,
     framesOnScreen,
+    preview,
   ]);
 
   /** Whether the reader paints slot `target`'s mask now: the open series, or the panel's image. */

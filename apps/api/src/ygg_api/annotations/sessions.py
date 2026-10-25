@@ -12,20 +12,36 @@ its intermediate revisions give back their masks: the derived assets that only r
 session other than each annotation's last one there referenced are tombstoned, so the purge
 deletes them, and each session keeps only its final state. Revisions a snapshot, an export or a
 job names keep theirs. The revisions themselves stay (append-only), naming assets that are gone.
+
+**History** (`GET`, spec §12): the sessions whose revisions touched an item's annotations, newest
+first, with each annotation's first and last revision there, so the member's client can preview
+and restore a session's final state (new revisions it seals itself; the server never decrypts).
+**Discarding** an ended session of one's own ("Delete this session") is two calls around the
+client's own reverts: the first flags it (`discarded_at`; refused, 409 `session-superseded`, when
+an annotation it touched was revised after it) and lists the annotations still at their session
+state; the client writes for each a revision with the state before the session (or deletes one
+the session created); a call once none remains deletes the masks the session's revisions alone
+name, its final ones included. A discarded session's row and revisions stay, flagged.
 """
 
 import logging
 import uuid
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
-from sqlalchemy import func, select, tuple_, update
+from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
-from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationSession
+from ygg_api.annotations import independence
+from ygg_api.annotations.models import (
+    Annotation,
+    AnnotationRevision,
+    AnnotationSession,
+    TargetKind,
+)
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.data.models import Asset, AssetRole
 from ygg_api.db import Session, locked_now
@@ -37,13 +53,19 @@ from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel
 from ygg_api.snapshots.models import SnapshotEntry
 
+HISTORY = 100
+"""An item's history lists this many sessions, the newest."""
+
 IDLE = timedelta(minutes=30)
 """An open session not seen for this long ends at its last heartbeat."""
 
 logger = logging.getLogger(__name__)
 
+Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ)]
 Annotator = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE)]
 LockedAnnotator = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE, lock=True)]
+
+Standing = Literal["current", "reverted", "superseded", "deleted"]
 
 ActiveSeconds = Annotated[int, Field(ge=0, le=2**31 - 1)]
 
@@ -68,6 +90,8 @@ class SessionOut(ApiModel):
     active_seconds: int
     items: int
     """How many items its revisions touched, counted when it ends."""
+    discarded_at: datetime | None
+    """When its member deleted it ("Delete this session"): its work was reverted."""
 
 
 def _out(row: AnnotationSession) -> SessionOut:
@@ -79,7 +103,48 @@ def _out(row: AnnotationSession) -> SessionOut:
         ended_at=row.ended_at,
         active_seconds=row.active_seconds,
         items=row.items,
+        discarded_at=row.discarded_at,
     )
+
+
+class SessionChange(ApiModel):
+    """One annotation a session wrote revisions of."""
+
+    annotation_id: uuid.UUID
+    task: str
+    """The task's ID."""
+    target_kind: TargetKind
+    target_id: uuid.UUID
+    first: int
+    """Its first revision written in the session: the state before it is revision `first - 1`
+    (none when `first` is 1, the session created it)."""
+    last: int
+    """Its last revision written in the session: the session's final state."""
+    current: int
+    """Its revision now."""
+    standing: Standing
+    """Where it stands now: still at its state from the session (`current`, though later
+    revisions of deleted sessions, or reverting them, may follow), `reverted` (the session was
+    deleted), `superseded` (revised since) or `deleted`."""
+
+
+class SessionHistory(SessionOut):
+    changes: list[SessionChange]
+    """The annotations of the item it wrote revisions of (those the caller may see)."""
+
+
+class Remaining(ApiModel):
+    annotation_id: uuid.UUID
+    before: int | None
+    """The revision with its state before the session (none: the session created it)."""
+
+
+class DiscardOut(SessionOut):
+    remaining: list[Remaining]
+    """The live annotations still at their state from the session, which the client reverts
+    before it calls again (a revision naming the session in `reverts`, with the state of revision
+    `before`, or, without one, deleting the annotation); once none remains, the session's masks
+    are deleted."""
 
 
 def _count(row: AnnotationSession, active_seconds: int, now: datetime) -> None:
@@ -112,6 +177,26 @@ async def check_for_write(
     if row.discarded_at is not None:
         raise ProblemError(409, "session-discarded", "The annotation session was discarded.")
     return row
+
+
+async def check_revert(
+    db: AsyncSession, access: ProjectAccess, user_id: uuid.UUID, session_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The session a revision reverts: a discarded one of the writer's, in the project (422
+    otherwise)."""
+    if session_id is None:
+        return None
+    row = await db.get(AnnotationSession, session_id)
+    if (
+        row is None
+        or row.project_id != access.project.id
+        or row.user_id != user_id
+        or row.discarded_at is None
+    ):
+        raise ProblemError(
+            422, "invalid-session", "The revision reverts no deleted annotation session of yours."
+        )
+    return row.id
 
 
 async def after_write(db: AsyncSession, row: AnnotationSession | None) -> None:
@@ -153,7 +238,21 @@ async def finish(db: AsyncSession, row: AnnotationSession, *, actor_id: uuid.UUI
         for annotation_id, revision, assets in written
         if revision < last[annotation_id] and assets
     }
-    if not intermediate:
+    return await _tombstone(db, row, intermediate, actor_id=actor_id)
+
+
+async def _tombstone(
+    db: AsyncSession,
+    row: AnnotationSession,
+    revisions: dict[tuple[uuid.UUID, int], set[uuid.UUID]],
+    *,
+    actor_id: uuid.UUID | None,
+) -> int:
+    """Tombstone the derived assets only ``revisions`` (of ``row``, by key, with the assets each
+    names) reference: not those a snapshot, an export or a job reads through one of them, nor
+    those any other revision names. Audits each `asset.delete` by ``actor_id``."""
+    revisions = {key: assets for key, assets in revisions.items() if assets}
+    if not revisions:
         return 0
     # What a snapshot, an export or a job reads stays readable.
     for object_id, revision_column in (
@@ -163,14 +262,14 @@ async def finish(db: AsyncSession, row: AnnotationSession, *, actor_id: uuid.UUI
     ):
         pinned = await db.execute(
             select(object_id, revision_column).where(
-                tuple_(object_id, revision_column).in_(list(intermediate))
+                tuple_(object_id, revision_column).in_(list(revisions))
             )
         )
         for pinned_id, pinned_revision in pinned.all():
             if pinned_revision is not None:
-                intermediate.pop((pinned_id, pinned_revision), None)
+                revisions.pop((pinned_id, pinned_revision), None)
     candidates: set[uuid.UUID] = set()
-    for kept_assets in intermediate.values():
+    for kept_assets in revisions.values():
         candidates |= kept_assets
     if not candidates:
         return 0
@@ -184,7 +283,7 @@ async def finish(db: AsyncSession, row: AnnotationSession, *, actor_id: uuid.UUI
             ).where(AnnotationRevision.assets.overlap(list(candidates)))
         )
     ).all():
-        if (other_id, other_revision) not in intermediate:
+        if (other_id, other_revision) not in revisions:
             candidates -= set(other_assets)
     if not candidates:
         return 0
@@ -290,6 +389,203 @@ async def end_session(
     )
     await db.commit()
     return _out(row)
+
+
+@router.get("")
+async def list_sessions(
+    access: Reader,
+    auth: CurrentAuth,
+    db: Session,
+    patient_id: Annotated[uuid.UUID, Query(alias="patientId")],
+    study_id: Annotated[uuid.UUID | None, Query(alias="studyId")] = None,
+    series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
+) -> list[SessionHistory]:
+    """An item's history: the sessions whose revisions touched the annotations on it (of the
+    patient, and of the study and series named; without one, none of that level), newest first,
+    with what each changed. Members who annotate see their own sessions; admins and viewers
+    everyone's. Only the annotations the caller may see count (site, independence)."""
+    on_item = and_(
+        Annotation.project_id == access.project.id,
+        Annotation.patient_id == patient_id,
+        or_(Annotation.study_id.is_(None), Annotation.study_id == study_id)
+        if study_id is not None
+        else Annotation.study_id.is_(None),
+        or_(Annotation.series_id.is_(None), Annotation.series_id == series_id)
+        if series_id is not None
+        else Annotation.series_id.is_(None),
+    )
+    query = (
+        select(
+            AnnotationRevision.session_id,
+            Annotation,
+            func.min(AnnotationRevision.revision),
+            func.max(AnnotationRevision.revision),
+        )
+        .join(Annotation, Annotation.id == AnnotationRevision.annotation_id)
+        .join(AnnotationSession, AnnotationSession.id == AnnotationRevision.session_id)
+        .where(on_item, AnnotationSession.project_id == access.project.id)
+        .group_by(AnnotationRevision.session_id, Annotation.id)
+    )
+    if access.site_scope is not None:
+        query = query.where(Annotation.site_id == access.site_scope)
+    if not independence.sees_everything(access):
+        query = query.where(AnnotationSession.user_id == auth.user.id)
+    if (condition := await independence.visible_to(db, access, auth.user.id)) is not None:
+        query = query.where(condition)
+    found = (await db.execute(query)).all()
+    if not found:
+        return []
+    rows = list(
+        await db.scalars(
+            select(AnnotationSession)
+            .where(AnnotationSession.id.in_({session_id for session_id, *_ in found}))
+            .order_by(AnnotationSession.started_at.desc(), AnnotationSession.id.desc())
+            .limit(HISTORY)
+        )
+    )
+    standing = {row.id: await _standing(db, row) for row in rows}
+    changes: dict[uuid.UUID, list[SessionChange]] = {}
+    for session_id, annotation, first, last in found:
+        if session_id not in standing:
+            continue
+        changes.setdefault(session_id, []).append(
+            SessionChange(
+                annotation_id=annotation.id,
+                task=annotation.task_id,
+                target_kind=annotation.target_kind,
+                target_id=annotation.target_id,
+                first=first,
+                last=last,
+                current=annotation.revision,
+                standing=standing[session_id].get(annotation.id, "current"),
+            )
+        )
+    return [
+        SessionHistory(
+            **_out(row).model_dump(),
+            changes=sorted(changes[row.id], key=lambda change: (change.task, change.annotation_id)),
+        )
+        for row in rows
+    ]
+
+
+async def _standing(db: AsyncSession, row: AnnotationSession) -> dict[uuid.UUID, Standing]:
+    """Where each annotation ``row`` wrote revisions of stands now. Revisions after the
+    session's last one there that belong to a discarded session, or revert one, change nothing;
+    one reverting ``row`` ends its state."""
+    last_query = (
+        select(
+            AnnotationRevision.annotation_id,
+            func.max(AnnotationRevision.revision).label("last"),
+        )
+        .where(AnnotationRevision.session_id == row.id)
+        .group_by(AnnotationRevision.annotation_id)
+        .subquery()
+    )
+    later = await db.execute(
+        select(
+            Annotation.id,
+            Annotation.deleted_at,
+            AnnotationRevision.revision,
+            AnnotationRevision.reverts_session_id,
+            AnnotationSession.discarded_at,
+        )
+        .join(last_query, last_query.c.annotation_id == Annotation.id)
+        .outerjoin(
+            AnnotationRevision,
+            and_(
+                AnnotationRevision.annotation_id == Annotation.id,
+                AnnotationRevision.revision > last_query.c.last,
+            ),
+        )
+        .outerjoin(AnnotationSession, AnnotationSession.id == AnnotationRevision.session_id)
+        .order_by(Annotation.id, AnnotationRevision.revision)
+    )
+    state: dict[uuid.UUID, Standing] = {}
+    for annotation_id, deleted_at, revision, reverts, discarded in later.all():
+        if deleted_at is not None:
+            state[annotation_id] = "deleted"
+            continue
+        now = state.setdefault(annotation_id, "current")
+        if revision is None or now != "current":
+            continue
+        if reverts == row.id:
+            state[annotation_id] = "reverted"
+        elif reverts is None and discarded is None:
+            state[annotation_id] = "superseded"
+    return state
+
+
+def _with(state: dict[uuid.UUID, Standing], standing: Standing) -> list[uuid.UUID]:
+    return sorted(key for key, value in state.items() if value == standing)
+
+
+@router.post("/{session_id}/discard")
+async def discard_session(
+    session_id: uuid.UUID, access: LockedAnnotator, auth: CurrentAuth, db: Session
+) -> DiscardOut:
+    """Delete an ended session of one's own: the first call flags it discarded and lists the
+    annotations still at their state from it (`remaining`), which the client then reverts to
+    their state before it (a revision naming it in `reverts`, or deleting one the session
+    created); a call once none remains deletes the masks only the session's revisions name.
+    Refused while the session is open (409 `session-open`) and, before it is flagged, when an
+    annotation it touched was revised since (409 `session-superseded`): a later session's work
+    is deleted first."""
+    row = await mine(db, access, auth.user.id, session_id)
+    if row.ended_at is None:
+        raise ProblemError(409, "session-open", "The annotation session has not ended.")
+    state = await _standing(db, row)
+    remaining = _with(state, "current")
+    if row.discarded_at is None:
+        if _with(state, "superseded"):
+            raise ProblemError(
+                409,
+                "session-superseded",
+                "An annotation the session changed was revised since.",
+            )
+        row.discarded_at = await locked_now(db)
+        await audit.append(
+            db,
+            audit.AuditAction.ANNOTATION_SESSION_DISCARD,
+            actor_id=auth.user.id,
+            object_id=row.id,
+            project_id=row.project_id,
+        )
+    if not remaining:
+        written = (
+            await db.execute(
+                select(
+                    AnnotationRevision.annotation_id,
+                    AnnotationRevision.revision,
+                    AnnotationRevision.assets,
+                ).where(AnnotationRevision.session_id == row.id)
+            )
+        ).all()
+        await _tombstone(
+            db,
+            row,
+            {(annotation_id, revision): set(assets) for annotation_id, revision, assets in written},
+            actor_id=auth.user.id,
+        )
+    firsts: dict[uuid.UUID, int] = {
+        annotation_id: first
+        for annotation_id, first in await db.execute(
+            select(AnnotationRevision.annotation_id, func.min(AnnotationRevision.revision))
+            .where(AnnotationRevision.session_id == row.id)
+            .group_by(AnnotationRevision.annotation_id)
+        )
+    }
+    await db.commit()
+    return DiscardOut(
+        **_out(row).model_dump(),
+        remaining=[
+            Remaining(
+                annotation_id=annotation_id,
+                before=firsts[annotation_id] - 1 if firsts[annotation_id] > 1 else None,
+            )
+            for annotation_id in remaining
+        ],
+    )
 
 
 async def close_idle(db: AsyncSession, now: datetime | None = None) -> int:

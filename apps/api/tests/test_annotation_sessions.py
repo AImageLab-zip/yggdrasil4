@@ -229,3 +229,164 @@ async def test_idle_sessions_end_at_their_last_heartbeat(
     assert rows[alive].ended_at is None
     late = await http.post(f"{_sessions(lab)}/{idle}/heartbeat", json={})
     assert (late.status_code, problem_type(late)) == (409, "session-ended")
+
+
+async def _end(setup: Lab, http: Any, session: str) -> None:
+    ended = await http.post(f"{_sessions(setup)}/{session}/end", json={})
+    assert ended.status_code == 200, ended.text
+
+
+async def test_an_items_history(lab: Lab) -> None:  # noqa: F811
+    tree, elsewhere = await lab.tree(), await lab.tree()
+    series = tree.series[0]
+    http, other = lab.annotator.http, lab.other.http
+    current = await lab.annotate(http, "mask", "series", series)
+    first = await _start(lab, http)
+    for _ in range(2):
+        response = await lab.revise(http, current, session=first)
+        assert response.status_code == 201, response.text
+        current = response.json()
+    await _end(lab, http, first)
+    second = await _start(lab, http)
+    response = await lab.revise(http, current, session=second)
+    assert response.status_code == 201, response.text
+    # Another item's annotation, in the same session, is not this item's history.
+    await lab.annotate(http, "mask", "series", elsewhere.series[0], session=second)
+    # Another reader's session.
+    theirs = await _start(lab, other)
+    await lab.annotate(other, "mask", "series", series, session=theirs)
+
+    item = {"patientId": tree.patient, "studyId": tree.studies[0], "seriesId": series}
+    listed = await http.get(_sessions(lab), params=item)
+    assert listed.status_code == 200, listed.text
+    history = listed.json()
+    assert [entry["id"] for entry in history] == [second, first]
+    assert history[0]["endedAt"] is None
+    assert history[1]["changes"] == [
+        {
+            "annotationId": current["id"],
+            "task": "mask",
+            "targetKind": "series",
+            "targetId": series,
+            "first": 2,
+            "last": 3,
+            "current": 4,
+            "standing": "superseded",
+        }
+    ]
+    assert [change["first"] for change in history[0]["changes"]] == [4]
+    # Without the series, the series' annotations are not on the item.
+    patient_only = await http.get(_sessions(lab), params={"patientId": tree.patient})
+    assert patient_only.json() == []
+    # Admins see every member's sessions.
+    everyone = (await lab.admin.get(_sessions(lab), params=item)).json()
+    assert {entry["id"] for entry in everyone} == {first, second, theirs}
+
+
+async def test_deleting_a_session(
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    tree = await lab.tree()
+    series = tree.series[0]
+    http = lab.annotator.http
+
+    async def mask() -> str:
+        return await lab.asset(series, role="derived", http=http)
+
+    before = await mask()
+    current = await lab.annotate(http, "mask", "series", series, assets=[before])
+    session = await _start(lab, http)
+    refused = await http.post(f"{_sessions(lab)}/{session}/discard")
+    assert (refused.status_code, problem_type(refused)) == (409, "session-open")
+    saves = [await mask(), await mask()]
+    for asset in saves:
+        response = await lab.revise(http, current, assets=[asset], session=session)
+        assert response.status_code == 201, response.text
+        current = response.json()
+    # A shape the session created.
+    elsewhere = (await lab.tree()).series[0]
+    created_mask = await lab.asset(elsewhere, role="derived", http=http)
+    created = await lab.annotate(
+        http, "mask", "series", elsewhere, assets=[created_mask], session=session
+    )
+    await _end(lab, http, session)
+    assert (await lab.other.http.post(f"{_sessions(lab)}/{session}/discard")).status_code == 404
+
+    # A later session revised the annotation: that one goes first.
+    later = await _start(lab, http)
+    response = await lab.revise(http, current, assets=[saves[1]], session=later)
+    assert response.status_code == 201, response.text
+    current = response.json()
+    await _end(lab, http, later)
+    superseded = await http.post(f"{_sessions(lab)}/{session}/discard")
+    assert (superseded.status_code, problem_type(superseded)) == (409, "session-superseded")
+    flagged = await http.post(f"{_sessions(lab)}/{later}/discard")
+    assert flagged.status_code == 200, flagged.text
+    assert flagged.json()["remaining"] == [{"annotationId": current["id"], "before": 3}]
+    # Only a discarded session of one's own is reverted.
+    wrong = await lab.revise(http, current, assets=[saves[1]], reverts=session)
+    assert (wrong.status_code, problem_type(wrong)) == (422, "invalid-session")
+    # Revert: the state before it (the client seals it again), outside any session.
+    response = await lab.revise(http, current, assets=[saves[1]], reverts=later)
+    assert response.status_code == 201, response.text
+    current = response.json()
+    assert current["reverts"] == later
+    done = await http.post(f"{_sessions(lab)}/{later}/discard")
+    assert done.json()["remaining"] == []
+    # The revert names the same mask: it stays.
+    assert await _deleted(sessionmaker, [saves[1]]) == {saves[1]: False}
+
+    # Then the session before it: the deleted session's work and its revert do not stand in
+    # the way.
+    flagged = await http.post(f"{_sessions(lab)}/{session}/discard")
+    assert flagged.status_code == 200, flagged.text
+    assert flagged.json()["discardedAt"] is not None
+    assert flagged.json()["remaining"] == sorted(
+        [
+            {"annotationId": current["id"], "before": 1},
+            {"annotationId": created["id"], "before": None},
+        ],
+        key=lambda entry: str(entry["annotationId"]),
+    )
+    # Nothing is deleted while an annotation is still at its state from the session.
+    assert await _deleted(sessionmaker, [created_mask]) == {created_mask: False}
+    response = await lab.revise(http, current, assets=[before], reverts=session)
+    assert response.status_code == 201, response.text
+    current = response.json()
+    again = await http.post(f"{_sessions(lab)}/{session}/discard")
+    assert again.json()["remaining"] == [{"annotationId": created["id"], "before": None}]
+    gone = await http.delete(f"{lab.url}/annotations/{created['id']}")
+    assert gone.status_code == 204, gone.text
+    done = await http.post(f"{_sessions(lab)}/{session}/discard")
+    assert done.json()["remaining"] == []
+    assert await _deleted(sessionmaker, [before, *saves, created_mask]) == {
+        before: False,
+        saves[0]: True,  # Its intermediate state, gone when it ended.
+        saves[1]: False,  # The later session's revert still names it.
+        created_mask: True,
+    }
+    history = (
+        await http.get(
+            _sessions(lab),
+            params={"patientId": tree.patient, "studyId": tree.studies[0], "seriesId": series},
+        )
+    ).json()
+    assert [(entry["id"], entry["discardedAt"] is not None) for entry in history] == [
+        (later, True),
+        (session, True),
+    ]
+    assert [change["standing"] for change in history[1]["changes"]] == ["reverted"]
+    # No revision names a discarded session.
+    late = await lab.revise(http, current, session=session)
+    assert (late.status_code, problem_type(late)) == (409, "session-discarded")
+    async with sessionmaker() as db:
+        actions = list(
+            await db.scalars(
+                select(AuditEvent.action)
+                .where(AuditEvent.object_id == uuid.UUID(session))
+                .order_by(AuditEvent.seq)
+            )
+        )
+    assert actions[-1] == "annotation-session.discard"
+    assert actions.count("annotation-session.discard") == 1

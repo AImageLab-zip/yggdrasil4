@@ -1095,6 +1095,11 @@ const generated = defineMessages({
     defaultMessage:
       "Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports.",
   },
+  "guide.workspace.history": {
+    id: "guide.workspace.history",
+    defaultMessage:
+      "History lists the annotation sessions that changed this item: who, when, for how long and what. Preview shows a session's masks and shapes as they were at its end; Restore brings that state back, and Delete this session reverts one of yours.",
+  },
   "guide.workspace.opinions": {
     id: "guide.workspace.opinions",
     defaultMessage:

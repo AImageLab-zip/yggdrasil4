@@ -354,6 +354,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
         ? [message("workspace.opinions")]
         : []),
     ]),
+    // An item's annotation sessions, in view mode.
+    ...(annotating ? [] : step("history", [message("workspace.history")])),
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),
   ];

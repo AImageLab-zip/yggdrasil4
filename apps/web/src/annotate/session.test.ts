@@ -399,6 +399,20 @@ describe("recovery and conflicts", () => {
     session.load([info], new Map([[KEY, newer]]), []);
     expect(state().server?.status).toBe("submitted");
   });
+
+  it("forgets saved slots whose history changed elsewhere, never unsaved work", async () => {
+    const saved = server(2, { choice: "normal" });
+    session.load([info], new Map([[KEY, saved]]), []);
+    expect(session.forget([saved.id])).toEqual([KEY]);
+    expect(session.get(KEY)).toBeUndefined();
+    // Loaded again from the server's state.
+    const restored = server(3, { choice: "lesion" });
+    session.load([info], new Map([[KEY, restored]]), []);
+    expect(state()).toMatchObject({ value: { choice: "lesion" }, dirty: false });
+    session.change(KEY, { choice: "normal" });
+    expect(session.forget([restored.id])).toEqual([]);
+    expect(state().dirty).toBe(true);
+  });
 });
 
 describe("submit", () => {

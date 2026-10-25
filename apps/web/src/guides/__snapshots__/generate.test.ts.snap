@@ -39,6 +39,7 @@ exports[`the brain-tumour-mri template > generates the workspace tour > workspac
   "sync-state | The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted once it is complete.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
   "task-mode | Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports. | Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
+  "history | History lists the annotation sessions that changed this item: who, when, for how long and what. Preview shows a session's masks and shapes as they were at its end; Restore brings that state back, and Delete this session reverts one of yours.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]
@@ -84,6 +85,7 @@ exports[`the dental-cbct template > generates the workspace tour > workspace den
   "sync-state | The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted once it is complete.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
   "task-mode | Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports.",
+  "history | History lists the annotation sessions that changed this item: who, when, for how long and what. Preview shows a session's masks and shapes as they were at its end; Restore brings that state back, and Delete this session reverts one of yours.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]
@@ -123,6 +125,7 @@ exports[`the dermatology-photo template > generates the workspace tour > workspa
   "sync-state | The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted once it is complete.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
   "task-mode | Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports. | Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
+  "history | History lists the annotation sessions that changed this item: who, when, for how long and what. Preview shows a session's masks and shapes as they were at its end; Restore brings that state back, and Delete this session reverts one of yours.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]
@@ -158,6 +161,7 @@ exports[`the forms-only template > generates the workspace tour > workspace form
   "sync-state | The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted once it is complete.",
   "next-item | Next item (N) opens the next item that still needs your answers.",
   "task-mode | Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports.",
+  "history | History lists the annotation sessions that changed this item: who, when, for how long and what. Preview shows a session's masks and shapes as they were at its end; Restore brings that state back, and Delete this session reverts one of yours.",
   "focus-mode | Focus mode (F) hides everything but the images.",
   "guide-button | Open this guide again at any time. It covers the tasks on screen.",
 ]

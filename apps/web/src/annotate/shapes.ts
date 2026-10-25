@@ -194,6 +194,11 @@ export interface ShapesOptions {
   readonly setTransform?: ShapeLayer["setTransform"];
   /** The label colours chosen on this device (`useLabelColours`). */
   readonly colours?: LabelColours;
+  /**
+   * A session's final state previewed from the item's history (`history.ts`): these shapes show
+   * read-only in place of the annotations they are states of.
+   */
+  readonly preview?: readonly OpenedAnnotation[] | undefined;
 }
 
 export function useWorkspaceShapes({
@@ -214,6 +219,7 @@ export function useWorkspaceShapes({
   transform,
   setTransform,
   colours,
+  preview,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -271,8 +277,31 @@ export function useWorkspaceShapes({
   const shapes = useMemo((): Shape[] => {
     const list: Shape[] = [];
     const held = new Set<string>();
+    // A previewed state replaces the annotation's own, read-only.
+    const previewed = new Set((preview ?? []).map(({ row }) => row.id));
+    for (const { row, payload } of preview ?? []) {
+      const entry = tasks.get(row.task.split("@")[0] ?? "");
+      const selector = selectorOf(payload);
+      if (!entry || !selector) continue;
+      const label = labelInfo(entry, labelOf(entry, payload));
+      const measurements = measurementsOf(entry, payload);
+      list.push({
+        kind: shapeKind(entry.type.shape),
+        ...(measurements && { measurements }),
+        key: `preview|${row.id}`,
+        taskId: entry.task.id,
+        target: row.target as Target,
+        selector,
+        color: label.color,
+        label: label.name,
+        editable: false,
+        own: true,
+      });
+    }
+    for (const id of previewed) held.add(id);
     for (const [key, state] of slots) {
       if (state.info.shape === undefined) continue;
+      if (previewed.has(state.id)) continue;
       held.add(state.id);
       if (state.server) held.add(state.server.id);
       const entry = tasks.get(state.info.taskId);
@@ -330,7 +359,7 @@ export function useWorkspaceShapes({
       });
     }
     return list;
-  }, [slots, annotations, tasks, userId, opinions, drawing, pending, taken]);
+  }, [slots, annotations, tasks, userId, opinions, drawing, pending, taken, preview]);
 
   // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
   // continued once their task's tool is armed again.

@@ -1195,6 +1195,36 @@ export class AnnotationSession {
   }
 
   /**
+   * Forgets the slots of annotations `ids` that hold no unsaved work (their history was restored
+   * or deleted elsewhere: `history.ts`), so the next `load` takes them from the server again; a
+   * shape deleted there is gone. A slot with unsaved work or a conflict stays. Returns the keys
+   * forgotten.
+   */
+  forget(ids: Iterable<string>): string[] {
+    const gone = new Set(ids);
+    const keys: string[] = [];
+    for (const [key, state] of this.slots) {
+      if (!gone.has(state.id) || state.dirty || state.saving || state.conflict) continue;
+      keys.push(key);
+    }
+    if (keys.length === 0) return keys;
+    const slots = new Map(this.slots);
+    for (const key of keys) {
+      clearTimeout(this.localTimers.get(key));
+      this.localTimers.delete(key);
+      clearTimeout(this.serverTimers.get(key));
+      this.serverTimers.delete(key);
+      this.retries.delete(key);
+      this.refusals.delete(key);
+      slots.delete(key);
+    }
+    this.slots = slots;
+    this.snapshot = slots;
+    this.notify();
+    return keys;
+  }
+
+  /**
    * The keys locked: stops every timer and write. What was not saved is in the device drafts
    * (`keepLocal` ran first), which the next session recovers.
    */

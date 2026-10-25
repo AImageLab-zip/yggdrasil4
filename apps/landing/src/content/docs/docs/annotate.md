@@ -22,6 +22,8 @@ Device drafts never leave the device unencrypted, and they open only with the pr
 
 **Submitting.** There is no Submit button. By default each answer is submitted as soon as it is complete and valid, and editing a submitted answer revises it. Projects that run blinded multi-reader studies submit when you leave instead: answers stay drafts, saved and visible to you, until you leave annotation mode or the item, and you see the other readers' answers only after submitting yours. Every change, before or after submitting, is kept as a new revision.
 
+**History.** Each time you enter annotation mode and leave it is one session. In view mode, **History** at the bottom of the task panel lists the sessions that changed the open item: who, when, for how long and which tasks. **Preview** shows a session's masks and shapes as they were at its end; **Restore** brings that state back as a new revision; **Delete this session** reverts every change one of your sessions made, on every item, once it has ended (delete later sessions first if you changed the same answers again). A deleted session stays in the history, marked deleted. Shapes you deleted during a session do not come back.
+
 ## Tasks and answers
 
 - **Classifications and values:** click an option or type the answer; number keys pick options of the focused task.
