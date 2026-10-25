@@ -12,7 +12,7 @@ import {
 } from "@yggdrasil/plugin-api";
 import type { Name, Task, Text, ValueTextBody } from "@yggdrasil/specs";
 import { Badge, Button, cn } from "@yggdrasil/ui";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
@@ -24,6 +24,7 @@ import type { OpenedAnnotation } from "./api.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
+import type { LeaveHooks } from "./leave.ts";
 import { Proposals, processorProposals } from "./Proposals.tsx";
 import type { OnVerdict } from "./ReviewSection.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
@@ -260,6 +261,13 @@ export interface AnnotateSectionProps {
    * the reader's Submit.
    */
   submission?: "auto" | "explicit";
+  /** The reader may answer, outside annotation mode (spec §12): the panel says how, not this. */
+  viewing?: boolean;
+  /**
+   * What leaving annotation mode or the item runs: with explicit submission, the section submits
+   * what the reader answered (spec §6), as its Submit button does.
+   */
+  leave?: LeaveHooks;
 }
 
 export function AnnotateSection({
@@ -291,6 +299,8 @@ export function AnnotateSection({
   attach,
   recordParent,
   submission = "auto",
+  viewing = false,
+  leave,
 }: AnnotateSectionProps) {
   const intl = useIntl();
   // The panel's services, with file storage on this section's target.
@@ -544,6 +554,16 @@ export function AnnotateSection({
     }
   };
 
+  // Explicit submission: leaving submits what there is to submit (a mask is saved first).
+  const leaving = useRef<() => void>(() => {});
+  leaving.current = () => {
+    if (toSubmit.length > 0 || toWithdraw.length > 0 || masks !== null) void submit();
+  };
+  useEffect(() => {
+    if (auto || !leave) return;
+    return leave.add(() => leaving.current());
+  }, [auto, leave]);
+
   useEffect(() => {
     if (!queued) return;
     if (maskError) {
@@ -703,7 +723,7 @@ export function AnnotateSection({
             <FormattedMessage {...messages.recovered} />
           </p>
         )}
-        {!canWrite && (
+        {!canWrite && !viewing && (
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.readOnly} />
           </p>

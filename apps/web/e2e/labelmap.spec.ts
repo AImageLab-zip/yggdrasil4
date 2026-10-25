@@ -164,7 +164,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
 
   await page.goto("/");
   await unlockWithDeviceKey(page, project.admin.device);
-  const seriesId = await openSeries(page, project);
+  const seriesId = await openSeries(page, project, true);
   const tumour = page.locator('[data-guide="task-tumour"]');
   const organ = page.locator('[data-guide="task-organ"]');
 
@@ -338,6 +338,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expect(tumour.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
     await expect(organ.locator('[data-guide="annotation-status"]').first()).toHaveText("Submitted");
 
+    // Review is outside annotation mode.
+    await page.locator('[data-guide="exit-annotate"]').click();
     await page.locator('[data-guide="task-mode"]').getByRole("radio", { name: "Review" }).click();
     const review = page
       .locator('[data-guide="review-item"]')
@@ -427,7 +429,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
 
   await page.goto("/");
   await unlockWithDeviceKey(page, project.admin.device);
-  const seriesId = await openSeries(page, project);
+  const seriesId = await openSeries(page, project, true);
   const tumour = page.locator('[data-guide="task-tumour"]');
 
   await test.step("the series has the single-frame phantom's geometry, from the frames' positions", async () => {

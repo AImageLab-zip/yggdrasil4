@@ -24,6 +24,8 @@ export interface WorkspaceTourOptions extends GenerateOptions {
   readonly tasks?: readonly Task[];
   /** Whether the reader may answer; viewers are told they only read. */
   readonly canWrite?: boolean;
+  /** Whether the workspace is in annotation mode (spec §12): the tour tells the way in or out. */
+  readonly annotating?: boolean;
 }
 
 const message = (id: string, values?: Record<string, string | number>): TourText =>
@@ -269,6 +271,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
   const { manifest, registry, text } = options;
   const tasks = options.tasks ?? manifest.tasks;
   const canWrite = options.canWrite ?? true;
+  const annotating = options.annotating ?? false;
+  const explicit = options.manifest.settings?.submission === "explicit";
   // A tool key arms the first task on screen with that geometry; the brush keys, the first
   // labelmap task.
   const toolTaken = new Set<string>();
@@ -316,6 +320,14 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       message("workspace.tasks"),
       ...(canWrite ? [] : [message("workspace.readOnly")]),
     ]),
+    // Answers change in annotation mode only.
+    ...(canWrite
+      ? annotating
+        ? step("exit-annotate", [
+            message("workspace.exitAnnotate", { submits: explicit ? "yes" : "no" }),
+          ])
+        : step("annotate-mode", [message("workspace.annotate")])
+      : []),
     ...perTask,
     // Explicit submission has a Submit button; automatic submission tells where answers stand.
     ...(canWrite

@@ -23,7 +23,13 @@ import { expect, type Page, test } from "@playwright/test";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { run as runCommand, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  run as runCommand,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const CT = process.env.YGG_TOTALSEG_CT;
@@ -194,7 +200,7 @@ test("TotalSegmentator on a real CT: run, show and accept its proposal", async (
   });
 
   await test.step("show the proposal in the workspace and accept it", async () => {
-    await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
+    await visit(page, project, annotating(`/projects/${project.id}/workspace?item=${seriesId}`));
     const task = page.locator('[data-guide="task-structures"]');
     const item = task.locator('[data-guide="proposal"]');
     await expect(item).toContainText(`${descriptor.name} ${descriptor.version}`, {

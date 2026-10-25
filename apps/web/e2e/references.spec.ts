@@ -17,7 +17,7 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const SNOMED = "http://snomed.info/sct";
@@ -134,7 +134,7 @@ async function saved(page: Page): Promise<void> {
 }
 
 async function open(page: Page, item: string, viewer = true): Promise<void> {
-  await page.goto(`/projects/${project.id}/workspace?item=${item}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${item}`));
   await unlockHere(page);
   if (viewer) {
     await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute(

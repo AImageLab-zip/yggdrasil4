@@ -15,7 +15,7 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { type Place, unlockInPlace, watchErrors } from "./autosave.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { openSeries, type Point3, uploadPhantom, volumeLoaded } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook, volumeHook } from "./viewer.ts";
 
@@ -161,7 +161,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 
 const ctPlace = (): Place => ({
   account: project.admin,
-  path: `/projects/${project.id}/workspace?item=${seriesId}`,
+  path: annotating(`/projects/${project.id}/workspace?item=${seriesId}`),
   ready: async (page) => {
     await volumeLoaded(page);
     await expect(page.locator('[data-guide="task-extent"]')).toBeVisible({ timeout: 30_000 });
@@ -345,7 +345,7 @@ test("on a series of pictures, scrolling changes the panel's image, and the pane
   test.setTimeout(120_000);
   const place: Place = {
     account: project.admin,
-    path: `/projects/${project.id}/workspace?item=${photoSeries}`,
+    path: annotating(`/projects/${project.id}/workspace?item=${photoSeries}`),
     ready: async (page) => {
       await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
         "data-state",

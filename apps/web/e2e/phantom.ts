@@ -9,6 +9,7 @@ import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import { newUid, orientationCt, orientationEnhancedCt } from "../../../scripts/seed/synthetic.ts";
 import type { FreshProject } from "./fresh.ts";
+import { annotate } from "./helpers.ts";
 import { volumeHook } from "./viewer.ts";
 
 export type Point3 = [number, number, number];
@@ -95,7 +96,12 @@ export async function volumeLoaded(page: Page): Promise<void> {
 }
 
 /** Opens the workspace's only series from the start page and waits for every slice. */
-export async function openSeries(page: Page, project: FreshProject): Promise<string> {
+export async function openSeries(
+  page: Page,
+  project: FreshProject,
+  /** Then enters annotation mode, to answer the series' tasks. */
+  annotating = false,
+): Promise<string> {
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
@@ -105,6 +111,10 @@ export async function openSeries(page: Page, project: FreshProject): Promise<str
   }
   await page.locator('[data-guide="worklist-series"]').first().click();
   await volumeLoaded(page);
+  if (annotating) {
+    await annotate(page);
+    await volumeLoaded(page);
+  }
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 

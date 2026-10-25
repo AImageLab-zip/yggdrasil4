@@ -14,6 +14,7 @@ import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
+  annotating,
   signInWithOtp,
   unlockAgain,
   unlockHere,
@@ -98,7 +99,7 @@ async function watch(context: BrowserContext): Promise<string[]> {
 async function enter(page: Page): Promise<void> {
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await openSeries(page, project);
+  await openSeries(page, project, true);
 }
 
 /** Unlocks on the unlock screen the workspace shows in place, and waits for the volume. */
@@ -109,7 +110,7 @@ async function unlockInPlace(page: Page): Promise<void> {
 
 /** The workspace of the series, opened by URL in a new page load (the keys locked). */
 async function reopen(page: Page): Promise<void> {
-  await page.goto(`/projects/${project.id}/workspace?item=${seriesId}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${seriesId}`));
   await unlockInPlace(page);
 }
 

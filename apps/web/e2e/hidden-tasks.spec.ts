@@ -5,7 +5,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -44,7 +44,7 @@ test("submitting a section deletes the drafts of the tasks it hides", async ({ p
   );
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${patient}`));
   await unlockHere(page);
 
   const finding = page.locator('[data-guide="task-finding"]');

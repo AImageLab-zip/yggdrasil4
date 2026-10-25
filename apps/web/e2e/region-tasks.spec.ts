@@ -13,7 +13,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { interrupt, type Place, type Scenario, unlockInPlace, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -103,7 +103,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 
 const place = (): Place => ({
   account: project.admin,
-  path: `/projects/${project.id}/workspace?item=${seriesId}`,
+  path: annotating(`/projects/${project.id}/workspace?item=${seriesId}`),
   ready: async (page) => {
     await volumeLoaded(page);
     await expect(page.locator('[data-guide="task-extent"]')).toBeVisible({ timeout: 30_000 });
@@ -266,7 +266,7 @@ test("Submit names a required region task left unanswered; deleting the box dele
 
 /** Signs in and opens the workspace with no item open. */
 async function openWorkspace(page: Page): Promise<void> {
-  await page.goto(`/projects/${project.id}/workspace`);
+  await page.goto(annotating(`/projects/${project.id}/workspace`));
   await unlockInPlace(page, {
     ...place(),
     ready: async (page) => {
@@ -352,6 +352,9 @@ test("a reviewer accepts one region answer and rejects another with a reason", a
       `[data-guide="review-item"][data-annotation="${box}"] [data-guide="review-region-item"]`,
     );
   const reviewMode = async (page: Page) => {
+    // Review is outside annotation mode.
+    const exit = page.locator('[data-guide="exit-annotate"]');
+    if (await exit.isVisible()) await exit.click();
     await page.locator('[data-guide="task-mode"]').getByText("Review", { exact: true }).click();
     await expect(region(page, good)).toBeVisible({ timeout: 30_000 });
   };

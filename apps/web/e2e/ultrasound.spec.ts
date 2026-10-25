@@ -24,7 +24,7 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotate, annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -96,8 +96,9 @@ async function expectFrame(page: Page, id: string, n: number): Promise<void> {
     .toBe(true);
 }
 
-async function open(page: Page, id: string): Promise<void> {
-  await page.goto(`/projects/${project.id}/workspace?item=${id}`);
+async function open(page: Page, id: string, annotation = true): Promise<void> {
+  const path = `/projects/${project.id}/workspace?item=${id}`;
+  await page.goto(annotation ? annotating(path) : path);
   await unlockHere(page);
   await viewerReady(page);
 }
@@ -254,7 +255,8 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
   });
 
   await test.step("the DICOM cine plays at its frame time and steps between annotated frames", async () => {
-    await open(page, series.cine);
+    // The player plays outside annotation mode.
+    await open(page, series.cine, false);
     const time = page.locator('[data-guide="video-time"]');
     await expect(time).toHaveText("0:00.000 / 0:02.000 · frame 1 of 20");
     await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText(
@@ -279,6 +281,7 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
   });
 
   await test.step("a line in the scan region measures in millimetres; a mask on frame 6", async () => {
+    await annotate(page);
     await drawLine(page, series.cine);
     await expect
       .poll(async () => (await line(page)).measurements)

@@ -2,7 +2,14 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
-import { operatorSql, setUpKeys, signInWithOtp, uniqueEmail, unlockHere } from "./helpers.ts";
+import {
+  annotate,
+  operatorSql,
+  setUpKeys,
+  signInWithOtp,
+  uniqueEmail,
+  unlockHere,
+} from "./helpers.ts";
 import {
   ADA,
   BRUNO,
@@ -644,8 +651,9 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await openWorkspace(page);
   const panel = page.locator('[data-guide="workspace-task-panel"]');
   // The queue opens the first target lacking her answer to a required task: the CT series.
-  await panel.locator('[data-guide="next-item"]').click();
+  await page.locator('[data-guide="next-item"]').click();
   await expect(panel.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
+  await annotate(page);
 
   const finding = panel.locator('[data-guide="task-finding"]');
   await expect(finding.getByRole("radiogroup", { name: "Finding" })).toBeVisible();
@@ -703,8 +711,8 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   ]);
   await expectNoViolations(page);
   // Nothing else in her scope needs the finding.
-  await again.locator('[data-guide="next-item"]').click();
-  await expect(again.locator('[data-guide="queue-empty"]')).toContainText(
+  await page.locator('[data-guide="next-item"]').click();
+  await expect(page.locator('[data-guide="queue-empty"]')).toContainText(
     "Nothing left in your queue.",
   );
   await context.close();
@@ -778,6 +786,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await page.addInitScript(instrumentPlaintext);
   await signInSeeded(page, ADA);
   await openCtSeries(page);
+  await annotate(page);
   const mpr = page.locator('[data-guide="volume-viewer"]');
   await expect(mpr).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
   const ct = volumeHook(page, await seriesId(page));
@@ -889,7 +898,9 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
     "Submitted",
   ]);
 
-  // The photo (2D): a polygon in pixel coordinates on its one image, closed with Enter.
+  // The photo (2D): a polygon in pixel coordinates on its one image, closed with Enter. The
+  // worklist is outside annotation mode.
+  await page.locator('[data-guide="exit-annotate"]').click();
   await expand(page, "SEED-002");
   const rows = page.locator('[data-guide="worklist-tree"]').getByRole("row");
   const patientRow = (await rows.allInnerTexts()).findIndex((text) => text.includes("SEED-002"));
@@ -899,6 +910,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
     .click();
   await worklistRow(page, "Synthetic lesion photo").click();
   await openViewer(page);
+  await annotate(page);
   const photo = viewerHook(page, await seriesId(page));
   const outline = panel.locator('[data-guide="task-lesion-outline"]');
   await expect(outline).toBeVisible();

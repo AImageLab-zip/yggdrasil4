@@ -129,6 +129,44 @@ describe("ShortcutRegistry", () => {
     expect(run).not.toHaveBeenCalled();
     expect(registry.handle(key({ key: "f" }, checkbox))).toBe(true);
   });
+
+  test("a fallback runs when nothing else has its keys or the other had nothing to do", () => {
+    const registry = new ShortcutRegistry(false);
+    const leave = vi.fn();
+    let selected = true;
+    const cancel = vi.fn(() => {
+      if (!selected) return false;
+      selected = false;
+    });
+    registry.register({
+      id: "leave",
+      keys: "escape",
+      label: "Leave",
+      group: "G",
+      run: leave,
+      fallback: true,
+    });
+    expect(() =>
+      registry.register({
+        id: "other",
+        keys: "escape",
+        label: "O",
+        group: "G",
+        run: noop,
+        fallback: true,
+      }),
+    ).toThrow(ShortcutConflictError);
+    expect(registry.handle(key({ key: "Escape" }, document.body))).toBe(true);
+    expect(leave).toHaveBeenCalledTimes(1);
+    // A shortcut on the same keys goes first; the fallback when it had nothing to do.
+    registry.register({ id: "cancel", keys: "escape", label: "Cancel", group: "G", run: cancel });
+    expect(registry.list().map(({ id }) => id)).toEqual(["cancel", "leave"]);
+    expect(registry.handle(key({ key: "Escape" }, document.body))).toBe(true);
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(registry.handle(key({ key: "Escape" }, document.body))).toBe(true);
+    expect(leave).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("UndoStack", () => {

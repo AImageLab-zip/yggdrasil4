@@ -1577,7 +1577,7 @@ export function ShapeKeys({
     const selected = layer?.shapes.find(({ key }) => key === layer.selected);
     if (selected?.editable) layer?.remove(selected.key);
   };
-  const shortcut = (id: string, keys: string, label: string, run: () => void) =>
+  const shortcut = (id: string, keys: string, label: string, run: () => unknown) =>
     on ? { id: `shapes.${id}`, keys, label, group, run } : null;
   useShortcut(
     shortcut("finish", "enter", intl.formatMessage(messages.finish), () => {
@@ -1593,7 +1593,9 @@ export function ShapeKeys({
       if (active) active.cancel();
       else if (picker) picker.release();
       else if (layer?.tool) layer.disarm();
-      else layer?.select(null);
+      else if (layer && layer.selected !== null) layer.select(null);
+      // Nothing to cancel: Escape goes on (it leaves annotation mode).
+      else return false;
     }),
   );
   useShortcut(shortcut("delete", "delete", intl.formatMessage(messages.delete), removeSelected));

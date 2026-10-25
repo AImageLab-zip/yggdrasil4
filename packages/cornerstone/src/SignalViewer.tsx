@@ -610,7 +610,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   // Keyboard: the active cell's shortcuts.
   const controls = !!source && active;
   const group = intl.formatMessage(messages.group);
-  const shortcut = (id: string, keys: string, label: keyof typeof messages, run: () => void) =>
+  const shortcut = (id: string, keys: string, label: keyof typeof messages, run: () => unknown) =>
     controls
       ? { id: `signal.${id}`, keys, label: intl.formatMessage(messages[label]), group, run }
       : null;
@@ -675,6 +675,8 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   useShortcut(shortcut("mark", "enter", "markHere", markHere));
   useShortcut(
     shortcut("clear", "escape", "clear", () => {
+      // Nothing to clear: Escape goes on (it leaves annotation mode).
+      if (selection === null && armed === null) return false;
       setSelection(null);
       setArmed(null);
     }),

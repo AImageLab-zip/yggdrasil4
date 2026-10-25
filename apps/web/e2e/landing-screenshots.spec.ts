@@ -29,7 +29,7 @@ import type { VolumeGeometry } from "@yggdrasil/specs";
 import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { FreshProject } from "./fresh.ts";
-import { operatorSql, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { annotate, operatorSql, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { volumeLoaded } from "./phantom.ts";
 import { enableViewerHooks, viewerHook, volumeHook } from "./viewer.ts";
 
@@ -605,6 +605,7 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
       .filter({ hasText: /dermoscopy/ })
       .click();
     await noTour(page);
+    await annotate(page);
     await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
       "data-state",
       "ready",

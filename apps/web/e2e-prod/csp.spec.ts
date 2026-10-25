@@ -8,7 +8,12 @@ import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
 import { ctSeries, type PixelEncoding } from "@yggdrasil/scripts/synthetic";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInAsSuperadmin, signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
+import {
+  annotate,
+  signInAsSuperadmin,
+  signInWithOtp,
+  unlockWithDeviceKey,
+} from "../e2e/helpers.ts";
 import { recordCspViolations, smoke } from "./stack.ts";
 
 const MANIFEST = JSON.stringify({
@@ -121,7 +126,8 @@ test("a CT series: DICOM ingest, the MPR viewer and the task panel", async ({ pa
   for (const plane of ["axial", "sagittal", "coronal"]) {
     await expect(page.locator(`[data-guide="volume-${plane}"]`)).toBeVisible();
   }
-  // The task panel: answer the finding.
+  // The task panel: answer the finding, in annotation mode.
+  await annotate(page);
   // The radio's drawn circle covers its input; the click lands on the label either way.
   await page.getByRole("radio", { name: "Lesion" }).click({ force: true });
   await expect(page.getByRole("radio", { name: "Lesion" })).toBeChecked();

@@ -17,7 +17,17 @@ export interface Shortcut {
   readonly label: string;
   /** The cheat-sheet group it is listed under (localized by the owner). */
   readonly group: string;
-  readonly run: (event: KeyboardEvent) => void;
+  /**
+   * Runs it. Returning `false` says it had nothing to do (an Escape with nothing to cancel): the
+   * key then goes to the fallback for the same keys, if any, and its default action is kept.
+   */
+  readonly run: (event: KeyboardEvent) => unknown;
+  /**
+   * A fallback runs only when no other shortcut has the same keys, or when that one had nothing to
+   * do: Escape leaves annotation mode once nothing else is left to cancel. Fallbacks conflict only
+   * with each other.
+   */
+  readonly fallback?: boolean;
 }
 
 const MODIFIERS = ["mod", "alt", "shift"] as const;
@@ -138,6 +148,7 @@ function isEditable(target: EventTarget | null): boolean {
 
 export class ShortcutRegistry {
   private readonly byKeys = new Map<string, Shortcut>();
+  private readonly fallbacks = new Map<string, Shortcut>();
   private readonly ids = new Set<string>();
   private snapshot: readonly Shortcut[] = [];
   private readonly listeners = new Set<() => void>();
@@ -150,26 +161,28 @@ export class ShortcutRegistry {
    */
   register(shortcut: Shortcut): () => void {
     const keys = normalizeKeys(shortcut.keys);
-    const existing = this.byKeys.get(keys);
+    const map = shortcut.fallback ? this.fallbacks : this.byKeys;
+    const existing = map.get(keys);
     if (existing) throw new ShortcutConflictError(keys, existing.id, shortcut.id);
     if (this.ids.has(shortcut.id)) {
       throw new ShortcutConflictError(keys, shortcut.id, shortcut.id);
     }
     const entry = { ...shortcut, keys };
-    this.byKeys.set(keys, entry);
+    map.set(keys, entry);
     this.ids.add(shortcut.id);
     this.changed();
     return () => {
-      if (this.byKeys.get(keys) !== entry) return;
-      this.byKeys.delete(keys);
+      if (map.get(keys) !== entry) return;
+      map.delete(keys);
       this.ids.delete(shortcut.id);
       this.changed();
     };
   }
 
-  /** The shortcut registered for `keys`, if any. */
+  /** The shortcut registered for `keys`, if any (else its fallback). */
   get(keys: string): Shortcut | undefined {
-    return this.byKeys.get(normalizeKeys(keys));
+    const normal = normalizeKeys(keys);
+    return this.byKeys.get(normal) ?? this.fallbacks.get(normal);
   }
 
   /** Every registered shortcut, keys in canonical form, in registration order. */
@@ -197,15 +210,17 @@ export class ShortcutRegistry {
       return false;
     }
     const keys = eventKeys(event, this.apple);
-    const shortcut = keys ? this.byKeys.get(keys) : undefined;
-    if (!shortcut) return false;
-    event.preventDefault();
-    shortcut.run(event);
-    return true;
+    if (!keys) return false;
+    for (const shortcut of [this.byKeys.get(keys), this.fallbacks.get(keys)]) {
+      if (!shortcut || shortcut.run(event) === false) continue;
+      event.preventDefault();
+      return true;
+    }
+    return false;
   }
 
   private changed(): void {
-    this.snapshot = [...this.byKeys.values()];
+    this.snapshot = [...this.byKeys.values(), ...this.fallbacks.values()];
     for (const listener of this.listeners) listener();
   }
 }

@@ -23,7 +23,7 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotate, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -263,6 +263,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   });
 
   await test.step("a box only on an annotated frame", async () => {
+    // Annotation mode pauses the player and holds its frame: no playing, stepping still moves.
+    await annotate(page);
+    await expect(page.locator('[data-guide="video-play"]')).toBeDisabled();
     await viewerHook(page, series).setIndex(4);
     await expectFrame(page, 4);
     await viewer.hover();
@@ -399,7 +402,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expectFrame(page, 11);
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
     await expectNoViolations(page);
-    // A jump while playing pauses and lands on its frame: the interval's start, then a step.
+    // A jump while playing pauses and lands on its frame: the interval's start, then a step. The
+    // player plays outside annotation mode.
+    await page.locator('[data-guide="exit-annotate"]').click();
     const play = page.locator('[data-guide="video-play"]');
     await play.click();
     await expect(play).toHaveAccessibleName("Pause");
@@ -430,11 +435,13 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
     // Submitted, so the export (which leaves drafts out) takes them: both masks at once.
+    // Leaving annotation mode to play submitted the sections on screen; the rest here.
+    await annotate(page);
     for (const section of ["series", "asset"]) {
       const submit = page.locator(
         `[data-guide="task-section-${section}"] [data-guide="submit-tasks"]`,
       );
-      await submit.click();
+      if (await submit.isEnabled()) await submit.click();
       await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
     }
     expect(

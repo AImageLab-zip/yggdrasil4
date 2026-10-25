@@ -20,7 +20,7 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -129,7 +129,7 @@ const saved = (page: Page) =>
   });
 
 async function openSeries(page: Page): Promise<void> {
-  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${series}`));
   await unlockHere(page);
   await viewerReady(page);
 }

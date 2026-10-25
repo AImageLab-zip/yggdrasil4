@@ -10,7 +10,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { interrupt, type Place, SCENARIOS, type Scenario, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -83,7 +83,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 
 const place = (): Place => ({
   account: project.admin,
-  path: `/projects/${project.id}/workspace?item=${seriesId}`,
+  path: annotating(`/projects/${project.id}/workspace?item=${seriesId}`),
   ready: async (page) => {
     await volumeLoaded(page);
     await expect(sizeField(page)).toBeVisible({ timeout: 30_000 });

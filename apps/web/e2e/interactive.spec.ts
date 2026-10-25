@@ -131,7 +131,7 @@ test("AI assist: click, the mask is applied at once, refined in place, undone", 
     await uploadPhantom(page, project, testInfo, "AI-001");
     await page.goto("/");
     await unlockWithDeviceKey(page, project.admin.device);
-    const seriesId = await openSeries(page, project);
+    const seriesId = await openSeries(page, project, true);
     await axialThroughCentre(page, seriesId);
     const organ = page.locator('[data-guide="task-organ"]');
     const assist = organ.locator('[data-guide="assist"]');

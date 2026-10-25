@@ -15,7 +15,13 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
 import { Account, FreshProject } from "./fresh.ts";
-import { signInWithOtp, uniqueEmail, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  signInWithOtp,
+  uniqueEmail,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -76,7 +82,7 @@ async function openItem(browser: Browser, account: Account): Promise<Page> {
   });
   await signInWithOtp(page, account.email);
   await unlockWithDeviceKey(page, account.device);
-  await page.goto(`/projects/${project.id}/workspace?item=${patientId}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${patientId}`));
   await unlockHere(page);
   await expect(grade(page)).toBeVisible({ timeout: 30_000 });
   return page;
@@ -126,6 +132,8 @@ test("two readers answer independently, then see each other's opinions", async (
   opinions = seen;
 
   // Opinions mode lists both, read-only, each with its reader's colour.
+  // Review is outside annotation mode.
+  await two.locator('[data-guide="exit-annotate"]').click();
   await two.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
   const items = two.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2, { timeout: 30_000 });
@@ -138,6 +146,8 @@ test("two readers answer independently, then see each other's opinions", async (
 test("a third member sees both opinions and records their consensus", async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await openItem(browser, project.admin);
+  // Review is outside annotation mode.
+  await page.locator('[data-guide="exit-annotate"]').click();
   await page.locator('[data-guide="task-mode"]').getByText("Review", { exact: true }).click();
   await expect(page.locator('[data-guide="review-item"]')).toHaveCount(2, { timeout: 30_000 });
   const card = page.locator('[data-guide="consensus"][data-task="grade"]');

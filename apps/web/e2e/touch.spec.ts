@@ -11,7 +11,7 @@ import { pixelGeometry, readLabelmap } from "../../../packages/cornerstone/src/l
 import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotating, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const LABELMAP = "ygg.segmentation.labelmap@1";
@@ -190,7 +190,7 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   });
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${series}`));
   await unlockHere(page);
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute("data-state", "ready", {
     timeout: 30_000,

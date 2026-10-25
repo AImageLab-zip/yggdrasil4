@@ -8,6 +8,7 @@ import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
+  annotating,
   signInWithOtp,
   unlockAgain,
   unlockHere,
@@ -63,7 +64,7 @@ const field = (page: Page) =>
 async function enter(page: Page): Promise<void> {
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/workspace?item=${patientId}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${patientId}`));
   await unlockInPlace(page);
 }
 
@@ -92,7 +93,8 @@ test("(d) Lock keeps a typed answer", async ({ context, page }) => {
   await field(page).fill("kept across a Lock");
   await accountMenu(page, project.admin.email, "Lock");
   await unlockAgain(page);
-  await unlockInPlace(page);
+  // The click unlocks: asking again would race the unlock screen leaving (as in `autosave.ts`).
+  await expect(field(page)).toBeVisible({ timeout: 30_000 });
   await answerIsBack(page, "kept across a Lock");
   expect(errors).toEqual([]);
 });

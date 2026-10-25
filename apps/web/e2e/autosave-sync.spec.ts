@@ -6,6 +6,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { draftTime, enter, type Place, reopen, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
+import { annotate } from "./helpers.ts";
 
 const manifest = (version: number, tasks: readonly string[]) =>
   JSON.stringify({
@@ -105,10 +106,14 @@ test("drafts written while the server is unreachable in two items reach it witho
   await enter(page, place("SYNC-1"));
   // Annotation writes fail as a lost connection would; the rest of the app still loads.
   await unreachable(context);
+  await annotate(page);
   await field(page, "note", "Note").fill("first, unsaved");
   await draftTime(page);
+  // The worklist is outside annotation mode.
+  await page.locator('[data-guide="exit-annotate"]').click();
   await worklistRow(page, "SYNC-2").click();
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SYNC-2");
+  await annotate(page);
   await field(page, "note", "Note").fill("second, unsaved");
   await draftTime(page);
   await crash(context, page);
@@ -136,6 +141,7 @@ test("a draft whose task a manifest edit removed is shown with its reason and ca
   const errors = watchErrors(context);
   await enter(page, place("SYNC-4"));
   await context.setOffline(true);
+  await annotate(page);
   await field(page, "extra", "Extra").fill("orphaned text");
   await draftTime(page);
   await crash(context, page);
@@ -173,6 +179,7 @@ test("offline, an item not opened before is answered, and saved once the connect
   await worklistRow(page, "SYNC-6").click();
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SYNC-6");
   await expect(page.locator('[data-guide="tasks-offline"]')).toBeVisible({ timeout: 30_000 });
+  await annotate(page);
   await field(page, "note", "Note").fill("answered offline");
   await draftTime(page);
   expect(await notes("note")).not.toHaveProperty(patients.get("SYNC-6") ?? "");

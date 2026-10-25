@@ -1051,6 +1051,16 @@ const generated = defineMessages({
     id: "guide.workspace.readOnly",
     defaultMessage: "You can see these tasks and their answers, not change them.",
   },
+  "guide.workspace.annotate": {
+    id: "guide.workspace.annotate",
+    defaultMessage:
+      "Annotate (Shift+A) to answer: the worklist and side panels hide, the task tools join the toolbar, and a video holds its frame. Answers save as you work.",
+  },
+  "guide.workspace.exitAnnotate": {
+    id: "guide.workspace.exitAnnotate",
+    defaultMessage:
+      "{submits, select, yes {Exit (Esc) leaves annotation mode and submits your answers on screen.} other {Exit (Esc) leaves annotation mode. Your answers are already saved.}}",
+  },
   "guide.workspace.submit": {
     id: "guide.workspace.submit",
     defaultMessage: "Submit sends a section's answers for review. Until then they stay drafts.",

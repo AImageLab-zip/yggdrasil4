@@ -1,0 +1,92 @@
+/**
+ * "Next item" in the workspace's top bar (spec §12): opens the next item of the reader's queue
+ * that still needs their input, past the queue item on screen. The answers on screen are saved
+ * first; in annotation mode, what leaving the item does (`leave`, explicit submission) runs too.
+ */
+
+import { Button } from "@yggdrasil/ui";
+import { useShortcut } from "@yggdrasil/viewer-shell";
+import { ArrowRight } from "lucide-react";
+import { useState } from "react";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { type NextItem, nextItem } from "./api.ts";
+import { NEXT_KEY } from "./keys.ts";
+import type { AnnotationSession } from "./session.ts";
+
+const messages = defineMessages({
+  next: { id: "tasks.next", defaultMessage: "Next item" },
+  queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
+  group: { id: "queue.group", defaultMessage: "Queue" },
+});
+
+export interface NextItemButtonProps {
+  projectId: string;
+  session: AnnotationSession;
+  /** The `after` of the queue item on screen, so "Next item" skips it. */
+  queueAfter: string | undefined;
+  /** Runs before another item opens: leaving the item on screen. */
+  leave?: () => void;
+  onOpen: (item: NextItem) => void;
+}
+
+export function NextItemButton({
+  projectId,
+  session,
+  queueAfter,
+  leave,
+  onOpen,
+}: NextItemButtonProps) {
+  const intl = useIntl();
+  const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
+    busy: false,
+    empty: false,
+  });
+  const next = async () => {
+    setQueue({ busy: true, empty: false });
+    try {
+      leave?.();
+      void session.flush();
+      const found = await nextItem(projectId, queueAfter);
+      setQueue({ busy: false, empty: found === null });
+      if (found) onOpen(found);
+    } catch (error) {
+      setQueue({ busy: false, empty: false, error: errorMessage(intl, error) });
+    }
+  };
+  useShortcut({
+    id: "tasks.next",
+    keys: NEXT_KEY,
+    label: intl.formatMessage(messages.next),
+    group: intl.formatMessage(messages.group),
+    run: () => void next(),
+  });
+  return (
+    <>
+      {queue.empty && (
+        <p
+          role="status"
+          className="min-w-0 truncate text-xs text-fg-muted"
+          data-guide="queue-empty"
+        >
+          <FormattedMessage {...messages.queueEmpty} />
+        </p>
+      )}
+      {queue.error && (
+        <p role="alert" className="min-w-0 truncate text-xs text-error-fg" title={queue.error}>
+          {queue.error}
+        </p>
+      )}
+      <Button
+        onPress={() => void next()}
+        isDisabled={queue.busy}
+        aria-keyshortcuts={NEXT_KEY.toUpperCase()}
+        className="shrink-0"
+        data-guide="next-item"
+      >
+        <FormattedMessage {...messages.next} />
+        <ArrowRight aria-hidden />
+      </Button>
+    </>
+  );
+}

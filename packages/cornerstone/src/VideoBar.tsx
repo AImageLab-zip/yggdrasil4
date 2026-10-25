@@ -52,6 +52,8 @@ export interface VideoBarProps {
   readonly controls: boolean;
   /** The arrow keys are free (no shape is being edited with them). */
   readonly keys: boolean;
+  /** The frame is held (annotation mode): no playing, only stepping. */
+  readonly locked?: boolean;
 }
 
 export function VideoBar({
@@ -62,6 +64,7 @@ export function VideoBar({
   frameRate,
   controls,
   keys,
+  locked = false,
 }: VideoBarProps) {
   const intl = useIntl();
   const { playing, rate } = useSyncExternalStore(playback.subscribe, playback.snapshot);
@@ -81,7 +84,7 @@ export function VideoBar({
   const group = intl.formatMessage(messages.group);
   const playLabel = intl.formatMessage(playing ? messages.pause : messages.play);
   useShortcut(
-    controls
+    controls && !locked
       ? {
           id: "video.play",
           keys: "space",
@@ -116,7 +119,7 @@ export function VideoBar({
 
   if (!controls) return null;
   const button =
-    "inline-flex size-8 shrink-0 items-center justify-center rounded-control text-white outline-none hover:bg-white/15 focus-visible:focus-ring";
+    "inline-flex size-8 shrink-0 items-center justify-center rounded-control text-white outline-none hover:bg-white/15 focus-visible:focus-ring data-disabled:opacity-50 data-disabled:hover:bg-transparent";
   const time = times[frame] ?? 0;
   return (
     <fieldset
@@ -158,6 +161,7 @@ export function VideoBar({
         <RACButton
           aria-label={playLabel}
           className={button}
+          isDisabled={locked}
           onPress={() => playback.toggle()}
           data-guide="video-play"
         >

@@ -5,6 +5,10 @@ description: Come il lavoro si salva da solo, come si risponde ad attività, for
 
 Gli annotatori rispondono alle **attività** di un progetto nell'area di lavoro: la worklist a sinistra, le immagini al centro e il pannello delle attività a destra. Il manifest del progetto stabilisce quali attività esistono, a quale livello (paziente, studio, serie o immagine) e con quali etichette. La guida dell'area di lavoro (il pulsante **?**, o la proposta alla prima visita) illustra le attività dell'elemento a schermo, con le loro etichette e i loro tasti. Le serie mostrano una piccola miniatura nella worklist quando le loro immagini hanno potuto generare un'anteprima al caricamento, e le schede **Linea guida** di un'attività mostrano le indicazioni scritte dagli amministratori con immagini di esempio per ogni opzione o etichetta.
 
+## Modalità annotazione
+
+L'area di lavoro si apre in **modalità visualizzazione**: scorri la worklist, usa ogni strumento del visualizzatore e leggi le risposte. Per rispondere, premi **Annota** nella barra in alto (o **Shift+A**). La modalità annotazione nasconde la worklist e i pannelli laterali, mostra solo le attività dell'elemento aperto e aggiunge gli strumenti delle attività (modalità del pennello, strumenti di disegno) alla barra degli strumenti sopra l'immagine; su un video il lettore si ferma e resta sul suo fotogramma. **Elemento successivo** resta nella barra in alto. **Esci** (o **Esc**, quando non resta nient'altro da annullare) torna alla modalità visualizzazione: ciò che è in sospeso viene salvato subito e, in un progetto con il pulsante Invia, le tue risposte sullo schermo vengono inviate. La modalità annotazione fa parte dell'indirizzo della pagina, quindi un ricaricamento o Blocca ti riportano lì.
+
 ## Il lavoro si salva da solo
 
 Non esiste un pulsante per salvare. Ogni risposta, forma e tratto di pennello viene salvato da solo, due volte:

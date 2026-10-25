@@ -87,7 +87,7 @@ test("probe, ellipse, bidirectional and a 3D box measure in millimetres and HU",
   await page.addInitScript(enableViewerHooks);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  const seriesId = await openSeries(page, project);
+  const seriesId = await openSeries(page, project, true);
   await axialThroughCentre(page, seriesId);
   const hook = volumeHook(page, seriesId);
   const click = async (plane: string, world: Point3) => {

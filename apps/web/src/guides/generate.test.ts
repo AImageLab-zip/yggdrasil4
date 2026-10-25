@@ -238,6 +238,19 @@ describe("generated tours", () => {
     expect(lines.some((line) => line.startsWith("next-item"))).toBe(false);
   });
 
+  it("tell readers the way into annotation mode, and out of it", () => {
+    const viewing = readable(workspaceTour({ ...options, manifest: brain }));
+    expect(viewing.find((line) => line.startsWith("annotate-mode"))).toContain("Shift+A");
+    expect(viewing.some((line) => line.startsWith("exit-annotate"))).toBe(false);
+    const annotating = readable(workspaceTour({ ...options, manifest: brain, annotating: true }));
+    expect(annotating.find((line) => line.startsWith("exit-annotate"))).toContain("already saved");
+    const explicit = { ...brain, settings: { submission: "explicit" as const } };
+    const submits = readable(workspaceTour({ ...options, manifest: explicit, annotating: true }));
+    expect(submits.find((line) => line.startsWith("exit-annotate"))).toContain("submits");
+    const viewer = readable(workspaceTour({ ...options, manifest: brain, canWrite: false }));
+    expect(viewer.some((line) => line.startsWith("annotate-mode"))).toBe(false);
+  });
+
   it("survive configs a type cannot read, as drafts have", () => {
     const task = { id: "t", name: "T", type: "ygg.geometry.box@1", level: "series" as const };
     expect(taskSteps(task as never, { ...options, manifest: brain })).toEqual([]);

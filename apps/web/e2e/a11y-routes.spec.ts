@@ -187,6 +187,12 @@ for (const language of LANGUAGES) {
         `${base}/workspace?item=${patient}`,
         page.locator('[data-guide="task-grade"]'),
       );
+      // Annotation mode: the worklist hidden, the tools in the floating palette.
+      await visit(
+        page,
+        `${base}/workspace?item=${patient}&mode=annotate`,
+        page.locator('[data-guide="workspace"][data-annotating] [data-guide="task-grade"]'),
+      );
       await visit(page, `${base}/upload`, page.locator('[data-guide="upload-choose-files"]'));
       await visit(
         page,
@@ -347,6 +353,9 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await page.keyboard.press("Enter");
   const grade = page.locator('[data-guide="task-grade"]');
   await expect(grade).toBeVisible({ timeout: 30_000 });
+  // Shift+A enters annotation mode, where answers change.
+  await page.keyboard.press("Shift+A");
+  await expect(page.locator('[data-guide="workspace"][data-annotating]')).toBeVisible();
   // Number keys pick options of the active task.
   await tabTo(page, grade.getByRole("radio", { name: "Low grade" }));
   await page.keyboard.press("ArrowDown");

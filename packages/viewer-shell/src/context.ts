@@ -13,6 +13,11 @@ export interface ShellContextValue {
   readonly compact: boolean;
   /** Closes the worklist or task sheet of the phone layout, if one is open. */
   readonly dismissPanels: () => void;
+  /**
+   * Whether the workspace is in annotation mode (spec §12): the worklist and side panels hidden,
+   * answers editable. False where the page has no such mode.
+   */
+  readonly annotating: boolean;
   /** Where `ToolbarGroup`s render: the viewer toolbar, or the floating palette in focus mode. */
   readonly toolbar: HTMLElement | null;
   /** Where `SidePanel`s render: below the task panel. */
@@ -36,13 +41,20 @@ export function useShell(): ShellContextValue {
 export function useShortcut(shortcut: Shortcut | null): void {
   const { shortcuts } = useShell();
   const run = useEffectEvent((event: KeyboardEvent) => shortcut?.run(event));
-  const { id, keys, label, group } = shortcut ?? {};
+  const { id, keys, label, group, fallback } = shortcut ?? {};
   useEffect(() => {
     if (id === undefined || keys === undefined || label === undefined || group === undefined) {
       return;
     }
-    return shortcuts.register({ id, keys, label, group, run: (event) => run(event) });
-  }, [shortcuts, id, keys, label, group]);
+    return shortcuts.register({
+      id,
+      keys,
+      label,
+      group,
+      run: (event) => run(event),
+      ...(fallback && { fallback }),
+    });
+  }, [shortcuts, id, keys, label, group, fallback]);
 }
 
 /** The shell's undo stack and its current state. */

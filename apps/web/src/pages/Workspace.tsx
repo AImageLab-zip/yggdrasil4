@@ -1,8 +1,10 @@
 /**
  * The annotation workspace (spec §12) of one project: the viewer shell with the worklist over the
  * decrypted index, the selected item's viewer from its modality plugin, and the task panel. The
- * selected item is in the URL (`?item=`, with `&asset=` for an image of a series). The annotation
- * session lives here, not in the panel, so saves go on while a phone's task sheet is closed.
+ * selected item is in the URL (`?item=`, with `&asset=` for an image of a series), and so is
+ * annotation mode (`&mode=annotate`): outside it the workspace only shows, and the server is written
+ * only in it. The annotation session lives here, not in the panel, so saves go on while a phone's
+ * task sheet is closed.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -33,7 +35,9 @@ import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { DictationContext, useDictationHost } from "../annotate/dictation.ts";
 import { useLabelColours } from "../annotate/labelColours.ts";
 import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
+import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
+import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
 import { ReviewDrafts } from "../annotate/reviews.ts";
 import { AnnotationSession } from "../annotate/session.ts";
@@ -414,11 +418,14 @@ function TopBar({
   manifest,
   index,
   located,
+  next,
 }: {
   project: Project;
   manifest: Manifest | undefined;
   index: ProjectIndex | undefined;
   located: Located;
+  /** "Next item", for readers who annotate. */
+  next: ReactNode;
 }) {
   const intl = useIntl();
   const { done, total } = index ? progress(index) : { done: 0, total: 0 };
@@ -442,6 +449,7 @@ function TopBar({
       )}
       <FullAccessBadges project={project} />
       <div className="flex-1" />
+      {next}
       <RunProcessorButton project={project} manifest={manifest} located={located} />
       {index && (
         <ProgressBar
@@ -469,15 +477,29 @@ function plaintextSize(row: Parameters<typeof assetGeometry>[0]): { size?: numbe
   }
 }
 
-type WorkspaceSearch = { item?: string; asset?: string; volume?: number; form?: UrlFormFilters };
+type WorkspaceSearch = {
+  item?: string;
+  asset?: string;
+  volume?: number;
+  form?: UrlFormFilters;
+  mode?: "annotate";
+};
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset, volume, form } = route.useSearch();
+  const { item, asset, volume, form, mode: urlMode } = route.useSearch();
   const routeNavigate = route.useNavigate();
-  // Every move keeps the worklist's clinical form filters (`?form=`).
+  // Every move keeps the worklist's clinical form filters (`?form=`) and annotation mode, as the
+  // address has it when the move happens (a move may be one scheduled before the mode changed).
   const navigate = ({ search, replace }: { search: WorkspaceSearch; replace?: boolean }) =>
-    routeNavigate({ search: { ...search, ...(form && { form }) }, ...(replace && { replace }) });
+    routeNavigate({
+      search: (previous) => ({
+        ...search,
+        ...(form && { form }),
+        ...(previous.mode && { mode: previous.mode }),
+      }),
+      ...(replace && { replace }),
+    });
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
   const manifest = usePublishedManifest(project);
@@ -498,7 +520,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     [located, asset],
   );
   const { session, sync, reviews } = useAnnotationSession(project.id, userId);
-  const [mode, setMode] = useState<PanelMode>("annotate");
+  const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
   const onScreen = asset ?? item;
@@ -507,6 +529,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const [undo] = useState(() => new UndoStack());
   const permissions = project.membership?.permissions ?? [];
   const canWrite = project.status === "active" && permissions.includes("annotations.write");
+  // Annotation mode (spec §12): readers who may annotate change answers only in it.
+  const annotating = canWrite && urlMode === "annotate";
+  const mode: PanelMode = annotating ? "annotate" : panelMode;
   // A picture's calibration changes every reader's measurements: uploaders and admins set it.
   const canCalibrate = project.status === "active" && permissions.includes("data.upload");
   // The guide covers the zones and the tasks on screen, in the project's own words.
@@ -519,9 +544,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
             manifest,
             tasks: sectionsOf(manifest, registry, open).flatMap((section) => section.tasks),
             canWrite,
+            annotating,
           })
         : null,
-    [manifest, open, canWrite, tourOptions],
+    [manifest, open, canWrite, annotating, tourOptions],
   );
   usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
   const startGuide = useStartGuide();
@@ -559,7 +585,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     annotations: annotations.data,
     userId,
     review: mode === "review",
-    canWrite,
+    canWrite: annotating,
     seriesId: series?.id,
     image: series ? asset : undefined,
     onImage,
@@ -622,7 +648,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     annotations: annotations.data,
     userId,
     review: mode === "review",
-    canWrite,
+    canWrite: annotating,
     seriesId: series?.id,
     image: series ? asset : undefined,
     undo,
@@ -635,7 +661,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     series: series && { id: series.id, plugin: series.plugin },
     labelmaps,
     shapes,
-    canWrite: canWrite && mode === "annotate",
+    canWrite: annotating,
     undo,
   });
   // Dictation: transcription processors on the open series' free-text tasks.
@@ -643,7 +669,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     project,
     manifest,
     series: series && { id: series.id, plugin: series.plugin },
-    canWrite: canWrite && mode === "annotate",
+    canWrite: annotating,
   });
   const labelmapLayer = assist.shownLabelmap
     ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, assist.shownLabelmap] }
@@ -657,7 +683,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     manifest,
     seriesId: series?.id,
     modality: series?.modality,
-    canWrite: canWrite && mode === "annotate",
+    canWrite: annotating,
     undo,
   });
   const frameRate = annotationFrameRate(
@@ -670,8 +696,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       ...(frameRate !== undefined && { frameRate }),
       ...(seek && { seek }),
       onFrame: (position) => player.set(position),
+      // Annotation mode holds a video's frame (spec §12).
+      ...(annotating && { locked: true }),
     }),
-    [frameRate, seek, player],
+    [frameRate, seek, player, annotating],
   );
   // Background sync: every device draft of the project reaches the server, after unlocking (the
   // workspace mounts with the keys) and when the connection comes back.
@@ -692,6 +720,25 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     if (sync.getSnapshot().problems.some((problem) => problem.kind === "mask")) syncRef.current();
   }, [item]);
   useAutosaveLifecycle(session, labelmaps.store, reviews, sync, () => syncRef.current());
+  // Leaving annotation mode, or the item while annotating: explicit submission submits (the
+  // sections' hooks), and what is pending is saved now rather than on a timer.
+  const [leaveHooks] = useState(() => new LeaveHooks());
+  const leaveItem = () => {
+    leaveHooks.run();
+    void session.flush();
+    void labelmaps.store.flush();
+  };
+  const setAnnotating = (on: boolean) => {
+    if (on === annotating) return;
+    if (!on) leaveItem();
+    void routeNavigate({
+      search: (previous) => {
+        const { mode: _, ...rest } = previous;
+        return on ? { ...rest, mode: "annotate" as const } : rest;
+      },
+      replace: true,
+    });
+  };
   // One tool at a time: arming the brush puts the drawing tool down, and the other way round.
   const brushArmed = labelmaps.tool !== null;
   const shapeArmed = shapes.tool !== null;
@@ -799,6 +846,20 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         manifest={manifest}
                         index={index.data}
                         located={located}
+                        next={
+                          canWrite &&
+                          manifest && (
+                            <NextItemButton
+                              projectId={project.id}
+                              session={session}
+                              queueAfter={
+                                queued && queued.target === onScreen ? queued.after : undefined
+                              }
+                              {...(annotating && { leave: leaveItem })}
+                              onOpen={openQueued}
+                            />
+                          )
+                        }
                       />
                     }
                     worklist={worklist}
@@ -814,10 +875,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         sync={sync}
                         reviews={reviews}
                         mode={mode}
-                        onModeChange={setMode}
-                        onOpen={openQueued}
+                        onModeChange={setPanelMode}
                         onOpenItem={(id) => void navigate({ search: { item: id } })}
-                        queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+                        annotating={annotating}
+                        leave={leaveHooks}
                         onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
                         shapes={shapes}
                         labelmaps={labelmaps}
@@ -829,6 +890,18 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                     undoScope={item ?? ""}
                     undo={undo}
                     onGuide={() => startGuide()}
+                    {...(canWrite && {
+                      annotate: {
+                        active: annotating,
+                        onChange: setAnnotating,
+                        // Escape puts the brush down before it leaves annotation mode.
+                        cancel: () => {
+                          if (labelmaps.tool === null) return false;
+                          labelmaps.disarm();
+                          return true;
+                        },
+                      },
+                    })}
                   >
                     <ViewerArea
                       projectId={project.id}

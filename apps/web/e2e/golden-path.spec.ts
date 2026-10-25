@@ -22,6 +22,7 @@ import { newUid, orientationCt } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import {
+  annotate,
   readMail,
   readOtp,
   setUpKeys,
@@ -142,7 +143,7 @@ async function goToStep(page: Page, step: string, heading: string): Promise<void
 }
 
 /** Opens the workspace on the project's only series and waits for every slice. */
-async function openSeries(page: Page, projectId: string): Promise<string> {
+async function openSeries(page: Page, projectId: string, annotating = false): Promise<string> {
   await page.goto(`/projects/${projectId}/workspace`);
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible({ timeout: 30_000 });
   for (const kind of ["patient", "study"]) {
@@ -155,6 +156,7 @@ async function openSeries(page: Page, projectId: string): Promise<string> {
     "true",
     { timeout: 60_000 },
   );
+  if (annotating) await annotate(page);
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 
@@ -339,7 +341,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
 
   let seriesId = "";
   await test.step("annotates: a classification, a box and a labelmap, submitted as they are complete", async () => {
-    seriesId = await openSeries(requester, projectId);
+    seriesId = await openSeries(requester, projectId, true);
     const panel = requester.locator('[data-guide="workspace-task-panel"]');
     const patient = panel.locator('[data-guide="task-section-patient"]');
     const series = panel.locator('[data-guide="task-section-series"]');

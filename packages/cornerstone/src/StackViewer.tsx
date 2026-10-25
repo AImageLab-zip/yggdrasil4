@@ -691,6 +691,11 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     playback.load(loopTimes ?? [], loopDuration);
   }, [playback, loopTimes, loopDuration]);
   useEffect(() => () => playback.pause(), [playback]);
+  // Annotation mode holds the frame: entering it pauses the player on the frame it shows.
+  const locked = videoLayer?.locked === true;
+  useEffect(() => {
+    if (locked) void playback.stop();
+  }, [playback, locked]);
 
   // The workspace asks the player for a frame of the image on screen (a temporal annotation's
   // start; a mask's frame).
@@ -945,6 +950,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           {...(videoLayer?.frameRate !== undefined && { frameRate: videoLayer.frameRate })}
           controls={active}
           keys={stepping}
+          locked={locked}
         />
       )}
       {ready && loadFailed && (

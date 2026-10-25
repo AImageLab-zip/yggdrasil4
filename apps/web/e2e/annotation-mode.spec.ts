@@ -1,0 +1,135 @@
+/**
+ * Annotation mode (spec §12): the workspace shows answers read-only until the reader enters it
+ * (Annotate, Shift+A); it hides the worklist and the side panels, lives in the URL across a
+ * reload, and is left with Exit or Esc. Leaving saves, and in a project with explicit submission
+ * submits; a Lock while annotating keeps the work and the mode.
+ */
+import { expect, type Page, test } from "@playwright/test";
+import { FreshProject } from "./fresh.ts";
+import {
+  accountMenu,
+  annotate,
+  signInWithOtp,
+  unlockAgain,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
+
+const manifest = (submission: "auto" | "explicit") =>
+  JSON.stringify({
+    manifestVersion: 1,
+    modalities: [
+      {
+        id: "ct",
+        plugin: "ygg.volume@1",
+        name: "CT",
+        formats: ["dicom"],
+        deid: { profile: "ps3.15-basic", options: [] },
+        layout: "mpr",
+      },
+    ],
+    structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+    tasks: [
+      {
+        id: "note",
+        name: "Note",
+        type: "ygg.value.text@1",
+        level: "patient",
+        config: { maxLength: 200 },
+      },
+    ],
+    settings: { submission },
+  });
+
+const field = (page: Page) =>
+  page.locator('[data-guide="task-note"]').getByRole("textbox", { name: "Note" });
+const shell = (page: Page) => page.locator('[data-guide="workspace"]');
+
+async function open(page: Page, project: FreshProject, patient: string): Promise<void> {
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
+  await unlockHere(page);
+  await expect(field(page)).toBeVisible({ timeout: 30_000 });
+}
+
+/** The project's notes on the server: their text and status. */
+async function notes(project: FreshProject): Promise<[string | undefined, string][]> {
+  const rows = await project.annotationsOf({ task: "note" });
+  return rows.map(({ row, payload }) => [(payload.body as { text?: string }).text, row.status]);
+}
+
+async function create(label: string, submission: "auto" | "explicit") {
+  const { project, sites } = await FreshProject.createActive(label, manifest(submission), [
+    "Modena",
+  ]);
+  const site = sites.get("Modena") ?? "";
+  const { patient } = await project.createSeries(site, "MODE-001", "ct", "ygg.volume@1");
+  return { project, patient };
+}
+
+test("view, annotate, leave and reload", async ({ page }) => {
+  const { project, patient } = await create("mode-auto", "auto");
+  await open(page, project, patient);
+  // Viewing: the worklist is there, the answer cannot change, the panel says how to annotate.
+  await expect(page.locator('[data-guide="workspace-worklist"]')).toBeVisible();
+  await expect(field(page)).not.toBeEditable();
+  await expect(page.locator('[data-guide="view-mode-note"]')).toBeVisible();
+
+  await annotate(page);
+  await expect(page).toHaveURL(/mode=annotate/);
+  await expect(page.locator('[data-guide="workspace-worklist"]')).toBeHidden();
+  await expect(page.locator('[data-guide="viewer-toolbar"]')).toBeVisible();
+  await expect(page.locator('[data-guide="next-item"]')).toBeVisible();
+  await field(page).fill("annotated in annotation mode");
+
+  // The mode is in the URL: a reload keeps it.
+  await expect
+    .poll(() => notes(project), { timeout: 30_000 })
+    .toEqual([["annotated in annotation mode", "submitted"]]);
+  await page.reload();
+  await unlockHere(page);
+  await expect(shell(page)).toHaveAttribute("data-annotating", "true", { timeout: 30_000 });
+  await expect(field(page)).toHaveValue("annotated in annotation mode");
+  await expect(field(page)).toBeEditable();
+
+  // Esc leaves once the focus is out of the field; Shift+A enters again; Exit leaves.
+  await page.locator('[data-guide="workspace-viewer"]').click({ position: { x: 5, y: 60 } });
+  await page.keyboard.press("Escape");
+  await expect(shell(page)).not.toHaveAttribute("data-annotating", "true");
+  await expect(page).not.toHaveURL(/mode=annotate/);
+  await expect(field(page)).not.toBeEditable();
+  await page.keyboard.press("Shift+A");
+  await expect(shell(page)).toHaveAttribute("data-annotating", "true");
+  await page.locator('[data-guide="exit-annotate"]').click();
+  await expect(page.locator('[data-guide="annotate-mode"]')).toBeVisible();
+  await expect(field(page)).toHaveValue("annotated in annotation mode");
+});
+
+test("explicit submission: leaving annotation mode submits", async ({ page }) => {
+  const { project, patient } = await create("mode-explicit", "explicit");
+  await open(page, project, patient);
+  await annotate(page);
+  await field(page).fill("submitted on leaving");
+  await expect
+    .poll(() => notes(project), { timeout: 30_000 })
+    .toEqual([["submitted on leaving", "draft"]]);
+  await page.locator('[data-guide="exit-annotate"]').click();
+  await expect
+    .poll(() => notes(project), { timeout: 30_000 })
+    .toEqual([["submitted on leaving", "submitted"]]);
+});
+
+test("a Lock while annotating keeps the work and the mode", async ({ page }) => {
+  const { project, patient } = await create("mode-lock", "explicit");
+  await open(page, project, patient);
+  await annotate(page);
+  await field(page).fill("kept across a Lock");
+  await accountMenu(page, project.admin.email, "Lock");
+  await unlockAgain(page);
+  await expect(field(page)).toHaveValue("kept across a Lock", { timeout: 30_000 });
+  await expect(shell(page)).toHaveAttribute("data-annotating", "true");
+  await expect
+    .poll(() => notes(project), { timeout: 30_000 })
+    .toEqual([["kept across a Lock", "draft"]]);
+});

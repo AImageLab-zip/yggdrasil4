@@ -216,6 +216,44 @@ describe("WorkspaceShell", () => {
     expect(zone("viewer-toolbar")).not.toBeNull();
   });
 
+  test("annotation mode hides the worklist and the side panels", async () => {
+    // Something armed (a brush) is put down by the first Escape.
+    let armed = true;
+    const cancel = () => {
+      const was = armed;
+      armed = false;
+      return was;
+    };
+    function Annotating() {
+      const [active, setActive] = useState(false);
+      return <Shell annotate={{ active, onChange: setActive, cancel }} />;
+    }
+    renderShell(<Annotating />);
+    expect(zone("point-list")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Annotate" }));
+    expect(zone("workspace")?.dataset.annotating).toBe("true");
+    expect(zone("worklist-place")?.hidden).toBe(true);
+    expect(zone("toggle-worklist")).toBeNull();
+    expect(zone("workspace-task-panel")?.hidden).toBe(false);
+    expect(zone("point-list")?.parentElement?.hidden).toBe(true);
+    // The tools stay in the toolbar, above the image; focus mode floats them.
+    const toolbar = zone("viewer-toolbar");
+    expect(within(toolbar as HTMLElement).getByRole("button", { name: "Point" })).toBeDefined();
+    await expectNoAxeViolations();
+
+    // Escape puts down what is armed, then leaves; Shift+A enters again; Exit leaves.
+    await userEvent.keyboard("{Escape}");
+    expect(zone("workspace")?.dataset.annotating).toBe("true");
+    await userEvent.keyboard("{Escape}");
+    expect(zone("workspace")?.dataset.annotating).toBeUndefined();
+    expect(zone("worklist-place")?.hidden).toBe(false);
+    expect(zone("viewer-toolbar")).not.toBeNull();
+    await userEvent.keyboard("{Shift>}A{/Shift}");
+    expect(zone("workspace")?.dataset.annotating).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Exit annotation mode" }));
+    expect(zone("annotate-mode")).not.toBeNull();
+  });
+
   test("keys typed into a field are not shortcuts", async () => {
     renderShell(<Shell taskPanel={<input aria-label="Note" />} />);
     await userEvent.type(screen.getByRole("textbox", { name: "Note" }), "f");

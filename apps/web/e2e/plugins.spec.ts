@@ -10,6 +10,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  annotating,
   operatorSql,
   signInAsSuperadmin,
   signInWithOtp,
@@ -112,7 +113,7 @@ test("a project's task uses the plugin's type; the answer autosaves and submits"
   );
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${patient}`));
   await unlockHere(page);
 
   const task = page.locator('[data-guide="task-quality"]');

@@ -1,9 +1,12 @@
 /**
  * The workspace's task panel (spec §12): generated from the manifest for the open item, it shows
  * the tasks of each level on the item's path with the reader's answers, which autosave (device
- * first, then server) and are submitted per target. Reviewers switch to review mode to accept or
- * reject others' work. "Next item" walks the reader's queue; progress is the top bar's and the
- * Statistics page's. Digits pick the options of the active task.
+ * first, then server) and are submitted per target, under what is open. Answers change only in
+ * annotation mode; outside it the panel shows them read-only. Reviewers switch to review mode to
+ * accept or reject others' work. "Next item" (the top bar's) walks the reader's queue; progress is
+ * the top bar's and the Statistics page's. Digits pick the options of the active task. In annotation
+ * mode, the tools of the tasks on screen are also in the viewer toolbar (the floating palette in
+ * focus mode).
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,16 +21,15 @@ import {
 } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
-  Button,
   EmptyState,
+  Kbd,
   Select,
   SelectItem,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
-import { useShortcut, useUndo } from "@yggdrasil/viewer-shell";
-import { ArrowRight } from "lucide-react";
+import { ToolbarGroup, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
@@ -40,11 +42,12 @@ import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
-import { type NextItem, nextItem, type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
+import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
-import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
+import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import type { LeaveHooks } from "./leave.ts";
 import { annotatedFrame } from "./player.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
 import { attachFile, downloadFile } from "./references.ts";
@@ -93,12 +96,11 @@ const messages = defineMessages({
   annotate: { id: "tasks.annotate", defaultMessage: "Annotate" },
   review: { id: "tasks.review", defaultMessage: "Review" },
   opinions: { id: "tasks.opinions", defaultMessage: "Opinions" },
-  next: { id: "tasks.next", defaultMessage: "Next item" },
-  queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
-  queueEmptyNext: {
-    id: "tasks.queueEmptyNext",
-    defaultMessage: "Every item has your answers. Pick one in the worklist to change them.",
+  viewing: {
+    id: "tasks.viewing",
+    defaultMessage: "Viewing. Annotate (Shift+A) to change your answers.",
   },
+  paletteTools: { id: "tasks.paletteTools", defaultMessage: "Task tools" },
   noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
   noTasksNext: {
     id: "tasks.noTasksNext",
@@ -184,12 +186,12 @@ export interface TaskPanelProps {
   reviews: ReviewDrafts;
   mode: PanelMode;
   onModeChange: (mode: PanelMode) => void;
-  /** Opens an item of the queue. */
-  onOpen: (item: NextItem) => void;
   /** Opens a patient, study or series by ID (an unsaved draft's item). */
   onOpenItem: (id: string) => void;
-  /** The `after` of the queue item on screen, so "Next item" skips it. */
-  queueAfter: string | undefined;
+  /** Annotation mode (spec §12): answers change only while it is on. */
+  annotating: boolean;
+  /** What leaving annotation mode or the item does: sections add their explicit submission. */
+  leave: LeaveHooks;
   onAsset: (assetId: string) => void;
   /** Geometry tasks, the drawing tool and the reader's shapes (shared with the viewers). */
   shapes: WorkspaceShapes;
@@ -260,9 +262,9 @@ export function TaskPanel({
   reviews,
   mode,
   onModeChange,
-  onOpen,
   onOpenItem,
-  queueAfter,
+  annotating,
+  leave,
   onAsset,
   shapes,
   labelmaps,
@@ -275,6 +277,8 @@ export function TaskPanel({
   const permissions = project.membership?.permissions ?? [];
   const writable = project.status === "active";
   const canWrite = writable && permissions.includes("annotations.write");
+  // Answers, shapes and masks change in annotation mode only (spec §12).
+  const editing = canWrite && annotating;
   const canReview = writable && permissions.includes("annotations.review");
   // Members who do not review see the readers' opinions of a task with several readers:
   // an annotator those of the items they submitted, a viewer all (the server decides).
@@ -480,7 +484,7 @@ export function TaskPanel({
   const activeConfig = active
     ? registry.annotationType(active.task.type)?.config.validate(active.task.config ?? {})
     : undefined;
-  const drawing = canWrite && mode === "annotate";
+  const drawing = editing && mode === "annotate";
   // Digits pick the labels of a geometry task while its tool is armed or its field has focus.
   const shapeTargets = sections.flatMap((section) =>
     section.tasks
@@ -697,33 +701,10 @@ export function TaskPanel({
     if (armedTask !== undefined && !onScreen) shapes.disarm();
   }, [armedTask, onScreen, shapes]);
 
-  // The queue.
-  const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
-    busy: false,
-    empty: false,
-  });
-  const next = async () => {
-    setQueue({ busy: true, empty: false });
-    try {
-      void session.flush();
-      const found = await nextItem(project.id, queueAfter);
-      setQueue({ busy: false, empty: found === null });
-      if (found) onOpen(found);
-    } catch (error) {
-      setQueue({ busy: false, empty: false, error: errorMessage(intl, error) });
-    }
-  };
-  useShortcut(
-    canWrite
-      ? {
-          id: "tasks.next",
-          keys: NEXT_KEY,
-          label: intl.formatMessage(messages.next),
-          group: intl.formatMessage(messages.shortcutGroup),
-          run: () => void next(),
-        }
-      : null,
-  );
+  // Leaving annotation mode puts the drawing tool down.
+  useEffect(() => {
+    if (!drawing && armedTask !== undefined) shapes.disarm();
+  }, [drawing, armedTask, shapes]);
 
   const refresh = () => {
     if (patientId) {
@@ -876,7 +857,7 @@ export function TaskPanel({
   const seriesId = item.series?.id;
   /** Where files stored on a section's target are filed (attachments, recordings). */
   const parentFor = (section: Section): AssetParent | undefined => {
-    if (!canWrite) return undefined;
+    if (!editing) return undefined;
     const { id } = section.target;
     return section.level === "patient"
       ? { patientId: id }
@@ -982,7 +963,9 @@ export function TaskPanel({
             registry={registry}
             context={context}
             mine={mine.byId}
-            canWrite={canWrite}
+            canWrite={editing}
+            viewing={canWrite && !annotating}
+            leave={leave}
             active={activeShape?.key ?? activeMask?.key ?? active?.key}
             onActivate={setFocused}
             onChange={change}
@@ -1030,11 +1013,28 @@ export function TaskPanel({
             run={() => pick(index)}
           />
         ))}
+        {drawing && (
+          <TaskTools
+            brushTarget={brushTarget}
+            brushMode={labelmaps.tool ? labelmaps.brush.mode : null}
+            onBrush={(mode) => brushShortcut(mode)?.run()}
+            shapeKinds={TOOL_KINDS.flatMap((kind) => {
+              const target = toolTask(kind);
+              return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
+            })}
+            onShape={(kind) => toolShortcut(kind)?.run()}
+          />
+        )}
         {summary}
         {canWrite && <DeviceDraftsNotice device={session.device} />}
         <UnsavedDrafts entries={unsaved} />
+        {canWrite && !annotating && manifest && patientId && (
+          <p className="text-sm text-fg-muted" data-guide="view-mode-note">
+            <FormattedMessage {...messages.viewing} />
+          </p>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-2">
-          {(canReview || seesOpinions) && (
+          {(canReview || seesOpinions) && !annotating && (
             <ToggleButtonGroup
               label={intl.formatMessage(messages.mode)}
               selectionMode="single"
@@ -1054,28 +1054,61 @@ export function TaskPanel({
               </ToggleButton>
             </ToggleButtonGroup>
           )}
-          {canWrite && manifest && (
-            <Button onPress={() => void next()} isDisabled={queue.busy} data-guide="next-item">
-              <FormattedMessage {...messages.next} />
-              <ArrowRight aria-hidden />
-            </Button>
-          )}
         </div>
-        {queue.empty && (
-          <EmptyState
-            size="compact"
-            title={<FormattedMessage {...messages.queueEmpty} />}
-            description={<FormattedMessage {...messages.queueEmptyNext} />}
-            data-guide="queue-empty"
-          />
-        )}
-        {queue.error && (
-          <p role="alert" className="text-sm text-error-fg">
-            {queue.error}
-          </p>
-        )}
         <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
       </div>
     </AnnotationServicesContext.Provider>
+  );
+}
+
+/**
+ * The tools of the tasks on screen in the viewer toolbar (annotation mode): the brush modes of
+ * the labelmap task the brush keys reach, and a button per drawing tool the tool keys reach. Each
+ * works as its key does: pressed again, it puts the tool down.
+ */
+function TaskTools({
+  brushTarget,
+  brushMode,
+  onBrush,
+  shapeKinds,
+  onShape,
+}: {
+  brushTarget: { task: Task } | undefined;
+  /** The armed brush's mode, if the brush is armed. */
+  brushMode: keyof typeof MODE_KEYS | null;
+  onBrush: (mode: keyof typeof MODE_KEYS) => void;
+  shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
+  onShape: (kind: ShapeKind) => void;
+}) {
+  const intl = useIntl();
+  if (!brushTarget && shapeKinds.length === 0) return null;
+  return (
+    <ToolbarGroup label={intl.formatMessage(messages.paletteTools)} data-guide="palette-tools">
+      {brushTarget &&
+        (Object.keys(MODE_KEYS) as (keyof typeof MODE_KEYS)[]).map((mode) => (
+          <ToggleButton
+            key={mode}
+            isSelected={brushMode === mode}
+            onChange={() => onBrush(mode)}
+            className="gap-1.5 px-2 text-xs"
+            data-guide={`palette-brush-${mode}`}
+          >
+            {intl.formatMessage(modeMessages[mode])}
+            <Kbd aria-hidden>{MODE_KEYS[mode].toUpperCase()}</Kbd>
+          </ToggleButton>
+        ))}
+      {shapeKinds.map(({ kind, armed }) => (
+        <ToggleButton
+          key={kind}
+          isSelected={armed}
+          onChange={() => onShape(kind)}
+          className="gap-1.5 px-2 text-xs"
+          data-guide={`palette-tool-${kind}`}
+        >
+          {intl.formatMessage(toolMessages[kind])}
+          <Kbd aria-hidden>{TOOL_KEYS[kind].toUpperCase()}</Kbd>
+        </ToggleButton>
+      ))}
+    </ToolbarGroup>
   );
 }

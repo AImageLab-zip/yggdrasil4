@@ -29,6 +29,11 @@ export interface VideoLayer {
   readonly seek?: { readonly seriesId: string; readonly frame: number; readonly nonce: number };
   /** The player of the open series shows another frame. */
   onFrame?(position: VideoPosition): void;
+  /**
+   * The frame is held (annotation mode, spec §12): the player pauses and does not play. Stepping
+   * and the workspace's jumps still move it, paused.
+   */
+  readonly locked?: boolean;
 }
 
 export const VideoLayerContext = createContext<VideoLayer | null>(null);

@@ -169,7 +169,7 @@ test("dictation: live text, kept text autosaved, voices kept only where the task
     await uploadPhantom(page, project, testInfo, "CAP-001");
     await page.goto("/");
     await unlockWithDeviceKey(page, project.admin.device);
-    const seriesId = await openSeries(page, project);
+    const seriesId = await openSeries(page, project, true);
     const finding = page.locator('[data-guide="task-finding"]');
     const report = page.locator('[data-guide="task-report"]');
     const { api } = project.admin.session;

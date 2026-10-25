@@ -376,3 +376,14 @@ export async function expectLegalLinks(scope: Locator): Promise<void> {
     expect(html).toContain("DRAFT, pending review");
   }
 }
+
+/** Enters the workspace's annotation mode (spec §12) with its Annotate button. */
+export async function annotate(page: Page): Promise<void> {
+  await page.locator('[data-guide="annotate-mode"]').click();
+  await expect(page.locator('[data-guide="workspace"][data-annotating]')).toBeVisible();
+}
+
+/** A workspace path in annotation mode: `path` with `mode=annotate` added to its query. */
+export function annotating(path: string): string {
+  return `${path}${path.includes("?") ? "&" : "?"}mode=annotate`;
+}

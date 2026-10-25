@@ -26,6 +26,8 @@ import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
+  annotate,
+  annotating,
   signInWithOtp,
   unlockAgain,
   unlockHere,
@@ -241,6 +243,8 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   await page.locator('[data-guide="worklist-series"]').first().click();
   await viewerState(page);
   expect(new URL(page.url()).searchParams.get("item")).toBe(series);
+  await annotate(page);
+  await viewerState(page);
   const field = page.locator('[data-guide="task-lesion"]');
   const proposals = field.locator('[data-guide="proposal"]');
 
@@ -358,7 +362,7 @@ async function paintProject(label: string) {
 
 /** Opens the workspace of `series` by URL and unlocks it in place. */
 async function openWorkspace(page: Page, project: FreshProject, series: string) {
-  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await page.goto(annotating(`/projects/${project.id}/workspace?item=${series}`));
   await unlockHere(page);
   await viewerState(page);
 }

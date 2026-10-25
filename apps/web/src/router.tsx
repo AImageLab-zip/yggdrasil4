@@ -189,8 +189,8 @@ const archiveRoute = createRoute({
 /**
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
- * (`volume`, from 0; volume-v1.md §7), and the worklist's clinical-form filters (`form`: choices and
- * number ranges).
+ * (`volume`, from 0; volume-v1.md §7), the worklist's clinical-form filters (`form`: choices and
+ * number ranges), and annotation mode (`mode=annotate`, spec §12).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -198,10 +198,17 @@ const workspaceRoute = createRoute({
   staticData: { immersive: true },
   validateSearch: (
     search: Record<string, unknown>,
-  ): { item?: string; asset?: string; volume?: number; form?: UrlFormFilters } => {
+  ): {
+    item?: string;
+    asset?: string;
+    volume?: number;
+    form?: UrlFormFilters;
+    mode?: "annotate";
+  } => {
     const volume = Number(search.volume);
     const form = parseUrlFormFilters(search.form);
     return {
+      ...(search.mode === "annotate" && { mode: "annotate" as const }),
       ...(typeof search.item === "string" && { item: search.item }),
       ...(typeof search.asset === "string" && { asset: search.asset }),
       ...(search.volume !== undefined && Number.isSafeInteger(volume) && volume > 0 && { volume }),

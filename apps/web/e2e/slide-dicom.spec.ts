@@ -17,7 +17,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { buildTiff, type Picture } from "../../../packages/deid/tests/slide/build.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { annotate, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   drawnShapes,
   enableViewerHooks,
@@ -181,6 +181,7 @@ async function openOnlySeries(page: Page, project: FreshProject): Promise<string
   await expect(page).toHaveURL(/item=/);
   const series = new URL(page.url()).searchParams.get("item") ?? "";
   expect(series).not.toBe("");
+  await annotate(page);
   await viewerReady(page);
   return series;
 }

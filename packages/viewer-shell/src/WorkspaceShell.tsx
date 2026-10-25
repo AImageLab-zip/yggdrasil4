@@ -1,8 +1,9 @@
 /**
  * The annotation workspace (spec §12): a thin top bar, a collapsible worklist, the viewer on the
  * dark canvas and a collapsible task panel. `F` hides everything but the viewer and a floating tool
- * palette; on phones the viewer fills the screen and the panels open as bottom sheets. The shell
- * never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
+ * palette; on phones the viewer fills the screen and the panels open as bottom sheets. Annotation
+ * mode (Annotate, `Shift+A`; Exit or `Esc` leaves) hides the worklist and the side panels. The
+ * shell never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
  */
 import { Button, cn, Dialog, IconButton, Sheet } from "@yggdrasil/ui";
 import {
@@ -15,6 +16,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  PenLine,
   Redo2,
   SquareCheckBig,
   Undo2,
@@ -50,6 +52,13 @@ const messages = defineMessages({
   workspaceGroup: { id: "viewerShell.group.workspace", defaultMessage: "Workspace" },
   toggleFocusMode: { id: "viewerShell.toggleFocusMode", defaultMessage: "Focus mode on or off" },
   showShortcuts: { id: "viewerShell.showShortcuts", defaultMessage: "Show keyboard shortcuts" },
+  annotate: { id: "viewerShell.annotate", defaultMessage: "Annotate" },
+  exitAnnotate: { id: "viewerShell.exitAnnotate", defaultMessage: "Exit" },
+  exitAnnotateLabel: {
+    id: "viewerShell.exitAnnotateLabel",
+    defaultMessage: "Exit annotation mode",
+  },
+  enterAnnotate: { id: "viewerShell.enterAnnotate", defaultMessage: "Enter annotation mode" },
 });
 
 const undoThis = defineMessage<{ label: string }>({
@@ -82,6 +91,19 @@ export interface WorkspaceShellProps {
    * its own) and has no Guide button (the page's covers it).
    */
   embedded?: boolean;
+  /**
+   * Annotation mode (spec §12), where the page has one: whether it is on, and the way in and out.
+   * Without it there is no Annotate button.
+   */
+  annotate?: {
+    readonly active: boolean;
+    readonly onChange: (active: boolean) => void;
+    /**
+     * Escape's last step before it leaves: puts down what the page has armed that no shortcut of
+     * its own cancels (a brush). Returns whether it did, in which case Escape stays.
+     */
+    readonly cancel?: () => boolean;
+  };
 }
 
 /** Undo and redo buttons, the toolbar's first group. */
@@ -117,10 +139,45 @@ function History() {
 }
 
 /** The shell's own shortcuts. */
-function ShellShortcuts({ onCheatSheet }: { onCheatSheet: () => void }) {
+function ShellShortcuts({
+  onCheatSheet,
+  annotate,
+}: {
+  onCheatSheet: () => void;
+  annotate: WorkspaceShellProps["annotate"];
+}) {
   const intl = useIntl();
   const { undo, focusMode, setFocusMode } = useShell();
   const group = intl.formatMessage(messages.workspaceGroup);
+  // `A` alone shows the axial plane in the volume viewer: Shift+A (a capital A) annotates.
+  useShortcut(
+    annotate && !annotate.active
+      ? {
+          id: "shell.annotate",
+          keys: "shift+a",
+          label: intl.formatMessage(messages.enterAnnotate),
+          group,
+          run: () => annotate.onChange(true),
+        }
+      : null,
+  );
+  // Escape cancels what the tools have in progress first (a shape, a selection); then it leaves.
+  useShortcut(
+    annotate?.active
+      ? {
+          id: "shell.exit-annotate",
+          keys: "escape",
+          label: intl.formatMessage(messages.exitAnnotateLabel),
+          group,
+          run: () => {
+            // An open popover or dialog keeps Escape, even when the focus has left it.
+            if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false;
+            if (!annotate.cancel?.()) annotate.onChange(false);
+          },
+          fallback: true,
+        }
+      : null,
+  );
   useShortcut({
     id: "shell.focus-mode",
     keys: "f",
@@ -163,6 +220,7 @@ export function WorkspaceShell({
   undoScope,
   undo: pageUndo,
   embedded = false,
+  annotate,
 }: WorkspaceShellProps) {
   const intl = useIntl();
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -193,6 +251,8 @@ export function WorkspaceShell({
   // Landmarks belong to the page around an embedded shell.
   const Main = embedded ? "section" : "main";
   const Aside = embedded ? "section" : "aside";
+  const annotating = annotate?.active === true;
+  const worklistShown = !focusMode && worklistOpen && !annotating;
 
   // A new scope (another item on screen) clears the stack.
   useEffect(() => undo.clear(), [undo, undoScope]);
@@ -204,14 +264,16 @@ export function WorkspaceShell({
       focusMode,
       setFocusMode,
       compact,
+      annotating,
       dismissPanels: () => setSheet(null),
       toolbar,
       sidePanels,
     }),
-    [shortcuts, undo, focusMode, compact, toolbar, sidePanels],
+    [shortcuts, undo, focusMode, compact, annotating, toolbar, sidePanels],
   );
 
-  const sidePanelSlot = <div ref={setSidePanels} className="flex flex-col" />;
+  // Plugins' side panels (layers, presets, measurements) are hidden while annotating.
+  const sidePanelSlot = <div ref={setSidePanels} hidden={annotating} className="flex flex-col" />;
   const taskZone = (
     <>
       <div className="flex flex-col gap-3 p-3">{taskPanel}</div>
@@ -221,7 +283,7 @@ export function WorkspaceShell({
 
   return (
     <ShellContext.Provider value={value}>
-      <ShellShortcuts onCheatSheet={() => setCheatSheet(true)} />
+      <ShellShortcuts onCheatSheet={() => setCheatSheet(true)} annotate={annotate} />
       <div
         ref={setRoot}
         className={cn(
@@ -230,6 +292,7 @@ export function WorkspaceShell({
         )}
         data-guide="workspace"
         data-focus-mode={focusMode || undefined}
+        data-annotating={annotating || undefined}
         data-layout={compact ? "phone" : "desktop"}
       >
         <header
@@ -237,7 +300,7 @@ export function WorkspaceShell({
           className="flex h-11 shrink-0 items-center gap-1 border-b border-line bg-surface px-2"
           data-guide="workspace-top-bar"
         >
-          {compact ? (
+          {annotating ? null : compact ? (
             <IconButton
               icon={ListTree}
               label={intl.formatMessage(messages.worklist)}
@@ -259,6 +322,27 @@ export function WorkspaceShell({
           <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden px-1">
             {header}
           </div>
+          {annotate &&
+            (annotating ? (
+              <Button
+                onPress={() => annotate.onChange(false)}
+                aria-label={intl.formatMessage(messages.exitAnnotateLabel)}
+                aria-keyshortcuts="Escape"
+                data-guide="exit-annotate"
+              >
+                <FormattedMessage {...messages.exitAnnotate} />
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                onPress={() => annotate.onChange(true)}
+                aria-keyshortcuts="Shift+A"
+                data-guide="annotate-mode"
+              >
+                <PenLine aria-hidden />
+                <FormattedMessage {...messages.annotate} />
+              </Button>
+            ))}
           <IconButton
             icon={Maximize2}
             label={intl.formatMessage(messages.focusMode)}
@@ -306,7 +390,7 @@ export function WorkspaceShell({
         <div className="flex min-h-0 flex-1">
           {!compact && (
             <div
-              hidden={focusMode || !worklistOpen}
+              hidden={!worklistShown}
               className="relative shrink-0"
               style={{ width: worklistWidth }}
               data-guide="worklist-place"
@@ -314,13 +398,13 @@ export function WorkspaceShell({
               <Aside
                 id={worklistId}
                 aria-label={intl.formatMessage(messages.worklist)}
-                hidden={focusMode || !worklistOpen}
+                hidden={!worklistShown}
                 className="flex h-full flex-col border-e border-line bg-surface"
                 data-guide="workspace-worklist"
               >
                 {worklist}
               </Aside>
-              {worklistOpen && (
+              {worklistShown && (
                 <PanelHandle
                   side="start"
                   label={intl.formatMessage(messages.resizeWorklist)}
@@ -397,7 +481,7 @@ export function WorkspaceShell({
       {compact && (
         <>
           <Sheet
-            isOpen={sheet === "worklist"}
+            isOpen={sheet === "worklist" && !annotating}
             onOpenChange={(open) => !open && setSheet(null)}
             data-guide="worklist-sheet"
           >

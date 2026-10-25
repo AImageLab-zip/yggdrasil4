@@ -86,7 +86,7 @@ async function open(page: Page): Promise<void> {
   await page.addInitScript(enableViewerHooks);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  seriesId = await openSeries(page, project);
+  seriesId = await openSeries(page, project, true);
   await axialThroughCentre(page, seriesId);
 }
 
