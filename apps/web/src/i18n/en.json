@@ -1389,6 +1389,7 @@
   "labelmap.conflict.changed": "This mask was changed in another tab or on another device.",
   "labelmap.conflict.deleted": "This mask was deleted in another tab or on another device.",
   "labelmap.edit": "Start from this",
+  "labelmap.follow": "Move the other planes to each stroke",
   "labelmap.frameButton": "Frame {frame}",
   "labelmap.frames": "Frames with a mask",
   "labelmap.from": "From value",

@@ -413,6 +413,11 @@ export interface SegmentationTool {
    * around the clicked voxel; otherwise within the slice clicked (the whole slice).
    */
   readonly grow3d?: boolean;
+  /**
+   * On a volume shown in several planes, each stroke moves the other planes through it (its
+   * painted voxel nearest the stroke's centre), so they show what it painted.
+   */
+  readonly follow?: boolean;
 }
 
 export interface LabelmapLayer {

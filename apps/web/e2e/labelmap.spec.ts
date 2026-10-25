@@ -2,9 +2,10 @@
  * Labelmap segmentation, on the orientation phantom uploaded through the real ingest and
  * shown in MPR under the strict Content Security Policy:
  *
- * - the threshold brush paints the right marker on the axial slice through its centre; undo and
- *   redo; the mask saves as an encrypted NIfTI asset whose voxels, read back from Node by the
- *   NIfTI rules any processor uses, are exactly the marker's voxels of the DICOM series;
+ * - the threshold brush paints the right marker on the axial slice through its centre, and the
+ *   sagittal and coronal planes move through the stroke and show it; undo and redo; the mask
+ *   saves as an encrypted NIfTI asset whose voxels, read back from Node by the NIfTI rules any
+ *   processor uses, are exactly the marker's voxels of the DICOM series;
  * - after a reload the mask is shown where it was painted;
  * - a processor proposal (written and signed as the registered processor does) can be shown,
  *   taken as the start of the reader's own mask (`derivedFrom`), and rejected or accepted in
@@ -188,6 +189,15 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       .toBeGreaterThan(200);
     expect((await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(100);
     expect((await maskAt(page, seriesId, BESIDE))[3], "the body beside it stays clear").toBe(0);
+    // The other planes moved through the stroke: it shows in each of them at once.
+    const hook = volumeHook(page, seriesId);
+    for (const plane of ["sagittal", "coronal"]) {
+      await expect
+        .poll(async () => (await hook.labelmapSample(plane, RIGHT))[0], {
+          message: `the core colour over the marker in the ${plane} view`,
+        })
+        .toBeGreaterThan(200);
+    }
 
     // Undo and redo the stroke (the shell's keys).
     await page.keyboard.press("Control+z");

@@ -979,6 +979,8 @@ export interface BrushSettings {
   readonly range: { readonly lower?: number; readonly upper?: number };
   /** Region growing on volumes in 3D, within the brush diameter (otherwise in the slice). */
   readonly grow3d: boolean;
+  /** On volumes, each stroke moves the other planes through it (`SegmentationTool.follow`). */
+  readonly follow: boolean;
 }
 
 /** What `WorkspaceLabelmaps.paint` did: one undoable stroke, nothing to change, or why not. */
@@ -1065,6 +1067,7 @@ export function storedBrush(): BrushSettings {
     size: BRUSH_SIZES.initial,
     range: {},
     grow3d: false,
+    follow: true,
   };
   try {
     const value = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? "null") as Partial<BrushSettings>;
@@ -1089,6 +1092,7 @@ export function storedBrush(): BrushSettings {
       size,
       range: { ...(lower !== undefined && { lower }), ...(upper !== undefined && { upper }) },
       grow3d: value?.grow3d === true,
+      follow: value?.follow !== false,
     };
   } catch {
     return defaults;
@@ -1373,6 +1377,7 @@ export function useWorkspaceLabelmaps({
       size: brush.size,
       range: brush.range,
       grow3d: brush.grow3d,
+      follow: brush.follow,
     };
   }, [tool, armed, armedKey, painting, brush]);
 

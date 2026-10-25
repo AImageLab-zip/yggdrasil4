@@ -62,6 +62,7 @@ const messages = defineMessages({
     id: "labelmap.growSlice",
     defaultMessage: "Otherwise the region grows in the slice pressed.",
   },
+  follow: { id: "labelmap.follow", defaultMessage: "Move the other planes to each stroke" },
   interpolate: { id: "labelmap.interpolate", defaultMessage: "Interpolate slices" },
   nothingToInterpolate: {
     id: "labelmap.nothingToInterpolate",
@@ -478,6 +479,16 @@ export function LabelmapTaskField({
                 {intl.formatMessage(messages.grow3d)}
               </Checkbox>
               <p className="text-xs text-fg-muted">{intl.formatMessage(messages.growSlice)}</p>
+            </div>
+          )}
+          {onSeries && (
+            <div data-guide="labelmap-follow">
+              <Checkbox
+                isSelected={brush.follow}
+                onChange={(follow) => labelmaps.setBrush({ follow })}
+              >
+                {intl.formatMessage(messages.follow)}
+              </Checkbox>
             </div>
           )}
           {onSeries && (

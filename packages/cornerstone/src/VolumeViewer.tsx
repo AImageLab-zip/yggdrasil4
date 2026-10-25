@@ -992,6 +992,13 @@ function VolumeViews({
 
   const firstViewport = () => session.current?.viewports.values().next().value;
 
+  /** A stroke in view `painted`: the other planes move through it, so they show it. */
+  const followStroke = (centre: Vec3, painted: string) => {
+    for (const [key, viewport] of session.current?.viewports ?? []) {
+      if (key !== painted) sliceThrough(viewport, [...centre] as WorldPoint);
+    }
+  };
+
   const showPlane = (next: Plane) => {
     const viewport = session.current?.viewports.get("plane");
     if (!viewport) return;
@@ -1185,6 +1192,7 @@ function VolumeViews({
             view={shapeViews.get(key) ?? null}
             seriesId={target.id}
             sample={sampler}
+            onStroke={followStroke}
           />
           <ShapeOverlay
             view={shapeViews.get(key) ?? null}

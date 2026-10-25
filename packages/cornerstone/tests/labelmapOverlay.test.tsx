@@ -8,14 +8,17 @@ import {
   type SegmentationTool,
 } from "@yggdrasil/viewer-shell";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type Vec3, worldToIndex } from "../src/geometry.ts";
 import {
   ImageLabelmapOverlay,
   imageMasks,
   LabelmapOverlay,
   maskAlpha,
+  maskImages,
   maskPixels,
   type PixelSampler,
   type Sampler,
+  strokeCentre,
 } from "../src/LabelmapOverlay.tsx";
 import type { ShapeView } from "../src/ShapeOverlay.tsx";
 import { pixelFrame } from "../src/shapes.ts";
@@ -496,5 +499,120 @@ describe("painting 2D masks over a stack view", () => {
     expect(taken).toBe(false);
     expect(painted(1)).toEqual([]);
     expect(strokes).toHaveLength(0);
+  });
+});
+
+describe("masks in every plane", () => {
+  // A 4 × 4 × 512 volume of 1 mm voxels seen side on: canvas x runs along j, y along k.
+  const thin = { ...geometry, dimensions: [4, 4, 512] as [number, number, number] };
+  const segments = [{ value: 1, color: "#FF0000", label: "Lesion" }];
+  const drawn = (labelmap: Labelmap) => [
+    {
+      labelmap,
+      segments,
+      own: true,
+      toIndex: (world: Vec3) => worldToIndex(thin, world),
+    },
+  ];
+
+  it("shows every painted slice of a 512-slice volume in a 300-pixel-high canvas", () => {
+    const [w, h] = [8, 300];
+    // The whole volume fits the canvas: 4 mm across 8 pixels, 512 mm down 300.
+    const centre = (x: number, y: number): Vec3 => [1, (x * 4) / w - 0.5, (y * 512) / h - 0.5];
+    const corner = (x: number, y: number): Vec3 => centre(x - 0.5, y - 0.5);
+    const labelmap = Labelmap.empty(thin, 1);
+    const hidden: Record<string, number[]> = { pixels: [], images: [] };
+    for (let k = 0; k < 512; k++) {
+      const index = 1 + 4 * ((k % 4) + 4 * k);
+      labelmap.voxels[index] = 1;
+      if (maskPixels(w, h, centre, drawn(labelmap), 1).every((word) => word === 0)) {
+        hidden.pixels?.push(k);
+      }
+      const images = maskImages(w, h, corner, drawn(labelmap), 1);
+      if (images.every(({ pixels }) => pixels.every((word) => word === 0))) hidden.images?.push(k);
+      labelmap.voxels[index] = 0;
+    }
+    expect(hidden).toEqual({ pixels: [], images: [] });
+  });
+
+  it("draws a plane along the voxel axes at voxel resolution where voxels are big", () => {
+    // 4 canvas pixels per voxel, the plane through i = 1: across j, down k.
+    const at = (x: number, y: number): Vec3 => [1, x / 4 - 0.5, y / 4 - 0.5];
+    const labelmap = Labelmap.empty(thin, 1);
+    labelmap.voxels[1 + 4 * (2 + 4 * 1)] = 1; // [1, 2, 1]
+    const [image, ...rest] = maskImages(16, 16, at, drawn(labelmap), 1);
+    expect(rest).toHaveLength(0);
+    if (!image) throw new Error("no image");
+    // Voxels j 0–3 across, k 0–3 down (those the canvas shows), each 4 pixels from canvas 0.
+    expect([image.width, image.height]).toEqual([4, 4]);
+    expect(image.transform).toEqual([4, 4, 0, 0]);
+    const lit = [...image.pixels.keys()].filter((n) => image.pixels[n] !== 0);
+    expect(lit).toEqual([2 + 4 * 1]);
+  });
+
+  it("samples an oblique plane pixel by pixel", () => {
+    const at = (x: number, y: number): Vec3 => [x / 4, x / 4, y / 4];
+    const labelmap = Labelmap.empty(thin, 1);
+    labelmap.voxels[1 + 4 * (1 + 4 * 1)] = 1;
+    const [image] = maskImages(16, 16, at, drawn(labelmap), 1);
+    expect(image?.transform).toEqual([1, 1, 0, 0]);
+    expect([image?.width, image?.height]).toEqual([16, 16]);
+    expect(image?.pixels.some((word) => word !== 0)).toBe(true);
+  });
+
+  it("finds a stroke's painted voxel nearest its centre", () => {
+    const flat = { ...geometry, dimensions: [8, 8, 4] as [number, number, number] };
+    const at = (i: number, j: number, k: number) => i + 8 * (j + 8 * k);
+    // A ring around [4, 4, 2]: its mean, [4, 4.25, 2], is empty; the nearest painted voxel is on it.
+    const ring = [at(3, 4, 2), at(5, 4, 2), at(4, 3, 2), at(4, 6, 2)];
+    expect(strokeCentre(flat, new Uint32Array(ring))).toEqual([3, 4, 2]);
+    expect(strokeCentre(flat, new Uint32Array())).toBeNull();
+  });
+
+  it("reports where a stroke lies when the tool follows strokes", () => {
+    const labelmap = Labelmap.empty(geometry, 1);
+    const followed: [number[], string][] = [];
+    const layer = (follow: boolean): LabelmapLayer => ({
+      labelmaps: [{ key: "mine", seriesId: "s", labelmap, segments, editable: true, own: true }],
+      tool: {
+        key: "mine",
+        value: 1,
+        color: "#FF0000",
+        label: "Lesion",
+        mode: "brush",
+        size: 1,
+        range: {},
+        follow,
+      },
+      opacity: 0.55,
+      geometry: () => {},
+      stroke: () => {},
+      disarm: () => {},
+    });
+    const element = document.createElement("div");
+    document.body.append(element);
+    const overlay = (follow: boolean) => (
+      <LabelmapLayerContext.Provider value={layer(follow)}>
+        <LabelmapOverlay
+          view={view(element)}
+          seriesId="s"
+          sample={null}
+          onStroke={(centre, name) => followed.push([[...centre], name])}
+        />
+      </LabelmapLayerContext.Provider>
+    );
+    const { rerender } = render(overlay(true));
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 2, 3, 0));
+      element.dispatchEvent(pointer("pointermove", 4, 3, -1));
+      element.dispatchEvent(pointer("pointerup", 4, 3, 0));
+    });
+    expect(followed).toEqual([[[3, 3, 0], "axial"]]);
+    rerender(overlay(false));
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 2, 5, 0));
+      element.dispatchEvent(pointer("pointerup", 2, 5, 0));
+    });
+    expect(followed).toHaveLength(1);
   });
 });

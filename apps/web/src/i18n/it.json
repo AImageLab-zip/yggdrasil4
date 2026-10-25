@@ -1389,6 +1389,7 @@
   "labelmap.conflict.changed": "Questa maschera è stata modificata in un’altra scheda o su un altro dispositivo.",
   "labelmap.conflict.deleted": "Questa maschera è stata eliminata in un’altra scheda o su un altro dispositivo.",
   "labelmap.edit": "Parti da questa",
+  "labelmap.follow": "Sposta gli altri piani su ogni tratto",
   "labelmap.frameButton": "Fotogramma {frame}",
   "labelmap.frames": "Fotogrammi con una maschera",
   "labelmap.from": "Dal valore",

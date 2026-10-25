@@ -167,9 +167,10 @@ export function exposeViewer(
       const world = viewport.getImageData()?.imageData.indexToWorld?.([column, row, 0]);
       if (!canvas || !context || !world) return [0, 0, 0, 0];
       const [x = 0, y = 0] = viewport.worldToCanvas(world as Types.Point3);
+      const scale = canvas.width / (canvas.clientWidth || canvas.width);
       const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
-        Math.floor(x),
-        Math.floor(y),
+        Math.floor(x * scale),
+        Math.floor(y * scale),
         1,
         1,
       ).data;
@@ -235,9 +236,10 @@ export function exposeVolume(
       const context = canvas?.getContext("2d");
       if (!canvas || !context) return [0, 0, 0, 0];
       const [x = 0, y = 0] = get(plane).worldToCanvas(world);
+      const scale = canvas.width / (canvas.clientWidth || canvas.width);
       const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
-        Math.floor(x),
-        Math.floor(y),
+        Math.floor(x * scale),
+        Math.floor(y * scale),
         1,
         1,
       ).data;

@@ -12,9 +12,11 @@
  * on our geometry, which it serializes, and every stroke an entry of the workspace's undo stack.
  */
 import { Enums, type Types } from "@cornerstonejs/core";
+import type { VolumeGeometry } from "@yggdrasil/specs";
 import {
   type IndexBox,
   type Labelmap,
+  type LabelmapDiff,
   LabelmapEdit,
   type LabelmapLayer,
   regionGrow,
@@ -61,7 +63,9 @@ export interface DrawnMask {
 /**
  * The fill of a `w`×`h` canvas showing `masks`, as little-endian RGBA words: each pixel shows the
  * voxel its centre falls in (`at(x, y)` is the world position of canvas point `[x, y]`), so what
- * is drawn is exactly what is stored.
+ * is drawn is exactly what is stored. Where a pixel spans more than one voxel (a plane across thin
+ * slices, a view zoomed out), it shows the first painted voxel of those it covers: no painted
+ * voxel falls between two pixels, so a stroke on one slice shows in every plane through it.
  */
 export function maskPixels(
   w: number,
@@ -83,16 +87,36 @@ export function maskPixels(
     const i0 = toIndex(w00);
     const dx = sub(toIndex(w10), i0);
     const dy = sub(toIndex(w01), i0);
+    // Samples per pixel along each canvas axis, at most one voxel apart: consecutive samples,
+    // within a pixel and across neighbours, round to the same or to adjacent voxels.
+    const nx = Math.max(1, Math.ceil(Math.max(...dx.map(Math.abs)) - 1e-9));
+    const ny = Math.max(1, Math.ceil(Math.max(...dy.map(Math.abs)) - 1e-9));
+    const sx = scaled(dx, 1 / nx);
+    const sy = scaled(dy, 1 / ny);
+    // The first sample of pixel [0, 0]: its centre less half a pixel plus half a step.
+    const first = add(i0, add(scaled(sub(sx, dx), 0.5), scaled(sub(sy, dy), 0.5)));
+    const valueAt = (fi: number, fj: number, fk: number): number => {
+      const i = Math.round(fi);
+      const j = Math.round(fj);
+      const k = Math.round(fk);
+      if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) return 0;
+      return voxels[i + I * (j + J * k)] ?? 0;
+    };
     for (let y = 0; y < h; y++) {
-      let fi = i0[0] + y * dy[0];
-      let fj = i0[1] + y * dy[1];
-      let fk = i0[2] + y * dy[2];
-      for (let x = 0; x < w; x++, fi += dx[0], fj += dx[1], fk += dx[2]) {
-        const i = Math.round(fi);
-        const j = Math.round(fj);
-        const k = Math.round(fk);
-        if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) continue;
-        const value = voxels[i + I * (j + J * k)] ?? 0;
+      for (let x = 0; x < w; x++) {
+        const bi = first[0] + x * dx[0] + y * dy[0];
+        const bj = first[1] + x * dx[1] + y * dy[1];
+        const bk = first[2] + x * dx[2] + y * dy[2];
+        let value = 0;
+        for (let b = 0; b < ny && value === 0; b++) {
+          for (let a = 0; a < nx && value === 0; a++) {
+            value = valueAt(
+              bi + a * sx[0] + b * sy[0],
+              bj + a * sx[1] + b * sy[1],
+              bk + a * sx[2] + b * sy[2],
+            );
+          }
+        }
         if (value !== 0) pixels[x + w * y] = colors.get(value) ?? unknown;
       }
     }
@@ -100,7 +124,184 @@ export function maskPixels(
   return pixels;
 }
 
-/** Draws `masks` on `canvas` as the view shows its plane or image now. */
+/** Masks drawn as one image whose cell `[x, y]` covers canvas `[ox + x·sx, oy + y·sy]` onwards. */
+export interface MaskImage {
+  readonly width: number;
+  readonly height: number;
+  /** Little-endian RGBA words, row by row. */
+  readonly pixels: Uint32Array;
+  /** Canvas pixels per cell along x and y (negative: mirrored) and the canvas point of cell 0. */
+  readonly transform: readonly [sx: number, sy: number, ox: number, oy: number];
+}
+
+/** One canvas axis of a plane along an index axis: its cells and the voxels each one covers. */
+interface AxisCells {
+  readonly count: number;
+  /** The voxel indices along the axis that cell `n` covers (in range, adjacent ones). */
+  readonly first: Int32Array;
+  readonly last: Int32Array;
+  readonly scale: number;
+  readonly offset: number;
+}
+
+/**
+ * The cells of a canvas axis of `size` device pixels whose index along the voxel axis is
+ * `start + x·step` at canvas `x`, over `extent` voxels: one cell per voxel where a pixel spans
+ * at most one (zoomed in: drawn scaled up, edges exactly the voxels'), one per pixel otherwise,
+ * covering every voxel the pixel spans (no voxel falls between two pixels).
+ */
+function axisCells(start: number, step: number, size: number, extent: number): AxisCells | null {
+  if (Math.abs(step) <= 1) {
+    const end = start + size * step;
+    const lo = Math.max(0, Math.floor(Math.min(start, end) + 0.5));
+    const hi = Math.min(extent - 1, Math.ceil(Math.max(start, end) + 0.5) - 1);
+    if (hi < lo) return null;
+    const count = hi - lo + 1;
+    const first = new Int32Array(count);
+    for (let n = 0; n < count; n++) first[n] = lo + n;
+    return { count, first, last: first, scale: 1 / step, offset: (lo - 0.5 - start) / step };
+  }
+  const first = new Int32Array(size);
+  const last = new Int32Array(size);
+  let any = false;
+  for (let x = 0; x < size; x++) {
+    // The voxels whose spans [v - 0.5, v + 0.5) meet the pixel's span of indices.
+    const a = start + x * step;
+    const b = a + step;
+    const lo = Math.max(0, Math.floor(Math.min(a, b) + 0.5));
+    const hi = Math.min(extent - 1, Math.ceil(Math.max(a, b) + 0.5) - 1);
+    first[x] = lo;
+    last[x] = hi;
+    if (hi >= lo) any = true;
+  }
+  return any ? { count: size, first, last, scale: 1, offset: 0 } : null;
+}
+
+/** How far apart in the voxel array neighbours along each index axis are. */
+const strides = ([I, J]: readonly number[]): Vec3 => [1, I ?? 0, (I ?? 0) * (J ?? 0)];
+
+/** The index axis a canvas step `d` runs along, if it runs along one only. */
+function alongOne(d: Vec3): 0 | 1 | 2 | null {
+  const sizes = d.map(Math.abs);
+  const top = Math.max(...sizes);
+  if (top === 0) return null;
+  const axis = sizes.indexOf(top) as 0 | 1 | 2;
+  return sizes.every((size, other) => other === axis || size <= top * 1e-6) ? axis : null;
+}
+
+/**
+ * The images that show `masks` on a `w`×`h` canvas (`at(x, y)` is the world position of canvas
+ * point `[x, y]`, device pixels). A plane along the masks' index axes is drawn at voxel
+ * resolution where voxels are bigger than pixels (so their edges are exact at any zoom, and the
+ * work is the voxels shown, not the canvas) and pixel by pixel where they are smaller, each pixel
+ * showing the first painted voxel of those it covers: a stroke on one thin slice shows in every
+ * plane through it. Masks on the same voxel grid share one image, later ones over earlier ones;
+ * an oblique plane is sampled pixel by pixel (`maskPixels`).
+ */
+export function maskImages(
+  w: number,
+  h: number,
+  at: (x: number, y: number) => Vec3,
+  masks: readonly DrawnMask[],
+  opacity: number,
+): MaskImage[] {
+  if (w === 0 || h === 0) return [];
+  const [w00, w10, w01] = [at(0, 0), at(1, 0), at(0, 1)];
+  const groups: {
+    key: string;
+    cells: [AxisCells, AxisCells, 0 | 1 | 2, 0 | 1 | 2, number] | null;
+    masks: DrawnMask[];
+  }[] = [];
+  const oblique: DrawnMask[] = [];
+  for (const mask of masks) {
+    if (maskAlpha(opacity, mask.own) === 0) continue;
+    const i0 = mask.toIndex(w00);
+    const dx = sub(mask.toIndex(w10), i0);
+    const dy = sub(mask.toIndex(w01), i0);
+    const a = alongOne(dx);
+    const b = alongOne(dy);
+    if (a === null || b === null || a === b) {
+      oblique.push(mask);
+      continue;
+    }
+    const c = (3 - a - b) as 0 | 1 | 2;
+    const { dimensions } = mask.labelmap.geometry;
+    const key = [...i0, ...dx, ...dy, ...dimensions].map((n) => n.toFixed(6)).join();
+    const group = groups.find((item) => item.key === key);
+    if (group) {
+      group.masks.push(mask);
+      continue;
+    }
+    const k = Math.round(i0[c]);
+    const across = axisCells(i0[a], dx[a], w, dimensions[a]);
+    const down = axisCells(i0[b], dy[b], h, dimensions[b]);
+    const cells: [AxisCells, AxisCells, 0 | 1 | 2, 0 | 1 | 2, number] | null =
+      k >= 0 && k < dimensions[c] && across && down
+        ? [across, down, a, b, k * strides(dimensions)[c]]
+        : null;
+    groups.push({ key, cells, masks: [mask] });
+  }
+  const images: MaskImage[] = [];
+  for (const { cells, masks: shared } of groups) {
+    if (!cells) continue;
+    const [across, down, a, b, base] = cells;
+    const pixels = new Uint32Array(across.count * down.count);
+    for (const { labelmap, segments, own } of shared) {
+      const { voxels } = labelmap;
+      const stride = strides(labelmap.geometry.dimensions);
+      const [sa, sb] = [stride[a], stride[b]];
+      const alpha = maskAlpha(opacity, own);
+      const colors = new Map<number, number>();
+      for (const { value, color } of segments) colors.set(value, rgba(color, alpha));
+      const unknown = rgba("#9a9a9a", alpha);
+      const { count: columns, first: a0, last: a1 } = across;
+      const single = a0 === a1 && down.first === down.last;
+      for (let y = 0; y < down.count; y++) {
+        const b0 = base + (down.first[y] ?? 0) * sb;
+        const b1 = base + (down.last[y] ?? -1) * sb;
+        const at = columns * y;
+        for (let x = 0; x < columns; x++) {
+          let value = 0;
+          if (single) {
+            value = voxels[b0 + (a0[x] ?? 0) * sa] ?? 0;
+          } else {
+            const from = (a0[x] ?? 0) * sa;
+            const to = (a1[x] ?? -1) * sa;
+            for (let row = b0; row <= b1 && value === 0; row += sb) {
+              for (let n = row + from; n <= row + to && value === 0; n += sa) {
+                value = voxels[n] ?? 0;
+              }
+            }
+          }
+          if (value !== 0) pixels[at + x] = colors.get(value) ?? unknown;
+        }
+      }
+    }
+    images.push({
+      width: across.count,
+      height: down.count,
+      pixels,
+      transform: [across.scale, down.scale, across.offset, down.offset],
+    });
+  }
+  if (oblique.length > 0) {
+    images.push({
+      width: w,
+      height: h,
+      pixels: maskPixels(w, h, at, oblique, opacity),
+      transform: [1, 1, 0, 0],
+    });
+  }
+  return images;
+}
+
+/** A canvas to put mask images on before they are drawn scaled (reused). */
+let scratch: HTMLCanvasElement | null = null;
+
+/**
+ * Draws `masks` on `canvas` as the view shows its plane or image now, at the screen's resolution
+ * (device pixels) without smoothing, so a voxel's edges fall where the image's do.
+ */
 function render(
   canvas: HTMLCanvasElement,
   view: ShapeView,
@@ -108,20 +309,45 @@ function render(
   opacity: number,
 ) {
   const element = view.viewport.element;
-  const [w, h] = [element.clientWidth, element.clientHeight];
+  const ratio = globalThis.devicePixelRatio > 0 ? globalThis.devicePixelRatio : 1;
+  const [w, h] = [
+    Math.round(element.clientWidth * ratio),
+    Math.round(element.clientHeight * ratio),
+  ];
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
   }
   const context = canvas.getContext("2d");
   if (!context || w === 0 || h === 0) return;
+  context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, w, h);
   if (masks.length === 0) return;
-  const image = context.createImageData(w, h);
-  new Uint32Array(image.data.buffer).set(
-    maskPixels(w, h, (x, y) => vec(view.viewport.canvasToWorld([x, y])), masks, opacity),
+  const [rx, ry] = [element.clientWidth / w, element.clientHeight / h];
+  const images = maskImages(
+    w,
+    h,
+    (x, y) => vec(view.viewport.canvasToWorld([x * rx, y * ry])),
+    masks,
+    opacity,
   );
-  context.putImageData(image, 0, 0);
+  scratch ??= document.createElement("canvas");
+  const staging = scratch.getContext("2d");
+  if (!staging) return;
+  context.imageSmoothingEnabled = false;
+  for (const { width, height, pixels, transform } of images) {
+    if (scratch.width < width || scratch.height < height) {
+      scratch.width = Math.max(scratch.width, width);
+      scratch.height = Math.max(scratch.height, height);
+    }
+    const data = staging.createImageData(width, height);
+    new Uint32Array(data.data.buffer).set(pixels);
+    staging.putImageData(data, 0, 0);
+    const [sx, sy, ox, oy] = transform;
+    context.setTransform(sx, 0, 0, sy, ox, oy);
+    context.drawImage(scratch, 0, 0, width, height, 0, 0, width, height);
+  }
+  context.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 /** The volume masks of a volume view: voxels of their canonical geometry. */
@@ -226,6 +452,8 @@ interface Brush {
   readonly grow: (edit: LabelmapEdit, centre: Vec3) => void;
   /** A stroke starts on `labelmap`. */
   readonly begin?: (labelmap: Labelmap) => void;
+  /** A stroke changed `diff` on `labelmap`, recorded on the layer already. */
+  readonly end?: (labelmap: Labelmap, diff: LabelmapDiff) => void;
 }
 
 /** The view's plane axes (unit, world) and world units (millimetres) per CSS pixel. */
@@ -357,7 +585,9 @@ function useBrush(
       const { edit, key, brush } = stroke;
       stroke = null;
       const diff = edit.finish();
-      if (diff) brush.layer.stroke(key, diff);
+      if (!diff) return;
+      brush.layer.stroke(key, diff);
+      brush.end?.(edit.labelmap, diff);
     };
     const leave = () => showCursor(null);
     element.addEventListener("pointerdown", down, { capture: true });
@@ -603,6 +833,27 @@ function ImageOverlay({
   );
 }
 
+/**
+ * Where a stroke lies, for the other planes to show it: the world position of the voxel it changed
+ * nearest to the mean of those it changed (the mean itself may fall outside a curved stroke).
+ */
+export function strokeCentre(geometry: VolumeGeometry, indices: Uint32Array): Vec3 | null {
+  const [I, J] = geometry.dimensions;
+  const voxel = (n: number): Vec3 => [n % I, Math.floor(n / I) % J, Math.floor(n / (I * J))];
+  if (indices.length === 0) return null;
+  let mean: Vec3 = [0, 0, 0];
+  for (const n of indices) mean = add(mean, voxel(n));
+  mean = scaled(mean, 1 / indices.length);
+  let best: Vec3 = [0, 0, 0];
+  let distance = Number.POSITIVE_INFINITY;
+  for (const n of indices) {
+    const index = voxel(n);
+    const d = norm(sub(index, mean));
+    if (d < distance) [best, distance] = [index, d];
+  }
+  return indexToWorld(geometry, best);
+}
+
 /** The index axis most nearly along the view's normal: the slices a stroke paints across. */
 function axisAlong(shown: ShownLabelmap, normal: Vec3): 0 | 1 | 2 {
   const direction = shown.labelmap?.geometry.direction ?? [];
@@ -616,18 +867,28 @@ function axisAlong(shown: ShownLabelmap, normal: Vec3): 0 | 1 | 2 {
   return best;
 }
 
+/**
+ * A view's world position where a stroke lies (`strokeCentre`), when the armed tool follows
+ * strokes (`SegmentationTool.follow`): the viewer moves its other planes through it.
+ */
+export type StrokeFollower = (centre: Vec3, view: string) => void;
+
 export function LabelmapOverlay({
   view,
   seriesId,
   sample,
+  onStroke,
 }: {
   view: ShapeView | null;
   seriesId: string;
   sample: Sampler | null;
+  onStroke?: StrokeFollower;
 }) {
   const layer = useLabelmapLayer();
   if (!layer || !view) return null;
-  return <Overlay layer={layer} view={view} seriesId={seriesId} sample={sample} />;
+  return (
+    <Overlay layer={layer} view={view} seriesId={seriesId} sample={sample} onStroke={onStroke} />
+  );
 }
 
 function Overlay({
@@ -635,11 +896,13 @@ function Overlay({
   view,
   seriesId,
   sample,
+  onStroke,
 }: {
   layer: LabelmapLayer;
   view: ShapeView;
   seriesId: string;
   sample: Sampler | null;
+  onStroke: StrokeFollower | undefined;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cursor = useRef<SVGCircleElement>(null);
@@ -652,8 +915,8 @@ function Overlay({
   const armed = target && layer.tool ? { tool: layer.tool, target } : null;
 
   // The latest values for the native listeners below.
-  const current = useRef({ shown, armed, layer, sample });
-  current.current = { shown, armed, layer, sample };
+  const current = useRef({ shown, armed, layer, sample, onStroke });
+  current.current = { shown, armed, layer, sample, onStroke };
   useMaskCanvas(canvas, view, shown, () => volumeMasks(shown), layer.opacity);
   useEffect(() => {
     const target = canvas.current;
@@ -682,6 +945,12 @@ function Overlay({
         begin: (painted) => {
           const normal = view.viewport.getCamera().viewPlaneNormal;
           if (normal) painted.axis = axisAlong(now.target, vec(normal));
+        },
+        end: (painted, diff) => {
+          const follow = current.current.onStroke;
+          if (!now.tool.follow || !follow) return;
+          const centre = strokeCentre(painted.geometry, diff.indices);
+          if (centre) follow(centre, view.name);
         },
       };
     },
