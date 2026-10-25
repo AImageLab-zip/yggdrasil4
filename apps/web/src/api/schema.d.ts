@@ -1659,7 +1659,8 @@ export interface paths {
         /**
          * Post Results
          * @description Write annotations. The server sets the provenance, revision 1 and the status: `proposal`,
-         *     or `accepted` when the task auto-accepts. Posting a stored annotation again returns it.
+         *     or `submitted` when the task takes its processors' outputs as they are. Posting a stored
+         *     annotation again returns it.
          */
         post: operations["processor_post_results"];
         delete?: never;
@@ -1941,8 +1942,9 @@ export interface paths {
         /**
          * Create Annotation
          * @description Create an annotation with its first revision; a retry returns it (200). A consensus
-         *     (`consensus`) needs `annotations.review`; another annotation of a task only its assignees
-         *     annotate, an assignment.
+         *     (`consensus`) needs `annotations.consensus`; another annotation of a task only its assignees
+         *     annotate, an assignment. One derived from other members' submitted annotations of the task
+         *     and target is a correction (the task's second stage).
          */
         post: operations["annotations_create_annotation"];
         delete?: never;
@@ -2004,7 +2006,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Annotation
-         * @description Tombstone an annotation that is not accepted, with the region annotations on it.
+         * @description Tombstone an annotation, with the region annotations on it.
          */
         delete: operations["annotations_delete_annotation"];
         options?: never;
@@ -2027,8 +2029,8 @@ export interface paths {
         put?: never;
         /**
          * Revise Annotation
-         * @description Append a revision; old revisions never change. Only the author revises (any reviewer, a
-         *     consensus), and not once the annotation is accepted.
+         * @description Append a revision; old revisions never change. Only the author revises (any admin, a
+         *     consensus).
          */
         post: operations["annotations_revise_annotation"];
         delete?: never;
@@ -2048,7 +2050,7 @@ export interface paths {
         put?: never;
         /**
          * Set Status
-         * @description Submit a draft (its author), or accept or reject an annotation (reviewers and admins).
+         * @description Submit a draft (its author; any admin, a consensus).
          */
         post: operations["annotations_set_status"];
         delete?: never;
@@ -3941,7 +3943,7 @@ export interface components {
              */
             assets?: string[];
             /**
-             * @description Creates a consensus with this rule (reviewers): `provenance.derivedFrom` names the
+             * @description Creates a consensus with this rule (admins): `provenance.derivedFrom` names the
              *     readers' annotations of the same task and target it combines.
              */
             consensus?: components["schemas"]["ConsensusRule"] | null;
@@ -4017,6 +4019,12 @@ export interface components {
             /** @description The rule of a consensus; absent on readers' annotations. */
             consensus?: components["schemas"]["ConsensusRule"] | null;
             /**
+             * Correction
+             * @description A correction of other readers' annotations, which `provenance.derivedFrom` names: the
+             *     task's second stage (spec §6).
+             */
+            correction: boolean;
+            /**
              * Created
              * Format: date-time
              * @description When revision 1 was written.
@@ -4052,8 +4060,6 @@ export interface components {
             patientId: string;
             payload: components["schemas"]["Payload"];
             provenance: components["schemas"]["Provenance"];
-            /** @description The latest acceptance or rejection of the current revision. */
-            review: components["schemas"]["Review"] | null;
             /** Revision */
             revision: number;
             /** Seriesid */
@@ -4090,9 +4096,10 @@ export interface components {
         };
         /**
          * AnnotationStatus
+         * @description Where an annotation stands now (spec §6): `draft` → `submitted`.
          * @enum {string}
          */
-        AnnotationStatus: "draft" | "submitted" | "accepted" | "rejected" | "proposal";
+        AnnotationStatus: "draft" | "submitted" | "proposal";
         /**
          * AnnouncementRequest
          * @description `urn:ygg:schema:export:api:announcement-request:1`.
@@ -6712,11 +6719,6 @@ export interface components {
              * @default false
              */
             canUpload: boolean;
-            /**
-             * Reviewer
-             * @default false
-             */
-            reviewer: boolean;
         };
         /** MemberOut */
         MemberOut: {
@@ -7334,7 +7336,7 @@ export interface components {
          * Permission
          * @enum {string}
          */
-        Permission: "project.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.review" | "processors.manage" | "jobs.run" | "data.export";
+        Permission: "project.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
         /**
          * PluginIn
          * @description A plugin package: the manifest file's bytes and the module's exact bytes.
@@ -7822,7 +7824,8 @@ export interface components {
         ProvenanceIn: {
             /**
              * Derivedfrom
-             * @description Annotations this one was derived from, for example an edited proposal.
+             * @description Annotations this one was derived from: an edited proposal, or, for a correction, the
+             *     readers' annotations it corrects.
              */
             derivedFrom?: string[];
             /** @default manual */
@@ -7987,7 +7990,7 @@ export interface components {
         ReaderLoad: {
             /**
              * Done
-             * @description Of those, the items with the reader's submitted or accepted annotation.
+             * @description Of those, the items with the reader's submitted annotation.
              */
             done: number;
             /**
@@ -8179,20 +8182,6 @@ export interface components {
             /** Annotations */
             annotations: components["schemas"]["Envelope"][];
         };
-        /** Review */
-        Review: {
-            /**
-             * At
-             * Format: date-time
-             */
-            at: string;
-            reason: components["schemas"]["EncryptedText"] | null;
-            /**
-             * Reviewerid
-             * Format: uuid
-             */
-            reviewerId: string;
-        };
         /** RevisionIn */
         RevisionIn: {
             /** Assets */
@@ -8233,14 +8222,25 @@ export interface components {
             provenance: components["schemas"]["Provenance"];
             /** Revision */
             revision: number;
-            /** @description The status it was written with. */
-            status: components["schemas"]["AnnotationStatus"];
+            /**
+             * @description The status it was written with: `accepted` and `rejected` only on revisions written
+             *     while annotations were reviewed.
+             */
+            status: components["schemas"]["RevisionStatus"];
             /**
              * Task
              * @description `task@manifestVersion`.
              */
             task: string;
         };
+        /**
+         * RevisionStatus
+         * @description The status a revision was written with: an `AnnotationStatus`, or, for revisions written
+         *     while review existed (before migration 0044), `accepted` (a processor's output of a task that
+         *     accepted its outputs at once). Revisions never change, so the old values stay.
+         * @enum {string}
+         */
+        RevisionStatus: "draft" | "submitted" | "accepted" | "rejected" | "proposal";
         /**
          * Rotation
          * @description A new epoch: its signed record, the chain entry and a wrap per recipient.
@@ -8637,7 +8637,8 @@ export interface components {
         SnapshotAnnotationPage: {
             /**
              * Items
-             * @description The snapshot's annotations at its revisions, with the status each had then. Tombstones
+             * @description The snapshot's annotations at its revisions, with the status each had then (`accepted` and
+             *     `rejected`, of snapshots made while annotations were reviewed, read as `submitted`). Tombstones
              *     (deleted since) are included while they are kept; purged ones are left out.
              */
             items: components["schemas"]["AnnotationOut"][];
@@ -8677,7 +8678,7 @@ export interface components {
             /**
              * Consensus
              * @description Whether a recorded consensus replaced, on its task and target, the readers' annotations it
-             *     combines.
+             *     combines (and, since corrections, a correction those it corrects).
              */
             consensus: boolean;
             /**
@@ -8742,8 +8743,11 @@ export interface components {
              * @description The annotation's revision (annotations only).
              */
             revision: number | null;
-            /** @description The annotation's status when the snapshot was made (annotations only). */
-            status: components["schemas"]["AnnotationStatus"] | null;
+            /**
+             * @description The annotation's status when the snapshot was made (annotations only); `accepted` and
+             *     `rejected` only in snapshots made while annotations were reviewed.
+             */
+            status: components["schemas"]["RevisionStatus"] | null;
             /**
              * Task
              * @description The annotation's task ID, while the annotation is not purged (annotations only).
@@ -8854,11 +8858,6 @@ export interface components {
         /** StatusCounts */
         StatusCounts: {
             /**
-             * Accepted
-             * @default 0
-             */
-            accepted: number;
-            /**
              * Draft
              * @default 0
              */
@@ -8869,11 +8868,6 @@ export interface components {
              */
             proposal: number;
             /**
-             * Rejected
-             * @default 0
-             */
-            rejected: number;
-            /**
              * Submitted
              * @default 0
              */
@@ -8881,8 +8875,6 @@ export interface components {
         };
         /** StatusIn */
         StatusIn: {
-            /** @description Why, for accepting or rejecting; a small object of type `audit-reason`. */
-            reason?: components["schemas"]["EncryptedText"] | null;
             /**
              * Revision
              * @description The revision the caller acts on, which must still be the current one.
@@ -8890,9 +8882,9 @@ export interface components {
             revision: number;
             /**
              * Status
-             * @enum {string}
+             * @constant
              */
-            status: "submitted" | "accepted" | "rejected";
+            status: "submitted";
         };
         /**
          * StorageShare
@@ -9081,7 +9073,8 @@ export interface components {
             byStatus: components["schemas"]["StatusCounts"];
             /**
              * Completed
-             * @description Targets with at least `readers` submitted or accepted annotations.
+             * @description Targets with at least `readers` submitted annotations (with a split, one of each of the
+             *     item's readers) and, for a task with a correction stage, a submitted correction.
              */
             completed: number;
             /** Level */

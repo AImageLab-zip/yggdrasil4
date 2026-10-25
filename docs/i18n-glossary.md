@@ -14,6 +14,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | browser | browser | |
 | catalog (plugins, processors) | catalogo | |
 | consensus | consenso | |
+| correction, correction stage | correzione, fase di correzione | the task's second stage (spec §6) |
 | de-identify, de-identification | de-identificare, de-identificazione | not *anonimizzare* |
 | device, trusted device | dispositivo, dispositivo attendibile | |
 | draft, device draft | bozza, bozza sul dispositivo | |

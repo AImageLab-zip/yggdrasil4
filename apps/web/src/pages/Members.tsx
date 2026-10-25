@@ -185,7 +185,6 @@ const messages = defineMessages({
 
 const flagMessages = defineMessages({
   canUpload: { id: "members.flag.canUpload", defaultMessage: "Can upload" },
-  reviewer: { id: "members.flag.reviewer", defaultMessage: "Reviewer" },
   canRunProcessors: { id: "members.flag.canRunProcessors", defaultMessage: "Can run processors" },
 }) satisfies Record<keyof MemberFlags, MessageDescriptor>;
 

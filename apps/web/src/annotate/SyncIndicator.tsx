@@ -8,7 +8,6 @@ import { CloudAlert, CloudCheck, CloudOff, CloudUpload, type LucideIcon } from "
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { LabelmapStore } from "./labelmaps.ts";
-import type { ReviewDrafts } from "./reviews.ts";
 import type { AnnotationSession } from "./session.ts";
 import type { DraftSync } from "./sync.ts";
 import { type SyncKind, summarize } from "./syncState.ts";
@@ -89,12 +88,11 @@ function useOnline(): boolean {
 export interface SyncIndicatorProps {
   session: AnnotationSession;
   masks: LabelmapStore;
-  reviews: ReviewDrafts;
   sync: DraftSync;
   unsaved: UnsavedBoard;
 }
 
-export function SyncIndicator({ session, masks, reviews, sync, unsaved }: SyncIndicatorProps) {
+export function SyncIndicator({ session, masks, sync, unsaved }: SyncIndicatorProps) {
   const intl = useIntl();
   const [subscribeSlots, slotsSnapshot] = useMemo(
     () => [session.subscribe.bind(session), session.getSnapshot.bind(session)] as const,
@@ -102,7 +100,6 @@ export function SyncIndicator({ session, masks, reviews, sync, unsaved }: SyncIn
   );
   const slots = useSyncExternalStore(subscribeSlots, slotsSnapshot);
   const maskVersion = useSyncExternalStore(masks.subscribe, masks.getVersion);
-  const verdicts = useSyncExternalStore(reviews.subscribe, reviews.getSnapshot);
   const syncState = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
   const entries = useSyncExternalStore(unsaved.subscribe, unsaved.getSnapshot);
   const online = useOnline();
@@ -111,12 +108,11 @@ export function SyncIndicator({ session, masks, reviews, sync, unsaved }: SyncIn
       summarize({
         slots: slots.values(),
         masks: masks.states(),
-        reviews: verdicts.values(),
         problems: entries.length,
         online,
         running: syncState.running,
       }),
-    [slots, maskVersion, masks, verdicts, entries, online, syncState.running],
+    [slots, maskVersion, masks, entries, online, syncState.running],
   );
   const { kind } = summary;
   const label = intl.formatMessage(messages[kind]);

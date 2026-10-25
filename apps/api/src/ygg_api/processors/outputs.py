@@ -13,11 +13,11 @@ annotation results. Every route takes the job's lease, like the rest of the proc
   (role `source`). The job's completion under the lease that wrote them makes them ready.
 - **Results** are annotations written through ``annotations.service.insert_processor_result``:
   the server sets the provenance (the processor's manifest ID and descriptor version, the job,
-  the method and the parameters hash), revision 1 and the status (`proposal`, or `accepted`
-  when the task auto-accepts). A result references only assets this job requested for its
-  target, complete. A later run (another job, or the same job under a new lease) supersedes the
-  processor's unreviewed results of that task on that target: `proposal` and `rejected` ones
-  are tombstoned, while an `accepted` one stays and blocks a second result of a one-per-reader
+  the method and the parameters hash), revision 1 and the status (`proposal`, or `submitted`
+  when the task takes its processors' outputs as they are). A result references only assets
+  this job requested for its target, complete. A later run (another job, or the same job under
+  a new lease) supersedes the processor's proposals of that task on that target, which are
+  tombstoned, while a `submitted` result stays and blocks a second result of a one-per-reader
   task (`annotation-exists`).
 
 Everything is sealed to the current epoch (`epoch-mismatch` otherwise), recorded among the job's
@@ -822,7 +822,7 @@ async def _supersede(
     task_id: str,
     target: JobTarget,
 ) -> None:
-    """Tombstone the processor's unreviewed results of ``task_id`` on ``target`` that an earlier
+    """Tombstone the processor's proposals of ``task_id`` on ``target`` that an earlier
     job, or this job under an earlier lease, wrote."""
     candidates = list(
         await db.scalars(
@@ -833,7 +833,7 @@ async def _supersede(
                 Annotation.target_kind == target.kind,
                 Annotation.target_id == target.id,
                 Annotation.deleted_at.is_(None),
-                Annotation.status.in_([AnnotationStatus.PROPOSAL, AnnotationStatus.REJECTED]),
+                Annotation.status == AnnotationStatus.PROPOSAL,
             )
         )
     )
@@ -861,7 +861,8 @@ async def post_results(
     job_id: uuid.UUID, body: ResultsRequest, caller: ProcessorCaller, db: Session
 ) -> ResultsResponse:
     """Write annotations. The server sets the provenance, revision 1 and the status: `proposal`,
-    or `accepted` when the task auto-accepts. Posting a stored annotation again returns it."""
+    or `submitted` when the task takes its processors' outputs as they are. Posting a stored
+    annotation again returns it."""
     project, job = await _job_for_writing(db, caller, job_id, body.lease)
     processor = caller.processor
     entry = manifest_entry(

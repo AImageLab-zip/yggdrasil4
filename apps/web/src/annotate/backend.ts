@@ -16,7 +16,6 @@ import {
   reviseAnnotation,
   setStatus,
 } from "./api.ts";
-import type { ReviewBackend } from "./reviews.ts";
 import { type Backend, SaveError, type ServerAnnotation, type SlotInfo } from "./session.ts";
 import type { SyncIo } from "./sync.ts";
 
@@ -24,7 +23,6 @@ import type { SyncIo } from "./sync.ts";
 const CONFLICTS = new Set([
   "revision-conflict",
   "annotation-exists",
-  "annotation-accepted",
   "id-taken",
   "invalid-transition",
 ]);
@@ -156,30 +154,6 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
       }),
     saveLocal: (id, text) => worker.saveAnnotationDraft(projectId, id, text),
     deleteLocal: (id) => worker.deleteAnnotationDraft(projectId, id),
-  };
-}
-
-/** Review drafts through the worker, verdicts through the API (`reviews.ts`). */
-export function reviewBackend(queryClient: QueryClient, projectId: string): ReviewBackend {
-  const worker = keyWorker();
-  return {
-    send: async (annotationId, queued, reason) => {
-      await setStatus(
-        queryClient,
-        projectId,
-        annotationId,
-        queued.revision,
-        queued.verdict,
-        reason || undefined,
-      );
-    },
-    saveLocal: (id, text) => worker.saveReviewDraft(projectId, id, text),
-    async loadLocal() {
-      // The worker opens them once it holds the project's keys.
-      await queryClient.ensureQueryData(projectKeysQuery(projectId));
-      return worker.loadReviewDrafts(projectId);
-    },
-    deleteLocal: (id) => worker.deleteReviewDraft(projectId, id),
   };
 }
 

@@ -1,8 +1,8 @@
 /**
- * The consensus of one task on one target (spec §6), under the readers' opinions in review
+ * The consensus of one task on one target (spec §6), under the readers' opinions in opinions
  * mode: the consensus recorded (its rule, its inputs, whether an opinion changed since) and the one
- * the opinions give now by the task's rule, which a reviewer records. The opinions stay as they
- * are; a reviewer may also pick one of them (`OpinionPick`).
+ * the opinions give now by the task's rule, which an admin records. The opinions stay as they
+ * are; an admin may also pick one of them (`OpinionPick`).
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
@@ -53,7 +53,7 @@ const messages = defineMessages({
   },
   adjudicate: {
     id: "consensus.adjudicate",
-    defaultMessage: "A reviewer picks one opinion: Use as consensus.",
+    defaultMessage: "An admin picks one opinion: Use as consensus.",
   },
   fewer: {
     id: "consensus.fewer",
@@ -64,10 +64,6 @@ const messages = defineMessages({
   outdated: {
     id: "consensus.outdated",
     defaultMessage: "The opinions changed since this consensus was recorded.",
-  },
-  final: {
-    id: "consensus.final",
-    defaultMessage: "Accepted: this consensus is final.",
   },
   showMask: { id: "consensus.showMask", defaultMessage: "Show in the viewer" },
   noGeometry: {
@@ -100,12 +96,11 @@ export interface ConsensusCardProps {
   opinions: readonly OpenedAnnotation[];
   consensus: OpenedAnnotation | undefined;
   registry: PluginRegistry;
-  canReview: boolean;
+  /** The member records a consensus (`annotations.consensus`: admins). */
+  canDecide: boolean;
   /** Who wrote an annotation, as the opinions list names them. */
   authorOf: (id: string) => string;
   labelmaps?: WorkspaceLabelmaps;
-  /** The consensus's own review (status, reason, verdict buttons). */
-  review: (item: OpenedAnnotation) => ReactNode;
   onRecorded: () => void;
   /** For masks of video frames: the frame this consensus combines. */
   frame?: number;
@@ -134,10 +129,9 @@ export function ConsensusCard({
   opinions,
   consensus,
   registry,
-  canReview,
+  canDecide,
   authorOf,
   labelmaps,
-  review,
   onRecorded,
   frame,
 }: ConsensusCardProps) {
@@ -150,7 +144,6 @@ export function ConsensusCard({
   const computed = mask ? undefined : answerConsensus(type, task, rule, opinions);
   const geometry = mask ? labelmaps?.geometryOf(target) : undefined;
   const fresh = consensus !== undefined && upToDate(consensus, opinions);
-  const accepted = consensus?.row.status === "accepted";
   const sameAnswer =
     consensus?.body !== undefined &&
     computed !== undefined &&
@@ -260,7 +253,7 @@ export function ConsensusCard({
               </span>
             )}
           </div>
-          <AuthorProblem item={consensus} review={canReview} />
+          <AuthorProblem item={consensus} />
           {shown(consensus.body)}
           {mask && consensus.body !== undefined && labelmaps && (
             <ToggleButton
@@ -283,7 +276,6 @@ export function ConsensusCard({
               <FormattedMessage {...messages.outdated} />
             </p>
           )}
-          {review(consensus)}
         </div>
       ) : (
         <p className="text-sm text-fg-muted" data-guide="consensus-none">
@@ -304,12 +296,7 @@ export function ConsensusCard({
           </div>
         )}
       {rule === "adjudicator" && !consensus && <p className="text-sm text-fg-muted">{now}</p>}
-      {accepted && (
-        <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.final} />
-        </p>
-      )}
-      {canReview && computable && !accepted && !(fresh && (sameAnswer || mask)) && (
+      {canDecide && computable && !(fresh && (sameAnswer || mask)) && (
         <Button
           variant="primary"
           className="self-start"
@@ -329,7 +316,7 @@ export function ConsensusCard({
   );
 }
 
-/** "Use as consensus" on one opinion: a reviewer's pick (`adjudicator`), replacing any other. */
+/** "Use as consensus" on one opinion: an admin's pick (`adjudicator`), replacing any other. */
 export function OpinionPick({
   projectId,
   task,
@@ -356,7 +343,7 @@ export function OpinionPick({
     inputsOf(consensus).length === 1 &&
     inputsOf(consensus)[0] === item.row.id &&
     consensus.row.modified >= item.row.modified;
-  if (item.body === undefined || consensus?.row.status === "accepted") return null;
+  if (item.body === undefined) return null;
   const pick = async () => {
     setBusy(true);
     setError(null);

@@ -2,8 +2,8 @@
  * The workspace's task panel (spec §12): generated from the manifest for the open item, it shows
  * the tasks of each level on the item's path with the reader's answers, which autosave (device
  * first, then server) and are submitted per target, under what is open. Answers change only in
- * annotation mode; outside it the panel shows them read-only. Reviewers switch to review mode to
- * accept or reject others' work. "Next item" (the top bar's) walks the reader's queue; progress is
+ * annotation mode; outside it the panel shows them read-only. Opinions mode shows the readers'
+ * submitted work, the corrections and the consensus, which admins record. "Next item" (the top bar's) walks the reader's queue; progress is
  * the top bar's and the Statistics page's. Digits pick the options of the active task. In annotation
  * mode, the tools of the tasks on screen are also in the viewer toolbar (the floating palette in
  * focus mode).
@@ -56,11 +56,10 @@ import {
 } from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
+import { OpinionsSection } from "./OpinionsSection.tsx";
 import { annotatedFrame } from "./player.ts";
-import { ReviewSection } from "./ReviewSection.tsx";
 import { attachFile, downloadFile } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
-import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import { smartSegmentMessages } from "./SmartSegment.tsx";
 import type { UnsavedBoard } from "./SyncIndicator.tsx";
 import {
@@ -104,7 +103,6 @@ const messages = defineMessages({
   tasks: { id: "tasks.title", defaultMessage: "Tasks" },
   mode: { id: "tasks.mode", defaultMessage: "Mode" },
   annotate: { id: "tasks.annotate", defaultMessage: "Annotate" },
-  review: { id: "tasks.review", defaultMessage: "Review" },
   opinions: { id: "tasks.opinions", defaultMessage: "Opinions" },
   viewing: {
     id: "tasks.viewing",
@@ -176,7 +174,7 @@ const optionShortcut = defineMessage<{ n: number; task: string }>({
   defaultMessage: "Option {n} of {task}",
 });
 
-export type PanelMode = "annotate" | "review";
+export type PanelMode = "annotate" | "opinions";
 
 /** Number keys reach ten options: 1–9, then 0. */
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
@@ -195,8 +193,6 @@ export interface TaskPanelProps {
   sync: DraftSync;
   /** Where the drafts not on the server are listed (the workspace's sync cloud shows them). */
   unsaved: UnsavedBoard;
-  /** The reviewer's verdict drafts. */
-  reviews: ReviewDrafts;
   mode: PanelMode;
   onModeChange: (mode: PanelMode) => void;
   /** Opens a patient, study or series by ID (an unsaved draft's item). */
@@ -273,7 +269,6 @@ export function TaskPanel({
   session,
   sync,
   unsaved: board,
-  reviews,
   mode,
   onModeChange,
   onOpenItem,
@@ -293,10 +288,12 @@ export function TaskPanel({
   const canWrite = writable && permissions.includes("annotations.write");
   // Answers, shapes and masks change in annotation mode only (spec §12).
   const editing = canWrite && annotating;
-  const canReview = writable && permissions.includes("annotations.review");
-  // Members who do not review see the readers' opinions of a task with several readers:
-  // an annotator those of the items they submitted, a viewer all (the server decides).
-  const seesOpinions = (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1);
+  const canDecide = writable && permissions.includes("annotations.consensus");
+  // The readers' opinions of a task with several readers or a correction stage: an annotator
+  // sees those of the items they submitted or correct, a viewer all (the server decides).
+  const seesOpinions = (manifest?.tasks ?? []).some(
+    (task) => (task.readers ?? 1) > 1 || task.correction === true,
+  );
   // How answers become submitted (spec §6): automatically unless the manifest asks for Submit.
   const submission = manifest?.settings?.submission === "explicit" ? "explicit" : "auto";
   useEffect(() => session.setSubmission(submission), [session, submission]);
@@ -391,7 +388,7 @@ export function TaskPanel({
   });
   const members = useQuery({
     ...membersQuery(project.id),
-    enabled: mode === "review" && permissions.includes("usage.read"),
+    enabled: mode === "opinions" && permissions.includes("usage.read"),
   });
 
   // The reader's own annotations, by slot and by ID; shapes and a video's frames' masks have a
@@ -804,21 +801,15 @@ export function TaskPanel({
     }
   };
 
-  // A verdict is kept on the device first, then sent (retried while the server is unreachable).
-  const verdict = async (opened: OpenedAnnotation, status: Verdict) => {
-    const result = await reviews.confirm(opened.row.id, status, opened.row.revision);
-    if (result === "sent") refresh();
-    // An accepted result may be what a stacked processor waits for (contracts 1.34.0): start
-    // it now rather than at the workspace's next pass.
-    if (result === "sent" && status === "accepted") {
-      void startReadyJobs(queryClient, project, manifest).catch(() => undefined);
-    }
-    return result;
+  // A submitted answer (a correction among them) may be what a stacked processor waits for
+  // (contracts 1.34.0): start it now rather than at the workspace's next pass.
+  const submitted = () => {
+    refresh();
+    void startReadyJobs(queryClient, project, manifest).catch(() => undefined);
   };
 
   // Drafts kept on this device and not on the server, with why: never dropped unseen.
   const syncState = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
-  useSyncExternalStore(reviews.subscribe, reviews.getSnapshot);
   const unsaved = useMemo((): UnsavedEntry[] => {
     if (!canWrite) return [];
     const onScreen = new Set(slotInfos.map(keyOfSlot));
@@ -843,13 +834,6 @@ export function TaskPanel({
           (target) => openOf(target)?.(),
         ),
       );
-    for (const { annotationId, error } of reviews.unreadable) {
-      entries.push({
-        key: `review|${annotationId}`,
-        reason: { kind: "unreadable", code: error },
-        discard: () => void reviews.discardUnreadable(annotationId),
-      });
-    }
     for (const [key, state] of slots) {
       const here = onScreen.has(key);
       const { taskId, target } = state.info;
@@ -876,19 +860,7 @@ export function TaskPanel({
       }
     }
     return entries;
-  }, [
-    canWrite,
-    slotInfos,
-    syncState,
-    reviews.unreadable,
-    slots,
-    series?.id,
-    item.assetId,
-    sync,
-    session,
-    onOpenItem,
-    reviews,
-  ]);
+  }, [canWrite, slotInfos, syncState, slots, series?.id, item.assetId, sync, session, onOpenItem]);
   useEffect(() => board.set(unsaved), [board, unsaved]);
   useEffect(() => () => board.set([]), [board]);
 
@@ -1013,9 +985,9 @@ export function TaskPanel({
         data-guide="no-tasks"
       />
     );
-  } else if (mode === "review") {
+  } else if (mode === "opinions") {
     body = sections.map((section) => (
-      <ReviewSection
+      <OpinionsSection
         key={`${section.level}-${section.target.id}`}
         projectId={project.id}
         section={section}
@@ -1025,10 +997,8 @@ export function TaskPanel({
         userId={userId}
         emails={emails}
         readers={readers}
-        canReview={canReview}
+        canDecide={canDecide}
         taskName={(task) => nameOf(task.name, placeholder)}
-        onVerdict={verdict}
-        reviews={reviews}
         labelmaps={labelmaps}
         regionTasks={regionTasksFor}
         manifestVersion={manifest.manifestVersion}
@@ -1054,17 +1024,14 @@ export function TaskPanel({
             session={session}
             registry={registry}
             context={context}
-            mine={mine.byId}
+            userId={userId}
             canWrite={editing}
             viewing={canWrite && !annotating}
             leave={leave}
             active={activeShape?.key ?? activeMask?.key ?? active?.key}
             onActivate={setFocused}
             onChange={change}
-            onSubmitted={refresh}
-            canReview={canReview}
-            onVerdict={verdict}
-            reviews={reviews}
+            onSubmitted={submitted}
             taskName={(task) => nameOf(task.name, placeholder)}
             shapes={shapes}
             toolKeys={toolKeys}
@@ -1127,7 +1094,7 @@ export function TaskPanel({
           </p>
         )}
         <div className="flex flex-wrap items-end justify-between gap-2">
-          {(canReview || seesOpinions) && !annotating && (
+          {(canDecide || seesOpinions) && !annotating && (
             <ToggleButtonGroup
               label={intl.formatMessage(messages.mode)}
               selectionMode="single"
@@ -1135,15 +1102,15 @@ export function TaskPanel({
               selectedKeys={[mode]}
               onSelectionChange={(keys) => {
                 const [key] = [...keys];
-                if (key === "annotate" || key === "review") onModeChange(key);
+                if (key === "annotate" || key === "opinions") onModeChange(key);
               }}
               data-guide="task-mode"
             >
               <ToggleButton id="annotate">
                 <FormattedMessage {...messages.annotate} />
               </ToggleButton>
-              <ToggleButton id="review" data-guide="task-mode-review">
-                <FormattedMessage {...(canReview ? messages.review : messages.opinions)} />
+              <ToggleButton id="opinions" data-guide="task-mode-review">
+                <FormattedMessage {...messages.opinions} />
               </ToggleButton>
             </ToggleButtonGroup>
           )}

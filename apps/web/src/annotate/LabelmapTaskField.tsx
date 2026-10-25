@@ -2,9 +2,9 @@
  * A labelmap task in the task panel (spec §6, §12): its labels arm the brush (digits pick them,
  * B arms the task), the brush's mode (paint, threshold, erase, grow), its diameter in millimetres
  * and the value range of the threshold brush and of region growing, slice
- * interpolation, and how far the reader's mask is saved. Processor proposals for the target can
- * be shown in the viewer and taken as the start of the reader's own mask, in the task's one
- * proposal list (`Proposals`), next to their verdicts. The mask itself is
+ * interpolation, and how far the reader's mask is saved. Processor proposals for the target, and
+ * in a correction stage the readers' masks, can be shown in the viewer and taken as the start of
+ * the reader's own mask, in the task's lists (`Proposals`). The mask itself is
  * painted in the volume viewer. Masks of asset-level tasks lie on one image and are
  * painted in the stack viewer, with the brush sized in millimetres, or in pixels on
  * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
@@ -13,7 +13,6 @@
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
 import {
-  Badge,
   Button,
   Checkbox,
   Kbd,
@@ -34,7 +33,6 @@ import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./label
 import type { ProposalsProps } from "./Proposals.tsx";
 import { smartSegmentMessages } from "./SmartSegment.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
-import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 
 const messages = defineMessages({
   hint: {
@@ -117,10 +115,7 @@ const messages = defineMessages({
     id: "labelmap.conflict.changed",
     defaultMessage: "This mask was changed in another tab or on another device.",
   },
-  accepted: {
-    id: "labelmap.conflict.accepted",
-    defaultMessage: "A reviewer accepted this mask, so it can no longer change.",
-  },
+  reader: { id: "labelmap.reader", defaultMessage: "a reader" },
   deleted: {
     id: "labelmap.conflict.deleted",
     defaultMessage: "This mask was deleted in another tab or on another device.",
@@ -170,11 +165,11 @@ export interface LabelmapTaskFieldProps {
   missing: boolean;
   /** Digits pick this task's labels. */
   active: boolean;
-  /** Processor proposals of the task on the target. */
+  /** Processor proposals of the task on the target, and the readers' masks it corrects. */
   proposals: readonly OpenedAnnotation[];
   /**
-   * The task's proposal list (one card per proposal, with its verdicts), given the field's own
-   * controls of each: Show, Start from this, and the segments of one shown.
+   * The task's lists of them (one card each), given the field's own controls of each: Show,
+   * Start from this, and the segments of one shown.
    */
   renderProposals: (extra: Pick<ProposalsProps, "actions" | "details">) => ReactNode;
   text: (name: Name) => string;
@@ -226,7 +221,6 @@ export function LabelmapTaskField({
   const { brush, geometry, store } = labelmaps;
   const working = store.state(slotKey);
   const loadError = store.loadError(slotKey);
-  const status = reviewedStatus(state?.server?.status);
   const onSeries = task.level === "series";
   // Where masks of the target lie, once known: the volume, or the image's pixel grid.
   const on = labelmaps.geometryOf(target);
@@ -531,17 +525,8 @@ export function LabelmapTaskField({
           )}
         </div>
       )}
-      {(status || (state?.value === undefined && !working)) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {status && (
-            <Badge tone={statusTones[status]} data-guide="annotation-status">
-              {intl.formatMessage(statusMessages[status])}
-            </Badge>
-          )}
-          {state?.value === undefined && !working && (
-            <span className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</span>
-          )}
-        </div>
+      {state?.value === undefined && !working && (
+        <span className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</span>
       )}
       {state?.value != null && segmentList(state.value as object, "labelmap-mask-segments")}
       {loadError && (
@@ -589,15 +574,13 @@ export function LabelmapTaskField({
         >
           <p className="text-xs">{intl.formatMessage(messages[state.conflict.reason])}</p>
           <div className="flex flex-wrap gap-2">
-            {state.conflict.reason !== "accepted" && (
-              <Button
-                variant="primary"
-                onPress={() => session.resolve(slotKey, "mine")}
-                data-guide="keep-mine"
-              >
-                {intl.formatMessage(messages.keepMine)}
-              </Button>
-            )}
+            <Button
+              variant="primary"
+              onPress={() => session.resolve(slotKey, "mine")}
+              data-guide="keep-mine"
+            >
+              {intl.formatMessage(messages.keepMine)}
+            </Button>
             <Button
               onPress={() => {
                 // The strokes go too, with their device draft.
@@ -612,9 +595,10 @@ export function LabelmapTaskField({
         </div>
       )}
       {renderProposals({
-        actions: (proposal, { decided }) => {
+        actions: (proposal) => {
           const actor = proposal.row.provenance.actor;
-          const name = actor.kind === "processor" ? proposer(proposal) : actor.id;
+          const name =
+            actor.kind === "processor" ? proposer(proposal) : intl.formatMessage(messages.reader);
           return (
             <>
               <ToggleButton
@@ -627,7 +611,7 @@ export function LabelmapTaskField({
               >
                 {intl.formatMessage(messages.show)}
               </ToggleButton>
-              {!decided && writable && state?.value === undefined && !working?.dirty && (
+              {writable && state?.value === undefined && !working?.dirty && (
                 <Button
                   onPress={() => {
                     setStartError(null);

@@ -121,7 +121,7 @@ describe("descriptors", () => {
     expect(inputTasks(classifier, entry)).toEqual(["teeth"]);
     expect(inputTasks(classifier, { ...entry, inputs: undefined })).toEqual([undefined]);
     expect(waitingFor(classifier, entry)).toEqual([
-      { type: "ygg.segmentation.labelmap@1", task: "teeth", statuses: ["accepted"] },
+      { type: "ygg.segmentation.labelmap@1", task: "teeth", statuses: ["submitted"] },
     ]);
     for (const inputs of [
       [{ input: "nope", task: "teeth" }],
@@ -141,15 +141,15 @@ describe("descriptors", () => {
     const intl = createIntl({ locale: "en", defaultLocale: "en" });
     const manifest = { tasks: [{ id: "teeth", name: "Tooth segmentation" }] } as never;
     expect(waitingText(intl, manifest, waitingFor(classifier, entry))).toBe(
-      "accepted annotations of Tooth segmentation",
+      "submitted annotations of Tooth segmentation",
     );
     expect(
       inputText(intl, manifest, {
         type: "ygg.segmentation.labelmap@1",
         task: undefined,
-        statuses: ["submitted", "accepted"],
+        statuses: ["submitted", "proposal"],
       }),
-    ).toBe("submitted or accepted annotations of any ygg.segmentation.labelmap@1 task");
+    ).toBe("submitted or proposed annotations of any ygg.segmentation.labelmap@1 task");
   });
 });
 

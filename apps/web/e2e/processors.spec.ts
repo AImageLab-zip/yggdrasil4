@@ -8,8 +8,8 @@
  *   granted, which the admin cancels from the jobs list;
  * - a manual run from the workspace with a parameter from the descriptor's form, after the
  *   dialog shows what the job receives (each input verified inside the series), which the
- *   processor runs; its signed log decrypts in the jobs list and its signed proposal, accepted
- *   in the task panel, is the threshold's mask;
+ *   processor runs; its signed log decrypts in the jobs list and its signed proposal, shown
+ *   in the task panel for a member to correct, is the threshold's mask;
  * - the setup wizard's Processors step adds an entry, and a task for its output, from a
  *   descriptor, which the register dialog offers once published (kept on the device), and the
  *   proposal of the processor so registered carries the descriptor's name;
@@ -189,7 +189,7 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   return { processorId, token, root };
 }
 
-test("processors: register, run on upload and by hand, accept the proposal", async ({
+test("processors: register, run on upload and by hand, see the proposal", async ({
   page,
 }, testInfo) => {
   test.setTimeout(300_000);
@@ -307,20 +307,17 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     await expectNoViolations(page);
   });
 
-  await test.step("accept the proposal in the task panel", async () => {
+  await test.step("the proposal in the task panel, for a member to correct", async () => {
     await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
     const bone = page.locator('[data-guide="task-bone"]');
     const proposal = bone.locator('[data-guide="proposal"]');
     await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
-    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
-    await proposal.locator('[data-guide="proposal-accept"]').click();
-    await page.locator('[data-guide="verdict-confirm"]').click();
-    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
+    await expect(proposal.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
 
     const [result] = (await project.annotations(seriesId)).filter(
       ({ row }) => row.provenance.actor.kind === "processor",
     );
-    expect(result?.row.status).toBe("accepted");
+    expect(result?.row.status).toBe("proposal");
     expect(result?.row.task).toBe("bone@1");
     const body = result?.payload.body as { mask: { asset: string } };
     const mask = await readVolumeFile(await project.readAsset(body.mask.asset), "nifti");
@@ -573,7 +570,7 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
     await expect(lines.filter({ hasText: "warning" })).toHaveCount(0);
   });
 
-  await test.step("accept the proposal: its mask lies on the file's geometry", async () => {
+  await test.step("the proposal's mask lies on the file's geometry", async () => {
     const [job] =
       (
         await api.GET("/v1/projects/{project_id}/jobs", {
@@ -584,14 +581,11 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
     await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
     const proposal = page.locator('[data-guide="task-bone"] [data-guide="proposal"]');
     await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
-    await proposal.locator('[data-guide="proposal-accept"]').click();
-    await page.locator('[data-guide="verdict-confirm"]').click();
-    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
 
     const [result] = (await project.annotations(seriesId)).filter(
       ({ row }) => row.provenance.actor.kind === "processor",
     );
-    expect(result?.row.status).toBe("accepted");
+    expect(result?.row.status).toBe("proposal");
     const body = result?.payload.body as { mask: { asset: string } };
     const mask = await readVolumeFile(await project.readAsset(body.mask.asset), "nifti");
     expect(sameGeometry(mask.geometry, geometry)).toBe(true);

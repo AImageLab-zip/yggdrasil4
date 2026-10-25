@@ -6,7 +6,7 @@ description: Run your own model on a project's data with the Python processor SD
 import { Code } from "@astrojs/starlight/components";
 import { sourceFile, sourceUrl } from "../../../config.ts";
 
-A processor is a program outside the platform that annotates like a person does. It pulls jobs over HTTPS, so it needs no inbound ports; it decrypts only the inputs it was granted, encrypts everything it writes, and posts its results as proposals for the project's reviewers.
+A processor is a program outside the platform that annotates like a person does. It pulls jobs over HTTPS, so it needs no inbound ports; it decrypts only the inputs it was granted, encrypts everything it writes, and posts its results as proposals for the project's members to correct.
 
 The Python SDK (`yggdrasil-processor`, Python 3.10 or later) does the protocol and the cryptography. You write one function that takes a `Job`.
 
@@ -122,7 +122,7 @@ The original is never changed. The new series is encrypted and signed like every
 
 ## Stacking processors
 
-A processor can read what another one wrote. A multi-class classifier that needs the segmentation of a CBCT, for example, runs after a tooth segmenter: its descriptor names the input with an ID, the type it reads and, optionally, the statuses that count (only accepted annotations by default):
+A processor can read what another one wrote. A multi-class classifier that needs the segmentation of a CBCT, for example, runs after a tooth segmenter: its descriptor names the input with an ID, the type it reads and, optionally, the statuses that count (submitted annotations by default; a descriptor's `accepted` means submitted since review gave way to correction):
 
 ```json
 "inputs": {
@@ -153,12 +153,12 @@ The function reads the input by its ID and opens the labelmap on its series:
 def process(job: Job) -> None:
     for series in job.targets_as("series"):
         total_ml = 0.0
-        for annotation in job.inputs("segmentation", series):  # the bound task's, accepted
+        for annotation in job.inputs("segmentation", series):  # the bound task's, submitted
             total_ml += sum(job.read_labelmap(annotation).volumes_ml().values())
         job.add_annotation("burden", series, {"choice": "large" if total_ml >= 1 else "small"})
 ```
 
-Both run on upload, and the classifier waits: a new CBCT starts the segmenter, a reviewer accepts its segmentation (or the task accepts its results automatically), and then the browser of a member allowed to run processors starts the classifier on that series, once. The upload page and the run dialog say what an automatic processor waits for, and the Processors page shows each chain in one line, "CBCT → Tooth segmentation (Tooth segmenter) → Caries (Caries classifier)". A later change to the segmentation does not run the classifier again: run it by hand. <a href={sourceFile("sdk/python-processor/examples/classify-from-segmentation/")}>examples/classify-from-segmentation</a> is this classifier.
+Both run on upload, and the classifier waits: a new CBCT starts the segmenter, a member corrects or confirms its segmentation (or the task takes its results as they are), and then the browser of a member allowed to run processors starts the classifier on that series, once. The upload page and the run dialog say what an automatic processor waits for, and the Processors page shows each chain in one line, "CBCT → Tooth segmentation (Tooth segmenter) → Caries (Caries classifier)". A later change to the segmentation does not run the classifier again: run it by hand. <a href={sourceFile("sdk/python-processor/examples/classify-from-segmentation/")}>examples/classify-from-segmentation</a> is this classifier.
 
 ## More
 

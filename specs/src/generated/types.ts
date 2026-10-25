@@ -151,7 +151,7 @@ export interface AnnotationEnvelope {
   target: Target;
   provenance: Provenance;
   /**
-   * `draft` → `submitted` → `accepted` or `rejected`. Processor outputs start as `proposal` unless the task auto-accepts.
+   * `draft` → `submitted`. Processor outputs start as `proposal` unless the task takes them as they are (`autoAccept`), when they are `submitted`. `accepted` and `rejected` occur only on revisions written before 1.36.0, when annotations were reviewed.
    */
   status: "draft" | "submitted" | "accepted" | "rejected" | "proposal";
   /**
@@ -1699,7 +1699,14 @@ export interface Task {
    * Independent readers per item. Each reader keeps their own annotation.
    */
   readers?: number;
+  /**
+   * Deprecated since 1.36.0 and ignored: review (accept and reject) gave way to correction (`correction`).
+   */
   review?: "none" | "reviewer" | "adjudicator";
+  /**
+   * Since 1.36.0: a second stage after the readers' independent annotation. Once each reader of an item has submitted, the task's other annotators (not among the item's readers) see the readers' annotations and save a corrected annotation derived from them, or confirm one unchanged; the task's value on the item is then its latest correction. Not for region-level tasks or geometry types.
+   */
+  correction?: boolean;
   /**
    * Who annotates the task's items: `open`, any annotator until an item has `readers` annotators; `assigned`, only the members an admin assigned to the task (each still until the item has `readers`).
    */
@@ -1719,15 +1726,15 @@ export interface Task {
     seed?: number;
   };
   /**
-   * Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.
+   * Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent; with `correction`, the annotators who are not readers of an item see them once every reader has submitted. Admins and members who do not annotate see them all.
    */
   independent?: boolean;
   /**
-   * How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: a reviewer picks one annotation.
+   * How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: an admin picks one annotation.
    */
   consensus?: ConsensusRule;
   /**
-   * Processor outputs for this task start as `accepted` instead of `proposal`.
+   * Processor outputs for this task count as submitted annotations, as they are, instead of `proposal`s for a member to correct (before 1.36.0: `accepted`).
    */
   autoAccept?: boolean;
   showIf?: Condition;
@@ -2034,9 +2041,13 @@ export interface DatasetCardTask {
    */
   readers?: number;
   /**
-   * The review rule: none, a reviewer accepts or rejects, or an adjudicator decides between readers.
+   * Deprecated since 1.36.0, no longer written: the review rule of manifests that still name one.
    */
   review?: "none" | "reviewer" | "adjudicator";
+  /**
+   * Since 1.36.0: the task has a correction stage, whose latest correction is its value on an item.
+   */
+  correction?: boolean;
   /**
    * The unit of a number task (UCUM).
    */
@@ -2188,7 +2199,7 @@ export interface ExportParameters {
    */
   tasks?: ExportTaskSelection[];
   /**
-   * The annotation statuses selected (all when empty or absent).
+   * The annotation statuses selected (all when empty or absent). `accepted` and `rejected` select nothing since 1.36.0, when review gave way to correction.
    */
   statuses?: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
   licence?: ExportLicence;
@@ -3057,7 +3068,7 @@ export interface ProcessorInputs {
    */
   sequences?: [LocalId, ...LocalId[]];
   /**
-   * Annotations the inputs must already have, for example an accepted tumour mask. Input IDs (since 1.34.0) are unique within the descriptor.
+   * Annotations the inputs must already have, for example a submitted tumour mask. Input IDs (since 1.34.0) are unique within the descriptor.
    *
    * @minItems 1
    */
@@ -3074,7 +3085,7 @@ export interface ProcessorRequiredAnnotation {
   type: PluginRef;
   description?: string;
   /**
-   * Accepted statuses; only `accepted` when omitted.
+   * The statuses that count; only `accepted` when omitted. Since 1.36.0 annotations are corrected rather than reviewed: `accepted` counts `submitted` annotations and `rejected` none.
    *
    * @minItems 1
    */
@@ -3148,7 +3159,7 @@ export interface RegistrationResponse {
   token: ProcessorToken;
 }
 /**
- * `POST /v1/processors/{processorId}/jobs/{jobId}/results`. The server sets provenance (processor, version, job), revision 1 and the status: `proposal`, or `accepted` when the task auto-accepts.
+ * `POST /v1/processors/{processorId}/jobs/{jobId}/results`. The server sets provenance (processor, version, job), revision 1 and the status: `proposal`, or `submitted` when the task takes its processors' outputs as they are (`autoAccept`; `accepted` before 1.36.0).
  */
 export interface ResultsRequest {
   /**

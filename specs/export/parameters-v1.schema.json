@@ -38,7 +38,7 @@
       }
     },
     "statuses": {
-      "description": "The annotation statuses selected (all when empty or absent).",
+      "description": "The annotation statuses selected (all when empty or absent). `accepted` and `rejected` select nothing since 1.36.0, when review gave way to correction.",
       "type": "array",
       "uniqueItems": true,
       "items": { "enum": ["draft", "submitted", "accepted", "rejected", "proposal"] }

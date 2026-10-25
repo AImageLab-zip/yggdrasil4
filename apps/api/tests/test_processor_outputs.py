@@ -660,7 +660,7 @@ async def test_results_are_checked(bench: Bench) -> None:  # noqa: F811
     assert (lost_log.status_code, problem_type(lost_log)) == (409, "lease-lost")
 
 
-async def test_reruns_supersede_unreviewed_results(bench: Bench) -> None:  # noqa: F811
+async def test_reruns_supersede_proposals(bench: Bench) -> None:  # noqa: F811
     proc = await bench.register()
     series, assets = await bench.series_with_assets(1)
     target = series_target(series)
@@ -675,29 +675,20 @@ async def test_reruns_supersede_unreviewed_results(bench: Bench) -> None:  # noq
 
     first_run, _ = await run_once()
     await first_run.finish()
-    # Re-running replaces the unreviewed proposal.
+    # Re-running replaces the proposal, which no member took over.
     second_run, second = await run_once()
     await second_run.finish()
     live = (await bench.admin.get(f"{bench.url}/annotations", params={"targetId": series})).json()
     assert [item["id"] for item in live["items"]] == [second]
     assert "annotation.delete" in await bench.actions()
 
-    # A reviewer's rejection lets the next run replace it too; an acceptance blocks it.
-    reviewed = await bench.lab.status(bench.admin, {"id": second, "revision": 1}, "rejected")
-    assert reviewed.status_code == 200, reviewed.text
+    # And again: every run replaces the proposals of the one before.
     third_run, third = await run_once()
     await third_run.finish()
-    accepted = await bench.lab.status(bench.admin, {"id": third, "revision": 1}, "accepted")
-    assert accepted.status_code == 200, accepted.text
-    fourth = await claimed(bench, proc, series, [series, *assets])
-    asset_id = await fourth.upload(target)
-    blocked = await fourth.results(fourth.result(target, [asset_id]))
-    assert (blocked.status_code, problem_type(blocked)) == (409, "annotation-exists")
+    live = (await bench.admin.get(f"{bench.url}/annotations", params={"targetId": series})).json()
+    assert [item["id"] for item in live["items"]] == [third]
 
     # A run under a new lease of the same job supersedes the results of the lost one.
-    await fourth.proc.post(fourth.path(":fail"), {"lease": fourth.lease["lease"]})
-    rejected = await bench.lab.status(bench.admin, {"id": third, "revision": 1}, "rejected")
-    assert rejected.status_code == 200, rejected.text
     run = await claimed(bench, proc, series, [series, *assets])
     lost_asset = await run.upload(target)
     lost = run.result(target, [lost_asset])
@@ -732,7 +723,15 @@ async def test_auto_accept(bench: Bench) -> None:  # noqa: F811
         run.result(series_target(series), [asset_id], task=f"mask@{VERSION + 1}")
     )
     assert posted.status_code == 200, posted.text
-    assert posted.json()["annotations"][0]["status"] == "accepted"
+    assert posted.json()["annotations"][0]["status"] == "submitted"
+    await run.finish()
+    # A submitted result is an answer: a later run does not replace it.
+    again = await claimed(bench, proc, series, [series, *assets])
+    asset_id = await again.upload(series_target(series))
+    blocked = await again.results(
+        again.result(series_target(series), [asset_id], task=f"mask@{VERSION + 1}")
+    )
+    assert (blocked.status_code, problem_type(blocked)) == (409, "annotation-exists")
 
 
 async def test_processor_writes_must_be_signed(bench: Bench) -> None:  # noqa: F811

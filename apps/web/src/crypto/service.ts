@@ -104,7 +104,7 @@ import {
 } from "@yggdrasil/crypto";
 import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
 import { ProjectIndex } from "../data/projectIndex.ts";
-import { annotationDrafts, type OpenedDraft, reviewDrafts } from "./annotationDrafts.ts";
+import { annotationDrafts, type OpenedDraft } from "./annotationDrafts.ts";
 import {
   type AssetSeal,
   assetHeader,
@@ -352,7 +352,7 @@ export interface AnnotationToSeal {
   readonly annotationId: string;
   /**
    * The annotation's author, when not this member: an admin migrating someone's annotation, a
-   * reviewer revising a consensus another reviewer created.
+   * admin revising a consensus another admin created.
    */
   readonly author?: string;
   readonly revision: number;
@@ -1017,13 +1017,6 @@ export function createKeyService() {
   /** The annotation drafts of the unlocked identity in a project, under derived object keys. */
   function draftsOf(userId: string, projectId: string, project: ProjectKeys) {
     return annotationDrafts(userId, projectId, (annotationId, epoch) =>
-      objectKey(projectId, project, { id: annotationId, epoch, keyMode: "derived" }),
-    );
-  }
-
-  /** The review drafts of the identity in a project, under the reviewed annotations' keys. */
-  function reviewDraftsOf(userId: string, projectId: string, project: ProjectKeys) {
-    return reviewDrafts(userId, projectId, (annotationId, epoch) =>
       objectKey(projectId, project, { id: annotationId, epoch, keyMode: "derived" }),
     );
   }
@@ -1860,31 +1853,6 @@ export function createKeyService() {
       const { userId } = requireUnlocked();
       const project = requireProject(projectId);
       await draftsOf(userId, projectId, project).remove(annotationId);
-    },
-
-    /**
-     * Keeps `text` on this device as the review draft of annotation `annotationId` (a reason, a
-     * verdict waiting to be sent), sealed under that annotation's key derived for the current
-     * epoch (specs/ygg1 §10.6).
-     */
-    async saveReviewDraft(projectId: string, annotationId: string, text: string) {
-      const { userId } = requireUnlocked();
-      const project = requireProject(projectId);
-      const { epoch } = project.trust.state;
-      await reviewDraftsOf(userId, projectId, project).write(annotationId, epoch, text);
-    },
-
-    /** The review drafts kept on this device for the project; one that does not open, with its error. */
-    async loadReviewDrafts(projectId: string): Promise<OpenedDraft[]> {
-      const { userId } = requireUnlocked();
-      const project = requireProject(projectId);
-      return reviewDraftsOf(userId, projectId, project).readAll();
-    },
-
-    async deleteReviewDraft(projectId: string, annotationId: string): Promise<void> {
-      const { userId } = requireUnlocked();
-      const project = requireProject(projectId);
-      await reviewDraftsOf(userId, projectId, project).remove(annotationId);
     },
 
     /**

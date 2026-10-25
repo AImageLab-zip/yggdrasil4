@@ -2,8 +2,9 @@
  * Step 5, annotation tasks (spec §6, §11 step 5): a type from the catalog bound to a level and,
  * at the series and asset levels, to a modality entry whose descriptor lists the type (region
  * tasks name the geometry or segmentation task they refine); the type's config editor; required,
- * readers, how items are split and assigned, independent opinions and the consensus rule, review
- * workflow, auto-accept, show-if; and the task's written guideline.
+ * readers, how items are split and assigned, independent opinions and the consensus rule, the
+ * correction stage, whether processors' outputs count as they are, show-if; and the task's
+ * written guideline.
  *
  * A task's type can change until annotations use it: then the server's rule 6 refuses
  * it, and the type select of a published task with live annotations is disabled.
@@ -94,7 +95,6 @@ const messages = defineMessages({
     id: "wizard.tasks.readersText",
     defaultMessage: "Each reader keeps their own annotation; 1 to 20.",
   },
-  review: { id: "wizard.tasks.review", defaultMessage: "Review" },
   assignment: { id: "wizard.tasks.assignment", defaultMessage: "Who annotates" },
   assignmentText: {
     id: "wizard.tasks.assignmentText",
@@ -119,7 +119,12 @@ const messages = defineMessages({
   },
   autoAccept: {
     id: "wizard.tasks.autoAccept",
-    defaultMessage: "Accept processor outputs without review",
+    defaultMessage: "Take processor outputs as answers, without a member correcting them",
+  },
+  correction: {
+    id: "wizard.tasks.correction",
+    defaultMessage:
+      "Correction stage: once an item's readers submit, another annotator corrects their annotations",
   },
   guideline: { id: "wizard.tasks.guideline", defaultMessage: "Annotation guideline" },
   guidelineText: {
@@ -160,12 +165,6 @@ const levelMessages: Readonly<Record<TaskLevel, MessageDescriptor>> = defineMess
   region: { id: "wizard.level.region", defaultMessage: "Region" },
 });
 
-const reviewMessages = defineMessages({
-  none: { id: "wizard.review.workflow.none", defaultMessage: "None" },
-  reviewer: { id: "wizard.review.workflow.reviewer", defaultMessage: "Reviewer" },
-  adjudicator: { id: "wizard.review.workflow.adjudicator", defaultMessage: "Adjudicator" },
-});
-
 const assignmentMessages = defineMessages({
   open: { id: "wizard.tasks.assignment.open", defaultMessage: "Any annotator" },
   assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned members" },
@@ -204,7 +203,6 @@ const DEPTH: Readonly<Record<TaskLevel, number>> = {
   asset: 3,
   region: 4,
 };
-const REVIEWS = ["none", "reviewer", "adjudicator"] as const;
 const ASSIGNMENTS = ["open", "assigned"] as const;
 /** `none` stands for no `split` in the manifest: first come, first served. */
 const SPLITS = ["none", ...SPLIT_DESIGNS] as const;
@@ -670,23 +668,6 @@ function TaskFields({
           />
         )}
         <Select
-          label={intl.formatMessage(messages.review)}
-          value={task.review ?? "none"}
-          onChange={(key) =>
-            key !== null &&
-            update((t) => {
-              t.review = key as NonNullable<DraftTask["review"]>;
-            })
-          }
-          className="min-w-40"
-        >
-          {REVIEWS.map((review) => (
-            <SelectItem key={review} id={review}>
-              {intl.formatMessage(reviewMessages[review])}
-            </SelectItem>
-          ))}
-        </Select>
-        <Select
           label={intl.formatMessage(messages.assignment)}
           description={
             task.assignment === "assigned" ? intl.formatMessage(messages.assignmentText) : undefined
@@ -750,6 +731,20 @@ function TaskFields({
         >
           <FormattedMessage {...messages.autoAccept} />
         </Checkbox>
+        {task.level !== "region" && !task.type.startsWith("ygg.geometry.") && (
+          <Checkbox
+            isSelected={task.correction === true}
+            onChange={(on) =>
+              update((t) => {
+                if (on) t.correction = true;
+                else delete t.correction;
+              })
+            }
+            data-guide="task-correction"
+          >
+            <FormattedMessage {...messages.correction} />
+          </Checkbox>
+        )}
         {multiReader && (
           <Checkbox
             isSelected={task.independent !== false}

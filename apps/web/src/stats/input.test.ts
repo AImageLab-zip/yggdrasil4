@@ -82,7 +82,7 @@ describe("the statistics' input", () => {
     ]);
   });
 
-  it("reads opinions, not drafts or rejected work", () => {
+  it("reads opinions, not drafts or corrections", () => {
     const [grade, ok, size] = tasks;
     expect(
       statsOpinion(
@@ -110,7 +110,7 @@ describe("the statistics' input", () => {
     ).toBeUndefined();
     expect(
       statsOpinion(
-        opened("size", "ygg.value.number@1", { value: 4 }, { status: "rejected" }),
+        opened("size", "ygg.value.number@1", { value: 4 }, { correction: true }),
         size,
         registry,
       ),

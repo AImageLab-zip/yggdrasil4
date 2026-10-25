@@ -599,8 +599,8 @@ export class FreshProject {
   }
 
   /**
-   * A submitted annotation of `task` (`id@version`) with `payload` on `target`, by the admin or
-   * by member `by` (admitted first).
+   * An annotation of `task` (`id@version`) with `payload` on `target`, submitted unless `status`
+   * says otherwise, by the admin or by member `by` (admitted first).
    */
   async annotate(
     task: string,
@@ -609,6 +609,7 @@ export class FreshProject {
     payload: unknown,
     assets: readonly string[] = [],
     by: Account = this.admin,
+    status: "draft" | "submitted" = "submitted",
   ): Promise<string> {
     const id = uuidv7();
     ok(
@@ -619,7 +620,7 @@ export class FreshProject {
           task,
           type,
           target,
-          status: "submitted",
+          status,
           provenance: { method: "manual", derivedFrom: [] },
           payload: await this.signedPayload(by, id, task, target, payload, 1),
           assets: [...assets],
@@ -1071,20 +1072,6 @@ export class FreshProject {
         },
       }),
       `revising annotation ${annotationId}`,
-    );
-  }
-
-  /** Accepts or rejects annotation `annotationId` (at revision 1) as the admin. */
-  async review(annotationId: string, status: "accepted" | "rejected"): Promise<void> {
-    ok(
-      await this.admin.session.api.POST(
-        "/v1/projects/{project_id}/annotations/{annotation_id}/status",
-        {
-          params: { path: { project_id: this.id, annotation_id: annotationId } },
-          body: { status, revision: 1 },
-        },
-      ),
-      `reviewing annotation ${annotationId}`,
     );
   }
 

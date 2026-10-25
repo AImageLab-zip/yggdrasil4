@@ -313,20 +313,20 @@ test("flags and site apply as they change and survive a reload; roles follow the
   await access.getByRole("button", { name: /Site$/ }).click();
   await admin.getByRole("option", { name: "Parma" }).click();
   await expect(row()).toContainText("Parma");
-  await access.getByText("Reviewer").click();
-  await expect(row()).toContainText("Reviewer");
+  await access.getByText("Can run processors").click();
+  await expect(row()).toContainText("Can run processors");
   // Undo takes the last change back.
   // One Undo toast at a time: the latest change's.
   const undo = admin.getByRole("button", { name: "Undo" });
   await expect(undo).toHaveCount(1);
   await undo.click();
-  await expect(row()).not.toContainText("Reviewer");
+  await expect(row()).not.toContainText("Can run processors");
   await access.getByRole("button", { name: "Done" }).click();
   await expect(access).toBeHidden();
   await admin.reload();
   await expect(row()).toContainText("Can upload");
   await expect(row()).toContainText("Parma");
-  await expect(row()).not.toContainText("Reviewer");
+  await expect(row()).not.toContainText("Can run processors");
 
   // A role change among non-admin roles applies at once (a signed record, no confirmation).
   await actions().click();

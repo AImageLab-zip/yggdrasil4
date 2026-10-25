@@ -9,7 +9,7 @@
  * 4. annotates it in the workspace: a classification of the patient, a box and a labelmap on the
  *    series, then submits them;
  * 5. registers the threshold processor (`sdk/python-processor/examples/threshold`), runs it on
- *    the series, and accepts its proposal.
+ *    the series, and sees its proposal in the task panel, for a member to correct.
  *
  * Nothing is set up from Node except the superadmin account and the processor's own keys; the
  * Node side only reads what the server stores (statuses, never content) at the end.
@@ -161,7 +161,7 @@ async function openSeries(page: Page, projectId: string, annotating = false): Pr
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 
-test("golden path: request, approve, set up, invite, upload, annotate, process, accept", async ({
+test("golden path: request, approve, set up, invite, upload, annotate, process", async ({
   browser,
   page,
 }, testInfo) => {
@@ -401,7 +401,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await expect(panel.locator('[data-guide="annotation-status"]')).toHaveCount(0);
   });
 
-  await test.step("registers the threshold processor, runs it and accepts its proposal", async () => {
+  await test.step("registers the threshold processor, runs it and sees its proposal", async () => {
     const keysFile = testInfo.outputPath("processor-keys.json");
     yggProcessor(["keygen", "--keys", keysFile]);
     const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).trim();
@@ -446,9 +446,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await openSeries(requester, projectId);
     const proposal = requester.locator('[data-guide="task-bone"] [data-guide="proposal"]');
     await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
-    await proposal.locator('[data-guide="proposal-accept"]').click();
-    await requester.locator('[data-guide="verdict-confirm"]').click();
-    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
+    await expect(proposal.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   });
 
   await test.step("the server holds what happened, and the browser leaked no plaintext", async () => {
@@ -462,7 +460,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     );
     const states = items.map((a) => `${a.task} ${a.provenance.actor.kind} ${a.status}`).sort();
     expect(states).toEqual([
-      "bone@1 processor accepted",
+      "bone@1 processor proposal",
       "extent@1 user submitted",
       "grade@1 user submitted",
       "tumour@1 user submitted",

@@ -208,7 +208,16 @@
           "maximum": 20,
           "default": 1
         },
-        "review": { "enum": ["none", "reviewer", "adjudicator"], "default": "none" },
+        "review": {
+          "description": "Deprecated since 1.36.0 and ignored: review (accept and reject) gave way to correction (`correction`).",
+          "enum": ["none", "reviewer", "adjudicator"],
+          "default": "none"
+        },
+        "correction": {
+          "description": "Since 1.36.0: a second stage after the readers' independent annotation. Once each reader of an item has submitted, the task's other annotators (not among the item's readers) see the readers' annotations and save a corrected annotation derived from them, or confirm one unchanged; the task's value on the item is then its latest correction. Not for region-level tasks or geometry types.",
+          "type": "boolean",
+          "default": false
+        },
         "assignment": {
           "description": "Who annotates the task's items: `open`, any annotator until an item has `readers` annotators; `assigned`, only the members an admin assigned to the task (each still until the item has `readers`).",
           "enum": ["open", "assigned"],
@@ -240,16 +249,16 @@
           "else": { "not": { "required": ["overlap"] } }
         },
         "independent": {
-          "description": "Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.",
+          "description": "Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent; with `correction`, the annotators who are not readers of an item see them once every reader has submitted. Admins and members who do not annotate see them all.",
           "type": "boolean",
           "default": true
         },
         "consensus": {
-          "description": "How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: a reviewer picks one annotation.",
+          "description": "How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: an admin picks one annotation.",
           "$ref": "urn:ygg:schema:common:1#/$defs/consensusRule"
         },
         "autoAccept": {
-          "description": "Processor outputs for this task start as `accepted` instead of `proposal`.",
+          "description": "Processor outputs for this task count as submitted annotations, as they are, instead of `proposal`s for a member to correct (before 1.36.0: `accepted`).",
           "type": "boolean",
           "default": false
         },
@@ -268,9 +277,27 @@
           "if": { "properties": { "level": { "const": "region" } }, "required": ["level"] },
           "then": {
             "required": ["regionOf"],
-            "not": { "anyOf": [{ "required": ["modality"] }, { "required": ["split"] }] }
+            "not": {
+              "anyOf": [
+                { "required": ["modality"] },
+                { "required": ["split"] },
+                { "properties": { "correction": { "const": true } }, "required": ["correction"] }
+              ]
+            }
           },
           "else": { "not": { "required": ["regionOf"] } }
+        },
+        {
+          "if": {
+            "properties": { "type": { "pattern": "^ygg\\.geometry\\." } },
+            "required": ["type"]
+          },
+          "then": {
+            "not": {
+              "properties": { "correction": { "const": true } },
+              "required": ["correction"]
+            }
+          }
         },
         { "$ref": "#/$defs/configByType" }
       ]

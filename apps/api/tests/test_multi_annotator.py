@@ -48,8 +48,8 @@ async def test_independent_opinions_stay_hidden_until_submitted(lab: Lab) -> Non
     for path in (url, f"{url}/revisions"):
         refused = await lab.other.http.get(path)
         assert (refused.status_code, problem_type(refused)) == (404, "not-found")
-    # Reviewers and admins see every opinion; the author their own.
-    for http in (lab.reviewer.http, lab.admin, lab.annotator.http):
+    # Admins see every opinion; the author their own.
+    for http in (lab.admin, lab.annotator.http):
         assert ids(await http.get(f"{lab.url}/annotations", params=params)) == {first["id"]}
 
     # A draft of one's own does not open the others' opinions; a submission does.
@@ -95,9 +95,10 @@ async def test_a_consensus_names_its_inputs_and_counts_as_no_reader(lab: Lab) ->
     url = f"{lab.url}/annotations"
 
     body = await consensus_body(lab, series, inputs)
-    refused = await lab.post(lab.annotator.http, body)
-    assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
-    made = await lab.post(lab.reviewer.http, body)
+    for http in (lab.annotator.http, lab.third.http):  # Admins record a consensus.
+        refused = await lab.post(http, body)
+        assert (refused.status_code, problem_type(refused)) == (403, "forbidden")
+    made = await lab.post(lab.admin, body)
     assert made.status_code == 201, made.text
     consensus = made.json()
     assert consensus["consensus"] == "majority-vote"
@@ -111,7 +112,7 @@ async def test_a_consensus_names_its_inputs_and_counts_as_no_reader(lab: Lab) ->
         == []
     )
     assert "consensus" not in opinions[0]
-    retried = await lab.post(lab.reviewer.http, body)
+    retried = await lab.post(lab.admin, body)
     assert retried.status_code == 200
 
     # One live consensus per task and target, of live, non-draft opinions of both.
@@ -125,14 +126,13 @@ async def test_a_consensus_names_its_inputs_and_counts_as_no_reader(lab: Lab) ->
         wrong = await lab.post(lab.admin, await consensus_body(lab, other_tree.series[0], bad))
         assert wrong.status_code == 422, (bad, wrong.text)
 
-    # It is no reader's: progress and the queue count the two opinions only, and the reviewer
-    # who made it still has the item to read (the task wants two readers, so not here).
+    # It is no reader's: progress and the queue count the two opinions only.
     progress = (await lab.admin.get(f"{url}/progress")).json()
     finding = next(task for task in progress["tasks"] if task["task"] == "finding")
     assert finding["byStatus"]["submitted"] == 2
     assert finding["completed"] == 1
 
-    # Any reviewer revises, submits or deletes a consensus; its author alone does not decide.
+    # Any admin revises, submits or deletes a consensus; annotators do not.
     revised = await lab.revise(
         lab.admin,
         consensus,
@@ -141,9 +141,8 @@ async def test_a_consensus_names_its_inputs_and_counts_as_no_reader(lab: Lab) ->
     )
     assert revised.status_code == 201, revised.text
     stranger = await lab.revise(lab.annotator.http, revised.json())
-    assert (stranger.status_code, problem_type(stranger)) == (403, "not-reviewer")
-    accepted = await lab.status(lab.reviewer.http, revised.json(), "accepted")
-    assert accepted.status_code == 200 and accepted.json()["consensus"] == "majority-vote"
+    assert (stranger.status_code, problem_type(stranger)) == (403, "forbidden")
+    assert revised.json()["consensus"] == "majority-vote"
 
     # Annotators see it with the opinions once they submitted theirs.
     seen = await lab.other.http.get(url, params={"targetId": series})

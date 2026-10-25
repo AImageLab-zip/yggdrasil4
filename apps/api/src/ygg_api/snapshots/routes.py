@@ -35,7 +35,12 @@ from sqlalchemy import delete, insert, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationStatus
+from ygg_api.annotations.models import (
+    Annotation,
+    AnnotationRevision,
+    RevisionStatus,
+    current_status,
+)
 from ygg_api.annotations.routes import AnnotationOut, annotation_out
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
@@ -58,7 +63,7 @@ class SnapshotCreateRequest(ApiModel):
     """The manifest version the snapshot is made under: the project's current one."""
     consensus: bool
     """Whether a recorded consensus replaced, on its task and target, the readers' annotations it
-    combines."""
+    combines (and, since corrections, a correction those it corrects)."""
     notes: EncryptedText
     """The name and notes (JSON `{"name", "notes"}`) as a `project-text` small object whose `id` is
     the snapshot's, at the current epoch."""
@@ -142,8 +147,9 @@ class SnapshotEntryOut(ApiModel):
     id: uuid.UUID
     revision: int | None
     """The annotation's revision (annotations only)."""
-    status: AnnotationStatus | None
-    """The annotation's status when the snapshot was made (annotations only)."""
+    status: RevisionStatus | None
+    """The annotation's status when the snapshot was made (annotations only); `accepted` and
+    `rejected` only in snapshots made while annotations were reviewed."""
     task: str | None
     """The annotation's task ID, while the annotation is not purged (annotations only)."""
 
@@ -156,7 +162,8 @@ class SnapshotEntryPage(ApiModel):
 
 class SnapshotAnnotationPage(ApiModel):
     items: list[AnnotationOut]
-    """The snapshot's annotations at its revisions, with the status each had then. Tombstones
+    """The snapshot's annotations at its revisions, with the status each had then (`accepted` and
+    `rejected`, of snapshots made while annotations were reviewed, read as `submitted`). Tombstones
     (deleted since) are included while they are kept; purged ones are left out."""
     next: str | None
 
@@ -289,15 +296,14 @@ async def add_entries(
             "Name an annotation's current revision; it was revised since you read it.",
             stale,
         )
-    statuses: dict[uuid.UUID, AnnotationStatus] = {}
+    statuses: dict[uuid.UUID, RevisionStatus] = {}
     if annotations := by_kind.get(SnapshotEntryKind.ANNOTATION):
-        statuses = dict(
-            (
-                await db.execute(
-                    select(Annotation.id, Annotation.status).where(Annotation.id.in_(annotations))
-                )
-            ).all()
-        )
+        statuses = {
+            annotation_id: RevisionStatus(status)
+            for annotation_id, status in await db.execute(
+                select(Annotation.id, Annotation.status).where(Annotation.id.in_(annotations))
+            )
+        }
     stored = {
         row.object_id: row
         for row in await db.scalars(
@@ -567,7 +573,7 @@ async def list_snapshot_annotations(
         if row is None or revision is None or entry.status is None:
             continue  # Purged since.
         out = annotation_out(row, revision)
-        items.append(out.model_copy(update={"status": entry.status, "review": None}))
+        items.append(out.model_copy(update={"status": current_status(entry.status)}))
     return SnapshotAnnotationPage(items=items, next=str(entries[-1].object_id) if more else None)
 
 

@@ -5,8 +5,8 @@ number, into every revision's encrypted payload (`annotation-payload`, specs/ygg
 server stores the envelope's plaintext fields and never opens the payload, which holds the
 body and the selector.
 
-- **`annotations`** holds what changes over an annotation's life: its status, current revision,
-  review and tombstone. It repeats its project and site, and the patient, study, series and asset
+- **`annotations`** holds what changes over an annotation's life: its status, current revision
+  and tombstone. It repeats its project and site, and the patient, study, series and asset
   its target lies in, with composite foreign keys keeping all of them in one project and site.
   Deleting a row of the hierarchy tombstones the annotations under it the same way.
 - **`annotation_revisions`** are append-only: every edit adds one, and a trigger refuses any
@@ -17,17 +17,21 @@ Geometry types are the exception: each of their annotations is one shape, and a 
 many as the target needs (`tasks.SEVERAL`). Masks of video frames carry their `frame`,
 which the indexes include (nulls not distinct): one per task, target, reader and frame.
 
-A **consensus** (`consensus` set to its rule) is an annotation a reviewer derives from
+A **consensus** (`consensus` set to its rule) is an annotation an admin derives from
 several readers' annotations of one task and target, which its revisions name in
 `derived_from`. It is no reader's: the reader indexes leave it out, and a task and target have
 at most one live consensus (geometry types again excepted: one per picked shape; a video's masks:
 one per frame).
+
+A **correction** (`correction`, spec §6) is a member's annotation of a task with a correction
+stage, derived from other members' submitted annotations of the same task and target: the second
+stage's work, which the reader indexes count like a reading (one per member, task and target) and
+the reader counts leave out.
 """
 
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -40,7 +44,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
@@ -52,12 +56,35 @@ SINGLE_PREDICATE = "type NOT LIKE 'ygg.geometry.%'"
 
 
 class AnnotationStatus(StrEnum):
+    """Where an annotation stands now (spec §6): `draft` → `submitted`."""
+
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+    PROPOSAL = "proposal"
+    """A processor's output waiting for a human to correct it (spec §6)."""
+
+
+class RevisionStatus(StrEnum):
+    """The status a revision was written with: an `AnnotationStatus`, or, for revisions written
+    while review existed (before migration 0044), `accepted` (a processor's output of a task that
+    accepted its outputs at once). Revisions never change, so the old values stay."""
+
     DRAFT = "draft"
     SUBMITTED = "submitted"
     ACCEPTED = "accepted"
     REJECTED = "rejected"
     PROPOSAL = "proposal"
-    """A processor's output waiting for a human (spec §6)."""
+
+
+def current_status(status: RevisionStatus) -> AnnotationStatus:
+    """``status`` as an annotation's status reads now: `accepted` and `rejected`, recorded while
+    annotations were reviewed, read as `submitted`."""
+    if status.value in _CURRENT:
+        return AnnotationStatus(status.value)
+    return AnnotationStatus.SUBMITTED
+
+
+_CURRENT = frozenset(status.value for status in AnnotationStatus)
 
 
 class TargetKind(StrEnum):
@@ -111,6 +138,10 @@ class Annotation(ScopedRow, Base):
         CheckConstraint("signed_by IS NULL OR key_mode = 'derived'", name="signed_by_member"),
         CheckConstraint(
             "consensus IS NULL OR author_user_id IS NOT NULL", name="consensus_by_member"
+        ),
+        CheckConstraint(
+            "NOT correction OR (author_user_id IS NOT NULL AND consensus IS NULL)",
+            name="correction_by_member",
         ),
         one_of("consensus", ConsensusRule),
         CheckConstraint("frame IS NULL OR frame >= 0", name="frame"),
@@ -188,11 +219,8 @@ class Annotation(ScopedRow, Base):
     status: Mapped[AnnotationStatus] = mapped_column(enum_column(AnnotationStatus))
     revision: Mapped[int]
     """The newest revision."""
-    reviewer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    review_reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    """The reviewer's reason, an `EncryptedText` (small-object type `audit-reason`), which the
-    review's audit event carries too."""
+    correction: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    """A correction of other members' annotations (spec §6), fixed when it is created."""
     consensus: Mapped[str | None] = mapped_column(String(32))
     """For a consensus: the rule it was derived with (`ConsensusRule`); null for a
     reader's annotation."""
@@ -213,7 +241,7 @@ class AnnotationRevision(Base):
 
     __tablename__ = "annotation_revisions"
     __table_args__ = (
-        one_of("status", AnnotationStatus),
+        one_of("status", RevisionStatus),
         one_of("method", Method),
         one_of("key_mode", KeyMode),
         CheckConstraint("(key_mode = 'sealed') = (sealed_key IS NOT NULL)", name="sealed_key"),
@@ -231,7 +259,7 @@ class AnnotationRevision(Base):
     )
     task_version: Mapped[int]
     """The manifest version of the task ref (`task@version`)."""
-    status: Mapped[AnnotationStatus] = mapped_column(enum_column(AnnotationStatus))
+    status: Mapped[RevisionStatus] = mapped_column(enum_column(RevisionStatus))
     """The status the revision was written with."""
     method: Mapped[Method] = mapped_column(enum_column(Method))
     processor_version: Mapped[str | None] = mapped_column(String(64))
@@ -256,7 +284,7 @@ class AnnotationRevision(Base):
     which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
     signed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     """For a member's revision written since YGG1 1.7: the member who wrote and signed it
-    (the author, the admin who migrated it, or the reviewer who revised a consensus; plaintext,
+    (the author, the admin who migrated it, or the admin who revised a consensus; plaintext,
     spec §4)."""
     member_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """With ``signed_by``: their annotation signature (specs/ygg1 §6.5; plaintext, spec §4), which

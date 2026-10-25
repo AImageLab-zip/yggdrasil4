@@ -16,7 +16,7 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, La
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ygg_api.annotations.models import AnnotationStatus
+from ygg_api.annotations.models import RevisionStatus
 from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
 from ygg_api.exports.models import ExportInputKind
 
@@ -65,7 +65,7 @@ class SnapshotEntry(Base):
     __tablename__ = "snapshot_entries"
     __table_args__ = (
         one_of("kind", SnapshotEntryKind),
-        one_of("status", AnnotationStatus),
+        one_of("status", RevisionStatus),
         CheckConstraint(
             "(kind = 'annotation') = (revision IS NOT NULL)"
             " AND (kind = 'annotation') = (status IS NOT NULL)",
@@ -82,6 +82,7 @@ class SnapshotEntry(Base):
     kind: Mapped[SnapshotEntryKind] = mapped_column(enum_column(SnapshotEntryKind))
     revision: Mapped[int | None]
     """The annotation's revision (annotations only)."""
-    status: Mapped[AnnotationStatus | None] = mapped_column(enum_column(AnnotationStatus))
+    status: Mapped[RevisionStatus | None] = mapped_column(enum_column(RevisionStatus))
     """The annotation's status when the snapshot was made (annotations only): the server's word,
-    like every status (a review changes it without a revision)."""
+    like every status (submitting changes it without a revision). `accepted` and `rejected` only
+    in snapshots made while annotations were reviewed."""

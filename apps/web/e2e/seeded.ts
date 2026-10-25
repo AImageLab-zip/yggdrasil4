@@ -127,15 +127,6 @@ export async function clearAdaAnnotations(tasks: readonly string[]): Promise<voi
       const actor = item.provenance.actor;
       if (actor.kind !== "user" || actor.id !== userId) continue;
       const params = { path: { project_id: id, annotation_id: item.id } };
-      if (item.status === "accepted") {
-        ok(
-          await session.api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/status", {
-            params,
-            body: { status: "rejected", revision: item.revision, reason: null },
-          }),
-          `rejecting ${item.id}`,
-        );
-      }
       const deleted = await session.api.DELETE(
         "/v1/projects/{project_id}/annotations/{annotation_id}",
         { params },

@@ -1,8 +1,9 @@
 /**
  * What the statistics worker reads, made from what the page decrypted: the manifest's
  * tasks with the scale their type compares on, every reader's opinion (and each consensus) as a
- * plain value, and the dataset's rows from the project index. Drafts and rejected annotations
- * are no one's opinion and stay out, as in a consensus.
+ * plain value, and the dataset's rows from the project index. Drafts are no one's opinion and
+ * stay out, as in a consensus; corrections (a task's second stage) are no independent opinion and
+ * stay out too.
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
@@ -11,7 +12,7 @@ import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import type { DatasetRows, StatsInput, StatsOpinion, StatsTask, TaskKind } from "./compute.ts";
 
-const OPINION = new Set(["submitted", "accepted", "proposal"]);
+const OPINION = new Set(["submitted", "proposal"]);
 
 /** The manifest's tasks as the statistics compare them. */
 export function statsTasks(manifest: Manifest, registry: PluginRegistry): StatsTask[] {
@@ -55,6 +56,7 @@ export function statsOpinion(
     !task ||
     row.deletedAt !== null ||
     !OPINION.has(row.status) ||
+    row.correction ||
     body === undefined ||
     // Its writer did not sign it (YGG1 1.7 §6.5): not counted as its author's opinion.
     authorUnverified(opened)
@@ -68,9 +70,7 @@ export function statsOpinion(
     target: row.target.id,
     reader: isConsensus(row) ? "" : readerKey(row),
     consensus: isConsensus(row),
-    done:
-      row.status === "accepted" ||
-      (row.status === "submitted" && row.provenance.actor.kind === "user"),
+    done: row.status === "submitted" && row.provenance.actor.kind === "user",
     site: row.siteId,
     series: row.seriesId,
     date: Date.parse(row.modified),

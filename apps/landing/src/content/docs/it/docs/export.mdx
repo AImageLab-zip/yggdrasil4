@@ -27,13 +27,13 @@ Un'esportazione prende un sottoinsieme scelto, non necessariamente tutto:
 
 - **Dati:** pazienti, studi e serie, tramite i filtri (centro, modalità, completamento, un campo del modulo clinico) e scegliendo le righe nell'albero. Una serie scelta comprende tutte le sue immagini.
 - **Annotazioni:** le attività da includere e, per le attività con etichette, quali etichette. Le annotazioni delle etichette escluse non vengono esportate; in una segmentazione, i voxel delle etichette escluse sono impostati a 0.
-- **Stati** (facoltativo): tutti gli stati per impostazione predefinita, oppure per esempio **Solo accettate**.
+- **Stati** (facoltativo): tutti gli stati per impostazione predefinita, oppure per esempio **Solo inviate**.
 
 La pagina conta ciò che l'esportazione comprende mentre scegli, e ne stima la dimensione. L'archivio conta nella quota di storage del progetto finché non viene eliminato.
 
 ### Oppure esporta uno snapshot
 
-Uno **snapshot** congela una release del dataset ("v1.0") in modo che possa essere esportata di nuovo, identica, in seguito. Crealo nella pagina **Snapshot** del progetto: dagli un nome e delle note (entrambi cifrati), scegli se **applicare il consenso** (dove i revisori hanno registrato un consenso, questo sostituisce le risposte dei lettori che combina) e se prendere solo le annotazioni accettate (altrimenti quelle inviate e accettate). Lo snapshot elenca ogni paziente, studio, serie e file del progetto e ogni annotazione alla sua revisione corrente, e il tuo browser firma quell'elenco. Le modifiche successive non lo cambiano: una risposta revisionata resta alla revisione che lo snapshot ha congelato.
+Uno **snapshot** congela una release del dataset ("v1.0") in modo che possa essere esportata di nuovo, identica, in seguito. Crealo nella pagina **Snapshot** del progetto: dagli un nome e delle note (entrambi cifrati), scegli se **applicare il consenso e le correzioni** (dove gli amministratori hanno registrato un consenso, questo sostituisce le risposte dei lettori che combina; altrimenti l'ultima correzione sostituisce quelle che corregge). Uno snapshot prende le annotazioni inviate. Lo snapshot elenca ogni paziente, studio, serie e file del progetto e ogni annotazione alla sua revisione corrente, e il tuo browser firma quell'elenco. Le modifiche successive non lo cambiano: una risposta revisionata resta alla revisione che lo snapshot ha congelato.
 
 Per esportarlo, scegli **Esporta** sulla sua riga (oppure lo snapshot sotto **Cosa esportare** nella pagina Esportazione): l'archivio contiene gli oggetti dello snapshot e le sue annotazioni com'erano, e cita lo snapshot in `manifest.json` e nella scheda del dataset. La pagina verifica la firma dello snapshot rispetto al registro firmato del progetto prima di mostrarlo, confrontarlo o esportarlo; uno snapshot firmato da un amministratore che nel frattempo ha lasciato il progetto o cambiato chiavi non supera più la verifica, e un amministratore ne crea uno nuovo. L'eliminazione dei dati li rimuove comunque, anche dagli snapshot.
 
@@ -70,13 +70,13 @@ Una volta avviata l'esportazione puoi chiudere la pagina o uscire: prosegue senz
 - Formati standard, ciascuno in una propria cartella con un `yggdrasil-report.json` che elenca ciò che non ha potuto contenere e perché:
   - `dicom-seg/` e `dicom-seg-labelmap/`: ogni segmentazione di una serie DICOM o di un'immagine DICOM come DICOM Segmentation (un segmento per etichetta, oppure una Label Map Segmentation), con riferimento alle istanze de-identificate, per PACS e visualizzatori DICOM.
   - `dicom-sr/`: per serie DICOM e lettore, un referto strutturato (TID 1500) con le forme, le loro misure e le risposte di classificazione e numeriche.
-  - `nnunet/`, `monai/`, `bids/`: dataset di addestramento di segmentazioni di volumi, ogni immagine convertita in NIfTI sulla griglia su cui giacciono le sue maschere: nnU-Net v2 (un'etichetta per immagine: il consenso, altrimenti quella accettata), un datalist MONAI (l'etichetta di ogni lettore) e BIDS (serie RM il cui contrasto è indicato nell'header, le maschere come derivative).
+  - `nnunet/`, `monai/`, `bids/`: dataset di addestramento di segmentazioni di volumi, ogni immagine convertita in NIfTI sulla griglia su cui giacciono le sue maschere: nnU-Net v2 (un'etichetta per immagine: il consenso, altrimenti quella inviata), un datalist MONAI (l'etichetta di ogni lettore) e BIDS (serie RM il cui contrasto è indicato nell'header, le maschere come derivative).
   - `coco/`: per attività, le forme e le maschere sulle immagini 2D come COCO JSON, con riferimento agli originali in `data/`.
   - `huggingface/`: una scheda del dataset e una configurazione per attività, che `datasets.load_dataset` legge.
 
 Le tabelle sono scritte in ciascun formato tabellare che hai scelto (`.csv`, `.jsonl`, `.parquet`), con le stesse colonne. La <a href={sourceFile("specs/export/native-v1.md")}>specifica dell'esportazione nativa</a> definisce ogni file.
 
-La **scheda del dataset** riporta i conteggi per livello, modalità e centro; i profili di de-identificazione con le versioni dei loro strumenti; il protocollo di annotazione (attività, etichette e opzioni con le loro descrizioni, regole di revisione, gli stati esportati); la licenza; ciò che la selezione ha escluso; come citare il dataset; e l'attribuzione "Yggdrasil by AImageLab".
+La **scheda del dataset** riporta i conteggi per livello, modalità e centro; i profili di de-identificazione con le versioni dei loro strumenti; il protocollo di annotazione (attività, etichette e opzioni con le loro descrizioni, quali attività hanno una fase di correzione, gli stati esportati); la licenza; ciò che la selezione ha escluso; come citare il dataset; e l'attribuzione "Yggdrasil by AImageLab".
 
 ## 6. Condividi il link
 

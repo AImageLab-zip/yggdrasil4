@@ -7,7 +7,6 @@
  */
 
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { uuidv7 } from "@yggdrasil/crypto";
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import type { AnnotationPayload, ConsensusRule } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
@@ -15,7 +14,7 @@ import type { Authorship } from "../crypto/data.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { EncryptedPayload } from "../crypto/service.ts";
 import { checkId } from "../data/verify.ts";
-import { type EncryptedText, projectKeysQuery } from "../projects/data.ts";
+import { projectKeysQuery } from "../projects/data.ts";
 
 export type Annotation = Schemas["AnnotationOut"];
 export type AnnotationStatus = Schemas["AnnotationStatus"];
@@ -95,7 +94,7 @@ export function encryptedPayload({
     ...(actor.kind === "processor" && { processor: actor.id }),
     payload,
     ...(actor.kind === "user" && {
-      // A consensus may be revised by any reviewer; a reader's revision is its author's, or
+      // A consensus may be revised by any admin; a reader's revision is its author's, or
       // the admin's whose manifest edit migrated it.
       writtenBy: consensus ? null : (provenance.migratedBy ?? actor.id),
       author: actor.id,
@@ -253,17 +252,6 @@ export async function sealPayload(
   };
 }
 
-/** A free-text reason sealed as an `EncryptedText` (type `audit-reason`) under the current epoch. */
-export async function sealReason(projectId: string, text: string): Promise<EncryptedText> {
-  const id = uuidv7();
-  const { epoch, sealed } = await keyWorker().sealSmall(
-    projectId,
-    { context: { type: "audit-reason" }, objectId: id },
-    new TextEncoder().encode(text),
-  );
-  return { id, enc: toBase64(sealed), epoch };
-}
-
 export function isProblem(error: unknown, ...slugs: string[]): error is ApiError {
   return error instanceof ApiError && slugs.includes(error.slug);
 }
@@ -308,17 +296,20 @@ export interface WriteInput {
   readonly status: "draft" | "submitted";
   /** Derived assets the body references (a labelmap's mask). */
   readonly assets?: readonly string[];
-  /** Annotations it was made from (an edited processor proposal, a consensus's inputs). */
+  /**
+   * Annotations it was made from (an edited processor proposal, the readers' annotations a
+   * correction corrects, a consensus's inputs).
+   */
   readonly derivedFrom?: readonly string[];
   /** How it was made: by hand (the default), or computed (a consensus by a rule). */
   readonly method?: "manual" | "automatic";
   /**
-   * Writes a consensus with this rule (reviewers); `derivedFrom` names its inputs. A
+   * Writes a consensus with this rule (admins); `derivedFrom` names its inputs. A
    * revision of a consensus names its rule too: it is signed (YGG1 1.7 §6.5), not sent.
    */
   readonly consensus?: ConsensusRule;
   /**
-   * The annotation's author when it is not the caller (a consensus another reviewer created, an
+   * The annotation's author when it is not the caller (a consensus another admin created, an
    * annotation an admin migrates): signed (YGG1 1.7 §6.5), not sent.
    */
   readonly author?: string;
@@ -386,24 +377,19 @@ export async function reviseAnnotation(
   return { row, body: input.payload.body, payload: input.payload };
 }
 
-/** Submits a draft (its author), or accepts or rejects an annotation (reviewers). */
+/** Submits a draft (its author; an admin, a consensus). */
 export async function setStatus(
   queryClient: QueryClient,
   projectId: string,
   id: string,
   revision: number,
-  status: "submitted" | "accepted" | "rejected",
-  reason?: string,
+  status: "submitted",
 ): Promise<Annotation> {
   return sealed(queryClient, projectId, async () =>
     unwrap(
       await api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/status", {
         params: { path: { project_id: projectId, annotation_id: id } },
-        body: {
-          status,
-          revision,
-          reason: reason ? await sealReason(projectId, reason) : null,
-        },
+        body: { status, revision },
       }),
     ),
   );

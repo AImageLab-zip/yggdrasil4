@@ -113,7 +113,7 @@ const messages = defineMessages({
   submissionText: {
     id: "wizard.basics.submissionText",
     defaultMessage:
-      "Either way answers save as readers work. A reader who edits a submitted answer revises it; a reviewer's verdict then starts over.",
+      "Either way answers save as readers work. A reader who edits a submitted answer revises it.",
   },
   pseudonymsTitle: { id: "wizard.basics.pseudonymsTitle", defaultMessage: "Pseudonyms" },
   pseudonymsText: {

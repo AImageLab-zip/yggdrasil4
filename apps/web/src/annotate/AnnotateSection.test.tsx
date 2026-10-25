@@ -16,8 +16,6 @@ import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { LeaveHooks } from "./leave.ts";
-import type { OnVerdict } from "./ReviewSection.tsx";
-import { testReviews } from "./reviews.ts";
 import {
   AnnotationSession,
   type Backend,
@@ -61,6 +59,7 @@ const seriesId = uuidv7();
 const section: Section = { level: "series", target: { kind: "series", id: seriesId }, tasks };
 const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
 const FINDING = slotKey("finding", seriesId);
+const READER = uuidv7();
 
 /** A workspace without labelmap tasks. */
 const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
@@ -168,8 +167,8 @@ function renderSection(
   session: AnnotationSession,
   extra: {
     annotations?: OpenedAnnotation[];
-    canReview?: boolean;
-    onVerdict?: OnVerdict;
+    /** The reader; a fresh ID unless given. */
+    userId?: string;
     /** The manifest's submission mode; these tests leave to submit unless they say `auto`. */
     submission?: "auto" | "explicit";
     /** Another section of the same series (its tasks also the show-if context). */
@@ -201,7 +200,7 @@ function renderSection(
         session={session}
         registry={registry}
         context={context}
-        mine={new Map()}
+        userId={extra.userId ?? READER}
         canWrite
         active={FINDING}
         onActivate={() => {}}
@@ -209,9 +208,6 @@ function renderSection(
           session.change(key, value, derivedFrom ? { derivedFrom } : {})
         }
         onSubmitted={() => {}}
-        canReview={extra.canReview ?? false}
-        onVerdict={extra.onVerdict ?? (async () => "sent" as const)}
-        reviews={testReviews()}
         taskName={(task) => String(task.name)}
         shapes={noShapes}
         labelmaps={noLabelmaps(session)}
@@ -390,7 +386,7 @@ describe("AnnotateSection", () => {
     session.dispose();
   });
 
-  it("lists processor proposals: use one as the reader's answer, or review it", async () => {
+  it("lists processor proposals: use one as the reader's answer", async () => {
     const api = backend();
     const session = new AnnotationSession(api);
     session.load(slotsOf(manifest, [section]), new Map(), []);
@@ -406,16 +402,11 @@ describe("AnnotateSection", () => {
       },
       body: { choice: "lesion" },
     } as unknown as OpenedAnnotation;
-    const onVerdict = vi.fn<OnVerdict>(async () => "sent");
-    const { leaveMode } = renderSection(session, {
-      annotations: [proposal],
-      canReview: true,
-      onVerdict,
-    });
+    const { leaveMode } = renderSection(session, { annotations: [proposal] });
     const user = userEvent.setup();
 
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
-    expect(within(item).getByText("Proposal")).toBeTruthy();
+    expect(within(item).queryByRole("button", { name: "Accept" })).toBeNull();
     await expectNoAxeViolations();
     await user.click(within(item).getByRole("button", { name: "Use this answer" }));
     expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
@@ -423,51 +414,79 @@ describe("AnnotateSection", () => {
     await waitFor(() => expect(api.create).toHaveBeenCalled());
     const finding = api.create.mock.calls.find((call) => call[0].taskId === "finding");
     expect(finding?.[4]).toEqual([proposalId]);
-
-    await user.click(within(item).getByRole("button", { name: "Accept" }));
-    await user.click(await screen.findByRole("button", { name: "Accept", hidden: false }));
-    await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "accepted"));
     session.dispose();
   });
 
-  it("folds a decided proposal to one line; Change reopens it for another verdict", async () => {
+  it("in a correction stage, lists the readers' annotations for another annotator to correct", async () => {
     const api = backend();
     const session = new AnnotationSession(api);
-    session.load(slotsOf(manifest, [section]), new Map(), []);
-    const proposal = {
+    const corrected: Section = {
+      ...section,
+      tasks: section.tasks.map((task) =>
+        task.id === "finding" ? { ...task, correction: true } : task,
+      ),
+    };
+    session.load(slotsOf(manifest, [corrected]), new Map(), []);
+    const readingId = uuidv7();
+    const reading = {
       row: {
-        id: uuidv7(),
+        id: readingId,
         task: "finding@1",
         target: section.target,
-        status: "accepted",
+        status: "submitted",
         deletedAt: null,
-        provenance: { actor: { kind: "processor", id: "classifier", version: "2.0.0" } },
+        correction: false,
+        provenance: { actor: { kind: "user", id: uuidv7() } },
       },
       body: { choice: "lesion" },
     } as unknown as OpenedAnnotation;
-    const onVerdict = vi.fn<OnVerdict>(async () => "sent");
-    renderSection(session, { annotations: [proposal], canReview: true, onVerdict });
+    const { leaveMode } = renderSection(session, { annotations: [reading], section: corrected });
     const user = userEvent.setup();
 
-    const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
-    expect(item.dataset.collapsed).toBeDefined();
-    expect(within(item).getByText("Accepted")).toBeTruthy();
-    expect(within(item).queryByRole("button", { name: "Use this answer" })).toBeNull();
-    expect(within(item).queryByRole("button", { name: "Reject" })).toBeNull();
+    const list = screen.getByText("Readers' annotations to correct").closest("section");
+    const item = (list as HTMLElement).querySelector("li") as HTMLElement;
+    expect(within(item).getByText("Reader 1")).toBeTruthy();
     await expectNoAxeViolations();
-
-    await user.click(within(item).getByRole("button", { name: "Change" }));
-    const open = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
-    expect(open.dataset.collapsed).toBeUndefined();
-    // Decided: the reader no longer takes it over, but a reviewer can turn the verdict.
-    expect(within(open).queryByRole("button", { name: "Use this answer" })).toBeNull();
-    await user.click(within(open).getByRole("button", { name: "Reject" }));
-    await user.click(await screen.findByRole("button", { name: "Reject", hidden: false }));
-    await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "rejected"));
+    await user.click(within(item).getByRole("button", { name: "Use this answer" }));
+    expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
+    leaveMode();
+    await waitFor(() => expect(api.create).toHaveBeenCalled());
+    const finding = api.create.mock.calls.find((call) => call[0].taskId === "finding");
+    expect(finding?.[4]).toEqual([readingId]);
     session.dispose();
   });
 
-  it("shows a proposal that does not verify as such, and it cannot be accepted (M2)", async () => {
+  it("shows no readings to correct to one of the readers", () => {
+    const session = new AnnotationSession(backend());
+    const corrected: Section = {
+      ...section,
+      tasks: section.tasks.map((task) =>
+        task.id === "finding" ? { ...task, correction: true } : task,
+      ),
+    };
+    session.load(slotsOf(manifest, [corrected]), new Map(), []);
+    const reading = (author: string) =>
+      ({
+        row: {
+          id: uuidv7(),
+          task: "finding@1",
+          target: section.target,
+          status: "submitted",
+          deletedAt: null,
+          correction: false,
+          provenance: { actor: { kind: "user", id: author } },
+        },
+        body: { choice: "lesion" },
+      }) as unknown as OpenedAnnotation;
+    renderSection(session, {
+      annotations: [reading(READER), reading(uuidv7())],
+      section: corrected,
+    });
+    expect(screen.queryByText("Readers' annotations to correct")).toBeNull();
+    session.dispose();
+  });
+
+  it("shows a proposal that does not verify as such, and it cannot be taken over (M2)", async () => {
     const api = backend();
     const session = new AnnotationSession(api);
     session.load(slotsOf(manifest, [section]), new Map(), []);
@@ -483,16 +502,9 @@ describe("AnnotateSection", () => {
       },
       error: "authentication-failed",
     } as unknown as OpenedAnnotation;
-    renderSection(session, {
-      annotations: [injected],
-      canReview: true,
-      onVerdict: vi.fn<OnVerdict>(),
-    });
+    renderSection(session, { annotations: [injected] });
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
     expect(within(item).getByText(/cannot be decrypted or verified/)).toBeTruthy();
-    expect(within(item).getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(
-      true,
-    );
     expect(within(item).getByRole("button", { name: "Use this answer" })).toHaveProperty(
       "disabled",
       true,

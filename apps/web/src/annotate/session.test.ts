@@ -86,7 +86,7 @@ class FakeBackend implements Backend {
     this.check();
     const current = this.server.get(base.id);
     if (!current) throw new SaveError("conflict", "not-found");
-    if (current.revision !== base.revision || current.status === "accepted") {
+    if (current.revision !== base.revision) {
       throw new SaveError("conflict", "revision-conflict");
     }
     const next = { ...current, revision: current.revision + 1, status, body, updatedAt: stamp() };
@@ -347,15 +347,6 @@ describe("recovery and conflicts", () => {
     expect(backend.local.size).toBe(0);
   });
 
-  it("an accepted annotation cannot be overwritten", async () => {
-    const accepted = server(2, { choice: "normal" }, "accepted" as never);
-    session.load([info], new Map([[KEY, accepted]]), [draft(2, { choice: "lesion" })]);
-    expect(state().conflict?.reason).toBe("accepted");
-    session.resolve(KEY, "mine");
-    expect(state().value).toEqual({ choice: "normal" });
-    expect(state().conflict).toBeUndefined();
-  });
-
   it("turns a save that meets another tab's revision into a conflict", async () => {
     session.load([info], new Map(), []);
     session.change(KEY, { choice: "lesion" });
@@ -402,11 +393,11 @@ describe("recovery and conflicts", () => {
     expect(state().server?.revision).toBe(2);
     const newer = {
       ...(backend.mine() as ServerAnnotation),
-      status: "accepted" as const,
+      status: "submitted" as const,
       updatedAt: stamp(),
     };
     session.load([info], new Map([[KEY, newer]]), []);
-    expect(state().server?.status).toBe("accepted");
+    expect(state().server?.status).toBe("submitted");
   });
 });
 
@@ -424,20 +415,6 @@ describe("submit", () => {
     expect(backend.calls).toEqual(["submit", "create submitted"]);
     expect(state().server?.status).toBe("submitted");
     expect(session.get(otherKey)?.server?.status).toBe("submitted");
-  });
-
-  it("resubmits a rejected annotation as a new revision", async () => {
-    const rejected: ServerAnnotation = {
-      id: uuidv7(),
-      revision: 1,
-      status: "rejected",
-      body: { choice: "lesion" },
-      updatedAt: stamp(),
-    };
-    backend.server.set(rejected.id, rejected);
-    session.load([info], new Map([[KEY, rejected]]), []);
-    await session.submit([KEY]);
-    expect(backend.calls).toEqual(["revise 2 submitted"]);
   });
 });
 

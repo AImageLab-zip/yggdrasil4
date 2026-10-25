@@ -6,8 +6,8 @@
  * task is unanswered, naming the task. The box is marked in the shape list and the viewer until
  * it is answered, and deleting it deletes its region answer.
  *
- * A processor's answer on a box shows under it as a proposal ("Use this answer"); review
- * mode lists region answers under their box, to accept or reject; and "Next item" offers the
+ * A processor's answer on a box shows under it as a proposal ("Use this answer"); opinions
+ * mode lists region answers under their box, read-only; and "Next item" offers the
  * series while a box of the reader's there lacks its required region answer.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
@@ -319,7 +319,6 @@ test("a processor's answer on a box shows under it; Use this answer adopts it", 
   await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   const item = shapeItem(page, id).locator('[data-guide="region-tasks"] [data-guide="proposal"]');
   await expect(item).toContainText("Classifier 1.0.0", { timeout: 30_000 });
-  await expect(item.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
   await expect(kind(shapeItem(page, id), "Solid")).not.toBeChecked();
   await item.locator('[data-guide="proposal-adopt"]').click();
   await expect(kind(shapeItem(page, id), "Solid")).toBeChecked();
@@ -332,7 +331,7 @@ test("a processor's answer on a box shows under it; Use this answer adopts it", 
   expect(errors).toEqual([]);
 });
 
-test("a reviewer accepts one region answer and rejects another with a reason", async ({
+test("opinions mode lists each box's region answers under it, read-only", async ({
   context,
   page,
 }) => {
@@ -354,51 +353,32 @@ test("a reviewer accepts one region answer and rejects another with a reason", a
     page.locator(
       `[data-guide="review-item"][data-annotation="${box}"] [data-guide="review-region-item"]`,
     );
-  const reviewMode = async (page: Page) => {
-    // Review is outside annotation mode.
+  const opinionsMode = async (page: Page) => {
+    // Opinions mode is outside annotation mode.
     const exit = page.locator('[data-guide="exit-annotate"]');
     if (await exit.isVisible()) await exit.click();
-    await page.locator('[data-guide="task-mode"]').getByText("Review", { exact: true }).click();
+    await page.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
     await expect(region(page, good)).toBeVisible({ timeout: 30_000 });
   };
-  const dialog = page.locator('[data-guide="verdict-dialog"]');
-  await reviewMode(page);
-  await expect(region(page, good)).toContainText("Kind");
-  await expect(region(page, good).locator('[data-guide="annotation-status"]')).toHaveText(
-    "Submitted",
-  );
-  await region(page, good).locator('[data-guide="review-accept"]').click();
-  await dialog.locator('[data-guide="verdict-confirm"]').click();
-  await expect(region(page, good).locator('[data-guide="annotation-status"]')).toHaveText(
-    "Accepted",
-    { timeout: 30_000 },
-  );
-  await region(page, bad).locator('[data-guide="review-reject"]').click();
-  await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("A cyst, not solid");
-  await dialog.locator('[data-guide="verdict-confirm"]').click();
-  await expect(region(page, bad).locator('[data-guide="annotation-status"]')).toHaveText(
-    "Rejected",
-    { timeout: 30_000 },
-  );
-
+  await opinionsMode(page);
   await page.reload();
   await unlockInPlace(page, place());
-  await reviewMode(page);
-  await expect(region(page, good).locator('[data-guide="annotation-status"]')).toHaveText(
-    "Accepted",
-  );
-  await expect(region(page, bad).locator('[data-guide="annotation-status"]')).toHaveText(
-    "Rejected",
-  );
-  await expect(region(page, bad).locator('[data-guide="review-reason"]')).toContainText(
-    "A cyst, not solid",
-  );
+  await opinionsMode(page);
+  for (const box of [good, bad]) {
+    await expect(region(page, box)).toContainText("Kind");
+    await expect(region(page, box).locator('[data-guide="annotation-status"]')).toHaveText(
+      "Submitted",
+    );
+  }
+  await expect(region(page, good).getByRole("radio", { name: "Cyst" })).toBeChecked();
+  await expect(region(page, bad).getByRole("radio", { name: "Solid" })).toBeChecked();
+  await expect(page.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   const statuses = Object.fromEntries(
     (await project.annotationsOf({ task: "kind" }))
       .filter(({ row }) => row.provenance.actor.kind === "user")
       .map(({ row }) => [row.target.id, row.status]),
   );
-  expect([statuses[good], statuses[bad]]).toEqual(["accepted", "rejected"]);
+  expect([statuses[good], statuses[bad]]).toEqual(["submitted", "submitted"]);
   expect(errors).toEqual([]);
 });
 

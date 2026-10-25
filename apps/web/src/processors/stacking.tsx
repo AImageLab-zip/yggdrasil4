@@ -1,6 +1,6 @@
 /**
  * Stacked processors (contracts 1.34.0, spec §10): a processor that reads the annotations of a
- * task another processor writes, for example a classifier reading an accepted tooth
+ * task another processor writes, for example a classifier reading a submitted tooth
  * segmentation. Shared words for the pages that show it: what an automatic processor waits for,
  * and its place in the chain, from the data it reads to the tasks it writes, with the processors
  * that write its inputs.
@@ -17,8 +17,6 @@ import type { Waiting } from "./trigger.ts";
 const statusWords = defineMessages({
   draft: { id: "processors.inputStatus.draft", defaultMessage: "draft" },
   submitted: { id: "processors.inputStatus.submitted", defaultMessage: "submitted" },
-  accepted: { id: "processors.inputStatus.accepted", defaultMessage: "accepted" },
-  rejected: { id: "processors.inputStatus.rejected", defaultMessage: "rejected" },
   proposal: { id: "processors.inputStatus.proposal", defaultMessage: "proposed" },
 });
 
@@ -45,7 +43,7 @@ export function taskName(manifest: Pick<Manifest, "tasks"> | undefined, id: stri
   return task ? nameOf(task.name, id) : id;
 }
 
-/** "accepted annotations of Tooth segmentation", for one waited-for input. */
+/** "submitted annotations of Tooth segmentation", for one waited-for input. */
 export function inputText(
   intl: IntlShape,
   manifest: Pick<Manifest, "tasks"> | undefined,

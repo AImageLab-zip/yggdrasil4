@@ -343,7 +343,7 @@ async def test_exports_are_for_admins_only(
     export_id = await bench.new_draft(worker)
     viewer = await bench.ring.join(sign_in, role="viewer")
     stranger, _ = await sign_in(f"stranger-{uuid.uuid4().hex[:8]}@example.org")
-    members: list[Member] = [bench.lab.annotator, bench.lab.scoped, bench.lab.reviewer, viewer]
+    members: list[Member] = [bench.lab.annotator, bench.lab.scoped, bench.lab.third, viewer]
     calls: list[tuple[str, str, Any]] = [
         ("get", "/exports", None),
         ("get", f"/exports/{export_id}", None),

@@ -669,7 +669,7 @@ async def test_invitation_checks(
     http, _ = await sign_in(email)
     await set_keys(http, Identity())
     response, _ = await ring.invite(
-        email, "annotator", flags={"canUpload": True, "reviewer": True}, siteId=site["id"]
+        email, "annotator", flags={"canUpload": True}, siteId=site["id"]
     )
     assert response.status_code == 201, response.text
     member = response.json()
@@ -677,7 +677,6 @@ async def test_invitation_checks(
     assert member["siteId"] == site["id"]
     assert member["flags"] == {
         "canUpload": True,
-        "reviewer": True,
         "canRunProcessors": False,
     }
     response, _ = await ring.invite(email, advance=False)

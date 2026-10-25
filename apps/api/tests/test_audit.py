@@ -163,9 +163,19 @@ async def test_site_scoped_members_see_only_their_sites_events(
     finding = await lab.annotate(
         lab.annotator.http, "finding", "series", theirs.series[0], status="submitted"
     )
+    # A verdict with its reason, as reviews recorded them before correction replaced review.
     reason = {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
-    rejected = await lab.status(lab.reviewer.http, finding, "rejected", reason=reason)
-    assert rejected.status_code == 200, rejected.text
+    async with sessionmaker() as db:
+        await audit.append(
+            db,
+            audit.AuditAction.ANNOTATION_REJECT,
+            actor_id=lab.third.id,
+            object_id=uuid.UUID(finding["id"]),
+            project_id=lab.data.ring.setup.id,
+            reason=EncryptedText.model_validate(reason),
+            site_id=uuid.UUID(lab.data.sites[0]),
+        )
+        await db.commit()
     own = await lab.annotate(lab.scoped.http, "finding", "series", mine.series[0])
     hidden = {
         theirs.patient,

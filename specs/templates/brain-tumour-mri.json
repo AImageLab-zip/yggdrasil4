@@ -69,7 +69,7 @@
       },
       "required": true,
       "readers": 2,
-      "review": "adjudicator"
+      "correction": true
     },
     {
       "id": "grade",

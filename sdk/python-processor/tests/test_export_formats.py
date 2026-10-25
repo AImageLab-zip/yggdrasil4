@@ -119,7 +119,7 @@ MANIFEST: dict[str, Any] = {
             "type": "ygg.classification.ordinal@1",
             "level": "series",
             "modality": "ct",
-            "review": "reviewer",
+            "correction": True,
             "config": {
                 "scale": [
                     {"id": "mild", "name": "Mild"},
@@ -555,7 +555,8 @@ def test_the_dataset_card(exported: dict[str, Any]) -> None:
     ]
     assert tasks["grade"]["options"][1] == {"id": "high", "name": "High grade"}
     assert tasks["findings"]["readers"] == 2
-    assert tasks["severity"]["review"] == "reviewer"
+    assert tasks["severity"]["correction"] is True
+    assert "correction" not in tasks["grade"] and "review" not in tasks["severity"]
     assert tasks["volume"]["unit"] == "mL"
     assert tasks["outline"]["level"] == "asset"
     assert card["annotationProtocol"]["text"] == "Read every series."
@@ -579,7 +580,7 @@ def test_the_dataset_card(exported: dict[str, Any]) -> None:
         "Grade (`grade`)",
         "High grade (`high`)",
         "Tumour (`tumour`): Enhancing tumour on T1.",
-        "review: reviewer",
+        "a correction stage",
         "unit `mL`",
         "Read every series.",
         "Tasks not exported: `unused`",

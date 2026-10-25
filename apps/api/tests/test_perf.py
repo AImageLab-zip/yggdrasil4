@@ -121,9 +121,9 @@ SELECT gen_random_uuid(), id, 'Main', now(), now() FROM made
 """
 
 FILL_ROWS = """
-INSERT INTO memberships (project_id, user_id, role, state, can_upload, reviewer,
+INSERT INTO memberships (project_id, user_id, role, state, can_upload,
                          can_run_processors, created_at, updated_at)
-SELECT p.id, :creator, 'admin', 'active', true, true, true, now(), now()
+SELECT p.id, :creator, 'admin', 'active', true, true, now(), now()
 FROM projects p WHERE p.slug LIKE 'perf-%';
 INSERT INTO patients (id, project_id, site_id, enc_meta, epoch, key_mode, completion,
                       created_at, updated_at)

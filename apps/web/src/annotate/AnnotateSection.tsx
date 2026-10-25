@@ -4,7 +4,6 @@
  * the server is the workspace's sync cloud's (spec §12); in a project with explicit submission,
  * leaving annotation mode submits the section's answers (spec §6).
  */
-import { useQuery } from "@tanstack/react-query";
 import {
   AnnotationServicesContext,
   type PluginRegistry,
@@ -12,23 +11,20 @@ import {
   useAnnotationServices,
 } from "@yggdrasil/plugin-api";
 import type { Name, Task, Text, ValueTextBody } from "@yggdrasil/specs";
-import { Badge, Button, cn } from "@yggdrasil/ui";
+import { Button, cn } from "@yggdrasil/ui";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { GuidelineCards } from "../guides/GuidelineCards.tsx";
-import { asText, openedQuery } from "../projects/data.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import type { OpenedAnnotation } from "./api.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
-import { Proposals, processorProposals } from "./Proposals.tsx";
-import type { OnVerdict } from "./ReviewSection.tsx";
+import { correctable, Proposals, processorProposals } from "./Proposals.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
-import type { ReviewDrafts } from "./reviews.ts";
 import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
 import { SmartSegment } from "./SmartSegment.tsx";
 import {
@@ -39,7 +35,6 @@ import {
   withdrawable,
 } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
-import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 import { keyOf, type RegionParent, type RegionSection, type Section } from "./tasks.ts";
 
 const messages = defineMessages({
@@ -56,24 +51,14 @@ const messages = defineMessages({
     id: "annotate.conflict.changed",
     defaultMessage: "This answer was changed in another tab or on another device.",
   },
-  conflictAccepted: {
-    id: "annotate.conflict.accepted",
-    defaultMessage: "A reviewer accepted this answer, so it can no longer change.",
-  },
   conflictDeleted: {
     id: "annotate.conflict.deleted",
     defaultMessage: "This answer was deleted in another tab or on another device.",
   },
   keepMine: { id: "annotate.keepMine", defaultMessage: "Keep my answer" },
   useSaved: { id: "annotate.useSaved", defaultMessage: "Use the saved answer" },
-  discardMine: { id: "annotate.discardMine", defaultMessage: "Discard my changes" },
   savedVersion: { id: "annotate.savedVersion", defaultMessage: "Saved answer" },
   noSavedValue: { id: "annotate.noSavedValue", defaultMessage: "No saved answer." },
-  reason: { id: "annotate.reason", defaultMessage: "Reviewer's reason" },
-  unreadableReason: {
-    id: "annotate.unreadableReason",
-    defaultMessage: "The reason cannot be decrypted.",
-  },
 });
 
 /** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */
@@ -97,25 +82,6 @@ const saveError = defineMessage<{ code: string }>({
   defaultMessage: "Not saved ({code}).",
 });
 
-/** The rejection reason of the reader's annotation, decrypted. */
-function ReviewReason({ projectId, row }: { projectId: string; row: OpenedAnnotation["row"] }) {
-  const reason = row.review?.reason ?? null;
-  const opened = useQuery({
-    ...openedQuery(projectId, reason ?? { id: "", enc: "", epoch: 0 }, "audit-reason"),
-    enabled: reason !== null,
-  });
-  if (!reason) return null;
-  const text = opened.data ? asText(opened.data) : null;
-  return (
-    <p className="text-sm" data-guide="review-reason">
-      <span className="text-fg-muted">
-        <FormattedMessage {...messages.reason} />:{" "}
-      </span>
-      {text ?? (opened.isError ? <FormattedMessage {...messages.unreadableReason} /> : "…")}
-    </p>
-  );
-}
-
 interface ConflictProps {
   state: SlotState;
   task: Task;
@@ -130,7 +96,6 @@ function ConflictCard({ state, task, registry, onResolve }: ConflictProps) {
   if (!conflict) return null;
   const text = {
     changed: messages.conflictChanged,
-    accepted: messages.conflictAccepted,
     deleted: messages.conflictDeleted,
   }[conflict.reason];
   const saved = conflict.server?.body;
@@ -165,15 +130,11 @@ function ConflictCard({ state, task, registry, onResolve }: ConflictProps) {
         />
       )}
       <div className="flex flex-wrap gap-2">
-        {conflict.reason !== "accepted" && (
-          <Button variant="primary" onPress={() => onResolve("mine")} data-guide="keep-mine">
-            <FormattedMessage {...messages.keepMine} />
-          </Button>
-        )}
+        <Button variant="primary" onPress={() => onResolve("mine")} data-guide="keep-mine">
+          <FormattedMessage {...messages.keepMine} />
+        </Button>
         <Button onPress={() => onResolve("theirs")} data-guide="use-saved">
-          <FormattedMessage
-            {...(conflict.reason === "accepted" ? messages.discardMine : messages.useSaved)}
-          />
+          <FormattedMessage {...messages.useSaved} />
         </Button>
       </div>
     </fieldset>
@@ -189,20 +150,18 @@ export interface AnnotateSectionProps {
   session: AnnotationSession;
   registry: PluginRegistry;
   context: FieldContext;
-  /** The reader's own annotations as last listed, for their reviews. */
-  mine: ReadonlyMap<string, OpenedAnnotation>;
+  /** The reader: who corrects the readers' annotations of a correction stage. */
+  userId: string;
   canWrite: boolean;
   /** The task number keys go to. */
   active: string | undefined;
   onActivate: (key: string) => void;
-  /** A field's new value; `derivedFrom` names a proposal the value was taken from. */
+  /**
+   * A field's new value; `derivedFrom` names a proposal, or the readers' annotation it corrects,
+   * the value was taken from.
+   */
   onChange: (key: string, task: Task, value: unknown, derivedFrom?: readonly string[]) => void;
   onSubmitted: () => void;
-  /** The reader may accept and reject (processor proposals, here). */
-  canReview: boolean;
-  onVerdict: OnVerdict;
-  /** The reviewer's verdict drafts. */
-  reviews: ReviewDrafts;
   taskName: (task: Task) => string;
   /** Geometry tasks, the armed tool and the reader's shapes. */
   shapes: WorkspaceShapes;
@@ -210,7 +169,7 @@ export interface AnnotateSectionProps {
   toolKeys: ReadonlyMap<string, string>;
   /** Labelmap tasks, the brush and the reader's masks. */
   labelmaps: WorkspaceLabelmaps;
-  /** The patient's annotations, opened (processor proposals for labelmap tasks). */
+  /** The patient's annotations, opened (processor proposals, readers' annotations to correct). */
   annotations: readonly OpenedAnnotation[];
   /** The manifest's guideline per task ID (`guides.tasks`), shown with the task's label cards. */
   guidelines?: Readonly<Record<string, Text | undefined>>;
@@ -247,15 +206,12 @@ export function AnnotateSection({
   session,
   registry,
   context,
-  mine,
+  userId,
   canWrite,
   active,
   onActivate,
   onChange,
   onSubmitted,
-  canReview,
-  onVerdict,
-  reviews,
   taskName,
   shapes,
   toolKeys,
@@ -371,11 +327,11 @@ export function AnnotateSection({
     ([, state]) =>
       state.value !== undefined &&
       editable(state) &&
-      (state.dirty || state.server?.status === "draft" || state.server?.status === "rejected"),
+      (state.dirty || state.server?.status === "draft"),
   );
   // Drafts of tasks hidden by show-if (spec §6: hidden tasks are unanswered): submitting the
   // section deletes them, so no draft of a question the reader was not asked stays behind.
-  // Submitted and reviewed annotations stay; masks stay with their labelmap store.
+  // Submitted annotations stay; masks stay with their labelmap store.
   const toWithdraw = [
     ...resolved
       .filter(({ visible, field }) => !visible && !labelmaps.tasks.has(field.id))
@@ -385,8 +341,7 @@ export function AnnotateSection({
     .filter(([, state]) => state.value !== undefined && withdrawable(state))
     .map(([key]) => key);
   const recovered = states.some((state) => state.recovered);
-  const done = (state: SlotState | undefined) =>
-    state?.server?.status === "submitted" || state?.server?.status === "accepted";
+  const done = (state: SlotState | undefined) => state?.server?.status === "submitted";
   /** What the reader calls a shape or mask: its list name ("Lesion 2"), or its task's name. */
   const parentNames = new Map<string, string>();
   for (const task of section.tasks) {
@@ -541,7 +496,7 @@ export function AnnotateSection({
       isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
     );
 
-  /** A task answered as a field: its value, status, review, proposals and conflict. */
+  /** A task answered as a field: its value, proposals, what it corrects and its conflict. */
   const fieldBlock = (
     key: string,
     task: Task,
@@ -551,8 +506,7 @@ export function AnnotateSection({
     nested = false,
   ): ReactNode => {
     const state = slots.get(key);
-    const status = reviewedStatus(state?.server?.status);
-    const row = state?.server ? mine.get(state.server.id) : undefined;
+    const writable = canWrite && !!state && editable(state);
     const hasKeys = registry.annotationType(task.type)?.numberKeys !== undefined;
     return (
       <div
@@ -596,34 +550,25 @@ export function AnnotateSection({
           text={shown}
           projectId={projectId}
         />
-        {status && (
-          // On a task's card the status sits on its top border, beside the task's name, over an
-          // opaque backing: the tones' fills are translucent, so the border would show through.
-          <div
-            className={
-              nested
-                ? "flex items-center gap-2"
-                : "absolute -top-2.5 end-3 rounded-control bg-surface"
-            }
-          >
-            <Badge tone={statusTones[status]} data-guide="annotation-status">
-              {intl.formatMessage(statusMessages[status])}
-            </Badge>
-          </div>
-        )}
-        {status === "rejected" && row && <ReviewReason projectId={projectId} row={row.row} />}
         <Proposals
           task={task}
           proposals={processorProposals(annotations, task.id, targetId)}
           registry={registry}
           withBodies
-          canReview={canReview}
-          canWrite={canWrite && !!state && editable(state)}
-          taskName={taskName(task)}
+          canWrite={writable}
           onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
-          onVerdict={onVerdict}
-          reviews={reviews}
         />
+        {!nested && (
+          <Proposals
+            task={task}
+            proposals={correctable(annotations, task, targetId, userId)}
+            registry={registry}
+            withBodies
+            correcting
+            canWrite={writable}
+            onAdopt={(reading) => onChange(key, task, reading.body, [reading.row.id])}
+          />
+        )}
         {state?.conflict && (
           <ConflictCard
             state={state}
@@ -733,13 +678,9 @@ export function AnnotateSection({
                   proposals={processorProposals(annotations, task.id, section.target.id)}
                   registry={registry}
                   withBodies
-                  canReview={canReview}
                   canWrite={canWrite}
-                  taskName={taskName(task)}
                   onAdopt={(proposal) => shapes.adopt(proposal)}
                   onShow={(proposal) => shapes.reveal(proposal)}
-                  onVerdict={onVerdict}
-                  reviews={reviews}
                   taken={shapes.taken}
                 />
               </div>
@@ -747,9 +688,12 @@ export function AnnotateSection({
           }
           const mask = labelmaps.tasks.get(task.id);
           if (mask) {
-            const maskServer = slots.get(key)?.server;
-            const maskRow = maskServer ? mine.get(maskServer.id) : undefined;
             const proposals = processorProposals(annotations, task.id, section.target.id);
+            const frame = isFramed(task) ? (section.frames?.get(task.id) ?? null) : undefined;
+            const readings =
+              frame === null
+                ? []
+                : correctable(annotations, task, section.target.id, userId, frame);
             return (
               <div
                 key={key}
@@ -771,21 +715,29 @@ export function AnnotateSection({
                   required={required}
                   missing={showMissing && problem?.code === "required"}
                   active={active === key}
-                  proposals={proposals}
+                  proposals={[...proposals, ...readings]}
                   renderProposals={(extra) => (
-                    <Proposals
-                      task={task}
-                      proposals={proposals}
-                      registry={registry}
-                      withBodies={false}
-                      canReview={canReview}
-                      canWrite={canWrite}
-                      taskName={taskName(task)}
-                      onAdopt={() => {}}
-                      onVerdict={onVerdict}
-                      reviews={reviews}
-                      {...extra}
-                    />
+                    <>
+                      <Proposals
+                        task={task}
+                        proposals={proposals}
+                        registry={registry}
+                        withBodies={false}
+                        canWrite={canWrite}
+                        onAdopt={() => {}}
+                        {...extra}
+                      />
+                      <Proposals
+                        task={task}
+                        proposals={readings}
+                        registry={registry}
+                        withBodies={false}
+                        correcting
+                        canWrite={canWrite}
+                        onAdopt={() => {}}
+                        {...extra}
+                      />
+                    </>
                   )}
                   text={(name) => (typeof name === "string" ? name : "…")}
                   {...(isFramed(task) && {
@@ -818,9 +770,6 @@ export function AnnotateSection({
                   text={shown}
                   projectId={projectId}
                 />
-                {maskRow?.row.status === "rejected" && (
-                  <ReviewReason projectId={projectId} row={maskRow.row} />
-                )}
                 {regionBlock(regionOfTask(task))}
               </div>
             );

@@ -6,7 +6,6 @@ import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
 import { LabelmapStore } from "./labelmaps.ts";
-import { testReviews } from "./reviews.ts";
 import { SyncIndicator, UnsavedBoard } from "./SyncIndicator.tsx";
 import { AnnotationSession, type Backend, type SlotInfo, slotKey } from "./session.ts";
 import { DraftSync } from "./sync.ts";
@@ -72,13 +71,7 @@ function setUp() {
   const unsaved = new UnsavedBoard();
   render(
     <IntlProvider locale="en" messages={messages}>
-      <SyncIndicator
-        session={session}
-        masks={masks}
-        reviews={testReviews()}
-        sync={sync}
-        unsaved={unsaved}
-      />
+      <SyncIndicator session={session} masks={masks} sync={sync} unsaved={unsaved} />
     </IntlProvider>,
   );
   return { session, unsaved };

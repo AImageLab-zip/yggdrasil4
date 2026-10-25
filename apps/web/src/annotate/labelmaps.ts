@@ -8,8 +8,8 @@
  * on the series' geometry (or, for an asset-level task, on the pixel grid of the image),
  * encrypted as a derived asset of the series and uploaded; the slot of
  * the annotation session then takes a body naming that asset, and the session saves it as a
- * revision listing the asset. Others' masks (review, processor proposals) are shown read-only
- * when the reader asks for them. Strokes and interpolations go on the undo stack.
+ * revision listing the asset. Others' masks (opinions, processor proposals, readings to
+ * correct) are shown read-only when the reader asks for them. Strokes and interpolations go on the undo stack.
  *
  * Strokes reach the device first (CLAUDE.md's autosave invariant): a moment after a
  * stroke the copy is sealed into a labelmap draft (specs/ygg1 §10.5) for the asset ID its next
@@ -1027,7 +1027,7 @@ export interface WorkspaceLabelmaps {
    * Paints voxels `indices` of the open series with label `labelId` on the reader's mask of task
    * `taskId` there, as one undoable stroke named `label`: an AI assist result. A saved
    * mask not opened yet starts loading (`loading`: try again once it has); `locked` when the
-   * reader cannot change that mask (accepted, a conflict to settle, unreadable, review mode).
+   * reader cannot change that mask (a conflict to settle, unreadable, opinions mode).
    */
   paint(taskId: string, labelId: string, indices: Iterable<number>, label: string): PaintResult;
   /**
@@ -1044,7 +1044,8 @@ export interface LabelmapsOptions {
   readonly registry: PluginRegistry;
   readonly annotations: readonly OpenedAnnotation[] | undefined;
   readonly userId: string;
-  readonly review: boolean;
+  /** Opinions mode: others' masks only, nothing painted. */
+  readonly opinions: boolean;
   readonly canWrite: boolean;
   /** The open series: the only one masks are painted on. */
   readonly seriesId: string | undefined;
@@ -1142,7 +1143,7 @@ export function useWorkspaceLabelmaps({
   registry,
   annotations,
   userId,
-  review,
+  opinions,
   canWrite,
   seriesId,
   image,
@@ -1183,7 +1184,7 @@ export function useWorkspaceLabelmaps({
   }, [store, seriesId]);
 
   const geometry = seriesId === undefined ? undefined : geometries.get(seriesId);
-  const painting = canWrite && !review;
+  const painting = canWrite && !opinions;
 
   // The pixel grids of the open series' images, for 2D masks (asset-level tasks). The
   // viewer lists the same assets (one query).

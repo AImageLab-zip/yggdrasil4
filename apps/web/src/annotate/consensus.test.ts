@@ -105,13 +105,15 @@ function opened(
 }
 
 describe("opinions and their consensus", () => {
-  it("lists the readers' work, not drafts or the consensus", () => {
+  it("lists the readers' work, not drafts, corrections or the consensus", () => {
     const a = opened(grade, { choice: "low" });
-    const b = opened(grade, { choice: "high" }, { status: "accepted" });
+    const b = opened(grade, { choice: "high" });
+    const corrected = opened(grade, { choice: "low" });
+    (corrected.row as { correction: boolean }).correction = true;
     const draft = opened(grade, { choice: "high" }, { status: "draft" });
     const proposal = opened(grade, { choice: "low" }, { status: "proposal", processor: true });
     const made = opened(grade, { choice: "low" }, { consensus: "majority-vote" });
-    const all = [a, b, draft, proposal, made];
+    const all = [a, b, draft, proposal, made, corrected];
     expect(opinionsOf(all, "grade", series)).toEqual([a, b, proposal]);
     expect(consensusOf(all, "grade", series)).toBe(made);
     expect(opinionsOf(all, "grade", uuidv7())).toEqual([]);

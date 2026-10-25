@@ -7,7 +7,7 @@
  * - `majority-vote`: the value most readers gave; a tie gives no answer.
  * - `median` and `mean`: of numbers (the median of an even count is the mean of the middle two).
  * - `staple`: masks, by STAPLE (Warfield, Zou and Wells, IEEE TMI 2004), one label at a time.
- * - `adjudicator`: a reviewer picks one annotation; nothing to compute.
+ * - `adjudicator`: an admin picks one annotation; nothing to compute.
  */
 import type { ConsensusRule } from "@yggdrasil/specs";
 

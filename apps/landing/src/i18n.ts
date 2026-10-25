@@ -146,12 +146,12 @@ const en = {
       },
       annotate: {
         name: "Annotate",
-        text: "The project's tasks sit next to the image: choices, scales, measurements, shapes and segmentations, each with its guideline. Work saves itself, and reviewers accept or correct it.",
+        text: "The project's tasks sit next to the image: choices, scales, measurements, shapes and segmentations, each with its guideline. Work saves itself, and other annotators can correct it.",
         alt: "A dermoscopy image of a pigmented skin lesion with its outline drawn as a polygon, and the task panel listing the outline.",
       },
       process: {
         name: "Process",
-        text: "Processors, your models on your machines, claim jobs over HTTPS, decrypt only the inputs they are granted, and post results as proposals for people to review.",
+        text: "Processors, your models on your machines, claim jobs over HTTPS, decrypt only the inputs they are granted, and post results as proposals for people to correct.",
         alt: "The Processors page: a registered lung segmentation processor with per-job access, and its job on a CT series, succeeded.",
       },
       export: {
@@ -381,12 +381,12 @@ const it: Dictionary = {
       },
       annotate: {
         name: "Annota",
-        text: "Le attività del progetto stanno accanto all'immagine: scelte, scale, misure, forme e segmentazioni, ognuna con le sue linee guida. Il lavoro si salva da solo, e i revisori lo accettano o lo correggono.",
+        text: "Le attività del progetto stanno accanto all'immagine: scelte, scale, misure, forme e segmentazioni, ognuna con le sue linee guida. Il lavoro si salva da solo, e altri annotatori possono correggerlo.",
         alt: "Un'immagine dermatoscopica di una lesione cutanea pigmentata con il contorno tracciato come poligono, e il pannello dell'attività che elenca il contorno.",
       },
       process: {
         name: "Elabora",
-        text: "I processori, i tuoi modelli sulle tue macchine, prendono in carico i job via HTTPS, decifrano solo gli input a cui hanno accesso e pubblicano i risultati come proposte da revisionare.",
+        text: "I processori, i tuoi modelli sulle tue macchine, prendono in carico i job via HTTPS, decifrano solo gli input a cui hanno accesso e pubblicano i risultati come proposte da correggere.",
         alt: "La pagina Processori: un processore di segmentazione dei polmoni registrato con accesso per singolo job, e il suo job su una serie TC, completato.",
       },
       export: {

@@ -175,7 +175,11 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
   ]);
   await toggle(seg, "Required", true);
   await fillNumber(seg, "Readers per item", "2");
-  await pick(seg, "Review", "Adjudicator");
+  await toggle(
+    seg,
+    "Correction stage: once an item's readers submit, another annotator corrects their annotations",
+    true,
+  );
   await seg
     .getByRole("textbox", { name: "Annotation guideline" })
     .fill("Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim.");

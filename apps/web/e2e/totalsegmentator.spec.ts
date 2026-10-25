@@ -3,7 +3,7 @@
  * `YGG_TOTALSEG_CT` names a CT volume (NIfTI) of public data. The CT is uploaded through the real
  * ingest, the processor registered with the exact descriptor file its image runs with, a job
  * created as a member's client does, and the Docker image (`YGG_TOTALSEG_IMAGE`, default
- * `ygg-totalseg`) run once against the suite's API; the proposal is shown and accepted in the
+ * `ygg-totalseg`) run once against the suite's API; the proposal is shown in the
  * workspace. Timing and the structures found are printed and attached (`totalsegmentator.json`).
  *
  *     docker build -f sdk/python-processor/examples/totalsegmentator/Dockerfile -t ygg-totalseg .
@@ -50,9 +50,7 @@ async function visit(page: Page, _project: FreshProject, path: string) {
   await unlockHere(page);
 }
 
-test("TotalSegmentator on a real CT: run, show and accept its proposal", async ({
-  page,
-}, testInfo) => {
+test("TotalSegmentator on a real CT: run and show its proposal", async ({ page }, testInfo) => {
   test.setTimeout(3 * 60 * 60_000);
   const bytes = readFileSync(DESCRIPTOR_FILE);
   const descriptor = JSON.parse(bytes.toString("utf8")) as E2eDescriptor & {
@@ -199,7 +197,7 @@ test("TotalSegmentator on a real CT: run, show and accept its proposal", async (
     report.job = jobId;
   });
 
-  await test.step("show the proposal in the workspace and accept it", async () => {
+  await test.step("show the proposal in the workspace", async () => {
     await visit(page, project, annotating(`/projects/${project.id}/workspace?item=${seriesId}`));
     const task = page.locator('[data-guide="task-structures"]');
     const item = task.locator('[data-guide="proposal"]');
@@ -217,14 +215,10 @@ test("TotalSegmentator on a real CT: run, show and accept its proposal", async (
     await expect(item.locator('[data-guide="labelmap-proposal-segments"]')).toBeVisible();
     await page.waitForTimeout(3_000);
     await page.screenshot({ path: testInfo.outputPath("proposal.png") });
-    const proposal = task.locator('[data-guide="proposal"]');
-    await proposal.locator('[data-guide="proposal-accept"]').click();
-    await page.locator('[data-guide="verdict-confirm"]').click();
-    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
     const [result] = (await project.annotations(seriesId)).filter(
       ({ row }) => row.provenance.actor.kind === "processor",
     );
-    expect(result?.row.status).toBe("accepted");
+    expect(result?.row.status).toBe("proposal");
     const body = result?.payload.body as { segments: unknown; mask: { asset: string } } | undefined;
     report.segments = body?.segments;
     // Voxels per label value, to compare with a direct TotalSegmentator run on the same file.

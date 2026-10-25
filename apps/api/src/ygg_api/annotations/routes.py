@@ -1,25 +1,27 @@
-"""Members' annotation routes: create, revise, submit, review, tombstone, list.
+"""Members' annotation routes: create, revise, submit, tombstone, list.
 
 **Who may do what** (spec §2, §6):
 
 - **create** (`annotations.write`): → `draft` or `submitted`;
-- **new revision** (`annotations.write`, the author): from `draft`, `submitted` or `rejected`
-  → `draft` or `submitted`;
+- **new revision** (`annotations.write`, the author): → `draft` or `submitted`;
 - **submit** (`annotations.write`, the author): `draft` → `submitted`;
-- **accept, reject** (`annotations.review`: reviewers and admins): from `submitted`,
-  `proposal`, `accepted` or `rejected` → `accepted` or `rejected`, with an optional reason;
-- **delete** (`annotations.write`, the author): anything but `accepted`.
+- **delete** (`annotations.write`, the author).
+
+There is no review: a member's annotation derived from other members' submitted annotations of
+the same task and target is a **correction** (`correction`, the task's second stage), and one
+derived from a processor's proposal is the member's own reading that corrects it.
 
 **Several readers**: each reader keeps their own annotation. A **consensus** (`consensus`
-set to its rule) is created by a reviewer from readers' annotations of one task and target,
-which `provenance.derivedFrom` names; any reviewer revises, submits or deletes it. A task whose
+set to its rule) is created by an admin (`annotations.consensus`) from readers' annotations of
+one task and target, which `provenance.derivedFrom` names; any admin revises, submits or deletes
+it. A task whose
 manifest entry says `assignment: "assigned"` takes new annotations only from its assignees
 (`assignments`), and an `independent` task's opinions stay hidden from other annotators until
 they submit their own (`independence`); a task with a `split` takes them on an item only from
 the readers its split gives the item (`split`, 403 `not-a-reader`).
 
-Processors' outputs (`proposal`, or `accepted` when the task auto-accepts) come through
-``service.insert_processor_result``. An accepted annotation is final for its author.
+Processors' outputs (`proposal`, or `submitted` when the task takes them as they are) come
+through ``service.insert_processor_result``.
 Every write locks the project row, checks the current epoch, stays in the writer's site and is
 audited. Revisions are append-only: a new one names the number it will have (409
 `revision-conflict` otherwise), and a retry of the newest returns it.
@@ -27,21 +29,22 @@ audited. Revisions are append-only: a new one names the number it will have (409
 
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
-from pydantic import Field, model_validator
+from pydantic import Field
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import assignments, independence, service, split, tasks
+from ygg_api.annotations import assignments, correction, independence, service, split, tasks
 from ygg_api.annotations.models import (
     Annotation,
     AnnotationRevision,
     AnnotationStatus,
     ConsensusRule,
     Method,
+    RevisionStatus,
 )
 from ygg_api.annotations.service import (
     Author,
@@ -58,25 +61,14 @@ from ygg_api.data.routes import PluginRef
 from ygg_api.data.rows import Cursor, Limit, UpdatedSince, get_visible, page, scoped
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.projects.authz import Permission, ProjectAccess, allowed, require
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.epochs import check_current
-from ygg_api.schema import UUID7, ApiModel, EncryptedText
+from ygg_api.schema import UUID7, ApiModel
 
 Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ)]
 Annotator = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE, lock=True)]
-Reviewer = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_REVIEW, lock=True)]
 
-REVISABLE = frozenset(
-    {AnnotationStatus.DRAFT, AnnotationStatus.SUBMITTED, AnnotationStatus.REJECTED}
-)
-REVIEWABLE = frozenset(
-    {
-        AnnotationStatus.SUBMITTED,
-        AnnotationStatus.PROPOSAL,
-        AnnotationStatus.ACCEPTED,
-        AnnotationStatus.REJECTED,
-    }
-)
+REVISABLE = frozenset({AnnotationStatus.DRAFT, AnnotationStatus.SUBMITTED})
 
 
 # --- Bodies -----------------------------------------------------------------------------------
@@ -87,7 +79,8 @@ class ProvenanceIn(ApiModel):
 
     method: Method = Method.MANUAL
     derived_from: References = Field(default_factory=list)
-    """Annotations this one was derived from, for example an edited proposal."""
+    """Annotations this one was derived from: an edited proposal, or, for a correction, the
+    readers' annotations it corrects."""
 
 
 class AnnotationIn(ApiModel):
@@ -104,7 +97,7 @@ class AnnotationIn(ApiModel):
     assets: References = Field(default_factory=list)
     """Derived assets the body references, filed under the target's series."""
     consensus: ConsensusRule | None = None
-    """Creates a consensus with this rule (reviewers): `provenance.derivedFrom` names the
+    """Creates a consensus with this rule (admins): `provenance.derivedFrom` names the
     readers' annotations of the same task and target it combines."""
     frame: Annotated[int | None, Field(ge=0, le=2**31 - 1)] = None
     """For a mask of a video, required there: the zero-based frame its payload's `pixel`
@@ -123,19 +116,9 @@ class RevisionIn(ApiModel):
 
 
 class StatusIn(ApiModel):
-    status: Literal[
-        AnnotationStatus.SUBMITTED, AnnotationStatus.ACCEPTED, AnnotationStatus.REJECTED
-    ]
+    status: Literal[AnnotationStatus.SUBMITTED]
     revision: Annotated[int, Field(ge=1)]
     """The revision the caller acts on, which must still be the current one."""
-    reason: EncryptedText | None = None
-    """Why, for accepting or rejecting; a small object of type `audit-reason`."""
-
-    @model_validator(mode="after")
-    def _reason_for_reviews(self) -> Self:
-        if self.reason is not None and self.status is AnnotationStatus.SUBMITTED:
-            raise ValueError("Only reviews carry a reason")
-        return self
 
 
 class UserActor(ApiModel):
@@ -183,20 +166,10 @@ def archive_of(row: Annotation) -> Archive | None:
     return Archive(at=row.archived_at.astimezone(UTC), manifest_version=row.archived_version)
 
 
-class Review(ApiModel):
-    reviewer_id: uuid.UUID
-    at: datetime
-    reason: EncryptedText | None
-
-
-class RevisionOut(ApiModel):
-    """One revision of an annotation: what changes between revisions, and its payload."""
-
+class _Revision(ApiModel):
     revision: int
     task: str
     """`task@manifestVersion`."""
-    status: AnnotationStatus
-    """The status it was written with."""
     provenance: Provenance
     modified: datetime
     """When this revision was written."""
@@ -204,7 +177,15 @@ class RevisionOut(ApiModel):
     assets: list[uuid.UUID]
 
 
-class AnnotationOut(RevisionOut):
+class RevisionOut(_Revision):
+    """One revision of an annotation: what changes between revisions, and its payload."""
+
+    status: RevisionStatus
+    """The status it was written with: `accepted` and `rejected` only on revisions written
+    while annotations were reviewed."""
+
+
+class AnnotationOut(_Revision):
     """An annotation at its current revision. `id`, `task`, `type`, `target`, `provenance`,
     `status`, `revision`, `created` and `modified` form its envelope
     (`urn:ygg:schema:annotation:envelope:1`)."""
@@ -224,13 +205,14 @@ class AnnotationOut(RevisionOut):
     """When revision 1 was written."""
     consensus: Annotated[ConsensusRule | None, Field(exclude_if=_is_none)] = None
     """The rule of a consensus; absent on readers' annotations."""
+    correction: bool
+    """A correction of other readers' annotations, which `provenance.derivedFrom` names: the
+    task's second stage (spec §6)."""
     frame: Annotated[int | None, Field(exclude_if=_is_none)] = None
     """The video frame of a mask of one; absent otherwise."""
     archived: Annotated[Archive | None, Field(exclude_if=_is_none)] = None
     """Set on an annotation a manifest edit archived, which lists return with
     `archived=true` (and, as a tombstone, with `updatedSince`)."""
-    review: Review | None
-    """The latest acceptance or rejection of the current revision."""
     updated_at: datetime
     deleted_at: datetime | None
     """Set on tombstones, which only lists with `updatedSince` return; archived annotations are
@@ -285,10 +267,6 @@ def _revision_out(row: Annotation, revision: AnnotationRevision) -> RevisionOut:
 
 
 def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOut:
-    review = None
-    if row.reviewer_id is not None and row.reviewed_at is not None:
-        reason = EncryptedText.model_validate(row.review_reason) if row.review_reason else None
-        review = Review(reviewer_id=row.reviewer_id, at=_utc(row.reviewed_at), reason=reason)
     return AnnotationOut(
         **{
             **_revision_fields(row, current),
@@ -305,7 +283,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "consensus": ConsensusRule(row.consensus) if row.consensus else None,
             "frame": row.frame,
             "archived": archive_of(row),
-            "review": review,
+            "correction": row.correction,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
         }
@@ -357,33 +335,43 @@ def _members_derive(payload: Payload) -> None:
 
 
 def _author_only(row: Annotation, auth: CurrentAuth, access: ProjectAccess) -> None:
-    """Only the author changes an annotation; any reviewer changes a consensus."""
+    """Only the author changes an annotation; any admin changes a consensus."""
     if row.consensus is not None:
-        if Permission.ANNOTATIONS_REVIEW not in access.permissions:
-            raise ProblemError(403, "not-reviewer", "Only reviewers change a consensus.")
+        access.demand(Permission.ANNOTATIONS_CONSENSUS)
         return
     if row.author_user_id != auth.user.id:
         raise ProblemError(403, "not-author", "Only the author changes this annotation.")
 
 
 async def _check_assigned(
-    db: AsyncSession, access: ProjectAccess, task_id: str, target: Target, user_id: uuid.UUID
-) -> None:
+    db: AsyncSession,
+    access: ProjectAccess,
+    task_id: str,
+    target: Target,
+    user_id: uuid.UUID,
+    derived_from: list[uuid.UUID],
+    frame: int | None,
+) -> bool:
+    """Checks that the caller may annotate the item; whether the new annotation is a correction
+    (`correction.classify`), which the split's readers do not write."""
     project = access.project
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     task = tasks.tasks_of(document).get(task_id)
     if task is None:
-        return
+        return False
     if not await assignments.may_annotate(db, project.id, task, user_id):
         raise ProblemError(
             403, "not-assigned", "Only the members assigned to this task annotate it."
         )
+    if await correction.classify(db, project, task, target.id, user_id, derived_from, frame):
+        return True
     if split.split_of(task) is not None and not await split.is_reader(
         db, project, task, target.id, user_id
     ):
         raise ProblemError(
             403, "not-a-reader", "The task's split gives this item to other annotators."
         )
+    return False
 
 
 async def _visible(
@@ -407,11 +395,7 @@ def _at_revision(row: Annotation, revision: int) -> None:
 
 
 async def _record(
-    db: AsyncSession,
-    action: audit.AuditAction,
-    auth: CurrentAuth,
-    row: Annotation,
-    reason: EncryptedText | None = None,
+    db: AsyncSession, action: audit.AuditAction, auth: CurrentAuth, row: Annotation
 ) -> None:
     await audit.append(
         db,
@@ -419,7 +403,6 @@ async def _record(
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,
-        reason=reason,
         site_id=row.site_id,
     )
 
@@ -435,11 +418,12 @@ async def create_annotation(
     body: AnnotationIn, response: Response, access: Annotator, auth: CurrentAuth, db: Session
 ) -> AnnotationOut:
     """Create an annotation with its first revision; a retry returns it (200). A consensus
-    (`consensus`) needs `annotations.review`; another annotation of a task only its assignees
-    annotate, an assignment."""
+    (`consensus`) needs `annotations.consensus`; another annotation of a task only its assignees
+    annotate, an assignment. One derived from other members' submitted annotations of the task
+    and target is a correction (the task's second stage)."""
     _members_derive(body.payload)
     if body.consensus is not None:
-        access.demand(Permission.ANNOTATIONS_REVIEW)
+        access.demand(Permission.ANNOTATIONS_CONSENSUS)
     found = await db.get(Annotation, body.id)
     if found is not None:
         first = await db.get(AnnotationRevision, (found.id, 1))
@@ -460,8 +444,15 @@ async def create_annotation(
         response.status_code = 200
         return await _out(db, found)
     task_id, version = tasks.parse_ref(body.task)
-    if body.consensus is None:
-        await _check_assigned(db, access, task_id, body.target, auth.user.id)
+    corrects = body.consensus is None and await _check_assigned(
+        db,
+        access,
+        task_id,
+        body.target,
+        auth.user.id,
+        body.provenance.derived_from,
+        body.frame,
+    )
     row, _ = await service.insert(
         db,
         _scope(access),
@@ -472,6 +463,7 @@ async def create_annotation(
         author=Author(user_id=auth.user.id),
         content=_content(body, version),
         consensus=body.consensus,
+        correction=corrects,
         frame=body.frame,
     )
     # Last, so the envelope's own problems are reported first; the insert rolls back with it.
@@ -507,8 +499,8 @@ async def revise_annotation(
     auth: CurrentAuth,
     db: Session,
 ) -> AnnotationOut:
-    """Append a revision; old revisions never change. Only the author revises (any reviewer, a
-    consensus), and not once the annotation is accepted."""
+    """Append a revision; old revisions never change. Only the author revises (any admin, a
+    consensus)."""
     row = await _visible(db, access, auth, annotation_id)
     _author_only(row, auth, access)
     _members_derive(body.payload)
@@ -519,7 +511,9 @@ async def revise_annotation(
             return annotation_out(row, newest)
     _at_revision(row, body.revision - 1)
     if row.status not in REVISABLE:
-        raise ProblemError(409, "annotation-accepted", "An accepted annotation is final.")
+        raise ProblemError(
+            409, "invalid-transition", f"A {row.status.value} annotation is not revised."
+        )
     task_id, version = tasks.parse_ref(body.task)
     if task_id != row.task_id:
         raise ProblemError(422, "task-mismatch", f"The annotation belongs to task {row.task_id!r}.")
@@ -551,7 +545,6 @@ async def revise_annotation(
     db.add(service.revision_row(row, body.revision, content, Author(user_id=auth.user.id)))
     row.revision = body.revision
     row.status = content.status
-    row.reviewer_id = row.reviewed_at = row.review_reason = None
     await _record(db, audit.AuditAction.ANNOTATION_REVISE, auth, row)
     await db.commit()
     await db.refresh(row)
@@ -562,49 +555,22 @@ async def revise_annotation(
 async def set_status(
     annotation_id: uuid.UUID,
     body: StatusIn,
-    project_id: uuid.UUID,
+    access: Annotator,
     auth: CurrentAuth,
     db: Session,
 ) -> AnnotationOut:
-    """Submit a draft (its author), or accept or reject an annotation (reviewers and admins)."""
-    permission = (
-        Permission.ANNOTATIONS_WRITE
-        if body.status is AnnotationStatus.SUBMITTED
-        else Permission.ANNOTATIONS_REVIEW
-    )
-    access = await require(db, auth.user, permission, project_id, lock=True)
+    """Submit a draft (its author; any admin, a consensus)."""
     row = await _visible(db, access, auth, annotation_id)
     _at_revision(row, body.revision)
-    if body.status is AnnotationStatus.SUBMITTED:
-        _author_only(row, auth, access)
-        if row.status is AnnotationStatus.SUBMITTED:
-            return await _out(db, row)  # A retry.
-        if row.status is not AnnotationStatus.DRAFT:
-            raise ProblemError(
-                409, "invalid-transition", f"A {row.status.value} annotation is not submitted."
-            )
-        row.status = AnnotationStatus.SUBMITTED
-        await _record(db, audit.AuditAction.ANNOTATION_SUBMIT, auth, row)
-    else:
-        if row.status not in REVIEWABLE:
-            raise ProblemError(
-                409, "invalid-transition", f"A {row.status.value} annotation is not reviewed."
-            )
-        reason = body.reason.model_dump(mode="json") if body.reason else None
-        if (row.status, row.reviewer_id, row.review_reason) == (body.status, auth.user.id, reason):
-            return await _out(db, row)  # A retry.
-        if body.reason is not None:
-            check_current(access.project, body.reason.epoch)
-        row.status = body.status
-        row.reviewer_id = auth.user.id
-        row.reviewed_at = datetime.now(UTC)
-        row.review_reason = reason
-        action = (
-            audit.AuditAction.ANNOTATION_ACCEPT
-            if body.status is AnnotationStatus.ACCEPTED
-            else audit.AuditAction.ANNOTATION_REJECT
+    _author_only(row, auth, access)
+    if row.status is AnnotationStatus.SUBMITTED:
+        return await _out(db, row)  # A retry.
+    if row.status is not AnnotationStatus.DRAFT:
+        raise ProblemError(
+            409, "invalid-transition", f"A {row.status.value} annotation is not submitted."
         )
-        await _record(db, action, auth, row, body.reason)
+    row.status = AnnotationStatus.SUBMITTED
+    await _record(db, audit.AuditAction.ANNOTATION_SUBMIT, auth, row)
     await db.commit()
     await db.refresh(row)
     return await _out(db, row)
@@ -614,11 +580,9 @@ async def set_status(
 async def delete_annotation(
     annotation_id: uuid.UUID, access: Annotator, auth: CurrentAuth, db: Session
 ) -> Response:
-    """Tombstone an annotation that is not accepted, with the region annotations on it."""
+    """Tombstone an annotation, with the region annotations on it."""
     row = await _visible(db, access, auth, annotation_id)
     _author_only(row, auth, access)
-    if row.status is AnnotationStatus.ACCEPTED:
-        raise ProblemError(409, "annotation-accepted", "An accepted annotation is final.")
     await service.tombstone(db, Annotation.id == row.id)
     await _record(db, audit.AuditAction.ANNOTATION_DELETE, auth, row)
     await db.commit()

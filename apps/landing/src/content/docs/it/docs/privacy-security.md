@@ -26,7 +26,7 @@ La schermata di caricamento mostra che cosa è stato rimosso da ogni file prima 
 - Le tue chiavi vengono generate nel tuo browser al primo accesso, e quel browser diventa un dispositivo attendibile. Il server le conserva solo dentro un pacchetto cifrato che si apre con un dispositivo attendibile o con la tua passkey.
 - Per accedere basta un codice via email; per sbloccare i dati serve un dispositivo attendibile o una passkey. Un nuovo browser viene approvato da uno attendibile: confronti un codice di 6 cifre sui due schermi. Una casella di posta rubata dà a un attaccante un account vuoto.
 - Se perdi tutti i dispositivi attendibili e le passkey, ricominci con nuove chiavi. Gli amministratori dei tuoi progetti condividono ogni progetto con le nuove chiavi solo dopo aver confrontato con te un codice di sicurezza, e le tue altre sessioni e il tuo indirizzo email vengono avvisati che le tue chiavi sono state sostituite.
-- Nel browser, le chiavi private vivono in un unico worker isolato e i dati decifrati restano in memoria: non vengono mai scritti in chiaro nelle cache su disco o nella memoria del browser. Il lavoro in corso che si salva automaticamente sul dispositivo (risposte, forme, tratti delle maschere, motivazioni della revisione) viene prima cifrato con la chiave del progetto.
+- Nel browser, le chiavi private vivono in un unico worker isolato e i dati decifrati restano in memoria: non vengono mai scritti in chiaro nelle cache su disco o nella memoria del browser. Il lavoro in corso che si salva automaticamente sul dispositivo (risposte, forme, tratti delle maschere) viene prima cifrato con la chiave del progetto.
 - Tutte le primitive provengono da librerie verificate (libsodium, WebCrypto, HPKE come da RFC 9180). Il formato contenitore, YGG1, è [pubblicato con i vettori di test](/it/docs/specs/).
 
 ## I membri sono firmati
@@ -35,11 +35,11 @@ Gli amministratori del progetto firmano ogni modifica ai membri, alle chiavi, al
 
 ## Le risposte sono firmate dai loro autori
 
-Ogni membro firma con la propria chiave, nel browser, ogni risposta che salva, sul contenuto cifrato della risposta e su ciò a cui si riferisce. Tutti i membri del progetto detengono la chiave del progetto, quindi è la firma a dire chi ha scritto una risposta: la revisione e le esportazioni la verificano rispetto al registro firmato dei membri. Una risposta la cui firma manca o non corrisponde al membro indicato dal server viene mostrata come **Autore non verificato**, non può essere accettata e viene esclusa dalle esportazioni. Un membro che ricomincia da capo o lascia il progetto mantiene verificate le sue risposte precedenti: la sua vecchia chiave vale ancora per ciò che è stato scritto prima della sostituzione. L'esito di una revisione (accettata o rifiutata) non è firmato.
+Ogni membro firma con la propria chiave, nel browser, ogni risposta che salva, sul contenuto cifrato della risposta e su ciò a cui si riferisce. Tutti i membri del progetto detengono la chiave del progetto, quindi è la firma a dire chi ha scritto una risposta: i browser e le esportazioni la verificano rispetto al registro firmato dei membri. Una risposta la cui firma manca o non corrisponde al membro indicato dal server viene mostrata come **Autore non verificato** ed è esclusa da consenso, correzioni ed esportazioni. Un membro che ricomincia da capo o lascia il progetto mantiene verificate le sue risposte precedenti: la sua vecchia chiave vale ancora per ciò che è stato scritto prima della sostituzione.
 
 ## I processori ricevono l'accesso minimo che basta
 
-Un processore esterno riceve solo le chiavi degli input della sua attività, sigillate con la sua chiave pubblica; il browser che avvia un'attività concede solo input che ha verificato rientrare nel bersaglio dell'attività. Un amministratore del progetto può invece concedere a un processore l'intera chiave del progetto; in quel caso ogni membro vede un badge che lo segnala. I risultati dei processori arrivano come proposte che le persone revisionano, a meno che un'attività non sia impostata per accettarli.
+Un processore esterno riceve solo le chiavi degli input della sua attività, sigillate con la sua chiave pubblica; il browser che avvia un'attività concede solo input che ha verificato rientrare nel bersaglio dell'attività. Un amministratore del progetto può invece concedere a un processore l'intera chiave del progetto; in quel caso ogni membro vede un badge che lo segnala. I risultati dei processori arrivano come proposte che le persone correggono, a meno che un'attività non sia impostata per prenderli così come sono.
 
 L'amministratore fornisce a un processore la **radice** del progetto (l'hash con cui inizia la sua cronologia firmata) attraverso un altro canale: il processore rifiuta qualsiasi altra cronologia, e le chiavi che gli vengono concesse si aprono solo con quella reale. Tutto ciò che scrive è firmato con la sua chiave registrata, e i browser dei membri verificano quella firma prima di mostrare o accettare un risultato. Vedi la [guida rapida all'SDK dei processori](/it/docs/processor-sdk/).
 
@@ -54,7 +54,7 @@ Il server ha bisogno di alcuni dati in chiaro per instradare i dati, applicare i
 - account: indirizzi email, orari di accesso e dispositivi;
 - progetti: titolo, riepilogo pubblico, membri e relativi ruoli, quote, il manifest;
 - dati: quanti pazienti, studi, serie e file ci sono, le loro dimensioni, i tipi di modalità, gli orari di caricamento e il centro;
-- annotazioni: chi ha annotato cosa e quando, l'avanzamento delle attività e lo stato della revisione, ma non il contenuto.
+- annotazioni: chi ha annotato cosa e quando, l'avanzamento delle attività e il loro stato, ma non il contenuto.
 
 Valori clinici, pseudonimi, descrizioni, immagini, contenuto delle annotazioni e log dei processori sono cifrati.
 

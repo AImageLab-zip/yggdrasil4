@@ -1,6 +1,6 @@
 ---
 title: Annotare
-description: Come il lavoro si salva da solo, come si risponde ad attività, forme, maschere e attività per regione, e come i revisori le accettano o le rifiutano.
+description: Come il lavoro si salva da solo, come si risponde ad attività, forme, maschere e attività per regione, e come si correggono le risposte.
 ---
 
 Gli annotatori rispondono alle **attività** di un progetto nell'area di lavoro: la worklist a sinistra, le immagini al centro e il pannello delle attività a destra. Il manifest del progetto stabilisce quali attività esistono, a quale livello (paziente, studio, serie o immagine) e con quali etichette. La guida dell'area di lavoro (il pulsante **?**, o la proposta alla prima visita) illustra le attività dell'elemento a schermo, con le loro etichette e i loro tasti. Le serie mostrano una piccola miniatura nella worklist quando le loro immagini hanno potuto generare un'anteprima al caricamento, e le schede **Linea guida** di un'attività mostrano le indicazioni scritte dagli amministratori con immagini di esempio per ogni opzione o etichetta.
@@ -20,7 +20,7 @@ La **nuvola** nella barra in alto dice a che punto è il tuo lavoro: salvato sul
 
 Le bozze sul dispositivo non lasciano mai il dispositivo in chiaro, e si aprono solo con la chiave del progetto. Una bozza scritta su un altro computer resta su quel computer finché non raggiunge il server.
 
-**Invio.** Non c'è un pulsante Invia. Per impostazione predefinita ogni risposta viene inviata, pronta per la revisione, appena è completa e valida, e modificare una risposta inviata la revisiona (il verdetto di un revisore ricomincia da capo). I progetti che conducono studi in cieco con più lettori inviano invece all'uscita: le risposte restano bozze, salvate e visibili a te, finché non esci dalla modalità annotazione o dall'elemento, e vedi le risposte degli altri lettori solo dopo aver inviato le tue. I revisori poi accettano o rifiutano le risposte inviate. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
+**Invio.** Non c'è un pulsante Invia. Per impostazione predefinita ogni risposta viene inviata appena è completa e valida, e modificare una risposta inviata la revisiona. I progetti che conducono studi in cieco con più lettori inviano invece all'uscita: le risposte restano bozze, salvate e visibili a te, finché non esci dalla modalità annotazione o dall'elemento, e vedi le risposte degli altri lettori solo dopo aver inviato le tue. Ogni modifica, prima o dopo l'invio, è conservata come nuova revisione.
 
 ## Attività e risposte
 
@@ -57,7 +57,7 @@ Un'**attività per regione** chiede qualcosa su ogni forma o su ogni maschera et
 
 ## Proposte dei processori
 
-Un processore (un modello eseguito dal progetto) può proporre risposte, forme e maschere. Compaiono sotto **Proposte dei processori** nell'attività. Ogni proposta è una scheda: **Usa questa risposta** la adotta come tua bozza (per una maschera, **Mostra** la disegna e **Parti da questa** la copia nella tua maschera); anche i revisori possono accettare o rifiutare direttamente le proposte. Una proposta accettata o rifiutata si riduce a una riga, e **Cambia** la riapre per un altro verdetto. Il tuo browser verifica la firma di ogni proposta rispetto alla registrazione del processore prima di mostrarla: una proposta che non supera la verifica lo segnala e non può essere accettata.
+Un processore (un modello eseguito dal progetto) può proporre risposte, forme e maschere. Compaiono sotto **Proposte dei processori** nell'attività. Ogni proposta è una scheda: **Usa questa risposta** la adotta come tua risposta, che correggi come vuoi, o lasci invariata per confermarla (per una maschera, **Mostra** la disegna e **Parti da questa** la copia nella tua maschera). Nessuno accetta o rifiuta le proposte: conta la risposta che un membro ne ricava. Il tuo browser verifica la firma di ogni proposta rispetto alla registrazione del processore prima di mostrarla: una proposta che non supera la verifica lo segnala e non può essere ripresa.
 
 ## Dettatura
 
@@ -65,9 +65,11 @@ Quando il progetto associa un processore di trascrizione a un'attività a testo 
 
 Il processore riceve la tua voce e nessun dato del progetto, e dichiara di non conservare alcun audio. Prima che tu registri, il pannello indica se l'attività conserva la tua voce: per impostazione predefinita si conserva solo il testo; un'attività impostata per conservare le registrazioni memorizza la registrazione di ogni dettatura tenuta, cifrata, insieme alla tua risposta, dove puoi riascoltarla, e la esporta.
 
-## Revisione
+## Correzione e opinioni
 
-I membri autorizzati a revisionare aprono **Revisione** nel pannello delle attività. Mostra le risposte, le forme e le maschere inviate da ogni lettore e le relative risposte per regione. **Accetta** o **Rifiuta** ciascuna; un rifiuto richiede un motivo, che viene cifrato e salvato mentre lo digiti, e un giudizio espresso offline viene inviato quando la connessione ritorna.
+Un'attività può aggiungere una **fase di correzione**. I suoi lettori rispondono prima a ogni elemento da soli; quando tutti i lettori di un elemento hanno inviato, gli altri annotatori dell'attività trovano l'elemento in **Elemento successivo**, e l'attività elenca le **Annotazioni dei lettori da correggere**. Parti da una con **Usa questa risposta** (**Parti da questa** per una maschera), correggila, o lasciala invariata per confermarla: la tua annotazione è la correzione, e l'ultima correzione è il valore dell'attività sull'elemento. I lettori non correggono i propri elementi.
+
+**Opinioni** nel pannello delle attività mostra le risposte, le forme e le maschere inviate da ogni lettore e le relative risposte per regione, le correzioni e, per le attività con più lettori, il consenso, che registrano gli amministratori del progetto. Lì nulla viene accettato o rifiutato.
 
 ## Approfondimenti
 

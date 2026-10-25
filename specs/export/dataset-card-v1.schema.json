@@ -127,8 +127,12 @@
                 "minimum": 1
               },
               "review": {
-                "description": "The review rule: none, a reviewer accepts or rejects, or an adjudicator decides between readers.",
+                "description": "Deprecated since 1.36.0, no longer written: the review rule of manifests that still name one.",
                 "enum": ["none", "reviewer", "adjudicator"]
+              },
+              "correction": {
+                "description": "Since 1.36.0: the task has a correction stage, whose latest correction is its value on an item.",
+                "type": "boolean"
               },
               "unit": {
                 "description": "The unit of a number task (UCUM).",

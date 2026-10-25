@@ -3,7 +3,8 @@
  * consensus is a derived annotation of its own that names the opinions it combines
  * (`provenance.derivedFrom`) and its rule, never a replacement for them. It is computed here, in
  * the browser, from the decrypted opinions: by the type's `consensus` for answers, by STAPLE or a
- * voxel-wise vote for masks, or picked by a reviewer (`adjudicator`).
+ * voxel-wise vote for masks, or picked by an admin (`adjudicator`). Corrections (the task's
+ * second stage) are no opinions: they correct them.
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { writeLabelmap } from "@yggdrasil/cornerstone/labelmap";
@@ -28,7 +29,7 @@ import {
 import type { LabelmapIo, LabelmapTask } from "./labelmaps.ts";
 
 /** Statuses of the annotations a consensus combines: a reader's work they are done with. */
-const OPINION = new Set<Annotation["status"]>(["submitted", "accepted", "proposal"]);
+const OPINION = new Set<Annotation["status"]>(["submitted", "proposal"]);
 
 /** Who wrote an annotation: a user's ID, or `processor:` and the processor's manifest ID. */
 export function readerKey(row: Annotation): string {
@@ -60,7 +61,7 @@ export function readerColours(
   return colours;
 }
 
-/** The rule a task's consensus follows: the manifest's, else the type's, else a reviewer's pick. */
+/** The rule a task's consensus follows: the manifest's, else the type's, else an admin's pick. */
 export function ruleOf(task: Task, type: AnnotationTypePlugin | undefined): ConsensusRule {
   if (task.consensus) return task.consensus;
   return isConsensusRule(type?.aggregation) ? type.aggregation : "adjudicator";
@@ -79,6 +80,7 @@ export function opinionsOf(
       row.deletedAt === null &&
       (row.frame ?? undefined) === frame &&
       !isConsensus(row) &&
+      !row.correction &&
       row.target.id === targetId &&
       taskIdOf(row.task) === taskId &&
       OPINION.has(row.status) &&
@@ -197,7 +199,7 @@ export interface RecordConsensus {
 
 /**
  * Writes a consensus, submitted: a new annotation, or a new revision of the one there. A pick
- * (`adjudicator`) is the reviewer's own act; a rule's result is computed.
+ * (`adjudicator`) is the admin's own act; a rule's result is computed.
  */
 export async function recordConsensus(
   queryClient: QueryClient,

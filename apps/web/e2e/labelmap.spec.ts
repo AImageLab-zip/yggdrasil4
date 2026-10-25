@@ -333,8 +333,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     }
   });
 
-  await test.step("submit, then reject and accept the proposal in review mode", async () => {
-    // Leaving annotation mode submits; review is outside it.
+  await test.step("submit, then see the proposal in opinions mode", async () => {
+    // Leaving annotation mode submits; opinions mode is outside it.
     await submitByLeaving(page, { stay: true });
     // The tumour and the copy of the organ's proposal, both submitted.
     await expect
@@ -345,7 +345,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
         return mine.length >= 2 && mine.every(({ row }) => row.status === "submitted");
       })
       .toBe(true);
-    await page.locator('[data-guide="task-mode"]').getByRole("radio", { name: "Review" }).click();
+    await page.locator('[data-guide="task-mode"]').getByRole("radio", { name: "Opinions" }).click();
     const review = page
       .locator('[data-guide="review-item"]')
       .filter({ hasText: "Threshold 1.0.0" });
@@ -354,17 +354,13 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       "aria-pressed",
       "true",
     );
-    await review.locator('[data-guide="review-reject"]').click();
-    await page.locator('[data-guide="verdict-confirm"]').click();
-    await expect(review.locator('[data-guide="annotation-status"]')).toHaveText("Rejected");
-    await review.locator('[data-guide="review-accept"]').click();
-    await page.locator('[data-guide="verdict-confirm"]').click();
-    await expect(review.locator('[data-guide="annotation-status"]')).toHaveText("Accepted");
+    // Nobody accepts or rejects it: a member corrects it by starting from it (above).
+    await expect(review.locator("button", { hasText: /^(Accept|Reject)$/ })).toHaveCount(0);
     await expectNoViolations(page);
     const statuses = Object.fromEntries(
       (await project.annotations(seriesId)).map(({ row }) => [row.id, row.status]),
     );
-    expect(statuses[proposal]).toBe("accepted");
+    expect(statuses[proposal]).toBe("proposal");
   });
 
   await test.step("a proposal whose mask is a gzip bomb fails in its worker; the workspace stays usable", async () => {

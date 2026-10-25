@@ -2,21 +2,19 @@
  * Annotation drafts on the device (specs/ygg1 §10.4): work in progress on an annotation, kept in
  * the IndexedDB database `ygg-annotation-drafts` as `annotation-draft` small objects under the
  * annotation's own object key (derived from the epoch secret of the epoch it was saved under).
- * Review drafts (§10.6) are kept the same way in `ygg-review-drafts`, as `review-draft`
- * small objects under the reviewed annotation's key. Only the crypto worker opens the databases;
- * the page gets the draft text back. Entries carry no plaintext but their account, project and
+ * (Review drafts, §10.6, were kept the same way in `ygg-review-drafts` until review gave way to
+ * correction; nothing reads or writes them now.) Only the crypto worker opens the database; the
+ * page gets the draft text back. Entries carry no plaintext but their account, project and
  * annotation IDs and the epoch.
  */
 import { openSmallObject, sealSmallObject } from "@yggdrasil/crypto";
 import { database } from "./idb.ts";
 
 export const ANNOTATION_DRAFT = "annotation-draft";
-export const REVIEW_DRAFT = "review-draft";
 
 const KEY_PATH = ["userId", "projectId", "annotationId"];
 const stores = {
   [ANNOTATION_DRAFT]: database("ygg-annotation-drafts", "entries", KEY_PATH),
-  [REVIEW_DRAFT]: database("ygg-review-drafts", "entries", KEY_PATH),
 };
 
 interface StoredDraft {
@@ -40,14 +38,9 @@ export function annotationDrafts(userId: string, projectId: string, keyOf: Draft
   return textDrafts(ANNOTATION_DRAFT, userId, projectId, keyOf);
 }
 
-/** The review drafts of `userId` in one project (specs/ygg1 §10.6). */
-export function reviewDrafts(userId: string, projectId: string, keyOf: DraftKeyOf) {
-  return textDrafts(REVIEW_DRAFT, userId, projectId, keyOf);
-}
-
 /** Text drafts of one small-object type, one per annotation, in that type's database. */
 function textDrafts(
-  type: typeof ANNOTATION_DRAFT | typeof REVIEW_DRAFT,
+  type: typeof ANNOTATION_DRAFT,
   userId: string,
   projectId: string,
   keyOf: DraftKeyOf,

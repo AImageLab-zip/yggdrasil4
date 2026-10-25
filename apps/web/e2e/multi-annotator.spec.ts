@@ -2,7 +2,7 @@
  * Multiple annotators per item (spec §6): a patient-level single choice asks for two
  * readers, independent (the default). Two annotators answer the same patient: the second sees
  * nothing of the first's answer until submitting their own (the server lists none), then sees
- * both in Opinions. An admin (the third member) sees both opinions in review mode, each with its
+ * both in Opinions. An admin (the third member) sees both opinions in opinions mode, each with its
  * reader's colour, and records the consensus the majority vote gives; it names its two inputs.
  * The export (the hosting server's worker) holds the two opinions and the consensus, the
  * consensus's document and table row naming its rule and inputs. Last, with the task made
@@ -133,13 +133,12 @@ test("two readers answer independently, then see each other's opinions", async (
   opinions = seen;
 
   // Opinions mode lists both, read-only, each with its reader's colour.
-  // Review is outside annotation mode.
+  // Opinions mode is outside annotation mode.
   await two.locator('[data-guide="exit-annotate"]').click();
   await two.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
   const items = two.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2, { timeout: 30_000 });
   await expect(items.locator('[data-guide="review-reader-colour"]')).toHaveCount(2);
-  await expect(two.locator('[data-guide="review-accept"]')).toHaveCount(0);
   await expect(two.locator('[data-guide="consensus-record"]')).toHaveCount(0);
   await two.context().close();
 });
@@ -147,9 +146,9 @@ test("two readers answer independently, then see each other's opinions", async (
 test("a third member sees both opinions and records their consensus", async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await openItem(browser, project.admin);
-  // Review is outside annotation mode.
+  // Opinions mode is outside annotation mode.
   await page.locator('[data-guide="exit-annotate"]').click();
-  await page.locator('[data-guide="task-mode"]').getByText("Review", { exact: true }).click();
+  await page.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
   await expect(page.locator('[data-guide="review-item"]')).toHaveCount(2, { timeout: 30_000 });
   const card = page.locator('[data-guide="consensus"][data-task="grade"]');
   await expect(card.locator('[data-guide="consensus-none"]')).toBeVisible();

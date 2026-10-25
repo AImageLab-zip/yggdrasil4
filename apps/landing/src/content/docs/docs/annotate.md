@@ -1,6 +1,6 @@
 ---
 title: Annotating
-description: How work saves itself, how tasks, shapes, masks and region tasks are answered, and how reviewers accept or reject them.
+description: How work saves itself, how tasks, shapes, masks and region tasks are answered, and how answers are corrected.
 ---
 
 Annotators answer a project's **tasks** in the workspace: the worklist on the left, the images in the middle, and the task panel on the right. The project's manifest decides which tasks there are, at which level (patient, study, series or image) and with which labels. The workspace's guide (the **?** button, or the offer on a first visit) walks through the tasks of the item on screen, with their labels and keys. Series show a small thumbnail in the worklist when their pictures could be previewed at upload, and a task's **Guideline** cards show the admins' written guidance with example images of each option or label.
@@ -20,7 +20,7 @@ The **cloud** in the top bar says where your work stands: saved on the server, b
 
 Device drafts never leave the device unencrypted, and they open only with the project key. A draft written on another computer is on that computer until it reaches the server.
 
-**Submitting.** There is no Submit button. By default each answer is submitted, ready for review, as soon as it is complete and valid, and editing a submitted answer revises it (a reviewer's verdict then starts over). Projects that run blinded multi-reader studies submit when you leave instead: answers stay drafts, saved and visible to you, until you leave annotation mode or the item, and you see the other readers' answers only after submitting yours. Reviewers then accept or reject submitted answers. Every change, before or after submitting, is kept as a new revision.
+**Submitting.** There is no Submit button. By default each answer is submitted as soon as it is complete and valid, and editing a submitted answer revises it. Projects that run blinded multi-reader studies submit when you leave instead: answers stay drafts, saved and visible to you, until you leave annotation mode or the item, and you see the other readers' answers only after submitting yours. Every change, before or after submitting, is kept as a new revision.
 
 ## Tasks and answers
 
@@ -57,7 +57,7 @@ A **region task** asks about each shape or each labelled mask of another task, f
 
 ## Processor proposals
 
-A processor (a model the project runs) may propose answers, shapes and masks. They appear under **Processor proposals** in the task. Each proposal is one card: **Use this answer** takes it over as your own draft (for a mask, **Show** draws it and **Start from this** copies it into your mask); reviewers can also accept or reject proposals directly. A proposal once accepted or rejected folds to one line, and **Change** reopens it for another verdict. Your browser checks each proposal's signature against the processor's registration before showing it: one that does not verify says so and cannot be accepted.
+A processor (a model the project runs) may propose answers, shapes and masks. They appear under **Processor proposals** in the task. Each proposal is one card: **Use this answer** takes it over as your own answer, which you correct as you like, or keep unchanged to confirm it (for a mask, **Show** draws it and **Start from this** copies it into your mask). Nobody accepts or rejects proposals: a member's answer made from one is what counts. Your browser checks each proposal's signature against the processor's registration before showing it: one that does not verify says so and cannot be taken over.
 
 ## Dictation
 
@@ -65,9 +65,11 @@ When the project binds a transcription processor to a free-text task, the task s
 
 The processor receives your voice and none of the project's data, and declares that it keeps no audio. The panel says before you record whether the task keeps your voice: by default only the text is kept; a task set to keep recordings stores each kept dictation's recording, encrypted, with your answer, where you can play it back, and exports it.
 
-## Review
+## Correction and opinions
 
-Members allowed to review open **Review** in the task panel. It shows every reader's submitted answers, shapes, masks and their region answers. **Accept** or **Reject** each one; a rejection takes a reason, which is encrypted and saved as you type, and a verdict given offline is sent when the connection returns.
+A task can add a **correction stage**. Its readers first answer each item on their own; once every reader of an item has submitted, the task's other annotators find the item in **Next item**, and the task lists **Readers' annotations to correct**. Start from one with **Use this answer** (**Start from this** for a mask), correct it, or keep it unchanged to confirm it: your annotation is the correction, and the latest correction is the task's value on the item. Readers do not correct their own items.
+
+**Opinions** in the task panel shows every reader's submitted answers, shapes, masks and their region answers, the corrections and, for tasks with several readers, the consensus, which project admins record. Nothing there is accepted or rejected.
 
 ## Further reading
 

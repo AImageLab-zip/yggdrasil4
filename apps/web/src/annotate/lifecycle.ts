@@ -1,13 +1,11 @@
 /**
  * The workspace's autosave around the page's life and the keys' (`../autosave.ts`):
- * the annotation session (answers, shapes, shapes in progress), the labelmap store and the review
- * drafts keep their work on the device when the tab is hidden or goes away and before the keys
+ * the annotation session (answers, shapes, shapes in progress) and the labelmap store keep their work on the device when the tab is hidden or goes away and before the keys
  * lock; saves waiting for a retry, and the background sync, run again when the connection comes
  * back.
  */
 import { type Keeper, useAutosave } from "../autosave.ts";
 import type { LabelmapStore } from "./labelmaps.ts";
-import type { ReviewDrafts } from "./reviews.ts";
 import type { AnnotationSession } from "./session.ts";
 import type { DraftSync } from "./sync.ts";
 
@@ -25,12 +23,11 @@ function maskKeeper(store: LabelmapStore): Keeper {
 export function useAutosaveLifecycle(
   session: AnnotationSession,
   store: LabelmapStore,
-  reviews: ReviewDrafts,
   sync: DraftSync,
   onOnline?: () => void,
 ): void {
   const [masks] = useMaskKeeper(store);
-  useAutosave([session, masks, reviews, sync], onOnline);
+  useAutosave([session, masks, sync], onOnline);
 }
 
 const keepers = new WeakMap<LabelmapStore, Keeper>();

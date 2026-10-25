@@ -118,8 +118,6 @@ async def test_migrated_revisions(lab: Lab) -> None:  # noqa: F811
     grade = await lab.annotate(
         lab.annotator.http, "grade", "patient", tree.patient, status="submitted"
     )
-    accepted = await lab.status(lab.reviewer.http, grade, "accepted")
-    assert accepted.status_code == 200, accepted.text
     other_tree = await lab.tree()
     draft = await lab.annotate(lab.other.http, "grade", "patient", other_tree.patient)
 
@@ -180,8 +178,7 @@ async def test_migrated_revisions(lab: Lab) -> None:  # noqa: F811
     assert published.status_code == 201, published.text
 
     got = (await lab.admin.get(f"{lab.url}/annotations/{grade['id']}")).json()
-    assert (got["revision"], got["task"], got["status"]) == (2, "grade@3", "accepted")
-    assert got["review"] is not None
+    assert (got["revision"], got["task"], got["status"]) == (2, "grade@3", "submitted")
     assert got["provenance"] == {
         "actor": {"kind": "user", "id": str(lab.annotator.id)},
         "method": "manual",

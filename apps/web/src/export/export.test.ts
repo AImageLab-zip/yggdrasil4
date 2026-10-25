@@ -17,7 +17,13 @@ import {
 } from "./api.ts";
 import { checkedParameters, DraftMismatch, InvalidParameters, resumeExport } from "./create.ts";
 import { decodeForm, EMPTY_FORM, parametersOf } from "./form.ts";
-import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
+import {
+  applyConsensus,
+  labelsIn,
+  matchAnnotations,
+  type ScopeWorker,
+  taskIdOf,
+} from "./inputs.ts";
 import { curlCommand } from "./LinkFields.tsx";
 import { choose, countOf, NO_FILTERS, resolve, selectionTree, unchoose } from "./selection.ts";
 
@@ -148,11 +154,11 @@ describe("labels and annotations", () => {
         payload: { epoch: 1, keyMode: "derived", sealedKey: null, ciphertext: "" },
       }) as unknown as Annotation;
     const rows = [
-      row("a1", "accepted", "ct1"),
-      row("a2", "accepted", "mr1"),
-      row("a3", "submitted", "ct1"),
-      row("a4", "accepted", "ct3", "p2"),
-      row("a5", "accepted", "ct1"),
+      row("a1", "submitted", "ct1"),
+      row("a2", "submitted", "mr1"),
+      row("a3", "draft", "ct1"),
+      row("a4", "submitted", "ct3", "p2"),
+      row("a5", "submitted", "ct1"),
     ];
     const bodies: Record<string, unknown> = {
       a1: { segments: [{ label: "tumour" }] },
@@ -172,7 +178,7 @@ describe("labels and annotations", () => {
     const { matched, leftOut } = await matchAnnotations(
       "project",
       resolved,
-      { tasks: [{ task: "mask", labels: ["tumour"] }], statuses: ["accepted"] },
+      { tasks: [{ task: "mask", labels: ["tumour"] }], statuses: ["submitted"] },
       new Map([["mask", "ygg.labelmap@1"]]),
       async () => rows,
       worker,
@@ -191,7 +197,7 @@ describe("the form", () => {
         licenceName: "CC BY 4.0",
         licenceSpdx: "CC-BY-4.0",
         tasks: { mask: ["tumour"], lesion: null },
-        statuses: ["accepted"],
+        statuses: ["submitted"],
         includeProtocol: true,
       },
       "The protocol.",
@@ -201,7 +207,7 @@ describe("the form", () => {
       formats: ["ygg-native", "tables-csv", "nifti-labelmaps"],
       names: "ids",
       tasks: [{ task: "mask", labels: ["tumour"] }, { task: "lesion" }],
-      statuses: ["accepted"],
+      statuses: ["submitted"],
       licence: { name: "CC BY 4.0", spdx: "CC-BY-4.0" },
       card: { title: "Lesions", protocol: "The protocol." },
       texts: { "0192f0c4-0040-7a51-9b3e-5c2a1f0e0040": "Tumour" },
@@ -419,5 +425,33 @@ describe("drafts being created", () => {
     expect(draftInProgress({ status: "draft", updated: at(10_000) }, now)).toBe(true);
     expect(draftInProgress({ status: "draft", updated: at(DRAFT_ACTIVE_MS + 1) }, now)).toBe(false);
     expect(draftInProgress({ status: "queued", updated: at(10_000) }, now)).toBe(false);
+  });
+});
+
+describe("final values", () => {
+  const at = (id: string, extra: Partial<Annotation>, target = "s1"): Annotation =>
+    ({
+      id,
+      task: "grade@1",
+      target: { kind: "series", id: target },
+      frame: null,
+      consensus: null,
+      correction: false,
+      modified: "2026-10-25T10:00:00Z",
+      ...extra,
+    }) as unknown as Annotation;
+
+  it("keep a consensus, else the latest correction, else the readings", () => {
+    const rows = [
+      at("r1", {}),
+      at("r2", {}),
+      at("c1", { correction: true, modified: "2026-10-25T11:00:00Z" }),
+      at("c2", { correction: true, modified: "2026-10-25T12:00:00Z" }),
+      at("r3", {}, "s2"),
+      at("k3", { consensus: "majority-vote" }, "s2"),
+      at("c3", { correction: true }, "s2"),
+      at("r4", {}, "s3"),
+    ];
+    expect(applyConsensus(rows).map((row) => row.id)).toEqual(["c2", "k3", "r4"]);
   });
 });

@@ -323,8 +323,7 @@ class Rig:
         assets: list[str] | None = None,
         author: Any = None,
     ) -> dict[str, Any]:
-        """An annotator's annotation with a real sealed payload; ``accepted`` is the admin's
-        review of the submitted one."""
+        """An annotator's annotation with a real sealed payload, of ``status``."""
         annotation = str(uuid.uuid7())
         ref = f"{task}@{VERSION}"
         payload = {"body": body}
@@ -351,17 +350,13 @@ class Rig:
                     "task": ref,
                     "type": next(t["type"] for t in TASKS if t["id"] == task),
                     "target": {"kind": kind, "id": target},
-                    "status": "submitted",
+                    "status": status,
                     "payload": {"enc": b64(sealed), "epoch": 1},
                     "assets": assets or [],
                 },
             ),
             http=http,
         )
-        if status == "accepted":
-            accepted = await self.lab.status(self.admin, created, "accepted")
-            assert accepted.status_code == 200, accepted.text
-            created = accepted.json()
         created["payload_plain"] = payload
         return created
 
@@ -644,18 +639,18 @@ def annotation_items(rig: Rig, root: bytes, annotation: dict[str, Any]) -> list[
 
 async def test_selective_export(rig: Rig) -> None:
     """Four patients, two tasks with three labels each; an export of two patients, the mask task,
-    the tumour label and accepted annotations only: the archive holds exactly those patients'
+    the tumour label and submitted annotations only: the archive holds exactly those patients'
     originals and the matching annotations with their masks, and its manifest says so."""
     lab = rig.lab
     world = [await patient_with(rig, f"P-00{n}") for n in range(1, 5)]
     for item in world:
-        for label, status in (("tumour", "accepted"), ("edema", "accepted"), ("cyst", "submitted")):
+        for label, status in (("tumour", "submitted"), ("edema", "submitted"), ("cyst", "draft")):
             item.annotations.append(
                 await rig.annotate("lesion", "series", item.series, {"label": label}, status=status)
             )
-        await mask(rig, item, "tumour", "accepted", lab.annotator)
-        await mask(rig, item, "edema", "accepted", lab.other)
-        await mask(rig, item, "tumour", "submitted", lab.reviewer)
+        await mask(rig, item, "tumour", "submitted", lab.annotator)
+        await mask(rig, item, "edema", "submitted", lab.other)
+        await mask(rig, item, "tumour", "draft", lab.third)
 
     # The admin's client filters by task, label and status (labels live in encrypted bodies).
     chosen = world[:2]
@@ -664,7 +659,7 @@ async def test_selective_export(rig: Rig) -> None:
         for item in chosen
         for a in item.annotations
         if a["task"] == f"mask@{VERSION}"
-        and a["status"] == "accepted"
+        and a["status"] == "submitted"
         and a["payload_plain"]["body"]["segments"][0]["label"] == "tumour"
     ]
     assert len(selected) == 2
@@ -675,7 +670,7 @@ async def test_selective_export(rig: Rig) -> None:
         "formats": ["ygg-native"],
         "names": "pseudonyms",
         "tasks": [{"task": "mask", "labels": ["tumour"]}],
-        "statuses": ["accepted"],
+        "statuses": ["submitted"],
         "licence": {"name": "Creative Commons Attribution 4.0", "spdx": "CC-BY-4.0"},
         "card": {"title": "Selective test", "protocol": "Outline every tumour."},
     }
@@ -754,7 +749,7 @@ async def test_selective_export(rig: Rig) -> None:
     assert document["target"]["source"] == "data/P-001/baseline/T1 axial"
     assert document["target"]["id"] == f"urn:uuid:{world[0].series}"
     assert document["creator"] == {"id": f"urn:uuid:{lab.annotator.id}", "type": "Person"}
-    assert (document["status"], document["revision"]) == ("accepted", annotation["revision"])
+    assert (document["status"], document["revision"]) == ("submitted", annotation["revision"])
     assert document["provenance"] == annotation["provenance"]
     assert document["assets"] == [{"id": mask_id, "path": f"annotations/assets/{mask_id}.nii.gz"}]
 
@@ -774,7 +769,7 @@ async def test_selective_export(rig: Rig) -> None:
     tasks = card["annotationProtocol"]["tasks"]
     assert [(t["task"], t["annotations"]) for t in tasks] == [("mask", 2)]
     assert tasks[0]["labels"] == [{"id": "tumour", "name": "Tumour"}]
-    assert card["annotationProtocol"]["statuses"] == ["accepted"]
+    assert card["annotationProtocol"]["statuses"] == ["submitted"]
     assert card["annotationProtocol"]["text"] == "Outline every tumour."
     assert card["licence"]["spdx"] == "CC-BY-4.0"
     assert card["attribution"] == "Yggdrasil by AImageLab"
@@ -802,7 +797,7 @@ async def test_parts_recovery_after_a_lost_lease(
     part_limits(export_part_max_entries=16)
     world = [await patient_with(rig, f"R-{n}", assets=7) for n in range(2)]
     for item in world:
-        await mask(rig, item, "tumour", "accepted", rig.lab.annotator)
+        await mask(rig, item, "tumour", "submitted", rig.lab.annotator)
     root = await rig.root()
     items = [i for item in world for i in entity_items(rig, root, item)]
     items += [i for item in world for a in item.annotations for i in annotation_items(rig, root, a)]

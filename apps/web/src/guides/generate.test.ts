@@ -222,7 +222,7 @@ describe("generated tours", () => {
   it("tell readers where their work stands, and how answers are submitted", () => {
     const auto = readable(workspaceTour({ ...options, manifest: brain }));
     expect(auto.find((line) => line.startsWith("sync-state"))).toContain(
-      "submitted for review once it is complete",
+      "submitted once it is complete",
     );
     const explicit = { ...brain, settings: { submission: "explicit" as const } };
     const lines = readable(workspaceTour({ ...options, manifest: explicit }));

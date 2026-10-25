@@ -1765,7 +1765,8 @@ class _Export:
             if definition.get("level") in ("patient", "study", "series", "asset", "region"):
                 entry["level"] = definition["level"]
             entry["readers"] = int(definition.get("readers", 1))
-            entry["review"] = str(definition.get("review", "none"))
+            if definition.get("correction") is True:
+                entry["correction"] = True
             config = definition.get("config") or {}
             if isinstance(config.get("unit"), str):
                 entry["unit"] = config["unit"]

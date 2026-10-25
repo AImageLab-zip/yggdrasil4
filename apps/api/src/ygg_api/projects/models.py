@@ -134,7 +134,6 @@ class Membership(TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(32))
     state: Mapped[MembershipState] = mapped_column(enum_column(MembershipState))
     can_upload: Mapped[bool] = mapped_column(default=False)
-    reviewer: Mapped[bool] = mapped_column(default=False)
     can_run_processors: Mapped[bool] = mapped_column(default=False)
     site_id: Mapped[uuid.UUID | None]
     """Limits the member to one site; admins see every site whatever this says."""

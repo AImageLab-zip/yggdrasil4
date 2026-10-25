@@ -26,7 +26,7 @@ The upload screen shows what was removed from each file before you confirm. Pati
 - Your own keys are generated in your browser at your first sign-in, and that browser becomes a trusted device. The server keeps them only inside an encrypted bundle that a trusted device or your passkey opens.
 - Signing in takes an email code and nothing else; unlocking data takes a trusted device or a passkey. A new browser is approved from a trusted one: you compare a 6-digit code on both screens. A stolen mailbox gives an attacker an empty account.
 - If you lose every trusted device and passkey, you start over with new keys. Your project admins share each project with them only after comparing a safety code with you, and your other sessions and your email address are told that your keys were replaced.
-- In the browser, private keys live in one isolated worker, and decrypted data stays in memory: it is never written to disk caches or browser storage unencrypted. Work in progress that autosaves on the device (answers, shapes, mask strokes, review reasons) is encrypted under the project key first.
+- In the browser, private keys live in one isolated worker, and decrypted data stays in memory: it is never written to disk caches or browser storage unencrypted. Work in progress that autosaves on the device (answers, shapes, mask strokes) is encrypted under the project key first.
 - All primitives come from audited libraries (libsodium, WebCrypto, HPKE as in RFC 9180). The container format, YGG1, is [published with test vectors](/docs/specs/).
 
 ## Membership is signed
@@ -35,11 +35,11 @@ Project admins sign every change to a project's membership, keys, manifest and p
 
 ## Answers are signed by their authors
 
-Every member signs each answer they save with their own key, in the browser, over the answer's encrypted content and what it is about. The project's members all hold the project key, so the signature is what tells who wrote an answer: review and exports check it against the signed membership log. An answer whose signature is missing or does not match the member the server names is shown as **Author not verified**, cannot be accepted, and is left out of exports. A member who starts over or leaves keeps their earlier answers verified: their old key still counts for what was written before it was replaced. A review's verdict (accepted or rejected) is not signed.
+Every member signs each answer they save with their own key, in the browser, over the answer's encrypted content and what it is about. The project's members all hold the project key, so the signature is what tells who wrote an answer: browsers and exports check it against the signed membership log. An answer whose signature is missing or does not match the member the server names is shown as **Author not verified** and is left out of consensus, corrections and exports. A member who starts over or leaves keeps their earlier answers verified: their old key still counts for what was written before it was replaced.
 
 ## Processors get the least access that works
 
-An external processor receives only the keys of its job's inputs, sealed to its own public key; the browser that starts a job grants only inputs it verified to lie inside the job's target. A project admin can instead grant a processor the whole project key; every member then sees a badge saying so. Processor results arrive as proposals for people to review, unless a task is set to accept them.
+An external processor receives only the keys of its job's inputs, sealed to its own public key; the browser that starts a job grants only inputs it verified to lie inside the job's target. A project admin can instead grant a processor the whole project key; every member then sees a badge saying so. Processor results arrive as proposals for people to correct, unless a task is set to take them as they are.
 
 A processor is given the project's **root** (the hash that starts its signed history) by the admin, out of band: it refuses any other history, and the keys granted to it open only under the real one. Everything it writes is signed with its registered key, and members' browsers check that signature before showing or accepting a result. See the [processor SDK quickstart](/docs/processor-sdk/).
 
@@ -54,7 +54,7 @@ The server needs some plaintext to route data, enforce permissions and report us
 - accounts: email addresses, sign-in times and devices;
 - projects: title, public summary, members and their roles, quotas, the manifest;
 - data: how many patients, studies, series and files there are, their sizes, modality types, upload times and site;
-- annotations: who annotated what and when, task progress and review status, but not the content.
+- annotations: who annotated what and when, task progress and status, but not the content.
 
 Clinical values, pseudonyms, descriptions, images, annotation content and processor logs are encrypted.
 

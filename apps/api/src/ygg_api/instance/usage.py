@@ -609,7 +609,6 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
             state=membership.state,
             flags=MemberFlags(
                 can_upload=membership.can_upload,
-                reviewer=membership.reviewer,
                 can_run_processors=membership.can_run_processors,
             ),
             site_id=membership.site_id,

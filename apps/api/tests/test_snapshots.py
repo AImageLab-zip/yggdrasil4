@@ -17,10 +17,12 @@ from test_exports import Bench, bench  # noqa: F401
 from test_members import Member
 from test_projects import problem_type
 
+from ygg_api.annotations.models import RevisionStatus
 from ygg_api.exports.expiry import delete_stale_drafts
 from ygg_api.instance.retention import purge_tombstones
 from ygg_api.settings import Settings
 from ygg_api.snapshots.models import Snapshot
+from ygg_api.snapshots.models import SnapshotEntry as StoredEntry
 from yggdrasil_processor.crypto import (
     SnapshotEntry,
     SnapshotStatement,
@@ -135,7 +137,7 @@ async def test_snapshots_are_for_admins_only(bench: Bench, sign_in: SignIn) -> N
     draft = await new_draft(bench)
     viewer = await bench.ring.join(sign_in, role="viewer")
     stranger, _ = await sign_in(f"stranger-{uuid.uuid4().hex[:8]}@example.org")
-    members: list[Member] = [bench.lab.annotator, bench.lab.reviewer, viewer]
+    members: list[Member] = [bench.lab.annotator, bench.lab.third, viewer]
     path = f"/snapshots/{draft['id']}"
     calls: list[tuple[str, str, Any]] = [
         ("get", "/snapshots", None),
@@ -250,8 +252,6 @@ async def test_a_snapshot_keeps_its_revisions(bench: Bench) -> None:  # noqa: F8
     entries, mask, grade = await contents(bench)
     submitted = await bench.lab.status(bench.admin, grade, "submitted")
     assert submitted.status_code == 200, submitted.text
-    accepted = await bench.lab.status(bench.admin, grade, "accepted")
-    assert accepted.status_code == 200, accepted.text
     snapshot = await sealed(bench, entries)
     snapshot_url = f"/snapshots/{snapshot['id']}"
 
@@ -259,8 +259,8 @@ async def test_a_snapshot_keeps_its_revisions(bench: Bench) -> None:  # noqa: F8
     revised = await bench.lab.revise(bench.admin, mask)
     assert revised.status_code == 201, revised.text
     later = await bench.admin.get(f"{bench.url}/annotations/{grade['id']}")
-    rejected = await bench.lab.status(bench.admin, later.json(), "rejected")
-    assert rejected.status_code == 200, rejected.text
+    drafted = await bench.lab.revise(bench.admin, later.json(), status="draft")
+    assert drafted.json()["status"] == "draft", drafted.text
 
     listed = await all_pages(bench, f"{snapshot_url}/entries")
     assert sorted((e["kind"], e["id"], e["revision"]) for e in listed) == sorted(
@@ -268,12 +268,25 @@ async def test_a_snapshot_keeps_its_revisions(bench: Bench) -> None:  # noqa: F8
     )
     by_id = {e["id"]: e for e in listed}
     assert (by_id[mask["id"]]["task"], by_id[mask["id"]]["status"]) == ("mask", "draft")
-    assert (by_id[grade["id"]]["task"], by_id[grade["id"]]["status"]) == ("grade", "accepted")
+    assert (by_id[grade["id"]]["task"], by_id[grade["id"]]["status"]) == ("grade", "submitted")
     assert by_id[entries[0]["id"]]["task"] is None
     annotations = {a["id"]: a for a in await all_pages(bench, f"{snapshot_url}/annotations")}
     assert annotations[mask["id"]]["revision"] == 1
     assert annotations[mask["id"]]["payload"] == mask["payload"]
-    assert annotations[grade["id"]]["status"] == "accepted"
+    assert annotations[grade["id"]]["status"] == "submitted"
+    # A snapshot made while annotations were reviewed lists what it recorded; its annotations
+    # read an acceptance as submitted.
+    async with bench.sessionmaker() as db:
+        await db.execute(
+            update(StoredEntry)
+            .where(StoredEntry.object_id == uuid.UUID(grade["id"]))
+            .values(status=RevisionStatus.ACCEPTED)
+        )
+        await db.commit()
+    listed = await all_pages(bench, f"{snapshot_url}/entries")
+    assert {e["id"]: e["status"] for e in listed}[grade["id"]] == "accepted"
+    annotations = {a["id"]: a for a in await all_pages(bench, f"{snapshot_url}/annotations")}
+    assert annotations[grade["id"]]["status"] == "submitted"
     listing = (await bench.admin.get(f"{bench.url}/snapshots")).json()["items"]
     assert snapshot["id"] in {s["id"] for s in listing}
 
@@ -315,7 +328,7 @@ async def test_a_snapshot_keeps_its_revisions(bench: Bench) -> None:  # noqa: F8
     assert page.status_code == 200, page.text
     envelopes = {o["envelope"]["id"]: o["envelope"] for o in page.json()["objects"]}
     assert envelopes[mask["id"]]["revision"] == 1
-    assert envelopes[grade["id"]]["status"] == "accepted"
+    assert envelopes[grade["id"]]["status"] == "submitted"
 
     # Other projects' snapshots and drafts cannot be exported.
     draft = await new_draft(bench)

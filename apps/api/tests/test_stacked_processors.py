@@ -59,14 +59,13 @@ async def stacked(bench: Bench) -> Proc:  # noqa: F811
     return await bench.register("stacked", STACKED)
 
 
-async def accepted(lab: Lab, task: str, series: str) -> dict[str, Any]:  # noqa: F811
-    """A member's annotation of ``task`` on ``series``, submitted and accepted."""
+async def submitted(lab: Lab, task: str, series: str) -> dict[str, Any]:  # noqa: F811
+    """A member's annotation of ``task`` on ``series``, submitted: what a descriptor's default
+    `accepted` counts since review gave way to correction."""
     draft = await lab.annotate(lab.annotator.http, task, "series", series, version=VERSION)
-    submitted = await lab.status(lab.annotator.http, draft, "submitted")
-    assert submitted.status_code == 200, submitted.text
-    review = await lab.status(lab.admin, submitted.json(), "accepted")
-    assert review.status_code == 200, review.text
-    result: dict[str, Any] = review.json()
+    response = await lab.status(lab.annotator.http, draft, "submitted")
+    assert response.status_code == 200, response.text
+    result: dict[str, Any] = response.json()
     return result
 
 
@@ -117,13 +116,13 @@ def test_input_bindings_are_checked() -> None:
 async def test_bound_inputs_read_only_their_task(bench: Bench) -> None:  # noqa: F811
     proc = await stacked(bench)
     series, assets = await bench.series_with_assets(1)
-    # An accepted annotation of another task of the same type does not count.
-    other = await accepted(bench.lab, "second", series)
+    # A submitted annotation of another task of the same type does not count.
+    other = await submitted(bench.lab, "second", series)
     lacking = await bench.create(bench.job(proc, [series], [series, *assets, other["id"]]))
     assert (lacking.status_code, problem_type(lacking)) == (422, "missing-annotation")
     assert "of task 'finding'" in lacking.json()["detail"]
 
-    finding = await accepted(bench.lab, "finding", series)
+    finding = await submitted(bench.lab, "finding", series)
     extra = await bench.create(bench.job(proc, [series], [series, *assets, other["id"]]))
     assert (extra.status_code, problem_type(extra)) == (422, "grants-missing")
     widened = await bench.create(
@@ -143,24 +142,21 @@ async def test_ready_targets(bench: Bench) -> None:  # noqa: F811
     first, _ = await bench.series_with_assets(1)
     second, second_assets = await bench.series_with_assets(1)
     third, _ = await bench.series_with_assets(1)
-    # Nothing is ready before the bound task's annotations are accepted.
+    # Nothing is ready before the bound task's annotations are submitted: a draft does not count.
     assert await ready(bench, proc) == []
-    draft = await bench.lab.annotate(
-        bench.lab.annotator.http, "finding", "series", first, version=VERSION
-    )
-    await bench.lab.status(bench.lab.annotator.http, draft, "submitted")
-    await accepted(bench.lab, "second", first)
+    await bench.lab.annotate(bench.lab.annotator.http, "finding", "series", first, version=VERSION)
+    await submitted(bench.lab, "second", first)
     assert await ready(bench, proc) == []
 
-    await accepted(bench.lab, "finding", second)
-    found = await accepted(bench.lab, "finding", third)
+    await submitted(bench.lab, "finding", second)
+    found = await submitted(bench.lab, "finding", third)
     assert await ready(bench, proc) == sorted([second, third])
     assert await ready(bench, proc, limit=1) == [min(second, third)]
     paged = await bench.admin.get(f"{bench.url}/processors/{proc.id}/ready", params={"limit": 1})
     assert paged.json()["next"] == min(second, third)
     assert await ready(bench, proc, after=min(second, third)) == [max(second, third)]
 
-    # A processor's result counts like a member's (an autoAccept task's is accepted at once),
+    # A processor's result counts like a member's (an autoAccept task's is submitted at once),
     # but never the processor's own: it is not started again by what it wrote.
     async with bench.sessionmaker() as db:
         await db.execute(
@@ -197,10 +193,10 @@ async def test_ready_targets(bench: Bench) -> None:  # noqa: F811
 
 
 async def ids(bench: Bench, series: str) -> list[str]:  # noqa: F811
-    """The accepted `finding` annotations on ``series``."""
+    """The submitted `finding` annotations on ``series``."""
     listed = await bench.admin.get(f"{bench.url}/annotations", params={"seriesId": series})
     return [
         a["id"]
         for a in listed.json()["items"]
-        if a["task"].split("@")[0] == "finding" and a["status"] == "accepted"
+        if a["task"].split("@")[0] == "finding" and a["status"] == "submitted"
     ]

@@ -20,21 +20,19 @@ from ygg_api.instance import purge, retention
 from ygg_api.projects.models import Project
 
 
-async def accepted_labelmap(lab: Lab) -> tuple[str, str, str]:  # noqa: F811
-    """A series, the labelmap asset the annotator saved and the accepted annotation naming it."""
+async def submitted_labelmap(lab: Lab) -> tuple[str, str, str]:  # noqa: F811
+    """A series, the labelmap asset the annotator saved and the submitted annotation naming it."""
     tree = await lab.tree()
     series = tree.series[0]
     mask = await lab.asset(series, role="derived", http=lab.annotator.http)
     labelmap = await lab.annotate(
         lab.annotator.http, "mask", "series", series, assets=[mask], status="submitted"
     )
-    accepted = await lab.status(lab.reviewer.http, labelmap, "accepted")
-    assert accepted.json()["status"] == "accepted", accepted.text
     return series, mask, labelmap["id"]
 
 
 async def test_a_derived_asset_an_annotation_references_cannot_be_deleted(lab: Lab) -> None:  # noqa: F811
-    _, mask, annotation = await accepted_labelmap(lab)
+    _, mask, annotation = await submitted_labelmap(lab)
 
     # Once, another annotator's DELETE answered 204 and the download then failed.
     for http in (lab.other.http, lab.annotator.http, lab.admin):
@@ -42,7 +40,7 @@ async def test_a_derived_asset_an_annotation_references_cannot_be_deleted(lab: L
         assert (response.status_code, problem_type(response)) == (409, "asset-in-use")
 
     fetched = (await lab.admin.get(f"{lab.url}/annotations/{annotation}")).json()
-    assert (fetched["status"], fetched["assets"]) == ("accepted", [mask])
+    assert (fetched["status"], fetched["assets"]) == ("submitted", [mask])
     downloads = await lab.other.http.post(f"{lab.url}/assets/downloads", json={"ids": [mask]})
     assert downloads.status_code == 200, downloads.text
 
@@ -68,8 +66,8 @@ async def test_only_its_creator_or_an_admin_deletes_a_derived_asset(lab: Lab) ->
 
     stranger = await lab.other.http.delete(f"{lab.url}/assets/{first}")
     assert (stranger.status_code, problem_type(stranger)) == (403, "forbidden")
-    reviewer = await lab.reviewer.http.delete(f"{lab.url}/assets/{first}")
-    assert (reviewer.status_code, problem_type(reviewer)) == (403, "forbidden")
+    third = await lab.third.http.delete(f"{lab.url}/assets/{first}")
+    assert (third.status_code, problem_type(third)) == (403, "forbidden")
     assert (await lab.annotator.http.delete(f"{lab.url}/assets/{first}")).status_code == 204
     assert (await lab.admin.delete(f"{lab.url}/assets/{second}")).status_code == 204
 
@@ -78,7 +76,7 @@ async def test_retention_keeps_a_referenced_asset(
     lab: Lab,  # noqa: F811
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
-    _, mask, _ = await accepted_labelmap(lab)
+    _, mask, _ = await submitted_labelmap(lab)
     # A tombstone from before deletes were checked (or any other path): retention must not
     # delete the row a live revision names.
     long_ago = datetime.now(UTC) - timedelta(days=400)

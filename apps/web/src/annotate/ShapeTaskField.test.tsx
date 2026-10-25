@@ -14,7 +14,6 @@ import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { LeaveHooks } from "./leave.ts";
-import { testReviews } from "./reviews.ts";
 import { AnnotationSession, type Backend, SaveError } from "./session.ts";
 import { useWorkspaceShapes } from "./shapes.ts";
 import type { Section } from "./tasks.ts";
@@ -123,9 +122,9 @@ function renderShapes(
   undo: UndoStack,
   {
     annotations = [],
-    review = false,
+    opinions = false,
     items = tasks,
-  }: { annotations?: OpenedAnnotation[]; review?: boolean; items?: Task[] } = {},
+  }: { annotations?: OpenedAnnotation[]; opinions?: boolean; items?: Task[] } = {},
 ) {
   const manifest = { manifestVersion: 1, modalities: [], tasks: items } as never;
   const section: Section = {
@@ -142,7 +141,7 @@ function renderShapes(
       registry,
       annotations,
       userId: READER,
-      review,
+      opinions,
       canWrite: true,
       seriesId,
       image: undefined,
@@ -160,15 +159,12 @@ function renderShapes(
         session={session}
         registry={registry}
         context={{ items, path: { series: seriesId }, answer: () => undefined }}
-        mine={new Map()}
+        userId={READER}
         canWrite
         active={undefined}
         onActivate={() => {}}
         onChange={() => {}}
         onSubmitted={() => {}}
-        canReview={false}
-        onVerdict={async () => "sent" as const}
-        reviews={testReviews()}
         taskName={(task) => String(task.name)}
         shapes={shapes}
         labelmaps={noLabelmaps(session)}
@@ -424,7 +420,7 @@ describe("others' shapes", () => {
       payload: { body: { label: "centre" }, selector: point(x) },
     }) as never;
 
-  it("show submitted work to reviewers only, never others' drafts, and never as editable", () => {
+  it("show submitted work in opinions mode only, never others' drafts, and never as editable", () => {
     const other = uuidv7();
     const annotations = [
       saved(other, "submitted", 1),
@@ -439,14 +435,14 @@ describe("others' shapes", () => {
     ]);
     expect(annotating.layer.current?.tool).toBeNull();
     cleanup();
-    const reviewing = renderShapes(session, new UndoStack(), { annotations, review: true });
+    const reviewing = renderShapes(session, new UndoStack(), { annotations, opinions: true });
     const shapes = reviewing.layer.current?.shapes ?? [];
     expect(shapes.map((shape) => [shape.selector, shape.own, shape.editable])).toEqual([
       [point(1), false, false],
       [point(3), true, false],
     ]);
     expect(shapes[0]?.color).toBe("#E5484D");
-    // Review mode draws nothing.
+    // Opinions mode draws nothing.
     expect(reviewing.layer.current?.series).toBeNull();
     session.dispose();
   });

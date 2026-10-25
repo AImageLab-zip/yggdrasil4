@@ -66,8 +66,6 @@ export interface SlotInfo {
 export type ConflictReason =
   /** Another tab or device saved a newer revision, or created this annotation first. */
   | "changed"
-  /** A reviewer accepted it: it is final. */
-  | "accepted"
   /** It was deleted elsewhere. */
   | "deleted";
 
@@ -349,11 +347,9 @@ export const DEFAULT_TIMING: SessionTiming = {
   maxRetryMs: 60_000,
 };
 
-const FINAL: ReadonlySet<AnnotationStatus> = new Set(["accepted"]);
-
-/** Whether the reader may change a slot's value: not accepted, and no conflict to settle. */
+/** Whether the reader may change a slot's value: no conflict to settle. */
 export function editable(state: SlotState): boolean {
-  return !(state.server && FINAL.has(state.server.status)) && state.conflict === undefined;
+  return state.conflict === undefined;
 }
 
 /** Whether a slot holds only a draft of the reader's (on the device or the server). */
@@ -584,10 +580,9 @@ export class AnnotationSession {
       recovered: true,
       ...(draft.derivedFrom && { derivedFrom: draft.derivedFrom }),
     };
-    if (mineBase && !(server && FINAL.has(server.status))) return { ...recovered, id: draft.id };
+    if (mineBase) return { ...recovered, id: draft.id };
     // The server moved on since the draft was made.
-    const reason: ConflictReason =
-      server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
+    const reason: ConflictReason = server === null ? "deleted" : "changed";
     return { ...recovered, id: draft.id, conflict: { reason, server } };
   }
 
@@ -769,12 +764,9 @@ export class AnnotationSession {
     else this.complete.delete(key);
   }
 
-  /** Whether the auto mode submits slot `key` when it saves: complete, and not rejected as is. */
+  /** Whether the auto mode submits slot `key` when it saves: complete. */
   autoSubmits(key: string): boolean {
-    const state = this.slots.get(key);
-    if (!this.auto || !state || !this.complete.has(key)) return false;
-    // A rejected answer is resubmitted once the reader changed it, never as it stands.
-    return state.dirty || state.server?.status !== "rejected";
+    return this.auto && this.slots.has(key) && this.complete.has(key);
   }
 
   /**
@@ -804,8 +796,7 @@ export class AnnotationSession {
     if (!state || state.conflict || this.closed) return;
     // Decided when the write starts, on the value it sends.
     const status = requested ?? (this.autoSubmits(key) ? "submitted" : "draft");
-    const resubmit = status === "submitted" && state.server?.status === "rejected";
-    if (!state.dirty && !resubmit) return;
+    if (!state.dirty) return;
     const { value, info } = state;
     // Never the same refused request again: only a change, or the reader's retry, sends it.
     const refusal = this.refusals.get(key);
@@ -824,7 +815,7 @@ export class AnnotationSession {
       let server: ServerAnnotation | null;
       let id = state.id;
       if (!isPayload(value)) {
-        if (state.server && !FINAL.has(state.server.status)) {
+        if (state.server) {
           await this.backend.remove(state.server);
           // The server tombstoned the region answers on it.
           this.dropRegions(state.server.id);
@@ -940,8 +931,7 @@ export class AnnotationSession {
       void this.saveLocal(key);
       return;
     }
-    const reason: ConflictReason =
-      server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
+    const reason: ConflictReason = server === null ? "deleted" : "changed";
     this.refusals.delete(key);
     this.set(key, {
       ...state,
@@ -956,8 +946,8 @@ export class AnnotationSession {
   resolve(key: string, choice: "mine" | "theirs"): void {
     const state = this.slots.get(key);
     if (!state?.conflict) return;
-    const { server, reason } = state.conflict;
-    if (choice === "mine" && reason !== "accepted") {
+    const { server } = state.conflict;
+    if (choice === "mine") {
       const id = server?.id ?? uuidv7();
       // Deleted elsewhere: the reader's shape comes back as a new annotation, and its region
       // answers (tombstoned with the old one on the server) move to it.
@@ -991,14 +981,14 @@ export class AnnotationSession {
 
   /**
    * Submits the slots' answers: unsaved values are written as submitted revisions, saved drafts
-   * are submitted, rejected annotations are resubmitted. Unanswered slots are skipped. Throws the
+   * are submitted. Unanswered slots are skipped. Throws the
    * first failure; slots in conflict are left for the reader.
    */
   async submit(keys: readonly string[]): Promise<void> {
     for (const key of keys) {
       const state = this.slots.get(key);
       if (!state || state.conflict || state.value === undefined) continue;
-      if (state.dirty || state.server?.status === "rejected") {
+      if (state.dirty) {
         await this.saveServer(key, "submitted");
         const after = this.slots.get(key);
         if (after?.error) throw new SaveError(after.error, `saving ${key} failed`);
@@ -1200,8 +1190,7 @@ export class AnnotationSession {
     const state = this.slots.get(key);
     if (!state || state.conflict) return;
     const { server } = state;
-    const reason: ConflictReason =
-      server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
+    const reason: ConflictReason = server === null ? "deleted" : "changed";
     this.set(key, { ...state, conflict: { reason, server } });
   }
 

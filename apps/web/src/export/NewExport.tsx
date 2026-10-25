@@ -97,13 +97,7 @@ import {
   unchoose,
 } from "./selection.ts";
 
-const STATUSES: readonly AnnotationStatus[] = [
-  "accepted",
-  "submitted",
-  "proposal",
-  "rejected",
-  "draft",
-];
+const STATUSES: readonly AnnotationStatus[] = ["submitted", "proposal", "draft"];
 
 const messages = defineMessages({
   title: { id: "export.new.title", defaultMessage: "New export" },
@@ -163,17 +157,15 @@ const messages = defineMessages({
   noTasks: { id: "export.new.noTasks", defaultMessage: "The manifest has no tasks." },
   labels: { id: "export.new.labels", defaultMessage: "Labels" },
   statuses: { id: "export.new.statuses", defaultMessage: "Statuses" },
-  acceptedOnly: { id: "export.new.acceptedOnly", defaultMessage: "Accepted only" },
+  submittedOnly: { id: "export.new.submittedOnly", defaultMessage: "Submitted only" },
   archived: {
     id: "export.new.archived",
     defaultMessage:
       "Also archived annotations of these tasks (kept when a manifest edit took what they used)",
   },
   allStatuses: { id: "export.new.allStatuses", defaultMessage: "Every status" },
-  accepted: { id: "export.status.accepted", defaultMessage: "Accepted" },
   submitted: { id: "export.status.submitted", defaultMessage: "Submitted" },
   proposal: { id: "export.status.proposal", defaultMessage: "Proposal" },
-  rejected: { id: "export.status.rejected", defaultMessage: "Rejected" },
   draft: { id: "export.status.draft", defaultMessage: "Draft" },
   options: { id: "export.new.options", defaultMessage: "Options" },
   formats: { id: "export.new.formats", defaultMessage: "Formats" },
@@ -704,10 +696,10 @@ function AnnotationChoices({
         </Checkbox>
         <div className="flex flex-wrap gap-2">
           <Button
-            onPress={() => update({ statuses: ["accepted"] })}
-            data-guide="export-accepted-only"
+            onPress={() => update({ statuses: ["submitted"] })}
+            data-guide="export-submitted-only"
           >
-            <FormattedMessage {...messages.acceptedOnly} />
+            <FormattedMessage {...messages.submittedOnly} />
           </Button>
           <Button variant="ghost" onPress={() => update({ statuses: null })}>
             <FormattedMessage {...messages.allStatuses} />

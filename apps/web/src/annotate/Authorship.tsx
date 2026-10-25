@@ -1,7 +1,7 @@
 /**
  * Annotation signatures on screen (YGG1 1.7 §6.5): a member's annotation whose current
  * revision is not signed by who the server says wrote it shows "Author not verified", with why.
- * Review never accepts one and exports leave it out.
+ * Consensus, corrections and exports leave it out.
  */
 import { Badge } from "@yggdrasil/ui";
 import { defineMessages, useIntl } from "react-intl";
@@ -21,9 +21,9 @@ const messages = defineMessages({
     id: "authorship.notTheWriter",
     defaultMessage: "This revision is signed by another member than the one shown as its author.",
   },
-  noAccept: {
-    id: "authorship.noAccept",
-    defaultMessage: "It cannot be accepted.",
+  excluded: {
+    id: "authorship.excluded",
+    defaultMessage: "Consensus, corrections and exports leave it out.",
   },
   earlierKey: { id: "authorship.earlierKey", defaultMessage: "Signed with an earlier key" },
   earlierKeyText: {
@@ -57,8 +57,8 @@ export function AuthorBadge({ item }: { item: OpenedAnnotation }) {
   );
 }
 
-/** Why an annotation's author is not verified, and that review cannot accept it. */
-export function AuthorProblem({ item, review }: { item: OpenedAnnotation; review?: boolean }) {
+/** Why an annotation's author is not verified, and what leaves it out. */
+export function AuthorProblem({ item }: { item: OpenedAnnotation }) {
   const intl = useIntl();
   const authorship = item.authorship;
   if (!authorship || authorship.verified) return null;
@@ -71,7 +71,7 @@ export function AuthorProblem({ item, review }: { item: OpenedAnnotation; review
   return (
     <p className="text-sm text-error-fg" data-guide="annotation-author-problem">
       {intl.formatMessage(why)}
-      {review && ` ${intl.formatMessage(messages.noAccept)}`}
+      {` ${intl.formatMessage(messages.excluded)}`}
     </p>
   );
 }

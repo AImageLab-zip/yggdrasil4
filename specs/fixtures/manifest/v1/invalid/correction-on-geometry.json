@@ -1,0 +1,134 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "cbct",
+      "plugin": "ygg.volume@1",
+      "name": "CBCT",
+      "formats": ["dicom"],
+      "deid": {
+        "profile": "ps3.15-basic",
+        "options": ["retain-patient-chars"]
+      },
+      "layout": "mpr"
+    }
+  ],
+  "structure": {
+    "timepoints": [
+      {
+        "id": "pre-op",
+        "name": "Pre-operative"
+      },
+      {
+        "id": "post-op",
+        "name": "Post-operative"
+      }
+    ],
+    "requiredSeries": [
+      {
+        "modality": "cbct"
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "canal-seg",
+      "name": "Inferior alveolar canals",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "cbct",
+      "config": {
+        "labels": [
+          {
+            "id": "canal-left",
+            "name": "Left canal",
+            "color": "#E5484D"
+          },
+          {
+            "id": "canal-right",
+            "name": "Right canal",
+            "color": "#0091FF"
+          }
+        ]
+      },
+      "required": true,
+      "split": {
+        "design": "balanced",
+        "seed": 7
+      },
+      "readers": 2,
+      "assignment": "assigned",
+      "correction": true
+    },
+    {
+      "id": "landmarks",
+      "name": "Mental foramina",
+      "type": "ygg.geometry.point@1",
+      "level": "series",
+      "modality": "cbct",
+      "config": {
+        "labels": [
+          {
+            "id": "foramen-left",
+            "name": "Left mental foramen",
+            "color": "#E5484D"
+          },
+          {
+            "id": "foramen-right",
+            "name": "Right mental foramen",
+            "color": "#0091FF"
+          }
+        ]
+      },
+      "split": {
+        "design": "overlap",
+        "overlap": 20
+      },
+      "correction": true
+    },
+    {
+      "id": "quality",
+      "name": "Image quality",
+      "type": "ygg.classification.ordinal@1",
+      "level": "series",
+      "modality": "cbct",
+      "config": {
+        "scale": [
+          {
+            "id": "1",
+            "name": "Non-diagnostic"
+          },
+          {
+            "id": "2",
+            "name": "Poor"
+          },
+          {
+            "id": "3",
+            "name": "Adequate"
+          },
+          {
+            "id": "4",
+            "name": "Good"
+          },
+          {
+            "id": "5",
+            "name": "Excellent"
+          }
+        ]
+      },
+      "required": true,
+      "split": {
+        "design": "balanced"
+      },
+      "correction": true,
+      "readers": 2
+    },
+    {
+      "id": "foramen-visible",
+      "name": "Foramen clearly visible",
+      "type": "ygg.classification.boolean@1",
+      "level": "region",
+      "regionOf": "landmarks"
+    }
+  ]
+}

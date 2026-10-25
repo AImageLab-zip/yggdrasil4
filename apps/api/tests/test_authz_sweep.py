@@ -11,7 +11,7 @@ past it (any answer but those refusals; most then fail validation or find no suc
 The project gates are swept again in every other project status, where a member's role may
 allow what the status refuses (409 `project-status`), and among the callers is a member scoped
 to one site. A third sweep calls every project operation with the real IDs of another
-site's objects, a derived asset behind an accepted annotation among them: the site-scoped
+site's objects, a derived asset behind a submitted annotation among them: the site-scoped
 member must reach none of them and see none of their IDs, and another annotator must not be
 able to break them (review findings M7 and M10).
 
@@ -262,8 +262,7 @@ GATES: dict[str, GateSpec] = {
     "annotations_create_annotation": P.ANNOTATIONS_WRITE,
     "annotations_revise_annotation": P.ANNOTATIONS_WRITE,
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,
-    # Accepting needs annotations.review (the sample body accepts); submitting, writing.
-    "annotations_set_status": P.ANNOTATIONS_REVIEW,
+    "annotations_set_status": P.ANNOTATIONS_WRITE,
     # Task assignments: members read them; admins set them, as part of the manifest.
     "annotations_list_assignments": P.PROJECT_READ,
     # Item splits: how split tasks share their items among annotators (brought up to date first).
@@ -325,7 +324,7 @@ SAMPLE_BODIES: dict[str, Callable[[], Any]] = {
             }
         ]
     },
-    "annotations_set_status": lambda: {"status": "accepted", "revision": 1},
+    "annotations_set_status": lambda: {"status": "submitted", "revision": 1},
 }
 
 UNSAFE = frozenset({"post", "put", "patch", "delete"})
@@ -710,16 +709,14 @@ class World:
     series: str
     source: str
     mask: str
-    """A labelmap asset another annotator saved, which `accepted` references."""
-    accepted: str
-    rejected: str
-    reasons: list[str]
-    """The reviewers' reason ciphertexts (base64)."""
+    """A labelmap asset another annotator saved, which `labelmap` references."""
+    labelmap: str
+    finding: str
 
     @property
     def hidden(self) -> set[str]:
         ids = {self.patient, self.study, self.series, self.source, self.mask}
-        return ids | {self.accepted, self.rejected, *self.reasons}
+        return ids | {self.labelmap, self.finding}
 
 
 async def other_site(lab: Lab) -> World:  # noqa: F811
@@ -732,13 +729,6 @@ async def other_site(lab: Lab) -> World:  # noqa: F811
         author, "mask", "series", series, assets=[mask], status="submitted"
     )
     finding = await lab.annotate(author, "finding", "series", series, status="submitted")
-    reasons: list[str] = []
-    for annotation, verdict in ((labelmap, "accepted"), (finding, "rejected")):
-        enc = b64(os.urandom(48))
-        reason = {"enc": enc, "id": str(uuid.uuid7()), "epoch": 1}
-        reviewed = await lab.status(lab.reviewer.http, annotation, verdict, reason=reason)
-        assert reviewed.json()["status"] == verdict, reviewed.text
-        reasons.append(enc)
     return World(
         lab,
         lab.data.sites[0],
@@ -749,7 +739,6 @@ async def other_site(lab: Lab) -> World:  # noqa: F811
         mask,
         labelmap["id"],
         finding["id"],
-        reasons,
     )
 
 
@@ -784,7 +773,7 @@ WORLD_BODIES: dict[str, Callable[[World], Any]] = {
         "payload": {"enc": b64(os.urandom(64)), "epoch": 1},
         "assets": [w.mask],
     },
-    "annotations_set_status": lambda w: {"status": "rejected", "revision": 1},
+    "annotations_set_status": lambda w: {"status": "submitted", "revision": 1},
     "jobs_create_job": lambda w: {
         "processor": str(uuid.uuid7()),
         "targets": [{"kind": "series", "id": w.series}],
@@ -801,7 +790,7 @@ def world_urls(op: Operation, world: World) -> list[str]:
         "study_id": [world.study],
         "series_id": [world.series],
         "asset_id": [world.mask, world.source],
-        "annotation_id": [world.accepted, world.rejected],
+        "annotation_id": [world.labelmap, world.finding],
         "site_id": [world.site],
         "user_id": [str(world.lab.annotator.id)],
         "version": ["2"],
@@ -831,17 +820,14 @@ async def intact(sessionmaker: async_sessionmaker[AsyncSession], world: World) -
             row: EncryptedRow = await db.get_one(model, uuid.UUID(row_id))
             if row.deleted_at is not None:
                 broken.append(f"{model.__name__} {row_id} deleted")
-        for annotation_id, status in (
-            (world.accepted, AnnotationStatus.ACCEPTED),
-            (world.rejected, AnnotationStatus.REJECTED),
-        ):
+        for annotation_id in (world.labelmap, world.finding):
             annotation = await db.scalar(
                 select(Annotation).where(Annotation.id == uuid.UUID(annotation_id))
             )
             assert annotation is not None
             if (annotation.deleted_at, annotation.status, annotation.revision) != (
                 None,
-                status,
+                AnnotationStatus.SUBMITTED,
                 1,
             ):
                 broken.append(f"annotation {annotation_id} changed")
@@ -854,10 +840,10 @@ async def test_other_sites_objects_stay_out_of_reach(
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     world = await other_site(lab)
-    # The site-1 member may upload and review too: every data permission, one site.
+    # The site-1 member may upload and run processors too: every data permission, one site.
     flagged = await lab.admin.patch(
         f"{lab.url}/members/{lab.scoped.id}",
-        json={"flags": {"canUpload": True, "reviewer": True, "canRunProcessors": True}},
+        json={"flags": {"canUpload": True, "canRunProcessors": True}},
     )
     assert flagged.status_code == 200, flagged.text
     hidden = world.hidden

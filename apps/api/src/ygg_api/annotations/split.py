@@ -380,6 +380,7 @@ async def _started(
             Annotation.author_user_id.is_not(None),
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
+            Annotation.correction.is_(False),
         )
         .distinct()
     )
@@ -419,7 +420,7 @@ class ReaderLoad(ApiModel):
     items: int
     """Items the split gives the reader."""
     done: int
-    """Of those, the items with the reader's submitted or accepted annotation."""
+    """Of those, the items with the reader's submitted annotation."""
 
 
 class TaskSplitOut(ApiModel):
@@ -474,7 +475,8 @@ async def list_splits(
                 ItemAssignment.task_id == task["id"],
                 Annotation.deleted_at.is_(None),
                 Annotation.consensus.is_(None),
-                Annotation.status.in_((AnnotationStatus.SUBMITTED, AnnotationStatus.ACCEPTED)),
+                Annotation.correction.is_(False),
+                Annotation.status == AnnotationStatus.SUBMITTED,
             )
             .group_by(ItemAssignment.user_id)
         )

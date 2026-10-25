@@ -21,7 +21,7 @@ import type { ProjectIndex } from "../data/projectIndex.ts";
 import type { Project } from "../projects/data.ts";
 import type { UploadedSeries } from "../upload/run.ts";
 import { type Processor, processorsQuery, runJob, verifiedDescriptor } from "./api.ts";
-import { inputTasks, requiredInputs } from "./descriptor.ts";
+import { inputStatuses, inputTasks, requiredInputs } from "./descriptor.ts";
 import { type JobTarget, MissingAnnotation } from "./inputs.ts";
 import { initialValues, parameterForm } from "./parameters.ts";
 
@@ -57,7 +57,7 @@ export function waitingFor(
   return requiredInputs(descriptor).map((input, i) => ({
     type: input.type,
     task: tasks[i],
-    statuses: input.status ?? ["accepted"],
+    statuses: inputStatuses(input),
   }));
 }
 

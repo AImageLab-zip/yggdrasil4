@@ -9,7 +9,7 @@ Yggdrasil is an open-source platform to collect, view, annotate, process and exp
 
 - [Install with Docker Compose](/docs/install/): what an instance needs and how to run one.
 - [Privacy and security model](/docs/privacy-security/): what is encrypted, who holds the keys, and what the operator can still see.
-- [Annotating](/docs/annotate/): how work saves itself, and how tasks, shapes, masks, region tasks and reviews work.
+- [Annotating](/docs/annotate/): how work saves itself, and how tasks, shapes, masks, region tasks and corrections work.
 - [Supported formats](/docs/formats/): which files each modality takes, how they are recognised, and what to convert first.
 - [Specifications](/docs/specs/): the public contracts for manifests, annotations, plugins, processors and the YGG1 encryption format.
 - [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
@@ -27,7 +27,7 @@ Each installation of Yggdrasil belongs to one institution and holds only that in
 | --- | --- |
 | Project | A study with its own members, key, manifest and data. |
 | Manifest | The versioned JSON document that decides a project's modalities, tasks, processors and guides. |
-| Member | A person with a role in a project: admin, annotator or viewer. Annotators may also be allowed to upload or review. |
+| Member | A person with a role in a project: admin, annotator or viewer. Annotators may also be allowed to upload or run processors. |
 | Site | A contributing centre inside a project. Members can be limited to their own site's patients. |
 | Processor | An external program that claims jobs, decrypts its inputs and posts results. |
 | Export worker | A program a project trusts to decrypt and package exports: this server's, or one the project's institution runs. |

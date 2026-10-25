@@ -36,7 +36,9 @@ class Permission(StrEnum):
     """Invite, remove and change roles of members; sign log records."""
     DATA_UPLOAD = "data.upload"
     ANNOTATIONS_WRITE = "annotations.write"
-    ANNOTATIONS_REVIEW = "annotations.review"
+    ANNOTATIONS_CONSENSUS = "annotations.consensus"
+    """Record and revise a consensus of readers' annotations, an adjudicator's pick included
+    (admins; spec §6)."""
     PROCESSORS_MANAGE = "processors.manage"
     """Authorize processors."""
     JOBS_RUN = "jobs.run"
@@ -54,7 +56,6 @@ class Flag(StrEnum):
     """Per-member flags; the values are `Membership` column names."""
 
     CAN_UPLOAD = "can_upload"
-    REVIEWER = "reviewer"
     CAN_RUN_PROCESSORS = "can_run_processors"
 
 
@@ -68,7 +69,6 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
 
 FLAG_PERMISSIONS: dict[tuple[Role, Flag], Permission] = {
     (Role.ANNOTATOR, Flag.CAN_UPLOAD): Permission.DATA_UPLOAD,
-    (Role.ANNOTATOR, Flag.REVIEWER): Permission.ANNOTATIONS_REVIEW,
     (Role.ANNOTATOR, Flag.CAN_RUN_PROCESSORS): Permission.JOBS_RUN,
 }
 """What a flag adds to a role. A flag on any other role adds nothing."""
@@ -82,7 +82,7 @@ DATA_WRITES = frozenset(
     {
         Permission.DATA_UPLOAD,
         Permission.ANNOTATIONS_WRITE,
-        Permission.ANNOTATIONS_REVIEW,
+        Permission.ANNOTATIONS_CONSENSUS,
         Permission.JOBS_RUN,
     }
 )

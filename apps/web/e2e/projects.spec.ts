@@ -644,7 +644,7 @@ async function openCtSeries(page: Page): Promise<void> {
   await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
 }
 
-test("Ada annotates from her queue: autosave, reload, a closed tab's draft, submit; Bruno accepts", async ({
+test("Ada annotates from her queue: autosave, reload, a closed tab's draft, submit; Bruno sees them", async ({
   browser,
 }) => {
   test.setTimeout(180_000);
@@ -726,15 +726,15 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   );
   await context.close();
 
-  // Bruno, an admin, reviews: he accepts the finding with an encrypted reason.
-  const reviewer = await browser.newContext();
-  const bruno = await reviewer.newPage();
+  // Bruno, an admin, sees her answers in opinions mode, read-only: nobody accepts or rejects.
+  const admin = await browser.newContext();
+  const bruno = await admin.newPage();
   await signInSeeded(bruno, BRUNO);
   await openCtSeries(bruno);
   const brunoPanel = bruno.locator('[data-guide="workspace-task-panel"]');
   await brunoPanel
     .locator('[data-guide="task-mode"]')
-    .getByRole("radio", { name: "Review" })
+    .getByRole("radio", { name: "Opinions" })
     .click();
   const items = brunoPanel.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2);
@@ -744,18 +744,10 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(items.filter({ hasText: "Lesion description" }).getByRole("textbox")).toHaveValue(
     "Hyperdense lesion, 12 mm",
   );
-  await findingItem.locator('[data-guide="review-accept"]').click();
-  const dialog = bruno.locator('[data-guide="verdict-dialog"]');
-  await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("Agreed: 12 mm nodule");
+  await expect(findingItem.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
+  await expect(findingItem.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   await expectNoViolations(bruno);
-  await dialog.locator('[data-guide="verdict-confirm"]').click();
-  await expect(dialog).toBeHidden();
-  await expect(findingItem.locator('[data-guide="annotation-status"]')).toHaveText("Accepted");
-  await expect(findingItem.locator('[data-guide="review-reason"]')).toContainText(
-    "Agreed: 12 mm nodule",
-  );
-  await expectNoViolations(bruno);
-  await reviewer.close();
+  await admin.close();
 });
 
 type Point3 = [number, number, number];
@@ -1038,7 +1030,7 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   const projectSteps = await walkGuide(page);
   expect(projectSteps[0]).toEqual({
     anchor: "project-role",
-    text: "As an admin you set the project up, invite members and review their work.",
+    text: "As an admin you set the project up, invite members and follow their work.",
   });
   expect(projectSteps.map((step) => step.anchor)).toContain("project-workspace");
   expect(projectSteps.map((step) => step.anchor)).not.toContain("project-setup");

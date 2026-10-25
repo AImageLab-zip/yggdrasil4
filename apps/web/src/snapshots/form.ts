@@ -10,10 +10,8 @@ export interface SnapshotForm {
   readonly v: 1;
   readonly name: string;
   readonly notes: string;
-  /** Apply the recorded consensus. */
+  /** Apply the recorded consensus and the corrections. */
   readonly consensus: boolean;
-  /** Accepted annotations only. */
-  readonly acceptedOnly: boolean;
 }
 
 export const EMPTY_SNAPSHOT_FORM: SnapshotForm = {
@@ -21,7 +19,6 @@ export const EMPTY_SNAPSHOT_FORM: SnapshotForm = {
   name: "",
   notes: "",
   consensus: true,
-  acceptedOnly: false,
 };
 
 /** A stored draft, read leniently: unknown or broken fields fall back to the empty form's. */
@@ -35,7 +32,6 @@ export function decodeSnapshotForm(text: string | null): SnapshotForm | null {
       name: typeof stored.name === "string" ? stored.name : "",
       notes: typeof stored.notes === "string" ? stored.notes : "",
       consensus: typeof stored.consensus === "boolean" ? stored.consensus : true,
-      acceptedOnly: stored.acceptedOnly === true,
     };
   } catch {
     return null;

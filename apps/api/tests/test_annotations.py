@@ -157,8 +157,8 @@ class Lab:
     """A second annotator."""
     scoped: Member
     """An annotator limited to the second site."""
-    reviewer: Member
-    """An annotator with the reviewer flag."""
+    third: Member
+    """A third annotator."""
 
     @property
     def url(self) -> str:
@@ -338,7 +338,7 @@ async def lab(data: Data, sign_in: SignIn) -> Lab:  # noqa: F811
         annotator=await member(data, sign_in),
         other=await member(data, sign_in),
         scoped=await member(data, sign_in, siteId=data.sites[1]),
-        reviewer=await member(data, sign_in, flags={"reviewer": True}),
+        third=await member(data, sign_in),
     )
     published = await setup.publish(2, TASKS)
     assert published.status_code == 201, published.text
@@ -370,7 +370,7 @@ async def test_create_read_list_and_envelope(lab: Lab) -> None:
         tree.studies[0],
         tree.series[0],
     )
-    assert annotation["assetId"] is None and annotation["review"] is None
+    assert annotation["assetId"] is None and annotation["correction"] is False
     assert annotation["payload"] == {
         **body["payload"],
         "keyMode": "derived",
@@ -493,67 +493,37 @@ async def test_revisions_are_append_only(
 
 async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> None:
     tree = await lab.tree()
-    author, other, reviewer, admin = (
-        lab.annotator.http,
-        lab.other.http,
-        lab.reviewer.http,
-        lab.admin,
-    )
+    author, other, admin = lab.annotator.http, lab.other.http, lab.admin
     viewer = await lab.data.ring.join(sign_in, role="viewer")
     denied = await lab.create(viewer.http, "finding", "series", tree.series[0])
     assert (denied.status_code, problem_type(denied)) == (403, "forbidden")
 
     draft = await lab.annotate(author, "finding", "series", tree.series[0])
-    for http in (reviewer, admin):  # A draft is not reviewed.
-        early = await lab.status(http, draft, "accepted")
-        assert (early.status_code, problem_type(early)) == (409, "invalid-transition")
+    for http in (author, admin):  # Nobody accepts or rejects any more.
+        for verdict in ("accepted", "rejected"):
+            gone = await lab.status(http, draft, verdict)
+            assert (gone.status_code, problem_type(gone)) == (422, "validation")
     foreign = await lab.status(other, draft, "submitted")
     assert (foreign.status_code, problem_type(foreign)) == (403, "not-author")
+    reason = {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
+    with_reason = await lab.status(author, draft, "submitted", reason=reason)
+    assert with_reason.status_code == 422
     submitted = await lab.status(author, draft, "submitted")
     assert submitted.json()["status"] == "submitted", submitted.text
+    assert submitted.json()["correction"] is False
     again = await lab.status(author, draft, "submitted")
     assert (again.status_code, again.json()) == (200, submitted.json())
 
-    for http in (author, other, viewer.http):  # No reviewer flag.
-        review = await lab.status(http, draft, "accepted")
-        assert (review.status_code, problem_type(review)) == (403, "forbidden")
-    with_reason = await lab.status(other, draft, "submitted", reason=None)
-    assert with_reason.status_code == 403
-    reason = {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
-    bad_reason = await lab.status(author, draft, "submitted", reason=reason)
-    assert bad_reason.status_code == 422
-    stale = await lab.status(reviewer, draft, "rejected", reason={**reason, "epoch": 2})
-    assert (stale.status_code, problem_type(stale)) == (409, "stale-epoch")
-    rejected = await lab.status(reviewer, draft, "rejected", reason=reason)
-    assert rejected.status_code == 200, rejected.text
-    assert rejected.json()["status"] == "rejected"
-    assert rejected.json()["review"]["reviewerId"] == str(lab.reviewer.id)
-    assert rejected.json()["review"]["reason"] == reason
-    events = (await admin.get(f"{lab.url}/audit")).json()
-    assert (events[-1]["action"], events[-1]["reason"]) == ("annotation.reject", reason)
-    retried = await lab.status(reviewer, draft, "rejected", reason=reason)
-    assert retried.json() == rejected.json()
-    assert len((await admin.get(f"{lab.url}/audit")).json()) == len(events)
-
-    # The author fixes a rejected annotation: a new revision, back to review.
-    fixed = await lab.revise(author, rejected.json(), status="submitted")
+    # The author revises submitted work, which stays theirs to change.
+    fixed = await lab.revise(author, submitted.json(), status="submitted")
     assert fixed.status_code == 201, fixed.text
-    assert (fixed.json()["status"], fixed.json()["review"]) == ("submitted", None)
-    stale_review = await lab.status(admin, rejected.json(), "accepted")
-    assert (stale_review.status_code, problem_type(stale_review)) == (409, "revision-conflict")
-    accepted = await lab.status(admin, fixed.json(), "accepted")
-    assert accepted.json()["status"] == "accepted", accepted.text
+    assert fixed.json()["status"] == "submitted"
+    stale = await lab.status(author, submitted.json(), "submitted")
+    assert (stale.status_code, problem_type(stale)) == (409, "revision-conflict")
+    back = await lab.revise(author, fixed.json(), status="draft")
+    assert back.json()["status"] == "draft", back.text
 
-    # Accepted is final for the author; reviewers may still change their verdict.
-    locked = await lab.revise(author, accepted.json())
-    assert (locked.status_code, problem_type(locked)) == (409, "annotation-accepted")
-    kept = await author.delete(f"{lab.url}/annotations/{draft['id']}")
-    assert (kept.status_code, problem_type(kept)) == (409, "annotation-accepted")
-    overturned = await lab.status(reviewer, accepted.json(), "rejected")
-    assert overturned.json()["status"] == "rejected"
-    assert overturned.json()["review"]["reason"] is None
-
-    # Only the author deletes, and not an accepted annotation.
+    # Only the author deletes.
     stranger = await other.delete(f"{lab.url}/annotations/{draft['id']}")
     assert (stranger.status_code, problem_type(stranger)) == (403, "not-author")
     gone = await author.delete(f"{lab.url}/annotations/{draft['id']}")
@@ -561,13 +531,11 @@ async def test_transition_and_permission_matrix(lab: Lab, sign_in: SignIn) -> No
     assert (await admin.get(f"{lab.url}/annotations/{draft['id']}")).status_code == 404
 
     actions = [event["action"] for event in (await admin.get(f"{lab.url}/audit")).json()]
-    assert actions[-7:] == [
+    assert actions[-5:] == [
         "annotation.create",
         "annotation.submit",
-        "annotation.reject",
         "annotation.revise",
-        "annotation.accept",
-        "annotation.reject",
+        "annotation.revise",
         "annotation.delete",
     ]
 
@@ -639,26 +607,19 @@ async def test_site_scoping(lab: Lab) -> None:
     everything = (await lab.admin.get(f"{lab.url}/annotations")).json()["items"]
     assert {item["id"] for item in everything} == {inside["id"], other["id"]}
 
-    # A reviewer limited to a site reviews only there.
-    patched = await lab.admin.patch(
-        f"{lab.url}/members/{lab.reviewer.id}", json={"siteId": lab.data.sites[1]}
-    )
-    assert patched.status_code == 200
-    await lab.status(lab.annotator.http, other, "submitted")
-    away = await lab.status(lab.reviewer.http, other, "accepted")
+    # Submitting works on the member's site only.
+    away = await lab.status(scoped, other, "submitted")
     assert away.status_code == 404
     await lab.status(scoped, inside, "submitted")
-    near = await lab.status(lab.reviewer.http, inside, "accepted")
-    assert near.json()["status"] == "accepted"
 
     progress = (await scoped.get(f"{lab.url}/annotations/progress")).json()
     finding = next(task for task in progress["tasks"] if task["task"] == "finding")
-    assert (finding["targets"], finding["byStatus"]["accepted"], finding["mine"]["accepted"]) == (
+    assert (finding["targets"], finding["byStatus"]["submitted"], finding["mine"]["submitted"]) == (
         1,
         1,
         1,
     )
-    assert finding["byStatus"]["submitted"] == 0
+    assert finding["byStatus"]["draft"] == 0
 
 
 async def test_deletions_tombstone_annotations_below(lab: Lab) -> None:
@@ -730,9 +691,9 @@ async def test_processor_results(lab: Lab, sessionmaker: async_sessionmaker[Asyn
     }
     assert proposal["payload"]["keyMode"] == "sealed"
     assert list(contracts.validator(ENVELOPE).iter_errors(envelope(proposal))) == []
-    accepted_id = await insert("auto", "series", mri.series[0])
-    accepted = (await lab.admin.get(f"{lab.url}/annotations/{accepted_id}")).json()
-    assert accepted["status"] == "accepted"
+    taken_id = await insert("auto", "series", mri.series[0])
+    taken = (await lab.admin.get(f"{lab.url}/annotations/{taken_id}")).json()
+    assert taken["status"] == "submitted"
 
     with pytest.raises(ProblemError) as twice:
         await insert("finding", "series", ct.series[0])
@@ -742,7 +703,7 @@ async def test_processor_results(lab: Lab, sessionmaker: async_sessionmaker[Asyn
         await insert("lesion", "series", ct.series[0], payload=derived)
     assert unsealed.value.slug == "invalid-key-mode"
 
-    # A human edits the proposal into their own annotation, and a reviewer accepts the proposal.
+    # A human corrects the proposal into their own annotation: a reading, not a correction.
     edited = await lab.annotate(
         lab.annotator.http,
         "finding",
@@ -751,6 +712,7 @@ async def test_processor_results(lab: Lab, sessionmaker: async_sessionmaker[Asyn
         provenance={"method": "semi-automatic", "derivedFrom": [str(proposal_id)]},
     )
     assert edited["provenance"]["derivedFrom"] == [str(proposal_id)]
+    assert edited["correction"] is False
     assert list(contracts.validator(ENVELOPE).iter_errors(envelope(edited))) == []
     unknown = await lab.create(
         lab.other.http,
@@ -760,8 +722,8 @@ async def test_processor_results(lab: Lab, sessionmaker: async_sessionmaker[Asyn
         provenance={"derivedFrom": [str(uuid.uuid7())]},
     )
     assert (unknown.status_code, problem_type(unknown)) == (422, "unknown-annotation")
-    reviewed = await lab.status(lab.reviewer.http, proposal, "accepted")
-    assert reviewed.json()["status"] == "accepted"
+    untouched = (await lab.admin.get(f"{lab.url}/annotations/{proposal_id}")).json()
+    assert untouched["status"] == "proposal"
     not_mine = await lab.revise(lab.annotator.http, proposal)
     assert (not_mine.status_code, problem_type(not_mine)) == (403, "not-author")
 
@@ -887,8 +849,6 @@ async def test_progress_counts(lab: Lab) -> None:
     assert finding["byStatus"] == {
         "draft": 1,
         "submitted": 2,
-        "accepted": 0,
-        "rejected": 0,
         "proposal": 0,
     }
     assert (finding["mine"]["draft"], finding["mine"]["submitted"]) == (1, 1)
@@ -952,7 +912,7 @@ async def test_next_item_queue(lab: Lab) -> None:
 
     # A task needing two readers leaves the queue of others once two have read it.
     await lab.annotate(lab.other.http, "finding", "series", second.series[0])
-    await lab.annotate(lab.reviewer.http, "finding", "series", second.series[0])
+    await lab.annotate(lab.third.http, "finding", "series", second.series[0])
     remaining = []
     after = None
     while (item := await next_item(after=after)) is not None:
@@ -1010,7 +970,7 @@ async def test_region_tasks_in_queue_and_progress(
     following = await next_item(lab.annotator, item["after"])
     assert following["target"]["id"] == second.series[0]
     assert await next_item(lab.annotator, following["after"]) is None
-    assert await next_item(lab.reviewer) is None
+    assert await next_item(lab.third) is None
     assert (await next_item(lab.other))["target"]["id"] == first.series[0]
     assert ((await region())["targets"], (await region())["completed"]) == (3, 0)
 

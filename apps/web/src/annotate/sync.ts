@@ -31,8 +31,8 @@ import {
 export type DraftProblem =
   | {
       readonly kind: "unreadable";
-      /** Which store holds it: answers and shapes, masks, or review reasons. */
-      readonly store: "answer" | "mask" | "review";
+      /** Which store holds it: answers and shapes, or masks. */
+      readonly store: "answer" | "mask";
       readonly id: string;
       readonly code: string;
     }

@@ -545,8 +545,8 @@ def card_markdown(card: Mapping[str, Any]) -> bytes:
                 facts.append(f"level {level}")
             if readers := task.get("readers"):
                 facts.append(f"{readers} reader{'s' if readers != 1 else ''} per item")
-            if review := task.get("review"):
-                facts.append(f"review: {review}")
+            if task.get("correction"):
+                facts.append("a correction stage")
             if unit := task.get("unit"):
                 facts.append(f"unit `{unit}`")
             versions = ", ".join(str(v) for v in task["manifestVersions"])

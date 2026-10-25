@@ -28,11 +28,12 @@ from test_data import (
 from test_processors import FULL, Bench, bench  # noqa: F401
 from test_projects import problem_type
 
-from ygg_api import jobs
+from ygg_api import audit, jobs
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.data.models import Asset
 from ygg_api.instance import purge
 from ygg_api.processors.models import Job, JobStatus
+from ygg_api.schema import EncryptedText
 from ygg_api.settings import Settings
 from ygg_api.storage import Storage
 
@@ -59,6 +60,27 @@ CIPHERTEXT_MEMBERS = {
 
 def encrypted_text() -> dict[str, Any]:
     return {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
+
+
+async def historic_verdict(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    team: Lab,
+    annotation: dict[str, Any],
+    reason: dict[str, Any],
+) -> None:
+    """A rejection with its encrypted reason in the project's audit chain, as reviews recorded
+    them before correction replaced review."""
+    async with sessionmaker() as db:
+        await audit.append(
+            db,
+            audit.AuditAction.ANNOTATION_REJECT,
+            actor_id=team.third.id,
+            object_id=uuid.UUID(annotation["id"]),
+            project_id=team.data.ring.setup.id,
+            reason=EncryptedText.model_validate(reason),
+            site_id=uuid.UUID(annotation["siteId"]),
+        )
+        await db.commit()
 
 
 def members_of(value: Any) -> Iterator[str]:
@@ -149,7 +171,8 @@ class Console:
 @pytest.fixture
 async def console(bench: Bench, sessionmaker: async_sessionmaker[AsyncSession]) -> Console:  # noqa: F811
     """An active project with every kind of encrypted content: texts, a secret, patients with
-    assets, annotations with a review reason and a labelmap, and processors with jobs."""
+    assets, annotations with a reviewer's reason (recorded before review gave way to correction) and
+    a labelmap, and processors with jobs."""
     team = bench.lab
     protocol, notes, secret = encrypted_text(), encrypted_text(), encrypted_text()
     patched = await team.admin.patch(team.url, json={"protocol": protocol, "notes": notes})
@@ -162,8 +185,7 @@ async def console(bench: Bench, sessionmaker: async_sessionmaker[AsyncSession]) 
         team.annotator.http, "finding", "series", series, status="submitted"
     )
     reason = encrypted_text()
-    rejected = await team.status(team.reviewer.http, finding, "rejected", reason=reason)
-    assert rejected.status_code == 200, rejected.text
+    await historic_verdict(sessionmaker, team, finding, reason)
     mask = await team.asset(series, role="derived", http=team.annotator.http)
     labelmap = await team.annotate(team.annotator.http, "mask", "series", series, assets=[mask])
 
@@ -274,13 +296,13 @@ async def test_projects_table_and_detail(
     sites = {site["id"]: site["name"] for site in body["sites"]}
     assert sites and all(isinstance(name, str) for name in sites.values())
     assert {m["siteId"] for m in body["members"] if m["siteId"]} <= set(sites)
-    assert tasks["finding"]["byStatus"]["rejected"] == 1
+    assert tasks["finding"]["byStatus"]["submitted"] == 1
     assert tasks["mask"]["byStatus"]["draft"] == 1
     emails = {item["email"]: item for item in body["members"]}
     annotator = emails[team.annotator.email]
     assert (annotator["role"], annotator["state"]) == ("annotator", "active")
     assert annotator["lastSignInAt"] is not None and annotator["lastSeenAt"] is not None
-    assert emails[team.reviewer.email]["flags"]["reviewer"] is True
+    assert emails[team.third.email]["flags"] == {"canUpload": False, "canRunProcessors": False}
     processors = {item["entryId"]: item for item in body["processors"]}
     assert processors["full"]["access"] == "full-project"
     assert processors["threshold"]["jobs"]["failed"] == 1
@@ -671,8 +693,7 @@ async def test_audit_export_records_the_heads(
         lab.annotator.http, "finding", "series", tree.series[0], status="submitted"
     )
     reason = encrypted_text()
-    rejected = await lab.status(lab.reviewer.http, finding, "rejected", reason=reason)
-    assert rejected.status_code == 200, rejected.text
+    await historic_verdict(sessionmaker, lab, finding, reason)
     await superadmin.patch(f"/v1/admin/projects/{project_id}/quotas", json={"members": 40})
 
     response = await superadmin.get("/v1/admin/audit/export", params={"project": str(project_id)})

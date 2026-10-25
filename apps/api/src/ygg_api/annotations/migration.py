@@ -13,9 +13,9 @@ together or neither does:
   use a removed ID are archived, never migrated: only their processor signs them.
 - **revisions** (after the version is stored): a member's annotation gets a revision whose body
   the client rewrote (IDs mapped), sealed for the new task ref `task@version`. It keeps the
-  annotation's status, review, method and `derivedFrom`; its actor stays the author and
-  `migrated_by` names the admin. Accepted annotations are migrated too: the change is the
-  manifest's, not a new answer.
+  annotation's status, method and `derivedFrom`; its actor stays the author and `migrated_by`
+  names the admin. Submitted annotations are migrated too: the change is the manifest's, not a
+  new answer.
 - **patients**: a patient's metadata rewritten with mapped or archived (`archivedForm`) answers,
   at the next metadata revision.
 

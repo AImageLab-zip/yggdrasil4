@@ -113,7 +113,7 @@ describe("stacked processors", () => {
     expect(runs).toEqual([{ processor: "threshold", target: "x1", trigger: "on-upload" }]);
     expect(report.failed.size).toBe(0);
     expect([...(report.waiting ?? [])]).toEqual([
-      ["Burden", [{ type: "ygg.segmentation.labelmap@1", task: "teeth", statuses: ["accepted"] }]],
+      ["Burden", [{ type: "ygg.segmentation.labelmap@1", task: "teeth", statuses: ["submitted"] }]],
     ]);
   });
 

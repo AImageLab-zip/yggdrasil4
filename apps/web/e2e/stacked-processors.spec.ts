@@ -1,14 +1,15 @@
 /**
  * Stacked processors (contracts 1.34.0, spec §10): a classifier that reads a segmenter's
- * accepted output, both run by the SDK against the suite's API.
+ * submitted output, both run by the SDK against the suite's API.
  *
  * - The threshold example writes `teeth` (a labelmap task); the classify-from-segmentation
  *   example reads it through its input `segmentation`, which the manifest binds to `teeth`, and
  *   writes `burden`. Both run on upload.
  * - The Processors page shows the chain in one line and what the classifier waits for.
  * - Uploading a CT starts the segmenter only; the upload page says the classifier waits.
- * - A reviewer accepts the segmentation: the classifier's automatic job starts on that series
- *   (once), and its proposal appears in the task panel.
+ * - A member corrects the segmentation's proposal (starts from it, unchanged: a confirmation,
+ *   submitted as theirs): the classifier's automatic job starts on that series (once), and its
+ *   proposal appears in the task panel.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -16,7 +17,13 @@ import { expect, type TestInfo, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  expectSynced,
+  signInWithOtp,
+  submitByLeaving,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { openSeries, uploadPhantom } from "./phantom.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
@@ -127,7 +134,7 @@ function runOnce(module: string, processor: Configured, testInfo: TestInfo) {
   return run.stderr;
 }
 
-test("stacked processors: an accepted segmentation starts the classifier that reads it", async ({
+test("stacked processors: a confirmed segmentation starts the classifier that reads it", async ({
   page,
 }, testInfo) => {
   test.setTimeout(360_000);
@@ -165,7 +172,7 @@ test("stacked processors: an accepted segmentation starts the classifier that re
       "Burden (Segmentation burden)",
     ]);
     await expect(row.locator('[data-guide="processor-waits"]')).toHaveText(
-      "Starts by itself on each target once it has accepted annotations of Teeth.",
+      "Starts by itself on each target once it has submitted annotations of Teeth.",
     );
     await page.screenshot({ path: testInfo.outputPath("processors-page.png"), fullPage: true });
     await expectNoViolations(page);
@@ -177,25 +184,29 @@ test("stacked processors: an accepted segmentation starts the classifier that re
     await uploadPhantom(page, project, testInfo, "STK-001");
     await expect(page.locator('[data-guide="upload-jobs"] li')).toHaveText([
       "Threshold segmentation: 1 job started on the new data.",
-      "Segmentation burden: waiting for accepted annotations of Teeth. It starts by itself once they are there.",
+      "Segmentation burden: waiting for submitted annotations of Teeth. It starts by itself once they are there.",
     ]);
     await page.screenshot({ path: testInfo.outputPath("upload-waiting.png"), fullPage: true });
     expect(await jobsOf(classifier.id)).toEqual([]);
   });
 
-  await test.step("the segmenter writes its proposal; accepting it starts the classifier", async () => {
+  await test.step("the segmenter writes its proposal; confirming it starts the classifier", async () => {
     await testInfo.attach("segmenter.log", {
       body: runOnce("threshold:process", segmenter, testInfo),
       contentType: "text/plain",
     });
     await page.goto("/");
-    await openSeries(page, project);
+    await openSeries(page, project, true);
     const proposal = page.locator('[data-guide="task-teeth"] [data-guide="proposal"]');
     await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
-    await proposal.locator('[data-guide="proposal-accept"]').click();
-    await page.locator('[data-guide="verdict-confirm"]').click();
-    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
-    // The ready pass after the verdict: one automatic job on the series.
+    // The member's own mask, a copy of the proposal, submitted on leaving annotation mode.
+    await proposal.locator('[data-guide="labelmap-proposal-edit"]').click();
+    await expect(page.locator('[data-guide="labelmap-mask-segments"]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expectSynced(page);
+    await submitByLeaving(page, { stay: true });
+    // The ready pass after the submission: one automatic job on the series.
     await expect
       .poll(async () => (await jobsOf(classifier.id)).map((job) => job.trigger), {
         timeout: 60_000,
@@ -203,7 +214,7 @@ test("stacked processors: an accepted segmentation starts the classifier that re
       .toEqual(["on-upload"]);
   });
 
-  await test.step("the classifier reads the accepted segmentation and proposes its answer", async () => {
+  await test.step("the classifier reads the submitted segmentation and proposes its answer", async () => {
     await testInfo.attach("classifier.log", {
       body: runOnce("classify:process", classifier, testInfo),
       contentType: "text/plain",

@@ -161,6 +161,18 @@ export function entryProblems(
 /** A descriptor's required annotation (`inputs.annotations[]`). */
 export type RequiredInput = NonNullable<ProcessorDescriptor["inputs"]["annotations"]>[number];
 
+/**
+ * The statuses a required annotation counts (spec §10), as `ygg_api.processors.inputs.statuses`:
+ * the descriptor's (`accepted` when it names none), where `accepted` means `submitted` since
+ * annotations are corrected rather than reviewed and `rejected` matches nothing.
+ */
+export function inputStatuses(input: Pick<RequiredInput, "status">): string[] {
+  const named = new Set<string>(
+    (input.status ?? ["accepted"]).map((status) => (status === "accepted" ? "submitted" : status)),
+  );
+  return ["draft", "submitted", "proposal"].filter((status) => named.has(status));
+}
+
 /** The descriptor's required annotations. */
 export function requiredInputs(descriptor: ProcessorDescriptor): readonly RequiredInput[] {
   return descriptor.inputs.annotations ?? [];

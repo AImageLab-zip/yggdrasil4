@@ -33,6 +33,7 @@ from ygg_api.annotations.models import (
     AnnotationStatus,
     ConsensusRule,
     Method,
+    RevisionStatus,
     TargetKind,
 )
 from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, Series, Study
@@ -468,7 +469,7 @@ def revision_row(
         revision=number,
         project_id=annotation.project_id,
         task_version=content.task_version,
-        status=content.status,
+        status=RevisionStatus(content.status),
         method=content.method,
         processor_version=author.processor_version,
         job_id=content.job_id,
@@ -558,6 +559,7 @@ async def insert(
     author: Author,
     content: Content,
     consensus: ConsensusRule | None = None,
+    correction: bool = False,
     frame: int | None = None,
 ) -> tuple[Annotation, tasks.Json]:
     """Check and add a new annotation with its first revision (flushed, not committed); with
@@ -592,6 +594,7 @@ async def insert(
         status=content.status,
         revision=1,
         consensus=consensus,
+        correction=correction,
         frame=frame,
     )
     db.add(row)
@@ -619,10 +622,11 @@ async def insert_processor_result(
     derived_from: list[uuid.UUID] | None = None,
     site: uuid.UUID | None = None,
 ) -> Annotation:
-    """A processor's output (``processors.outputs`` calls it): a `proposal`, or `accepted` when
-    the task auto-accepts. The payload's key is `sealed` to the epoch public key; the target and
-    `derivedFrom` must lie in ``site`` when given (the job's). Flushed, not committed; the
-    caller holds the project row lock, audits and commits.
+    """A processor's output (``processors.outputs`` calls it): a `proposal`, or `submitted` when
+    the task takes its processors' outputs as they are (`autoAccept`). The payload's key is
+    `sealed` to the epoch public key; the target and `derivedFrom` must lie in ``site`` when
+    given (the job's). Flushed, not committed; the caller holds the project row lock, audits and
+    commits.
     """
     if payload.key_mode is not KeyMode.SEALED:
         raise _bad("/body/payload/keyMode", "invalid-key-mode", "Processors seal their keys.")
@@ -634,7 +638,7 @@ async def insert_processor_result(
     auto = bool(current.get(task_id, {}).get("autoAccept", False))
     content = Content(
         task_version=tasks.parse_ref(task_ref)[1],
-        status=AnnotationStatus.ACCEPTED if auto else AnnotationStatus.PROPOSAL,
+        status=AnnotationStatus.SUBMITTED if auto else AnnotationStatus.PROPOSAL,
         method=method,
         payload=payload,
         assets=assets,

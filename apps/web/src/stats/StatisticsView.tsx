@@ -461,7 +461,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
 
   const independentHidden =
     permissions.includes("annotations.write") &&
-    !permissions.includes("annotations.review") &&
+    !permissions.includes("annotations.consensus") &&
     manifest.tasks.some((task) => (task.readers ?? 1) > 1 && task.independent !== false);
 
   return (

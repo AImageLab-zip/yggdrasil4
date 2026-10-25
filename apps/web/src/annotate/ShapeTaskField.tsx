@@ -1,7 +1,7 @@
 /**
  * A geometry task in the task panel (spec §6, §12): its labels arm the drawing tool (digits pick
  * them, its tool key arms the task), and the reader's shapes on the section's target are listed
- * with a reviewer's verdict, to select, relabel, cut a hole in (polygons) or delete them. The shapes
+ * to select, relabel, cut a hole in (polygons) or delete them. The shapes
  * themselves are drawn in the viewer; "Place in the view" draws the armed one without a pointer.
  */
 import { shapeKind } from "@yggdrasil/plugin-api";
@@ -26,7 +26,6 @@ import { LabelColoursButton } from "./LabelColourPicker.tsx";
 import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
 import { labelOf, measurementsOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
-import { reviewedStatus, statusMessages, statusTones } from "./status.ts";
 
 const messages = defineMessages({
   hint: {
@@ -38,10 +37,6 @@ const messages = defineMessages({
   changed: {
     id: "shapes.conflict.changed",
     defaultMessage: "This shape was changed in another tab or on another device.",
-  },
-  accepted: {
-    id: "shapes.conflict.accepted",
-    defaultMessage: "A reviewer accepted this shape, so it can no longer change.",
   },
   deleted: {
     id: "shapes.conflict.deleted",
@@ -217,7 +212,6 @@ export function ShapeTaskField({
           {states.map(([key, state]) => {
             const label = labels.get(labelOf(entry, state.value) ?? "");
             const name = names.get(key) ?? "";
-            const status = reviewedStatus(state.server?.status);
             const isSelected = selected === key;
             const pending = canWrite && shapes.pending.has(key);
             const measured = measurementText(
@@ -263,11 +257,6 @@ export function ShapeTaskField({
                   {pending && (
                     <Badge tone="warn" data-guide="shape-pending">
                       {intl.formatMessage(messages.pending)}
-                    </Badge>
-                  )}
-                  {status && (
-                    <Badge tone={statusTones[status]} data-guide="annotation-status">
-                      {intl.formatMessage(statusMessages[status])}
                     </Badge>
                   )}
                   {canWrite && (
@@ -332,15 +321,13 @@ export function ShapeTaskField({
                   >
                     <p className="text-xs">{intl.formatMessage(messages[state.conflict.reason])}</p>
                     <div className="flex flex-wrap gap-2">
-                      {state.conflict.reason !== "accepted" && (
-                        <Button
-                          variant="primary"
-                          onPress={() => shapes.resolve(key, "mine")}
-                          data-guide="keep-mine"
-                        >
-                          {intl.formatMessage(messages.keepMine)}
-                        </Button>
-                      )}
+                      <Button
+                        variant="primary"
+                        onPress={() => shapes.resolve(key, "mine")}
+                        data-guide="keep-mine"
+                      >
+                        {intl.formatMessage(messages.keepMine)}
+                      </Button>
                       <Button onPress={() => shapes.resolve(key, "theirs")} data-guide="use-saved">
                         {intl.formatMessage(messages.useSaved)}
                       </Button>

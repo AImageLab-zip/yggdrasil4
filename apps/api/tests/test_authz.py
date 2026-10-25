@@ -37,7 +37,7 @@ ROW_PERMISSIONS: dict[str, tuple[Permission, ...]] = {
     "Invite, remove and change roles of members": (P.MEMBERS_MANAGE,),
     "Upload patient data": (P.DATA_UPLOAD,),
     "Create and edit annotations": (P.ANNOTATIONS_WRITE,),
-    "Review and accept annotations": (P.ANNOTATIONS_REVIEW,),
+    "Record a consensus of several readers": (P.ANNOTATIONS_CONSENSUS,),
     "Authorize processors and run jobs": (P.PROCESSORS_MANAGE, P.JOBS_RUN),
     "Export datasets": (P.DATA_EXPORT,),
 }
@@ -47,7 +47,6 @@ CELLS: dict[str, tuple[Flag | None, frozenset[Permission] | None] | None] = {
     "Own project": (None, None),
     "No": None,
     "Per-member flag": (Flag.CAN_UPLOAD, None),
-    'Per-member "reviewer" flag': (Flag.REVIEWER, None),
     "Run only, if allowed": (Flag.CAN_RUN_PROCESSORS, frozenset({P.JOBS_RUN})),
 }
 COLUMNS = {"Project admin": Role.ADMIN, "Annotator": Role.ANNOTATOR, "Viewer": Role.VIEWER}
@@ -188,7 +187,7 @@ async def test_require_combines_role_flags_and_status(
     assert await check(sessionmaker, annotator, P.MANIFEST_EDIT, pid) == "forbidden"
     await set_status_directly(sessionmaker, pid, ProjectStatus.ACTIVE)
     assert await check(sessionmaker, annotator, P.DATA_UPLOAD, pid) == "ok"
-    assert await check(sessionmaker, annotator, P.ANNOTATIONS_REVIEW, pid) == "forbidden"
+    assert await check(sessionmaker, annotator, P.ANNOTATIONS_CONSENSUS, pid) == "forbidden"
     # Exporting is for admins only (spec §2): no viewer flag grants it any more.
     assert await check(sessionmaker, viewer, P.DATA_EXPORT, pid) == "forbidden"
     assert await check(sessionmaker, admin, P.DATA_EXPORT, pid) == "ok"

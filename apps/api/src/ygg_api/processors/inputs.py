@@ -6,7 +6,8 @@ For each target, at the descriptor's input level (patient, study or series):
   modality plugins;
 - the complete, live source assets of those series;
 - the live annotations lying in the target whose type and status the descriptor's `annotations`
-  name (only `accepted` when it names no status), of the task the manifest entry binds the
+  name (only `accepted` when it names no status; `accepted` means `submitted` since review gave
+  way to correction, and `rejected` matches nothing), of the task the manifest entry binds the
   input to (contracts 1.34.0; any task of the type when unbound), at their current revision, and
   the complete, live derived assets those revisions reference.
 
@@ -25,7 +26,7 @@ from typing import Any
 from sqlalchemy import exists, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api.annotations.models import Annotation, AnnotationRevision, TargetKind
+from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationStatus, TargetKind
 from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
 from ygg_api.data.rows import scoped
 from ygg_api.errors import InvalidParam, ProblemError
@@ -230,12 +231,23 @@ def within_column(level: str) -> Any:
     }[TargetKind(level)]
 
 
+def statuses(requirement: dict[str, Any]) -> list[AnnotationStatus]:
+    """The current statuses a descriptor's required annotation counts (spec §10): `accepted`
+    (the default) is `submitted` since annotations are corrected rather than reviewed, and
+    `rejected` matches nothing any more."""
+    named = {
+        "submitted" if name == "accepted" else name
+        for name in requirement.get("status", ["accepted"])
+    }
+    return [status for status in AnnotationStatus if status.value in named]
+
+
 def matches(requirement: dict[str, Any], task: str | None) -> list[Any]:
     """Conditions on a live annotation that meets ``requirement`` (its type and statuses),
     of ``task`` when the input is bound to one."""
     conditions: list[Any] = [
         Annotation.type == requirement["type"],
-        Annotation.status.in_(requirement.get("status", ["accepted"])),
+        Annotation.status.in_(statuses(requirement)),
         Annotation.deleted_at.is_(None),
     ]
     if task is not None:
@@ -258,7 +270,7 @@ async def _annotations(
     within = within_column(level)
     chosen: dict[uuid.UUID, Annotation] = {}
     for index, (requirement, task) in enumerate(zip(required, bound, strict=True)):
-        statuses = requirement.get("status", ["accepted"])
+        counted = statuses(requirement)
         rows = list(
             await db.scalars(
                 scoped(Annotation, access).where(
@@ -274,7 +286,8 @@ async def _annotations(
                 lacking,
                 "missing-annotation",
                 f"The processor needs a {requirement['type']} annotation{of_task} "
-                f"({', '.join(statuses)}) on each target (descriptor requirement {index}).",
+                f"({', '.join(counted) or 'no current status'}) on each target"
+                f" (descriptor requirement {index}).",
             )
         chosen.update((row.id, row) for row in rows)
     if not chosen:

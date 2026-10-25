@@ -28,4 +28,6 @@ export const WHATS_NEW: readonly WhatsNew[] = [
   { id: "snapshots", tour: TOURS["whats-new.snapshots"] },
   // Annotation signatures.
   { id: "signatures", tour: TOURS["whats-new.signatures"] },
+  // Review gave way to correction.
+  { id: "correction", tour: TOURS["whats-new.correction"] },
 ];

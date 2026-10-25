@@ -31,11 +31,8 @@ const messages = defineMessages({
   notes: { id: "snapshots.new.notes", defaultMessage: "Notes" },
   consensus: {
     id: "snapshots.new.consensus",
-    defaultMessage: "Apply the consensus: where one is recorded, it replaces the readers' answers",
-  },
-  acceptedOnly: {
-    id: "snapshots.new.acceptedOnly",
-    defaultMessage: "Accepted annotations only (otherwise submitted and accepted)",
+    defaultMessage:
+      "Apply the consensus and the corrections: where one is recorded, it replaces the readers' answers",
   },
   scope: {
     id: "snapshots.new.scope",
@@ -111,7 +108,6 @@ export function NewSnapshot({ project }: { project: Project }) {
           name,
           notes: form.notes.trim(),
           consensus: form.consensus,
-          acceptedOnly: form.acceptedOnly,
         },
         setProgress,
       );
@@ -155,12 +151,6 @@ export function NewSnapshot({ project }: { project: Project }) {
       <div className="flex flex-col gap-1" data-guide="snapshots-options">
         <Checkbox isSelected={form.consensus} onChange={(consensus) => update({ consensus })}>
           <FormattedMessage {...messages.consensus} />
-        </Checkbox>
-        <Checkbox
-          isSelected={form.acceptedOnly}
-          onChange={(acceptedOnly) => update({ acceptedOnly })}
-        >
-          <FormattedMessage {...messages.acceptedOnly} />
         </Checkbox>
       </div>
       {!index.data && (

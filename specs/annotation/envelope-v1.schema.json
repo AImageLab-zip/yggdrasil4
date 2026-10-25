@@ -18,7 +18,7 @@
     "target": { "$ref": "urn:ygg:schema:common:1#/$defs/target" },
     "provenance": { "$ref": "#/$defs/provenance" },
     "status": {
-      "description": "`draft` → `submitted` → `accepted` or `rejected`. Processor outputs start as `proposal` unless the task auto-accepts.",
+      "description": "`draft` → `submitted`. Processor outputs start as `proposal` unless the task takes them as they are (`autoAccept`), when they are `submitted`. `accepted` and `rejected` occur only on revisions written before 1.36.0, when annotations were reviewed.",
       "enum": ["draft", "submitted", "accepted", "rejected", "proposal"]
     },
     "revision": {

@@ -2,7 +2,7 @@
  * The workspace's shapes (spec §6, §12): geometry annotations as the viewers' `ShapeLayer` sees
  * them, and the drawing tool the reader armed in the task panel. The reader's own shapes are
  * slots of the annotation session (autosaved like every answer); others' are read from the
- * patient's annotations, shown in review mode. Adding, moving, relabelling, cutting holes and
+ * patient's annotations, shown in the panel's opinions mode. Adding, moving, relabelling, cutting holes and
  * deleting go on the undo stack.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
@@ -173,8 +173,8 @@ export interface ShapesOptions {
   /** The patient's annotations, opened. */
   readonly annotations: readonly OpenedAnnotation[] | undefined;
   readonly userId: string;
-  /** Review mode shows others' submitted shapes; annotate mode only the reader's. */
-  readonly review: boolean;
+  /** Opinions mode shows others' submitted shapes; annotate mode only the reader's. */
+  readonly opinions: boolean;
   readonly canWrite: boolean;
   /** The open series: the only one shapes are drawn on. */
   readonly seriesId: string | undefined;
@@ -202,7 +202,7 @@ export function useWorkspaceShapes({
   registry,
   annotations,
   userId,
-  review,
+  opinions,
   canWrite,
   seriesId,
   image,
@@ -234,7 +234,7 @@ export function useWorkspaceShapes({
     () => shapeTasks(manifest, registry, colours),
     [manifest, registry, colours],
   );
-  const drawing = canWrite && !review;
+  const drawing = canWrite && !opinions;
 
   const name = (text: Name) => (typeof text === "string" ? text : "…");
   const labelInfo = (entry: ShapeTask, labelId: string | undefined) => {
@@ -294,7 +294,7 @@ export function useWorkspaceShapes({
         ...(drawing && pending.has(key) && { pending: true }),
       });
     }
-    // In review, a task's several readers' shapes show each in its reader's colour.
+    // In opinions mode, a task's several readers' shapes show each in its reader's colour.
     const colours = readerColours(annotations ?? []);
     for (const opened of annotations ?? []) {
       const { row, payload } = opened;
@@ -304,16 +304,16 @@ export function useWorkspaceShapes({
       if (!entry || !selector) continue;
       const actor = row.provenance.actor;
       const own = actor.kind === "user" && actor.id === userId && !isConsensus(row);
-      // Processors' proposals show while annotating too, until the reader takes one over or a
-      // reviewer rejects it; they open only with their processor's signature.
+      // Processors' proposals show while annotating too, until the reader takes one over;
+      // they open only with their processor's signature.
       const proposal = actor.kind === "processor";
       const shown = proposal
-        ? review || (row.status !== "rejected" && !taken.has(row.id))
-        : // Others' drafts are theirs alone; their submitted work shows to reviewers.
-          own || (review && row.status !== "draft");
+        ? opinions || !taken.has(row.id)
+        : // Others' drafts are theirs alone; their submitted work shows among the opinions.
+          own || (opinions && row.status !== "draft");
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
-      const byReader = review && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
+      const byReader = opinions && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
       const measurements = measurementsOf(entry, payload);
       list.push({
         kind: shapeKind(entry.type.shape),
@@ -330,7 +330,7 @@ export function useWorkspaceShapes({
       });
     }
     return list;
-  }, [slots, annotations, tasks, userId, review, drawing, pending, taken]);
+  }, [slots, annotations, tasks, userId, opinions, drawing, pending, taken]);
 
   // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
   // continued once their task's tool is armed again.

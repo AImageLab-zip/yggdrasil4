@@ -336,7 +336,7 @@ const pageTours = defineMessages({
   "guide.statistics.progress": {
     id: "guide.statistics.progress",
     defaultMessage:
-      "Items with as many submitted or accepted annotations as the task asks for readers.",
+      "Items with as many submitted annotations as the task asks for readers, and a submitted correction where the task has a correction stage.",
   },
   "guide.statistics.agreement": {
     id: "guide.statistics.agreement",
@@ -653,7 +653,7 @@ const pageTours = defineMessages({
   },
   "guide.setup.tasks.workflow": {
     id: "guide.setup.tasks.workflow",
-    defaultMessage: "Readers per item, review and whether the task is required.",
+    defaultMessage: "Readers per item, the correction stage and whether the task is required.",
   },
   "guide.setup.tasks.split": {
     id: "guide.setup.tasks.split",
@@ -795,7 +795,7 @@ const pageTours = defineMessages({
   "guide.whatsNew.readers.consensus": {
     id: "guide.whatsNew.readers.consensus",
     defaultMessage:
-      "Reviewers record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Exports carry both.",
+      "Admins record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Exports carry both.",
   },
   "guide.whatsNew.migration": {
     id: "guide.whatsNew.migration",
@@ -810,7 +810,12 @@ const pageTours = defineMessages({
   "guide.whatsNew.signatures": {
     id: "guide.whatsNew.signatures",
     defaultMessage:
-      "New: every answer is signed by the member who wrote it. Review and exports check the signature; an answer whose signature does not verify is marked Author not verified, cannot be accepted and is left out of exports.",
+      "New: every answer is signed by the member who wrote it. Consensus, corrections and exports check the signature; an answer whose signature does not verify is marked Author not verified and left out of them.",
+  },
+  "guide.whatsNew.correction": {
+    id: "guide.whatsNew.correction",
+    defaultMessage:
+      "New: answers are no longer accepted or rejected. A task can add a correction stage: once an item's readers submit, another annotator starts from their answers and corrects them, and the latest correction is the task's value. Processors' proposals are corrected the same way.",
   },
   "guide.whatsNew.statistics": {
     id: "guide.whatsNew.statistics",
@@ -1079,7 +1084,7 @@ const generated = defineMessages({
   "guide.workspace.sync": {
     id: "guide.workspace.sync",
     defaultMessage:
-      "{submits, select, yes {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Leaving annotation mode submits your answers.} other {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted for review once it is complete.}}",
+      "{submits, select, yes {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Leaving annotation mode submits your answers.} other {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted once it is complete.}}",
   },
   "guide.workspace.next": {
     id: "guide.workspace.next",
@@ -1088,7 +1093,7 @@ const generated = defineMessages({
   "guide.workspace.review": {
     id: "guide.workspace.review",
     defaultMessage:
-      "Review shows the submitted answers of every reader, to accept or reject. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and cannot be accepted.",
+      "Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports.",
   },
   "guide.workspace.opinions": {
     id: "guide.workspace.opinions",
@@ -1106,7 +1111,7 @@ const generated = defineMessages({
   "guide.project.role": {
     id: "guide.project.role",
     defaultMessage:
-      "{role, select, admin {As an admin you set the project up, invite members and review their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} other {Your role in this project.}}",
+      "{role, select, admin {As an admin you set the project up, invite members and follow their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} other {Your role in this project.}}",
   },
   "guide.upload.drop": {
     id: "guide.upload.drop",

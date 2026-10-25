@@ -3,7 +3,7 @@
  * runs (`ygg-export-worker bundled`, playwright.config.ts):
  *
  * - an admin registers the bundled worker after reading what it means, chooses 2 of 4 patients,
- *   one task and one label, accepted only, reads the disclosure and starts the export; the page
+ *   one task and one label, submitted only, reads the disclosure and starts the export; the page
  *   is closed and the admin signs out; the export becomes ready; the archive, fetched signed out
  *   through the copied link (the link page, then its part link), holds exactly the chosen
  *   originals and annotations and the dataset card; no Blob, File or object URL held plaintext
@@ -254,7 +254,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
   const site = sites.get("Modena") ?? "";
 
   // Four patients, each with a CT series of one original; on each series a tumour box and an
-  // edema box (accepted) and a second tumour box left submitted.
+  // edema box (submitted) and a second tumour box left a draft.
   const originals = new Map<string, { patient: string; asset: string; bytes: Uint8Array }>();
   const expected = new Set<string>();
   for (const n of [1, 2, 3, 4]) {
@@ -265,13 +265,11 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     originals.set(pseudonym, { patient, asset, bytes });
     const target = { kind: "series" as const, id: series };
     const tumour = await project.annotate("lesion@1", BOX, target, { body: { label: "tumour" } });
-    const edema = await project.annotate("lesion@1", BOX, target, { body: { label: "edema" } });
-    await project.annotate("lesion@1", BOX, target, { body: { label: "tumour" } });
-    await project.review(tumour, "accepted");
-    await project.review(edema, "accepted");
+    await project.annotate("lesion@1", BOX, target, { body: { label: "edema" } });
+    const draft = { body: { label: "tumour" } };
+    await project.annotate("lesion@1", BOX, target, draft, [], project.admin, "draft");
     // A classification of another task, which the export leaves out.
-    const grade = await project.annotate("grade@1", SINGLE, target, { body: { choice: "high" } });
-    await project.review(grade, "accepted");
+    await project.annotate("grade@1", SINGLE, target, { body: { choice: "high" } });
     if (n <= 2) expected.add(tumour);
   }
 
@@ -298,14 +296,14 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     );
   });
 
-  await test.step("choose 2 of 4 patients, one task and label, accepted only", async () => {
+  await test.step("choose 2 of 4 patients, one task and label, submitted only", async () => {
     await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(4, {
       timeout: 30_000,
     });
     await choosePatients(page, ["EXP-001", "EXP-002"]);
     await toggle(page.locator('[data-guide="export-task"]'), "Lesion", true);
     await toggle(page.locator('[data-guide="export-task-labels"]'), "Edema", false);
-    await page.locator('[data-guide="export-accepted-only"]').click();
+    await page.locator('[data-guide="export-submitted-only"]').click();
     await expect(page.locator('[data-guide="export-counts"]')).toHaveText(
       "2 patients · 2 studies · 2 series · 2 images · 2 annotations",
     );
@@ -402,7 +400,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     const rows = archive.tables["tables/tasks/lesion.csv"] ?? [];
     expect(new Set(rows.map((row) => row.annotation))).toEqual(expected);
     for (const row of rows) {
-      expect(row).toMatchObject({ task: "lesion", status: "accepted", label: "tumour" });
+      expect(row).toMatchObject({ task: "lesion", status: "submitted", label: "tumour" });
       expect(row["label.name"]).toBe("Tumour");
     }
     const protocol = archive.cardJson.annotationProtocol;

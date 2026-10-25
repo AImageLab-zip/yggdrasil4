@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { WorkingState } from "./labelmaps.ts";
-import type { ReviewState } from "./reviews.ts";
 import type { SlotState } from "./session.ts";
 import { type SyncInput, summarize } from "./syncState.ts";
 
@@ -25,16 +24,9 @@ const mask = (state: Partial<WorkingState>): WorkingState => ({
   local: false,
   ...state,
 });
-const review = (state: Partial<ReviewState>): ReviewState => ({
-  annotationId: "r",
-  reason: "",
-  sending: false,
-  ...state,
-});
 const input = (part: Partial<SyncInput>): SyncInput => ({
   slots: [],
   masks: [],
-  reviews: [],
   problems: 0,
   online: true,
   running: false,
@@ -46,7 +38,7 @@ describe("summarize", () => {
     expect(summarize(input({ slots: [slot({})], masks: [mask({})] })).kind).toBe("synced");
   });
 
-  it("is syncing while an answer, a mask, a verdict or the background sync is on its way", () => {
+  it("is syncing while an answer, a mask or the background sync is on its way", () => {
     expect(summarize(input({ slots: [slot({ dirty: true })] })).kind).toBe("syncing");
     expect(summarize(input({ slots: [slot({ saving: true })] })).kind).toBe("syncing");
     expect(summarize(input({ masks: [mask({ dirty: true })] })).kind).toBe("syncing");
@@ -54,10 +46,6 @@ describe("summarize", () => {
     expect(summarize(input({ masks: [mask({ dirty: true, error: "no-slot" })] })).kind).toBe(
       "syncing",
     );
-    expect(
-      summarize(input({ reviews: [review({ queued: { verdict: "accepted", revision: 1 } })] }))
-        .kind,
-    ).toBe("syncing");
     expect(summarize(input({ running: true })).kind).toBe("syncing");
   });
 
@@ -92,11 +80,8 @@ describe("summarize", () => {
   });
 
   it("leaves refusals to the list of drafts", () => {
-    // A refused answer is listed (problems); a refused verdict is its review's to show.
+    // A refused answer is listed (problems), not counted again as a failing save.
     const refused = slot({ dirty: true, error: "invalid-body", stuck: true });
     expect(summarize(input({ slots: [refused], problems: 1 })).errors).toEqual([]);
-    expect(
-      summarize(input({ reviews: [review({ error: "not-reviewable", refused: true })] })).kind,
-    ).toBe("synced");
   });
 });

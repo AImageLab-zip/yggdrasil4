@@ -47,8 +47,11 @@ export interface DraftTask extends DraftField {
   modality?: string;
   regionOf?: string;
   readers?: number;
+  /** Deprecated and ignored (contracts 1.36.0): dropped when the draft is written. */
   review?: "none" | "reviewer" | "adjudicator";
   autoAccept?: boolean;
+  /** A correction stage after the readers' (spec §6). */
+  correction?: boolean;
   /** Multiple annotators. */
   assignment?: "open" | "assigned";
   independent?: boolean;
@@ -111,7 +114,15 @@ function tidy(draft: Draft): void {
   }
   for (const task of draft.tasks) {
     if (task.readers === 1) delete task.readers;
-    if (task.review === "none") delete task.review;
+    // Review gave way to correction (contracts 1.36.0): the field is ignored, so it goes.
+    delete task.review;
+    if (
+      task.correction === false ||
+      task.level === "region" ||
+      task.type.startsWith("ygg.geometry.")
+    ) {
+      delete task.correction;
+    }
     if (task.autoAccept === false) delete task.autoAccept;
     if (task.assignment === "open") delete task.assignment;
     if (task.independent === true) delete task.independent;

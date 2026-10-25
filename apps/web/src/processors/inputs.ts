@@ -44,6 +44,7 @@ import {
 } from "../data/verify.ts";
 import type { TaskTypes } from "../projects/published.ts";
 import {
+  inputStatuses,
   inputTasks,
   ProcessorTrustError,
   type RequiredInput,
@@ -104,9 +105,9 @@ export class MissingAnnotation extends Error {
   readonly type: string;
   /** The task the input is bound to (contracts 1.34.0), if any. */
   readonly task: string | undefined;
-  /** The statuses that count (`accepted` by default). */
+  /** The statuses that count (`submitted` by default). */
   readonly statuses: readonly string[];
-  constructor(type: string, task?: string, statuses: readonly string[] = ["accepted"]) {
+  constructor(type: string, task?: string, statuses: readonly string[] = ["submitted"]) {
     super(
       `a target has no ${type} annotation${task ? ` of task ${task}` : ""} the processor needs`,
     );
@@ -122,7 +123,7 @@ export function meets(
   requirement: RequiredInput,
   task: string | undefined,
 ): boolean {
-  const statuses: readonly string[] = requirement.status ?? ["accepted"];
+  const statuses = inputStatuses(requirement);
   return (
     row.type === requirement.type &&
     statuses.includes(row.status) &&
@@ -431,7 +432,7 @@ export async function jobInputs(
     for (const [i, requirement] of required.entries()) {
       const found = accepted.filter(({ row }) => meets(row, requirement, bound[i]));
       if (found.length === 0) {
-        throw new MissingAnnotation(requirement.type, bound[i], requirement.status);
+        throw new MissingAnnotation(requirement.type, bound[i], inputStatuses(requirement));
       }
       for (const { row: annotation, payload, signer } of found) {
         add("annotation", annotation.id, annotation.payload);

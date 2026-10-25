@@ -350,7 +350,9 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       : []),
     ...step("task-mode", [
       message("workspace.review"),
-      ...(tasks.some((task) => (task.readers ?? 1) > 1) ? [message("workspace.opinions")] : []),
+      ...(tasks.some((task) => (task.readers ?? 1) > 1 || task.correction === true)
+        ? [message("workspace.opinions")]
+        : []),
     ]),
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),

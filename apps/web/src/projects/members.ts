@@ -25,7 +25,6 @@ export const ROLES = ["admin", "annotator", "viewer"] as const;
 
 export const NO_FLAGS: MemberFlags = {
   canUpload: false,
-  reviewer: false,
   canRunProcessors: false,
 };
 

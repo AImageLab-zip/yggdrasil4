@@ -28,7 +28,7 @@ export interface AnnotationSignature {
   /** The signing member's user ID. */
   readonly signer: string;
   /**
-   * The annotation's author: the reader whose opinion it is, or the reviewer who created a
+   * The annotation's author: the reader whose opinion it is, or the admin who created a
    * consensus. The signer for a revision they wrote; for a revision a manifest edit migrated,
    * the author the migrating admin kept.
    */

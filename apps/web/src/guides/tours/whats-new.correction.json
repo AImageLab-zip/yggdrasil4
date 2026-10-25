@@ -1,0 +1,13 @@
+{
+  "id": "whats-new.correction",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.correction"
+        }
+      ]
+    }
+  ]
+}

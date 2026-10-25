@@ -62,12 +62,24 @@ function placeOf(row: Annotation): string {
 }
 
 /**
- * `rows` with the consensus applied: on each place a consensus among them covers, only the
- * consensus (or, for shapes, the consensus shapes) stays.
+ * `rows` with the final values applied (spec §6): on each place a consensus among them covers,
+ * only the consensus (or, for shapes, the consensus shapes) stays; on a place without one that a
+ * correction covers, only its latest correction.
  */
 export function applyConsensus(rows: readonly Annotation[]): Annotation[] {
   const decided = new Set(rows.filter((row) => row.consensus).map(placeOf));
-  return rows.filter((row) => row.consensus || !decided.has(placeOf(row)));
+  const latest = new Map<string, Annotation>();
+  for (const row of rows) {
+    if (!row.correction || decided.has(placeOf(row))) continue;
+    const held = latest.get(placeOf(row));
+    if (!held || held.modified < row.modified) latest.set(placeOf(row), row);
+  }
+  return rows.filter((row) => {
+    const place = placeOf(row);
+    if (decided.has(place)) return row.consensus != null;
+    const correction = latest.get(place);
+    return correction === undefined || correction === row;
+  });
 }
 
 /** An object to grant: its key reference, kind and, for annotations, the revision. */

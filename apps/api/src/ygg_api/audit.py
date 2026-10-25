@@ -110,7 +110,10 @@ class AuditAction(StrEnum):
     ANNOTATION_REVISE = "annotation.revise"
     ANNOTATION_SUBMIT = "annotation.submit"
     ANNOTATION_ACCEPT = "annotation.accept"
+    """A reviewer accepted the annotation: kept for the events recorded while annotations were
+    reviewed (spec §6 replaced review with correction); nothing records it now."""
     ANNOTATION_REJECT = "annotation.reject"
+    """A reviewer rejected the annotation, with the same history as `ANNOTATION_ACCEPT`."""
     ANNOTATION_DELETE = "annotation.delete"
     ANNOTATION_ARCHIVE = "annotation.archive"
     """A manifest version's publication archived the annotation."""

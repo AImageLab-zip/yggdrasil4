@@ -9,7 +9,7 @@ Yggdrasil è una piattaforma open source per raccogliere, visualizzare, annotare
 
 - [Installazione con Docker Compose](/it/docs/install/): cosa serve a un'istanza e come avviarne una.
 - [Modello di privacy e sicurezza](/it/docs/privacy-security/): cosa è cifrato, chi detiene le chiavi e cosa può ancora vedere il gestore.
-- [Annotare](/it/docs/annotate/): come il lavoro si salva da solo e come funzionano attività, forme, maschere, attività per regione e revisioni.
+- [Annotare](/it/docs/annotate/): come il lavoro si salva da solo e come funzionano attività, forme, maschere, attività per regione e correzioni.
 - [Formati supportati](/it/docs/formats/): quali file accetta ogni modalità, come sono riconosciuti e cosa convertire prima.
 - [Specifiche](/it/docs/specs/): i contratti pubblici per manifest, annotazioni, plugin, processori e il formato di cifratura YGG1.
 - [Guida rapida all'SDK dei processori](/it/docs/processor-sdk/): esegui il tuo modello sui dati di un progetto con Python.
@@ -27,7 +27,7 @@ Ogni installazione di Yggdrasil appartiene a un'unica istituzione e contiene sol
 | --- | --- |
 | Progetto | Uno studio con i propri membri, la propria chiave, il proprio manifest e i propri dati. |
 | Manifest | Il documento JSON versionato che stabilisce le modalità, le attività, i processori e le guide di un progetto. |
-| Membro | Una persona con un ruolo in un progetto: amministratore, annotatore o osservatore. Gli annotatori possono anche essere autorizzati a caricare o revisionare. |
+| Membro | Una persona con un ruolo in un progetto: amministratore, annotatore o osservatore. Gli annotatori possono anche essere autorizzati a caricare o eseguire processori. |
 | Centro | Un centro partecipante all'interno di un progetto. I membri possono essere limitati ai pazienti del proprio centro. |
 | Processore | Un programma esterno che prende in carico i job, decifra i propri input e invia i risultati. |
 | Worker di esportazione | Un programma a cui un progetto affida la decifratura e il confezionamento delle esportazioni: quello di questo server, o uno gestito dall'istituzione del progetto. |

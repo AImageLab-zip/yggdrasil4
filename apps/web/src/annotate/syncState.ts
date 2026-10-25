@@ -1,11 +1,10 @@
 /**
  * Where the reader's work stands, as the workspace's sync cloud shows it (spec §12): everything
  * on the server, being saved, kept on this device while offline, or a problem the reader must
- * look at. One summary over the annotation session's slots, the masks' working copies, the
- * reviewer's verdict drafts and the background sync of device drafts.
+ * look at. One summary over the annotation session's slots, the masks' working copies and the
+ * background sync of device drafts.
  */
 import type { WorkingState } from "./labelmaps.ts";
-import type { ReviewState } from "./reviews.ts";
 import type { SlotState } from "./session.ts";
 
 export type SyncKind = "synced" | "syncing" | "offline" | "problem";
@@ -21,7 +20,6 @@ export interface SyncSummary {
 export interface SyncInput {
   readonly slots: Iterable<SlotState>;
   readonly masks: Iterable<WorkingState>;
-  readonly reviews: Iterable<ReviewState>;
   /** Drafts listed as not on the server (refused, unreadable, a removed task…). */
   readonly problems: number;
   readonly online: boolean;
@@ -48,11 +46,6 @@ export function summarize(input: SyncInput): SyncSummary {
     if (mask.error === "offline") offline = true;
     else if (mask.error && !MASK_WAITS.has(mask.error)) errors.add(mask.error);
     if (mask.saving || mask.dirty) pending = true;
-  }
-  for (const review of input.reviews) {
-    if (review.error === "offline") offline = true;
-    else if (review.error && !review.refused) errors.add(review.error);
-    if (review.sending || review.queued) pending = true;
   }
   const kind: SyncKind =
     input.problems > 0 || conflicts > 0 || errors.size > 0

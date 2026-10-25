@@ -59,7 +59,6 @@ class Quotas(ApiModel):
 
 class MemberFlags(ApiModel):
     can_upload: bool = False
-    reviewer: bool = False
     can_run_processors: bool = False
 
 

@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
+from ygg_api.annotations.models import current_status
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -373,7 +374,7 @@ async def list_export_inputs(
         # An export of a snapshot reads what the snapshot froze.
         annotations = [row.object_id for row in rows if row.kind is ExportInputKind.ANNOTATION]
         statuses = {
-            object_id: status
+            object_id: current_status(status)
             for object_id, status in (
                 await db.execute(
                     select(SnapshotEntry.object_id, SnapshotEntry.status).where(

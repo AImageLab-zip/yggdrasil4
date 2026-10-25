@@ -151,13 +151,13 @@ async def test_a_split_task_offers_each_item_to_its_readers(lab: Lab) -> None:  
     # A newcomer takes a share of what nobody started: the other's two items.
     await lab.admin.put(
         f"{lab.url}/assignments/finding",
-        json={"userIds": [str(lab.annotator.id), str(lab.other.id), str(lab.reviewer.id)]},
+        json={"userIds": [str(lab.annotator.id), str(lab.other.id), str(lab.third.id)]},
     )
     after = (await lab.admin.get(f"{lab.url}/splits")).json()["items"][0]
     counts = {reader["userId"]: (reader["items"], reader["done"]) for reader in after["readers"]}
     assert counts[str(lab.annotator.id)] == (2, 2)
-    assert counts[str(lab.other.id)][0] + counts[str(lab.reviewer.id)][0] == 2
-    assert counts[str(lab.reviewer.id)][0] >= 1
+    assert counts[str(lab.other.id)][0] + counts[str(lab.third.id)][0] == 2
+    assert counts[str(lab.third.id)][0] >= 1
     # A new item goes to the least loaded reader.
     late = (await lab.tree()).series[0]
     final = (await lab.admin.get(f"{lab.url}/splits")).json()["items"][0]

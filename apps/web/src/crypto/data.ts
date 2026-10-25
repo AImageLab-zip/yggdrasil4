@@ -298,7 +298,7 @@ export interface EncryptedPayload {
   };
   /**
    * For a member's revision, who the row says wrote it (YGG1 1.7 §6.5): the author, or the admin
-   * whose manifest edit migrated it; null for a consensus, which any reviewer may revise.
+   * whose manifest edit migrated it; null for a consensus, which any admin may revise.
    */
   readonly writtenBy?: string | null;
   /** For a member's annotation, its author (the actor its provenance names). */

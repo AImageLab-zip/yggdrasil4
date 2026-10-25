@@ -30,7 +30,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
 import { AssistContext, useAiAssist } from "../annotate/assist.ts";
-import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
+import { apiBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { DictationContext, useDictationHost } from "../annotate/dictation.ts";
 import { useLabelColours } from "../annotate/labelColours.ts";
@@ -39,7 +39,6 @@ import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
-import { ReviewDrafts } from "../annotate/reviews.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
@@ -122,27 +121,19 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
 });
 
 /**
- * The reader's annotation session of the project, its background sync of device drafts and the
- * reviewer's verdict drafts, alive as long as the workspace (a Lock unmounts it: the next one
- * starts from the device drafts).
+ * The reader's annotation session of the project and its background sync of device drafts,
+ * alive as long as the workspace (a Lock unmounts it: the next one starts from the device drafts).
  */
 function useAnnotationSession(
   projectId: string,
   userId: string,
-): { session: AnnotationSession; sync: DraftSync; reviews: ReviewDrafts } {
+): { session: AnnotationSession; sync: DraftSync } {
   const queryClient = useQueryClient();
   const [state] = useState(() => {
     const backend = apiBackend(queryClient, projectId, userId);
     const session = new AnnotationSession(backend);
-    const reviews = new ReviewDrafts(reviewBackend(queryClient, projectId));
-    reviews.onSent = () => {
-      void queryClient.invalidateQueries({
-        queryKey: patientAnnotationsQuery(projectId, "").queryKey.slice(0, -1),
-      });
-    };
     return {
       session,
-      reviews,
       sync: new DraftSync(session, syncIo(queryClient, backend, projectId)),
     };
   });
@@ -524,7 +515,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     () => ({ ...located, assetId: located.series ? asset : undefined }),
     [located, asset],
   );
-  const { session, sync, reviews } = useAnnotationSession(project.id, userId);
+  const { session, sync } = useAnnotationSession(project.id, userId);
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
@@ -589,7 +580,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     colours,
     annotations: annotations.data,
     userId,
-    review: mode === "review",
+    opinions: mode === "opinions",
     canWrite: annotating,
     seriesId: series?.id,
     image: series ? asset : undefined,
@@ -652,7 +643,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     colours,
     annotations: annotations.data,
     userId,
-    review: mode === "review",
+    opinions: mode === "opinions",
     canWrite: annotating,
     seriesId: series?.id,
     image: series ? asset : undefined,
@@ -723,7 +714,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => {
     if (sync.getSnapshot().problems.some((problem) => problem.kind === "mask")) syncRef.current();
   }, [item]);
-  useAutosaveLifecycle(session, labelmaps.store, reviews, sync, () => syncRef.current());
+  useAutosaveLifecycle(session, labelmaps.store, sync, () => syncRef.current());
   // Leaving annotation mode, or the item while annotating: explicit submission submits (the
   // sections' hooks), and what is pending is saved now rather than on a timer.
   const [leaveHooks] = useState(() => new LeaveHooks());
@@ -852,11 +843,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         index={index.data}
                         located={located}
                         sync={
-                          (canWrite || permissions.includes("annotations.review")) && (
+                          canWrite && (
                             <SyncIndicator
                               session={session}
                               masks={labelmaps.store}
-                              reviews={reviews}
                               sync={sync}
                               unsaved={unsaved}
                             />
@@ -890,7 +880,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         session={session}
                         sync={sync}
                         unsaved={unsaved}
-                        reviews={reviews}
                         mode={mode}
                         onModeChange={setPanelMode}
                         onOpenItem={(id) => void navigate({ search: { item: id } })}

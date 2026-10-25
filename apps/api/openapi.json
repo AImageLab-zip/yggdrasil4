@@ -1213,7 +1213,7 @@
                 "type": "null"
               }
             ],
-            "description": "Creates a consensus with this rule (reviewers): `provenance.derivedFrom` names the\nreaders' annotations of the same task and target it combines."
+            "description": "Creates a consensus with this rule (admins): `provenance.derivedFrom` names the\nreaders' annotations of the same task and target it combines."
           },
           "frame": {
             "anyOf": [
@@ -1375,6 +1375,11 @@
             ],
             "description": "The rule of a consensus; absent on readers' annotations."
           },
+          "correction": {
+            "description": "A correction of other readers' annotations, which `provenance.derivedFrom` names: the\ntask's second stage (spec \u00a76).",
+            "title": "Correction",
+            "type": "boolean"
+          },
           "created": {
             "description": "When revision 1 was written.",
             "format": "date-time",
@@ -1428,17 +1433,6 @@
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
-          },
-          "review": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Review"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The latest acceptance or rejection of the current revision."
           },
           "revision": {
             "title": "Revision",
@@ -1498,7 +1492,6 @@
         "required": [
           "revision",
           "task",
-          "status",
           "provenance",
           "modified",
           "payload",
@@ -1511,8 +1504,9 @@
           "studyId",
           "seriesId",
           "assetId",
+          "status",
           "created",
-          "review",
+          "correction",
           "updatedAt",
           "deletedAt"
         ],
@@ -1549,11 +1543,10 @@
         "type": "object"
       },
       "AnnotationStatus": {
+        "description": "Where an annotation stands now (spec \u00a76): `draft` \u2192 `submitted`.",
         "enum": [
           "draft",
           "submitted",
-          "accepted",
-          "rejected",
           "proposal"
         ],
         "title": "AnnotationStatus",
@@ -6829,11 +6822,6 @@
             "default": false,
             "title": "Canupload",
             "type": "boolean"
-          },
-          "reviewer": {
-            "default": false,
-            "title": "Reviewer",
-            "type": "boolean"
           }
         },
         "title": "MemberFlags",
@@ -8128,7 +8116,7 @@
           "members.manage",
           "data.upload",
           "annotations.write",
-          "annotations.review",
+          "annotations.consensus",
           "processors.manage",
           "jobs.run",
           "data.export"
@@ -9109,7 +9097,7 @@
         "description": "How the author made this revision. The actor is the signed-in user.",
         "properties": {
           "derivedFrom": {
-            "description": "Annotations this one was derived from, for example an edited proposal.",
+            "description": "Annotations this one was derived from: an edited proposal, or, for a correction, the\nreaders' annotations it corrects.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -9403,7 +9391,7 @@
         "additionalProperties": false,
         "properties": {
           "done": {
-            "description": "Of those, the items with the reader's submitted or accepted annotation.",
+            "description": "Of those, the items with the reader's submitted annotation.",
             "title": "Done",
             "type": "integer"
           },
@@ -9803,38 +9791,6 @@
         "title": "ResultsResponse",
         "type": "object"
       },
-      "Review": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EncryptedText"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reviewerId": {
-            "format": "uuid",
-            "title": "Reviewerid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reviewerId",
-          "at",
-          "reason"
-        ],
-        "title": "Review",
-        "type": "object"
-      },
       "RevisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -9913,8 +9869,8 @@
             "type": "integer"
           },
           "status": {
-            "$ref": "#/components/schemas/AnnotationStatus",
-            "description": "The status it was written with."
+            "$ref": "#/components/schemas/RevisionStatus",
+            "description": "The status it was written with: `accepted` and `rejected` only on revisions written\nwhile annotations were reviewed."
           },
           "task": {
             "description": "`task@manifestVersion`.",
@@ -9925,14 +9881,26 @@
         "required": [
           "revision",
           "task",
-          "status",
           "provenance",
           "modified",
           "payload",
-          "assets"
+          "assets",
+          "status"
         ],
         "title": "RevisionOut",
         "type": "object"
+      },
+      "RevisionStatus": {
+        "description": "The status a revision was written with: an `AnnotationStatus`, or, for revisions written\nwhile review existed (before migration 0044), `accepted` (a processor's output of a task that\naccepted its outputs at once). Revisions never change, so the old values stay.",
+        "enum": [
+          "draft",
+          "submitted",
+          "accepted",
+          "rejected",
+          "proposal"
+        ],
+        "title": "RevisionStatus",
+        "type": "string"
       },
       "Rotation": {
         "additionalProperties": false,
@@ -10782,7 +10750,7 @@
         "additionalProperties": false,
         "properties": {
           "items": {
-            "description": "The snapshot's annotations at its revisions, with the status each had then. Tombstones\n(deleted since) are included while they are kept; purged ones are left out.",
+            "description": "The snapshot's annotations at its revisions, with the status each had then (`accepted` and\n`rejected`, of snapshots made while annotations were reviewed, read as `submitted`). Tombstones\n(deleted since) are included while they are kept; purged ones are left out.",
             "items": {
               "$ref": "#/components/schemas/AnnotationOut"
             },
@@ -10844,7 +10812,7 @@
         "additionalProperties": false,
         "properties": {
           "consensus": {
-            "description": "Whether a recorded consensus replaced, on its task and target, the readers' annotations it\ncombines.",
+            "description": "Whether a recorded consensus replaced, on its task and target, the readers' annotations it\ncombines (and, since corrections, a correction those it corrects).",
             "title": "Consensus",
             "type": "boolean"
           },
@@ -10972,13 +10940,13 @@
           "status": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AnnotationStatus"
+                "$ref": "#/components/schemas/RevisionStatus"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The annotation's status when the snapshot was made (annotations only)."
+            "description": "The annotation's status when the snapshot was made (annotations only); `accepted` and\n`rejected` only in snapshots made while annotations were reviewed."
           },
           "task": {
             "anyOf": [
@@ -11235,11 +11203,6 @@
       "StatusCounts": {
         "additionalProperties": false,
         "properties": {
-          "accepted": {
-            "default": 0,
-            "title": "Accepted",
-            "type": "integer"
-          },
           "draft": {
             "default": 0,
             "title": "Draft",
@@ -11248,11 +11211,6 @@
           "proposal": {
             "default": 0,
             "title": "Proposal",
-            "type": "integer"
-          },
-          "rejected": {
-            "default": 0,
-            "title": "Rejected",
             "type": "integer"
           },
           "submitted": {
@@ -11267,17 +11225,6 @@
       "StatusIn": {
         "additionalProperties": false,
         "properties": {
-          "reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EncryptedText"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why, for accepting or rejecting; a small object of type `audit-reason`."
-          },
           "revision": {
             "description": "The revision the caller acts on, which must still be the current one.",
             "minimum": 1.0,
@@ -11285,11 +11232,7 @@
             "type": "integer"
           },
           "status": {
-            "enum": [
-              "submitted",
-              "accepted",
-              "rejected"
-            ],
+            "const": "submitted",
             "title": "Status",
             "type": "string"
           }
@@ -11688,7 +11631,7 @@
             "description": "Live annotations of the task."
           },
           "completed": {
-            "description": "Targets with at least `readers` submitted or accepted annotations.",
+            "description": "Targets with at least `readers` submitted annotations (with a split, one of each of the\nitem's readers) and, for a task with a correction stage, a submitted correction.",
             "title": "Completed",
             "type": "integer"
           },
@@ -17523,7 +17466,7 @@
     },
     "/v1/processors/{processor_id}/jobs/{job_id}/results": {
       "post": {
-        "description": "Write annotations. The server sets the provenance, revision 1 and the status: `proposal`,\nor `accepted` when the task auto-accepts. Posting a stored annotation again returns it.",
+        "description": "Write annotations. The server sets the provenance, revision 1 and the status: `proposal`,\nor `submitted` when the task takes its processors' outputs as they are. Posting a stored\nannotation again returns it.",
         "operationId": "processor_post_results",
         "parameters": [
           {
@@ -18707,7 +18650,7 @@
         ]
       },
       "post": {
-        "description": "Create an annotation with its first revision; a retry returns it (200). A consensus\n(`consensus`) needs `annotations.review`; another annotation of a task only its assignees\nannotate, an assignment.",
+        "description": "Create an annotation with its first revision; a retry returns it (200). A consensus\n(`consensus`) needs `annotations.consensus`; another annotation of a task only its assignees\nannotate, an assignment. One derived from other members' submitted annotations of the task\nand target is a correction (the task's second stage).",
         "operationId": "annotations_create_annotation",
         "parameters": [
           {
@@ -18901,7 +18844,7 @@
     },
     "/v1/projects/{project_id}/annotations/{annotation_id}": {
       "delete": {
-        "description": "Tombstone an annotation that is not accepted, with the region annotations on it.",
+        "description": "Tombstone an annotation, with the region annotations on it.",
         "operationId": "annotations_delete_annotation",
         "parameters": [
           {
@@ -19085,7 +19028,7 @@
         ]
       },
       "post": {
-        "description": "Append a revision; old revisions never change. Only the author revises (any reviewer, a\nconsensus), and not once the annotation is accepted.",
+        "description": "Append a revision; old revisions never change. Only the author revises (any admin, a\nconsensus).",
         "operationId": "annotations_revise_annotation",
         "parameters": [
           {
@@ -19162,7 +19105,7 @@
     },
     "/v1/projects/{project_id}/annotations/{annotation_id}/status": {
       "post": {
-        "description": "Submit a draft (its author), or accept or reject an annotation (reviewers and admins).",
+        "description": "Submit a draft (its author; any admin, a consensus).",
         "operationId": "annotations_set_status",
         "parameters": [
           {

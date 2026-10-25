@@ -308,10 +308,11 @@ export function compareSnapshots(
 export interface SnapshotOptions {
   readonly name: string;
   readonly notes: string;
-  /** A recorded consensus replaces the readers' annotations it combines. */
+  /**
+   * A recorded consensus replaces the readers' annotations it combines, and the latest
+   * correction those it corrects.
+   */
   readonly consensus: boolean;
-  /** Accepted annotations only; otherwise submitted and accepted ones. */
-  readonly acceptedOnly: boolean;
 }
 
 export type SnapshotPhase = "collect" | "entries" | "seal";
@@ -351,7 +352,7 @@ export async function createSnapshot(
     everything(index),
     {
       tasks: [...types.keys()].map((task) => ({ task, labels: null })),
-      statuses: options.acceptedOnly ? ["accepted"] : ["submitted", "accepted"],
+      statuses: ["submitted"],
       consensus: options.consensus,
     },
     { types, progress: (done) => progress({ phase: "collect", done, total: 0 }) },

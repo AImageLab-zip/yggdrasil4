@@ -105,7 +105,7 @@ async def test_masks_of_video_frames(lab: Lab) -> None:  # noqa: F811
         "provenance": {"method": "automatic", "derivedFrom": inputs},
     }
     wrong = await lab.post(
-        lab.reviewer.http,
+        lab.admin,
         {
             **consensus,
             "id": frame_body(lab, asset, 0)["id"],
@@ -113,10 +113,10 @@ async def test_masks_of_video_frames(lab: Lab) -> None:  # noqa: F811
         },
     )
     assert (wrong.status_code, problem_type(wrong)) == (422, "consensus-inputs")
-    recorded = await lab.post(lab.reviewer.http, consensus)
+    recorded = await lab.post(lab.admin, consensus)
     assert recorded.status_code == 201, recorded.text
     second = await lab.post(
-        lab.reviewer.http,
+        lab.admin,
         {
             **consensus,
             "id": frame_body(lab, asset, 0)["id"],
@@ -125,7 +125,7 @@ async def test_masks_of_video_frames(lab: Lab) -> None:  # noqa: F811
         },
     )
     assert second.status_code == 201, second.text
-    twice = await lab.post(lab.reviewer.http, {**consensus, "id": frame_body(lab, asset, 0)["id"]})
+    twice = await lab.post(lab.admin, {**consensus, "id": frame_body(lab, asset, 0)["id"]})
     assert (twice.status_code, problem_type(twice)) == (409, "consensus-exists")
 
 
