@@ -19,6 +19,7 @@ import { type SnapshotEntry, statementHash, uuidv7 } from "@yggdrasil/crypto";
 import type { ExportSnapshot } from "@yggdrasil/specs";
 import { type Annotation, encryptedPayload, taskIdOf } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
+import type { EncryptedPayload, OpenedPayload } from "../crypto/data.ts";
 import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { KeyService } from "../crypto/service.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
@@ -471,17 +472,58 @@ export async function snapshotAnnotations(
   return rows;
 }
 
+/** The crypto worker's calls an export of a snapshot makes. */
+export type SnapshotWorker = ScopeWorker & Pick<KeyService, "openAnnotationRevisions">;
+
+/**
+ * Opens `items` at the revisions a snapshot froze, results in their order. Members' revisions
+ * open by number (`openAnnotationRevisions`): one older than a revision this browser has read
+ * as current is no rollback here, and opening it leaves the revision floors as they are. A
+ * processor's payload opens as current (`openAnnotations`), as before: only its current one
+ * may be granted.
+ */
+async function openFrozen(
+  projectId: string,
+  items: readonly EncryptedPayload[],
+  worker: Pick<SnapshotWorker, "openAnnotations" | "openAnnotationRevisions">,
+): Promise<(OpenedPayload | undefined)[]> {
+  const members = items.flatMap((item, i) => (item.writer === "member" ? [i] : []));
+  const others = items.flatMap((item, i) => (item.writer === "member" ? [] : [i]));
+  const [byNumber, asCurrent] = await Promise.all([
+    members.length > 0
+      ? worker.openAnnotationRevisions(
+          projectId,
+          members.map((i) => items[i] as EncryptedPayload),
+        )
+      : [],
+    others.length > 0
+      ? worker.openAnnotations(
+          projectId,
+          others.map((i) => items[i] as EncryptedPayload),
+        )
+      : [],
+  ]);
+  const results: (OpenedPayload | undefined)[] = new Array(items.length);
+  members.forEach((at, k) => {
+    results[at] = byNumber[k];
+  });
+  others.forEach((at, k) => {
+    results[at] = asCurrent[k];
+  });
+  return results;
+}
+
 /**
  * The snapshot's annotations the export takes: those the verified statement names at its
  * revision (the server's listing is checked against the entries), whose `type` is the one the
  * verified manifest gives their task (R1-L8; a task the manifest no longer has is left out), and
- * whose payloads open in the crypto worker.
+ * whose payloads open in the crypto worker at that revision (`openFrozen`).
  */
-async function matchSnapshot(
+export async function matchSnapshot(
   projectId: string,
   checked: CheckedSnapshot,
   types: ReadonlyMap<string, string>,
-  worker: Pick<ScopeWorker, "openAnnotations">,
+  worker: Pick<SnapshotWorker, "openAnnotations" | "openAnnotationRevisions">,
   listed: (snapshotId: string) => Promise<Annotation[]>,
 ): Promise<{ matched: Matched[]; leftOut: LeftOut[] }> {
   const named = new Map(
@@ -502,7 +544,7 @@ async function matchSnapshot(
   });
   for (let at = 0; at < rows.length; at += OPEN_BATCH) {
     const batch = rows.slice(at, at + OPEN_BATCH);
-    const opened = await worker.openAnnotations(projectId, batch.map(encryptedPayload));
+    const opened = await openFrozen(projectId, batch.map(encryptedPayload), worker);
     batch.forEach((row, i) => {
       const result = opened[i];
       if (!result || "error" in result) {
@@ -540,7 +582,7 @@ export async function snapshotScope(
   checked: CheckedSnapshot,
   index: ProjectIndex,
   progress?: (done: number) => void,
-  worker: ScopeWorker = keyWorker(),
+  worker: SnapshotWorker = keyWorker(),
   listed: (snapshotId: string) => Promise<Annotation[]> = (id) =>
     snapshotAnnotations(projectId, id),
 ): Promise<ExportScope & { readonly missing: number }> {
