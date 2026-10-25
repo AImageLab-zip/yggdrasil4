@@ -160,6 +160,20 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    * so `shape` and `labelmap` types leave it out, as do types with no measure (free text).
    */
   readonly agreement?: Agreement<Body, Config>;
+  /**
+   * How large an annotation is (1.6.0): a mask's volume, a shape's area or length, an interval's
+   * duration, how many options or files it holds, a text's length. The statistics page sums and
+   * compares it per label. Types with no such size (a point, a single choice, a number) leave it
+   * out.
+   */
+  readonly extent?: Extent<Body, Config>;
+  /**
+   * How two readers' annotations of one target are compared pair by pair (1.6.0): by overlap
+   * (Dice and IoU of masks, areas, mesh regions; temporal IoU of intervals) or by the distance
+   * between matched positions (points, tagged frames, events). Types compared on a scale
+   * (`agreement`: kappa, alpha, ICC) leave it out, as do types with no measure (free text).
+   */
+  readonly compare?: Comparison<Body, Config>;
   /** Form control or drawing tool. */
   readonly input?: ComponentType<InputProps<Body, Config>>;
   /** Wizard editor for the task config. */
@@ -214,6 +228,75 @@ export interface Agreement<Body, Config> {
   /** The categories, in order (an ordinal scale's from lowest); none for `interval`. */
   readonly categories?: (config: Config) => readonly AgreementCategory[];
 }
+
+/**
+ * What an annotation's extent measures (1.6.0): `volume`, `area` or `length` of what it covers,
+ * `duration` of its intervals, `count` of the options, terms or files it holds, `characters` of
+ * its text.
+ */
+export type ExtentKind = "volume" | "area" | "length" | "duration" | "count" | "characters";
+
+/** A body's extent, or that of its part with one label. */
+export interface ExtentPart {
+  /** The label (or option) the part has; none when the whole body counts. */
+  readonly label?: string;
+  readonly value: number;
+  /**
+   * The unit: `mm3`, `mm2`, `mm` (or `px3`, `px2`, `px` without a scale), `s` (seconds), `frames`,
+   * or `1` (a plain count).
+   */
+  readonly unit: string;
+}
+
+export interface Extent<Body, Config> {
+  readonly kind: ExtentKind;
+  /**
+   * The body's extent, per label where its labels have one; empty when the body does not say
+   * (a shape drawn before its client measured it: the host may measure its selector). Without
+   * `of`, the host measures: a mask by its voxels, a mesh region by its vertices.
+   */
+  readonly of?: (body: Body, config: Config) => readonly ExtentPart[];
+}
+
+/** How much two readers' annotations cover of one label, in the unit of the type's extent. */
+export interface LabelOverlap {
+  readonly label: string;
+  /** What the first reader covers. */
+  readonly a: number;
+  /** What the second reader covers. */
+  readonly b: number;
+  /** What both cover. Dice is 2·both / (a + b), IoU both / (a + b − both). */
+  readonly both: number;
+}
+
+/** How far apart two readers' positions of one label are. */
+export interface LabelDistance {
+  readonly label: string;
+  /**
+   * The mean distance from each position of either reader to the nearest of the other's (the
+   * symmetric mean surface distance of point sets); null when only one reader has the label.
+   */
+  readonly distance: number | null;
+  /** The unit: `mm`, `px`, `s`, `frames`. */
+  readonly unit: string;
+  /** How many positions the first and the second reader have. */
+  readonly a: number;
+  readonly b: number;
+}
+
+/**
+ * A pairwise comparison (1.6.0). Without `of`, the host compares: masks by their voxels, shapes
+ * by their selectors (areas by overlap, points by distance).
+ */
+export type Comparison<Body, Config> =
+  | {
+      readonly measure: "overlap";
+      readonly of?: (a: Body, b: Body, config: Config) => readonly LabelOverlap[];
+    }
+  | {
+      readonly measure: "distance";
+      readonly of?: (a: Body, b: Body, config: Config) => readonly LabelDistance[];
+    };
 
 /** An example image of an option, level or label: an asset of role `example`. */
 export interface GuidelineExample {

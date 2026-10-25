@@ -88,6 +88,28 @@ const drawn = (
 });
 
 /**
+ * A shape's extent from what its reader's client measured on it (`quantity` of its
+ * measurements, with its unit); none when the body holds no such measurement (a shape drawn before
+ * the client measured it), which the host may then measure on the selector.
+ */
+const measured = (kind: "area" | "length", quantity: "area" | "length" | "longAxis") => ({
+  kind,
+  of: (body: { label: string; measurements?: Measurements }) => {
+    const found = body.measurements?.[quantity];
+    return found ? [{ label: body.label, value: found.value, unit: found.unit }] : [];
+  },
+});
+
+/** Areas: extent their measured area; two readers' shapes compared by overlap (host). */
+const areas = {
+  extent: measured("area", "area"),
+  compare: { measure: "overlap" },
+} as const;
+
+/** Points: no extent; two readers' points compared by distance (host). */
+const points = { compare: { measure: "distance" } } as const;
+
+/**
  * What the three types share: one labelled shape per annotation, on a series or an asset. The
  * viewers draw it from the selector; `input` shows and changes its label.
  */
@@ -122,6 +144,7 @@ export const point: AnnotationTypePlugin<GeometryPointBody, GeometryPointConfig>
   selector: { required: true, geometry: "Point" },
   shape: drawn("Point"),
   guidelines: itemGuidelines("labels"),
+  ...points,
 };
 
 /** `ygg.geometry.box@1`: labelled axis-aligned boxes. */
@@ -135,6 +158,7 @@ export const box: AnnotationTypePlugin<GeometryBoxBody, GeometryBoxConfig> = {
   selector: { required: true, geometry: "Box" },
   shape: drawn("Box"),
   guidelines: itemGuidelines("labels"),
+  ...areas,
 };
 
 /** `ygg.geometry.polygon@1`: labelled polygons. */
@@ -148,6 +172,7 @@ export const polygon: AnnotationTypePlugin<GeometryPolygonBody, GeometryPolygonC
   selector: { required: true, geometry: "Polygon" },
   shape: drawn("Polygon"),
   guidelines: itemGuidelines("labels"),
+  ...areas,
 };
 
 /** `ygg.geometry.line@1`: labelled lines, measured by their length. */
@@ -161,6 +186,8 @@ export const line: AnnotationTypePlugin<GeometryLineBody, GeometryLineConfig> = 
   selector: { required: true, geometry: "LineString" },
   shape: drawn("LineString", "line", { each: 2 }),
   guidelines: itemGuidelines("labels"),
+  // Lines are measured, not compared: their length is the reader's finding.
+  extent: measured("length", "length"),
 };
 
 /** `ygg.geometry.polyline@1`: labelled open polylines, measured by their length. */
@@ -174,6 +201,7 @@ export const polyline: AnnotationTypePlugin<GeometryPolylineBody, GeometryPolyli
   selector: { required: true, geometry: "LineString" },
   shape: drawn("LineString", "polyline"),
   guidelines: itemGuidelines("labels"),
+  extent: measured("length", "length"),
 };
 
 /** `ygg.geometry.angle@1`: the angle at a vertex between two segments (three positions). */
@@ -216,6 +244,8 @@ export const bidirectional: AnnotationTypePlugin<
   selector: { required: true, geometry: "MultiLineString" },
   shape: drawn("MultiLineString", "bidirectional", { lines: 2, each: 2 }),
   guidelines: itemGuidelines("labels"),
+  // Its size is its long axis.
+  extent: measured("length", "longAxis"),
 };
 
 /** `ygg.geometry.ellipse@1`: labelled ellipses with their area and ROI statistics. */
@@ -229,6 +259,7 @@ export const ellipse: AnnotationTypePlugin<GeometryEllipseBody, GeometryEllipseC
   selector: { required: true, geometry: "Ellipse" },
   shape: drawn("Ellipse", "ellipse"),
   guidelines: itemGuidelines("labels"),
+  ...areas,
 };
 
 /** `ygg.geometry.freehand@1`: outlines drawn freehand, with their area and ROI statistics. */
@@ -242,6 +273,7 @@ export const freehand: AnnotationTypePlugin<GeometryFreehandBody, GeometryFreeha
   selector: { required: true, geometry: "Polygon" },
   shape: drawn("Polygon", "freehand"),
   guidelines: itemGuidelines("labels"),
+  ...areas,
 };
 
 /** `ygg.geometry.probe@1`: the image value at a point (HU on CT). */
@@ -255,6 +287,7 @@ export const probe: AnnotationTypePlugin<GeometryProbeBody, GeometryProbeConfig>
   selector: { required: true, geometry: "Point" },
   shape: drawn("Point", "probe"),
   guidelines: itemGuidelines("labels"),
+  ...points,
 };
 
 /** `ygg.geometry.oriented-box@1`: rectangles (or cuboids) at any orientation. */
@@ -269,6 +302,7 @@ export const orientedBox: AnnotationTypePlugin<GeometryOrientedBoxBody, Geometry
     selector: { required: true, geometry: "OrientedBox" },
     shape: drawn("OrientedBox", "oriented-box"),
     guidelines: itemGuidelines("labels"),
+    ...areas,
   };
 
 /**
@@ -292,6 +326,9 @@ export const meshRegion: AnnotationTypePlugin<GeometryMeshRegionBody, GeometryMe
     label: (body) => body.label,
   },
   guidelines: itemGuidelines("labels"),
+  // The host counts a region's vertices and compares two readers' vertex sets.
+  extent: { kind: "count" },
+  compare: { measure: "overlap" },
 };
 
 export const geometryTypes = [

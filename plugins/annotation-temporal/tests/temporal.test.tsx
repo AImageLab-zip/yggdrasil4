@@ -136,3 +136,45 @@ describe("payloads", () => {
     expect(tags.ok ? [] : tags.problems.map((p) => p.code)).toEqual(["duplicate-tag"]);
   });
 });
+
+describe("extent and comparison", () => {
+  const interval = (label: string, start: number, end: number) => ({
+    label,
+    start,
+    end,
+    startTime: start / 10,
+    endTime: end / 10,
+  });
+
+  test("intervals last whole frames and compare by temporal overlap", () => {
+    const a = { intervals: [interval("dissection", 0, 9), interval("bleeding", 4, 4)] };
+    const b = { intervals: [interval("dissection", 5, 14)] } as TemporalIntervalBody;
+    expect(temporalInterval.extent?.of?.(a as TemporalIntervalBody, config)).toEqual([
+      { label: "dissection", value: 10, unit: "frames" },
+      { label: "bleeding", value: 1, unit: "frames" },
+    ]);
+    expect(temporalInterval.compare?.measure).toBe("overlap");
+    expect(temporalInterval.compare?.of?.(a as TemporalIntervalBody, b, config)).toEqual([
+      { label: "dissection", a: 10, b: 10, both: 5 },
+      { label: "bleeding", a: 1, b: 0, both: 0 },
+    ]);
+  });
+
+  test("frame tags count per label and compare by frame distance", () => {
+    const tags = (...frames: number[]) => ({
+      tags: frames.map((frame) => ({ label: "dissection", frame, time: frame / 10 })),
+    });
+    const a = tags(2, 20) as Parameters<NonNullable<typeof temporalFrameTag.validate>>[0];
+    const b = tags(4) as typeof a;
+    const tagConfig = config as unknown as Parameters<
+      NonNullable<typeof temporalFrameTag.validate>
+    >[1];
+    expect(temporalFrameTag.extent?.of?.(a, tagConfig)).toEqual([
+      { label: "dissection", value: 2, unit: "1" },
+    ]);
+    // 2 → 4 (2), 20 → 4 (16), 4 → 2 (2): mean 20 / 3.
+    expect(temporalFrameTag.compare?.of?.(a, b, tagConfig)).toEqual([
+      { label: "dissection", distance: 20 / 3, unit: "frames", a: 2, b: 1 },
+    ]);
+  });
+});

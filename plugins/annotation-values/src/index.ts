@@ -86,6 +86,8 @@ export const textValue: AnnotationTypePlugin<ValueTextBody, ValueTextConfig> = {
       : [],
   conditionValue: (body) => body.text,
   aggregation: "none",
+  // Characters as code points, as `maxLength` counts them; free text has no comparison.
+  extent: { kind: "characters", of: (body) => [{ value: [...body.text].length, unit: "1" }] },
   // Dictation recordings are derived assets the body references.
   assets: (body) => (body.recordings ?? []).map((recording) => recording.asset),
   input: TextInput,

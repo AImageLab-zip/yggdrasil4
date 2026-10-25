@@ -123,6 +123,8 @@ export const multipleChoice: AnnotationTypePlugin<
     value: (body) => body.choices,
     categories: (config) => categories(config.options),
   },
+  // How many options a reader chose.
+  extent: { kind: "count", of: (body) => [{ value: body.choices.length, unit: "1" }] },
   numberKeys: multiKeys,
   input: MultipleChoiceInput,
   configEditor: MultipleChoiceEditor,

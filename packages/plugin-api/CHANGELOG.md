@@ -1,5 +1,12 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.6.0 (25 October 2026)
+
+- **`AnnotationTypePlugin.extent`** (optional): how large an annotation is, as a kind (`volume`, `area`, `length`, `duration`, `count`, `characters`) and, unless the host measures it (masks by their voxels, shapes by their selectors), `of(body, config)`: the body's extent per label with its unit. The statistics page sums and compares it per label.
+- **`AnnotationTypePlugin.compare`** (optional): how two readers' annotations of one target are compared pair by pair, by `overlap` (Dice and IoU; temporal IoU of intervals) or by `distance` (the symmetric mean distance between matched positions), with `of(a, b, config)` per label unless the host compares (masks, shapes). Types compared on a scale keep `agreement`.
+- **Helpers** `rangeExtents`, `rangeOverlaps` and `positionDistances` (`LabelledRange`, `LabelledPosition`) for types whose bodies hold runs or marked positions.
+- Every built-in type declares its extent and comparison where it has one; the template plugin declares its extent.
+
 ## 1.5.0 (18 October 2026)
 
 - **Withdrawn built-in types** (contracts 1.31.0's relations): `pluginRuleProblems` takes the project's latest published manifest as an optional `previous`; a task or clinical form field it already had with the same ID and type keeps a built-in type withdrawn since, and a new one is refused (`unknown-plugin`). `keepsWithdrawnType` tells the host's wizard which items are so kept.

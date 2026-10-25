@@ -241,3 +241,10 @@ describe("agreement", () => {
     expect(ordinalScale.agreement?.value({ level: "mid" })).toBe("mid");
   });
 });
+
+it("counts a multiple choice's options as its extent", () => {
+  expect(multipleChoice.extent?.of?.({ choices: ["a", "b"] }, {} as never)).toEqual([
+    { value: 2, unit: "1" },
+  ]);
+  for (const type of [singleChoice, yesNo, ordinalScale]) expect(type.extent).toBeUndefined();
+});

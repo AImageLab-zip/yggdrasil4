@@ -103,3 +103,13 @@ describe("attachments", () => {
     expect(sizeParts(3_500_000)).toEqual({ value: 3.5, unit: "megabyte" });
   });
 });
+
+test("counts terms and files as their extent", () => {
+  expect(ontologyTerm.extent?.of?.({ terms: ["a", "b"] }, {} as never)).toEqual([
+    { value: 2, unit: "1" },
+  ]);
+  const file = { asset: "x", name: "a.pdf", mediaType: "application/pdf", size: 1 };
+  expect(attachmentFile.extent?.of?.({ files: [file] } as never, {} as never)).toEqual([
+    { value: 1, unit: "1" },
+  ]);
+});

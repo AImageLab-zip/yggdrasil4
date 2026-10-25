@@ -70,6 +70,8 @@ export const ontologyTerm: AnnotationTypePlugin<OntologyTermBody, OntologyTermCo
     value: (body) => body.terms,
     categories: (config) => config.terms.map(({ id, name }) => ({ id, name })),
   },
+  // How many terms a reader picked.
+  extent: { kind: "count", of: (body) => [{ value: body.terms.length, unit: "1" }] },
   input: OntologyTermInput,
   configEditor: OntologyTermEditor,
 };
@@ -101,6 +103,8 @@ export const attachmentFile: AnnotationTypePlugin<AttachmentFileBody, Attachment
     return problems;
   },
   aggregation: "none",
+  // How many files a reader attached.
+  extent: { kind: "count", of: (body) => [{ value: body.files.length, unit: "1" }] },
   assets: (body) => body.files.map((file) => file.asset),
   input: AttachmentInput,
   configEditor: AttachmentEditor,

@@ -73,3 +73,10 @@ describe("agreement", () => {
     expect(textValue.agreement).toBeUndefined();
   });
 });
+
+it("measures text in characters and numbers not at all", () => {
+  expect(textValue.extent?.of?.({ text: "né" }, {})).toEqual([{ value: 2, unit: "1" }]);
+  expect(textValue.compare).toBeUndefined();
+  expect(numberValue.extent).toBeUndefined();
+  expect(numberValue.agreement?.scale).toBe("interval");
+});

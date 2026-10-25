@@ -102,3 +102,8 @@ it("names its mask and segments", () => {
   expect(labelmap.assets?.(body)).toEqual([mask.asset]);
   expect(validatePayload(labelmap, { body, selector: volume }, config).ok).toBe(true);
 });
+
+it("leaves a mask's volume and overlap to the host", () => {
+  expect(labelmap.extent).toEqual({ kind: "volume" });
+  expect(labelmap.compare).toEqual({ measure: "overlap" });
+});

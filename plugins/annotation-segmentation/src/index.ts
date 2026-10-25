@@ -70,6 +70,9 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
       segments: (body) => body.segments,
     },
     assets: (body) => [body.mask.asset],
+    // The host reads the mask: each label's volume, and the overlap of two readers' voxels.
+    extent: { kind: "volume" },
+    compare: { measure: "overlap" },
     guidelines: itemGuidelines("labels"),
   };
 

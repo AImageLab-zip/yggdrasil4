@@ -107,3 +107,29 @@ describe("signal events", () => {
     expect(result.ok ? [] : result.problems.map(({ code }) => code)).toEqual(["duplicate-event"]);
   });
 });
+
+describe("extent and comparison", () => {
+  test("signal intervals last seconds and compare by overlap, channels aside", () => {
+    const a = { intervals: [{ label: "seizure", start: 1, end: 3, channels: [0] }] };
+    const b = { intervals: [{ label: "seizure", start: 2, end: 5 }] };
+    const any = {} as never;
+    expect(signalInterval.extent?.of?.(a as never, any)).toEqual([
+      { label: "seizure", value: 2, unit: "s" },
+    ]);
+    expect(signalInterval.compare?.of?.(a as never, b as never, any)).toEqual([
+      { label: "seizure", a: 2, b: 3, both: 1 },
+    ]);
+  });
+
+  test("events compare by time", () => {
+    const a = { events: [{ label: "r", time: 1 }] };
+    const b = { events: [{ label: "r", time: 1.5 }] };
+    const any = {} as never;
+    expect(signalEvent.extent?.of?.(a as never, any)).toEqual([
+      { label: "r", value: 1, unit: "1" },
+    ]);
+    expect(signalEvent.compare?.of?.(a as never, b as never, any)).toEqual([
+      { label: "r", distance: 0.5, unit: "s", a: 1, b: 1 },
+    ]);
+  });
+});

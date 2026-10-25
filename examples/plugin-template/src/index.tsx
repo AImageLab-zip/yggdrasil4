@@ -147,7 +147,10 @@ export function ratingType(h: PluginHost): AnnotationTypePlugin<RatingBody, Rati
       const stars = h.api.median(bodies.map((body) => body.stars));
       return stars === undefined ? undefined : { stars: Math.round(stars) };
     },
+    // Readers are compared on an interval scale (ICC, Krippendorff's alpha), so no `compare`.
     agreement: { scale: "interval", value: (body) => body.stars },
+    // How large an answer is: here the stars given, which the statistics page sums and compares.
+    extent: { kind: "count", of: (body) => [{ value: body.stars, unit: "1" }] },
     numberKeys: {
       count: (config) => Math.min(config.max, 10),
       pick: (_config, _value, index) => ({ stars: index + 1 }),

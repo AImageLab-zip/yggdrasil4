@@ -11,12 +11,14 @@ import {
   box,
   cobb,
   ellipse,
+  freehand,
   geometryTypes,
   line,
   meshRegion,
   orientedBox,
   point,
   polygon,
+  polyline,
   probe,
 } from "../src/index.ts";
 
@@ -226,5 +228,53 @@ describe("mesh regions", () => {
   it("let points be landmarks on a mesh", () => {
     const selector = { space: "mesh", geometry: { type: "Point", coordinates: [1, 2, 3] } };
     expect(problems(validatePayload(point, { body, selector }, config))).toEqual([]);
+  });
+});
+
+describe("extent and comparison", () => {
+  const anyConfig = config as never;
+  it("measures areas and compares them by overlap", () => {
+    const measured = {
+      label: "lesion",
+      measurements: { scale: "spacing" as const, area: { value: 12.5, unit: "mm2" as const } },
+    };
+    for (const type of [box, polygon, ellipse, freehand, orientedBox]) {
+      expect(type.extent?.kind).toBe("area");
+      expect(type.extent?.of?.(measured, anyConfig)).toEqual([
+        { label: "lesion", value: 12.5, unit: "mm2" },
+      ]);
+      // Drawn before its client measured it: the host measures the selector.
+      expect(type.extent?.of?.(body, anyConfig)).toEqual([]);
+      expect(type.compare).toEqual({ measure: "overlap" });
+    }
+  });
+
+  it("measures lines by their length and a bidirectional by its long axis", () => {
+    const lengths = {
+      label: "lesion",
+      measurements: {
+        length: { value: 4, unit: "px" as const },
+        longAxis: { value: 9, unit: "mm" as const },
+      },
+    };
+    expect(line.extent?.of?.(lengths, anyConfig)).toEqual([
+      { label: "lesion", value: 4, unit: "px" },
+    ]);
+    expect(polyline.extent?.kind).toBe("length");
+    expect(bidirectional.extent?.of?.(lengths, anyConfig)).toEqual([
+      { label: "lesion", value: 9, unit: "mm" },
+    ]);
+  });
+
+  it("compares points by distance and leaves angles out", () => {
+    expect(point.compare).toEqual({ measure: "distance" });
+    expect(probe.compare).toEqual({ measure: "distance" });
+    expect(point.extent).toBeUndefined();
+    for (const type of [angle, cobb]) {
+      expect(type.extent).toBeUndefined();
+      expect(type.compare).toBeUndefined();
+    }
+    expect(meshRegion.extent).toEqual({ kind: "count" });
+    expect(meshRegion.compare).toEqual({ measure: "overlap" });
   });
 });

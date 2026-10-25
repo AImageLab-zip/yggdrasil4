@@ -10,6 +10,9 @@ import {
   type AnnotationTypePlugin,
   itemGuidelines,
   type PayloadProblem,
+  positionDistances,
+  rangeExtents,
+  rangeOverlaps,
   renamed,
   specsSchema,
   typeHelp,
@@ -29,6 +32,19 @@ import { FrameTagInput, IntervalInput } from "./inputs.tsx";
 import { SignalEventInput, SignalIntervalInput } from "./signal.tsx";
 
 const selector = { required: false };
+
+/** How many of `labels` each label is, in first-seen order. */
+const tagCounts = (labels: readonly string[]) => {
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return [...counts].map(([label, value]) => ({ label, value, unit: "1" }));
+};
+
+const framesOf = (tags: readonly { label: string; frame: number }[]) =>
+  tags.map(({ label, frame }) => ({ label, at: frame }));
+
+const timesOf = (events: readonly { label: string; time: number }[]) =>
+  events.map(({ label, time }) => ({ label, at: time }));
 
 const labelIds = (config: { labels: readonly { id: string }[] }) =>
   new Set(config.labels.map((label) => label.id));
@@ -69,6 +85,12 @@ export const temporalInterval: AnnotationTypePlugin<TemporalIntervalBody, Tempor
     },
     guidelines: itemGuidelines("labels"),
     aggregation: "none",
+    // In frames, both ends included: a run from frame 3 to frame 3 lasts one frame.
+    extent: { kind: "duration", of: (body) => rangeExtents(body.intervals, "frames", true) },
+    compare: {
+      measure: "overlap",
+      of: (a, b) => rangeOverlaps(a.intervals, b.intervals, true),
+    },
     input: IntervalInput,
     configEditor: LabelsConfigEditor,
   };
@@ -109,6 +131,12 @@ export const temporalFrameTag: AnnotationTypePlugin<TemporalFrameTagBody, Tempor
     },
     guidelines: itemGuidelines("labels"),
     aggregation: "none",
+    // How many frames a reader tagged with each label; tags are compared by frame distance.
+    extent: { kind: "count", of: (body) => tagCounts(body.tags.map(({ label }) => label)) },
+    compare: {
+      measure: "distance",
+      of: (a, b) => positionDistances(framesOf(a.tags), framesOf(b.tags), "frames"),
+    },
     input: FrameTagInput,
     configEditor: LabelsConfigEditor,
   };
@@ -156,6 +184,9 @@ export const signalInterval: AnnotationTypePlugin<SignalIntervalBody, SignalInte
   },
   guidelines: itemGuidelines("labels"),
   aggregation: "none",
+  // In seconds, over every channel: the channels an interval lies on are not compared.
+  extent: { kind: "duration", of: (body) => rangeExtents(body.intervals, "s") },
+  compare: { measure: "overlap", of: (a, b) => rangeOverlaps(a.intervals, b.intervals) },
   input: SignalIntervalInput,
   configEditor: LabelsConfigEditor,
 };
@@ -195,6 +226,12 @@ export const signalEvent: AnnotationTypePlugin<SignalEventBody, SignalEventConfi
   },
   guidelines: itemGuidelines("labels"),
   aggregation: "none",
+  // How many events a reader marked with each label; events are compared by time, channels aside.
+  extent: { kind: "count", of: (body) => tagCounts(body.events.map(({ label }) => label)) },
+  compare: {
+    measure: "distance",
+    of: (a, b) => positionDistances(timesOf(a.events), timesOf(b.events), "s"),
+  },
   input: SignalEventInput,
   configEditor: LabelsConfigEditor,
 };
