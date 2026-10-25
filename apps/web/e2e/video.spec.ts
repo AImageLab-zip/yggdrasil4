@@ -7,7 +7,8 @@
  *   file, and its frames are listed in the asset metadata;
  * - the player shows each frame exactly (decoded from memory with WebCodecs, never a Blob or URL,
  *   under a production CSP), stepping one frame and between the frames a task annotates at one
- *   frame per second, forwards and back past key frames;
+ *   frame per second, forwards and back past key frames; a jump while playing (an interval's
+ *   start, a step) pauses and stays on its frame;
  * - a box drawn on an annotated frame (refused on the others) and an interval marked at two frames
  *   autosave, and after a reload sit on the same frames;
  * - masks painted on two annotated frames are two annotations, each shown on its own frame only,
@@ -398,6 +399,26 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expectFrame(page, 11);
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
     await expectNoViolations(page);
+    // A jump while playing pauses and lands on its frame: the interval's start, then a step.
+    const play = page.locator('[data-guide="video-play"]');
+    await play.click();
+    await expect(play).toHaveAccessibleName("Pause");
+    await expect.poll(async () => (await frameShown(page)).index).toBeGreaterThan(13);
+    await field.getByRole("button", { name: "Show the start of Dissection" }).click();
+    await expect(play).toHaveAccessibleName("Play");
+    await expectFrame(page, 10);
+    await page.waitForTimeout(500);
+    await expectFrame(page, 10);
+    await play.click();
+    await expect.poll(async () => (await frameShown(page)).index).toBeGreaterThan(12);
+    await viewer.hover();
+    await page.keyboard.press("ArrowDown");
+    await expect(play).toHaveAccessibleName("Play");
+    // The step lands once the frame being decoded is on screen; then nothing moves.
+    await page.waitForTimeout(300);
+    const stepped = (await frameShown(page)).index;
+    await page.waitForTimeout(500);
+    await expectFrame(page, stepped);
     // The masks came back on their frames.
     const tissue = page.locator('[data-guide="task-tissue"]');
     await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([

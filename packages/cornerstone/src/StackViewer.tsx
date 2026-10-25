@@ -42,6 +42,7 @@ import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { FrameLoadError, imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
 import { calibratedRegion } from "./measure.ts";
 import { CropMask, PictureTools } from "./PictureTransform.tsx";
+import { Playback } from "./playback.ts";
 import {
   Drafts,
   ShapeKeys,
@@ -667,6 +668,30 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const cineRef = useRef({ cine, start });
   cineRef.current = { cine, start };
 
+  // The player of the cine loop on screen: it plays, and every jump (the bar's, the arrow keys',
+  // the workspace's) pauses it first and lands on its frame.
+  const [playback] = useState(
+    () =>
+      new Playback({
+        current: () => {
+          const viewport = viewportRef.current;
+          return viewport ? viewport.getCurrentImageIdIndex() - cineRef.current.start : 0;
+        },
+        show: async (frame) => {
+          const viewport = viewportRef.current;
+          const index = cineRef.current.start + frame;
+          if (!viewport || viewport.getCurrentImageIdIndex() === index) return;
+          await viewport.setImageIdIndex(index);
+        },
+      }),
+  );
+  const loopTimes = loop?.times;
+  const loopDuration = loop?.duration ?? 0;
+  useEffect(() => {
+    playback.load(loopTimes ?? [], loopDuration);
+  }, [playback, loopTimes, loopDuration]);
+  useEffect(() => () => playback.pause(), [playback]);
+
   // The workspace asks the player for a frame of the image on screen (a temporal annotation's
   // start; a mask's frame).
   const seek = videoLayer?.seek?.seriesId === target.id ? videoLayer.seek : undefined;
@@ -674,16 +699,13 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     const viewport = viewportRef.current;
     const { cine: shown, start } = cineRef.current;
     if (!ready || !seek || !viewport || !shown) return;
+    if (shown.timed && shown.times.length > 1) {
+      void playback.seek(seek.frame);
+      return;
+    }
     const index = start + Math.min(Math.max(0, seek.frame), shown.times.length - 1);
     if (viewport.getCurrentImageIdIndex() !== index) void viewport.setImageIdIndex(index);
   }, [ready, seek?.nonce]);
-
-  /** Shows a video frame, resolving once it is on screen. */
-  const goToFrame = useCallback(async (frame: number) => {
-    const viewport = viewportRef.current;
-    if (!viewport || viewport.getCurrentImageIdIndex() === frame) return;
-    await viewport.setImageIdIndex(frame);
-  }, []);
 
   const selectTool = (next: Tool) => {
     const toolGroupId = toolGroupRef.current;
@@ -756,7 +778,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const step = (delta: number) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    void utilities.scroll(viewport, { delta });
+    // A cine loop's player pauses first, then the stack steps from the frame it stopped on.
+    void playback.stop().then(() => {
+      if (viewportRef.current === viewport) void utilities.scroll(viewport, { delta });
+    });
   };
 
   const group = intl.formatMessage(messages.group);
@@ -916,7 +941,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           times={loop.times}
           duration={loop.duration}
           frame={overlay.index - start}
-          go={(frame) => goToFrame(start + frame)}
+          playback={playback}
           {...(videoLayer?.frameRate !== undefined && { frameRate: videoLayer.frameRate })}
           controls={active}
           keys={stepping}

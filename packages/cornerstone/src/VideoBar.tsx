@@ -1,14 +1,16 @@
 /**
  * The video player's controls: play and pause at a chosen rate, step between the frames a
  * task annotates (its annotation frame rate, `annotationFrames`), and a scrubber marking them. The
- * stack viewer shows the frames; this bar only moves it.
+ * stack viewer shows the frames; this bar only moves its player (`Playback`), and every move but
+ * play pauses it.
  */
 import { Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
 import { annotationFrames, timecode, useShortcut } from "@yggdrasil/viewer-shell";
 import { Gauge, Pause, Play, StepBack, StepForward } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Button as RACButton, Slider, SliderThumb, SliderTrack } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import type { Playback } from "./playback.ts";
 
 const messages = defineMessages({
   group: { id: "video.group", defaultMessage: "Video player" },
@@ -42,8 +44,8 @@ export interface VideoBarProps {
   readonly duration: number;
   /** The frame on screen. */
   readonly frame: number;
-  /** Shows a frame; resolves once it is on screen. */
-  readonly go: (frame: number) => Promise<void>;
+  /** The player: playing, its rate, and the frame it shows. */
+  readonly playback: Playback;
   /** The annotation frame rate the step buttons and keys follow; every frame when absent. */
   readonly frameRate?: number;
   /** The viewer is the active cell: the bar shows and takes its keys. */
@@ -52,61 +54,28 @@ export interface VideoBarProps {
   readonly keys: boolean;
 }
 
-/** The last frame shown at or before `time`. */
-function frameAt(times: readonly number[], time: number): number {
-  let [low, high] = [0, times.length - 1];
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if ((times[middle] ?? 0) <= time + 1e-9) low = middle;
-    else high = middle - 1;
-  }
-  return low;
-}
-
-export function VideoBar({ times, duration, frame, go, frameRate, controls, keys }: VideoBarProps) {
+export function VideoBar({
+  times,
+  duration,
+  frame,
+  playback,
+  frameRate,
+  controls,
+  keys,
+}: VideoBarProps) {
   const intl = useIntl();
-  const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(1);
-  const frameRef = useRef(frame);
-  frameRef.current = frame;
-  const goRef = useRef(go);
-  goRef.current = go;
+  const { playing, rate } = useSyncExternalStore(playback.subscribe, playback.snapshot);
   const marks = useMemo(() => annotationFrames(times, frameRate), [times, frameRate]);
   const count = times.length;
 
-  // Playback: the frame whose time the clock reached, skipping those still decoding.
-  useEffect(() => {
-    if (!playing) return;
-    let stopped = false;
-    const start = frameRef.current >= count - 1 ? 0 : frameRef.current;
-    const from = times[start] ?? 0;
-    const clock = performance.now();
-    void (async () => {
-      if (start !== frameRef.current) await goRef.current(start);
-      while (!stopped) {
-        const at = from + ((performance.now() - clock) / 1000) * rate;
-        const next = frameAt(times, at);
-        if (next !== frameRef.current) await goRef.current(next);
-        if (next >= count - 1 && at >= duration) {
-          setPlaying(false);
-          return;
-        }
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-      }
-    })();
-    return () => {
-      stopped = true;
-    };
-  }, [playing, rate, times, count, duration]);
-
   const step = (direction: 1 | -1) => {
-    setPlaying(false);
-    const current = frameRef.current;
+    const current = playback.frame;
     const target =
       direction > 0
         ? marks.find((mark) => mark > current)
         : marks.findLast((mark) => mark < current);
-    if (target !== undefined) void go(target);
+    if (target !== undefined) void playback.seek(target);
+    else playback.pause();
   };
 
   const group = intl.formatMessage(messages.group);
@@ -118,7 +87,7 @@ export function VideoBar({ times, duration, frame, go, frameRate, controls, keys
           keys: "space",
           label: intl.formatMessage(messages.play),
           group,
-          run: () => setPlaying((value) => !value),
+          run: () => playback.toggle(),
         }
       : null,
   );
@@ -161,8 +130,7 @@ export function VideoBar({ times, duration, frame, go, frameRate, controls, keys
         maxValue={Math.max(0, count - 1)}
         value={frame}
         onChange={(value) => {
-          setPlaying(false);
-          void go(Array.isArray(value) ? (value[0] ?? 0) : value);
+          void playback.seek(Array.isArray(value) ? (value[0] ?? 0) : value);
         }}
         className="w-full"
         data-guide="video-scrubber"
@@ -190,7 +158,7 @@ export function VideoBar({ times, duration, frame, go, frameRate, controls, keys
         <RACButton
           aria-label={playLabel}
           className={button}
-          onPress={() => setPlaying((value) => !value)}
+          onPress={() => playback.toggle()}
           data-guide="video-play"
         >
           {playing ? (
@@ -226,7 +194,7 @@ export function VideoBar({ times, duration, frame, go, frameRate, controls, keys
           </RACButton>
           <Menu
             aria-label={intl.formatMessage(messages.rate)}
-            onAction={(key) => setRate(Number(key))}
+            onAction={(key) => playback.setRate(Number(key))}
           >
             {RATES.map((value) => (
               <MenuItem key={value} id={String(value)}>

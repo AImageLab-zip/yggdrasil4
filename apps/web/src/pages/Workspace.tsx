@@ -598,6 +598,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // Videos: the player's position for temporal fields, the frames it steps between.
   const [player] = useState(() => new PlayerPosition());
   const [seek, setSeek] = useState<VideoLayer["seek"]>();
+  // Each request a new nonce, even two in the same millisecond.
+  const seeks = useRef(0);
   const seriesId = series?.id;
   useEffect(() => {
     player.set(null);
@@ -606,7 +608,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const media = useMemo(
     () =>
       player.services(seriesId, (frame) => {
-        if (seriesId) setSeek({ seriesId, frame, nonce: Date.now() });
+        if (seriesId) setSeek({ seriesId, frame, nonce: ++seeks.current });
       }),
     [player, seriesId],
   );
