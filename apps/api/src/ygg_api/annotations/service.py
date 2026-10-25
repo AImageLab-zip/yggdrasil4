@@ -459,6 +459,8 @@ class Content:
     derived_from: list[uuid.UUID]
     job_id: uuid.UUID | None = None
     parameters_hash: bytes | None = None
+    session_id: uuid.UUID | None = None
+    """The member's annotation session it is written in (`sessions`)."""
 
 
 def revision_row(
@@ -476,6 +478,7 @@ def revision_row(
         parameters_hash=content.parameters_hash,
         derived_from=content.derived_from,
         assets=content.assets,
+        session_id=content.session_id,
         payload=content.payload.enc,
         epoch=content.payload.epoch,
         key_mode=content.payload.key_mode,

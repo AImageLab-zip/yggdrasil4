@@ -39,6 +39,7 @@ import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
+import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
@@ -122,19 +123,22 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
 
 /**
  * The reader's annotation session of the project and its background sync of device drafts,
- * alive as long as the workspace (a Lock unmounts it: the next one starts from the device drafts).
+ * alive as long as the workspace (a Lock unmounts it: the next one starts from the device drafts),
+ * and the recorder of the server's annotation sessions, which the revisions name.
  */
 function useAnnotationSession(
   projectId: string,
   userId: string,
-): { session: AnnotationSession; sync: DraftSync } {
+): { session: AnnotationSession; sync: DraftSync; recorder: SessionRecorder } {
   const queryClient = useQueryClient();
   const [state] = useState(() => {
-    const backend = apiBackend(queryClient, projectId, userId);
+    const recorder = new SessionRecorder(apiRecorderIo(projectId));
+    const backend = apiBackend(queryClient, projectId, userId, () => recorder.current());
     const session = new AnnotationSession(backend);
     return {
       session,
       sync: new DraftSync(session, syncIo(queryClient, backend, projectId)),
+      recorder,
     };
   });
   // Leaving the workspace: save what is pending now rather than on a timer. The tab going away
@@ -515,7 +519,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     () => ({ ...located, assetId: located.series ? asset : undefined }),
     [located, asset],
   );
-  const { session, sync } = useAnnotationSession(project.id, userId);
+  const { session, sync, recorder } = useAnnotationSession(project.id, userId);
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
@@ -566,9 +570,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
-  // Undo and redo per image where the panel follows the viewer's image (asset-level tasks):
-  // each image keeps its history while the item is open.
-  useEffect(() => undo.use(followsViewer ? (asset ?? "") : ""), [undo, followsViewer, asset]);
+  // Undo and redo per item, and per image where the panel follows the viewer's image (asset-level
+  // tasks): each keeps its history while the item is open, and in annotation mode for the whole
+  // session, so coming back to an item brings its history back (never undoing what is off screen).
+  const undoScope = `${item ?? ""}/${followsViewer ? (asset ?? "") : ""}`;
+  useEffect(() => undo.use(undoScope), [undo, undoScope]);
   const openPath = useMemo(() => pathOf(open), [open]);
   const queryClient = useQueryClient();
   // Label colours this reader chose on this device, in place of the manifest's.
@@ -724,9 +730,19 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     void session.flush();
     void labelmaps.store.flush();
   };
+  // The server's annotation session: one per span of annotation mode, ended once what is pending
+  // has been saved, so that its last revisions name it.
+  const flushAll = async () => {
+    await labelmaps.store.flush(); // A saved mask then waits in the session.
+    await session.flush();
+  };
+  useSessionRecorder(recorder, annotating, flushAll);
   const setAnnotating = (on: boolean) => {
     if (on === annotating) return;
-    if (!on) leaveItem();
+    if (!on) {
+      leaveItem();
+      void recorder.finish(flushAll());
+    }
     void routeNavigate({
       search: (previous) => {
         const { mode: _, ...rest } = previous;
@@ -892,8 +908,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         signal={signals.services}
                       />
                     }
-                    // Undo follows annotations by key, so it stays across the images of an item.
-                    undoScope={item ?? ""}
+                    // Cleared on another item, or, in annotation mode, when the session ends.
+                    undoScope={annotating ? "annotating" : (item ?? "")}
                     undo={undo}
                     onGuide={() => startGuide()}
                     {...(canWrite && {

@@ -37,7 +37,15 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import assignments, correction, independence, service, split, tasks
+from ygg_api.annotations import (
+    assignments,
+    correction,
+    independence,
+    service,
+    sessions,
+    split,
+    tasks,
+)
 from ygg_api.annotations.models import (
     Annotation,
     AnnotationRevision,
@@ -102,6 +110,8 @@ class AnnotationIn(ApiModel):
     frame: Annotated[int | None, Field(ge=0, le=2**31 - 1)] = None
     """For a mask of a video, required there: the zero-based frame its payload's `pixel`
     selector names. A reader keeps one such mask per task, target and frame."""
+    session: uuid.UUID | None = None
+    """The caller's annotation session it is written in (`annotation-sessions`)."""
 
 
 class RevisionIn(ApiModel):
@@ -113,6 +123,8 @@ class RevisionIn(ApiModel):
     provenance: ProvenanceIn = Field(default_factory=ProvenanceIn)
     payload: Payload
     assets: References = Field(default_factory=list)
+    session: uuid.UUID | None = None
+    """The caller's annotation session it is written in (`annotation-sessions`)."""
 
 
 class StatusIn(ApiModel):
@@ -175,6 +187,8 @@ class _Revision(ApiModel):
     """When this revision was written."""
     payload: Payload
     assets: list[uuid.UUID]
+    session: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
+    """The member's annotation session the revision was written in; absent outside one."""
 
 
 class RevisionOut(_Revision):
@@ -259,6 +273,7 @@ def _revision_fields(row: Annotation, revision: AnnotationRevision) -> dict[str,
         "modified": _utc(revision.created_at),
         "payload": Payload.of(revision),
         "assets": list(revision.assets),
+        "session": revision.session_id,
     }
 
 
@@ -324,6 +339,7 @@ def _content(body: AnnotationIn | RevisionIn, task_version: int) -> Content:
         payload=body.payload,
         assets=body.assets,
         derived_from=body.provenance.derived_from,
+        session_id=body.session,
     )
 
 
@@ -444,6 +460,7 @@ async def create_annotation(
         response.status_code = 200
         return await _out(db, found)
     task_id, version = tasks.parse_ref(body.task)
+    session = await sessions.check_for_write(db, access, auth.user.id, body.session)
     corrects = body.consensus is None and await _check_assigned(
         db,
         access,
@@ -481,6 +498,7 @@ async def create_annotation(
         payload=body.payload,
     )
     await _record(db, audit.AuditAction.ANNOTATION_CREATE, auth, row)
+    await sessions.after_write(db, session)
     await db.commit()
     await db.refresh(row)
     return await _out(db, row)
@@ -518,6 +536,7 @@ async def revise_annotation(
     if task_id != row.task_id:
         raise ProblemError(422, "task-mismatch", f"The annotation belongs to task {row.task_id!r}.")
     scope = _scope(access)
+    session = await sessions.check_for_write(db, access, auth.user.id, body.session)
     check_current(access.project, body.payload.epoch)
     target = Target(kind=row.target_kind, id=row.target_id)
     placement = await service.locate(db, scope, target)
@@ -546,6 +565,7 @@ async def revise_annotation(
     row.revision = body.revision
     row.status = content.status
     await _record(db, audit.AuditAction.ANNOTATION_REVISE, auth, row)
+    await sessions.after_write(db, session)
     await db.commit()
     await db.refresh(row)
     return await _out(db, row)

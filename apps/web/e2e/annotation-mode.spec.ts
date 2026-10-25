@@ -2,7 +2,8 @@
  * Annotation mode (spec §12): the workspace shows answers read-only until the reader enters it
  * (Annotate, Shift+A); it hides the worklist and the side panels, lives in the URL across a
  * reload, and is left with Exit or Esc. Leaving saves, and in a project with explicit submission
- * submits; a Lock while annotating keeps the work and the mode.
+ * submits; a Lock while annotating keeps the work and the mode. Each span of annotation mode is
+ * one annotation session on the server, which the revisions written in it name.
  */
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
@@ -164,4 +165,42 @@ test("the sync cloud: saved, kept on the device while offline, saved once back",
     .poll(() => notes(project), { timeout: 30_000 })
     .toEqual([["typed offline", "submitted"]]);
   await expect(page.locator('[data-guide="annotation-status"]')).toHaveCount(0);
+});
+
+test("a span of annotation mode is one session: revisions name it, leaving ends it", async ({
+  page,
+}) => {
+  const { project, patient } = await create("mode-session", "auto");
+  await open(page, project, patient);
+  await annotate(page);
+  await field(page).fill("written in a session");
+  await expect
+    .poll(async () => (await project.annotationsOf({ task: "note" }))[0]?.row.session, {
+      timeout: 30_000,
+    })
+    .toBeTruthy();
+  const [note] = await project.annotationsOf({ task: "note" });
+  const session = note?.row.session ?? "";
+  await page.locator('[data-guide="exit-annotate"]').click();
+  // Ended: the server refuses its heartbeats.
+  await expect
+    .poll(async () => {
+      const { response } = await project.admin.session.api.POST(
+        "/v1/projects/{project_id}/annotation-sessions/{session_id}/heartbeat",
+        {
+          params: { path: { project_id: project.id, session_id: session } },
+          body: { activeSeconds: 0 },
+        },
+      );
+      return response.status;
+    })
+    .toBe(409);
+  // Entering again starts another.
+  await annotate(page);
+  await field(page).fill("written in the next one");
+  await expect
+    .poll(async () => (await project.annotationsOf({ task: "note" }))[0]?.row.session, {
+      timeout: 30_000,
+    })
+    .not.toBe(session);
 });

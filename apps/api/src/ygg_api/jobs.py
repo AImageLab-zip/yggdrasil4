@@ -22,6 +22,7 @@ from ygg_api.settings import get_settings
 
 # The worker imports these modules so their tasks are registered.
 TASK_MODULES = [
+    "ygg_api.annotations.sessions",
     "ygg_api.auth.otp",
     "ygg_api.auth.housekeeping",
     "ygg_api.auth.notices",

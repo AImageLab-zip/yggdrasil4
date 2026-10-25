@@ -89,7 +89,16 @@ async function mapped<T>(write: () => Promise<T>): Promise<T> {
   }
 }
 
-export function apiBackend(queryClient: QueryClient, projectId: string, userId: string): Backend {
+/**
+ * The session's backend: the API, and the device drafts. `session` is the reader's annotation
+ * session at the time of each write (none outside annotation mode), which revisions name.
+ */
+export function apiBackend(
+  queryClient: QueryClient,
+  projectId: string,
+  userId: string,
+  session: () => string | undefined = () => undefined,
+): Backend {
   const worker = keyWorker();
   return {
     create: (info, id, value, status, derivedFrom, options) =>
@@ -106,6 +115,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             assets: assetsOf(info, payload),
             derivedFrom,
             keepalive: options?.keepalive,
+            session: session(),
             ...(info.frame !== undefined && { frame: info.frame }),
           }),
           info.shape !== undefined,
@@ -125,6 +135,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             assets: assetsOf(info, payload),
             derivedFrom,
             keepalive: options?.keepalive,
+            session: session(),
           }),
           info.shape !== undefined,
         );

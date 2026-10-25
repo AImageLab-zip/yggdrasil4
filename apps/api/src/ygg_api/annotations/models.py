@@ -27,6 +27,10 @@ A **correction** (`correction`, spec §6) is a member's annotation of a task wit
 stage, derived from other members' submitted annotations of the same task and target: the second
 stage's work, which the reader indexes count like a reading (one per member, task and target) and
 the reader counts leave out.
+
+An **annotation session** (`annotation_sessions`, spec §6) is one span of a member's annotation
+mode in a project: the revisions they write in it name it (`session_id`). When it ends, the
+derived assets only its intermediate revisions referenced are deleted (`annotations.sessions`).
 """
 
 import uuid
@@ -49,7 +53,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from ygg_api.data.models import KeyMode, ScopedRow
-from ygg_api.db import Base, enum_column, one_of
+from ygg_api.db import Base, IdMixin, enum_column, one_of
 
 SINGLE_PREDICATE = "type NOT LIKE 'ygg.geometry.%'"
 """Annotations of the types a reader has one of per task and target (`tasks.SEVERAL`)."""
@@ -236,6 +240,38 @@ class Annotation(ScopedRow, Base):
     """The manifest version whose publication archived it, with `archived_at`."""
 
 
+class AnnotationSession(IdMixin, Base):
+    """One span of a member's annotation mode in a project (spec §6, §12): from entering it to
+    leaving it, or to 30 minutes without a heartbeat. Its ID is the client's UUIDv7, so a retried
+    start finds it. Every column is plaintext metadata (spec §4)."""
+
+    __tablename__ = "annotation_sessions"
+    __table_args__ = (
+        CheckConstraint("active_seconds >= 0", name="active_seconds"),
+        CheckConstraint("items >= 0", name="items"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="ended"),
+        CheckConstraint("discarded_at IS NULL OR ended_at IS NOT NULL", name="discarded"),
+        Index("ix_annotation_sessions_project_id_user_id", "project_id", "user_id", "started_at"),
+        # The idle close.
+        Index("ix_annotation_sessions_open", "last_seen_at", postgresql_where="ended_at IS NULL"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """The latest start or heartbeat; an open session not seen for 30 minutes ends then."""
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    active_seconds: Mapped[int] = mapped_column(default=0)
+    """The seconds the member's client counted as active (the page visible, input in the last
+    minute), never more than the time since the start."""
+    items: Mapped[int] = mapped_column(default=0)
+    """How many items its revisions touched (the series, else study, else patient their
+    targets lie in), counted when it ends."""
+    discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When its work was reverted ("Delete this session"); its row stays, flagged."""
+
+
 class AnnotationRevision(Base):
     """One immutable revision: the envelope fields that may change, and the encrypted payload."""
 
@@ -292,5 +328,11 @@ class AnnotationRevision(Base):
     migrated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     """For a revision an admin's client wrote while publishing a manifest version that renamed
     or merged IDs its body names (provenance `migratedBy`): that admin."""
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("annotation_sessions.id"), index=True
+    )
+    """The member's annotation session it was written in (plaintext, spec §4); null for
+    processors' revisions, those written outside annotation mode (drafts kept on the device,
+    synced later) and those written before sessions existed."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     """When the revision was written (the envelope's `modified`)."""

@@ -315,6 +315,8 @@ export interface WriteInput {
   readonly author?: string;
   /** The video frame of a frame's mask, which its selector names too. */
   readonly frame?: number;
+  /** The reader's annotation session it is written in (`recorder.ts`), while there is one. */
+  readonly session?: string;
   /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
   readonly keepalive?: boolean;
 }
@@ -343,6 +345,7 @@ export async function createAnnotation(
           assets: [...(input.assets ?? [])],
           ...(input.consensus && { consensus: input.consensus }),
           ...(input.frame !== undefined && { frame: input.frame }),
+          ...(input.session && { session: input.session }),
         },
       }),
     ),
@@ -370,6 +373,7 @@ export async function reviseAnnotation(
           },
           payload: await sealPayload(projectId, input, input.revision),
           assets: [...(input.assets ?? [])],
+          ...(input.session && { session: input.session }),
         },
       }),
     ),
