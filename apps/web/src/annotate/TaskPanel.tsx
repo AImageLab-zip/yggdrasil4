@@ -2,8 +2,8 @@
  * The workspace's task panel (spec §12): generated from the manifest for the open item, it shows
  * the tasks of each level on the item's path with the reader's answers, which autosave (device
  * first, then server) and are submitted per target. Reviewers switch to review mode to accept or
- * reject others' work. "Next item" walks the reader's queue; progress bars show each task's
- * completion. Digits pick the options of the active task.
+ * reject others' work. "Next item" walks the reader's queue; progress is the top bar's and the
+ * Statistics page's. Digits pick the options of the active task.
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,7 +20,6 @@ import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
   Button,
   EmptyState,
-  ProgressBar,
   Select,
   SelectItem,
   ToggleButton,
@@ -41,14 +40,7 @@ import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
-import {
-  type NextItem,
-  nextItem,
-  type OpenedAnnotation,
-  patientAnnotationsQuery,
-  progressQuery,
-  type TaskProgress,
-} from "./api.ts";
+import { type NextItem, nextItem, type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
@@ -123,7 +115,6 @@ const messages = defineMessages({
     id: "tasks.chooseImage",
     defaultMessage: "Choose an image to answer its tasks.",
   },
-  progress: { id: "tasks.progress", defaultMessage: "Progress" },
   shortcutGroup: { id: "tasks.shortcutGroup", defaultMessage: "Tasks" },
   encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
   drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
@@ -170,18 +161,6 @@ const imageLabel = defineMessage<{ n: number; total: number }>({
 const optionShortcut = defineMessage<{ n: number; task: string }>({
   id: "tasks.optionShortcut",
   defaultMessage: "Option {n} of {task}",
-});
-const progressValue = defineMessage<{ done: number; total: number }>({
-  id: "tasks.progressValue",
-  defaultMessage: "{done} of {total}",
-});
-const progressMine = defineMessage<{ count: number }>({
-  id: "tasks.progressMine",
-  defaultMessage: "{count, plural, one {# by you} other {# by you}}",
-});
-const annotatedCount = defineMessage<{ count: number }>({
-  id: "tasks.annotatedCount",
-  defaultMessage: "{count, plural, one {# annotation} other {# annotations}}",
 });
 
 export type PanelMode = "annotate" | "review";
@@ -267,62 +246,6 @@ function DigitShortcut({ digit, label, run }: { digit: string; label: string; ru
     run,
   });
   return null;
-}
-
-function ProgressList({
-  progress,
-  tasks,
-  placeholder,
-}: {
-  progress: readonly TaskProgress[];
-  tasks: ReadonlyMap<string, Task>;
-  placeholder: string;
-}) {
-  const intl = useIntl();
-  return (
-    <section className="flex flex-col gap-2 border-t border-line pt-3" data-guide="task-progress">
-      <h3 className="text-sm font-semibold">
-        <FormattedMessage {...messages.progress} />
-      </h3>
-      {progress.map((entry) => {
-        const task = tasks.get(entry.task);
-        const name = task ? nameOf(task.name, placeholder) : entry.task;
-        const mine = entry.mine.submitted + entry.mine.accepted + entry.mine.draft;
-        // Show-if tasks apply to the targets whose answers say so, which only clients can read:
-        // their count of targets is no denominator.
-        if (entry.targets === null || task?.showIf) {
-          const count = Object.values(entry.byStatus).reduce((a, b) => a + b, 0);
-          return (
-            <p key={entry.task} className="text-xs" data-guide={`progress-${entry.task}`}>
-              <span className="font-medium">{name}</span>{" "}
-              <span className="text-fg-muted">{intl.formatMessage(annotatedCount, { count })}</span>
-            </p>
-          );
-        }
-        return (
-          <div
-            key={entry.task}
-            className="flex flex-col gap-0.5"
-            data-guide={`progress-${entry.task}`}
-          >
-            <ProgressBar
-              label={name}
-              showValue
-              value={entry.completed}
-              maxValue={Math.max(entry.targets, 1)}
-              valueLabel={intl.formatMessage(progressValue, {
-                done: entry.completed,
-                total: entry.targets,
-              })}
-            />
-            <span className="text-xs text-fg-muted">
-              {intl.formatMessage(progressMine, { count: mine })}
-            </span>
-          </div>
-        );
-      })}
-    </section>
-  );
 }
 
 export function TaskPanel({
@@ -448,7 +371,6 @@ export function TaskPanel({
     ...deviceDraftsQuery(project.id, patientId ?? ""),
     enabled: patientId !== undefined && canWrite,
   });
-  const progress = useQuery(progressQuery(project.id));
   const members = useQuery({
     ...membersQuery(project.id),
     enabled: mode === "review" && permissions.includes("usage.read"),
@@ -804,7 +726,6 @@ export function TaskPanel({
   );
 
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: progressQuery(project.id).queryKey });
     if (patientId) {
       void queryClient.invalidateQueries({
         queryKey: patientAnnotationsQuery(project.id, patientId).queryKey,
@@ -942,11 +863,6 @@ export function TaskPanel({
     }
     return numbers;
   }, [annotations.data, userId]);
-
-  const tasksById = useMemo(
-    () => new Map((manifest?.tasks ?? []).map((task) => [task.id, task])),
-    [manifest],
-  );
 
   // Attachments: files stored under the section's target.
   const services = useMemo(
@@ -1159,13 +1075,6 @@ export function TaskPanel({
           </p>
         )}
         <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
-        {progress.data && progress.data.tasks.length > 0 && (
-          <ProgressList
-            progress={progress.data.tasks}
-            tasks={tasksById}
-            placeholder={placeholder}
-          />
-        )}
       </div>
     </AnnotationServicesContext.Provider>
   );

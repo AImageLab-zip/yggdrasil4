@@ -181,12 +181,16 @@ describe("WorkspaceShell", () => {
     expect(tasks.getAttribute("aria-valuenow")).toBe("336");
     expect(localStorage.getItem("ygg-workspace-tasks-width")).toBe("336");
 
-    // Closed, a panel leaves its space empty: the viewer keeps its size.
+    // Closed, a panel gives its space back to the viewer, and opens again at its width.
     await userEvent.click(screen.getByRole("button", { name: "Hide the task panel" }));
     expect(zone("workspace-task-panel")?.hidden).toBe(true);
+    expect(zone("task-panel-place")?.hidden).toBe(true);
+    expect(screen.queryByRole("separator", { name: "Task panel width" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Hide the worklist" }));
+    expect(zone("worklist-place")?.hidden).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Show the task panel" }));
     expect(zone("task-panel-place")?.hidden).toBe(false);
     expect(zone("task-panel-place")?.style.width).toBe("336px");
-    expect(screen.queryByRole("separator", { name: "Task panel width" })).toBeNull();
     await expectNoAxeViolations();
   });
 

@@ -433,11 +433,11 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 
 ## 12. Viewers, annotation UX and in-page guides
 
-**The image owns the screen.** The workspace has four zones: a thin top bar (project, patient, progress, guide button), a collapsible worklist on the left, the viewer in the centre, and a collapsible task panel on the right. Both panels are resized by dragging their inner edge (or with the arrow keys on it), and each browser remembers their widths; a closed panel leaves its place empty, so the viewer keeps its size. One key (`F`) hides everything except the viewer and a floating tool palette. The viewer follows any change of its size without distorting the image. The viewer canvas always sits on a dark neutral surface, whatever the app theme, because grey-scale images read best on dark backgrounds.
+**The image owns the screen.** The workspace has four zones: a thin top bar (project, patient, progress, guide button), a collapsible worklist on the left, the viewer in the centre, and a collapsible task panel on the right. Both panels are resized by dragging their inner edge (or with the arrow keys on it), and each browser remembers their widths; closing a panel gives its space back to the viewer, and the image keeps its zoom and centre (it is never stretched, and re-fitted only on reset). One key (`F`) hides everything except the viewer and a floating tool palette. The viewer follows any change of its size without distorting the image. The viewer canvas always sits on a dark neutral surface, whatever the app theme, because grey-scale images read best on dark backgrounds.
 
 **Annotation workflow**
 
-- Annotators work from a queue: "Next item" opens the next patient or series still needing their input, and progress bars show per-task completion.
+- Annotators work from a queue: "Next item" opens the next patient or series still needing their input; the top bar shows how many patients are complete, and per-task completion is on the Statistics page.
 - The task panel is generated from the manifest: only the tasks for the current level and modality appear, in order, with required ones marked.
 - Drafts autosave every few seconds, to encrypted IndexedDB first and then the server, so a closed tab loses nothing.
 

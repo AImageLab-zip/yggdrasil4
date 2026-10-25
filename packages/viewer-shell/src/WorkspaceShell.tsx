@@ -173,10 +173,6 @@ export function WorkspaceShell({
   // On a tablet in portrait the worklist starts hidden: the viewer needs the width.
   const [worklistOpen, setWorklistOpen] = useState(() => !matchesNow(NARROW_QUERY));
   const [tasksOpen, setTasksOpen] = useState(true);
-  // A panel once open keeps its place when it closes: the viewer keeps its size and the freed
-  // space stays empty until the panel opens again (the owner's review, 16 October 2026). A
-  // worklist that starts hidden (a tablet in portrait) leaves the viewer its width.
-  const [worklistPlaced, setWorklistPlaced] = useState(worklistOpen);
   const [worklistWidth, setWorklistWidth] = usePanelWidth(WORKLIST_WIDTH);
   const [tasksWidth, setTasksWidth] = usePanelWidth(TASKS_WIDTH);
   const [sheet, setSheet] = useState<SheetId | null>(null);
@@ -256,10 +252,7 @@ export function WorkspaceShell({
               )}
               aria-expanded={worklistOpen}
               aria-controls={worklistId}
-              onPress={() => {
-                setWorklistOpen(!worklistOpen);
-                setWorklistPlaced(true);
-              }}
+              onPress={() => setWorklistOpen((open) => !open)}
               data-guide="toggle-worklist"
             />
           )}
@@ -313,7 +306,7 @@ export function WorkspaceShell({
         <div className="flex min-h-0 flex-1">
           {!compact && (
             <div
-              hidden={focusMode || !worklistPlaced}
+              hidden={focusMode || !worklistOpen}
               className="relative shrink-0"
               style={{ width: worklistWidth }}
               data-guide="worklist-place"
@@ -372,7 +365,7 @@ export function WorkspaceShell({
           </Main>
           {!compact && (
             <div
-              hidden={focusMode}
+              hidden={focusMode || !tasksOpen}
               className="relative shrink-0"
               style={{ width: tasksWidth }}
               data-guide="task-panel-place"

@@ -651,7 +651,8 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(finding.getByRole("radiogroup", { name: "Finding" })).toBeVisible();
   // The description is asked only for a lesion (show-if).
   await expect(panel.locator('[data-guide="task-description"]')).toHaveCount(0);
-  await expect(panel.locator('[data-guide="progress-finding"]')).toBeVisible();
+  // Progress is the top bar's and the Statistics page's, not the task panel's.
+  await expect(panel.locator('[data-guide="task-progress"]')).toHaveCount(0);
   await expectNoViolations(page);
 
   // Number keys pick the options of the active task from anywhere but a text field.

@@ -26,7 +26,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { type NextItem, patientAnnotationsQuery, progressQuery } from "../annotate/api.ts";
+import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
 import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
@@ -131,7 +131,6 @@ function useAnnotationSession(
     const session = new AnnotationSession(backend);
     const reviews = new ReviewDrafts(reviewBackend(queryClient, projectId));
     reviews.onSent = () => {
-      void queryClient.invalidateQueries({ queryKey: progressQuery(projectId).queryKey });
       void queryClient.invalidateQueries({
         queryKey: patientAnnotationsQuery(projectId, "").queryKey.slice(0, -1),
       });
@@ -676,14 +675,12 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // workspace mounts with the keys) and when the connection comes back.
   const runSync = () => {
     if (!manifest || !canWrite) return;
-    void sync
-      .run({
-        manifest,
-        isShape: (task) => shapes.tasks.has(task.id),
-        selectorOf: (task, frame) =>
-          labelmaps.tasks.has(task.id) ? labelmapSelector(task, frame) : undefined,
-      })
-      .then(() => queryClient.invalidateQueries({ queryKey: progressQuery(project.id).queryKey }));
+    void sync.run({
+      manifest,
+      isShape: (task) => shapes.tasks.has(task.id),
+      selectorOf: (task, frame) =>
+        labelmaps.tasks.has(task.id) ? labelmapSelector(task, frame) : undefined,
+    });
   };
   const syncRef = useRef(runSync);
   syncRef.current = runSync;

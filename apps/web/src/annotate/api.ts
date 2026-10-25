@@ -20,7 +20,6 @@ import { type EncryptedText, projectKeysQuery } from "../projects/data.ts";
 export type Annotation = Schemas["AnnotationOut"];
 export type AnnotationStatus = Schemas["AnnotationStatus"];
 export type Target = Schemas["Target"];
-export type TaskProgress = Schemas["TaskProgress"];
 export type NextItem = Schemas["NextItem"];
 
 /** An annotation at its current revision, with its payload decrypted when that worked. */
@@ -207,19 +206,6 @@ export async function fetchAnnotation(
   const [opened] = await openAnnotations(projectId, [row]);
   return opened ?? null;
 }
-
-/** Progress per task of the current manifest, in the caller's site scope. */
-export const progressQuery = (projectId: string) =>
-  queryOptions({
-    queryKey: ["projects", projectId, "annotations", "progress"],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/v1/projects/{project_id}/annotations/progress", {
-          params: { path: { project_id: projectId } },
-        }),
-      ),
-    staleTime: 15_000,
-  });
 
 /** The next target of the caller's queue after `after` (the current item's), or null. */
 export async function nextItem(projectId: string, after?: string): Promise<NextItem | null> {
