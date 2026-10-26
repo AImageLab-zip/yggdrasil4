@@ -415,3 +415,15 @@ function pointsOf(
   if (selector.space === "mesh") return [];
   return [{ label, plane: `lps:${selector.frameOfReference}`, at: p, unit: "mm" }];
 }
+
+/**
+ * The dataset rows a snapshot names: its patients, studies and series (each series' image count
+ * stays the index's).
+ */
+export function snapshotRows(rows: DatasetRows, objects: ReadonlySet<string>): DatasetRows {
+  return {
+    patients: rows.patients.filter((row) => objects.has(row.id)),
+    studies: rows.studies.filter((row) => objects.has(row.id)),
+    series: rows.series.filter((row) => objects.has(row.id)),
+  };
+}

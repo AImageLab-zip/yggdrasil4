@@ -44,6 +44,8 @@ import { errorMessage } from "../errors.ts";
 import { registry } from "../plugins.ts";
 import { type Project, sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
+import { notesQuery, type SnapshotRow, snapshotsQuery } from "../snapshots/api.ts";
+import { SnapshotOption } from "../snapshots/SnapshotOption.tsx";
 import { BarChart, type ChartRow } from "./charts.tsx";
 import { StatsWorker } from "./client.ts";
 import type {
@@ -57,9 +59,10 @@ import type {
   TaskKind,
   TaskStats,
 } from "./compute.ts";
-import { statsInput } from "./input.ts";
-import { onLoadProgress, projectAnnotationsQuery } from "./load.ts";
+import { snapshotRows, statsInput } from "./input.ts";
+import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
+import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
 import {
   CoverageTable,
   HardExamples,
@@ -75,8 +78,27 @@ const unverifiedMessage = defineMessage<{ count: number }>({
     "{count, plural, one {# annotation is} other {# annotations are}} left out: {count, plural, one {its author's signature does} other {their authors' signatures do}} not verify.",
 });
 
+const leftOutMessage = defineMessage<{ count: number }>({
+  id: "stats.snapshotLeftOut",
+  defaultMessage:
+    "{count, plural, one {# annotation of the snapshot is} other {# annotations of the snapshot are}} left out: they do not open or verify.",
+});
+
+/** A placeholder for the snapshot query while none is chosen (never fetched). */
+const NO_SNAPSHOT = {
+  id: "00000000-0000-7000-8000-000000000000",
+  notes: { id: "00000000-0000-7000-8000-000000000000", epoch: 0, enc: "" },
+} as SnapshotRow;
+
 const messages = defineMessages({
   filters: { id: "stats.filters", defaultMessage: "Filters" },
+  source: { id: "stats.source", defaultMessage: "Data" },
+  sourceCurrent: { id: "stats.sourceCurrent", defaultMessage: "Annotations as they stand" },
+  loadingSnapshot: {
+    id: "stats.loadingSnapshot",
+    defaultMessage: "Verifying the snapshot and decrypting its annotations…",
+  },
+  interval: { id: "stats.interval", defaultMessage: "95% CI" },
   encrypted: { id: "stats.encrypted", defaultMessage: "Encrypted name" },
   site: { id: "stats.filter.site", defaultMessage: "Site" },
   anySite: { id: "stats.filter.anySite", defaultMessage: "All sites" },
@@ -254,6 +276,15 @@ function formatFigure(intl: IntlShape, figure: Figure): string {
   return intl.formatNumber(figure.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** A figure's 95% confidence interval ("0.12 – 0.54"), or empty when it has none. */
+function intervalOf(intl: IntlShape, figure: Figure): string {
+  if (figure.low === undefined || figure.high === undefined) return "";
+  return `${formatFigure(intl, { ...figure, value: figure.low })} – ${formatFigure(intl, {
+    ...figure,
+    value: figure.high,
+  })}`;
+}
+
 /** The figure a pair or reader row shows first: the task's main measure. */
 function mainFigure(figures: readonly Figure[]): Figure | undefined {
   return figures[0];
@@ -298,6 +329,21 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
   const [loaded, setLoaded] = useState(0);
   useEffect(() => onLoadProgress(project.id, setLoaded), [project.id]);
   const annotations = useQuery(projectAnnotationsQuery(project.id));
+  // Admins may compute the figures on a sealed snapshot instead (for a methods paragraph).
+  const canSnapshot = permissions.includes("data.export");
+  const snapshots = useQuery({ ...snapshotsQuery(project.id), enabled: canSnapshot });
+  const sealedSnapshots = (snapshots.data ?? []).filter((row) => row.sealed !== null);
+  const [source, setSource] = useState("current");
+  const sourceRow = sealedSnapshots.find((row) => row.id === source);
+  const snapshot = useQuery({
+    ...snapshotStatsQuery(project.id, sourceRow ?? NO_SNAPSHOT),
+    enabled: sourceRow !== undefined,
+  });
+  const opened = sourceRow ? snapshot.data?.annotations : annotations.data;
+  const snapshotName = useQuery({
+    ...notesQuery(project.id, sourceRow ?? NO_SNAPSHOT),
+    enabled: sourceRow !== undefined,
+  });
   const sites = useQuery(sitesQuery(project.id));
   const members = useQuery({
     ...membersQuery(project.id),
@@ -324,16 +370,22 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
   const filtered = Object.keys(filters).length > 0;
 
   // A member's revision its writer did not sign (YGG1 1.7 §6.5) is no one's opinion here.
-  const unverified = useMemo(
-    () => (annotations.data ?? []).filter(authorUnverified).length,
-    [annotations.data],
-  );
+  const unverified = useMemo(() => (opened ?? []).filter(authorUnverified).length, [opened]);
   const [masks, setMasks] = useState<readonly MaskOverlap[]>([]);
   const [maskExtents, setMaskExtents] = useState<readonly MaskExtent[]>([]);
+  // Comparisons read so far belong to the data they were read from.
+  const objects = snapshot.data?.objects;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the data source changes
+  useEffect(() => {
+    setMasks([]);
+    setMaskExtents([]);
+  }, [source]);
   const base = useMemo(() => {
-    if (!index.data || !annotations.data) return undefined;
-    return statsInput(manifest, registry, annotations.data, index.data);
-  }, [manifest, annotations.data, index.data]);
+    if (!index.data || !opened) return undefined;
+    const made = statsInput(manifest, registry, opened, index.data);
+    // A snapshot's dataset is the patients, studies and series it names.
+    return objects ? { ...made, dataset: snapshotRows(made.dataset, objects) } : made;
+  }, [manifest, opened, index.data, objects]);
   const input = useMemo(
     () => (base ? { ...base, masks, maskExtents } : undefined),
     [base, masks, maskExtents],
@@ -429,11 +481,11 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
   // Where each annotated target is, to name it and link it in the hard examples.
   const targetRows = useMemo(() => {
     const map = new Map<string, { kind: string; series: string | null }>();
-    for (const { row } of annotations.data ?? []) {
+    for (const { row } of opened ?? []) {
       map.set(row.target.id, { kind: row.target.kind, series: row.seriesId });
     }
     return map;
-  }, [annotations.data]);
+  }, [opened]);
   const itemOf = (target: string): ItemRef => {
     const where = targetRows.get(target);
     const data = index.data;
@@ -496,7 +548,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
   const [maskError, setMaskError] = useState<string | null>(null);
   const compare = async (taskId: string) => {
     const entry = labelmapTasks(manifest, registry).get(taskId);
-    const all = annotations.data ?? [];
+    const all = opened ?? [];
     if (!entry || !worker.current) return;
     // Masks of video frames are compared frame by frame.
     const targets = new Map<
@@ -552,22 +604,95 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     }
   };
 
-  if (index.isError || annotations.isError) {
+  const sourceSelect = () => (
+    <Select
+      label={intl.formatMessage(messages.source)}
+      value={source}
+      onChange={(key) => key !== null && setSource(String(key))}
+      className="min-w-56"
+      data-guide="stats-source"
+    >
+      {[
+        <SelectItem key="current" id="current">
+          {intl.formatMessage(messages.sourceCurrent)}
+        </SelectItem>,
+        ...sealedSnapshots.map((row) => (
+          <SelectItem key={row.id} id={row.id} textValue={row.id}>
+            <SnapshotOption project={project} row={row} />
+          </SelectItem>
+        )),
+      ]}
+    </Select>
+  );
+  // What the methods paragraph and dataset card say, from the figures shown.
+  const methodsFacts = (computed: StatsResult): MethodsFacts => {
+    const ruleOf = new Map((input?.tasks ?? []).map((task) => [task.id, task.rule]));
+    const tasks: MethodsTask[] = computed.tasks.flatMap((stats) => {
+      const task = tasksById.get(stats.task);
+      if (!task) return [];
+      const confidence = manifest.tasks.find((t) => t.confidenceOf === task.id);
+      const keys = stats.readers.map(({ reader }) => reader);
+      return [
+        {
+          task,
+          name: taskName(task.id),
+          stats,
+          rule: ruleOf.get(task.id) ?? "majority-vote",
+          annotators: keys.filter((key) => !key.startsWith("processor:")).length,
+          processors: keys
+            .filter((key) => key.startsWith("processor:"))
+            .map((key) => {
+              const id = key.slice("processor:".length);
+              return nameOf(manifest.processors?.find((p) => p.id === id)?.name, id);
+            }),
+          ...(confidence && { confidence: taskName(confidence.id) }),
+        },
+      ];
+    });
+    return {
+      title: project.title,
+      source:
+        sourceRow && snapshot.data
+          ? {
+              kind: "snapshot",
+              name: snapshotName.data?.name ?? sourceRow.id.slice(0, 8),
+              sealed: snapshot.data.sealed,
+              consensus: snapshot.data.consensus,
+            }
+          : { kind: "current", at: annotations.dataUpdatedAt || Date.now() },
+      filtered,
+      dataset: computed.dataset,
+      tasks,
+      siteName,
+      modalityName,
+      categoryName,
+      measureName: (measure) => intl.formatMessage(measureNames[measure]),
+      figureText: (figure) => formatFigure(intl, figure),
+    };
+  };
+  const sourceError = sourceRow ? snapshot.error : annotations.error;
+  if (index.isError || sourceError) {
     return (
-      <p role="alert" className="text-sm text-error-fg">
-        {errorMessage(intl, index.error ?? annotations.error)}
-      </p>
+      <div className="flex flex-col gap-3">
+        {canSnapshot && sealedSnapshots.length > 0 && sourceSelect()}
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, index.error ?? sourceError)}
+        </p>
+      </div>
     );
   }
-  if (!index.data || !annotations.data) {
+  if (!index.data || !opened) {
     return (
       <div
         role="status"
         className="flex flex-col gap-2 text-sm text-fg-muted"
         data-guide="stats-loading"
       >
+        {canSnapshot && sealedSnapshots.length > 0 && sourceSelect()}
         {!index.data ? (
           <FormattedMessage {...messages.loadingIndex} />
+        ) : sourceRow ? (
+          <FormattedMessage {...messages.loadingSnapshot} />
         ) : (
           <FormattedMessage {...loadingMessage} values={{ count: loaded }} />
         )}
@@ -588,6 +713,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
         className="flex flex-wrap items-end gap-3"
         data-guide="stats-filters"
       >
+        {canSnapshot && sealedSnapshots.length > 0 && sourceSelect()}
         <Select
           label={intl.formatMessage(messages.site)}
           value={site}
@@ -695,6 +821,11 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       {failure && (
         <p role="alert" className="text-sm text-error-fg">
           {failure}
+        </p>
+      )}
+      {sourceRow && (snapshot.data?.leftOut ?? 0) > 0 && (
+        <p className="text-sm text-warn-fg">
+          {intl.formatMessage(leftOutMessage, { count: snapshot.data?.leftOut ?? 0 })}
         </p>
       )}
       {unverified > 0 && (
@@ -849,6 +980,10 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
             categoryName={categoryName}
             itemOf={itemOf}
           />
+          <MethodsSection
+            facts={methodsFacts(result)}
+            fileName={`${project.slug}-dataset-card.md`}
+          />
         </>
       )}
     </div>
@@ -883,6 +1018,9 @@ function AgreementSummary({
         <Column id="value" className="text-end">
           {intl.formatMessage(messages.value)}
         </Column>
+        <Column id="interval" className="text-end">
+          {intl.formatMessage(messages.interval)}
+        </Column>
         <Column id="items" className="text-end">
           {intl.formatMessage(messages.items)}
         </Column>
@@ -905,6 +1043,9 @@ function AgreementSummary({
               </Cell>
               <Cell className="text-end font-mono tabular-nums">
                 {!missing && figure ? formatFigure(intl, figure) : ""}
+              </Cell>
+              <Cell className="text-end font-mono tabular-nums">
+                {!missing && figure ? intervalOf(intl, figure) : ""}
               </Cell>
               <Cell className="text-end font-mono tabular-nums">
                 {!missing && figure ? intl.formatNumber(figure.items) : ""}

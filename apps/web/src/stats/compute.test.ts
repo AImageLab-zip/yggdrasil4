@@ -1,6 +1,8 @@
+import { mean } from "@yggdrasil/plugin-api";
 import type { Selector } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import {
+  bootstrapInterval,
   computeStats,
   type DatasetRows,
   type StatsInput,
@@ -568,7 +570,8 @@ describe("comparisons the types declare", () => {
     ];
     const { tasks } = computeStats({ tasks: [phase], opinions, dataset, ...empty, pairs }, {});
     expect(tasks[0]?.group).toEqual([
-      { measure: "dice", value: 0.75, items: 2 },
+      // Two items resampled: their Dice, 0.5 and 1, bound the interval.
+      { measure: "dice", value: 0.75, items: 2, low: 0.5, high: 1 },
       { measure: "iou", value: (1 / 3 + 1) / 2, items: 2 },
     ]);
     expect(tasks[0]?.pairs).toHaveLength(1);
@@ -597,5 +600,65 @@ describe("comparisons the types declare", () => {
     expect(tasks[0]?.hard).toEqual([
       { target: "x1", readers: 2, basis: "distance", score: 2, unit: "mm" },
     ]);
+  });
+});
+
+describe("confidence intervals", () => {
+  it("bootstraps the main group figure over items, seeded", () => {
+    // Forty patients: two readers agree on thirty, disagree on ten.
+    const opinions: StatsOpinion[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      const a = i % 2 === 0 ? "low" : "high";
+      const b = i < 10 ? (a === "low" ? "high" : "low") : a;
+      opinions.push(opinion("grade", `t${i}`, "u1", { value: a }));
+      opinions.push(opinion("grade", `t${i}`, "u2", { value: b }));
+    }
+    const input: StatsInput = {
+      tasks: [grade],
+      opinions,
+      dataset,
+      masks: [],
+      maskExtents: [],
+      pairs: [],
+    };
+    const [stats] = computeStats(input, {}).tasks;
+    const fleiss = stats?.group[0];
+    expect(fleiss?.measure).toBe("fleiss");
+    expect(fleiss?.value).toBeCloseTo(0.5, 5);
+    expect(fleiss?.low).toBeLessThan(0.5);
+    expect(fleiss?.high).toBeGreaterThan(0.5);
+    expect(fleiss?.low).toBeGreaterThan(0);
+    expect(fleiss?.high).toBeLessThan(0.9);
+    // Only the main figure has one; the same data give the same interval.
+    expect(stats?.group[1]?.low).toBeUndefined();
+    const [again] = computeStats(input, {}).tasks;
+    expect(again?.group[0]).toEqual(fleiss);
+  });
+
+  it("gives none with fewer than two items or a constant statistic", () => {
+    expect(bootstrapInterval([[1]], () => 1)).toBeUndefined();
+    expect(bootstrapInterval([[1], [1], [1]], () => null)).toBeUndefined();
+    const found = bootstrapInterval(
+      [[0], [1], [0], [1]],
+      (units) => mean(units as number[]) ?? null,
+    );
+    expect(found?.low).toBeGreaterThanOrEqual(0);
+    expect(found?.high).toBeLessThanOrEqual(1);
+    expect((found?.low ?? 1) < (found?.high ?? 0)).toBe(true);
+  });
+
+  it("keeps a multiple choice's options of one item together", () => {
+    const seen: number[] = [];
+    bootstrapInterval(
+      [
+        ["a", "a"],
+        ["b", "b", "b"],
+      ],
+      (units) => {
+        seen.push(units.length);
+        return units.length;
+      },
+    );
+    expect(seen.every((n) => n === 4 || n === 5 || n === 6)).toBe(true);
   });
 });

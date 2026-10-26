@@ -5,7 +5,9 @@
  * agreement between annotators (Fleiss' kappa 0.33 over 3 items) and the task's progress, with
  * Cohen's kappa for the pair (0.40) and each annotator's figures behind Details; and the item
  * they disagree on as a hard example linked to the workspace. Charts have a table view, the
- * annotator filter narrows the figures, and axe passes.
+ * annotator filter narrows the figures, and axe passes. A second test: the methods paragraph
+ * states the design and the agreement; after a snapshot is sealed and an answer revised, the
+ * figures as they stand change while the snapshot's, chosen as the page's data, stay as frozen.
  */
 import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
@@ -144,4 +146,94 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   await expect(readers).toContainText(second.email);
   await expect(readers).not.toContainText(first.email);
   await expectNoViolations(page);
+});
+
+test("the methods paragraph, on the annotations or on a sealed snapshot", async ({ page }) => {
+  test.setTimeout(240_000);
+  const { project, sites } = await FreshProject.createActive("methods", MANIFEST, ["Modena"]);
+  const site = sites.get("Modena") ?? "";
+  const first = await Account.create(uniqueEmail("methods-1"));
+  const second = await Account.create(uniqueEmail("methods-2"));
+  await project.admit(first, "annotator");
+  await project.admit(second, "annotator");
+  const type = "ygg.classification.single@1";
+  let revisable: { id: string; target: { kind: "patient"; id: string } } | undefined;
+  for (const [pseudonym, a, b] of [
+    ["METH-001", "low", "low"],
+    ["METH-002", "high", "high"],
+    ["METH-003", "high", "low"],
+  ] as const) {
+    const { patient, series } = await project.createSeries(
+      site,
+      pseudonym,
+      "ct",
+      "ygg.volume@1",
+      undefined,
+      { study: { timepoint: "baseline" } },
+    );
+    await project.uploadAsset(series, new TextEncoder().encode(`original of ${pseudonym}`));
+    const target = { kind: "patient", id: patient } as const;
+    const id = await project.annotate("grade@1", type, target, { body: { choice: a } }, [], first);
+    await project.annotate("grade@1", type, target, { body: { choice: b } }, [], second);
+    if (a !== b) revisable = { id, target };
+  }
+
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  const statistics = `/projects/${project.id}/statistics`;
+  const summary = page.getByRole("grid", { name: "Agreement between annotators" });
+  const methods = page.locator('[data-guide="stats-methods-text"]');
+
+  await test.step("the paragraph states the design and the agreement", async () => {
+    await page.goto(statistics);
+    await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33", {
+      timeout: 60_000,
+    });
+    await expect(methods).toContainText("from the annotations as they stood then");
+    await expect(methods).toContainText(
+      "Grade was annotated per patient: the first 2 annotators to open an item read it.",
+    );
+    await expect(methods).toContainText("2 annotators took part.");
+    await expect(methods).toContainText("Readings were independent");
+    await expect(methods).toContainText("Agreement between annotators: Fleiss' kappa 0.33 (");
+    await expect(page.locator('[data-guide="stats-card"]')).toBeVisible();
+    await expectNoViolations(page);
+  });
+
+  await test.step("seal snapshot v1.0, then revise the answer they disagreed on", async () => {
+    await page.goto(`/projects/${project.id}/snapshots`);
+    await page.locator('[data-guide="snapshots-new"]').getByLabel("Name").fill("v1.0");
+    await page.locator('[data-guide="snapshots-make"]').click();
+    await expect(page.locator('[data-guide="snapshots-made"]')).toContainText(
+      "Snapshot v1.0 sealed",
+      { timeout: 60_000 },
+    );
+    if (!revisable) throw new Error("no disagreement to revise");
+    await project.revise(
+      revisable.id,
+      "grade@1",
+      revisable.target,
+      { body: { choice: "low" } },
+      2,
+      first,
+    );
+  });
+
+  await test.step("the figures as they stand change; the snapshot's stay", async () => {
+    await page.goto(statistics);
+    await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("1.00", {
+      timeout: 60_000,
+    });
+    await page.locator('[data-guide="stats-source"]').getByRole("button").click();
+    await page.getByRole("option", { name: /Snapshot v1\.0/ }).click();
+    await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33", {
+      timeout: 60_000,
+    });
+    await expect(methods).toContainText("from the dataset snapshot v1.0, sealed on");
+    await expect(methods).toContainText("Fleiss' kappa 0.33");
+    await expectNoViolations(page);
+  });
 });

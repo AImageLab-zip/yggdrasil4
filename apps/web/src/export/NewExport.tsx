@@ -55,6 +55,7 @@ import {
   snapshotsQuery,
   tasksOf,
 } from "../snapshots/api.ts";
+import { SnapshotOption } from "../snapshots/SnapshotOption.tsx";
 import { manifestQuery } from "../wizard/setup.ts";
 import { exportTexts } from "../wizard/text.ts";
 import {
@@ -316,10 +317,6 @@ const phaseMessages = defineMessages({
   inputs: { id: "export.phase.inputs", defaultMessage: "Granting keys to the export worker" },
   link: { id: "export.phase.link", defaultMessage: "Making the link" },
   start: { id: "export.phase.start", defaultMessage: "Starting the export" },
-});
-const snapshotOption = defineMessage<{ name: string; when: string }>({
-  id: "export.new.snapshotOption",
-  defaultMessage: "Snapshot {name} ({when})",
 });
 const studyName = defineMessage<{ ordinal: number }>({
   id: "export.new.studyOrdinal",
@@ -813,19 +810,6 @@ function ProgressLine({ progress }: { progress: Progress }) {
         isIndeterminate={progress.total === 0}
       />
     </div>
-  );
-}
-
-function SnapshotOption({ project, row }: { project: Project; row: SnapshotRow }) {
-  const intl = useIntl();
-  const notes = useQuery(notesQuery(project.id, row));
-  return (
-    <>
-      {intl.formatMessage(snapshotOption, {
-        name: notes.data?.name ?? row.id.slice(0, 8),
-        when: intl.formatDate(row.sealed ?? row.created, { dateStyle: "medium" }),
-      })}
-    </>
   );
 }
 

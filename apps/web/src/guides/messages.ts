@@ -357,6 +357,16 @@ const pageTours = defineMessages({
     defaultMessage:
       "The items annotators disagree on most, with soft labels: open one in the workspace to look again.",
   },
+  "guide.statistics.source": {
+    id: "guide.statistics.source",
+    defaultMessage:
+      "Compute the figures on a sealed snapshot instead of the annotations as they stand, so that a paper's figures can be reproduced.",
+  },
+  "guide.statistics.methods": {
+    id: "guide.statistics.methods",
+    defaultMessage:
+      "A methods paragraph written from these figures: readers, design, independence, agreement with 95% confidence intervals. Copy it, or download a dataset card in Markdown.",
+  },
   "guide.statistics.progress": {
     id: "guide.statistics.progress",
     defaultMessage:

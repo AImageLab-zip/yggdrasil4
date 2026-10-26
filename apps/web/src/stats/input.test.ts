@@ -7,7 +7,7 @@ import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, OpenedAnnotation } from "../annotate/api.ts";
-import { acquisitionOf, pairComparisons, statsOpinion, statsTasks } from "./input.ts";
+import { acquisitionOf, pairComparisons, snapshotRows, statsOpinion, statsTasks } from "./input.ts";
 
 const registry = new PluginRegistry();
 for (const type of [
@@ -339,5 +339,28 @@ describe("extents and comparisons the types declare", () => {
       } as never),
     ).toEqual({ spacing: 0.5, thickness: 3 });
     expect(acquisitionOf({ kind: "series" })).toEqual({});
+  });
+});
+
+describe("a snapshot's dataset", () => {
+  it("keeps the patients, studies and series the snapshot names", () => {
+    const rows = {
+      patients: [
+        { id: "p1", site: "mo" },
+        { id: "p2", site: "mo" },
+      ],
+      studies: [
+        { id: "s1", patient: "p1", site: "mo" },
+        { id: "s2", patient: "p2", site: "mo" },
+      ],
+      series: [
+        { id: "x1", study: "s1", patient: "p1", site: "mo", modality: "ct", images: 3 },
+        { id: "x2", study: "s2", patient: "p2", site: "mo", modality: "ct", images: 4 },
+      ],
+    };
+    const kept = snapshotRows(rows, new Set(["p1", "s1", "x1", "asset"]));
+    expect(kept.patients.map((r) => r.id)).toEqual(["p1"]);
+    expect(kept.studies.map((r) => r.id)).toEqual(["s1"]);
+    expect(kept.series.map((r) => r.id)).toEqual(["x1"]);
   });
 });

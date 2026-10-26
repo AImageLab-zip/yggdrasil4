@@ -6,8 +6,16 @@
 import { queryOptions } from "@tanstack/react-query";
 import { type OpenedAnnotation, openAnnotations } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
-import { KEYED } from "../crypto/keys.ts";
+import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { projectKeysQuery } from "../projects/data.ts";
+import { verifiedTaskTypes } from "../projects/published.ts";
+import {
+  checkedSnapshotQuery,
+  matchSnapshot,
+  type SnapshotRow,
+  snapshotAnnotations,
+  UnverifiedSnapshot,
+} from "../snapshots/api.ts";
 
 const PAGE = 500;
 
@@ -55,4 +63,58 @@ export const projectAnnotationsQuery = (projectId: string) =>
       return loadAnnotations(projectId);
     },
     staleTime: 60_000,
+  });
+
+/** A sealed snapshot's annotations, opened at its revisions, and the objects it names. */
+export interface SnapshotData {
+  readonly annotations: OpenedAnnotation[];
+  /** The patients, studies, series and assets the snapshot names. */
+  readonly objects: ReadonlySet<string>;
+  /** Annotations the snapshot names that were left out (they did not open or verify). */
+  readonly leftOut: number;
+  /** Whether a recorded consensus replaced the readers' annotations it combines. */
+  readonly consensus: boolean;
+  readonly sealed: string;
+}
+
+/**
+ * A snapshot as the statistics read it: its statement verified against the verified log
+ * (an unverified snapshot is refused, as for an export), its annotations opened at the revisions
+ * it froze, each with the status it had then. An annotation deleted since is live here: the
+ * snapshot holds it as it was.
+ */
+export const snapshotStatsQuery = (projectId: string, row: SnapshotRow) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "snapshot", row.id, row.sealed, "statistics"],
+    queryFn: async ({ client }): Promise<SnapshotData> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const checked = await client.fetchQuery(checkedSnapshotQuery(projectId, row));
+      if (checked.verification.status !== "verified") {
+        throw new UnverifiedSnapshot(
+          checked.verification.status === "unverified" ? checked.verification.reason : "draft",
+        );
+      }
+      const types = await verifiedTaskTypes(client, projectId);
+      const { matched, leftOut } = await matchSnapshot(
+        projectId,
+        checked,
+        types,
+        keyWorker(),
+        (id) => snapshotAnnotations(projectId, id),
+      );
+      return {
+        annotations: matched.map(({ row: annotation, payload, signer }) => ({
+          row: { ...annotation, deletedAt: null },
+          payload,
+          body: payload.body,
+          ...(signer !== undefined && { signer }),
+        })),
+        objects: new Set(checked.entries.filter((e) => e.kind !== "annotation").map((e) => e.id)),
+        leftOut: leftOut.length,
+        consensus: row.consensus,
+        sealed: row.sealed ?? row.created,
+      };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
   });

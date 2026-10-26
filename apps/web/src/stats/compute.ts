@@ -185,6 +185,12 @@ export interface Figure {
   readonly items: number;
   /** A distance's unit (`mm`, `px`, `s`, `frames`). */
   readonly unit?: string;
+  /**
+   * A task's main group figure: its 95% confidence interval, by the percentile bootstrap over
+   * the items it rests on (`bootstrapInterval`); absent when it cannot be estimated.
+   */
+  readonly low?: number;
+  readonly high?: number;
 }
 
 export interface Count {
@@ -505,19 +511,19 @@ function answerPair(
 }
 
 /** The figures of every reader together, from each unit's ratings. */
-function answerGroup(task: StatsTask, units: ReadonlyMap<string, Map<string, Rating>>): Figure[] {
-  const all = [...units.values()].map((byReader) => [...byReader.values()]);
+function answerGroup(task: StatsTask, units: readonly ReadonlyMap<string, Rating>[]): Figure[] {
+  const all = units.map((byReader) => [...byReader.values()]);
   const shared = all.filter((values) => values.length >= 2);
   const items = shared.length;
   if (task.kind === "interval") {
     // ICC(2,1) when every shared item has the same readers, else the one-way ICC(1,1).
     const sets = new Set(
-      [...units.values()]
+      units
         .filter((byReader) => byReader.size >= 2)
         .map((byReader) => [...byReader.keys()].sort().join("\u0000")),
     );
     const complete = sets.size === 1;
-    const rows = [...units.values()]
+    const rows = units
       .filter((byReader) => byReader.size >= 2)
       .map((byReader) =>
         [...byReader.entries()].sort(([x], [y]) => (x < y ? -1 : 1)).map(([, v]) => v as number),
@@ -549,6 +555,87 @@ function overlapFigures(units: readonly Overlap[]): Figure[] {
     { measure: "dice", value: meanOf(units.map(dice)), items },
     { measure: "iou", value: meanOf(units.map(iou)), items },
   ];
+}
+
+/** Resamples a confidence interval draws (fewer for large tasks, never under `MIN_RESAMPLES`). */
+const RESAMPLES = 1000;
+const MIN_RESAMPLES = 200;
+/** Units resampled in all, at most, before the resamples are fewer. */
+const RESAMPLE_WORK = 2_000_000;
+
+/** A seeded generator of uniform numbers in [0, 1) (mulberry32), so intervals reproduce. */
+function generator(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The `p` quantile of sorted values, linearly interpolated. */
+function quantile(sorted: readonly number[], p: number): number {
+  const at = (sorted.length - 1) * p;
+  const below = Math.floor(at);
+  const low = sorted[below] as number;
+  const high = sorted[Math.min(below + 1, sorted.length - 1)] as number;
+  return low + (high - low) * (at - below);
+}
+
+/**
+ * A 95% confidence interval of `statistic` by the percentile bootstrap over items: `clusters`
+ * holds each item's units (a multiple choice's options, a pair of readers' labels), resampled
+ * whole and with replacement, so units of one item stay together. Seeded, so the same data give
+ * the same interval. Undefined with fewer than two items, or when most resamples leave the
+ * statistic undefined (every resampled answer the same, say).
+ */
+export function bootstrapInterval<T>(
+  clusters: readonly (readonly T[])[],
+  statistic: (units: readonly T[]) => number | null,
+  seed = 0x5eed,
+): { low: number; high: number } | undefined {
+  const n = clusters.length;
+  if (n < 2) return undefined;
+  const units = clusters.reduce((sum, c) => sum + c.length, 0);
+  const draws = Math.max(MIN_RESAMPLES, Math.min(RESAMPLES, Math.floor(RESAMPLE_WORK / units)));
+  const random = generator(seed);
+  const values: number[] = [];
+  for (let draw = 0; draw < draws; draw += 1) {
+    const sample: T[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const cluster = clusters[Math.floor(random() * n)] as readonly T[];
+      for (const unit of cluster) sample.push(unit);
+    }
+    const value = statistic(sample);
+    if (value !== null && Number.isFinite(value)) values.push(value);
+  }
+  if (values.length < draws / 2) return undefined;
+  values.sort((x, y) => x - y);
+  return { low: quantile(values, 0.025), high: quantile(values, 0.975) };
+}
+
+/** Units grouped by the item they belong to, in first-seen order. */
+function byItem<T>(entries: Iterable<readonly [string, T]>): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const [item, unit] of entries) {
+    const list = groups.get(item);
+    if (list) list.push(unit);
+    else groups.set(item, [unit]);
+  }
+  return [...groups.values()];
+}
+
+/** `group` with its first figure's interval, when it has a value and one can be estimated. */
+function withInterval(
+  group: Figure[],
+  interval: () => { low: number; high: number } | undefined,
+): Figure[] {
+  const [first, ...rest] = group;
+  if (!first || first.value === null) return group;
+  const found = interval();
+  return found ? [{ ...first, ...found }, ...rest] : group;
 }
 
 const pairKey = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
@@ -697,7 +784,16 @@ export function taskStats(
         readerMap.set(unit, rating);
       }
     }
-    group = answerGroup(task, units);
+    group = answerGroup(task, [...units.values()]);
+    // Items (a multiple choice's options together) with two or more readers, resampled whole.
+    const shared = byItem(
+      [...units]
+        .filter(([, readers]) => readers.size >= 2)
+        .map(([unit, readers]) => [unit.split("\u0000")[0] as string, readers] as const),
+    );
+    group = withInterval(group, () =>
+      bootstrapInterval(shared, (sample) => answerGroup(task, sample)[0]?.value ?? null),
+    );
     for (let i = 0; i < readerIds.length; i += 1) {
       for (let j = i + 1; j < readerIds.length; j += 1) {
         const a = readerIds[i] as string;
@@ -733,6 +829,16 @@ export function taskStats(
       figures: overlapFigures(units),
     }));
     group = overlapFigures([...overlaps.values()].flatMap(({ units }) => units));
+    group = withInterval(group, () =>
+      bootstrapInterval(
+        byItem(
+          [...overlaps.values()].flatMap(({ units, targets }) =>
+            units.map((unit, i) => [targets[i] as string, unit] as const),
+          ),
+        ),
+        (sample) => overlapFigures(sample)[0]?.value ?? null,
+      ),
+    );
     for (const { units, targets } of overlaps.values()) {
       units.forEach((unit, i) => {
         addOverlap(targets[i] as string, unit);
@@ -773,6 +879,12 @@ export function taskStats(
         : distanceFigures(list.flatMap((p) => p.distances ?? []));
     pairs = [...between.values()].map(({ a, b, list }) => ({ a, b, figures: figuresOf(list) }));
     group = figuresOf(compared);
+    group = withInterval(group, () =>
+      bootstrapInterval(
+        byItem(compared.map((p) => [p.target, p] as const)),
+        (sample) => figuresOf(sample)[0]?.value ?? null,
+      ),
+    );
   } else if (task.kind === "mask") {
     for (const o of readings) for (const label of o.labels ?? []) count(o.reader, label);
     const live = new Set(readings.map((o) => `${o.target}\u0000${o.reader}`));
@@ -800,6 +912,12 @@ export function taskStats(
       figures: overlapFigures(units),
     }));
     group = overlapFigures([...between.values()].flatMap(({ units }) => units));
+    group = withInterval(group, () =>
+      bootstrapInterval(
+        byItem(masks.filter((m) => m.b !== "").map((m) => [m.target, m.overlap] as const)),
+        (sample) => overlapFigures(sample)[0]?.value ?? null,
+      ),
+    );
     for (const reader of readerIds) {
       const units = masks.filter((m) => m.b === "" && m.a === reader).map((m) => m.overlap);
       withConsensus.set(reader, units.length > 0 ? overlapFigures(units) : []);

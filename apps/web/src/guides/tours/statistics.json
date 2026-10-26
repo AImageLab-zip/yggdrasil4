@@ -18,6 +18,14 @@
       ]
     },
     {
+      "anchor": "stats-source",
+      "body": [
+        {
+          "message": "guide.statistics.source"
+        }
+      ]
+    },
+    {
       "anchor": "stats-partial",
       "body": [
         {
@@ -118,6 +126,14 @@
       "body": [
         {
           "message": "guide.statistics.hard"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-methods",
+      "body": [
+        {
+          "message": "guide.statistics.methods"
         }
       ]
     }
