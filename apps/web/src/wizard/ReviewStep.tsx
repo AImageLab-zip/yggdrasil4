@@ -276,7 +276,22 @@ function ChangeList({
 /** What the draft changes in the published version. */
 function Changes({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
-  const diff = manifestDiff(wizard.base ?? "", wizard.text);
+  return (
+    <Section
+      title={intl.formatMessage(changesTitleMessage, {
+        version: wizard.project.manifestVersion ?? 0,
+      })}
+      guide="wizard-changes"
+    >
+      <ManifestChanges before={wizard.base ?? ""} after={wizard.text} />
+    </Section>
+  );
+}
+
+/** What `after` changes in `before`: modalities and tasks, then the other members. */
+export function ManifestChanges({ before, after }: { before: string; after: string }) {
+  const intl = useIntl();
+  const diff = manifestDiff(before, after);
   const lists = [
     { key: "modalities", title: intl.formatMessage(messages.modalities), changes: diff.modalities },
     { key: "tasks", title: intl.formatMessage(messages.tasks), changes: diff.tasks },
@@ -289,44 +304,35 @@ function Changes({ wizard }: { wizard: WizardState }) {
   };
   const empty =
     diff.modalities.length + diff.tasks.length + diff.other.length + diff.reordered.length === 0;
-  return (
-    <Section
-      title={intl.formatMessage(changesTitleMessage, {
-        version: wizard.project.manifestVersion ?? 0,
-      })}
-      guide="wizard-changes"
-    >
-      {empty ? (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.noChanges} />
-        </p>
-      ) : (
-        <div className="flex flex-col gap-3 text-sm">
-          {lists.map(
-            ({ key, title, changes }) =>
-              (changes.length > 0 || diff.reordered.includes(key)) && (
-                <div key={key} className="flex flex-col gap-1" data-guide={`changes-${key}`}>
-                  <h4 className="font-medium">{title}</h4>
-                  <ChangeList changes={changes} />
-                  {diff.reordered.includes(key) && (
-                    <p className="text-fg-muted">
-                      {intl.formatMessage(reorderedMessage, { list: title })}
-                    </p>
-                  )}
-                </div>
-              ),
-          )}
-          {diff.other.length > 0 && (
-            <p data-guide="changes-other">
-              <span className="font-medium">
-                <FormattedMessage {...messages.alsoChanged} />
-              </span>{" "}
-              {diff.other.map((key) => otherNames[key] ?? key).join(", ")}
-            </p>
-          )}
-        </div>
+  return empty ? (
+    <p className="text-sm text-fg-muted">
+      <FormattedMessage {...messages.noChanges} />
+    </p>
+  ) : (
+    <div className="flex flex-col gap-3 text-sm">
+      {lists.map(
+        ({ key, title, changes }) =>
+          (changes.length > 0 || diff.reordered.includes(key)) && (
+            <div key={key} className="flex flex-col gap-1" data-guide={`changes-${key}`}>
+              <h4 className="font-medium">{title}</h4>
+              <ChangeList changes={changes} />
+              {diff.reordered.includes(key) && (
+                <p className="text-fg-muted">
+                  {intl.formatMessage(reorderedMessage, { list: title })}
+                </p>
+              )}
+            </div>
+          ),
       )}
-    </Section>
+      {diff.other.length > 0 && (
+        <p data-guide="changes-other">
+          <span className="font-medium">
+            <FormattedMessage {...messages.alsoChanged} />
+          </span>{" "}
+          {diff.other.map((key) => otherNames[key] ?? key).join(", ")}
+        </p>
+      )}
+    </div>
   );
 }
 

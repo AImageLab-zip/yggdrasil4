@@ -2468,6 +2468,132 @@
         "title": "Assignments",
         "type": "object"
       },
+      "AssistantInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Whether the assistant is on (`YGG_LLM_PROVIDER`).",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the text goes: the provider's host.",
+            "title": "Host"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "anthropic",
+                  "openai"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`openai`: any OpenAI-compatible service.",
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "enabled",
+          "provider",
+          "host",
+          "model"
+        ],
+        "title": "AssistantInfo",
+        "type": "object"
+      },
+      "AssistantTurn": {
+        "additionalProperties": false,
+        "description": "One answer of the model.",
+        "properties": {
+          "content": {
+            "description": "Text and tool calls, in order (no tool results).",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "text": "#/components/schemas/TextBlock",
+                  "tool-result": "#/components/schemas/ToolResultBlock",
+                  "tool-use": "#/components/schemas/ToolUseBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolUseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolResultBlock"
+                }
+              ]
+            },
+            "title": "Content",
+            "type": "array"
+          },
+          "providerState": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Send back with this message in the next turn.",
+            "title": "Providerstate"
+          },
+          "stop": {
+            "description": "`end`: the model is done; `tool-use`: answer every tool call in the next user message;\n`max-tokens`: cut off at YGG_LLM_MAX_TOKENS; `refusal`: the provider declined.",
+            "enum": [
+              "end",
+              "tool-use",
+              "max-tokens",
+              "refusal"
+            ],
+            "title": "Stop",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "content",
+          "stop",
+          "usage"
+        ],
+        "title": "AssistantTurn",
+        "type": "object"
+      },
       "AuditAction": {
         "enum": [
           "project.create",
@@ -3164,6 +3290,69 @@
         "title": "ContextOut",
         "type": "object"
       },
+      "ConversationMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "Empty only for an assistant turn that wrote nothing the browser shows.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "text": "#/components/schemas/TextBlock",
+                  "tool-result": "#/components/schemas/ToolResultBlock",
+                  "tool-use": "#/components/schemas/ToolUseBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolUseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolResultBlock"
+                }
+              ]
+            },
+            "maxItems": 64,
+            "title": "Content",
+            "type": "array"
+          },
+          "providerState": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "maxItems": 128,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Assistant messages: the provider's content blocks of that turn, sent back unchanged.",
+            "title": "Providerstate"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ConversationMessage",
+        "type": "object"
+      },
       "Counters-Input": {
         "additionalProperties": false,
         "properties": {
@@ -3396,6 +3585,36 @@
           "signature"
         ],
         "title": "DerivedSeriesIn",
+        "type": "object"
+      },
+      "DescribeTurn": {
+        "additionalProperties": false,
+        "description": "The conversation so far, ending with the admin's message or the tools' results.",
+        "properties": {
+          "locale": {
+            "default": "en",
+            "description": "The language the model writes names and its summary in.",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationMessage"
+            },
+            "maxItems": 130,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "DescribeTurn",
         "type": "object"
       },
       "DescriptorRef": {
@@ -12950,6 +13169,27 @@
         "title": "TermsState",
         "type": "object"
       },
+      "TextBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 200000,
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "text",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "TextBlock",
+        "type": "object"
+      },
       "TokenResponse": {
         "additionalProperties": false,
         "properties": {
@@ -12963,6 +13203,85 @@
           "token"
         ],
         "title": "TokenResponse",
+        "type": "object"
+      },
+      "ToolResultBlock": {
+        "additionalProperties": false,
+        "description": "The browser's answer to a `tool-use` block.",
+        "properties": {
+          "content": {
+            "maxLength": 500000,
+            "title": "Content",
+            "type": "string"
+          },
+          "isError": {
+            "default": false,
+            "title": "Iserror",
+            "type": "boolean"
+          },
+          "toolUseId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_\\-:.]+$",
+            "title": "Tooluseid",
+            "type": "string"
+          },
+          "type": {
+            "const": "tool-result",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "toolUseId",
+          "content"
+        ],
+        "title": "ToolResultBlock",
+        "type": "object"
+      },
+      "ToolUseBlock": {
+        "additionalProperties": false,
+        "description": "The model calls a tool.",
+        "properties": {
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_\\-:.]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The arguments; null when the provider's were not a JSON object (answer with an error).",
+            "title": "Input"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "tool-use",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "input"
+        ],
+        "title": "ToolUseBlock",
         "type": "object"
       },
       "UpdateProject": {
@@ -13208,6 +13527,25 @@
           "slots"
         ],
         "title": "UploadResponse",
+        "type": "object"
+      },
+      "Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inputTokens",
+          "outputTokens"
+        ],
+        "title": "Usage",
         "type": "object"
       },
       "UserActor": {
@@ -16490,6 +16828,48 @@
         "summary": "Instance Info",
         "tags": [
           "requests"
+        ]
+      }
+    },
+    "/v1/llm": {
+      "get": {
+        "description": "Whether this instance has an LLM assistant, and which.",
+        "operationId": "llm_get_assistant",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Assistant",
+        "tags": [
+          "llm"
         ]
       }
     },
@@ -23861,6 +24241,70 @@
         "summary": "Dismiss Join Request",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/llm/describe": {
+      "post": {
+        "description": "One turn of \"Describe your project\": the model's answer to the conversation so far.\nNever send patient data: the text goes to the provider `GET /v1/llm` names.",
+        "operationId": "llm_describe_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeTurn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Describe Turn",
+        "tags": [
+          "llm"
         ]
       }
     },

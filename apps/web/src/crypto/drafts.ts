@@ -25,7 +25,8 @@ const TYPE = "draft-store";
  * - `export-form`: the export form (`export/form.ts`);
  * - `descriptors`: processor descriptor files kept for registration
  *   (`processors/keptDescriptors.ts`);
- * - `snapshot-form`: the New snapshot form (`snapshots/form.ts`).
+ * - `snapshot-form`: the New snapshot form (`snapshots/form.ts`);
+ * - `describe-form`: the wizard's "Describe your project" texts (`wizard/describeForm.ts`).
  */
 export const DRAFT_KINDS = [
   "manifest",
@@ -34,6 +35,7 @@ export const DRAFT_KINDS = [
   "export-form",
   "descriptors",
   "snapshot-form",
+  "describe-form",
 ] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 

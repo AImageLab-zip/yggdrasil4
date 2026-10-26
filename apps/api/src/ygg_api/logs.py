@@ -71,6 +71,8 @@ def configure_logging(level: str) -> None:
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+    # The Anthropic SDK logs whole requests, prompts included, at DEBUG (architecture §40).
+    logging.getLogger("anthropic").setLevel(logging.WARNING)
     # The request-ID middleware writes the access log, with the request ID attached.
     logging.getLogger("uvicorn.access").disabled = True
 

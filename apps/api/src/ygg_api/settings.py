@@ -42,6 +42,7 @@ SECRET_FILE_SETTINGS = (
     "garage_admin_token",
     "export_worker_token",
     "open_projects_key",
+    "llm_api_key",
 )
 
 
@@ -481,6 +482,61 @@ class Settings(BaseSettings):
         "404; serve it only on an internal network either way.",
     )
 
+    # --- LLM assistant ----------------------------------------------------------------------
+    llm_provider: Literal["anthropic", "openai"] | None = Field(
+        None,
+        description='The language model behind the setup wizard\'s "Describe your project" '
+        "(architecture §40): `anthropic` (the Messages API) or `openai` (any OpenAI-compatible "
+        "chat completions API: OpenAI, Azure OpenAI's v1 endpoint, OpenRouter, DeepSeek, "
+        "Mistral, Ollama, vLLM). Unset, the assistant is off and no text leaves the "
+        "installation. Set, what project admins type there, and their setup draft, go to that "
+        "provider; never patient data.",
+    )
+    llm_base_url: str | None = Field(
+        None,
+        pattern=r"^https?://[^\s/?#@]+(/[^\s?#]*)?$",
+        description="The provider's API base URL: for `anthropic` the host "
+        "(https://api.anthropic.com by default), for `openai` the base the chat completions "
+        "path follows (https://api.openai.com/v1 by default; http://ollama:11434/v1 for a "
+        "local Ollama).",
+    )
+    llm_model: str | None = Field(
+        None,
+        min_length=1,
+        max_length=200,
+        description="The model the provider runs (for example claude-opus-5-5); required with "
+        "YGG_LLM_PROVIDER.",
+    )
+    llm_api_key: SecretStr | None = Field(
+        None,
+        description="The provider's API key (YGG_LLM_API_KEY_FILE in production). Required for "
+        "`anthropic`; optional for `openai`, where a local server may need none.",
+    )
+    llm_max_tokens: int = Field(
+        16000, ge=1000, le=128000, description="Longest answer the model may write per turn."
+    )
+    llm_token_limit_field: Literal["max_tokens", "max_completion_tokens"] = Field(
+        "max_tokens",
+        description="For `openai`: the request field that carries YGG_LLM_MAX_TOKENS. "
+        "`max_completion_tokens` for OpenAI's and Azure's reasoning models, which refuse "
+        "`max_tokens`.",
+    )
+    llm_timeout_seconds: int = Field(
+        180, ge=10, le=900, description="How long one turn may take before it fails."
+    )
+    llm_turns_per_day: int = Field(
+        200,
+        ge=1,
+        description="Turns (model calls) one account may make a UTC day; the next answers 429.",
+    )
+    llm_max_turns: int = Field(
+        16,
+        ge=2,
+        le=64,
+        description="Turns one conversation may take (each tool round is one); the next is "
+        "refused.",
+    )
+
     # --- Logging --------------------------------------------------------------------------
     otel_endpoint: str | None = Field(
         None,
@@ -566,6 +622,16 @@ class Settings(BaseSettings):
                 )
             if ":" in parts.netloc.rpartition("@")[0]:
                 raise ValueError("YGG_DATABASE_URL already carries a password; drop one of them.")
+        return self
+
+    @model_validator(mode="after")
+    def _llm_complete(self) -> Self:
+        if self.llm_provider is None:
+            return self
+        if self.llm_model is None:
+            raise ValueError("YGG_LLM_PROVIDER needs YGG_LLM_MODEL.")
+        if self.llm_provider == "anthropic" and self.llm_api_key is None:
+            raise ValueError("YGG_LLM_PROVIDER=anthropic needs YGG_LLM_API_KEY (or its _FILE).")
         return self
 
     @model_validator(mode="after")

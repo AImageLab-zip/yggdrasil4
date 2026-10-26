@@ -29,6 +29,12 @@ export const ADMIN_COMMAND: readonly string[] = process.env.YGG_E2E_ADMIN
 /** The institution running the suite's installation (`YGG_INSTITUTION_NAME`). */
 export const INSTITUTION = "E2E Institute of Imaging";
 
+/**
+ * A stand-in LLM provider (OpenAI-compatible) that `describe-project.spec.ts` serves while it
+ * runs: the suite never calls a real provider.
+ */
+export const LLM_STUB_PORT = 8189;
+
 /** API settings for every server process and `ygg-admin` call of the suite. */
 export const apiEnv: Record<string, string> = {
   YGG_DATABASE_URL: "postgresql://ygg:ygg@127.0.0.1:5432/ygg_e2e",
@@ -51,6 +57,10 @@ export const apiEnv: Record<string, string> = {
   YGG_SIGN_UP_PER_IP: "100000",
   YGG_SIGN_UP_PER_DAY: "100000",
   YGG_SIGN_UP_PROOF_DIFFICULTY: "5000",
+  // The setup wizard's "Describe your project", on the stand-in provider.
+  YGG_LLM_PROVIDER: "openai",
+  YGG_LLM_BASE_URL: `http://127.0.0.1:${LLM_STUB_PORT}/v1`,
+  YGG_LLM_MODEL: "e2e-stub",
   YGG_LOG_LEVEL: "WARNING",
   YGG_SITE_URL: SITE_URL,
   // The institution the app names in its header and on catalog badges.

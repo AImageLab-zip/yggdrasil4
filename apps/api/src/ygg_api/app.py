@@ -30,6 +30,7 @@ from ygg_api.instance import health as instance_health
 from ygg_api.instance import notices as instance_notices
 from ygg_api.instance import requests as project_requests
 from ygg_api.instance import users as instance_users
+from ygg_api.llm import routes as llm
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.plugins import catalog as plugin_catalog
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         epochs.router,
         escrow.router,
         demo.router,
+        llm.router,
         secrets.router,
         data.router,
         assets.router,

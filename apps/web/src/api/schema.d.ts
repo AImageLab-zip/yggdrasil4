@@ -917,6 +917,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Assistant
+         * @description Whether this instance has an LLM assistant, and which.
+         */
+        get: operations["llm_get_assistant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -2914,6 +2934,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/llm/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Describe Turn
+         * @description One turn of "Describe your project": the model's answer to the conversation so far.
+         *     Never send patient data: the text goes to the provider `GET /v1/llm` names.
+         */
+        post: operations["llm_describe_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/log": {
         parameters: {
             query?: never;
@@ -4891,6 +4932,52 @@ export interface components {
              */
             items: components["schemas"]["Assignment"][];
         };
+        /** AssistantInfo */
+        AssistantInfo: {
+            /**
+             * Enabled
+             * @description Whether the assistant is on (`YGG_LLM_PROVIDER`).
+             */
+            enabled: boolean;
+            /**
+             * Host
+             * @description Where the text goes: the provider's host.
+             */
+            host: string | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Provider
+             * @description `openai`: any OpenAI-compatible service.
+             */
+            provider: ("anthropic" | "openai") | null;
+        };
+        /**
+         * AssistantTurn
+         * @description One answer of the model.
+         */
+        AssistantTurn: {
+            /**
+             * Content
+             * @description Text and tool calls, in order (no tool results).
+             */
+            content: (components["schemas"]["TextBlock"] | components["schemas"]["ToolUseBlock"] | components["schemas"]["ToolResultBlock"])[];
+            /**
+             * Providerstate
+             * @description Send back with this message in the next turn.
+             */
+            providerState?: {
+                [key: string]: unknown;
+            }[] | null;
+            /**
+             * Stop
+             * @description `end`: the model is done; `tool-use`: answer every tool call in the next user message;
+             *     `max-tokens`: cut off at YGG_LLM_MAX_TOKENS; `refusal`: the provider declined.
+             * @enum {string}
+             */
+            stop: "end" | "tool-use" | "max-tokens" | "refusal";
+            usage: components["schemas"]["Usage"];
+        };
         /**
          * AuditAction
          * @enum {string}
@@ -5191,6 +5278,26 @@ export interface components {
             /** @description For full-project access: the processor's newest epoch key wrap and the chain. */
             wrap?: components["schemas"]["EpochWrap"] | null;
         };
+        /** ConversationMessage */
+        ConversationMessage: {
+            /**
+             * Content
+             * @description Empty only for an assistant turn that wrote nothing the browser shows.
+             */
+            content: (components["schemas"]["TextBlock"] | components["schemas"]["ToolUseBlock"] | components["schemas"]["ToolResultBlock"])[];
+            /**
+             * Providerstate
+             * @description Assistant messages: the provider's content blocks of that turn, sent back unchanged.
+             */
+            providerState?: {
+                [key: string]: unknown;
+            }[] | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+        };
         /** Counters */
         "Counters-Input": {
             /** Bytes */
@@ -5317,6 +5424,21 @@ export interface components {
              * @description The series it derives from: one of the job's targets or inside one.
              */
             source: string;
+        };
+        /**
+         * DescribeTurn
+         * @description The conversation so far, ending with the admin's message or the tools' results.
+         */
+        DescribeTurn: {
+            /**
+             * Locale
+             * @description The language the model writes names and its summary in.
+             * @default en
+             * @enum {string}
+             */
+            locale: "en" | "it";
+            /** Messages */
+            messages: components["schemas"]["ConversationMessage"][];
         };
         /** DescriptorRef */
         DescriptorRef: {
@@ -10093,6 +10215,16 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** TextBlock */
+        TextBlock: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+        };
         /** TokenResponse */
         TokenResponse: {
             /**
@@ -10100,6 +10232,48 @@ export interface components {
              * @description The new token; the previous one stopped working.
              */
             token: string;
+        };
+        /**
+         * ToolResultBlock
+         * @description The browser's answer to a `tool-use` block.
+         */
+        ToolResultBlock: {
+            /** Content */
+            content: string;
+            /**
+             * Iserror
+             * @default false
+             */
+            isError: boolean;
+            /** Tooluseid */
+            toolUseId: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool-result";
+        };
+        /**
+         * ToolUseBlock
+         * @description The model calls a tool.
+         */
+        ToolUseBlock: {
+            /** Id */
+            id: string;
+            /**
+             * Input
+             * @description The arguments; null when the provider's were not a JSON object (answer with an error).
+             */
+            input: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool-use";
         };
         /**
          * UpdateProject
@@ -10204,6 +10378,13 @@ export interface components {
         UploadResponse: {
             /** Slots */
             slots: (components["schemas"]["PutSlot"] | components["schemas"]["MultipartSlot"])[];
+        };
+        /** Usage */
+        Usage: {
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
         };
         /** UserActor */
         UserActor: {
@@ -12354,6 +12535,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceInfo"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    llm_get_assistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantInfo"];
                 };
             };
             /** @description Client error */
@@ -16986,6 +17205,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    llm_describe_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescribeTurn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantTurn"];
+                };
             };
             /** @description Client error */
             "4XX": {

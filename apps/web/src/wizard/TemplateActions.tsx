@@ -14,6 +14,7 @@ import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { toasts } from "../toasts.ts";
+import { DescribeButton } from "./DescribeDialog.tsx";
 import { checkManifest, type DraftProblem } from "./manifest.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import type { WizardState } from "./parts.tsx";
@@ -132,6 +133,7 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
       <div className="flex flex-wrap justify-end gap-2">
         {!wizard.readOnly && (
           <>
+            <DescribeButton wizard={wizard} />
             <MenuTrigger>
               <Button data-guide="wizard-start-template">
                 <LayoutTemplate aria-hidden />
