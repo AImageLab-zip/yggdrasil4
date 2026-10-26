@@ -217,11 +217,13 @@ export function taskSteps(
         ? "task.interval"
         : type?.id === "ygg.temporal.frame-tag"
           ? "task.frameTag"
-          : type?.id === "ygg.signal.interval"
-            ? "task.signalInterval"
-            : type?.id === "ygg.signal.event"
-              ? "task.signalEvent"
-              : undefined;
+          : type?.id === "ygg.temporal.phases"
+            ? "task.phases"
+            : type?.id === "ygg.signal.interval"
+              ? "task.signalInterval"
+              : type?.id === "ygg.signal.event"
+                ? "task.signalEvent"
+                : undefined;
   if (special) {
     return step(within, [message(special), ...frames, ...required, ...guideline], { title });
   }

@@ -50,6 +50,7 @@
     "ygg.value.text@1",
     "ygg.temporal.interval@1",
     "ygg.temporal.frame-tag@1",
+    "ygg.temporal.phases@1",
     "ygg.geometry.point@1",
     "ygg.geometry.box@1",
     "ygg.geometry.polygon@1",

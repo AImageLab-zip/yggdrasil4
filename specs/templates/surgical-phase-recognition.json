@@ -1,0 +1,60 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "laparoscopy",
+      "plugin": "ygg.video@1",
+      "name": "Laparoscopic video",
+      "formats": ["mp4", "webm"],
+      "deid": { "profile": "strip-metadata" },
+      "layout": "player"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "phases",
+      "name": "Surgical phases",
+      "type": "ygg.temporal.phases@1",
+      "level": "series",
+      "modality": "laparoscopy",
+      "config": {
+        "labels": [
+          { "id": "preparation", "name": "Preparation", "color": "#0091FF" },
+          { "id": "calot", "name": "Calot triangle dissection", "color": "#E5484D" },
+          { "id": "clipping", "name": "Clipping and cutting", "color": "#F76B15" },
+          { "id": "dissection", "name": "Gallbladder dissection", "color": "#FFC53D" },
+          { "id": "packaging", "name": "Gallbladder packaging", "color": "#30A46C" },
+          { "id": "cleaning", "name": "Cleaning and coagulation", "color": "#8E4EC6" },
+          { "id": "retraction", "name": "Gallbladder retraction", "color": "#12A594" }
+        ]
+      },
+      "required": true
+    },
+    {
+      "id": "events",
+      "name": "Events",
+      "type": "ygg.temporal.frame-tag@1",
+      "level": "series",
+      "modality": "laparoscopy",
+      "config": {
+        "labels": [
+          { "id": "bleeding", "name": "Bleeding", "color": "#E5484D" },
+          { "id": "bile", "name": "Bile spillage", "color": "#30A46C" }
+        ]
+      }
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "type": "ygg.value.text@1",
+      "level": "series",
+      "modality": "laparoscopy",
+      "config": { "multiline": true }
+    }
+  ],
+  "guides": {
+    "tasks": {
+      "phases": "Start each phase where it begins: a phase lasts until the next one starts. Step frame by frame with ← and → to put each start on the phase's first frame."
+    }
+  }
+}

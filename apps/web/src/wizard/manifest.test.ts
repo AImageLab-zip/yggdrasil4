@@ -25,6 +25,7 @@ describe("starter templates", () => {
       "dental-cbct",
       "dermatology-photo",
       "forms-only",
+      "surgical-phase-recognition",
     ]);
     for (const { id, text } of STARTER_TEMPLATES) {
       // Vitest runs in apps/web.

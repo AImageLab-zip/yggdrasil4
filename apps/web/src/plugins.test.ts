@@ -38,8 +38,8 @@ describe("built-in plugins", () => {
     ]);
     // Nine geometry types (measurements and the remaining shapes), ontology terms and
     // attachments (relations withdrawn on 16 October 2026), intervals and frame tags, mesh
-    // regions, signal intervals and events.
-    expect(registry.annotationTypes()).toHaveLength(26);
+    // regions, signal intervals and events, phases.
+    expect(registry.annotationTypes()).toHaveLength(27);
     // Every type has an editor or needs none (boolean), so the wizard can configure it.
     const editorless = registry.annotationTypes().filter((type) => !type.configEditor);
     expect(editorless.map((type) => type.id)).toEqual(["ygg.classification.boolean"]);

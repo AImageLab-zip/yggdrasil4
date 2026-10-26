@@ -108,13 +108,18 @@ export {
   type LinkableAnnotation,
   type MediaPosition,
   type MediaServices,
+  parseTimePosition,
   type SignalPosition,
   type SignalServices,
   type StoredFile,
+  type TimeAxisPosition,
+  type TimeAxisServices,
   timecode,
   useAnnotationServices,
   useMediaPosition,
   useSignalPosition,
+  useTimeAxis,
+  useTimeAxisPosition,
 } from "./services.ts";
 export {
   type AnswerLookup,

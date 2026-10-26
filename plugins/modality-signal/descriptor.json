@@ -63,6 +63,7 @@
     "ygg.value.text@1",
     "ygg.signal.interval@1",
     "ygg.signal.event@1",
+    "ygg.temporal.phases@1",
     "ygg.ontology.term@1",
     "ygg.attachment.file@1"
   ]

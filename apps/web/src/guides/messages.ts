@@ -939,6 +939,11 @@ const generated = defineMessages({
     defaultMessage:
       "Mark runs of frames of the video: pick a label, step to the first frame, Start an interval here, then step to its last frame and End here. Each interval autosaves; its arrows go to its start and end.",
   },
+  "guide.task.phases": {
+    id: "guide.task.phases",
+    defaultMessage:
+      "Split the video or recording into phases: pick a phase, step to where it starts, then Start here; it lasts until the next phase starts. On the timeline under the player, drag a start (or focus it and press ← →) to move it by one frame, and right-click it to change its phase or remove it. Each change autosaves.",
+  },
   "guide.task.frameTag": {
     id: "guide.task.frameTag",
     defaultMessage:
@@ -957,7 +962,7 @@ const generated = defineMessages({
   "guide.task.frameRate": {
     id: "guide.task.frameRate",
     defaultMessage:
-      "This task annotates {rate} {rate, plural, one {frame} other {frames}} per second: ← and → step between those frames, and shapes and masks go only on them.",
+      "This task annotates {rate} {rate, plural, one {frame} other {frames}} per second: Page Up and Page Down step between those frames, and shapes and masks go only on them.",
   },
   "guide.task.frameMasks": {
     id: "guide.task.frameMasks",
@@ -1128,7 +1133,7 @@ const generated = defineMessages({
   "guide.workspace.video": {
     id: "guide.workspace.video",
     defaultMessage:
-      "The player of videos and cine loops: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
+      "The player of videos and cine loops: Space or K plays and pauses, ← and → (or ↑ and ↓) step one frame, Page Up and Page Down step between the frames the tasks annotate, J and L jump 10 seconds, the # button goes to a typed frame or time, and the bar below seeks. Frames are decoded on this device.",
   },
   "guide.workspace.regions": {
     id: "guide.workspace.regions",

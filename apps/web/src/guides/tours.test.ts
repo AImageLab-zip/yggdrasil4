@@ -167,7 +167,7 @@ describe("built-in tours", () => {
 
 describe("tours generated from the starter templates", () => {
   it("cover every template", () => {
-    expect(templates).toHaveLength(4);
+    expect(templates).toHaveLength(5);
   });
 
   it.each(generated)("the %s is valid", (_, tour) => {

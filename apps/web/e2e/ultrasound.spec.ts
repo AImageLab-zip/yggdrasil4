@@ -268,10 +268,14 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     await expect(page.locator('[data-guide="stack-regions"] polygon')).toHaveCount(1);
     await expectFrame(page, series.cine, 0);
     await page.locator('[data-guide="workspace-viewer"]').hover();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("PageDown");
     await expectFrame(page, series.cine, 5);
     await expect(time).toHaveText("0:00.500 / 0:02.000 · frame 6 of 20");
     await page.keyboard.press("ArrowDown");
+    await expectFrame(page, series.cine, 6);
+    await page.keyboard.press("PageUp");
+    await expectFrame(page, series.cine, 5);
+    await page.keyboard.press("ArrowRight");
     await expectFrame(page, series.cine, 6);
     await page.keyboard.press("ArrowLeft");
     await expectFrame(page, series.cine, 5);

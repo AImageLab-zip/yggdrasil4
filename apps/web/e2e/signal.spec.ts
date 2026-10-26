@@ -11,6 +11,8 @@
  * - the waveform viewer draws it from memory (never a Blob or URL, under a production CSP);
  *   an interval is marked by dragging and two events by clicking and with the keyboard, each
  *   autosaved as the task's answer; after a reload they are back and one is removed with Delete;
+ * - a phase started at the cursor shows on the timeline under the waveform, in seconds, and its
+ *   marker moves 10 ms with →;
  * - the export holds the record under its de-identified names and the marks in the task tables.
  */
 import { execFileSync } from "node:child_process";
@@ -64,6 +66,19 @@ const MANIFEST = JSON.stringify({
       level: "series",
       modality: "ecg",
       config: { labels: [{ id: "r", name: "R peak", color: "#0091FF" }] },
+    },
+    {
+      id: "rhythm",
+      name: "Rhythm",
+      type: "ygg.temporal.phases@1",
+      level: "series",
+      modality: "ecg",
+      config: {
+        labels: [
+          { id: "sinus", name: "Sinus rhythm", color: "#30A46C" },
+          { id: "af", name: "Atrial fibrillation", color: "#E5484D" },
+        ],
+      },
     },
   ],
 });
@@ -266,6 +281,34 @@ test("upload an ECG record, mark intervals and events, reload", async ({ page },
     expect(Math.abs((times[1] ?? 0) - (2 * ECG.period + ECG.rPeak + 0.04))).toBeLessThan(SLACK);
     await expect(page.locator('[data-guide="signal-event"]')).toHaveCount(2);
     await page.keyboard.press("Escape");
+    await expectNoViolations(page);
+  });
+
+  await test.step("a phase at the cursor, on the timeline in seconds", async () => {
+    const [x, y] = await clientPoint(page, 2);
+    await page.mouse.click(x, y);
+    const field = page.locator('[data-guide="task-rhythm"]');
+    await expect(field.locator('[data-guide="phases-position"]')).toHaveText(/^Cursor 0:0[12]\./);
+    await field.getByRole("button", { name: "Start Sinus rhythm here" }).click();
+    const marker = page.getByRole("slider", { name: "Rhythm: start of Sinus rhythm" });
+    await expect(marker).toHaveCount(1);
+    const before = Number(await marker.getAttribute("data-time"));
+    expect(Math.abs(before - 2)).toBeLessThan(SLACK);
+    await marker.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(async () => Number(await marker.getAttribute("data-time")))
+      .toBeCloseTo(before + 0.01, 5);
+    await saved(page);
+    await expect
+      .poll(async () => {
+        const { markers = [], duration } = (await body("rhythm")) as unknown as {
+          markers?: { label: string; time: number; frame?: number }[];
+          duration?: number;
+        };
+        return { labels: markers.map((m) => [m.label, m.frame]), duration };
+      })
+      .toEqual({ labels: [["sinus", undefined]], duration: 10 });
     await expectNoViolations(page);
   });
 

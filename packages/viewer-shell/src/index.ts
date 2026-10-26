@@ -90,9 +90,18 @@ export {
   type ViewerSlotProps,
   viewerLayouts,
 } from "./slots.tsx";
+export {
+  type PhaseAxis,
+  type PhaseMark,
+  type PhaseTask,
+  type TimelineLayer,
+  TimelineLayerContext,
+  useTimelineLayer,
+} from "./timeline.ts";
 export { MERGE_MS, type UndoCommand, UndoStack, type UndoState } from "./undo.ts";
 export {
   annotationFrames,
+  frameAt,
   timecode,
   useVideoLayer,
   type VideoLayer,

@@ -2,12 +2,24 @@
  * Where the open series' video player is, kept outside React state: a playing video moves
  * every frame, and only the temporal fields that show the position re-render.
  */
-import type { MediaPosition, MediaServices } from "@yggdrasil/plugin-api";
+import type {
+  MediaPosition,
+  MediaServices,
+  SignalServices,
+  TimeAxisPosition,
+  TimeAxisServices,
+} from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
-import { annotationFrames, type VideoPosition } from "@yggdrasil/viewer-shell";
+import { annotationFrames, frameAt, type VideoPosition } from "@yggdrasil/viewer-shell";
+
+type Current = MediaPosition & {
+  readonly seriesId: string;
+  readonly assetId: string;
+  readonly duration: number;
+};
 
 export class PlayerPosition {
-  private current: (MediaPosition & { readonly seriesId: string }) | null = null;
+  private current: Current | null = null;
   private readonly listeners = new Set<() => void>();
 
   readonly subscribe = (listener: () => void) => {
@@ -18,8 +30,13 @@ export class PlayerPosition {
   };
 
   /** The position on series `seriesId`, or null. */
-  at(seriesId: string | undefined): MediaPosition | null {
+  at(seriesId: string | undefined): Current | null {
     return this.current && this.current.seriesId === seriesId ? this.current : null;
+  }
+
+  /** The video asset the player of series `seriesId` shows, if any. */
+  assetOn(seriesId: string | undefined): string | null {
+    return this.at(seriesId)?.assetId ?? null;
   }
 
   set(position: VideoPosition | null): void {
@@ -28,16 +45,20 @@ export class PlayerPosition {
       previous &&
       position &&
       previous.seriesId === position.seriesId &&
+      previous.assetId === position.assetId &&
       previous.frame === position.frame &&
-      previous.times === position.times
+      previous.times === position.times &&
+      previous.duration === position.duration
     ) {
       return;
     }
     this.current = position && {
       seriesId: position.seriesId,
+      assetId: position.assetId,
       frame: position.frame,
       time: position.time,
       times: position.times,
+      duration: position.duration,
     };
     for (const listener of this.listeners) listener();
   }
@@ -56,6 +77,56 @@ export class PlayerPosition {
       seek,
     };
   }
+}
+
+/**
+ * The open series' time axis, one service for its video player and its waveform viewer
+ * (`AnnotationServices.timeAxis`): the player's frame when a video of the series is on screen,
+ * else the viewer's cursor. A time asked of a video shows the frame shown then.
+ */
+export function timeAxisServices(
+  player: PlayerPosition,
+  seriesId: string | undefined,
+  seekFrame: (frame: number) => void,
+  signal: SignalServices,
+): TimeAxisServices {
+  let video: Current | null = null;
+  let cursor: ReturnType<SignalServices["position"]> = null;
+  let last: TimeAxisPosition | null = null;
+  return {
+    subscribe: (listener) => {
+      const stopPlayer = player.subscribe(listener);
+      const stopSignal = signal.subscribe(listener);
+      return () => {
+        stopPlayer();
+        stopSignal();
+      };
+    },
+    position: () => {
+      const nextVideo = player.at(seriesId);
+      const nextCursor = nextVideo ? null : signal.position();
+      // The same object while nothing changed, as `useSyncExternalStore` needs.
+      if (nextVideo === video && nextCursor === cursor) return last;
+      video = nextVideo;
+      cursor = nextCursor;
+      last = nextVideo
+        ? {
+            kind: "video",
+            time: nextVideo.time,
+            frame: nextVideo.frame,
+            times: nextVideo.times,
+            duration: nextVideo.duration,
+          }
+        : nextCursor && { kind: "signal", ...nextCursor };
+      return last;
+    },
+    seek: (to) => {
+      const onVideo = player.at(seriesId);
+      if ("frame" in to) seekFrame(to.frame);
+      else if (onVideo) seekFrame(frameAt(onVideo.times, to.time));
+      else signal.seek(to.time);
+    },
+  };
 }
 
 /**

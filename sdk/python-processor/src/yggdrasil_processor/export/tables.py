@@ -143,6 +143,9 @@ def answer_columns(
     if family in _TEMPORAL:
         b = base or _TEMPORAL[family]
         return [Column(f"{b}.count", "integer"), Column(b, "json")]
+    if family == "ygg.temporal.phases":
+        b = base or "phases"
+        return [Column(f"{b}.count", "integer"), Column(b, "json")]
     return [Column(base or "body", "json")]
 
 
@@ -154,6 +157,32 @@ _TEMPORAL = {
 }
 """The temporal types and the body list each keeps: intervals, or tagged frames; and the
 signal types: intervals and events in seconds, with channels."""
+
+
+def _phases(body: Mapping[str, Any], names: Mapping[str, str]) -> list[dict[str, Any]]:
+    """A phases body's phases: each marker until the next one, the last until the end of the
+    axis, in seconds and, on a video, frames (both ends included)."""
+    markers = [m for m in (body.get("markers") or []) if isinstance(m, Mapping)]
+    duration = body.get("duration")
+    frames = body.get("frames")
+    out: list[dict[str, Any]] = []
+    for index, marker in enumerate(markers):
+        following = markers[index + 1] if index + 1 < len(markers) else None
+        phase: dict[str, Any] = {
+            "label": marker.get("label"),
+            "name": names.get(str(marker.get("label"))),
+            "start": marker.get("time"),
+            "end": following.get("time") if following is not None else duration,
+        }
+        frame = marker.get("frame")
+        if isinstance(frame, int):
+            phase["startFrame"] = frame
+            if following is not None and isinstance(following.get("frame"), int):
+                phase["endFrame"] = following["frame"] - 1
+            elif isinstance(frames, int):
+                phase["endFrame"] = frames - 1
+        out.append(phase)
+    return out
 
 
 _TERM_PARTS = ("name", "system", "code")
@@ -272,6 +301,12 @@ def answer_values(
             out[f"{b}.count"] = len(items)
             # Each interval or tag with its label's name; frames from 0, times in seconds.
             out[b] = [{**item, "name": names.get(str(item.get("label")))} for item in items]
+    elif family == "ygg.temporal.phases":
+        b = base or "phases"
+        if body is not None:
+            phases = _phases(body, names)
+            out[f"{b}.count"] = len(phases)
+            out[b] = phases
     else:
         out[base or "body"] = dict(body) if body is not None else None
     return out

@@ -4125,6 +4125,46 @@ export interface TemporalIntervalConfig {
   labels: Labels;
 }
 /**
+ * Annotation body of `ygg.temporal.phases@1` (since 1.40.0), carried in the encrypted payload: a time-axis segmentation of a video or a signal recording into consecutive phases (surgical phases, sleep stages). Each marker starts a phase of its label, which lasts until the next marker, the last one until the end of the axis; before the first marker no phase is marked. One annotation per reader and target holds all their markers of the task. Times are seconds from the video's first frame or the recording's first sample; on a video each marker also names its frame, from 0 in presentation order (`data/entity-meta-v1` `video`).
+ */
+export interface TemporalPhasesBody {
+  /**
+   * The markers in order of time, no two at the same time (and, on a video, in order of frame, no two on the same frame).
+   *
+   * @minItems 1
+   * @maxItems 10000
+   */
+  markers: [TemporalPhaseMarker, ...TemporalPhaseMarker[]];
+  /**
+   * The length of the time axis in seconds, as the reader's player or viewer read it: where the last phase ends.
+   */
+  duration: number;
+  /**
+   * On a video, its number of frames: the last phase ends at frame `frames` − 1.
+   */
+  frames?: number;
+}
+export interface TemporalPhaseMarker {
+  /**
+   * ID of the label of the phase the marker starts.
+   */
+  label: LocalId;
+  /**
+   * Where the phase starts, in seconds, as the reader's player or viewer read it.
+   */
+  time: number;
+  /**
+   * On a video, the phase's first frame; absent on a signal recording.
+   */
+  frame?: number;
+}
+/**
+ * Task configuration of `ygg.temporal.phases@1` (since 1.40.0): the labels of the phases a video or recording is split into, each shown as a track of its own on the timeline.
+ */
+export interface TemporalPhasesConfig {
+  labels: Labels;
+}
+/**
  * Annotation body of `ygg.value.number@1`, carried in the encrypted payload. A number, optionally with a unit and bounds.
  */
 export interface ValueNumberBody {

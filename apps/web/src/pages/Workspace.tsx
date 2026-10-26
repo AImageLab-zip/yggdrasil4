@@ -19,6 +19,7 @@ import {
   type SequenceName,
   ShapeLayerContext,
   SignalLayerContext,
+  TimelineLayerContext,
   UndoStack,
   type VideoLayer,
   VideoLayerContext,
@@ -38,7 +39,8 @@ import { type LabelmapIo, labelmapSelector, useWorkspaceLabelmaps } from "../ann
 import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
-import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
+import { useWorkspacePhases } from "../annotate/phases.ts";
+import { annotationFrameRate, PlayerPosition, timeAxisServices } from "../annotate/player.ts";
 import {
   memoryBackend,
   memoryLabelmapIo,
@@ -753,6 +755,29 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     canWrite: annotating,
     undo,
   });
+  // The time axis the panel's temporal fields mark: the video player, or the waveform viewer.
+  const timeAxis = useMemo(
+    () =>
+      timeAxisServices(
+        player,
+        seriesId,
+        (frame) => {
+          if (seriesId) setSeek({ seriesId, frame, nonce: ++seeks.current });
+        },
+        signals.services,
+      ),
+    [player, seriesId, signals.services],
+  );
+  // Phases: the phase tasks' markers on the player's and the waveform viewer's timeline.
+  const timeline = useWorkspacePhases({
+    session,
+    manifest,
+    seriesId: series?.id,
+    modality: series?.modality,
+    player,
+    canWrite: annotating,
+    undo,
+  });
   const frameRate = annotationFrameRate(
     manifest,
     series?.modality,
@@ -925,111 +950,114 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   return (
     <ShapeLayerContext.Provider value={shapeLayer}>
       <SignalLayerContext.Provider value={signals.layer}>
-        <VideoLayerContext.Provider value={videoLayer}>
-          <LabelmapLayerContext.Provider value={labelmapLayer}>
-            <AssistLayerContext.Provider value={assist.layer}>
-              <AssistContext.Provider value={assist}>
-                <DictationContext.Provider value={dictation}>
-                  <WorkspaceShell
-                    header={
-                      <TopBar
-                        project={project}
-                        manifest={manifest}
+        <TimelineLayerContext.Provider value={timeline}>
+          <VideoLayerContext.Provider value={videoLayer}>
+            <LabelmapLayerContext.Provider value={labelmapLayer}>
+              <AssistLayerContext.Provider value={assist.layer}>
+                <AssistContext.Provider value={assist}>
+                  <DictationContext.Provider value={dictation}>
+                    <WorkspaceShell
+                      header={
+                        <TopBar
+                          project={project}
+                          manifest={manifest}
+                          index={index.data}
+                          located={located}
+                          sync={
+                            canWrite &&
+                            !visitor && (
+                              <SyncIndicator
+                                session={session}
+                                masks={labelmaps.store}
+                                sync={sync}
+                                unsaved={unsaved}
+                              />
+                            )
+                          }
+                          next={
+                            canWrite &&
+                            !visitor &&
+                            manifest && (
+                              <NextItemButton
+                                projectId={project.id}
+                                session={session}
+                                queueAfter={
+                                  queued && queued.target === onScreen ? queued.after : undefined
+                                }
+                                {...(annotating && { leave: leaveItem })}
+                                onOpen={openQueued}
+                              />
+                            )
+                          }
+                        />
+                      }
+                      notice={visitor && <DemoBanner project={project} />}
+                      worklist={worklist}
+                      taskPanel={
+                        <TaskPanel
+                          project={project}
+                          userId={userId}
+                          manifest={manifest}
+                          registry={registry}
+                          item={open}
+                          summary={<ItemSummary located={located} />}
+                          session={session}
+                          sync={sync}
+                          unsaved={unsaved}
+                          mode={mode}
+                          onModeChange={setPanelMode}
+                          onOpenItem={(id) => void navigate({ search: { item: id } })}
+                          annotating={annotating}
+                          leave={leaveHooks}
+                          onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
+                          shapes={shapes}
+                          labelmaps={labelmaps}
+                          media={media}
+                          signal={signals.services}
+                          timeAxis={timeAxis}
+                          previewing={preview?.id ?? null}
+                          onPreview={(id, states) => setPreview(id ? { id, states } : null)}
+                        />
+                      }
+                      // Cleared on another item, or, in annotation mode, when the session ends.
+                      undoScope={annotating ? "annotating" : (item ?? "")}
+                      undo={undo}
+                      onGuide={() => startGuide()}
+                      {...(canWrite && {
+                        annotate: {
+                          active: annotating,
+                          onChange: setAnnotating,
+                          // Escape discards a smart segment prompt or puts the tool or the brush
+                          // down before it leaves annotation mode.
+                          cancel: () => {
+                            if (assist.cancel()) return true;
+                            if (labelmaps.tool === null) return false;
+                            labelmaps.disarm();
+                            return true;
+                          },
+                        },
+                      })}
+                    >
+                      <ViewerArea
+                        projectId={project.id}
                         index={index.data}
                         located={located}
-                        sync={
-                          canWrite &&
-                          !visitor && (
-                            <SyncIndicator
-                              session={session}
-                              masks={labelmaps.store}
-                              sync={sync}
-                              unsaved={unsaved}
-                            />
-                          )
-                        }
-                        next={
-                          canWrite &&
-                          !visitor &&
-                          manifest && (
-                            <NextItemButton
-                              projectId={project.id}
-                              session={session}
-                              queueAfter={
-                                queued && queued.target === onScreen ? queued.after : undefined
-                              }
-                              {...(annotating && { leave: leaveItem })}
-                              onOpen={openQueued}
-                            />
-                          )
+                        entries={entries}
+                        volume={volume}
+                        onVolume={(next) =>
+                          void navigate({
+                            search: { item, asset, ...(next > 0 && { volume: next }) },
+                            replace: true,
+                          })
                         }
                       />
-                    }
-                    notice={visitor && <DemoBanner project={project} />}
-                    worklist={worklist}
-                    taskPanel={
-                      <TaskPanel
-                        project={project}
-                        userId={userId}
-                        manifest={manifest}
-                        registry={registry}
-                        item={open}
-                        summary={<ItemSummary located={located} />}
-                        session={session}
-                        sync={sync}
-                        unsaved={unsaved}
-                        mode={mode}
-                        onModeChange={setPanelMode}
-                        onOpenItem={(id) => void navigate({ search: { item: id } })}
-                        annotating={annotating}
-                        leave={leaveHooks}
-                        onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
-                        shapes={shapes}
-                        labelmaps={labelmaps}
-                        media={media}
-                        signal={signals.services}
-                        previewing={preview?.id ?? null}
-                        onPreview={(id, states) => setPreview(id ? { id, states } : null)}
-                      />
-                    }
-                    // Cleared on another item, or, in annotation mode, when the session ends.
-                    undoScope={annotating ? "annotating" : (item ?? "")}
-                    undo={undo}
-                    onGuide={() => startGuide()}
-                    {...(canWrite && {
-                      annotate: {
-                        active: annotating,
-                        onChange: setAnnotating,
-                        // Escape discards a smart segment prompt or puts the tool or the brush
-                        // down before it leaves annotation mode.
-                        cancel: () => {
-                          if (assist.cancel()) return true;
-                          if (labelmaps.tool === null) return false;
-                          labelmaps.disarm();
-                          return true;
-                        },
-                      },
-                    })}
-                  >
-                    <ViewerArea
-                      projectId={project.id}
-                      index={index.data}
-                      located={located}
-                      entries={entries}
-                      volume={volume}
-                      onVolume={(next) =>
-                        void navigate({
-                          search: { item, asset, ...(next > 0 && { volume: next }) },
-                          replace: true,
-                        })
-                      }
-                    />
-                  </WorkspaceShell>
-                </DictationContext.Provider>
-              </AssistContext.Provider>
-            </AssistLayerContext.Provider>
-          </LabelmapLayerContext.Provider>
-        </VideoLayerContext.Provider>
+                    </WorkspaceShell>
+                  </DictationContext.Provider>
+                </AssistContext.Provider>
+              </AssistLayerContext.Provider>
+            </LabelmapLayerContext.Provider>
+          </VideoLayerContext.Provider>
+        </TimelineLayerContext.Provider>
       </SignalLayerContext.Provider>
     </ShapeLayerContext.Provider>
   );

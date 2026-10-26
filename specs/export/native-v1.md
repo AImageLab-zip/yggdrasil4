@@ -142,6 +142,7 @@ A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `ta
 | `ygg.attachment.file` | `files.count`, `files` (JSON: each file's `name`, `mediaType`, `size`, `asset` and `path`, its archive path when the export holds it) |
 | `ygg.temporal.interval` | `intervals.count`, `intervals` (JSON: each interval's `label`, its `name`, `start` and `end`, the first and last frames from 0, and `startTime` and `endTime` in seconds) |
 | `ygg.temporal.frame-tag` | `tags.count`, `tags` (JSON: each tag's `label`, its `name`, `frame` and `time`) |
+| `ygg.temporal.phases` (since 1.40.0) | `phases.count`, `phases` (JSON: each phase's `label`, its `name`, `start` and `end` in seconds, the end being the next phase's start or the axis's `duration`, and on a video `startFrame` and `endFrame`, the first and last frames from 0) |
 | `ygg.signal.interval` (since 1.17.0) | `intervals.count`, `intervals` (JSON: each interval's `label`, its `name`, `start` and `end` in seconds from the recording's first sample, and `channels` when it lies on some only) |
 | `ygg.signal.event` (since 1.17.0) | `events.count`, `events` (JSON: each event's `label`, its `name`, `time` in seconds and `channels` when given) |
 | other types | `body` (the body as JSON) |

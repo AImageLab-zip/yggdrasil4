@@ -1,0 +1,8 @@
+{
+  "markers": [
+    { "label": "wake", "time": 0 },
+    { "label": "n1", "time": 30 },
+    { "label": "wake", "time": 90 }
+  ],
+  "duration": 120
+}

@@ -1,0 +1,9 @@
+{
+  "markers": [
+    { "label": "preparation", "time": 0, "frame": 0 },
+    { "label": "dissection", "time": 4.8, "frame": 120 },
+    { "label": "closure", "time": 9.6, "frame": 240 }
+  ],
+  "duration": 12,
+  "frames": 300
+}

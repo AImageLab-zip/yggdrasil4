@@ -34,6 +34,7 @@ import {
   SliderTrack,
 } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { PhaseTimeline } from "./PhaseTimeline.tsx";
 import {
   centreOf,
   columns,
@@ -329,17 +330,19 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   }, [onCursor, seriesId, cursor, selection, duration, channelLabels, source]);
   useEffect(() => () => onCursor?.(null), [onCursor]);
 
-  // The host asks for a time: the cursor goes there, and the view when it is off screen.
+  /** The cursor goes to `time`, and the view when it is off screen. */
+  const showTime = (time: number) => {
+    setCursor(time);
+    setSelection(null);
+    setStart((current) =>
+      time < current || time > current + span ? clampStart(time - span / 4) : current,
+    );
+  };
+  // The host asks for a time.
   const seek = layer?.seek;
   useEffect(() => {
     if (!seek || seek.seriesId !== seriesId || !source) return;
-    setCursor(seek.time);
-    setSelection(null);
-    setStart((current) =>
-      seek.time < current || seek.time > current + span
-        ? clampStart(seek.time - span / 4)
-        : current,
-    );
+    showTime(seek.time);
   }, [seek, seriesId, source]);
 
   const timeAt = (x: number) => Math.max(0, Math.min(duration, start + x * spp));
@@ -958,6 +961,18 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
               : intl.formatMessage(cursorText, { time: timecode(cursor) })}
           </span>
         </div>
+      )}
+      {source && (
+        <PhaseTimeline
+          seriesId={seriesId}
+          duration={duration}
+          time={cursor}
+          seek={(to) => {
+            if ("time" in to) showTime(Math.max(0, Math.min(duration, to.time)));
+          }}
+          tone="surface"
+          className="border-t border-line bg-surface px-2 py-1"
+        />
       )}
       <ul
         className="sr-only"

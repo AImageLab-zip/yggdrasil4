@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.temporal.phases:config:1",
+  "title": "TemporalPhasesConfig",
+  "description": "Task configuration of `ygg.temporal.phases@1` (since 1.40.0): the labels of the phases a video or recording is split into, each shown as a track of its own on the timeline.",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

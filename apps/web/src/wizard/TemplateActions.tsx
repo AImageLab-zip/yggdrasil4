@@ -60,6 +60,10 @@ export const templateNames: Readonly<Record<string, MessageDescriptor>> = define
     defaultMessage: "Dermatology photo classification",
   },
   "forms-only": { id: "wizard.templates.formsOnly", defaultMessage: "Clinical forms only" },
+  "surgical-phase-recognition": {
+    id: "wizard.templates.surgicalPhaseRecognition",
+    defaultMessage: "Surgical phase recognition",
+  },
 });
 
 /** Saves `text` as a file the user downloads. */

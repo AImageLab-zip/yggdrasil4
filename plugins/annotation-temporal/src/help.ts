@@ -18,6 +18,14 @@ export const help = defineMessages({
     id: "annotationType.temporal.frameTag.example",
     defaultMessage: "The frame where an instrument first appears.",
   },
+  phases: {
+    id: "annotationType.temporal.phases.description",
+    defaultMessage: "Consecutive phases of a video or a signal, each starting where the last ends.",
+  },
+  phasesExample: {
+    id: "annotationType.temporal.phases.example",
+    defaultMessage: "The phases of a laparoscopic cholecystectomy, or sleep stages.",
+  },
   signalInterval: {
     id: "annotationType.temporal.signalInterval.description",
     defaultMessage: "Labelled time intervals of a signal.",

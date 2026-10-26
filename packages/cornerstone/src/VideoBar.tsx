@@ -1,15 +1,26 @@
 /**
- * The video player's controls: play and pause at a chosen rate, step between the frames a
- * task annotates (its annotation frame rate, `annotationFrames`), and a scrubber marking them. The
- * stack viewer shows the frames; this bar only moves its player (`Playback`), and every move but
- * play pauses it.
+ * The video player's controls: play and pause at a chosen rate, step one frame (← →) or between
+ * the frames a task annotates (its annotation frame rate, `annotationFrames`; Page Up and Page
+ * Down), jump a second or ten either way (buttons; J and L ten seconds, K plays and pauses), go to
+ * a typed frame or timecode, a scrubber marking the annotated frames, and the timeline of phases.
+ * The stack viewer shows the frames; this bar only moves its player (`Playback`), and every move
+ * but play pauses it.
  */
+import { parseTimePosition } from "@yggdrasil/plugin-api";
 import { Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
-import { annotationFrames, timecode, useShortcut } from "@yggdrasil/viewer-shell";
-import { Gauge, Pause, Play, StepBack, StepForward } from "lucide-react";
-import { useMemo, useSyncExternalStore } from "react";
-import { Button as RACButton, Slider, SliderThumb, SliderTrack } from "react-aria-components";
+import { annotationFrames, frameAt, timecode, useShortcut } from "@yggdrasil/viewer-shell";
+import { Gauge, Hash, Pause, Play, StepBack, StepForward } from "lucide-react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import {
+  Input,
+  Button as RACButton,
+  Slider,
+  SliderThumb,
+  SliderTrack,
+  TextField,
+} from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { PhaseTimeline } from "./PhaseTimeline.tsx";
 import type { Playback } from "./playback.ts";
 
 const messages = defineMessages({
@@ -18,6 +29,15 @@ const messages = defineMessages({
   pause: { id: "video.pause", defaultMessage: "Pause" },
   previous: { id: "video.previous", defaultMessage: "Previous annotation frame" },
   next: { id: "video.next", defaultMessage: "Next annotation frame" },
+  previousFrame: { id: "video.previousFrame", defaultMessage: "Previous frame" },
+  nextFrame: { id: "video.nextFrame", defaultMessage: "Next frame" },
+  playPause: { id: "video.playPause", defaultMessage: "Play or pause" },
+  goTo: { id: "video.goTo", defaultMessage: "Go to a frame or time" },
+  goToField: { id: "video.goToField", defaultMessage: "Frame or time" },
+  goToInvalid: {
+    id: "video.goToInvalid",
+    defaultMessage: "Type a frame number (125) or a time (1:02.5).",
+  },
   rate: { id: "video.rate", defaultMessage: "Playback rate" },
   position: { id: "video.position", defaultMessage: "Position in the video" },
 });
@@ -34,11 +54,33 @@ const rateName = defineMessage<{ rate: number }>({
   defaultMessage: "{rate}×",
 });
 
+/** The jump buttons: what each says and its name, by seconds. */
+const jumps = {
+  "-10": defineMessages({
+    text: { id: "video.jumpBack10", defaultMessage: "−10 s" },
+    label: { id: "video.back10", defaultMessage: "Back 10 seconds" },
+  }),
+  "-1": defineMessages({
+    text: { id: "video.jumpBack1", defaultMessage: "−1 s" },
+    label: { id: "video.back1", defaultMessage: "Back 1 second" },
+  }),
+  "1": defineMessages({
+    text: { id: "video.jumpForward1", defaultMessage: "+1 s" },
+    label: { id: "video.forward1", defaultMessage: "Forward 1 second" },
+  }),
+  "10": defineMessages({
+    text: { id: "video.jumpForward10", defaultMessage: "+10 s" },
+    label: { id: "video.forward10", defaultMessage: "Forward 10 seconds" },
+  }),
+} as const;
+
 const RATES = [0.25, 0.5, 1, 2, 4] as const;
 /** Annotated frames marked on the scrubber up to this many (beyond, the marks would merge). */
 const MAX_MARKS = 600;
 
 export interface VideoBarProps {
+  /** The series on screen, whose phases the timeline shows. */
+  readonly seriesId: string;
   /** Each frame's presentation time in seconds. */
   readonly times: readonly number[];
   readonly duration: number;
@@ -57,6 +99,7 @@ export interface VideoBarProps {
 }
 
 export function VideoBar({
+  seriesId,
   times,
   duration,
   frame,
@@ -70,6 +113,24 @@ export function VideoBar({
   const { playing, rate } = useSyncExternalStore(playback.subscribe, playback.snapshot);
   const marks = useMemo(() => annotationFrames(times, frameRate), [times, frameRate]);
   const count = times.length;
+
+  const [typing, setTyping] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  /** Shows the frame at `time` seconds, within the video. */
+  const seekTime = (time: number) =>
+    void playback.seek(frameAt(times, Math.min(Math.max(0, time), duration)));
+  const jump = (seconds: number) => seekTime((times[playback.frame] ?? 0) + seconds);
+  const goTo = (text: string) => {
+    const typed = parseTimePosition(text);
+    if (!typed) {
+      setInvalid(true);
+      return;
+    }
+    if ("frame" in typed) void playback.seek(typed.frame);
+    else seekTime(typed.time);
+    setTyping(null);
+    setInvalid(false);
+  };
 
   const step = (direction: 1 | -1) => {
     const current = playback.frame;
@@ -95,10 +156,10 @@ export function VideoBar({
       : null,
   );
   useShortcut(
-    controls && keys
+    controls
       ? {
           id: "video.previous",
-          keys: "arrowleft",
+          keys: "pageup",
           label: intl.formatMessage(messages.previous),
           group,
           run: () => step(-1),
@@ -106,13 +167,73 @@ export function VideoBar({
       : null,
   );
   useShortcut(
-    controls && keys
+    controls
       ? {
           id: "video.next",
-          keys: "arrowright",
+          keys: "pagedown",
           label: intl.formatMessage(messages.next),
           group,
           run: () => step(1),
+        }
+      : null,
+  );
+  useShortcut(
+    controls && keys
+      ? {
+          id: "video.previous-frame",
+          keys: "arrowleft",
+          label: intl.formatMessage(messages.previousFrame),
+          group,
+          run: () => void playback.seek(playback.frame - 1),
+        }
+      : null,
+  );
+  useShortcut(
+    controls && keys
+      ? {
+          id: "video.next-frame",
+          keys: "arrowright",
+          label: intl.formatMessage(messages.nextFrame),
+          group,
+          run: () => void playback.seek(playback.frame + 1),
+        }
+      : null,
+  );
+  // J K L as in video players; tools' keys on the same letters (angle, bidirectional, region grow)
+  // win where a task arms them.
+  useShortcut(
+    controls
+      ? {
+          id: "video.back-10",
+          keys: "j",
+          label: intl.formatMessage(jumps["-10"].label),
+          group,
+          run: () => jump(-10),
+          fallback: true,
+        }
+      : null,
+  );
+  useShortcut(
+    controls
+      ? {
+          id: "video.play-pause",
+          keys: "k",
+          label: intl.formatMessage(messages.playPause),
+          group,
+          run: () => (locked ? playback.pause() : playback.toggle()),
+          fallback: true,
+        }
+      : null,
+  );
+  useShortcut(
+    controls
+      ? {
+          id: "video.forward-10",
+          keys: "l",
+          label: intl.formatMessage(jumps["10"].label),
+          group,
+          run: () => jump(10),
+          fallback: true,
         }
       : null,
   );
@@ -127,6 +248,14 @@ export function VideoBar({
       data-guide="video-bar"
       aria-label={group}
     >
+      <PhaseTimeline
+        seriesId={seriesId}
+        duration={duration}
+        times={times}
+        time={time}
+        seek={(to) => ("frame" in to ? void playback.seek(to.frame) : seekTime(to.time))}
+        tone="overlay"
+      />
       <Slider
         aria-label={intl.formatMessage(messages.position)}
         minValue={0}
@@ -157,7 +286,7 @@ export function VideoBar({
           <SliderThumb className="top-1/2 size-3.5 rounded-full border-2 border-white bg-ash-600 outline-none data-focus-visible:focus-ring" />
         </SliderTrack>
       </Slider>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <RACButton
           aria-label={playLabel}
           className={button}
@@ -171,6 +300,17 @@ export function VideoBar({
             <Play aria-hidden className="size-4" />
           )}
         </RACButton>
+        {(["-10", "-1"] as const).map((seconds) => (
+          <RACButton
+            key={seconds}
+            aria-label={intl.formatMessage(jumps[seconds].label)}
+            className={`${button} w-auto px-1.5 font-mono text-xs`}
+            onPress={() => jump(Number(seconds))}
+            data-guide={`video-jump${seconds}`}
+          >
+            {intl.formatMessage(jumps[seconds].text)}
+          </RACButton>
+        ))}
         <RACButton
           aria-label={intl.formatMessage(messages.previous)}
           className={button}
@@ -187,6 +327,17 @@ export function VideoBar({
         >
           <StepForward aria-hidden className="size-4" />
         </RACButton>
+        {(["1", "10"] as const).map((seconds) => (
+          <RACButton
+            key={seconds}
+            aria-label={intl.formatMessage(jumps[seconds].label)}
+            className={`${button} w-auto px-1.5 font-mono text-xs`}
+            onPress={() => jump(Number(seconds))}
+            data-guide={`video-jump+${seconds}`}
+          >
+            {intl.formatMessage(jumps[seconds].text)}
+          </RACButton>
+        ))}
         <MenuTrigger>
           <RACButton
             aria-label={intl.formatMessage(messages.rate)}
@@ -207,14 +358,57 @@ export function VideoBar({
             ))}
           </Menu>
         </MenuTrigger>
-        <p className="ms-1 min-w-0 truncate font-mono text-xs" data-guide="video-time">
-          {intl.formatMessage(where, {
-            time: timecode(time),
-            duration: timecode(duration),
-            frame: frame + 1,
-            frames: count,
-          })}
-        </p>
+        {typing === null ? (
+          <>
+            <RACButton
+              aria-label={intl.formatMessage(messages.goTo)}
+              className={button}
+              onPress={() => {
+                setTyping("");
+                setInvalid(false);
+              }}
+              data-guide="video-goto"
+            >
+              <Hash aria-hidden className="size-4" />
+            </RACButton>
+            <p className="ms-1 min-w-0 truncate font-mono text-xs" data-guide="video-time">
+              {intl.formatMessage(where, {
+                time: timecode(time),
+                duration: timecode(duration),
+                frame: frame + 1,
+                frames: count,
+              })}
+            </p>
+          </>
+        ) : (
+          <TextField
+            aria-label={intl.formatMessage(messages.goToField)}
+            value={typing}
+            onChange={(value) => {
+              setTyping(value);
+              setInvalid(false);
+            }}
+            isInvalid={invalid}
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.key === "Enter") goTo(typing);
+              else if (event.key === "Escape") setTyping(null);
+            }}
+            onBlur={() => setTyping(null)}
+            className="flex min-w-0 items-center gap-1"
+            data-guide="video-goto-field"
+          >
+            <Input
+              className="h-7 w-32 rounded-control border border-white/40 bg-black/40 px-2 font-mono text-xs text-white outline-none placeholder:text-white/60 focus-visible:focus-ring data-invalid:border-red-400"
+              placeholder="125 · 1:02.5"
+            />
+            {invalid && (
+              <span role="alert" className="text-xs text-red-200" data-guide="video-goto-invalid">
+                {intl.formatMessage(messages.goToInvalid)}
+              </span>
+            )}
+          </TextField>
+        )}
         {frameRate && (
           <p className="ms-auto truncate text-xs text-white/80" data-guide="video-rate-note">
             {intl.formatMessage(annotated, { rate: frameRate })}

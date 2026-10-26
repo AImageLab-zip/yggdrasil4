@@ -1,6 +1,6 @@
 /**
  * The task panel's controls of the temporal types: intervals and frame tags marked at the
- * frame the video player shows (`useAnnotationServices().media`). Every change is the answer, which
+ * frame the video player shows (the host's time axis, `useTimeAxis`). Every change is the answer, which
  * the panel autosaves; there is no interval "in progress" kept apart from it: "Start an interval
  * here" adds a one-frame interval at once, and "End here" moves its end.
  */
@@ -8,8 +8,8 @@ import {
   type InputProps,
   type MediaPosition,
   timecode,
-  useAnnotationServices,
-  useMediaPosition,
+  useTimeAxis,
+  useTimeAxisPosition,
 } from "@yggdrasil/plugin-api";
 import type {
   Label,
@@ -20,7 +20,7 @@ import type {
 } from "@yggdrasil/specs";
 import { Button, IconButton, Select, SelectItem } from "@yggdrasil/ui";
 import { ArrowLeftToLine, ArrowRightToLine, Flag, Play, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 const messages = defineMessages({
@@ -97,8 +97,17 @@ export function withEnd(
 
 /** The label picker both inputs share, and the frame the player shows. */
 function useMarker(config: Labelled) {
-  const { media } = useAnnotationServices();
-  const position = useMediaPosition(media);
+  const axis = useTimeAxis();
+  const at = useTimeAxisPosition(axis);
+  // A video's frame; a recording's cursor is no frame to mark.
+  const position = useMemo(
+    (): MediaPosition | null =>
+      at?.frame !== undefined && at.times
+        ? { frame: at.frame, time: at.time, times: at.times }
+        : null,
+    [at],
+  );
+  const media = useMemo(() => axis && { seek: (frame: number) => axis.seek({ frame }) }, [axis]);
   const [chosen, setChosen] = useState<string | undefined>(config.labels[0]?.id);
   const label = config.labels.find((item) => item.id === chosen) ?? config.labels[0];
   return { media, position, label, setChosen };

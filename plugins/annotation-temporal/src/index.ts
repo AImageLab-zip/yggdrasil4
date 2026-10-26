@@ -26,9 +26,12 @@ import type {
   TemporalFrameTagConfig,
   TemporalIntervalBody,
   TemporalIntervalConfig,
+  TemporalPhasesBody,
+  TemporalPhasesConfig,
 } from "@yggdrasil/specs";
 import { help } from "./help.ts";
 import { FrameTagInput, IntervalInput } from "./inputs.tsx";
+import { PhasesInput, phasesOf } from "./phases.tsx";
 import { SignalEventInput, SignalIntervalInput } from "./signal.tsx";
 
 const selector = { required: false };
@@ -141,6 +144,68 @@ export const temporalFrameTag: AnnotationTypePlugin<TemporalFrameTagBody, Tempor
     configEditor: LabelsConfigEditor,
   };
 
+/** The phases as runs of seconds, each until the next one starts. */
+const phaseRanges = (body: TemporalPhasesBody) =>
+  phasesOf(body).map(({ label, start, end }) => ({ label, start, end }));
+
+/**
+ * `ygg.temporal.phases@1`: a time-axis segmentation into consecutive phases, of a video (markers
+ * on frames) or of a recording (markers in seconds).
+ */
+export const temporalPhases: AnnotationTypePlugin<TemporalPhasesBody, TemporalPhasesConfig> = {
+  id: "ygg.temporal.phases",
+  version: "1.0.0",
+  name: "Phases",
+  ...typeHelp(help.phases, help.phasesExample),
+  body: specsSchema("urn:ygg:schema:types:ygg.temporal.phases:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.temporal.phases:config:1"),
+  levels: ["series", "asset"],
+  selector,
+  validate: (body, config) => {
+    const known = labelIds(config);
+    return body.markers.flatMap((marker, index): PayloadProblem[] => {
+      const pointer = `/markers/${index}`;
+      if (!known.has(marker.label)) return [{ pointer: `${pointer}/label`, code: "unknown-label" }];
+      const previous = body.markers[index - 1];
+      if (
+        previous &&
+        (marker.time <= previous.time ||
+          (marker.frame !== undefined &&
+            previous.frame !== undefined &&
+            marker.frame <= previous.frame))
+      ) {
+        return [{ pointer, code: "markers-unordered" }];
+      }
+      if (marker.time > body.duration) {
+        return [{ pointer: `${pointer}/time`, code: "marker-after-end" }];
+      }
+      if (marker.frame !== undefined && body.frames !== undefined && marker.frame >= body.frames) {
+        return [{ pointer: `${pointer}/frame`, code: "marker-after-end" }];
+      }
+      return [];
+    });
+  },
+  references: {
+    defined: (config) => config.labels.map((label) => label.id),
+    used: (body) => [...new Set(body.markers.map((marker) => marker.label))],
+    rename: (body, map) => ({
+      ...body,
+      markers: body.markers.map((marker) => ({
+        ...marker,
+        label: renamed(marker.label, map),
+      })) as typeof body.markers,
+    }),
+  },
+  guidelines: itemGuidelines("labels"),
+  aggregation: "none",
+  // In seconds, each phase until the next one starts: frames of a video and seconds of a
+  // recording compare alike.
+  extent: { kind: "duration", of: (body) => rangeExtents(phaseRanges(body), "s") },
+  compare: { measure: "overlap", of: (a, b) => rangeOverlaps(phaseRanges(a), phaseRanges(b)) },
+  input: PhasesInput,
+  configEditor: LabelsConfigEditor,
+};
+
 /** Channels ascending without repeats, as the contract says. */
 const channelProblems = (
   channels: readonly number[] | undefined,
@@ -239,10 +304,19 @@ export const signalEvent: AnnotationTypePlugin<SignalEventBody, SignalEventConfi
 export const temporalTypes = [
   temporalInterval,
   temporalFrameTag,
+  temporalPhases,
   signalInterval,
   signalEvent,
 ] as const;
 export { FrameTagInput, IntervalInput, sortIntervals, sortTags, withEnd } from "./inputs.tsx";
+export {
+  markerAt,
+  type Phase,
+  PhasesInput,
+  phasesBody,
+  phasesOf,
+  sortMarkers,
+} from "./phases.tsx";
 export {
   roundTime,
   SignalEventInput,

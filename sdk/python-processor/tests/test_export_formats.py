@@ -878,6 +878,41 @@ def test_temporal_types_columns() -> None:
         tables.answer_columns(None, "ygg.temporal.frame-tag@1", config),
     )
     assert empty == {"tags.count": None, "tags": None}
+    phases = {
+        "markers": [
+            {"label": "cut", "time": 0.5, "frame": 5},
+            {"label": "cut", "time": 1.2, "frame": 12},
+        ],
+        "duration": 3,
+        "frames": 30,
+    }
+    columns = tables.answer_columns(None, "ygg.temporal.phases@1", config)
+    assert [c.name for c in columns] == ["phases.count", "phases"]
+    assert tables.answer_values(None, "ygg.temporal.phases@1", config, phases, names) == {
+        "phases.count": 2,
+        "phases": [
+            {
+                "label": "cut",
+                "name": "Cutting",
+                "start": 0.5,
+                "end": 1.2,
+                "startFrame": 5,
+                "endFrame": 11,
+            },
+            {
+                "label": "cut",
+                "name": "Cutting",
+                "start": 1.2,
+                "end": 3,
+                "startFrame": 12,
+                "endFrame": 29,
+            },
+        ],
+    }
+    signal = {"markers": [{"label": "cut", "time": 10}], "duration": 60}
+    assert tables.answer_values(None, "ygg.temporal.phases@1", config, signal, names)["phases"] == [
+        {"label": "cut", "name": "Cutting", "start": 10, "end": 60}
+    ]
     assert native.asset_suffix({"kind": "asset", "format": "mp4", "mediaType": "video/mp4"}) == (
         ".mp4"
     )

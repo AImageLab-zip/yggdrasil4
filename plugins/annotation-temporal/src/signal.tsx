@@ -2,15 +2,15 @@
  * The task panel's controls of the signal types: intervals and point events of a
  * recording, in seconds. The waveform viewer marks them by dragging and clicking; here they are
  * listed, shown, removed, and marked at the viewer's selection or cursor
- * (`useAnnotationServices().signal`), which keyboard users reach without a pointer. Every change
+ * (the host's time axis, `useTimeAxis`), which keyboard users reach without a pointer. Every change
  * is the answer, which the panel autosaves.
  */
 import {
   type InputProps,
   type SignalPosition,
   timecode,
-  useAnnotationServices,
-  useSignalPosition,
+  useTimeAxis,
+  useTimeAxisPosition,
 } from "@yggdrasil/plugin-api";
 import type {
   Label,
@@ -21,7 +21,7 @@ import type {
 } from "@yggdrasil/specs";
 import { Button, IconButton, Select, SelectItem } from "@yggdrasil/ui";
 import { Crosshair, MapPin, Play, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
 const messages = defineMessages({
@@ -88,8 +88,22 @@ export function sortSignalEvents(events: readonly SignalEvent[]): SignalEvent[] 
 export const roundTime = (seconds: number) => Math.round(Math.max(0, seconds) * 1e6) / 1e6;
 
 function useMarker(config: Labelled) {
-  const { signal } = useAnnotationServices();
-  const position = useSignalPosition(signal);
+  const axis = useTimeAxis();
+  const at = useTimeAxisPosition(axis);
+  // A recording's cursor and selection; a video is no recording to mark.
+  const position = useMemo(
+    (): SignalPosition | null =>
+      at?.kind === "signal"
+        ? {
+            time: at.time,
+            duration: at.duration,
+            channels: at.channels ?? [],
+            ...(at.selection && { selection: at.selection }),
+          }
+        : null,
+    [at],
+  );
+  const signal = useMemo(() => axis && { seek: (time: number) => axis.seek({ time }) }, [axis]);
   const [chosen, setChosen] = useState<string | undefined>(config.labels[0]?.id);
   const label = config.labels.find((item) => item.id === chosen) ?? config.labels[0];
   return { signal, position, label, setChosen };

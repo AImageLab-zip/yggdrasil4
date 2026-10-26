@@ -477,6 +477,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             frame,
             time: cine.times[frame] ?? 0,
             times: cine.times,
+            duration: cine.duration,
           });
         }
       };
@@ -943,6 +944,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       {ready && <Overlays overlay={overlay} video={loop !== null} />}
       {ready && loop && (
         <VideoBar
+          seriesId={target.id}
           times={loop.times}
           duration={loop.duration}
           frame={overlay.index - start}

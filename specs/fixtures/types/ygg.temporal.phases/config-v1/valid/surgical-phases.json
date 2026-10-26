@@ -1,0 +1,7 @@
+{
+  "labels": [
+    { "id": "preparation", "name": "Preparation", "color": "#0091FF" },
+    { "id": "dissection", "name": "Dissection", "color": "#E5484D" },
+    { "id": "closure", "name": "Closure", "color": "#30A46C" }
+  ]
+}

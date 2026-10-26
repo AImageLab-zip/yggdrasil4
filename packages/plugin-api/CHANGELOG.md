@@ -1,5 +1,11 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.7.0 (26 October 2026)
+
+- **`AnnotationServices.timeAxis`** (`TimeAxisServices`, `TimeAxisPosition`): one service for the open series' time axis, a video player or a waveform viewer: its position (`kind`, `time`, `duration`, and a video's `frame` and `times` or a recording's `selection` and `channels`), kept current (`useTimeAxisPosition`), and `seek({ time })` or `seek({ frame })`. It replaces `media` and `signal`, which the host still provides for plugins built against 1.6 and which are deprecated. `useTimeAxis()` gives the host's time axis, or one made from the older services of a 1.6 host.
+- **`parseTimePosition`**: a typed frame number (from 1) or timecode (`1:02.5`, `62.5s`) as a frame or a time.
+- New built-in type `ygg.temporal.phases@1` (contracts 1.40.0): consecutive phases of a video or a recording, with the video player's and the waveform viewer's timeline.
+
 ## 1.6.0 (25 October 2026)
 
 - **`AnnotationTypePlugin.extent`** (optional): how large an annotation is, as a kind (`volume`, `area`, `length`, `duration`, `count`, `characters`) and, unless the host measures it (masks by their voxels, shapes by their selectors), `of(body, config)`: the body's extent per label with its unit. The statistics page sums and compares it per label.

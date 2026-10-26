@@ -18,6 +18,7 @@ import {
   type SignalServices,
   type StoredFile,
   shapeKind,
+  type TimeAxisServices,
 } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
@@ -212,6 +213,8 @@ export interface TaskPanelProps {
   media?: MediaServices;
   /** The open series' waveform viewer, for signal tasks. */
   signal?: SignalServices;
+  /** The open series' time axis (the player or the waveform viewer), for temporal tasks. */
+  timeAxis?: TimeAxisServices;
   /** The session of the item's history previewed in the viewer, if one is. */
   previewing?: string | null;
   /** Shows a session's final state in the viewer (`HistorySection`; null: none). */
@@ -285,6 +288,7 @@ export function TaskPanel({
   labelmaps,
   media,
   signal,
+  timeAxis,
   previewing = null,
   onPreview,
 }: TaskPanelProps) {
@@ -952,8 +956,9 @@ export function TaskPanel({
       download: (file: StoredFile) => downloadFile(project.id, file),
       ...(media && { media }),
       ...(signal && { signal }),
+      ...(timeAxis && { timeAxis }),
     }),
-    [project.id, media, signal],
+    [project.id, media, signal, timeAxis],
   );
   const seriesId = item.series?.id;
   /** Where files stored on a section's target are filed (attachments, recordings). */

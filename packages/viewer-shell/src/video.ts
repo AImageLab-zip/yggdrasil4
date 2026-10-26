@@ -17,6 +17,8 @@ export interface VideoPosition {
   readonly time: number;
   /** Every frame's presentation time, in order (the video's frame count is their number). */
   readonly times: readonly number[];
+  /** The video's length in seconds (the last frame's time plus its duration). */
+  readonly duration: number;
 }
 
 export interface VideoLayer {
@@ -41,6 +43,17 @@ export const VideoLayerContext = createContext<VideoLayer | null>(null);
 /** The workspace's video state, or null where nothing provides it. */
 export function useVideoLayer(): VideoLayer | null {
   return useContext(VideoLayerContext);
+}
+
+/** The last frame shown at or before `time`, `times` being the frames' times in order. */
+export function frameAt(times: readonly number[], time: number): number {
+  let [low, high] = [0, times.length - 1];
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if ((times[middle] ?? 0) <= time + 1e-9) low = middle;
+    else high = middle - 1;
+  }
+  return Math.max(0, low);
 }
 
 /**

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.temporal.phases:body:1",
+  "title": "TemporalPhasesBody",
+  "description": "Annotation body of `ygg.temporal.phases@1` (since 1.40.0), carried in the encrypted payload: a time-axis segmentation of a video or a signal recording into consecutive phases (surgical phases, sleep stages). Each marker starts a phase of its label, which lasts until the next marker, the last one until the end of the axis; before the first marker no phase is marked. One annotation per reader and target holds all their markers of the task. Times are seconds from the video's first frame or the recording's first sample; on a video each marker also names its frame, from 0 in presentation order (`data/entity-meta-v1` `video`).",
+  "type": "object",
+  "required": ["markers", "duration"],
+  "properties": {
+    "markers": {
+      "description": "The markers in order of time, no two at the same time (and, on a video, in order of frame, no two on the same frame).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "title": "TemporalPhaseMarker",
+        "type": "object",
+        "required": ["label", "time"],
+        "properties": {
+          "label": {
+            "description": "ID of the label of the phase the marker starts.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+          },
+          "time": {
+            "description": "Where the phase starts, in seconds, as the reader's player or viewer read it.",
+            "type": "number",
+            "minimum": 0
+          },
+          "frame": {
+            "description": "On a video, the phase's first frame; absent on a signal recording.",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "duration": {
+      "description": "The length of the time axis in seconds, as the reader's player or viewer read it: where the last phase ends.",
+      "type": "number",
+      "minimum": 0
+    },
+    "frames": {
+      "description": "On a video, its number of frames: the last phase ends at frame `frames` − 1.",
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false
+}

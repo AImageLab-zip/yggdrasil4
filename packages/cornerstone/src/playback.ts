@@ -6,6 +6,10 @@
  * playback loop stops before it can show another.
  */
 
+import { frameAt } from "@yggdrasil/viewer-shell";
+
+export { frameAt };
+
 export interface PlaybackOptions {
   /** Shows frame `frame` (from 0) of the video on screen; resolves once it is on screen. */
   readonly show: (frame: number) => Promise<void>;
@@ -20,17 +24,6 @@ export interface PlaybackOptions {
 export interface PlaybackState {
   readonly playing: boolean;
   readonly rate: number;
-}
-
-/** The last frame shown at or before `time`, `times` being the frames' times in order. */
-export function frameAt(times: readonly number[], time: number): number {
-  let [low, high] = [0, times.length - 1];
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if ((times[middle] ?? 0) <= time + 1e-9) low = middle;
-    else high = middle - 1;
-  }
-  return Math.max(0, low);
 }
 
 const nextPaint = () =>

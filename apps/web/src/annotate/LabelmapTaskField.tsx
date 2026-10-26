@@ -101,7 +101,7 @@ const messages = defineMessages({
   },
   offFrame: {
     id: "labelmap.offFrame",
-    defaultMessage: "Masks go on annotated frames only: step to one with ← or →.",
+    defaultMessage: "Masks go on annotated frames only: step to one with Page Up or Page Down.",
   },
   frames: { id: "labelmap.frames", defaultMessage: "Frames with a mask" },
   noFrames: { id: "labelmap.noFrames", defaultMessage: "No frame has a mask yet." },

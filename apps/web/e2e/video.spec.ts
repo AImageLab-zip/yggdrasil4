@@ -6,15 +6,18 @@
  * - uploaded through the real ingest: the review flags it, its metadata is gone from the stored
  *   file, and its frames are listed in the asset metadata;
  * - the player shows each frame exactly (decoded from memory with WebCodecs, never a Blob or URL,
- *   under a production CSP), stepping one frame and between the frames a task annotates at one
- *   frame per second, forwards and back past key frames; a jump while playing (an interval's
- *   start, a step) pauses and stays on its frame;
+ *   under a production CSP), stepping one frame (← → ↑ ↓) and between the frames a task annotates
+ *   at one frame per second (Page Up, Page Down), forwards and back past key frames; a jump while
+ *   playing (an interval's start, a step) pauses and stays on its frame;
+ * - jumps of a second or ten, J, and a typed frame or timecode land on their frames;
+ * - phases started at two frames show on the timeline, whose markers move by one frame with the
+ *   keys and by dragging (never past their neighbour), change label and go from their menu;
  * - a box drawn on an annotated frame (refused on the others) and an interval marked at two frames
  *   autosave, and after a reload sit on the same frames;
  * - masks painted on two annotated frames are two annotations, each shown on its own frame only,
  *   and come back after a reload;
- * - the export holds the video without its metadata, the task tables the box's frame and the
- *   interval, and the masks as an image sequence (one PNG per frame).
+ * - the export holds the video without its metadata, the task tables the box's frame, the
+ *   interval and the phases, and the masks as an image sequence (one PNG per frame).
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -70,6 +73,19 @@ const MANIFEST = JSON.stringify({
       level: "series",
       modality: "lap",
       config: { labels: [{ id: "dissection", name: "Dissection", color: "#E5484D" }] },
+    },
+    {
+      id: "stages",
+      name: "Stages",
+      type: "ygg.temporal.phases@1",
+      level: "series",
+      modality: "lap",
+      config: {
+        labels: [
+          { id: "prep", name: "Preparation", color: "#0091FF" },
+          { id: "cut", name: "Cutting", color: "#E5484D" },
+        ],
+      },
     },
     {
       id: "tissue",
@@ -235,12 +251,16 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     );
     await expectFrame(page, 0);
     await viewer.hover();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("PageDown");
     await expectFrame(page, 10);
     await expect(time).toHaveText("0:01.000 / 0:03.000 · frame 11 of 30");
     await page.keyboard.press("ArrowDown");
     await expectFrame(page, 11);
     await page.keyboard.press("ArrowRight");
+    await expectFrame(page, 12);
+    await page.keyboard.press("ArrowLeft");
+    await expectFrame(page, 11);
+    await page.keyboard.press("PageDown");
     await expectFrame(page, 20);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
@@ -249,7 +269,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     // Back past two key frames: decoded again from frame 0.
     await viewerHook(page, series).setIndex(3);
     await expectFrame(page, 3);
-    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("PageUp");
     await expectFrame(page, 0);
     await expectNoViolations(page);
   });
@@ -275,7 +295,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewer.hover();
     await page.keyboard.press("o");
     await expect(page.getByText("This task annotates some frames only")).toBeVisible();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("PageDown");
     await expectFrame(page, 10);
     await expect(page.getByText("This task annotates some frames only")).toHaveCount(0);
     await drag(page, [10, 10], [40, 30]);
@@ -294,7 +314,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     );
     await field.getByRole("button", { name: "Start an interval here" }).click();
     await viewer.hover();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("PageDown");
     await expectFrame(page, 20);
     await field.getByRole("button", { name: "End Dissection here" }).click();
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
@@ -334,6 +354,142 @@ test("upload a video, step through its frames, draw at one frame per second, mar
       ]);
   });
 
+  await test.step("jumps of seconds, J, and a typed frame or timecode", async () => {
+    await expectFrame(page, 20);
+    await page.locator('[data-guide="video-jump-1"]').click();
+    await expectFrame(page, 10);
+    await page.locator('[data-guide="video-jump+1"]').click();
+    await expectFrame(page, 20);
+    await page.locator('[data-guide="video-jump+10"]').click();
+    await expectFrame(page, 29);
+    await page.locator('[data-guide="video-jump-10"]').click();
+    await expectFrame(page, 0);
+    const goTo = async (text: string) => {
+      await page.locator('[data-guide="video-goto"]').click();
+      await page.getByRole("textbox", { name: "Frame or time" }).fill(text);
+      await page.keyboard.press("Enter");
+    };
+    await goTo("6");
+    await expectFrame(page, 5);
+    await goTo("0:02.5");
+    await expectFrame(page, 25);
+    await expect(time).toHaveText("0:02.500 / 0:03.000 · frame 26 of 30");
+    await page.locator('[data-guide="video-goto"]').click();
+    await page.getByRole("textbox", { name: "Frame or time" }).fill("soon");
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-guide="video-goto-invalid"]')).toHaveText(
+      "Type a frame number (125) or a time (1:02.5).",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-guide="video-goto-field"]')).toHaveCount(0);
+    await expectFrame(page, 25);
+    // J goes back ten seconds (no tool of this project takes the key).
+    await viewer.hover();
+    await page.keyboard.press("j");
+    await expectFrame(page, 0);
+  });
+
+  await test.step("phases on the timeline: started, nudged, dragged, relabelled, removed", async () => {
+    const field = page.locator('[data-guide="task-stages"]');
+    const goTo = async (text: string) => {
+      await page.locator('[data-guide="video-goto"]').click();
+      await page.getByRole("textbox", { name: "Frame or time" }).fill(text);
+      await page.keyboard.press("Enter");
+    };
+    await goTo("4");
+    await expectFrame(page, 3);
+    await field.getByRole("button", { name: "Start Preparation here" }).click();
+    await goTo("16");
+    await expectFrame(page, 15);
+    await field.locator('[data-guide="phases-label"]').getByRole("button").click();
+    await page.getByRole("option", { name: "Cutting" }).click();
+    await field.getByRole("button", { name: "Start Cutting here" }).click();
+    await expect(field.locator('[data-guide="phases-span"]')).toHaveText([
+      "0:00.300 – 0:01.500",
+      "0:01.500 – 0:03.000",
+    ]);
+    const timeline = page.locator('[data-guide="timeline"]');
+    await expect(timeline.locator('[data-guide="timeline-toggle"]')).toHaveText("Phases (2)");
+    const prep = timeline.getByRole("slider", { name: "Stages: start of Preparation" });
+    const cut = timeline.getByRole("slider", { name: "Stages: start of Cutting" });
+    await expect(prep).toHaveAttribute("aria-valuetext", "Frame 4, 0:00.300");
+    // ← → move a marker one frame, and the player follows it.
+    await prep.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(prep).toHaveAttribute("data-frame", "5");
+    await expectFrame(page, 5);
+    // Never past its neighbour: Shift moves ten frames, stopped one after the previous marker.
+    await cut.focus();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await expect(cut).toHaveAttribute("data-frame", "6");
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(cut).toHaveAttribute("data-frame", "16");
+    // Dragged towards the end.
+    const box = await cut.boundingBox();
+    const track = await cut.locator("..").boundingBox();
+    if (!box || !track) throw new Error("no timeline");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(track.x + track.width * 0.8, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => Number(await cut.getAttribute("data-frame"))).toBeGreaterThan(20);
+    // The menu: Preparation becomes Cutting, then the later Cutting goes.
+    await prep.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Cutting" }).click();
+    await expect(timeline.getByRole("slider", { name: "Stages: start of Cutting" })).toHaveCount(2);
+    await timeline
+      .getByRole("slider", { name: "Stages: start of Cutting" })
+      .last()
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await expect(timeline.getByRole("slider")).toHaveCount(1);
+    // Right-click on Preparation's track near its start starts a phase there.
+    const prepTrack = timeline.locator('[data-guide="timeline-track"][data-label="prep"] > div');
+    const trackBox = await prepTrack.boundingBox();
+    if (!trackBox) throw new Error("no track");
+    await page.mouse.click(trackBox.x + 1, trackBox.y + trackBox.height / 2, { button: "right" });
+    await page.getByRole("menuitem", { name: "Start Preparation here" }).click();
+    await expect(field.locator('[data-guide="phases-span"]')).toHaveText([
+      "0:00.000 – 0:00.500",
+      "0:00.500 – 0:03.000",
+    ]);
+    // Zoom in and out.
+    await timeline.locator('[data-guide="timeline-zoom-in"]').click();
+    await expect(timeline.locator('[data-guide="timeline-tracks"]')).toHaveAttribute(
+      "data-zoom",
+      "2",
+    );
+    await timeline.locator('[data-guide="timeline-zoom-out"]').click();
+    await expect(timeline.locator('[data-guide="timeline-tracks"]')).toHaveAttribute(
+      "data-zoom",
+      "1",
+    );
+    await saved(page);
+    await expect
+      .poll(
+        async () =>
+          (await project.annotations(series))
+            .filter(({ row }) => row.task === "stages@1")
+            .map(({ payload }) => payload.body),
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        {
+          markers: [
+            { label: "prep", time: 0, frame: 0 },
+            { label: "cut", time: 0.5, frame: 5 },
+          ],
+          duration: 3,
+          frames: 30,
+        },
+      ]);
+    await expectNoViolations(page);
+    // Back where the masks start.
+    await goTo("21");
+    await expectFrame(page, 20);
+  });
+
   await test.step("masks on two annotated frames, each on its own frame only", async () => {
     const tissue = page.locator('[data-guide="task-tissue"]');
     // The interval step ended on frame 20, an annotated frame.
@@ -352,7 +508,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewerHook(page, series).setIndex(11);
     await expectFrame(page, 11);
     await expect(tissue.locator('[data-guide="labelmap-unavailable"]')).toHaveText(
-      "Masks go on annotated frames only: step to one with ← or →.",
+      "Masks go on annotated frames only: step to one with Page Up or Page Down.",
     );
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
     await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
@@ -472,13 +628,13 @@ test("the export holds the video without its metadata, and the frames in its tab
   });
   await page.getByRole("button", { name: "Choose every patient shown" }).click();
   const tasks: Locator = page.locator('[data-guide="export-task"]');
-  for (const name of ["Instruments", "Phases", "Tissue"]) {
+  for (const name of ["Instruments", "Phases", "Stages", "Tissue"]) {
     await tasks.getByText(name, { exact: true }).click();
     await expect(tasks.getByRole("checkbox", { name, exact: true })).toBeChecked();
   }
   await page.locator('[data-guide="export-card"]').getByLabel("Title").fill("Video");
   await page.locator('[data-guide="export-licence"]').getByRole("textbox").fill("CC BY 4.0");
-  await page.getByRole("button", { name: /^Export 1 patient, .* and 4 annotations$/ }).click();
+  await page.getByRole("button", { name: /^Export 1 patient, .* and 5 annotations$/ }).click();
   await expect(page.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
   const exports = ok(
     await project.admin.session.api.GET("/v1/projects/{project_id}/exports", {
@@ -537,5 +693,11 @@ test("the export holds the video without its metadata, and the frames in its tab
       startTime: 1,
       endTime: 2,
     },
+  ]);
+  const stages = tables["tables/tasks/stages.csv"]?.[0] ?? {};
+  expect(stages["phases.count"]).toBe("2");
+  expect(JSON.parse(stages.phases ?? "[]")).toEqual([
+    { label: "prep", name: "Preparation", start: 0, end: 0.5, startFrame: 0, endFrame: 4 },
+    { label: "cut", name: "Cutting", start: 0.5, end: 3, startFrame: 5, endFrame: 29 },
   ]);
 });

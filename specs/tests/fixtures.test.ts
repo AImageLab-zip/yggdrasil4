@@ -54,8 +54,8 @@ describe("fixtures", () => {
     expect(documents.filter((id) => !covered(false).has(id))).toEqual([]);
   });
 
-  it("include all four starter templates", () => {
-    expect(templateCases).toHaveLength(4);
+  it("include all five starter templates", () => {
+    expect(templateCases).toHaveLength(5);
   });
 });
 

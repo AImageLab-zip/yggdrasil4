@@ -19,12 +19,20 @@ export { MenuTrigger } from "react-aria-components";
 
 export interface MenuProps<T> extends RACMenuProps<T>, GuideProps {
   placement?: PopoverProps["placement"];
+  /**
+   * A menu opened without a `MenuTrigger` (a context menu): the element it is anchored to, and
+   * whether it is open.
+   */
+  anchor?: Pick<PopoverProps, "triggerRef" | "isOpen" | "onOpenChange">;
 }
 
-/** A menu in its popover. Put it in a `MenuTrigger` after the trigger button. */
-export function Menu<T extends object>({ placement, className, ...props }: MenuProps<T>) {
+/**
+ * A menu in its popover. Put it in a `MenuTrigger` after the trigger button, or give it an
+ * `anchor` to open it from code (a right-click).
+ */
+export function Menu<T extends object>({ placement, anchor, className, ...props }: MenuProps<T>) {
   return (
-    <Popover placement={placement} className={cn(overlayClasses, "min-w-40 p-1")}>
+    <Popover {...anchor} placement={placement} className={cn(overlayClasses, "min-w-40 p-1")}>
       <RACMenu {...props} className={withClassName(className, "outline-none")} />
     </Popover>
   );
