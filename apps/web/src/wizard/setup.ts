@@ -3,9 +3,9 @@
  * signed log and epoch 1 (specs/ygg1 §12.1, §13.3), and the first manifest version. Records are
  * signed by the crypto worker on the log it verified.
  */
-import type { QueryClient } from "@tanstack/react-query";
-import { api, type Schemas, unwrap } from "../api/client.ts";
-import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
 import { ensureDeidSecret } from "../projects/deidSecret.ts";
 import { onLatestLog, refreshMembers, signed } from "../projects/members.ts";
@@ -32,12 +32,39 @@ export async function declare(queryClient: QueryClient, projectId: string): Prom
 }
 
 /**
- * Keys the project as its creator: the genesis record if the log has not started, then epoch 1
- * wrapped to the log's members (the creator, and anyone admitted before).
+ * The server's escrow key for open projects, or null when it takes none (404
+ * `open-projects-off`). Only an admin of the project reads it.
  */
-export async function keyProject(queryClient: QueryClient, projectId: string): Promise<void> {
+export const escrowKeyQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "escrow-key"],
+    queryFn: async (): Promise<Uint8Array | null> => {
+      try {
+        const { publicKey } = unwrap(
+          await api.GET("/v1/projects/{project_id}/escrow-key", path(projectId)),
+        );
+        return fromBase64(publicKey);
+      } catch (error) {
+        if (error instanceof ApiError && error.slug === "open-projects-off") return null;
+        throw error;
+      }
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * Keys the project as its creator: the genesis record if the log has not started, then, for an
+ * open project (`open`, not end-to-end encrypted), the `escrow` record naming the server's
+ * escrow key, then epoch 1 wrapped to the log's members (the creator, and anyone admitted
+ * before) and, in an open project, to that key.
+ */
+export async function keyProject(
+  queryClient: QueryClient,
+  projectId: string,
+  { open = false }: { open?: boolean } = {},
+): Promise<void> {
   const worker = keyWorker();
-  const keys = await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+  let keys = await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
   if (keys.log === null) {
     const genesis = await worker.signGenesis(projectId);
     unwrap(
@@ -46,6 +73,21 @@ export async function keyProject(queryClient: QueryClient, projectId: string): P
         body: signed(genesis),
       }),
     );
+    keys = await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+  }
+  const log = keys.log;
+  if (open && !(log && !log.alert && log.open)) {
+    const escrow = await queryClient.fetchQuery(escrowKeyQuery(projectId));
+    if (!escrow) throw new Error("This server takes no open projects.");
+    await onLatestLog(queryClient, projectId, async () => {
+      const record = await worker.signEscrow(projectId, escrow);
+      unwrap(
+        await api.POST("/v1/projects/{project_id}/escrow", {
+          ...path(projectId),
+          body: signed(record),
+        }),
+      );
+    });
   }
   await onLatestLog(queryClient, projectId, async () => {
     const first = await worker.createFirstEpoch(projectId);
@@ -58,12 +100,14 @@ export async function keyProject(queryClient: QueryClient, projectId: string): P
             recipientId: wrap.recipientId,
             key: toBase64(wrap.key),
           })),
+          ...(first.escrow && { escrow: toBase64(first.escrow) }),
         },
       }),
     );
   });
   await Promise.all([
     refreshMembers(queryClient, projectId),
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId] }),
     queryClient.invalidateQueries({ queryKey: auditQuery(projectId).queryKey }),
   ]);
 }

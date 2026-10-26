@@ -47,6 +47,10 @@ A processor is given the project's **root** (the hash that starts its signed his
 
 Only project admins export. An **export worker** the project registered decrypts exactly the data the admin chose and writes a plain zip, kept behind a link until it expires (1 to 30 days) and then deleted. With this server's export worker, the operator can see the data while it is packaged, and the archive is readable on the server until it expires; a worker the institution runs keeps the host out. The admin is told which before confirming, and the audit log records every step. See [Exporting data](/docs/export/).
 
+## Open projects are not end-to-end encrypted
+
+A project admin can make a project **open** when it is set up, before its key exists: for public data only. The server then holds the project key and gives it to members itself, so the operator can read everything in that project. Data is still de-identified on your device and encrypted at rest, and the choice is signed into the project's history, where every member's browser sees it; it can never be undone, and a project keyed end-to-end can never be made open. Every open project shows the badge **Not end-to-end encrypted — public data**; every other project shows **End-to-end encrypted**.
+
 ## What the operator can see
 
 The server needs some plaintext to route data, enforce permissions and report usage. It sees:
@@ -69,6 +73,7 @@ Clinical values, pseudonyms, descriptions, images, annotation content and proces
 - **Invitees' email addresses** are in the project's signed history, which every member and processor reads.
 - **The email code alone can start over.** Whoever takes over your mailbox can give your account new keys. They open nothing until an admin of each project compares a safety code with you, so never confirm a safety code you did not see yourself, and tell your admins if you get a notice you did not expect.
 - **An approved device gets your keys.** Approve only your own devices, and only when both screens show the same code.
+- **Open projects** are readable by the operator, by design (above).
 - **Export archives are not encrypted.** Until it expires, an archive on the server can be read by whoever holds its link (and its code, when the link has one), by the operator, and by anyone with access to the server's storage.
 - **Lost keys mean lost data.** If every admin of a project loses access to their keys, nobody can recover the data, including the operator. Projects need at least two admins, and members should keep a second trusted device or a passkey.
 

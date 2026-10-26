@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.9 (process log, contracts release 1.37.0), on version 1.8 (derived series, contracts release 1.28.0), version 1.7 (contracts release 1.24.0), version 1.6 (contracts release 1.22.0), version 1.5 (contracts release 1.10.0), version 1.4 (contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (`specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.10 (open projects), on version 1.9 (process log, contracts release 1.37.0), version 1.8 (derived series, contracts release 1.28.0), version 1.7 (contracts release 1.24.0), version 1.6 (contracts release 1.22.0), version 1.5 (contracts release 1.10.0), version 1.4 (contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (`specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
@@ -45,6 +45,8 @@ Jobs and exports get client-chosen IDs (§7) for this. The 1.1 types and purpose
 **Version 1.8** (owner decision of 16 October 2026: processors that write new series, spec §10) adds, without changing any layout of 1.0 to 1.7, **derived series**: a processor may write a series row (and the assets in it) next to the series it derived it from. Its metadata and its assets' metadata are `entity-meta` small objects (§4.1, unchanged encodings: the series bound to its study, each asset to the series) under `sealed` keys (§2.3), and the processor signs them with the new output type `entity-meta` (§6.2), besides each asset container's `asset` signature. A derived series is therefore reached through its own bound and signed metadata, not through a payload that names it (the note of §6.2).
 
 **Version 1.9** (owner decision of 25 October 2026: the process log, spec §12) adds, without changing any layout of 1.0 to 1.8, the context-bound small-object type `annotation-log` (§4.1): a batch of a member's process log, under a key derived from the epoch secret and the batch's ID like every member-written object (§2.1), bound to the project, the annotation session it was recorded in and its place among that session's batches, so a server can neither move a batch to another session nor reorder or relabel a session's batches.
+
+**Version 1.10** (owner decision of 25 October 2026: open projects, spec §8) adds, without changing any layout of 1.0 to 1.9, the record type **`escrow`** (§13.3): an admin's statement, made before the project's first epoch and never undone, that the project is **open**, that is not end-to-end encrypted. It names the server's X25519 escrow key, and from then on every epoch key is also wrapped to that key with purpose `bound-epoch-key` (§6.1, §12.3), so the server can hand the project key to members itself. A log without an `escrow` record before its first `epoch` record can never get one (§14.1), so a server cannot turn an end-to-end encrypted project into an open one: a client wraps to the escrow key only when the log it verified says so.
 
 What was written before 1.4 stays readable, except bundles with recovery slots. What was written before 1.3 stays readable too: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
 
@@ -335,7 +337,7 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 | `epoch-key` | an epoch private key `sk_e` (§12.3) | a member's identity X25519 key, or a full-project processor's X25519 key | the project ID | `e` |
 | `epoch-chain` | the epoch private key `sk_e` (§12.4) | the next epoch's public key `pk_{e+1}` | the project ID | `e` |
 | `bound-object-key-grant` (1.1) | as `object-key-grant`, bound to the project's log root | the processor's X25519 key | the object ID | the object's epoch |
-| `bound-epoch-key` (1.1) | an epoch private key `sk_e` for a full-project processor, bound to the project's log root | the processor's X25519 key | the project ID | `e` |
+| `bound-epoch-key` (1.1) | an epoch private key `sk_e` for a full-project processor, or (1.10) for the server of an open project, bound to the project's log root | the processor's X25519 key, or the escrow key of the log's `escrow` record | the project ID | `e` |
 | `device-approval` (1.4) | a key bundle's bundle key `BK`, handed to a new device of the account (§11.6) | the new device's ephemeral X25519 key | the approval request ID | 1 |
 | `export-key-grant` (1.2) | an object key granted for one export: an input's key, or the key of the export's parameters (§4.3); bound to the project's log root and the export ID | the export worker's X25519 key | the object ID | the object's epoch |
 
@@ -717,7 +719,7 @@ S_e = HKDF(ikm = sk_e, salt = empty, info = "YGG1 epoch-secret" ‖ projectId �
 
 ### 12.3 Wraps
 
-`sk_e` is HPKE-sealed (§6) with purpose `epoch-key`, subject the project ID and epoch `e` to the X25519 key of every member, and since version 1.1 with purpose `bound-epoch-key` (bound to the project's log root, §6.1) to the X25519 key of every processor with full-project access. A wrap is 80 bytes. The opener MUST check that the public key of the opened `sk_e` equals `pk_e` from the log (`rejected` otherwise).
+`sk_e` is HPKE-sealed (§6) with purpose `epoch-key`, subject the project ID and epoch `e` to the X25519 key of every member, and since version 1.1 with purpose `bound-epoch-key` (bound to the project's log root, §6.1) to the X25519 key of every processor with full-project access, and since version 1.10, in an open project (§13.3), with purpose `bound-epoch-key` to the escrow key of the log's `escrow` record. A wrap is 80 bytes. The opener MUST check that the public key of the opened `sk_e` equals `pk_e` from the log (`rejected` otherwise).
 
 ### 12.4 Chain
 
@@ -730,7 +732,7 @@ A reader takes the wrap `(n, key)` and the chain entries newest first. It MUST r
 Removing a member, or a processor with full-project access, rotates the epoch. The admin's client:
 
 1. generates `(pk_{e+1}, sk_{e+1})` and seals the chain entry for `sk_e`;
-2. wraps `sk_{e+1}` to every remaining member and full-project processor, as the replayed log lists them (§14);
+2. wraps `sk_{e+1}` to every remaining member and full-project processor, as the replayed log lists them (§14), and (1.10) to the escrow key if the log has an `escrow` record;
 3. signs an `epoch` record for `e + 1` on the current log head.
 
 The server stores the record, the chain entry and the wraps in one transaction, and only if the record continues the head (§14.1). From then on it rejects writes under epoch `e`.
@@ -784,6 +786,7 @@ A decoder MUST reject as `malformed` a wrong magic or version, an unknown type, 
 | `removal` | `subjectId` id | Removes a member, revokes a pending invitation, or removes a processor; since 1.3 one log never uses one ID for two of them (§14.1). |
 | `epoch` | `epoch` u32, `publicKey` key | Publishes `pk_e` (§12). |
 | `manifest` | `version` u32, `sha256` hash | Publishes a manifest version: the SHA-256 of the exact UTF-8 bytes of the manifest document as the server stores and serves them. |
+| `escrow` (1.10) | `x25519` key | Makes the project open (not end-to-end encrypted): the server's X25519 escrow key, to which every epoch key is also wrapped (§12.3), so that the server can wrap the project key to members itself. Only before the first `epoch` record, and once. |
 | `processor` | `processorId` id, `entryId` local-id, `descriptorSha256` hash, `x25519` key, `ed25519` key, `access` access | Registers a processor: the registration ID (chosen by the admin's client; it becomes the server's processor ID), the manifest entry, the SHA-256 of the exact descriptor bytes, the processor's public keys and its access mode. |
 
 `admin` is the only role the log interprets. Other roles (`annotator`, `viewer`, later custom ones) are recorded as permission-bundle names (spec §2). Per-member flags and site scope are enforced by the server alone and are not signed.
@@ -804,7 +807,8 @@ Replaying the log yields the **log state**:
 - `invitations`: invitation ID → email, role, and status `pending`, `accepted` or `revoked`;
 - `processors`: processor ID → entry ID, descriptor hash, keys, access, and whether it is active; for a removed one (1.3), `removedEpoch`, the current epoch when it was removed (0 before the first epoch);
 - `epochs`: `e` → `pk_e` and the hash of its `epoch` record; the current epoch is the highest;
-- `manifest`: the latest version and hash.
+- `manifest`: the latest version and hash;
+- `escrow` (1.10): the escrow key of the log's `escrow` record, or none (an end-to-end encrypted project).
 
 The **admin set** is the members whose role is `admin`. A replayer applies each record `r` with signature `σ` in order:
 
@@ -820,6 +824,7 @@ The **admin set** is the members whose role is `admin`. A replayer applies each 
    - After a `role-change` or `removal`, the admin set MUST NOT be empty.
    - `epoch`: `epoch` MUST be the current epoch plus one (1 for the first).
    - `manifest`: `version` MUST be the latest plus one (1 for the first).
+   - `escrow` (1.10): the current epoch MUST be 0 and the log MUST NOT have an escrow key yet. The record's key becomes the escrow key. A project keyed without one therefore stays end-to-end encrypted for good.
    - `processor`: the processor ID MUST be new, as a processor ID and (1.3) as any other ID of the log: not a member's or former member's user ID, nor an invitation ID. The processor becomes active.
 4. The head becomes `(seq, H(r))`.
 
@@ -882,11 +887,12 @@ code = as in §15, from d
 
 ## 16. Test vectors (part 2)
 
-Like the part 1 vectors (§9), these are generated by `packages/crypto/scripts/gen-key-vectors.ts`. The TypeScript implementation checks all of them. The Python SDK checks `keys-epochs.json` and `keys-log.json`, which cover what a processor does, and `keys-bundle-updates.json`, which the server verifies with it; it implements neither the bundles themselves nor safety codes (processors compare none, §14.2).
+Like the part 1 vectors (§9), these are generated by `packages/crypto/scripts/gen-key-vectors.ts`. The TypeScript implementation checks all of them. The Python SDK checks `keys-epochs.json`, `keys-log.json` and `keys-log-escrow.json`, which cover what a processor does, and `keys-bundle-updates.json`, which the server verifies with it; it implements neither the bundles themselves nor safety codes (processors compare none, §14.2).
 
 - **`keys-bundles.json`:** a user ID, the identity secret and public keys, the bundle key, nonce and `bundle`, and one slot of each kind with its secret (`prfOutput` and `credentialId`, or the raw `deviceKey`), the derived `slotKey` where there is one, the `nonce` or `iv`, and `wrapped`. `negative[]` unlocks slot `slot` with overrides (`prfOutput`, `credentialId`, `deviceKey`, `wrapped`, `slotId`, `bundle`, `userId`, `publicKeys`) and expects `error`. Since 1.4 it has no recovery slot.
 - **`keys-device-approval.json` (1.4):** the approval of §11.6 for the bundle key of `keys-bundles.json`: `userId`, `requestId`, the new device's `privateKey` and `publicKey`, the `commitment`, the trusted device's `nonce`, the verification `code`, and `sealed` (fixed ephemeral key `ephemeralIkm`, as in `hpke.json`); `codes[]` the code another key or nonce gives; `negative[]` opens `sealed` with another request, recipient or bytes and expects `error`. Python checks the commitment and the HPKE part.
 - **`keys-epochs.json`:** a project ID, three epochs with their key pairs, `secret` and an object key derived from it, a recipient key pair, and the recipient's `wrap` of epoch 3 with its chain. HPKE ephemeral keys are fixed through `ephemeralIkm`, as in `hpke.json`. `negative[]` overrides `wrap`, `recipientPrivateKey`, `projectId` or `epochPublicKeys` (epoch → public key) and expects `error`.
-- **`keys-log.json`:** a project log of 18 records exercising every record type: `entries[]` with `record`, `signature`, `hash` and the decoded `fields` (bytes in hex, IDs as strings, an empty `id?` as `null`), and the `state` they replay to (the log state of §14.1; since 1.3 with `formerMembers` and the removed processor's `removedEpoch`, since 1.7 with `retiredKeys`). `negative[]` replays the first `prefix` entries and then `extra` (as a second batch when `incremental`, whose failure MUST leave the first state unchanged), optionally against a pinned `root`, and expects `error`; since 1.3 it includes an invitation, a member and a processor whose ID the log already used for another kind (R1-M2).
+- **`keys-log.json`:** a project log of 18 records exercising every record type: `entries[]` with `record`, `signature`, `hash` and the decoded `fields` (bytes in hex, IDs as strings, an empty `id?` as `null`), and the `state` they replay to (the log state of §14.1; since 1.3 with `formerMembers` and the removed processor's `removedEpoch`, since 1.7 with `retiredKeys`, since 1.10 with `escrow`). `negative[]` replays the first `prefix` entries and then `extra` (as a second batch when `incremental`, whose failure MUST leave the first state unchanged), optionally against a pinned `root`, and expects `error`; since 1.3 it includes an invitation, a member and a processor whose ID the log already used for another kind (R1-M2).
+- **`keys-log-escrow.json` (1.10):** the log of an open project: a `genesis`, an `escrow` record naming `escrowKey`, epochs 1 and 2, and the `state` they replay to (with `escrow`). `negative[]` as in `keys-log.json`: an `escrow` record after the first epoch, a second one, and one signed by someone who is not an admin.
 - **`keys-bundle-updates.json`:** a user ID, the signer's identity (`signerSecret` and public keys), the stored keys `previous` and the new keys `next` (each with `x25519`, `ed25519`, `bundle` and `slots[]` of `kind`, `id`, `wrapped` and `credentialId` or `null`, listed in an order other than the canonical one), their `encoding` and `digest`, the `message` and the `signature`. `negative[]` verifies an update with overrides (`signerPublicKey`, `previous`, `next`, `userId`, `signature`) and expects `error`; `invalid[]` lists keys whose encoding MUST fail with `invalid-argument`.
 - **`keys-safety-codes.json`:** pairs of public identities `a`, `b` and their `code`, which is the same in both orders; since 1.2, `project[]` with a log `root` too (that of `keys-log.json`, or another one for a forged history of the same people) and the project safety `code` (§15.1).

@@ -54,6 +54,11 @@ const kindMessages: Record<KeyChange["kind"], MessageDescriptor> = {
     id: "keyHistory.processorRemoved",
     defaultMessage: "Processor {subject} was removed",
   }),
+  opened: defineMessage<{ keys: string }>({
+    id: "keyHistory.opened",
+    defaultMessage:
+      "The project was made open (not end-to-end encrypted): the server holds its key, escrow key {keys}",
+  }),
 };
 
 const messages = defineMessages({

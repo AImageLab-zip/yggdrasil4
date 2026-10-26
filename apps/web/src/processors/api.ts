@@ -523,6 +523,7 @@ export async function removeProcessor(
               recipientId: w.recipientId,
               key: toBase64(w.key),
             })),
+            ...(rotation.escrow && { escrow: toBase64(rotation.escrow) }),
           },
         },
       }),

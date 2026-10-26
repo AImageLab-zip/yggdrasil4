@@ -512,6 +512,41 @@ describe("signed log vectors", () => {
   });
 });
 
+describe("open project log vectors (YGG1 1.10)", () => {
+  const v = load<{
+    projectId: string;
+    escrowKey: string;
+    entries: (HexEntry & { hash: string; fields: Record<string, unknown> })[];
+    state: Record<string, unknown>;
+    negative: { name: string; prefix: number; extra: HexEntry[]; error: string }[];
+  }>("keys-log-escrow.json");
+  const bytes = (e: HexEntry): SignedRecordBytes => ({
+    record: fromHex(e.record),
+    signature: fromHex(e.signature),
+  });
+  const entries = v.entries.map(bytes);
+
+  test("the escrow record round-trips and the log replays to the stated state", async () => {
+    for (const e of v.entries) {
+      expect(toHex(encodeRecord(decodeRecord(fromHex(e.record))))).toBe(e.record);
+    }
+    const state = await replayLog(v.projectId, entries);
+    const { projectId: _, ...rest } = JSON.parse(
+      JSON.stringify(state, (_, x) =>
+        x instanceof Uint8Array ? toHex(x) : x instanceof Map ? Object.fromEntries(x) : x,
+      ),
+    );
+    expect(rest).toEqual(v.state);
+    expect(toHex(state.escrow ?? new Uint8Array())).toBe(v.escrowKey);
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    const run = () =>
+      replayLog(v.projectId, [...entries.slice(0, n.prefix), ...n.extra.map(bytes)]);
+    expect(await errorCode(run)).toBe(n.error);
+  });
+});
+
 describe("records API", () => {
   const header = { projectId: uuidv7(), seq: 1, previous: new Uint8Array(32), signer: uuidv7() };
   let alice: ReturnType<typeof generateIdentity>;

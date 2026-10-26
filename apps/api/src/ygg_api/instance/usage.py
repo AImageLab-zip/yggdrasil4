@@ -120,6 +120,8 @@ class AdminProject(ApiModel):
     quotas: Quotas
     manifest_version: int | None
     epoch: int
+    open: bool
+    """Open, not end-to-end encrypted (spec §8)."""
     creator_id: uuid.UUID
     created_at: datetime
     updated_at: datetime
@@ -291,6 +293,7 @@ def _project_out(project: Project, figures: dict[str, Any], last: datetime | Non
         quotas=Quotas.of(project),
         manifest_version=project.manifest_version,
         epoch=project.epoch,
+        open=project.open,
         creator_id=project.creator_id,
         created_at=project.created_at,
         updated_at=project.updated_at,

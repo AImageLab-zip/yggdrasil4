@@ -97,6 +97,9 @@ export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState)
           keys: keysOf(record.x25519, record.ed25519),
         });
         break;
+      case "escrow":
+        changes.push({ ...base, kind: "opened", subjectId: null, keys: hex(record.x25519) });
+        break;
       case "invitation":
         invitations.set(record.invitationId, { role: record.role, email: record.email });
         break;

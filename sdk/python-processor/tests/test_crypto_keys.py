@@ -190,6 +190,7 @@ def _summary(state: crypto.LogState) -> dict[str, Any]:
             if state.manifest
             else None
         ),
+        "escrow": state.escrow.hex() if state.escrow else None,
     }
 
 
@@ -219,6 +220,37 @@ def test_log_negative(n: dict[str, Any]) -> None:
     code = error_code(lambda: crypto.replay_log(PROJECT, extra, state=state, root=root))
     assert code == n["error"]
     assert _summary(state) == before
+
+
+ESCROW = load("keys-log-escrow.json")
+
+
+def test_open_project_log_replays_to_state() -> None:
+    """An open project's `escrow` record (YGG1 1.10): its key is in the state."""
+    project = ESCROW["projectId"]
+    entries = [
+        (bytes.fromhex(e["record"]), bytes.fromhex(e["signature"])) for e in ESCROW["entries"]
+    ]
+    for e in ESCROW["entries"]:
+        decoded = crypto.decode_record(bytes.fromhex(e["record"]))
+        assert crypto.encode_record(decoded).hex() == e["record"]
+    state = crypto.replay_log(project, entries)
+    assert _summary(state) == ESCROW["state"]
+    assert state.escrow == bytes.fromhex(ESCROW["escrowKey"])
+    stepped = crypto.replay_log(project, entries[:1])
+    for entry in entries[1:]:
+        stepped = crypto.replay_log(project, [entry], state=stepped)
+    assert _summary(stepped) == _summary(state)
+
+
+@pytest.mark.parametrize("n", ESCROW["negative"], ids=lambda n: n["name"])
+def test_open_project_log_negative(n: dict[str, Any]) -> None:
+    entries = [
+        (bytes.fromhex(e["record"]), bytes.fromhex(e["signature"])) for e in ESCROW["entries"]
+    ]
+    extra = [(bytes.fromhex(e["record"]), bytes.fromhex(e["signature"])) for e in n["extra"]]
+    run = lambda: crypto.replay_log(ESCROW["projectId"], entries[: n["prefix"]] + extra)  # noqa: E731
+    assert error_code(run) == n["error"]
 
 
 def test_log_needs_a_genesis_of_this_project() -> None:

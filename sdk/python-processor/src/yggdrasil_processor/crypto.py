@@ -1140,6 +1140,7 @@ _RECORD_FIELDS: dict[str, tuple[tuple[str, str], ...]] = {
     "removal": (("subjectId", "id"),),
     "epoch": (("epoch", "u32"), ("publicKey", "key")),
     "manifest": (("version", "u32"), ("sha256", "hash")),
+    "escrow": (("x25519", "key"),),
     "processor": (
         ("processorId", "id"),
         ("entryId", "local-id"),
@@ -1516,6 +1517,10 @@ class LogState:
     retired_keys: Mapping[str, tuple[RetiredKey, ...]] = field(default_factory=dict)
     """Keys the log retired (YGG1 1.7, §6.5): user ID → each Ed25519 key a key change replaced or
     a removal ended, with the epoch current then, oldest first."""
+    escrow: bytes | None = None
+    """The escrow key of the log's ``escrow`` record (YGG1 1.10): the project is open, not
+    end-to-end encrypted, and every epoch key is also wrapped to this key (§12.3). None for an
+    end-to-end encrypted project."""
 
     def admins(self) -> dict[str, bytes]:
         """The admin set: user ID → Ed25519 public key."""
@@ -1558,6 +1563,7 @@ def replay_log(
     epoch = state.epoch if state else 0
     manifest = state.manifest if state else None
     manifests = dict(state.manifests) if state else {}
+    escrow = state.escrow if state else None
 
     def retire(user_id: str, ed25519: bytes) -> None:
         retired_keys[user_id] = (*retired_keys.get(user_id, ()), RetiredKey(ed25519, epoch))
@@ -1675,6 +1681,13 @@ def replay_log(
                 raise fail(f"version {r.int_field('version')} does not follow {latest}")
             manifest = (latest + 1, r.bytes_field("sha256"))
             manifests[latest + 1] = manifest[1]
+        elif r.type == "escrow":
+            # Only before the first epoch, and once: a keyed project never becomes open (1.10).
+            if epoch != 0:
+                raise fail("the project is keyed already")
+            if escrow is not None:
+                raise fail("the project is open already")
+            escrow = r.bytes_field("x25519")
         elif r.type == "processor":
             processor_id = r.str_field("processorId")
             used = used_as(processor_id)
@@ -1708,6 +1721,7 @@ def replay_log(
         manifests,
         former_members,
         retired_keys,
+        escrow,
     )
 
 

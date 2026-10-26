@@ -28,13 +28,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit, jobs
 from ygg_api.auth.keys import PublicKeys, fingerprint
 from ygg_api.auth.models import User
-from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.processors import registration
 from ygg_api.processors.models import Processor
-from ygg_api.projects import epochs, log
+from ygg_api.projects import epochs, escrow, log
 from ygg_api.projects.authz import Flag, Permission, ProjectAccess, Role, allowed, flags_of
 from ygg_api.projects.models import (
     KeyWrap,
@@ -104,7 +104,9 @@ class EpochKeyWrap(ApiModel):
 class Admission(ApiModel):
     record: log.SignedRecord
     """The `member-key` record binding the account's current public identity."""
-    wrap: EpochKeyWrap
+    wrap: EpochKeyWrap | None = None
+    """The current epoch key wrapped to those keys. Optional in an open project only, where the
+    server then makes the wrap from the epoch's escrow (specs/ygg1 1.10)."""
 
 
 class MemberUpdate(ApiModel):
@@ -329,6 +331,7 @@ async def admit(
     body: Admission,
     access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
     auth: CurrentAuth,
+    settings: AppSettings,
     db: Session,
 ) -> MemberOut:
     """Bind a member's keys with a signed `member-key` record and wrap the current epoch key to
@@ -346,7 +349,10 @@ async def admit(
         raise ProblemError(409, "project-not-keyed", "Create the project's first epoch first.")
     if user.x25519_public is None:
         raise ProblemError(409, "no-identity", "The invitee has not set up identity keys yet.")
-    epochs.check_current(project, body.wrap.epoch)
+    if body.wrap is not None:
+        epochs.check_current(project, body.wrap.epoch)
+    elif not project.open:
+        raise ProblemError(422, "wrap-required", "Wrap the current epoch key to the member.")
     if (user.x25519_public, user.ed25519_public) != (
         record.bytes_field("x25519"),
         record.bytes_field("ed25519"),
@@ -361,9 +367,14 @@ async def admit(
 
     membership.state = MembershipState.ACTIVE
     membership.record_seq = record.seq
-    await db.merge(
-        KeyWrap(project_id=project.id, recipient_id=user.id, epoch=project.epoch, key=body.wrap.key)
-    )
+    if body.wrap is not None:
+        await db.merge(
+            KeyWrap(
+                project_id=project.id, recipient_id=user.id, epoch=project.epoch, key=body.wrap.key
+            )
+        )
+    else:
+        await escrow.issue_wrap(db, settings, project, state, user)
     await audit.append(
         db,
         audit.AuditAction.MEMBER_KEY,
@@ -438,6 +449,7 @@ async def remove(
     body: Removal,
     access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
     auth: CurrentAuth,
+    settings: AppSettings,
     db: Session,
 ) -> MemberOut | registration.ProjectProcessor:
     """Remove a member or a processor, or revoke a pending invitation, with a signed `removal`
@@ -456,7 +468,7 @@ async def remove(
     if processor is not None:
         access.demand(Permission.PROCESSORS_MANAGE)
         return await registration.remove(
-            db, project, body.record, record, body.rotation, processor, auth.user
+            db, settings, project, body.record, record, body.rotation, processor, auth.user
         )
     membership = await db.scalar(
         select(Membership).where(
@@ -475,7 +487,7 @@ async def remove(
             422, "rotation-required", "Removing a member rotates the epoch in the same request."
         )
     if body.rotation is not None:
-        await epochs.rotate(db, project, body.rotation, auth.user)
+        await epochs.rotate(db, settings, project, body.rotation, auth.user)
     membership.state = MembershipState.REMOVED
     membership.record_seq = record.seq
     await db.execute(

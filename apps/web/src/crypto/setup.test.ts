@@ -1,6 +1,14 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
-import { ready, replayLog, sealSmallObject, uuidv7 } from "@yggdrasil/crypto";
+import {
+  generateIdentity,
+  openKey,
+  publicKeyOf,
+  ready,
+  replayLog,
+  sealSmallObject,
+  uuidv7,
+} from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DRAFT_KINDS, draftStore, LEGACY_DRAFT_KINDS, legacyKindOf } from "./drafts.ts";
 import { member, ProjectLog, person, rejection, sync, worker } from "./testing.ts";
@@ -50,6 +58,34 @@ describe("project setup", () => {
     expect(epoch).toBe(1);
     expect(await keys.openSmall(log.projectId, 1, object, sealed)).toEqual(new Uint8Array([7]));
     expect((await rejection(keys.createFirstEpoch(log.projectId))).code).toBe("record-refused");
+  });
+
+  it("wraps every epoch to the escrow key of an open project's log, and only then", async () => {
+    const { keys, log } = await creator();
+    await sync(keys, log);
+    const plain = await keys.createFirstEpoch(log.projectId);
+    expect(plain.escrow).toBeNull();
+
+    const escrow = generateIdentity().x25519;
+    await log.push(await keys.signEscrow(log.projectId, escrow.publicKey));
+    const status = await sync(keys, log);
+    expect(status.alert === null && status.open).toBe(true);
+    const first = await keys.createFirstEpoch(log.projectId);
+    if (!first.escrow) throw new Error("no escrow wrap");
+    await log.push(first.record);
+    const state = await replayLog(log.projectId, log.entries);
+    const opened = await openKey(escrow.privateKey, first.escrow, {
+      purpose: "bound-epoch-key",
+      subjectId: log.projectId,
+      epoch: 1,
+      root: state.root,
+    });
+    expect(publicKeyOf(opened)).toEqual(state.epochs.get(1)?.publicKey);
+    await sync(keys, log);
+    // A keyed project never becomes open.
+    expect((await rejection(keys.signEscrow(log.projectId, escrow.publicKey))).code).toBe(
+      "record-refused",
+    );
   });
 
   it("signs a manifest record on the head", async () => {

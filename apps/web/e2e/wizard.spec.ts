@@ -155,6 +155,41 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expect(events.getByRole("row").filter({ hasText: "project.declare" })).toContainText("You");
 });
 
+test("a project made open before its key is open for good, and says so", async ({ browser }) => {
+  const project = await FreshProject.createShell("open");
+  const page = await openWizard(browser, project);
+  await goToStep(page, "keys", "Declarations and keys");
+  for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
+    await page.getByText(name).click();
+  }
+  await page.getByRole("button", { name: "Record declarations" }).click();
+  // Off by default; the label takes the click for the visually hidden input.
+  const open = /Not end-to-end encrypted: public data only/;
+  await expect(page.getByRole("checkbox", { name: open })).not.toBeChecked();
+  await page.getByText(open).click();
+  await expect(page.getByRole("checkbox", { name: open })).toBeChecked();
+  await expectNoViolations(page);
+  await page.getByRole("button", { name: "Create the project key" }).click();
+  await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
+  await expect(page.locator('[data-guide="project-open"]')).toContainText(
+    "not end-to-end encrypted",
+  );
+  await expect(page.getByRole("checkbox", { name: open })).toHaveCount(0);
+  await expect(page.locator('[data-guide="project-encryption"]')).toHaveText(
+    "Not end-to-end encrypted — public data",
+  );
+  await expectNoViolations(page);
+  // The choice is the signed log's: an escrow record before epoch 1.
+  const log = (await (await page.request.get(`/v1/projects/${project.id}/log`)).json()) as {
+    type: string;
+  }[];
+  expect(log.map((entry) => entry.type)).toEqual(["genesis", "escrow", "epoch"]);
+  const read = (await (await page.request.get(`/v1/projects/${project.id}`)).json()) as {
+    open: boolean;
+  };
+  expect(read.open).toBe(true);
+});
+
 test("the first version needs a site; ethics and tasks are warnings; upload explains a missing site", async ({
   browser,
 }) => {

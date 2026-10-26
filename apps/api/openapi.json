@@ -660,6 +660,11 @@
             ],
             "title": "Manifestversion"
           },
+          "open": {
+            "description": "Open, not end-to-end encrypted (spec \u00a78).",
+            "title": "Open",
+            "type": "boolean"
+          },
           "quotas": {
             "$ref": "#/components/schemas/Quotas"
           },
@@ -711,6 +716,7 @@
           "quotas",
           "manifestVersion",
           "epoch",
+          "open",
           "creatorId",
           "createdAt",
           "updatedAt",
@@ -776,6 +782,11 @@
             },
             "title": "Members",
             "type": "array"
+          },
+          "open": {
+            "description": "Open, not end-to-end encrypted (spec \u00a78).",
+            "title": "Open",
+            "type": "boolean"
           },
           "processors": {
             "items": {
@@ -870,6 +881,7 @@
           "quotas",
           "manifestVersion",
           "epoch",
+          "open",
           "creatorId",
           "createdAt",
           "updatedAt",
@@ -1317,12 +1329,19 @@
             "description": "The `member-key` record binding the account's current public identity."
           },
           "wrap": {
-            "$ref": "#/components/schemas/EpochKeyWrap"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpochKeyWrap"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current epoch key wrapped to those keys. Optional in an open project only, where the\nserver then makes the wrap from the epoch's escrow (specs/ygg1 1.10)."
           }
         },
         "required": [
-          "record",
-          "wrap"
+          "record"
         ],
         "title": "Admission",
         "type": "object"
@@ -2424,6 +2443,7 @@
           "project.update",
           "project.genesis",
           "project.epoch",
+          "project.open",
           "project.declare",
           "project.quotas",
           "project.delete",
@@ -4221,6 +4241,22 @@
           "chain"
         ],
         "title": "EpochWrap",
+        "type": "object"
+      },
+      "EscrowKey": {
+        "additionalProperties": false,
+        "properties": {
+          "publicKey": {
+            "contentEncoding": "base64",
+            "description": "The server's X25519 escrow key, which an `escrow` record names.",
+            "title": "Publickey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKey"
+        ],
+        "title": "EscrowKey",
         "type": "object"
       },
       "EthicsStatus": {
@@ -9001,6 +9037,11 @@
               }
             ]
           },
+          "open": {
+            "description": "Open, not end-to-end encrypted: the server holds the project key (spec \u00a78). Clients take\nit from the log they verify, not from here, before wrapping any key to the server.",
+            "title": "Open",
+            "type": "boolean"
+          },
           "protocol": {
             "anyOf": [
               {
@@ -9044,6 +9085,7 @@
           "quotas",
           "manifestVersion",
           "epoch",
+          "open",
           "protocol",
           "notes",
           "createdAt",
@@ -10495,6 +10537,19 @@
             ],
             "description": "The previous epoch's private key sealed to the new public key (purpose `epoch-chain`).\nRequired from epoch 2 on, absent for epoch 1.",
             "title": "Chain"
+          },
+          "escrow": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In an open project (specs/ygg1 1.10), and only there: the new epoch's private key sealed\nto the server's escrow key (purpose `bound-epoch-key`, bound to the log's root).",
+            "title": "Escrow"
           },
           "record": {
             "$ref": "#/components/schemas/SignedRecord",
@@ -21535,6 +21590,117 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/escrow": {
+      "post": {
+        "description": "Make the project open, not end-to-end encrypted, with a signed `escrow` record naming the\nserver's escrow key: only before the project is keyed (409 `project-keyed`), and for good.",
+        "operationId": "keys_make_open",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignedRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Make Open",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/escrow-key": {
+      "get": {
+        "description": "The key an admin names in the `escrow` record that makes the project open; 404\n`open-projects-off` when this server takes no open projects.",
+        "operationId": "keys_get_escrow_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscrowKey"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Escrow Key",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/export-workers": {
       "get": {
         "description": "The project's export workers, oldest first, revoked ones included.",
@@ -26487,7 +26653,7 @@
     },
     "/v1/projects/{project_id}/wrap": {
       "get": {
-        "description": "The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 \u00a712.4).",
+        "description": "The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 \u00a712.4).\n\nIn an open project, a member whose keys the log binds and who holds no wrap of the current\nepoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10).",
         "operationId": "keys_get_wrap",
         "parameters": [
           {

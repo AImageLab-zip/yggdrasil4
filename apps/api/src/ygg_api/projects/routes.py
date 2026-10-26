@@ -92,6 +92,9 @@ class ProjectOut(ApiModel):
     manifest_version: int | None
     epoch: int
     """The current key epoch; 0 until the project is keyed."""
+    open: bool
+    """Open, not end-to-end encrypted: the server holds the project key (spec §8). Clients take
+    it from the log they verify, not from here, before wrapping any key to the server."""
     protocol: EncryptedText | None
     notes: EncryptedText | None
     created_at: datetime
@@ -110,6 +113,7 @@ class ProjectOut(ApiModel):
             quotas=Quotas.of(project),
             manifest_version=project.manifest_version,
             epoch=project.epoch,
+            open=project.open,
             protocol=_text(project.protocol),
             notes=_text(project.notes),
             created_at=project.created_at,

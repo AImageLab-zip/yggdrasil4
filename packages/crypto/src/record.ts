@@ -29,6 +29,8 @@ export type RecordBody =
   | { readonly type: "removal"; readonly subjectId: string }
   | { readonly type: "epoch"; readonly epoch: number; readonly publicKey: Uint8Array }
   | { readonly type: "manifest"; readonly version: number; readonly sha256: Uint8Array }
+  /** YGG1 1.10: the project is open (not end-to-end encrypted); the server's escrow key. */
+  | { readonly type: "escrow"; readonly x25519: Uint8Array }
   | {
       readonly type: "processor";
       readonly processorId: string;
@@ -89,6 +91,7 @@ const FIELDS: { readonly [T in RecordType]: readonly (readonly [string, Kind])[]
     ["version", "u32"],
     ["sha256", "hash"],
   ],
+  escrow: [["x25519", "key"]],
   processor: [
     ["processorId", "id"],
     ["entryId", "local-id"],

@@ -767,6 +767,7 @@ function summary(s: LogState) {
     epochs: s.epochs,
     epoch: s.epoch,
     manifest: s.manifest,
+    escrow: s.escrow,
   });
 }
 
@@ -792,6 +793,71 @@ write("keys-log.json", {
     ...(n.root ? { root: n.root } : {}),
     extra: n.extra.map(hex),
     error: n.error,
+  })),
+});
+
+// An open project's log (§13.3 `escrow`, YGG1 1.10).
+
+const escrowProject = "0190f8a5-3000-7000-8000-000000000002";
+const escrowKey = publicKeyOf(seeded("escrow key", 32));
+const escrowLog: Entry[] = [];
+async function escrowRecord(signer: Person, body: RecordBody, after = escrowLog.length) {
+  return record(signer, body, {
+    projectId: escrowProject,
+    seq: after + 1,
+    previous: escrowLog[after - 1]?.hash ?? new Uint8Array(32),
+  });
+}
+for (const body of [
+  { type: "genesis", ...keysOf(people.alice.keys) },
+  { type: "escrow", x25519: escrowKey },
+  { type: "epoch", epoch: 1, publicKey: epochPk(1) },
+  { type: "invitation", invitationId: invitations.bob, email: "bob@example.org", role: "viewer" },
+  { type: "epoch", epoch: 2, publicKey: epochPk(2) },
+] as RecordBody[]) {
+  escrowLog.push(await escrowRecord("alice", body));
+}
+const escrowState = await replayLog(escrowProject, escrowLog);
+const escrowNegatives = [
+  {
+    name: "escrow-after-first-epoch",
+    prefix: 3,
+    extra: [await escrowRecord("alice", { type: "escrow", x25519: escrowKey }, 3)],
+  },
+  {
+    name: "second-escrow",
+    prefix: 2,
+    extra: [await escrowRecord("alice", { type: "escrow", x25519: epochPk(9) }, 2)],
+  },
+  {
+    name: "escrow-by-non-admin",
+    prefix: 1,
+    extra: [await escrowRecord("bob", { type: "escrow", x25519: escrowKey }, 1)],
+  },
+];
+for (const n of escrowNegatives) {
+  const code = await replayLog(escrowProject, [...escrowLog.slice(0, n.prefix), ...n.extra]).then(
+    () => "no error",
+    (e: { code?: string }) => e.code,
+  );
+  if (code !== "rejected") throw new Error(`${n.name}: ${code}`);
+}
+write("keys-log-escrow.json", {
+  description:
+    "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`.",
+  projectId: escrowProject,
+  escrowKey: toHex(escrowKey),
+  entries: escrowLog.map((e) => ({
+    ...hex(e),
+    hash: toHex(e.hash),
+    fields: json(decodeRecord(e.record)),
+  })),
+  state: summary(escrowState),
+  negative: escrowNegatives.map((n) => ({
+    name: n.name,
+    prefix: n.prefix,
+    extra: n.extra.map(hex),
+    error: "rejected",
   })),
 });
 

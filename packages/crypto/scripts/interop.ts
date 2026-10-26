@@ -123,6 +123,7 @@ function stateFor(
     epochs: new Map(),
     epoch: 0,
     manifest: null,
+    escrow: null,
   };
 }
 

@@ -1,0 +1,149 @@
+{
+  "description": "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`.",
+  "projectId": "0190f8a5-3000-7000-8000-000000000002",
+  "escrowKey": "e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e",
+  "entries": [
+    {
+      "record": "594747312d524543010767656e657369730190f8a53000700080000000000000020000000100000000000000000000000000000000000000000000000000000000000000000190f8a53000700080000000000a11ce00201390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e0020c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873",
+      "signature": "24bc1dae4905b129b52954e9e0d5264237055b506efb6439f7586234b89f1aa0ac14252bc4085fdab96c9a0bfe6db8d1f0e8c4f85e1aa3db82e60d16e4454107",
+      "hash": "c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd7238",
+      "fields": {
+        "type": "genesis",
+        "projectId": "0190f8a5-3000-7000-8000-000000000002",
+        "seq": 1,
+        "previous": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "x25519": "1390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e",
+        "ed25519": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873"
+      }
+    },
+    {
+      "record": "594747312d5245430106657363726f770190f8a530007000800000000000000200000002c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd72380190f8a53000700080000000000a11ce0020e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e",
+      "signature": "20d96fb183d5dbdb582fe3624cdb9c9b84f2adf240762b46f28ea5e8f23e68e8e7b1a15c4c0c209cc7f3326b7df9d7d48b3a196606a0e7b678e42fd69c8d7706",
+      "hash": "550af54eb291648e7218eb2dce3e6cd332392756388bebc7a92e160e111f1f9a",
+      "fields": {
+        "type": "escrow",
+        "projectId": "0190f8a5-3000-7000-8000-000000000002",
+        "seq": 2,
+        "previous": "c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd7238",
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "x25519": "e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e"
+      }
+    },
+    {
+      "record": "594747312d524543010565706f63680190f8a530007000800000000000000200000003550af54eb291648e7218eb2dce3e6cd332392756388bebc7a92e160e111f1f9a0190f8a53000700080000000000a11ce00040000000100209a8f5914aa70c09d3b2bdef6297dd7772a55e8e1c2f5feebcbd0b56157ba8638",
+      "signature": "9c6798cf01e6e615eb9aed6c203e194674540ac1a7f8f0396b181c88ba47143434e1c57f11caf43d8043bc975c9720828314c9eca27f9dc179aa641a7c601908",
+      "hash": "10d51e8622545a1ba725b853a4ba9f364b5e40cadead4629e1b71aa7ed4817f7",
+      "fields": {
+        "type": "epoch",
+        "projectId": "0190f8a5-3000-7000-8000-000000000002",
+        "seq": 3,
+        "previous": "550af54eb291648e7218eb2dce3e6cd332392756388bebc7a92e160e111f1f9a",
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "epoch": 1,
+        "publicKey": "9a8f5914aa70c09d3b2bdef6297dd7772a55e8e1c2f5feebcbd0b56157ba8638"
+      }
+    },
+    {
+      "record": "594747312d524543010a696e7669746174696f6e0190f8a53000700080000000000000020000000410d51e8622545a1ba725b853a4ba9f364b5e40cadead4629e1b71aa7ed4817f70190f8a53000700080000000000a11ce00100190f8a5400070008000000000000001000f626f62406578616d706c652e6f72670006766965776572",
+      "signature": "e47dbcedab36a16880192003f80f8c1c6a2e77a78b64b2b755299b86713f8859b4162e9a7773f4071ea3d7e51ef08418286e3a0cd8bc87f68cc2ebdc5870ae01",
+      "hash": "c206b5f36a397fe8d6be394efef53a15b0c56e049efecb86a8371f1c4e901eeb",
+      "fields": {
+        "type": "invitation",
+        "projectId": "0190f8a5-3000-7000-8000-000000000002",
+        "seq": 4,
+        "previous": "10d51e8622545a1ba725b853a4ba9f364b5e40cadead4629e1b71aa7ed4817f7",
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "invitationId": "0190f8a5-4000-7000-8000-000000000001",
+        "email": "bob@example.org",
+        "role": "viewer"
+      }
+    },
+    {
+      "record": "594747312d524543010565706f63680190f8a530007000800000000000000200000005c206b5f36a397fe8d6be394efef53a15b0c56e049efecb86a8371f1c4e901eeb0190f8a53000700080000000000a11ce000400000002002019a00cfd2ac63c3d88ff92b8ae23ab2b89adda689bcdde673ff4bd887569287a",
+      "signature": "89bd0509a7a86e051787cfbb71b03df713eaaa9af78e9548440b2b34ed1d43c6424b2a347f6fa606210a132f36389d742422759579efc243d0b5d245ab30c609",
+      "hash": "96ea1c5e08d035f22176a7eb08828180450b392ca0b0d0aea565be3f198eeac2",
+      "fields": {
+        "type": "epoch",
+        "projectId": "0190f8a5-3000-7000-8000-000000000002",
+        "seq": 5,
+        "previous": "c206b5f36a397fe8d6be394efef53a15b0c56e049efecb86a8371f1c4e901eeb",
+        "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+        "epoch": 2,
+        "publicKey": "19a00cfd2ac63c3d88ff92b8ae23ab2b89adda689bcdde673ff4bd887569287a"
+      }
+    }
+  ],
+  "state": {
+    "root": "c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd7238",
+    "head": {
+      "seq": 5,
+      "hash": "96ea1c5e08d035f22176a7eb08828180450b392ca0b0d0aea565be3f198eeac2"
+    },
+    "members": {
+      "0190f8a5-3000-7000-8000-0000000a11ce": {
+        "role": "admin",
+        "x25519": "1390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e",
+        "ed25519": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873"
+      }
+    },
+    "formerMembers": {},
+    "retiredKeys": {},
+    "invitations": {
+      "0190f8a5-4000-7000-8000-000000000001": {
+        "email": "bob@example.org",
+        "role": "viewer",
+        "status": "pending"
+      }
+    },
+    "processors": {},
+    "epochs": {
+      "1": {
+        "publicKey": "9a8f5914aa70c09d3b2bdef6297dd7772a55e8e1c2f5feebcbd0b56157ba8638",
+        "recordHash": "10d51e8622545a1ba725b853a4ba9f364b5e40cadead4629e1b71aa7ed4817f7"
+      },
+      "2": {
+        "publicKey": "19a00cfd2ac63c3d88ff92b8ae23ab2b89adda689bcdde673ff4bd887569287a",
+        "recordHash": "96ea1c5e08d035f22176a7eb08828180450b392ca0b0d0aea565be3f198eeac2"
+      }
+    },
+    "epoch": 2,
+    "manifest": null,
+    "escrow": "e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e"
+  },
+  "negative": [
+    {
+      "name": "escrow-after-first-epoch",
+      "prefix": 3,
+      "extra": [
+        {
+          "record": "594747312d5245430106657363726f770190f8a53000700080000000000000020000000410d51e8622545a1ba725b853a4ba9f364b5e40cadead4629e1b71aa7ed4817f70190f8a53000700080000000000a11ce0020e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e",
+          "signature": "3460cfc27bbc932bf65eb8973196e67a77a3d1bc324e7023d3a64eab34f35b931588a8f5d16052bd56a1799384ef1320a868dc92c7428d327eb43a58db27200a"
+        }
+      ],
+      "error": "rejected"
+    },
+    {
+      "name": "second-escrow",
+      "prefix": 2,
+      "extra": [
+        {
+          "record": "594747312d5245430106657363726f770190f8a530007000800000000000000200000003550af54eb291648e7218eb2dce3e6cd332392756388bebc7a92e160e111f1f9a0190f8a53000700080000000000a11ce002033f3d3a568ef7912d445b99a1e81aeef0e01a521ae9c205c5c83b3cc338e1a3b",
+          "signature": "a8933f290c15e8416927917851460abce92cb5e1aebe19428dcb22f35264da55bca990e5fe09ba98097a35b09e320b6aa4cff2aa2d13985e7807277004f41906"
+        }
+      ],
+      "error": "rejected"
+    },
+    {
+      "name": "escrow-by-non-admin",
+      "prefix": 1,
+      "extra": [
+        {
+          "record": "594747312d5245430106657363726f770190f8a530007000800000000000000200000002c357950c642ebca4b1f6dd0f83c13b5e91975636c82b471324fa9163d3fd72380190f8a5300070008000000000000b0b0020e6478eb2deddc038f7defb26b5820b3c5864912ce7faf09ac6d2c92bd89c481e",
+          "signature": "135cfc839ce78fa01c3244d882254a8001e4fd1d28973ddb2dc8ad34df374a4c1c1bb41ea3a9dd84b5eca99d944a57df302d2f56cd4cc8e77b53873222711105"
+        }
+      ],
+      "error": "rejected"
+    }
+  ]
+}

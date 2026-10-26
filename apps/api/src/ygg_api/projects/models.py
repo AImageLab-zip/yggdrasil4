@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -85,6 +86,9 @@ class Project(IdMixin, TimestampMixin, Base):
     """Full protocol text: `EncryptedText`."""
     notes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """Internal notes: `EncryptedText`."""
+    open: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    """Open, not end-to-end encrypted (spec §8): the log's `escrow` record made it so, before the
+    first epoch, and nothing makes it end-to-end encrypted again."""
 
 
 class Site(IdMixin, TimestampMixin, Base):
@@ -205,6 +209,9 @@ class KeyEpoch(Base):
     """The `epoch` record."""
     chain: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The previous epoch's private key sealed to this epoch's public key; null for epoch 1."""
+    escrow: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """In an open project, this epoch's private key sealed to the server's escrow key (purpose
+    `bound-epoch-key`, specs/ygg1 §12.3)."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

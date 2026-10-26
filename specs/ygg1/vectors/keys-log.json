@@ -377,7 +377,8 @@
     "manifest": {
       "version": 2,
       "sha256": "bedbe217a47cf0b6f225dd3e539a0a1115cff37fd2a84355b41d4db8f0962fdb"
-    }
+    },
+    "escrow": null
   },
   "negative": [
     {

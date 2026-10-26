@@ -19,7 +19,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
-import { StatusBadge } from "../projects/ProjectBadges.tsx";
+import { EncryptionBadge, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
@@ -382,6 +382,8 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           </h1>
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={project.status} />
+            {/* Open or not is chosen with the key: nothing to show before it exists. */}
+            {project.epoch > 0 && <EncryptionBadge project={project} />}
           </div>
           {!published && (
             <p className="text-sm text-fg-muted">

@@ -2441,6 +2441,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/escrow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make Open
+         * @description Make the project open, not end-to-end encrypted, with a signed `escrow` record naming the
+         *     server's escrow key: only before the project is keyed (409 `project-keyed`), and for good.
+         */
+        post: operations["keys_make_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/escrow-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Escrow Key
+         * @description The key an admin names in the `escrow` record that makes the project open; 404
+         *     `open-projects-off` when this server takes no open projects.
+         */
+        get: operations["keys_get_escrow_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/export-workers": {
         parameters: {
             query?: never;
@@ -3457,6 +3499,9 @@ export interface paths {
         /**
          * Get Wrap
          * @description The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4).
+         *
+         *     In an open project, a member whose keys the log binds and who holds no wrap of the current
+         *     epoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10).
          */
         get: operations["keys_get_wrap"];
         put?: never;
@@ -3875,6 +3920,11 @@ export interface components {
             id: string;
             /** Manifestversion */
             manifestVersion: number | null;
+            /**
+             * Open
+             * @description Open, not end-to-end encrypted (spec §8).
+             */
+            open: boolean;
             quotas: components["schemas"]["Quotas"];
             recovery: components["schemas"]["RecoveryState"];
             /** @description While suspended, the status that resuming restores. */
@@ -3929,6 +3979,11 @@ export interface components {
              * @description Members that were not removed, by joining time.
              */
             members: components["schemas"]["AdminMember"][];
+            /**
+             * Open
+             * @description Open, not end-to-end encrypted (spec §8).
+             */
+            open: boolean;
             /** Processors */
             processors: components["schemas"]["AdminProcessor"][];
             quotas: components["schemas"]["Quotas"];
@@ -4163,7 +4218,11 @@ export interface components {
         Admission: {
             /** @description The `member-key` record binding the account's current public identity. */
             record: components["schemas"]["SignedRecord"];
-            wrap: components["schemas"]["EpochKeyWrap"];
+            /**
+             * @description The current epoch key wrapped to those keys. Optional in an open project only, where the
+             *     server then makes the wrap from the epoch's escrow (specs/ygg1 1.10).
+             */
+            wrap?: components["schemas"]["EpochKeyWrap"] | null;
         };
         /**
          * Affiliation
@@ -4701,7 +4760,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5558,6 +5617,14 @@ export interface components {
              * @description The private key of `epoch` sealed to the caller's X25519 key.
              */
             key: string;
+        };
+        /** EscrowKey */
+        EscrowKey: {
+            /**
+             * Publickey
+             * @description The server's X25519 escrow key, which an `escrow` record names.
+             */
+            publicKey: string;
         };
         /**
          * EthicsStatus
@@ -7975,6 +8042,12 @@ export interface components {
             /** @description Absent for a superadmin who is not a member. */
             membership: components["schemas"]["MyMembership"] | null;
             notes: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Open
+             * @description Open, not end-to-end encrypted: the server holds the project key (spec §8). Clients take
+             *     it from the log they verify, not from here, before wrapping any key to the server.
+             */
+            open: boolean;
             protocol: components["schemas"]["EncryptedText"] | null;
             quotas: components["schemas"]["Quotas"];
             /** Slug */
@@ -8713,6 +8786,12 @@ export interface components {
              *     Required from epoch 2 on, absent for epoch 1.
              */
             chain?: string | null;
+            /**
+             * Escrow
+             * @description In an open project (specs/ygg1 1.10), and only there: the new epoch's private key sealed
+             *     to the server's escrow key (purpose `bound-epoch-key`, bound to the log's root).
+             */
+            escrow?: string | null;
             /** @description The `epoch` record, continuing the log head. */
             record: components["schemas"]["SignedRecord"];
             /**
@@ -15460,6 +15539,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpochOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keys_make_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keys_get_escrow_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EscrowKey"];
                 };
             };
             /** @description Client error */

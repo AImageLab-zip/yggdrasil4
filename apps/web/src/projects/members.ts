@@ -89,6 +89,7 @@ function rotation(next: Rotation): Schemas["Rotation"] {
     record: signed(next.record),
     chain: toBase64(next.chain),
     wraps: next.wraps.map((wrap) => ({ recipientId: wrap.recipientId, key: toBase64(wrap.key) })),
+    ...(next.escrow && { escrow: toBase64(next.escrow) }),
   };
 }
 

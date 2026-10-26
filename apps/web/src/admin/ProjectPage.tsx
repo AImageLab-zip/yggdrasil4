@@ -23,7 +23,7 @@ import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
 import {
@@ -646,6 +646,7 @@ export function AdminProjectPage() {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-xl font-semibold">{project.title}</h2>
           <StatusBadge status={project.status} />
+          <EncryptionBadge project={project} />
           <RecoveryCell project={project} />
         </div>
         <span className="font-mono text-xs text-fg-muted">{project.slug}</span>

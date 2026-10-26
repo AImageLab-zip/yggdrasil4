@@ -51,6 +51,9 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   await expect(badges).toContainText("Annotator");
   await expect(badges).toContainText("Site: Bologna");
   await expect(badges).toContainText("Recovery: re-share only");
+  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveText(
+    "End-to-end encrypted",
+  );
   // Annotators do not set projects up.
   await expect(card(page).locator('[data-guide="project-setup"]')).toHaveCount(0);
 

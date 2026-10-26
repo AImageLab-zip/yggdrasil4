@@ -1,7 +1,8 @@
 /**
  * Step 2, declarations and keys (spec §7, §8, §11 step 2): the anonymization declaration and the
  * acknowledgement that data is unrecoverable if every admin loses access, recorded in the audit
- * chain; then the project key pair, created in the crypto worker.
+ * chain; then the project key pair, created in the crypto worker. Before the key exists, an admin
+ * may make the project open (not end-to-end encrypted, spec §8): for good, and off by default.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox } from "@yggdrasil/ui";
@@ -10,7 +11,7 @@ import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
-import { declarationsQuery, declare, keyProject } from "./setup.ts";
+import { declarationsQuery, declare, escrowKeyQuery, keyProject } from "./setup.ts";
 
 const messages = defineMessages({
   declarationsTitle: { id: "wizard.keys.declarationsTitle", defaultMessage: "Declarations" },
@@ -37,6 +38,16 @@ const messages = defineMessages({
       "Your app creates the project's key pair and signs its public key. Only members' apps ever hold the private key; the server stores it wrapped to each member.",
   },
   create: { id: "wizard.keys.create", defaultMessage: "Create the project key" },
+  open: {
+    id: "wizard.keys.open",
+    defaultMessage:
+      "Not end-to-end encrypted: public data only. The server keeps the project key and gives it to members itself, so the operator can read everything in this project. Data is still de-identified in the browser. This cannot be changed once the key exists.",
+  },
+  isOpen: {
+    id: "wizard.keys.isOpen",
+    defaultMessage:
+      "This project is not end-to-end encrypted: the server holds its key. Use it for public data only.",
+  },
   declareFirst: {
     id: "wizard.keys.declareFirst",
     defaultMessage: "Record the declarations first.",
@@ -121,7 +132,11 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { project } = wizard;
-  const create = useMutation({ mutationFn: () => keyProject(queryClient, project.id) });
+  const [open, setOpen] = useState(false);
+  const escrow = useQuery({ ...escrowKeyQuery(project.id), enabled: project.epoch === 0 });
+  const create = useMutation({
+    mutationFn: () => keyProject(queryClient, project.id, { open }),
+  });
   return (
     <Section title={intl.formatMessage(messages.keysTitle)} guide="wizard-project-key">
       <p className="text-sm text-fg-muted">
@@ -129,11 +144,23 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
       </p>
       <Failure error={create.error} />
       {project.epoch > 0 ? (
-        <Notice tone="ok" guide="project-keyed">
-          <FormattedMessage {...keyedMessage} values={{ epoch: project.epoch }} />
-        </Notice>
+        <>
+          <Notice tone="ok" guide="project-keyed">
+            <FormattedMessage {...keyedMessage} values={{ epoch: project.epoch }} />
+          </Notice>
+          {project.open && (
+            <Notice tone="warn" guide="project-open">
+              <FormattedMessage {...messages.isOpen} />
+            </Notice>
+          )}
+        </>
       ) : (
         <div className="flex flex-col items-start gap-2">
+          {escrow.data && (
+            <Checkbox isSelected={open} onChange={setOpen} data-guide="project-open-choice">
+              <FormattedMessage {...messages.open} />
+            </Checkbox>
+          )}
           {!wizard.declared && (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.declareFirst} />

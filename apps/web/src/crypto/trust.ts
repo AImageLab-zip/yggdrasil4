@@ -51,7 +51,9 @@ export type PinAlert = Exclude<LogAlert, "unreadable">;
  * - `key-changed`: a member's keys were replaced (an identity reset, confirmed by an admin);
  * - `role-changed`, `removed`, `invitation-revoked`;
  * - `epoch`: a new key epoch (a rotation from epoch 2 on);
- * - `processor-registered`, `processor-removed`.
+ * - `processor-registered`, `processor-removed`;
+ * - `opened`: the project was made open, not end-to-end encrypted, with the server's escrow key
+ *   (YGG1 1.10).
  */
 export interface KeyChange {
   readonly seq: number;
@@ -64,7 +66,8 @@ export interface KeyChange {
     | "invitation-revoked"
     | "epoch"
     | "processor-registered"
-    | "processor-removed";
+    | "processor-removed"
+    | "opened";
   /** The user, processor or invitation the change is about; null for an epoch. */
   readonly subjectId: string | null;
   readonly role?: string;

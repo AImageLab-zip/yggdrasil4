@@ -7,6 +7,9 @@ three in one transaction, only if the record names the epoch after the current o
 continues the log (409 otherwise, so of two concurrent rotations exactly one wins), and only if
 the wraps go to exactly those recipients. It cannot open any of them.
 
+In an open project (``escrow``) every epoch also comes with its key sealed to the server's
+escrow key, which the server checks and keeps.
+
 Epoch 1 keys the project (`shell → keyed`). A keyed project becomes `active` once at least two
 admins hold wraps of the current epoch (spec §8): until then no data can be written.
 """
@@ -21,13 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.auth.models import User
-from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.projects import log, status
+from ygg_api.projects import escrow, log, status
 from ygg_api.projects.authz import Permission, ProjectAccess, Role, allowed
 from ygg_api.projects.models import KeyEpoch, KeyWrap, Project, ProjectStatus
 from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import SEALED_KEY_BYTES, LogState
 
 MIN_ADMINS = 2
@@ -61,6 +65,9 @@ class Rotation(ApiModel):
     Required from epoch 2 on, absent for epoch 1."""
     wraps: Annotated[list[Wrap], Field(min_length=1, max_length=MAX_WRAPS)]
     """One per member and per full-project processor of the replayed log, no more."""
+    escrow: SealedKey | None = None
+    """In an open project (specs/ygg1 1.10), and only there: the new epoch's private key sealed
+    to the server's escrow key (purpose `bound-epoch-key`, bound to the log's root)."""
 
 
 class EpochOut(ApiModel):
@@ -94,7 +101,9 @@ def recipients(state: LogState) -> set[str]:
     return set(state.members) | processors
 
 
-async def rotate(db: AsyncSession, project: Project, rotation: Rotation, signer: User) -> KeyEpoch:
+async def rotate(
+    db: AsyncSession, settings: Settings, project: Project, rotation: Rotation, signer: User
+) -> KeyEpoch:
     """Append the next epoch with its chain entry and wraps; the caller holds the project row
     lock (``require(..., lock=True)``) and commits."""
     record = log.decode(rotation.record, project, signer)
@@ -122,12 +131,14 @@ async def rotate(db: AsyncSession, project: Project, rotation: Rotation, signer:
             "Wrap the key once for each member and full-project processor of the log. "
             f"Missing: {', '.join(missing) or 'none'}; unexpected: {', '.join(extra) or 'none'}.",
         )
+    public_key = record.bytes_field("publicKey")
     row = KeyEpoch(
         project_id=project.id,
         epoch=epoch,
-        public_key=record.bytes_field("publicKey"),
+        public_key=public_key,
         log_seq=record.seq,
         chain=rotation.chain,
+        escrow=escrow.check_rotation(settings, project, state, epoch, public_key, rotation.escrow),
     )
     db.add(row)
     await db.flush()
@@ -181,6 +192,7 @@ async def post_epoch(
     body: Rotation,
     access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
     auth: CurrentAuth,
+    settings: AppSettings,
     db: Session,
 ) -> EpochOut:
     """Create the next key epoch: epoch 1 keys the project, later ones rotate its key.
@@ -189,7 +201,7 @@ async def post_epoch(
     `log-conflict` when another admin got there first. Removing a member rotates through
     `POST …/removals` instead, in the same request as the removal.
     """
-    row = await rotate(db, access.project, body, auth.user)
+    row = await rotate(db, settings, access.project, body, auth.user)
     await db.commit()
     return EpochOut(epoch=row.epoch, public_key=row.public_key, log_seq=row.log_seq)
 
@@ -221,10 +233,22 @@ async def wrap_of(
 
 @router.get("/wrap")
 async def get_wrap(
-    access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)], db: Session
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)],
+    auth: CurrentAuth,
+    settings: AppSettings,
+    db: Session,
 ) -> EpochWrap:
-    """The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4)."""
-    found = await wrap_of(db, access.project.id, access.membership.user_id)
+    """The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4).
+
+    In an open project, a member whose keys the log binds and who holds no wrap of the current
+    epoch gets one the server makes from the epoch's escrow (specs/ygg1 1.10)."""
+    project = access.project
+    found = await wrap_of(db, project.id, access.membership.user_id)
+    if project.open and (found is None or found.epoch < project.epoch):
+        state = await log.log_state(db, project.id)
+        if state is not None and await escrow.issue_wrap(db, settings, project, state, auth.user):
+            await db.commit()
+            found = await wrap_of(db, project.id, access.membership.user_id)
     if found is None:
         raise ProblemError(404, "no-wrap", "No project key has been shared with you yet.")
     return found

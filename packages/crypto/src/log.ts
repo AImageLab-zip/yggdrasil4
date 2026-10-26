@@ -79,6 +79,12 @@ export interface LogState {
   /** The current epoch; 0 before the first epoch record. */
   readonly epoch: number;
   readonly manifest: { readonly version: number; readonly sha256: Uint8Array } | null;
+  /**
+   * The escrow key of the log's `escrow` record (YGG1 1.10): the project is open, not end-to-end
+   * encrypted, and every epoch key is also wrapped to this key (§12.3). Null for an end-to-end
+   * encrypted project; absent from states kept before 1.10, which a client replays again.
+   */
+  readonly escrow: Uint8Array | null;
 }
 
 export interface ReplayOptions {
@@ -128,6 +134,7 @@ export async function replayLog(
   let head = base?.head ?? { seq: 0, hash: new Uint8Array(32) };
   let epoch = base?.epoch ?? 0;
   let manifest = base?.manifest ?? null;
+  let escrow = base?.escrow ?? null;
   const { anchorSigner } = options;
   if (anchorSigner && base) throw invalidArgument("an anchor applies to a replay from seq 1");
   if (anchorSigner) requireLength(anchorSigner, 32, "anchor key");
@@ -233,6 +240,12 @@ export async function replayLog(
         manifest = { version: r.version, sha256: r.sha256 };
         break;
       }
+      case "escrow":
+        // Only before the first epoch, and once: a keyed project never becomes open (1.10).
+        if (epoch !== 0) throw fail("the project is keyed already");
+        if (escrow) throw fail("the project is open already");
+        escrow = r.x25519;
+        break;
       case "processor": {
         const used = usedAs(r.processorId);
         if (used) throw fail(`processor ID reused (already ${used})`);
@@ -265,6 +278,7 @@ export async function replayLog(
     epochs,
     epoch,
     manifest,
+    escrow,
   };
 }
 

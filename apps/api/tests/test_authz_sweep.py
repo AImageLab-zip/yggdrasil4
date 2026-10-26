@@ -230,6 +230,8 @@ GATES: dict[str, GateSpec] = {
     "members_remove": P.MEMBERS_MANAGE,
     "keys_get_wrap": P.DATA_READ,
     "keys_post_epoch": P.MEMBERS_MANAGE,
+    "keys_get_escrow_key": P.MEMBERS_MANAGE,
+    "keys_make_open": P.MEMBERS_MANAGE,
     "data_list_patients": P.DATA_READ,
     "data_get_patient": P.DATA_READ,
     "data_create_patient": P.DATA_UPLOAD,

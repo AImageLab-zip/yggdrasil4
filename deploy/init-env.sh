@@ -26,6 +26,8 @@ write_secret() {
 # Secrets added after the first release: written by --missing when absent.
 added_secrets() {
   [[ -e "$secrets/export_worker_token" ]] || write_secret export_worker_token "$(hex 32)"
+  # The API's escrow key for open (not end-to-end encrypted) projects; empty: none.
+  [[ -e "$secrets/open_projects_key" ]] || write_secret open_projects_key "$(hex 32)"
 }
 
 if [[ "${1:-}" == "--missing" ]]; then

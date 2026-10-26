@@ -47,6 +47,10 @@ L'amministratore fornisce a un processore la **radice** del progetto (l'hash con
 
 Solo gli amministratori del progetto esportano. Un **worker di esportazione** registrato dal progetto decifra esattamente i dati scelti dall'amministratore e scrive uno zip in chiaro, conservato dietro un link fino alla scadenza (da 1 a 30 giorni) e poi eliminato. Con il worker di esportazione di questo server, il gestore può vedere i dati mentre vengono impacchettati, e l'archivio è leggibile sul server fino alla scadenza; un worker gestito dall'istituzione tiene fuori l'host. L'amministratore viene informato di quale dei due si tratta prima di confermare, e il registro di audit registra ogni passaggio. Vedi [Esportare i dati](/it/docs/export/).
 
+## I progetti aperti non sono cifrati end-to-end
+
+Un admin di progetto può rendere un progetto **aperto** quando lo configura, prima che la sua chiave esista: solo per dati pubblici. Il server custodisce allora la chiave del progetto e la consegna da sé ai membri, quindi il gestore può leggere tutto ciò che quel progetto contiene. I dati vengono comunque de-identificati sul tuo dispositivo e conservati cifrati, e la scelta è firmata nella storia del progetto, dove il browser di ogni membro la vede; non si può mai annullare, e un progetto con chiave end-to-end non può mai diventare aperto. Ogni progetto aperto mostra il badge **Senza cifratura end-to-end — dati pubblici**; ogni altro progetto mostra **Cifrato end-to-end**.
+
 ## Che cosa può vedere il gestore
 
 Il server ha bisogno di alcuni dati in chiaro per instradare i dati, applicare i permessi e riportare l'utilizzo. Vede:
@@ -69,6 +73,7 @@ Valori clinici, pseudonimi, descrizioni, immagini, contenuto delle annotazioni e
 - **Gli indirizzi email degli invitati** sono nella cronologia firmata del progetto, che ogni membro e processore legge.
 - **Il solo codice via email basta per ricominciare da capo.** Chi si impadronisce della tua casella di posta può dare al tuo account nuove chiavi. Non apre nulla finché un amministratore di ciascun progetto non confronta con te un codice di sicurezza, quindi non confermare mai un codice di sicurezza che non hai visto tu stesso, e avvisa i tuoi amministratori se ricevi una notifica che non ti aspettavi.
 - **Un dispositivo approvato riceve le tue chiavi.** Approva solo i tuoi dispositivi, e solo quando entrambi gli schermi mostrano lo stesso codice.
+- **I progetti aperti** sono leggibili dal gestore, per scelta (sopra).
 - **Gli archivi di esportazione non sono cifrati.** Fino alla scadenza, un archivio sul server può essere letto da chi ne possiede il link (e il codice, quando il link ne ha uno), dal gestore e da chiunque abbia accesso allo storage del server.
 - **Chiavi perse significano dati persi.** Se tutti gli amministratori di un progetto perdono l'accesso alle loro chiavi, nessuno può recuperare i dati, nemmeno il gestore. I progetti hanno bisogno di almeno due amministratori, e i membri dovrebbero tenere un secondo dispositivo attendibile o una passkey.
 

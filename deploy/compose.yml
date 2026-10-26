@@ -175,9 +175,11 @@ services:
       YGG_API_WORKERS: ${YGG_API_WORKERS:-2}
       # The hosting server's export worker announces itself and acts with this token.
       YGG_EXPORT_WORKER_TOKEN_FILE: /run/secrets/export_worker_token
+      # The escrow key of open (not end-to-end encrypted) projects; an empty file: none.
+      YGG_OPEN_PROJECTS_KEY_FILE: /run/secrets/open_projects_key
     secrets:
       [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token,
-       export_worker_token]
+       export_worker_token, open_projects_key]
     tmpfs: [/tmp]
     # Egress: the console's health page probes the SMTP server. Exports: the bundled export
     # worker's way in. Telemetry: to the optional collector.
@@ -398,3 +400,5 @@ secrets:
     file: ${YGG_SECRETS_DIR:-./secrets}/metrics_token
   export_worker_token:
     file: ${YGG_SECRETS_DIR:-./secrets}/export_worker_token
+  open_projects_key:
+    file: ${YGG_SECRETS_DIR:-./secrets}/open_projects_key

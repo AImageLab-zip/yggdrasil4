@@ -252,6 +252,8 @@ export type LogStatus =
       readonly processors: readonly SignedProcessor[];
       /** The version of the log's latest `manifest` record; 0 before the first. */
       readonly manifestVersion: number;
+      /** Whether the log makes the project open, not end-to-end encrypted (YGG1 1.10). */
+      readonly open: boolean;
     };
 
 /** A processor registration of the verified log: what an admin signed for it. */
@@ -322,6 +324,11 @@ export interface Admission {
 export interface FirstEpoch {
   readonly record: SignedByMe;
   readonly wraps: readonly { readonly recipientId: string; readonly key: Uint8Array }[];
+  /**
+   * In an open project (the verified log has an `escrow` record, YGG1 1.10), the epoch key
+   * wrapped to the server's escrow key; null in an end-to-end encrypted project.
+   */
+  readonly escrow: Uint8Array | null;
 }
 
 /** The next epoch (§12.5): its record, the chain entry and a wrap per recipient. */
@@ -621,6 +628,7 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
       active: p.active,
     })),
     manifestVersion: state.manifest?.version ?? 0,
+    open: !!state.escrow,
   };
 }
 
@@ -655,14 +663,16 @@ function recipientsOf(state: LogState): Map<string, { x25519: Uint8Array; proces
 
 /**
  * An epoch key wrapped to every recipient of `state`: members with `epoch-key`, full-project
- * processors with `bound-epoch-key`, bound to the log's root (YGG1 1.1 §6.1, §12.3).
+ * processors with `bound-epoch-key`, bound to the log's root (YGG1 1.1 §6.1, §12.3); and, only
+ * when the verified log has an `escrow` record (an open project, YGG1 1.10), to its escrow key
+ * with `bound-epoch-key`. The server's word never adds that last wrap.
  */
-function wrapsFor(
+async function wrapsFor(
   projectId: string,
   state: LogState,
   key: EpochKey,
-): Promise<{ recipientId: string; key: Uint8Array }[]> {
-  return Promise.all(
+): Promise<Pick<FirstEpoch, "wraps" | "escrow">> {
+  const wraps = await Promise.all(
     [...recipientsOf(state)].map(async ([recipientId, { x25519, processor }]) => ({
       recipientId,
       key: processor
@@ -670,6 +680,10 @@ function wrapsFor(
         : await wrapEpochKeyFor(projectId, key, x25519),
     })),
   );
+  const escrow = state.escrow
+    ? await wrapEpochKeyForProcessor(projectId, key, state.escrow, state.root)
+    : null;
+  return { wraps, escrow };
 }
 
 /** What continuing a pinned state with new records leads to. */
@@ -2259,8 +2273,7 @@ export function createKeyService() {
           epoch: key.epoch,
           publicKey: key.publicKey,
         });
-        const wraps = await wrapsFor(projectId, epoch.state, key);
-        return { record: epoch.signed, wraps };
+        return { record: epoch.signed, ...(await wrapsFor(projectId, epoch.state, key)) };
       } finally {
         key.privateKey.fill(0);
       }
@@ -2309,6 +2322,18 @@ export function createKeyService() {
     /** Signs an invitation, a role change or a manifest version on the verified head. */
     async signLogRecord(projectId: string, body: AdminRecordBody): Promise<SignedByMe> {
       return (await signOnHead(projectId, requireProject(projectId).trust.state, body)).signed;
+    },
+
+    /**
+     * Makes the project open, not end-to-end encrypted (YGG1 1.10): an `escrow` record naming
+     * the server's escrow key `x25519`, on the verified head. Only before the first epoch, and
+     * for good; from then on every epoch key is also wrapped to that key (`wrapsFor`).
+     */
+    async signEscrow(projectId: string, x25519: Uint8Array): Promise<SignedByMe> {
+      const { state } = requireProject(projectId).trust;
+      if (state.epoch !== 0) throw keyError("record-refused", "the project is keyed already");
+      if (state.escrow) throw keyError("record-refused", "the project is open already");
+      return (await signOnHead(projectId, state, { type: "escrow", x25519 })).signed;
     },
 
     /** Whether the project key may be wrapped to `candidate` without asking (see `KeyReview`). */
@@ -2375,7 +2400,7 @@ export function createKeyService() {
         const wraps = await wrapsFor(projectId, epoch.state, next);
         return {
           removal: removal.signed,
-          rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
+          rotation: { record: epoch.signed, chain: chainEntry.key, ...wraps },
         };
       } finally {
         next.privateKey.fill(0);
@@ -2399,7 +2424,7 @@ export function createKeyService() {
           publicKey: next.publicKey,
         });
         const wraps = await wrapsFor(projectId, epoch.state, next);
-        return { record: epoch.signed, chain: chainEntry.key, wraps };
+        return { record: epoch.signed, chain: chainEntry.key, ...wraps };
       } finally {
         next.privateKey.fill(0);
       }
@@ -2429,7 +2454,7 @@ export function createKeyService() {
         const wraps = await wrapsFor(projectId, epoch.state, next);
         return {
           removal: removal.signed,
-          rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
+          rotation: { record: epoch.signed, chain: chainEntry.key, ...wraps },
         };
       } finally {
         next.privateKey.fill(0);

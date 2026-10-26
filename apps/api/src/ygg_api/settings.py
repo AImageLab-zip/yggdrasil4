@@ -13,6 +13,7 @@ environment, where ``docker inspect`` shows it.
 """
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, Self
@@ -40,6 +41,7 @@ SECRET_FILE_SETTINGS = (
     "metrics_token",
     "garage_admin_token",
     "export_worker_token",
+    "open_projects_key",
 )
 
 
@@ -290,6 +292,15 @@ class Settings(BaseSettings):
         "bundled worker can announce itself; projects use institution-run workers only.",
     )
 
+    open_projects_key: SecretStr | None = Field(
+        None,
+        description="The server's X25519 escrow private key (64 hex digits) for open projects, "
+        "which are not end-to-end encrypted (spec §8): their admins wrap every epoch key to its "
+        "public key, and the API wraps the project key to members from it. Unset, no project can "
+        "be made open. Never change it once a project is open: that project's key could no "
+        "longer be handed out by the server.",
+    )
+
     # --- HTTP -----------------------------------------------------------------------------
     web_origins: list[str] = Field(
         ["http://localhost:5173"],
@@ -495,6 +506,13 @@ class Settings(BaseSettings):
         if value is not None and info.field_name == "tombstone_retention_days" and value < 2:
             # The sync horizon is one day inside the period.
             raise ValueError("YGG_TOMBSTONE_RETENTION_DAYS must be 0 (keep) or at least 2.")
+        return value
+
+    @field_validator("open_projects_key", mode="after")
+    @classmethod
+    def _escrow_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and re.fullmatch(r"[0-9a-f]{64}", value.get_secret_value()) is None:
+            raise ValueError("YGG_OPEN_PROJECTS_KEY must be 64 lowercase hex digits (32 bytes).")
         return value
 
     @field_validator("institution_name", mode="before")

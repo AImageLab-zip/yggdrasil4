@@ -64,6 +64,7 @@ import { RunProcessorButton } from "../processors/RunDialog.tsx";
 import { useChaining } from "../processors/useChaining.ts";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
+import { EncryptionBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
@@ -447,6 +448,9 @@ function TopBar({
       {index && located.series?.meta.derivedFrom && (
         <DerivedFrom projectId={project.id} index={index} entry={located.series} />
       )}
+      <span className="contents max-lg:hidden">
+        <EncryptionBadge project={project} />
+      </span>
       <FullAccessBadges project={project} />
       <div className="flex-1" />
       {next}

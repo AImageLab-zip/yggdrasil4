@@ -87,11 +87,12 @@ Production: `deploy/compose.yml` with settings in `deploy/.env` and secrets in `
 
 ## Invariants
 
-- **Plaintext patient data and private keys never reach the server.**
+- **Plaintext patient data and private keys never reach the server**, but for the two documented exceptions below.
   - In the browser, private keys live only in the crypto worker.
   - Plaintext lives only in memory: never in Blob, File, object URLs, Cache, localStorage or unencrypted IndexedDB.
   - The API never decrypts, exports included.
-  - **The one documented exception: export archives** (`docs/architecture.md` §18). An export worker decrypts what an admin granted and stores a plain zip under the bucket's `exports/` prefix, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
+  - **Documented exception 1: export archives** (`docs/architecture.md` §18). An export worker decrypts what an admin granted and stores a plain zip under the bucket's `exports/` prefix, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
+  - **Documented exception 2: open projects** (`docs/architecture.md` §4.10). A project its admin made open at setup (an `escrow` log record before epoch 1, never later) has every epoch key also wrapped to the server's escrow key (`YGG_OPEN_PROJECTS_KEY`), so the server can wrap it to members; the API still never decrypts. Clients wrap to the server only when their verified log has that record, never on the server's `open` flag, and every other project keeps the guarantees above.
 - **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry (work held in page memory registers `beforeLock` in `crypto/keys.ts` to reach its device draft before the keys lock). Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too. `pnpm --filter @yggdrasil/web test` fails on a message reading "Save", and the a11y sweep on a "Save" button; keepers of work in progress join `useAutosave` (`apps/web/src/autosave.ts`).
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
 - **Telemetry carries allowlisted attributes only** (`docs/architecture.md` §7): spans and metrics through `yggdrasil_processor.telemetry.span` and `ygg_api.telemetry`, never a path, query, header, body, job argument, SQL statement or exception message; no auto-instrumentation libraries, FastAPI's native telemetry stays off.

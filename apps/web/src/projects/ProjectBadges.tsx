@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Badge, type BadgeTone } from "@yggdrasil/ui";
-import { LifeBuoy, MapPin } from "lucide-react";
+import { LifeBuoy, LockKeyhole, LockKeyholeOpen, MapPin } from "lucide-react";
 import {
   defineMessage,
   defineMessages,
@@ -8,7 +8,7 @@ import {
   type MessageDescriptor,
 } from "react-intl";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
-import { type Project, type ProjectStatus, sitesQuery } from "./data.ts";
+import { type Project, type ProjectStatus, projectKeysQuery, sitesQuery } from "./data.ts";
 
 export const statusMessages = defineMessages({
   shell: { id: "projects.status.shell", defaultMessage: "Shell" },
@@ -37,6 +37,8 @@ export const roleMessages = defineMessages({
 const messages = defineMessages({
   recovery: { id: "projects.recoveryBadge", defaultMessage: "Recovery: re-share only" },
   allSites: { id: "projects.allSites", defaultMessage: "All sites" },
+  endToEnd: { id: "projects.endToEnd", defaultMessage: "End-to-end encrypted" },
+  open: { id: "projects.open", defaultMessage: "Not end-to-end encrypted — public data" },
 });
 
 const siteMessage = defineMessage<{ site: string }>({
@@ -70,7 +72,29 @@ function SiteBadge({ projectId, siteId }: { projectId: string; siteId: string })
 }
 
 /**
- * Status, the user's role and site, the recovery badge every project shows, and its processors
+ * Whether the project is end-to-end encrypted or open (spec §8): the server's word, or the
+ * verified log's when this browser has replayed it and it says open.
+ */
+export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open"> }) {
+  // Only what this browser already verified: never a fetch, so lists stay cheap.
+  const keys = useQuery({ ...projectKeysQuery(project.id), enabled: false });
+  const log = keys.data?.log;
+  const open = project.open || (!!log && !log.alert && log.open);
+  return open ? (
+    <Badge tone="warn" data-guide="project-encryption" data-open="true">
+      <LockKeyholeOpen aria-hidden />
+      <FormattedMessage {...messages.open} />
+    </Badge>
+  ) : (
+    <Badge tone="ok" data-guide="project-encryption" data-open="false">
+      <LockKeyhole aria-hidden />
+      <FormattedMessage {...messages.endToEnd} />
+    </Badge>
+  );
+}
+
+/**
+ * Status, the user's role and site, whether it is end-to-end encrypted, the recovery badge every project shows, and its processors
  * with full-project access (spec §8).
  */
 export function ProjectBadges({ project }: { project: Project }) {
@@ -93,6 +117,7 @@ export function ProjectBadges({ project }: { project: Project }) {
           </Badge>
         )
       )}
+      <EncryptionBadge project={project} />
       <Badge data-guide="project-recovery">
         <LifeBuoy aria-hidden />
         <FormattedMessage {...messages.recovery} />

@@ -51,6 +51,7 @@ from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import KeyWrap, Project
 from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import Record
 
 DESCRIPTOR = "urn:ygg:schema:processor:descriptor:1"
@@ -382,6 +383,7 @@ async def revoke(db: AsyncSession, processor: Processor, actor_id: uuid.UUID) ->
 
 async def remove(
     db: AsyncSession,
+    settings: Settings,
     project: Project,
     signed: log.SignedRecord,
     record: Record,
@@ -401,7 +403,7 @@ async def remove(
             "Removing a processor with full-project access rotates the epoch in the same request.",
         )
     if rotation is not None:
-        await epochs.rotate(db, project, rotation, signer)
+        await epochs.rotate(db, settings, project, rotation, signer)
     await revoke(db, processor, signer.id)
     await db.execute(
         delete(KeyWrap).where(
