@@ -62,6 +62,7 @@ import { TrustResets } from "../projects/KeyHistory.tsx";
 import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
 import { membersQuery } from "../projects/members.ts";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
+import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
@@ -432,6 +433,7 @@ function VisitorProject({ project }: { project: Project }) {
         <FormattedMessage {...messages.back} />
       </Link>
       <header className="flex flex-col gap-4">
+        <ProjectBanner project={project} className="w-full" />
         <div className="flex min-w-0 flex-col gap-1.5">
           <h1 className="text-2xl font-semibold">{project.title}</h1>
           <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
@@ -517,6 +519,7 @@ export function ProjectPage() {
         <FormattedMessage {...messages.back} />
       </Link>
       <header className="flex flex-col gap-4">
+        <ProjectBanner project={data} className="w-full" />
         <div className="flex min-w-0 flex-col gap-1.5">
           <h1 className="text-2xl font-semibold">{data.title}</h1>
           <span className="font-mono text-xs text-fg-muted">{data.slug}</span>

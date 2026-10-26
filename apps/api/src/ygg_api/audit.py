@@ -113,6 +113,9 @@ class AuditAction(StrEnum):
     EXAMPLE_UPLOAD = "example.upload"
     """An example image of a label guideline was uploaded: the project's, not a site's."""
     EXAMPLE_DELETE = "example.delete"
+    BANNER_UPLOAD = "banner.upload"
+    """The project's banner image was uploaded, replacing the one before (spec §4)."""
+    BANNER_DELETE = "banner.delete"
     ANNOTATION_CREATE = "annotation.create"
     ANNOTATION_REVISE = "annotation.revise"
     ANNOTATION_SUBMIT = "annotation.submit"
@@ -197,6 +200,14 @@ SITE_ACTIONS = frozenset(
     action.value for action in AuditAction if action.value.split(".")[0] in SITE_SCOPED
 )
 """The actions about a site's objects, which carry its `site_id`."""
+
+
+def delete_action(role: str, site_id: uuid.UUID | None) -> AuditAction:
+    """The action recording an asset's deletion: a project's example image or banner (no site)
+    has its own; any other asset is `asset.delete`."""
+    if site_id is not None:
+        return AuditAction.ASSET_DELETE
+    return AuditAction.BANNER_DELETE if role == "banner" else AuditAction.EXAMPLE_DELETE
 
 
 def status_action(status: str) -> str:

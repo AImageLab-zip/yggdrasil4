@@ -1,6 +1,6 @@
 /**
  * Step 1, basics (spec §11 step 2): the project's public fields, its encrypted protocol and
- * notes, its sites, and the manifest settings (retention period, ethics approval reference, how
+ * notes, its banner image, its sites, and the manifest settings (retention period, ethics approval reference, how
  * answers are submitted).
  * The text fields autosave (`basics.ts`): there is no Save button.
  */
@@ -38,6 +38,7 @@ import {
   projectKeysQuery,
   sitesQuery,
 } from "../projects/data.ts";
+import { BannerEditor } from "./BannerEditor.tsx";
 import { BasicsAutosave, type BasicsBackend, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
@@ -673,6 +674,7 @@ export function BasicsStep({ wizard }: { wizard: WizardState }) {
     <div className="flex flex-col gap-4">
       <PublicDetails project={wizard.project} store={store} />
       <PrivateDetails project={wizard.project} store={store} />
+      <BannerEditor project={wizard.project} />
       <Sites project={wizard.project} />
       <Settings wizard={wizard} />
       <Pseudonyms wizard={wizard} />

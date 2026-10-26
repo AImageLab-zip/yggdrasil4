@@ -92,6 +92,12 @@ class Project(IdMixin, TimestampMixin, Base):
     demo: Mapped[bool] = mapped_column(server_default=false(), default=False)
     """A demo project (spec §9): open, and readable by every demo account without membership,
     which annotates in its browser's memory only. Its admins turn it on and off."""
+    banner_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL", use_alter=True)
+    )
+    """The project's banner image (spec §4): its newest complete asset of role `banner`, set
+    when one is completed and cleared when it is deleted; null for none (clients draw a generated
+    one)."""
 
 
 class Site(IdMixin, TimestampMixin, Base):

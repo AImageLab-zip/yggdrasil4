@@ -919,7 +919,7 @@ export interface PixelMask {
 export interface AssetMeta {
   kind: "asset";
   /**
-   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0, `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline.
+   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`; since 1.20.0, `thumbnail` for a series' thumbnail (a PNG of at most 128 pixels a side) and `example` for an example image of a label guideline; since 1.39.0, `banner` for the project's banner image (a PNG three times as wide as it is tall, at most 1200 by 400 pixels).
    */
   format: LocalId;
   /**

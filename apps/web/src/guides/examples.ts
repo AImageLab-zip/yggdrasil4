@@ -73,7 +73,7 @@ export async function storeExample(
   await queryClient.ensureQueryData(projectKeysQuery(projectId));
   const attempt = async () => {
     // The worker takes the buffer it seals: keep this one for a second attempt.
-    const source = await sealAssetSource(projectId, { example: true }, bytes.slice(), meta);
+    const source = await sealAssetSource(projectId, { project: "example" }, bytes.slice(), meta);
     await uploadAssets(projectId, [source]);
     return source.slot.id;
   };

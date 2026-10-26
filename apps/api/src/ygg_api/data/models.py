@@ -61,6 +61,14 @@ class AssetRole(StrEnum):
     EXAMPLE = "example"
     """An example image of a label guideline: the project's, under no patient, series
     or site; the manifest names it. Every member of any site may read it."""
+    BANNER = "banner"
+    """The project's banner image (spec §4): the project's, under no row or site, like an
+    example image; the project row names its current one (`banner_asset_id`). Every member
+    (and a demo project's visitors) may read it."""
+
+
+PROJECT_ROLES = (AssetRole.EXAMPLE, AssetRole.BANNER)
+"""Roles of assets that belong to the project rather than to a site's row."""
 
 
 class ScopedRow(TimestampMixin):
@@ -232,21 +240,24 @@ class Asset(EncryptedRow, Base):
             ["patients.project_id", "patients.site_id", "patients.id"],
             name="fk_assets_patient",
         ),
-        # An example image is the project's: no parent and no site.
+        # An example image and a banner are the project's: no parent and no site.
         CheckConstraint(
-            "num_nonnulls(series_id, study_id, patient_id) = (CASE role WHEN 'example' THEN 0"
-            " ELSE 1 END)",
+            "num_nonnulls(series_id, study_id, patient_id) = (CASE WHEN role IN ('example',"
+            " 'banner') THEN 0 ELSE 1 END)",
             name="one_parent",
         ),
         CheckConstraint(
-            "role IN ('derived', 'example') OR series_id IS NOT NULL", name="source_in_series"
+            "role IN ('derived', 'example', 'banner') OR series_id IS NOT NULL",
+            name="source_in_series",
         ),
-        CheckConstraint("(role = 'example') = (site_id IS NULL)", name="example_no_site"),
+        CheckConstraint(
+            "(role IN ('example', 'banner')) = (site_id IS NULL)", name="project_asset_no_site"
+        ),
     )
 
     site_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)  # type: ignore[assignment]
-    """The site of the asset's parent; null only for an example image, which belongs to
-    the project."""
+    """The site of the asset's parent; null only for an example image or a banner, which
+    belong to the project."""
 
     series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     """The series the asset is filed under; null only for a derived asset filed under a study or
@@ -267,8 +278,8 @@ class Asset(EncryptedRow, Base):
     role: Mapped[AssetRole] = mapped_column(
         enum_column(AssetRole), default=AssetRole.SOURCE, server_default=AssetRole.SOURCE.value
     )
-    """`source` (uploaded data), `derived` (referenced by annotations), `thumbnail` or `example`;
-    plaintext."""
+    """`source` (uploaded data), `derived` (referenced by annotations), `thumbnail`, `example`
+    or `banner`; plaintext."""
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When the purge deleted the object of this tombstoned asset (and aborted its upload)."""
     creator_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
@@ -294,7 +305,7 @@ class Asset(EncryptedRow, Base):
         """The row the asset is filed under, which its `enc_meta` is bound to (specs/ygg1 §4.1):
         its series, or an attachment's study or patient."""
         parent = self.series_id or self.study_id or self.patient_id
-        if parent is None and self.role is AssetRole.EXAMPLE:
+        if parent is None and self.role in PROJECT_ROLES:
             return self.project_id  # The project's own.
         if parent is None:  # The `one_parent` check rules it out.
             raise ValueError(f"Asset {self.id} has no parent.")

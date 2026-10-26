@@ -49,14 +49,15 @@ export async function sealMeta(
 
 /**
  * Where an asset is filed: a series, or (an attachment) a study or a patient. Its
- * `enc_meta` is bound to that row. An example image of a label guideline is the
- * project's (`example`): filed under no row, its `enc_meta` is bound to the project's ID.
+ * `enc_meta` is bound to that row. An example image of a label guideline (`example`) and the
+ * project's banner image (`banner`) are the project's: filed under no row, their `enc_meta` is
+ * bound to the project's ID.
  */
 export type AssetParent =
   | { readonly seriesId: string }
   | { readonly studyId: string }
   | { readonly patientId: string }
-  | { readonly example: true };
+  | { readonly project: "example" | "banner" };
 
 const parentIdOf = (projectId: string, parent: AssetParent): string =>
   "seriesId" in parent
@@ -89,7 +90,7 @@ export async function sealAssetSource(
   return {
     slot: {
       id,
-      ...("example" in filed ? { role: "example" as const } : filed),
+      ...("project" in filed ? { role: filed.project } : filed),
       size: sealed.size,
       sha256: toBase64(sealed.sha256),
       chunkSize: CHUNK_SIZE,

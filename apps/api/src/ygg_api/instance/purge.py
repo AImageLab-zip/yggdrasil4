@@ -263,7 +263,7 @@ async def tombstone_orphans(db: AsyncSession, now: datetime | None = None) -> in
                 update(Asset)
                 .where(Asset.project_id == project_id, *orphaned)
                 .values(deleted_at=stamp)
-                .returning(Asset.id, Asset.project_id, Asset.site_id)
+                .returning(Asset.id, Asset.project_id, Asset.site_id, Asset.role)
             )
         ).all()
         await _audit_deletions(db, rows)
@@ -290,7 +290,7 @@ async def tombstone_abandoned(
                 Asset.updated_at < cutoff,
             )
             .values(deleted_at=moment, updated_at=func.now())
-            .returning(Asset.id, Asset.project_id, Asset.site_id)
+            .returning(Asset.id, Asset.project_id, Asset.site_id, Asset.role)
         )
     ).all()
     await _audit_deletions(db, rows)
@@ -342,15 +342,13 @@ async def tombstone_stale_series(db: AsyncSession, now: datetime | None = None) 
 
 
 async def _audit_deletions(
-    db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID, uuid.UUID | None]]
+    db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID, uuid.UUID | None, AssetRole]]
 ) -> None:
-    for asset_id, project_id, site_id in sorted(rows, key=lambda row: (row[1], row[0])):
+    for asset_id, project_id, site_id, role in sorted(rows, key=lambda row: (row[1], row[0])):
         await audit.append(
             db,
-            # An example image is the project's, not a site's.
-            audit.AuditAction.ASSET_DELETE
-            if site_id is not None
-            else audit.AuditAction.EXAMPLE_DELETE,
+            # An example image or a banner is the project's, not a site's.
+            audit.delete_action(role, site_id),
             actor_id=None,
             object_id=asset_id,
             project_id=project_id,

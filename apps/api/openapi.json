@@ -2048,7 +2048,7 @@
           },
           "role": {
             "$ref": "#/components/schemas/AssetRole",
-            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient); `thumbnail` for\na series' thumbnail, filed under it; `example` for an example image of a label guideline,\nfiled under no row."
+            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient); `thumbnail` for\na series' thumbnail, filed under it; `example` for an example image of a label guideline\nand `banner` for the project's banner image, filed under no row."
           },
           "seriesId": {
             "anyOf": [
@@ -2295,7 +2295,7 @@
                 "type": "null"
               }
             ],
-            "description": "The site of the asset's parent; null for an example image.",
+            "description": "The site of the asset's parent; null for an example image or a banner.",
             "title": "Siteid"
           },
           "size": {
@@ -2392,7 +2392,8 @@
           "source",
           "derived",
           "thumbnail",
-          "example"
+          "example",
+          "banner"
         ],
         "title": "AssetRole",
         "type": "string"
@@ -2509,6 +2510,8 @@
           "asset.delete",
           "example.upload",
           "example.delete",
+          "banner.upload",
+          "banner.delete",
           "annotation.create",
           "annotation.revise",
           "annotation.submit",
@@ -9134,6 +9137,19 @@
       "ProjectOut": {
         "additionalProperties": false,
         "properties": {
+          "bannerAssetId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's banner image (spec \u00a74): an encrypted asset of role `banner`, the project's;\nnull for none, when clients draw a generated one.",
+            "title": "Bannerassetid"
+          },
           "createdAt": {
             "format": "date-time",
             "title": "Createdat",
@@ -9249,6 +9265,7 @@
           "epoch",
           "open",
           "demo",
+          "bannerAssetId",
           "protocol",
           "notes",
           "createdAt",

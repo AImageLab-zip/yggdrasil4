@@ -108,6 +108,9 @@ class ProjectOut(ApiModel):
     it from the log they verify, not from here, before wrapping any key to the server."""
     demo: bool
     """A demo project (spec §9): every demo account may view it without being a member."""
+    banner_asset_id: uuid.UUID | None
+    """The project's banner image (spec §4): an encrypted asset of role `banner`, the project's;
+    null for none, when clients draw a generated one."""
     protocol: EncryptedText | None
     notes: EncryptedText | None
     created_at: datetime
@@ -137,6 +140,7 @@ class ProjectOut(ApiModel):
             epoch=project.epoch,
             open=project.open,
             demo=project.demo,
+            banner_asset_id=project.banner_asset_id,
             protocol=_text(project.protocol),
             # Internal notes are members' only.
             notes=None if visiting else _text(project.notes),

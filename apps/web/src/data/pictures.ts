@@ -1,7 +1,7 @@
 /**
- * Small pictures read from encrypted assets: series thumbnails and the example images of
- * label guidelines. Each is a whole asset decrypted in page memory, its metadata opened against
- * the row it must belong to (the series, or the project for an example), and drawn on a canvas
+ * Small pictures read from encrypted assets: series thumbnails, the example images of label
+ * guidelines and project banners. Each is a whole asset decrypted in page memory, its metadata opened against
+ * the row it must belong to (the series, or the project for an example or a banner), and drawn on a canvas
  * from its bytes with the browser's `ImageDecoder`: never a Blob, File or object URL (§4.7).
  */
 import { queryOptions } from "@tanstack/react-query";
@@ -81,6 +81,23 @@ export const exampleImageQuery = (projectId: string, assetId: string) =>
       return readPicture(projectId, row, projectId, "example");
     },
     staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * The project's banner image (role `banner`), as the project row names it: the project's, so its
+ * metadata opens against the project's ID; null when it is not one.
+ */
+export const bannerQuery = (projectId: string, assetId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "banner", assetId],
+    queryFn: async ({ client }): Promise<Picture | null> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const row = await fetchRow(projectId, "asset", assetId);
+      if (row.role !== "banner" || row.state !== "complete") return null;
+      return readPicture(projectId, row, projectId, "banner");
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
   });
 
 /**

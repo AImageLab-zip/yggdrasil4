@@ -34,6 +34,14 @@
       ]
     },
     {
+      "anchor": "wizard-banner",
+      "body": [
+        {
+          "message": "guide.setup.basics.banner"
+        }
+      ]
+    },
+    {
       "anchor": "wizard-sites",
       "body": [
         {

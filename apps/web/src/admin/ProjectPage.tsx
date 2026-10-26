@@ -76,6 +76,7 @@ const messages = defineMessages({
   source: { id: "admin.project.source", defaultMessage: "source" },
   thumbnail: { id: "admin.project.thumbnail", defaultMessage: "thumbnails" },
   example: { id: "admin.project.example", defaultMessage: "example images" },
+  banner: { id: "admin.project.banner", defaultMessage: "banner" },
   email: { id: "admin.project.email", defaultMessage: "Email" },
   role: { id: "admin.project.role", defaultMessage: "Role" },
   state: { id: "admin.project.state", defaultMessage: "State" },

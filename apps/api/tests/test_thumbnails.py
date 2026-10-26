@@ -122,3 +122,59 @@ async def test_example_images_belong_to_the_project(
         assert await purge.tombstone_abandoned(db, settings, later) >= 1
         await db.commit()
     assert (await lab.admin.get(f"{lab.url}/assets/{pending['id']}")).status_code == 404
+
+
+async def test_a_banner_is_the_projects_and_replaces_the_one_before(lab: Lab) -> None:
+    async def banner() -> str | None:
+        response = await lab.admin.get(lab.url)
+        assert response.status_code == 200, response.text
+        value = response.json()["bannerAssetId"]
+        return None if value is None else str(value)
+
+    assert await banner() is None
+    content = os.urandom(container_length(100))
+    first = await put(lab, lab.admin, example_body(content, role="banner"), content)
+    assert await banner() == first
+    row = (await lab.admin.get(f"{lab.url}/assets/{first}")).json()
+    assert (row["role"], row["siteId"], row["seriesId"]) == ("banner", None, None)
+    # Every member reads it, a member limited to a site included.
+    for member in (lab.annotator, lab.scoped):
+        assert (await member.http.get(f"{lab.url}/assets/{first}")).status_code == 200
+        downloads = await member.http.post(f"{lab.url}/assets/downloads", json={"ids": [first]})
+        assert downloads.status_code == 200, downloads.text
+        assert (await member.http.get(lab.url)).json()["bannerAssetId"] == first
+
+    # Writing one takes `manifest.edit`, and it names no parent.
+    tree = await lab.tree()
+    for http, body, status in (
+        (lab.annotator.http, example_body(content, role="banner"), 403),
+        (lab.admin, example_body(content, role="banner", seriesId=tree.series[0]), 422),
+    ):
+        refused = await http.post(f"{lab.url}/assets", json={"assets": [body]})
+        assert refused.status_code == status, refused.text
+
+    # A pending one changes nothing; completing it replaces the first, which is tombstoned.
+    second_body = example_body(content, role="banner")
+    slots = await lab.admin.post(f"{lab.url}/assets", json={"assets": [second_body]})
+    assert slots.status_code == 201, slots.text
+    assert await banner() == first
+    await upload(slots.json()["slots"][0], content)
+    done = await lab.admin.post(f"{lab.url}/assets/{second_body['id']}/complete")
+    assert done.status_code == 200, done.text
+    second = str(second_body["id"])
+    assert await banner() == second
+    assert (await lab.admin.get(f"{lab.url}/assets/{first}")).status_code == 404
+
+    # Deleting it leaves the project without one.
+    assert (await lab.annotator.http.delete(f"{lab.url}/assets/{second}")).status_code == 403
+    assert (await lab.admin.delete(f"{lab.url}/assets/{second}")).status_code == 204
+    assert await banner() is None
+    events = (await lab.admin.get(f"{lab.url}/audit")).json()
+    assert [
+        (e["objectId"], e["action"]) for e in events if e.get("objectId") in (first, second)
+    ] == [
+        (first, "banner.upload"),
+        (first, "banner.delete"),  # Replaced as the second one is completed.
+        (second, "banner.upload"),
+        (second, "banner.delete"),
+    ]

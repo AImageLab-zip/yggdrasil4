@@ -36,7 +36,10 @@ They share the upload, completion, quota, download and deletion paths.
 uploader's client at ingest (`data.upload`): filed under the series, left out of its counts and
 of the default listing (`role=thumbnail` lists them). An `example` is an example image of a
 label guideline (`manifest.edit`): it belongs to the project, with no parent row and no site, so
-every member of any site reads it (`role=example` lists them); the manifest names it.
+every member of any site reads it (`role=example` lists them); the manifest names it. A
+`banner` is the project's banner image (`manifest.edit`), the project's as an example image is:
+completing one makes it the project's (`bannerAssetId`) and tombstones the one before, and
+deleting it leaves the project without one.
 
 **Deleting a derived asset** (review finding M7): one that a revision of a live
 annotation names is in use (409 `asset-in-use`), whoever asks; otherwise only the member who
@@ -60,7 +63,15 @@ from ygg_api.annotations import service as annotations
 from ygg_api.annotations.models import Annotation
 from ygg_api.auth import ratelimit
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
-from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
+from ygg_api.data.models import (
+    PROJECT_ROLES,
+    Asset,
+    AssetRole,
+    AssetState,
+    Patient,
+    Series,
+    Study,
+)
 from ygg_api.data.routes import Reader, derived_series
 from ygg_api.data.rows import (
     Cursor,
@@ -97,6 +108,7 @@ ROLE_PERMISSIONS = {
     AssetRole.DERIVED: Permission.ANNOTATIONS_WRITE,
     AssetRole.THUMBNAIL: Permission.DATA_UPLOAD,
     AssetRole.EXAMPLE: Permission.MANIFEST_EDIT,
+    AssetRole.BANNER: Permission.MANIFEST_EDIT,
 }
 """What writing an asset of each role takes."""
 
@@ -136,17 +148,17 @@ class AssetIn(ApiModel):
     role: AssetRole = Field(default_factory=lambda: AssetRole.SOURCE)
     """`source` (the default) for uploaded data; `derived` for data an annotation body will
     reference, filed under its target series (or its target study or patient); `thumbnail` for
-    a series' thumbnail, filed under it; `example` for an example image of a label guideline,
-    filed under no row."""
+    a series' thumbnail, filed under it; `example` for an example image of a label guideline
+    and `banner` for the project's banner image, filed under no row."""
 
     @model_validator(mode="after")
     def _one_parent(self) -> Self:
         parents = sum(
             parent is not None for parent in (self.series_id, self.study_id, self.patient_id)
         )
-        if self.role is AssetRole.EXAMPLE:
+        if self.role in PROJECT_ROLES:
             if parents != 0:
-                raise ValueError("Example images belong to the project: name no parent.")
+                raise ValueError("Example images and banners name no parent.")
             return self
         if parents != 1:
             raise ValueError("Name exactly one of seriesId, studyId and patientId.")
@@ -202,7 +214,7 @@ class StoredAssetMeta(EncMeta):
 
 class AssetOut(RowOut):
     site_id: uuid.UUID | None  # type: ignore[assignment]
-    """The site of the asset's parent; null for an example image."""
+    """The site of the asset's parent; null for an example image or a banner."""
     enc_meta: StoredAssetMeta
     series_id: uuid.UUID | None
     """The series the asset is filed under; null for an attachment of a study or a patient."""
@@ -431,12 +443,10 @@ async def count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
 
 def readable(access: ProjectAccess) -> Select[Asset]:
     """Assets of the project the caller may read: its site scope's, and the project's example
-    images, which belong to no site."""
+    images and banners, which belong to no site."""
     query = select(Asset).where(Asset.project_id == access.project.id, not_in_pending_series())
     if access.site_scope is not None:
-        query = query.where(
-            or_(Asset.site_id == access.site_scope, Asset.role == AssetRole.EXAMPLE)
-        )
+        query = query.where(or_(Asset.site_id == access.site_scope, Asset.role.in_(PROJECT_ROLES)))
     if access.visitor:
         query = query.where(visitor_assets())
     return query
@@ -523,7 +533,7 @@ async def request_slots(
     adding = 0
     for index, asset in enumerate(body.assets):
         site_id: uuid.UUID | None = None
-        if asset.role is not AssetRole.EXAMPLE:  # An example image has no parent.
+        if asset.role not in PROJECT_ROLES:  # An example image or a banner has no parent.
             member, kind, parent_id = (
                 ("seriesId", Series, asset.series_id)
                 if asset.series_id is not None
@@ -622,11 +632,11 @@ async def complete_asset(
     row.state = AssetState.COMPLETE
     row.upload_id = None
     await count_in_series(db, row, +1)
+    if row.role is AssetRole.BANNER:
+        await _replace_banner(db, access.project, row, actor_id=auth.user.id)
     await audit.append(
         db,
-        audit.AuditAction.EXAMPLE_UPLOAD
-        if row.role is AssetRole.EXAMPLE
-        else audit.AuditAction.ASSET_UPLOAD,
+        UPLOAD_ACTIONS.get(row.role, audit.AuditAction.ASSET_UPLOAD),
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,
@@ -635,6 +645,39 @@ async def complete_asset(
     await db.commit()
     await db.refresh(row)
     return AssetOut.of(row)
+
+
+UPLOAD_ACTIONS = {
+    AssetRole.EXAMPLE: audit.AuditAction.EXAMPLE_UPLOAD,
+    AssetRole.BANNER: audit.AuditAction.BANNER_UPLOAD,
+}
+
+
+async def _replace_banner(
+    db: AsyncSession, project: Project, row: Asset, *, actor_id: uuid.UUID
+) -> None:
+    """Make the completed banner `row` the project's, tombstoning the one it replaces (its
+    object stays until the purge). The caller holds the project row's lock."""
+    previous = project.banner_asset_id
+    project.banner_asset_id = row.id
+    if previous is None or previous == row.id:
+        return
+    replaced = await db.scalar(
+        select(Asset).where(
+            Asset.id == previous, Asset.project_id == project.id, Asset.deleted_at.is_(None)
+        )
+    )
+    if replaced is None:
+        return
+    replaced.deleted_at = await locked_now(db)
+    await audit.append(
+        db,
+        audit.AuditAction.BANNER_DELETE,
+        actor_id=actor_id,
+        object_id=replaced.id,
+        project_id=project.id,
+        site_id=None,
+    )
 
 
 # --- Read -------------------------------------------------------------------------------------
@@ -748,11 +791,11 @@ async def delete_asset(
     # Taken after the project lock, so the purge waits for URLs issued while this waited.
     row.deleted_at = await locked_now(db)
     await annotations.tombstone(db, Annotation.asset_id == row.id, at=row.deleted_at)
+    if access.project.banner_asset_id == row.id:
+        access.project.banner_asset_id = None
     await audit.append(
         db,
-        audit.AuditAction.EXAMPLE_DELETE
-        if row.role is AssetRole.EXAMPLE
-        else audit.AuditAction.ASSET_DELETE,
+        audit.delete_action(row.role, row.site_id),
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,

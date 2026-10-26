@@ -672,6 +672,11 @@ const pageTours = defineMessages({
     id: "guide.setup.basics.private",
     defaultMessage: "The protocol and notes, encrypted for members.",
   },
+  "guide.setup.basics.banner": {
+    id: "guide.setup.basics.banner",
+    defaultMessage:
+      "A picture for the project's card and page, cropped and encrypted on this device. Without one, a pattern is drawn.",
+  },
   "guide.setup.basics.sites": {
     id: "guide.setup.basics.sites",
     defaultMessage: "Sites of a multi-centre project. Members can be scoped to one.",

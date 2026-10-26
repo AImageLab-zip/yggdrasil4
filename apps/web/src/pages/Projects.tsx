@@ -16,6 +16,7 @@ import {
   projectsQuery,
 } from "../projects/data.ts";
 import { ProjectBadges, RoleName } from "../projects/ProjectBadges.tsx";
+import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 
 const messages = defineMessages({
   title: { id: "projects.title", defaultMessage: "Projects" },
@@ -222,6 +223,11 @@ export function ProjectsPage() {
               className="flex flex-wrap items-start gap-3 rounded-panel border border-line bg-surface p-3"
               data-guide="project-card"
             >
+              <ProjectBanner
+                project={project}
+                className="w-36 shrink-0"
+                guide="project-card-banner"
+              />
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <Link
                   to="/projects/$projectId"
