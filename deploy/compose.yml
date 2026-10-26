@@ -51,6 +51,7 @@ x-api-env: &api-env
   YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
   YGG_SIGN_UP_PER_IP: ${YGG_SIGN_UP_PER_IP:-}
   YGG_SIGN_UP_PER_DAY: ${YGG_SIGN_UP_PER_DAY:-}
+  YGG_DEMO_DOWNLOADS_PER_DAY: ${YGG_DEMO_DOWNLOADS_PER_DAY:-}
   # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
   # The language of emails to people who chose none.
