@@ -31,7 +31,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.auth.keys import reset_identity
-from ygg_api.auth.models import Passkey, SignInMethod, TermsAcceptance, User, UserStatus
+from ygg_api.auth.models import (
+    AccountTier,
+    Passkey,
+    SignInMethod,
+    TermsAcceptance,
+    User,
+    UserStatus,
+)
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.sessions import Superadmin, revoke_passkey_sessions, revoke_user_sessions
 from ygg_api.auth.users import AccountProfile, profile_of
@@ -53,6 +60,8 @@ class AdminUser(ApiModel):
     email: str
     status: UserStatus
     is_superadmin: bool
+    tier: AccountTier
+    """``demo``: signed up on its own (spec §9)."""
     created_at: datetime
     last_sign_in_at: datetime | None
     has_keys: bool
@@ -143,6 +152,7 @@ def _user_out(user: User, passkeys: int, projects: int) -> dict[str, Any]:
         "email": user.email,
         "status": user.status,
         "is_superadmin": user.is_superadmin,
+        "tier": user.tier,
         "created_at": user.created_at,
         "last_sign_in_at": user.last_sign_in_at,
         "has_keys": user.x25519_public is not None,
@@ -165,6 +175,7 @@ async def list_users(
         Query(max_length=254, description="Only accounts whose email contains this text."),
     ] = None,
     status: Annotated[UserStatus | None, Query(description="Only accounts in this status.")] = None,
+    tier: Annotated[AccountTier | None, Query(description="Only accounts of this tier.")] = None,
     after: Annotated[uuid.UUID | None, Query(description="Return accounts after this ID.")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[AdminUser]:
@@ -174,6 +185,8 @@ async def list_users(
         query = query.where(User.email.contains(email.strip().lower(), autoescape=True))
     if status is not None:
         query = query.where(User.status == status)
+    if tier is not None:
+        query = query.where(User.tier == tier)
     if after is not None:
         query = query.where(User.id > after)
     return [AdminUser(**_user_out(*row)) for row in await db.execute(query)]

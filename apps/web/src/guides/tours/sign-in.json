@@ -18,6 +18,14 @@
       ]
     },
     {
+      "anchor": "sign-in-sign-up",
+      "body": [
+        {
+          "message": "guide.signIn.signUp"
+        }
+      ]
+    },
+    {
       "anchor": "sign-in-request",
       "body": [
         {

@@ -63,6 +63,8 @@ class InstanceInfo(ApiModel):
 
     project_requests: bool
     """Whether this instance takes project requests (the public form)."""
+    public_sign_up: bool = False
+    """Whether anyone may create a demo account on their own (`YGG_PUBLIC_SIGN_UP`)."""
     terms_url: str | None
     """The terms of use (`YGG_TERMS_URL`, else on the instance's landing site), or null when it
     has none."""
@@ -86,6 +88,7 @@ async def instance_info(settings: AppSettings) -> InstanceInfo:
     site = settings.site_url.rstrip("/") if settings.site_url else None
     return InstanceInfo(
         project_requests=settings.project_requests,
+        public_sign_up=settings.public_sign_up,
         # The institution's own texts, wherever it publishes them, before the landing site's.
         terms_url=settings.terms_url or (f"{site}/terms/" if site else None),
         privacy_url=settings.privacy_url or (f"{site}/privacy/" if site else None),

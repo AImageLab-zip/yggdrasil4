@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api.auth.models import User
+from ygg_api.auth.models import AccountTier, User
 from ygg_api.i18n import Locale, pick
 from ygg_api.schema import ApiModel
 
@@ -135,6 +135,8 @@ class Me(ApiModel):
     id: uuid.UUID
     email: str
     is_superadmin: bool
+    tier: AccountTier = AccountTier.STANDARD
+    """``demo``: the account signed up on its own (spec §9)."""
     passkey_required: bool
     """The session may only register a passkey: a superadmin signed in without one."""
     has_keys: bool
@@ -176,6 +178,7 @@ class Me(ApiModel):
             id=user.id,
             email=user.email,
             is_superadmin=user.is_superadmin,
+            tier=user.tier,
             passkey_required=passkey_required,
             has_keys=user.x25519_public is not None,
             key_generation=user.key_generation,

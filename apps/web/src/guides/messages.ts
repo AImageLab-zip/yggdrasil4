@@ -465,6 +465,19 @@ const pageTours = defineMessages({
     id: "guide.signIn.request",
     defaultMessage: "Lead a study and need a project? Request one.",
   },
+  "guide.signIn.signUp": {
+    id: "guide.signIn.signUp",
+    defaultMessage: "No account? Create a demo account yourself.",
+  },
+  "guide.signUp.email": {
+    id: "guide.signUp.email",
+    defaultMessage:
+      "Your email address. The browser runs a short check first, then a code is sent there.",
+  },
+  "guide.signUp.signIn": {
+    id: "guide.signUp.signIn",
+    defaultMessage: "Already have an account? Sign in instead.",
+  },
   "guide.signIn.language": {
     id: "guide.signIn.language",
     defaultMessage: "The interface language. Once you sign in, your account keeps it.",

@@ -31,6 +31,8 @@ const messages = defineMessages({
   otherEmail: { id: "signIn.otherEmail", defaultMessage: "Use a different email" },
   noProject: { id: "signIn.noProject", defaultMessage: "Need a project space?" },
   request: { id: "signIn.request", defaultMessage: "Request a project" },
+  noAccount: { id: "signIn.noAccount", defaultMessage: "No account yet?" },
+  signUp: { id: "signIn.signUp", defaultMessage: "Try the demo" },
 });
 
 const codeSentMessage = defineMessage<{ email: string }>({
@@ -56,7 +58,10 @@ export function SignInPage() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   // Installations that take no project requests hide the form (YGG_PROJECT_REQUESTS).
-  const requests = useQuery(instanceQuery).data?.projectRequests ?? false;
+  const instance = useQuery(instanceQuery).data;
+  const requests = instance?.projectRequests ?? false;
+  // Installations that take sign-ups offer them (YGG_PUBLIC_SIGN_UP).
+  const signUp = instance?.publicSignUp ?? false;
 
   const finish = async (me: Me) => {
     queryClient.setQueryData(meQuery.queryKey, me);
@@ -209,6 +214,18 @@ export function SignInPage() {
               </Form>
             )}
           </section>
+          {signUp && (
+            <p className="text-center text-sm text-fg-muted">
+              <FormattedMessage {...messages.noAccount} />{" "}
+              <Link
+                to="/sign-up"
+                className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                data-guide="sign-in-sign-up"
+              >
+                <FormattedMessage {...messages.signUp} />
+              </Link>
+            </p>
+          )}
           {requests && (
             <p className="text-center text-sm text-fg-muted">
               <FormattedMessage {...messages.noProject} />{" "}

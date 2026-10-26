@@ -775,6 +775,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/sign-up/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign Up Challenge
+         * @description A proof-of-work challenge to solve before asking for a sign-up code.
+         */
+        get: operations["auth_sign_up_challenge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/export-worker": {
         parameters: {
             query?: never;
@@ -3622,6 +3642,11 @@ export interface components {
              */
             institution: string;
         };
+        /**
+         * AccountTier
+         * @enum {string}
+         */
+        AccountTier: "standard" | "demo";
         /** ActiveUsers */
         ActiveUsers: {
             /**
@@ -4151,6 +4176,8 @@ export interface components {
              * @description The latest research-use terms version the account accepted.
              */
             termsVersion?: string | null;
+            /** @description ``demo``: signed up on its own (spec §9). */
+            tier: components["schemas"]["AccountTier"];
         };
         /** AdminUserDetail */
         AdminUserDetail: {
@@ -4213,6 +4240,8 @@ export interface components {
              * @description The latest research-use terms version the account accepted.
              */
             termsVersion?: string | null;
+            /** @description ``demo``: signed up on its own (spec §9). */
+            tier: components["schemas"]["AccountTier"];
         };
         /** Admission */
         Admission: {
@@ -6383,6 +6412,12 @@ export interface components {
              */
             projectRequests: boolean;
             /**
+             * Publicsignup
+             * @description Whether anyone may create a demo account on their own (`YGG_PUBLIC_SIGN_UP`).
+             * @default false
+             */
+            publicSignUp: boolean;
+            /**
              * Siteurl
              * @description The landing site and its documentation (`YGG_SITE_URL`, without a trailing slash), or null
              *     when the instance has none: the app links help pages there.
@@ -7200,6 +7235,11 @@ export interface components {
              * @default 2026-10-draft
              */
             termsVersion: string;
+            /**
+             * @description ``demo``: the account signed up on its own (spec §9).
+             * @default standard
+             */
+            tier: components["schemas"]["AccountTier"];
         };
         /** MemberFlags */
         MemberFlags: {
@@ -7461,7 +7501,7 @@ export interface components {
          * OtpPurpose
          * @enum {string}
          */
-        OtpPurpose: "sign-in" | "verify-email";
+        OtpPurpose: "sign-in" | "verify-email" | "sign-up";
         /** OtpRequest */
         OtpRequest: {
             /** Email */
@@ -7471,6 +7511,8 @@ export interface components {
              * @description The page's language: the code email uses it unless the account chose one.
              */
             locale?: ("en" | "it") | null;
+            /** @description Purpose ``sign-up`` only, and required there: a solved ``GET /v1/auth/sign-up/challenge``. */
+            proof?: components["schemas"]["SignUpProof"] | null;
             purpose: components["schemas"]["OtpPurpose"];
         };
         /** OtpVerify */
@@ -9140,6 +9182,42 @@ export interface components {
          * @enum {string}
          */
         SignInMethod: "otp" | "passkey";
+        /**
+         * SignUpChallenge
+         * @description A proof-of-work challenge: find ``number`` ≤ ``maxNumber`` with
+         *     hex(SHA-256(salt ‖ number)) = ``challenge``.
+         */
+        SignUpChallenge: {
+            /**
+             * Algorithm
+             * @default SHA-256
+             * @constant
+             */
+            algorithm: "SHA-256";
+            /** Challenge */
+            challenge: string;
+            /** Maxnumber */
+            maxNumber: number;
+            /** Salt */
+            salt: string;
+            /**
+             * Signature
+             * @description The server's HMAC of ``challenge``: send it back with the solution.
+             */
+            signature: string;
+        };
+        /**
+         * SignUpProof
+         * @description A solved ``SignUpChallenge``.
+         */
+        SignUpProof: {
+            /** Number */
+            number: number;
+            /** Salt */
+            salt: string;
+            /** Signature */
+            signature: string;
+        };
         /** SignedInResult */
         SignedInResult: {
             /**
@@ -9242,6 +9320,21 @@ export interface components {
              * @description The statement's exact bytes.
              */
             statement: string;
+        };
+        /** SignedUpResult */
+        SignedUpResult: {
+            /**
+             * Created
+             * @description A demo account was created; false when the address already had an account, now signed
+             *     in.
+             */
+            created: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            purpose: "sign-up";
+            user: components["schemas"]["Me"];
         };
         /** SiteIn */
         SiteIn: {
@@ -11305,6 +11398,8 @@ export interface operations {
                 email?: string | null;
                 /** @description Only accounts in this status. */
                 status?: components["schemas"]["UserStatus"] | null;
+                /** @description Only accounts of this tier. */
+                tier?: components["schemas"]["AccountTier"] | null;
                 /** @description Return accounts after this ID. */
                 after?: string | null;
                 limit?: number;
@@ -11648,7 +11743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SignedInResult"] | components["schemas"]["EmailVerifiedResult"];
+                    "application/json": components["schemas"]["SignedInResult"] | components["schemas"]["SignedUpResult"] | components["schemas"]["EmailVerifiedResult"];
                 };
             };
             /** @description Client error */
@@ -11766,6 +11861,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    auth_sign_up_challenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignUpChallenge"];
+                };
             };
             /** @description Client error */
             "4XX": {

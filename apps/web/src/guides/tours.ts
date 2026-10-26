@@ -40,6 +40,7 @@ import setupStructure from "./tours/setup.structure.json";
 import setupTasks from "./tours/setup.tasks.json";
 import setupFirst from "./tours/setup-first.json";
 import signIn from "./tours/sign-in.json";
+import signUp from "./tours/sign-up.json";
 import snapshots from "./tours/snapshots.json";
 import statistics from "./tours/statistics.json";
 import unlock from "./tours/unlock.json";
@@ -91,6 +92,7 @@ export const TOURS = {
   "setup.structure": setupStructure as Tour,
   "setup.tasks": setupTasks as Tour,
   "sign-in": signIn as Tour,
+  "sign-up": signUp as Tour,
   snapshots: snapshots as Tour,
   statistics: statistics as Tour,
   archive: archive as Tour,

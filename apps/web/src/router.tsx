@@ -79,6 +79,16 @@ const signInRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "SignInPage"),
 });
 
+/** Public sign-up of demo accounts (spec §9), when the instance takes them. */
+const signUpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "sign-up",
+  beforeLoad: async ({ context }) => {
+    if (await context.queryClient.ensureQueryData(meQuery)) throw redirect({ href: "/" });
+  },
+  component: lazyRouteComponent(() => import("./pages/SignUp.tsx"), "SignUpPage"),
+});
+
 /**
  * The public "Request a project" form (spec §16): outside the signed-in guard, for people who may
  * have no account yet (architecture §15, deviation 6).
@@ -350,6 +360,7 @@ const adminPluginsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
+  signUpRoute,
   requestRoute,
   downloadRoute,
   appRoute.addChildren([

@@ -61,6 +61,7 @@ const MANIFEST = JSON.stringify({
 /** Every path of `src/router.tsx`, as declared there. */
 const ROUTES = [
   "sign-in",
+  "sign-up",
   "request",
   "download",
   "/",
@@ -133,6 +134,7 @@ for (const language of LANGUAGES) {
       await visit(page, "/sign-in", page.getByRole("heading", { name: t("signIn.title") }));
       await expect(page.locator("html")).toHaveAttribute("lang", language);
       await visit(page, "/request", page.getByRole("heading", { name: t("request.title") }));
+      await visit(page, "/sign-up", page.getByRole("heading", { name: t("signUp.title") }));
       // An export link's page, for a link that is not known (export.spec.ts follows real ones).
       await visit(
         page,

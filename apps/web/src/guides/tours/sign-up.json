@@ -1,0 +1,29 @@
+{
+  "id": "sign-up",
+  "steps": [
+    {
+      "anchor": "sign-up-email",
+      "body": [
+        {
+          "message": "guide.signUp.email"
+        }
+      ]
+    },
+    {
+      "anchor": "sign-up-sign-in",
+      "body": [
+        {
+          "message": "guide.signUp.signIn"
+        }
+      ]
+    },
+    {
+      "anchor": "sign-up-language",
+      "body": [
+        {
+          "message": "guide.signIn.language"
+        }
+      ]
+    }
+  ]
+}

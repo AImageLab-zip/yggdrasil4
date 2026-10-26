@@ -41,6 +41,7 @@ function withInstance(institutionName: string | null): QueryClient {
   const client = new QueryClient();
   client.setQueryData(instanceQuery.queryKey, {
     projectRequests: true,
+    publicSignUp: false,
     termsUrl: null,
     privacyUrl: null,
     institutionName,

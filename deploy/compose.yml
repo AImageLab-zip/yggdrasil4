@@ -47,6 +47,10 @@ x-api-env: &api-env
   YGG_SMTP_USERNAME: ${YGG_SMTP_USERNAME:-}
   YGG_SMTP_FROM: ${YGG_SMTP_FROM:?set YGG_SMTP_FROM in deploy/.env}
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
+  # Public sign-up of demo accounts (off unless set), and its daily limits.
+  YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
+  YGG_SIGN_UP_PER_IP: ${YGG_SIGN_UP_PER_IP:-}
+  YGG_SIGN_UP_PER_DAY: ${YGG_SIGN_UP_PER_DAY:-}
   # The institution the app and emails name.
   YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
   # The language of emails to people who chose none.
@@ -119,6 +123,8 @@ services:
         YGG_PRIVACY_EMAIL_PROVIDER_IT: ${YGG_PRIVACY_EMAIL_PROVIDER_IT:-}
         # The institution the landing page names, as the API's setting.
         YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
+        # "Try the demo" on the landing page, as the API's setting.
+        YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
     environment:
       YGG_APP_URL: ${YGG_APP_URL}
       YGG_S3_URL: ${YGG_S3_URL}

@@ -14,9 +14,11 @@ from ygg_api.auth.models import (
     OtpGuard,
     RateLimitCounter,
     Session,
+    SpentProof,
     WebAuthnChallenge,
 )
 from ygg_api.auth.sessions import now
+from ygg_api.auth.signup import DAY_SECONDS
 from ygg_api.settings import get_settings
 
 # Revoked and expired sessions stay listed nowhere, but are kept a while for investigations.
@@ -29,7 +31,7 @@ logger = logging.getLogger(__name__)
 @jobs.app.task(name="auth.cleanup", queueing_lock="auth.cleanup")
 async def cleanup(timestamp: int) -> None:
     """Delete expired codes, past days' failure counts, ceremonies, rate-limit windows, access
-    tokens and old sessions."""
+    tokens, spent sign-up proofs and old sessions."""
     del timestamp  # the scheduled time; cleanup is relative to now
     settings = get_settings()
     current = now()
@@ -46,10 +48,12 @@ async def cleanup(timestamp: int) -> None:
         "webauthn_challenges": delete(WebAuthnChallenge).where(
             WebAuthnChallenge.expires_at < current
         ),
+        # The longest window is the sign-up limits' day.
         "rate_limit_counters": delete(RateLimitCounter).where(
             RateLimitCounter.window_start
-            < current - timedelta(seconds=settings.rate_limit_window_seconds)
+            < current - timedelta(seconds=max(settings.rate_limit_window_seconds, DAY_SECONDS))
         ),
+        "spent_proofs": delete(SpentProof).where(SpentProof.expires_at < current),
         "access_tokens": delete(AccessToken).where(AccessToken.expires_at < current),
         "device_approvals": delete(DeviceApproval).where(DeviceApproval.expires_at < current),
         "sessions": delete(Session).where(

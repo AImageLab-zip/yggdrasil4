@@ -37,6 +37,7 @@ const messages = defineMessages({
   never: { id: "admin.users.never", defaultMessage: "Never" },
   noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set" },
   superadmin: { id: "admin.users.superadmin", defaultMessage: "Superadmin" },
+  demo: { id: "admin.users.demo", defaultMessage: "Demo" },
   none: { id: "admin.users.none", defaultMessage: "No accounts match." },
   more: { id: "admin.users.more", defaultMessage: "Load more" },
 });
@@ -67,6 +68,15 @@ export function SuperadminBadge() {
     <Badge tone="ash">
       <ShieldCheck aria-hidden />
       <FormattedMessage {...messages.superadmin} />
+    </Badge>
+  );
+}
+
+/** An account that signed up on its own (spec §9). */
+export function DemoBadge() {
+  return (
+    <Badge tone="ash">
+      <FormattedMessage {...messages.demo} />
     </Badge>
   );
 }
@@ -166,6 +176,7 @@ export function AdminUsersPage() {
                         {user.email}
                       </Link>
                       {user.isSuperadmin && <SuperadminBadge />}
+                      {user.tier === "demo" && <DemoBadge />}
                     </div>
                   </Cell>
                   <Cell>

@@ -17,6 +17,10 @@ Abuse resistance (review findings M9 and L2):
   ``otp_failure_max_delay_seconds``. Passkey sign-in is unaffected. Addresses are counted by
   their mailbox (``mailbox_key``: subaddresses count as their base address).
 
+Purpose ``sign-up`` (``auth.signup``) needs a solved proof of work per code request and, like
+``verify-email``, mails addresses without an account; its code creates a demo account, or signs
+in to the address's account.
+
 Purpose ``verify-email`` proves control of an address that may have no account (project
 requests): a correct code yields a single-use verification token, redeemed with
 ``redeem_email_verification``.
@@ -45,7 +49,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import jobs, mail
-from ygg_api.auth import ratelimit
+from ygg_api.auth import ratelimit, signup
 from ygg_api.auth.models import (
     OtpChallenge,
     OtpGuard,
@@ -116,6 +120,10 @@ TEXTS = catalog(
             "sign-in.intro": "Your sign-in code is",
             "sign-in.outro": "It expires in {minutes} minutes. If you did not try to sign in, "
             "ignore this email.",
+            "sign-up.subject": "Yggdrasil sign-up code",
+            "sign-up.intro": "Your code to sign up to Yggdrasil is",
+            "sign-up.outro": "It expires in {minutes} minutes. If you already have an account, "
+            "the code signs you in to it. If you did not try to sign up, ignore this email.",
             "verify-email.subject": "Yggdrasil verification code",
             "verify-email.intro": "Your email verification code is",
             "verify-email.outro": "It expires in {minutes} minutes. If you did not try to verify "
@@ -126,6 +134,10 @@ TEXTS = catalog(
             "sign-in.intro": "Il tuo codice di accesso è",
             "sign-in.outro": "Scade tra {minutes} minuti. Se non hai provato ad accedere, ignora "
             "questa email.",
+            "sign-up.subject": "Codice di registrazione a Yggdrasil",
+            "sign-up.intro": "Il tuo codice per registrarti a Yggdrasil è",
+            "sign-up.outro": "Scade tra {minutes} minuti. Se hai già un account, il codice ti fa "
+            "accedere a quello. Se non hai provato a registrarti, ignora questa email.",
             "verify-email.subject": "Codice di verifica Yggdrasil",
             "verify-email.intro": "Il tuo codice di verifica dell'indirizzo email è",
             "verify-email.outro": "Scade tra {minutes} minuti. Se non hai provato a verificare "
@@ -170,6 +182,8 @@ class OtpRequest(ApiModel):
     purpose: OtpPurpose
     locale: Locale | None = None
     """The page's language: the code email uses it unless the account chose one."""
+    proof: signup.SignUpProof | None = None
+    """Purpose ``sign-up`` only, and required there: a solved ``GET /v1/auth/sign-up/challenge``."""
 
 
 Code = Annotated[str, StringConstraints(pattern=rf"^[0-9]{{{CODE_DIGITS}}}$")]
@@ -186,6 +200,14 @@ class SignedInResult(ApiModel):
     user: Me
 
 
+class SignedUpResult(ApiModel):
+    purpose: Literal["sign-up"]
+    user: Me
+    created: bool
+    """A demo account was created; false when the address already had an account, now signed
+    in."""
+
+
 class EmailVerifiedResult(ApiModel):
     purpose: Literal["verify-email"]
     verification_token: str
@@ -193,7 +215,9 @@ class EmailVerifiedResult(ApiModel):
     expires_at: datetime
 
 
-OtpResult = Annotated[SignedInResult | EmailVerifiedResult, Field(discriminator="purpose")]
+OtpResult = Annotated[
+    SignedInResult | SignedUpResult | EmailVerifiedResult, Field(discriminator="purpose")
+]
 
 
 def require_requests_open(settings: Settings) -> None:
@@ -210,6 +234,9 @@ async def request_code(
     if body.purpose is OtpPurpose.VERIFY_EMAIL:
         # Addresses are verified only for project requests.
         require_requests_open(settings)
+    if body.purpose is OtpPurpose.SIGN_UP:
+        signup.require_open(settings)
+        await signup.spend_proof(db, settings, body.proof)
     network = client_network(request)
     mailbox = mailbox_key(body.email)
     await ratelimit.hit(db, settings, "otp-request-ip", network, settings.auth_requests_per_ip)
@@ -322,12 +349,18 @@ async def verify_code(
         )
 
     user = await db.scalar(select(User).where(User.email == body.email))
+    created = False
+    if user is None and body.purpose is OtpPurpose.SIGN_UP:
+        user = await signup.create_demo_account(db, request, settings, body.email)
+        created = True
     refusal = await _sign_in_refusal(db, user)
     if refusal is not None or user is None:
         await db.commit()  # the code is spent either way
         raise refusal or _invalid_code()
     me = await start_session(db, request, response, user, SignInMethod.OTP, settings)
     await db.commit()
+    if body.purpose is OtpPurpose.SIGN_UP:
+        return SignedUpResult(purpose="sign-up", user=me, created=created)
     return SignedInResult(purpose="sign-in", user=me)
 
 

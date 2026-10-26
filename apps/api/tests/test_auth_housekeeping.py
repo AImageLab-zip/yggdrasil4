@@ -13,6 +13,7 @@ from ygg_api.auth.models import (
     RateLimitCounter,
     Session,
     SignInMethod,
+    SpentProof,
 )
 
 
@@ -57,6 +58,10 @@ async def test_cleanup_removes_only_expired_state(
                 challenge(recent, grant_expires_at=future),
                 RateLimitCounter(bucket=b"b", window_start=now, count=1),
                 RateLimitCounter(bucket=b"b", window_start=old, count=1),
+                # A daily sign-up window lasts past the hourly ones.
+                RateLimitCounter(bucket=b"day", window_start=now - timedelta(hours=5), count=1),
+                SpentProof(digest=b"live", expires_at=future),
+                SpentProof(digest=b"expired", expires_at=recent),
             ]
         )
         await db.commit()
@@ -68,7 +73,9 @@ async def test_cleanup_removes_only_expired_state(
         tokens = set(await db.scalars(select(AccessToken.token_hash)))
         challenges = await db.scalar(select(func.count()).select_from(OtpChallenge))
         windows = await db.scalar(select(func.count()).select_from(RateLimitCounter))
+        proofs = set(await db.scalars(select(SpentProof.digest)))
     assert sessions == {live.id, revoked_recently.id}
     assert tokens == {b"live"}
     assert challenges == 2
-    assert windows == 1
+    assert windows == 2
+    assert proofs == {b"live"}

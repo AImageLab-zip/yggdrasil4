@@ -42,6 +42,16 @@ class SlotKind(StrEnum):
 class OtpPurpose(StrEnum):
     SIGN_IN = "sign-in"
     VERIFY_EMAIL = "verify-email"
+    SIGN_UP = "sign-up"
+    """Public sign-up (``auth.signup``): the code creates a demo account, or signs in to the
+    address's account if it has one."""
+
+
+class AccountTier(StrEnum):
+    STANDARD = "standard"
+    """Created by an invitation, a project request, an operator or the seed."""
+    DEMO = "demo"
+    """Signed up on its own through the public sign-up (``YGG_PUBLIC_SIGN_UP``)."""
 
 
 class SignInMethod(StrEnum):
@@ -62,6 +72,7 @@ class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
     __table_args__ = (
         one_of("status", UserStatus),
+        one_of("tier", AccountTier),
         CheckConstraint(
             "affiliation IN ('research', 'company', 'student', 'clinical')", name="affiliation"
         ),
@@ -76,6 +87,12 @@ class User(IdMixin, TimestampMixin, Base):
     """Normalized (trimmed, lowercase)."""
     status: Mapped[UserStatus] = mapped_column(enum_column(UserStatus), default=UserStatus.ACTIVE)
     is_superadmin: Mapped[bool] = mapped_column(default=False)
+    tier: Mapped[AccountTier] = mapped_column(
+        enum_column(AccountTier),
+        server_default=AccountTier.STANDARD.value,
+        default=AccountTier.STANDARD,
+    )
+    """How the account came to be: ``demo`` when it signed up on its own (spec §9)."""
     last_sign_in_at: Mapped[datetime | None] = _ts(nullable=True)
 
     # Public identity (specs/ygg1 §10) and key bundle (§11): all null until the client sets them.
@@ -247,6 +264,19 @@ class OtpGuard(Base):
     """Failed verifications on ``day``."""
     next_at: Mapped[datetime | None] = _ts(nullable=True)
     """No code for the address is checked before this time."""
+
+
+class SpentProof(Base):
+    """A sign-up proof of work already used (``auth.signup``): each solves one code request.
+
+    Kept until its challenge expires, after which the challenge is refused anyway.
+    """
+
+    __tablename__ = "spent_proofs"
+
+    digest: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    """SHA-256 of the challenge's salt."""
+    expires_at: Mapped[datetime] = _ts()
 
 
 class RateLimitCounter(Base):

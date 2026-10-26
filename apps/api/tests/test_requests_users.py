@@ -220,6 +220,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     info = await client.get("/v1/instance")
     assert info.json() == {
         "projectRequests": True,
+        "publicSignUp": False,
         "termsUrl": None,
         "privacyUrl": None,
         "institutionName": None,
@@ -233,6 +234,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     try:
         assert (await client.get("/v1/instance")).json() == {
             "projectRequests": False,
+            "publicSignUp": False,
             "termsUrl": None,
             "privacyUrl": None,
             "institutionName": None,
@@ -495,6 +497,7 @@ async def test_users_are_searched_by_email(superadmin: httpx2.AsyncClient, sign_
         "email": f"ana.{tag}@example.org",
         "status": "active",
         "isSuperadmin": False,
+        "tier": "standard",
         "createdAt": None,
         "lastSignInAt": None,
         "hasKeys": False,

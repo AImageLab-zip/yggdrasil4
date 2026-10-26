@@ -15,6 +15,8 @@
  *   operator's details.
  * - `YGG_INSTITUTION_NAME`: the institution that runs this installation, as the web app names it
  *   (spec §16). The landing page's hero names it; unset, it names no institution.
+ * - `YGG_PUBLIC_SIGN_UP`: the API's setting of the same name. True, the hero offers "Try the demo",
+ *   which opens the web app's `/sign-up` route; unset, it does not.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
  *   with a "DRAFT, pending review" banner; set, every operator setting is required.
  * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's
@@ -40,6 +42,11 @@ export const securityContact = url("YGG_SECURITY_CONTACT", `${sourceUrl}/securit
 
 /** The public request form of the web app (spec §16; architecture §15, deviation 6). */
 export const requestUrl = `${appUrl}/request`;
+
+/** The web app's public sign-up, when the build says the API takes sign-ups (spec §9). */
+export const signUpUrl = /^(true|1|yes|on)$/i.test(process.env.YGG_PUBLIC_SIGN_UP?.trim() ?? "")
+  ? `${appUrl}/sign-up`
+  : undefined;
 
 /** A file or directory of the repository, on the source host, at the default branch. */
 export const sourceFile = (path: string): string =>

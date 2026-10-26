@@ -136,6 +136,7 @@ GATES: dict[str, GateSpec] = {
     "auth_logout": Gate.PUBLIC,
     "auth_request_code": Gate.PUBLIC,
     "auth_verify_code": Gate.PUBLIC,
+    "auth_sign_up_challenge": Gate.PUBLIC,
     "auth_start_passkey_sign_in": Gate.PUBLIC,
     "auth_finish_passkey_sign_in": Gate.PUBLIC,
     "auth_refresh": Gate.REFRESH,

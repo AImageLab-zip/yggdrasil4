@@ -411,6 +411,31 @@ class Settings(BaseSettings):
     project_requests_per_email: int = Field(
         3, ge=1, description="Project requests one verified address may submit per window."
     )
+    public_sign_up: bool = Field(
+        False,
+        description="Whether anyone may create a demo account on their own (spec §9): an email "
+        "code, a proof of work the browser solves, then the profile and research-use terms. Off "
+        'by default; the landing page shows "Try the demo" only when its build sets the same '
+        "variable.",
+    )
+    sign_up_per_ip: int = Field(
+        3,
+        ge=1,
+        description="Demo accounts one client (IPv4 address or IPv6 /64) may create per UTC day.",
+    )
+    sign_up_per_day: int = Field(
+        100,
+        ge=1,
+        description="Demo accounts the whole instance may create per UTC day; past it, sign-up "
+        "answers 429 until the next day.",
+    )
+    sign_up_proof_difficulty: int = Field(
+        100_000,
+        ge=1,
+        le=100_000_000,
+        description="The proof of work's search space before a sign-up code is sent: the "
+        "browser tries on average half this many SHA-256 hashes (about a second at 100000).",
+    )
     access_token_ttl_seconds: int = Field(600, ge=30, description="Lifetime of an access token.")
     session_idle_ttl_seconds: int = Field(
         1209600,

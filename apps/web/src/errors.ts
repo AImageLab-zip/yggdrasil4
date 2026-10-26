@@ -111,6 +111,14 @@ const messages = defineMessages({
     id: "errors.requestsClosed",
     defaultMessage: "This instance does not take project requests.",
   },
+  signUpClosed: {
+    id: "errors.signUpClosed",
+    defaultMessage: "This instance does not take sign-ups.",
+  },
+  proofInvalid: {
+    id: "errors.proofInvalid",
+    defaultMessage: "The browser check expired or failed. Send the code again.",
+  },
   slugTaken: { id: "errors.slugTaken", defaultMessage: "Another project uses this slug." },
   termsOutdated: {
     id: "errors.termsOutdated",
@@ -226,6 +234,10 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.verificationInvalid);
       case "requests-closed":
         return intl.formatMessage(messages.requestsClosed);
+      case "sign-up-closed":
+        return intl.formatMessage(messages.signUpClosed);
+      case "proof-invalid":
+        return intl.formatMessage(messages.proofInvalid);
       case "slug-taken":
         return intl.formatMessage(messages.slugTaken);
       case "terms-outdated":

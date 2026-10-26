@@ -46,6 +46,11 @@ export const apiEnv: Record<string, string> = {
   YGG_OTP_REQUESTS_PER_EMAIL_TOTAL: "100000",
   // Requests are submitted from 127.0.0.1 by many tests and runs.
   YGG_PROJECT_REQUESTS_PER_IP: "100000",
+  // Public sign-up on (signup.spec.ts), from 127.0.0.1 by many runs, with a quick proof of work.
+  YGG_PUBLIC_SIGN_UP: "true",
+  YGG_SIGN_UP_PER_IP: "100000",
+  YGG_SIGN_UP_PER_DAY: "100000",
+  YGG_SIGN_UP_PROOF_DIFFICULTY: "5000",
   YGG_LOG_LEVEL: "WARNING",
   YGG_SITE_URL: SITE_URL,
   // The institution the app names in its header and on catalog badges.

@@ -47,7 +47,7 @@ import {
 } from "./data.ts";
 import { formatWhen } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
-import { KeysText, SuperadminBadge, UserStatusBadge } from "./UsersPage.tsx";
+import { DemoBadge, KeysText, SuperadminBadge, UserStatusBadge } from "./UsersPage.tsx";
 
 const termsAccepted = defineMessage<{ version: string; when: string }>({
   id: "admin.user.termsAccepted",
@@ -683,6 +683,7 @@ export function AdminUserPage() {
         <h2 className="text-xl font-semibold break-all">{user.email}</h2>
         <UserStatusBadge status={user.status} />
         {user.isSuperadmin && <SuperadminBadge />}
+        {user.tier === "demo" && <DemoBadge />}
       </header>
       <dl
         aria-label={intl.formatMessage(messages.facts)}

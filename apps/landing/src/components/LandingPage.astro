@@ -10,7 +10,14 @@ import citation from "../../../../CITATION.cff?raw";
 import heroMp4 from "../assets/screenshots/hero.mp4?url";
 import heroWebm from "../assets/screenshots/hero.webm?url";
 import heroPoster from "../assets/screenshots/hero.webp";
-import { appUrl, institutionName, requestUrl, sourceFile, sourceUrl } from "../config.ts";
+import {
+  appUrl,
+  institutionName,
+  requestUrl,
+  signUpUrl,
+  sourceFile,
+  sourceUrl,
+} from "../config.ts";
 import { donate, funders, lab, partners, sponsors, team } from "../data/people.ts";
 import { type Lang, localePath, t } from "../i18n.ts";
 import Landing from "../layouts/Landing.astro";
@@ -65,6 +72,7 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
         </p>
         <div class="flex flex-wrap items-center gap-3">
           <a href={requestUrl} class={primaryButton}>{m.hero.request}</a>
+          {signUpUrl && <a href={signUpUrl} class={secondaryButton}>{m.hero.tryDemo}</a>}
           <a href={appUrl} class={secondaryButton}>{m.hero.signIn}</a>
           <a href={path("/docs/install/")} class:list={[linkClass, "ms-2"]}>{m.hero.selfHost}</a>
         </div>

@@ -38,6 +38,14 @@
         "title": "AccountProfile",
         "type": "object"
       },
+      "AccountTier": {
+        "enum": [
+          "standard",
+          "demo"
+        ],
+        "title": "AccountTier",
+        "type": "string"
+      },
       "ActiveUsers": {
         "additionalProperties": false,
         "properties": {
@@ -1150,6 +1158,10 @@
             ],
             "description": "The latest research-use terms version the account accepted.",
             "title": "Termsversion"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/AccountTier",
+            "description": "``demo``: signed up on its own (spec \u00a79)."
           }
         },
         "required": [
@@ -1157,6 +1169,7 @@
           "email",
           "status",
           "isSuperadmin",
+          "tier",
           "createdAt",
           "lastSignInAt",
           "hasKeys",
@@ -1299,6 +1312,10 @@
             ],
             "description": "The latest research-use terms version the account accepted.",
             "title": "Termsversion"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/AccountTier",
+            "description": "``demo``: signed up on its own (spec \u00a79)."
           }
         },
         "required": [
@@ -1306,6 +1323,7 @@
           "email",
           "status",
           "isSuperadmin",
+          "tier",
           "createdAt",
           "lastSignInAt",
           "hasKeys",
@@ -5854,6 +5872,12 @@
             "title": "Projectrequests",
             "type": "boolean"
           },
+          "publicSignUp": {
+            "default": false,
+            "description": "Whether anyone may create a demo account on their own (`YGG_PUBLIC_SIGN_UP`).",
+            "title": "Publicsignup",
+            "type": "boolean"
+          },
           "siteUrl": {
             "anyOf": [
               {
@@ -7330,6 +7354,11 @@
             "description": "The research-use terms in force.",
             "title": "Termsversion",
             "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/AccountTier",
+            "default": "standard",
+            "description": "``demo``: the account signed up on its own (spec \u00a79)."
           }
         },
         "required": [
@@ -7891,7 +7920,8 @@
       "OtpPurpose": {
         "enum": [
           "sign-in",
-          "verify-email"
+          "verify-email",
+          "sign-up"
         ],
         "title": "OtpPurpose",
         "type": "string"
@@ -7918,6 +7948,17 @@
             ],
             "description": "The page's language: the code email uses it unless the account chose one.",
             "title": "Locale"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignUpProof"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Purpose ``sign-up`` only, and required there: a solved ``GET /v1/auth/sign-up/challenge``."
           },
           "purpose": {
             "$ref": "#/components/schemas/OtpPurpose"
@@ -11242,6 +11283,72 @@
         "title": "SignInMethod",
         "type": "string"
       },
+      "SignUpChallenge": {
+        "additionalProperties": false,
+        "description": "A proof-of-work challenge: find ``number`` \u2264 ``maxNumber`` with\nhex(SHA-256(salt \u2016 number)) = ``challenge``.",
+        "properties": {
+          "algorithm": {
+            "const": "SHA-256",
+            "default": "SHA-256",
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "maxNumber": {
+            "title": "Maxnumber",
+            "type": "integer"
+          },
+          "salt": {
+            "title": "Salt",
+            "type": "string"
+          },
+          "signature": {
+            "description": "The server's HMAC of ``challenge``: send it back with the solution.",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "salt",
+          "maxNumber",
+          "signature"
+        ],
+        "title": "SignUpChallenge",
+        "type": "object"
+      },
+      "SignUpProof": {
+        "additionalProperties": false,
+        "description": "A solved ``SignUpChallenge``.",
+        "properties": {
+          "number": {
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "salt": {
+            "pattern": "^[0-9a-f]{24}\\.[0-9]{1,12}$",
+            "title": "Salt",
+            "type": "string"
+          },
+          "signature": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "salt",
+          "number",
+          "signature"
+        ],
+        "title": "SignUpProof",
+        "type": "object"
+      },
       "SignedInResult": {
         "additionalProperties": false,
         "properties": {
@@ -11429,6 +11536,31 @@
           "signature"
         ],
         "title": "SignedStatement",
+        "type": "object"
+      },
+      "SignedUpResult": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "description": "A demo account was created; false when the address already had an account, now signed\nin.",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "purpose": {
+            "const": "sign-up",
+            "title": "Purpose",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        },
+        "required": [
+          "purpose",
+          "user",
+          "created"
+        ],
+        "title": "SignedUpResult",
         "type": "object"
       },
       "SiteIn": {
@@ -15092,6 +15224,24 @@
             }
           },
           {
+            "description": "Only accounts of this tier.",
+            "in": "query",
+            "name": "tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AccountTier"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only accounts of this tier.",
+              "title": "Tier"
+            }
+          },
+          {
             "description": "Return accounts after this ID.",
             "in": "query",
             "name": "after",
@@ -15574,6 +15724,7 @@
                   "discriminator": {
                     "mapping": {
                       "sign-in": "#/components/schemas/SignedInResult",
+                      "sign-up": "#/components/schemas/SignedUpResult",
                       "verify-email": "#/components/schemas/EmailVerifiedResult"
                     },
                     "propertyName": "purpose"
@@ -15581,6 +15732,9 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/SignedInResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignedUpResult"
                     },
                     {
                       "$ref": "#/components/schemas/EmailVerifiedResult"
@@ -15743,6 +15897,48 @@
           }
         },
         "summary": "Refresh",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/sign-up/challenge": {
+      "get": {
+        "description": "A proof-of-work challenge to solve before asking for a sign-up code.",
+        "operationId": "auth_sign_up_challenge",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignUpChallenge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Sign Up Challenge",
         "tags": [
           "auth"
         ]
