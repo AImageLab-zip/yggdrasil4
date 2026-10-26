@@ -369,6 +369,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/project-requests/{request_id}/llm/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Summarize Request
+         * @description A summary of a project request by the LLM assistant, for the superadmin deciding on it.
+         *     The provider gets the request's project fields, never the requester's name, address or
+         *     institution; the summary is not stored.
+         */
+        post: operations["admin_summarize_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -931,6 +953,27 @@ export interface paths {
         get: operations["llm_get_assistant"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Help Turn
+         * @description One turn of in-app help: the model answers from the documentation, which the browser
+         *     reads for it. Not for demo accounts, which anyone can create. Never send patient data.
+         */
+        post: operations["llm_help_turn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2949,6 +2992,69 @@ export interface paths {
          *     Never send patient data: the text goes to the provider `GET /v1/llm` names.
          */
         post: operations["llm_describe_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/llm/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit Turn
+         * @description One turn of "Change by instruction": the model changes the manifest draft as the admin
+         *     asks, with the same tools as "Describe your project". Never send patient data.
+         */
+        post: operations["llm_edit_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/llm/polish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Polish Turn
+         * @description One turn of polishing the statistics page's methods paragraph (aggregates only): the
+         *     model answers with the paragraph.
+         */
+        post: operations["llm_polish_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/llm/texts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Texts Turn
+         * @description One turn of drafting missing guidelines or translating the manifest's texts: the model
+         *     answers with a `write_texts` call. Never send patient data.
+         */
+        post: operations["llm_texts_turn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5278,6 +5384,21 @@ export interface components {
             /** @description For full-project access: the processor's newest epoch key wrap and the chain. */
             wrap?: components["schemas"]["EpochWrap"] | null;
         };
+        /**
+         * Conversation
+         * @description The conversation so far, ending with the user's message or the tools' results.
+         */
+        Conversation: {
+            /**
+             * Locale
+             * @description The language the model writes in (names, summaries, answers).
+             * @default en
+             * @enum {string}
+             */
+            locale: "en" | "it";
+            /** Messages */
+            messages: components["schemas"]["ConversationMessage"][];
+        };
         /** ConversationMessage */
         ConversationMessage: {
             /**
@@ -5424,21 +5545,6 @@ export interface components {
              * @description The series it derives from: one of the job's targets or inside one.
              */
             source: string;
-        };
-        /**
-         * DescribeTurn
-         * @description The conversation so far, ending with the admin's message or the tools' results.
-         */
-        DescribeTurn: {
-            /**
-             * Locale
-             * @description The language the model writes names and its summary in.
-             * @default en
-             * @enum {string}
-             */
-            locale: "en" | "it";
-            /** Messages */
-            messages: components["schemas"]["ConversationMessage"][];
         };
         /** DescriptorRef */
         DescriptorRef: {
@@ -8935,6 +9041,20 @@ export interface components {
          * @enum {string}
          */
         RequestStatus: "pending" | "details-requested" | "approved" | "declined";
+        /** RequestSummary */
+        RequestSummary: {
+            /**
+             * Stop
+             * @enum {string}
+             */
+            stop: "end" | "max-tokens" | "refusal";
+            /**
+             * Text
+             * @description The model's summary; empty when it wrote none.
+             */
+            text: string;
+            usage: components["schemas"]["Usage"];
+        };
         /** ResultAnnotation */
         ResultAnnotation: {
             /**
@@ -10225,6 +10345,25 @@ export interface components {
              */
             type: "text";
         };
+        /** TextsConversation */
+        TextsConversation: {
+            /**
+             * Kind
+             * @description `guidelines`: draft the guidelines the fields lack; `translate`: translate the fields'
+             *     texts into `locale`.
+             * @enum {string}
+             */
+            kind: "guidelines" | "translate";
+            /**
+             * Locale
+             * @description The language the model writes in (names, summaries, answers).
+             * @default en
+             * @enum {string}
+             */
+            locale: "en" | "it";
+            /** Messages */
+            messages: components["schemas"]["ConversationMessage"][];
+        };
         /** TokenResponse */
         TokenResponse: {
             /**
@@ -11356,6 +11495,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectRequestOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_summarize_request: {
+        parameters: {
+            query?: {
+                locale?: "en" | "it";
+            };
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestSummary"];
                 };
             };
             /** @description Client error */
@@ -12573,6 +12754,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantInfo"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    llm_help_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Conversation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantTurn"];
                 };
             };
             /** @description Client error */
@@ -17237,7 +17460,139 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DescribeTurn"];
+                "application/json": components["schemas"]["Conversation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantTurn"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    llm_edit_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Conversation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantTurn"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    llm_polish_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Conversation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantTurn"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    llm_texts_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TextsConversation"];
             };
         };
         responses: {

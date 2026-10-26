@@ -20,7 +20,9 @@ import {
 } from "react-intl";
 import { saveToDevice } from "../data/save.ts";
 import { selectKey } from "../i18n/index.ts";
+import type { Project } from "../projects/data.ts";
 import type { Count, DatasetStats, Figure, Measure, TaskStats } from "./compute.ts";
+import { PolishParagraph } from "./polish.tsx";
 
 /** Where the figures come from. */
 export type MethodsSource =
@@ -430,9 +432,12 @@ export function datasetCard(intl: IntlShape, facts: MethodsFacts, now: number): 
 export function MethodsSection({
   facts,
   fileName,
+  project,
 }: {
   readonly facts: MethodsFacts;
   readonly fileName: string;
+  /** The project, for the assistant's polish (left out: none). */
+  readonly project?: Pick<Project, "id" | "manifestVersion" | "membership">;
 }) {
   const intl = useIntl();
   const [copied, setCopied] = useState(false);
@@ -478,6 +483,7 @@ export function MethodsSection({
           </span>
         )}
       </div>
+      {project && <PolishParagraph project={project} paragraph={paragraph} />}
     </section>
   );
 }

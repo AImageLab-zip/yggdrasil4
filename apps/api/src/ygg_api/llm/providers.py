@@ -148,6 +148,7 @@ async def _anthropic(
                 model=settings.llm_model,
                 max_tokens=settings.llm_max_tokens,
                 system=system,
+                # A purpose without tools sends none: a tool choice needs tools.
                 tools=[
                     ToolParam(
                         name=tool.name,
@@ -155,8 +156,10 @@ async def _anthropic(
                         input_schema=cast(Any, tool.input_schema),
                     )
                     for tool in tools
-                ],
-                tool_choice={"type": "auto"},
+                ]
+                if tools
+                else anthropic.omit,
+                tool_choice={"type": "auto"} if tools else anthropic.omit,
                 # The system prompt, tools and earlier turns repeat every turn of the loop.
                 cache_control={"type": "ephemeral"},
                 messages=[
@@ -260,10 +263,13 @@ async def _openai(
     headers = {"content-type": "application/json"}
     if settings.llm_api_key is not None:
         headers["authorization"] = f"Bearer {settings.llm_api_key.get_secret_value()}"
-    body = {
+    body: dict[str, Any] = {
         "model": settings.llm_model,
         "messages": _openai_messages(system, messages),
-        "tools": [
+        settings.llm_token_limit_field: settings.llm_max_tokens,
+    }
+    if tools:  # OpenAI refuses an empty tool list
+        body["tools"] = [
             {
                 "type": "function",
                 "function": {
@@ -273,10 +279,8 @@ async def _openai(
                 },
             }
             for tool in tools
-        ],
-        "tool_choice": "auto",
-        settings.llm_token_limit_field: settings.llm_max_tokens,
-    }
+        ]
+        body["tool_choice"] = "auto"
     try:
         async with httpx2.AsyncClient(timeout=float(settings.llm_timeout_seconds)) as client:
             response = await client.post(

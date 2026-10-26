@@ -30,7 +30,7 @@ export const ADMIN_COMMAND: readonly string[] = process.env.YGG_E2E_ADMIN
 export const INSTITUTION = "E2E Institute of Imaging";
 
 /**
- * A stand-in LLM provider (OpenAI-compatible) that `describe-project.spec.ts` serves while it
+ * A stand-in LLM provider (OpenAI-compatible) that `assistant.spec.ts` serves while it
  * runs: the suite never calls a real provider.
  */
 export const LLM_STUB_PORT = 8189;

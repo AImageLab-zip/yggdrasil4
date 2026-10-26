@@ -5,11 +5,12 @@
  * the assistant on (`GET /v1/llm`). The dialog names where the text goes, warns against patient
  * data, and asks first when the project encrypts its manifest's text.
  */
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Button, Checkbox, Dialog, Modal, TextArea } from "@yggdrasil/ui";
 import { useEffect, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError, api, unwrap } from "../api/client.ts";
+import { assistantQuery } from "../assistant/assistant.tsx";
 import { errorMessage } from "../errors.ts";
 import { useLocale } from "../i18n/index.ts";
 import { registry } from "../plugins.ts";
@@ -31,13 +32,6 @@ import { checkManifest, parseManifest } from "./manifest.ts";
 import type { WizardState } from "./parts.tsx";
 import { ManifestChanges } from "./ReviewStep.tsx";
 import { STARTER_TEMPLATES } from "./templates.ts";
-
-/** Whether this instance has an LLM assistant, and where its text goes. */
-export const assistantQuery = queryOptions({
-  queryKey: ["llm"],
-  queryFn: async () => unwrap(await api.GET("/v1/llm")),
-  staleTime: 5 * 60_000,
-});
 
 const messages = defineMessages({
   open: { id: "wizard.describe.open", defaultMessage: "Describe your project" },

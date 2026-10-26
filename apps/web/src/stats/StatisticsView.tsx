@@ -983,6 +983,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
           <MethodsSection
             facts={methodsFacts(result)}
             fileName={`${project.slug}-dataset-card.md`}
+            project={project}
           />
         </>
       )}

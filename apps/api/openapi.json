@@ -3290,6 +3290,36 @@
         "title": "ContextOut",
         "type": "object"
       },
+      "Conversation": {
+        "additionalProperties": false,
+        "description": "The conversation so far, ending with the user's message or the tools' results.",
+        "properties": {
+          "locale": {
+            "default": "en",
+            "description": "The language the model writes in (names, summaries, answers).",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationMessage"
+            },
+            "maxItems": 130,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "Conversation",
+        "type": "object"
+      },
       "ConversationMessage": {
         "additionalProperties": false,
         "properties": {
@@ -3585,36 +3615,6 @@
           "signature"
         ],
         "title": "DerivedSeriesIn",
-        "type": "object"
-      },
-      "DescribeTurn": {
-        "additionalProperties": false,
-        "description": "The conversation so far, ending with the admin's message or the tools' results.",
-        "properties": {
-          "locale": {
-            "default": "en",
-            "description": "The language the model writes names and its summary in.",
-            "enum": [
-              "en",
-              "it"
-            ],
-            "title": "Locale",
-            "type": "string"
-          },
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/ConversationMessage"
-            },
-            "maxItems": 130,
-            "minItems": 1,
-            "title": "Messages",
-            "type": "array"
-          }
-        },
-        "required": [
-          "messages"
-        ],
-        "title": "DescribeTurn",
         "type": "object"
       },
       "DescriptorRef": {
@@ -10589,6 +10589,35 @@
         "title": "RequestStatus",
         "type": "string"
       },
+      "RequestSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "stop": {
+            "enum": [
+              "end",
+              "max-tokens",
+              "refusal"
+            ],
+            "title": "Stop",
+            "type": "string"
+          },
+          "text": {
+            "description": "The model's summary; empty when it wrote none.",
+            "title": "Text",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "text",
+          "stop",
+          "usage"
+        ],
+        "title": "RequestSummary",
+        "type": "object"
+      },
       "ResultAnnotation": {
         "additionalProperties": false,
         "properties": {
@@ -13190,6 +13219,45 @@
         "title": "TextBlock",
         "type": "object"
       },
+      "TextsConversation": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "`guidelines`: draft the guidelines the fields lack; `translate`: translate the fields'\ntexts into `locale`.",
+            "enum": [
+              "guidelines",
+              "translate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "locale": {
+            "default": "en",
+            "description": "The language the model writes in (names, summaries, answers).",
+            "enum": [
+              "en",
+              "it"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationMessage"
+            },
+            "maxItems": 130,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages",
+          "kind"
+        ],
+        "title": "TextsConversation",
+        "type": "object"
+      },
       "TokenResponse": {
         "additionalProperties": false,
         "properties": {
@@ -15058,6 +15126,74 @@
         ]
       }
     },
+    "/v1/admin/project-requests/{request_id}/llm/summary": {
+      "post": {
+        "description": "A summary of a project request by the LLM assistant, for the superadmin deciding on it.\nThe provider gets the request's project fields, never the requester's name, address or\ninstitution; the summary is not stored.",
+        "operationId": "admin_summarize_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "it"
+              ],
+              "title": "Locale",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Summarize Request",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/projects": {
       "get": {
         "description": "A page of the projects table with usage, sorted on the server (ties by slug).\n\nPages are by offset: the table sorts by figures that change, so there is no stable key to\npage after. Sorting by a figure aggregates that one over every project; the page's other\nfigures are aggregated over its projects only.",
@@ -16868,6 +17004,58 @@
           }
         },
         "summary": "Get Assistant",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/help": {
+      "post": {
+        "description": "One turn of in-app help: the model answers from the documentation, which the browser\nreads for it. Not for demo accounts, which anyone can create. Never send patient data.",
+        "operationId": "llm_help_turn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Conversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Help Turn",
         "tags": [
           "llm"
         ]
@@ -24264,7 +24452,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DescribeTurn"
+                "$ref": "#/components/schemas/Conversation"
               }
             }
           },
@@ -24303,6 +24491,198 @@
           }
         },
         "summary": "Describe Turn",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/llm/edit": {
+      "post": {
+        "description": "One turn of \"Change by instruction\": the model changes the manifest draft as the admin\nasks, with the same tools as \"Describe your project\". Never send patient data.",
+        "operationId": "llm_edit_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Conversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Edit Turn",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/llm/polish": {
+      "post": {
+        "description": "One turn of polishing the statistics page's methods paragraph (aggregates only): the\nmodel answers with the paragraph.",
+        "operationId": "llm_polish_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Conversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Polish Turn",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/llm/texts": {
+      "post": {
+        "description": "One turn of drafting missing guidelines or translating the manifest's texts: the model\nanswers with a `write_texts` call. Never send patient data.",
+        "operationId": "llm_texts_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextsConversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Texts Turn",
         "tags": [
           "llm"
         ]

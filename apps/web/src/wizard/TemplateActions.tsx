@@ -15,6 +15,7 @@ import { FileTrigger } from "react-aria-components";
 import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { toasts } from "../toasts.ts";
 import { DescribeButton } from "./DescribeDialog.tsx";
+import { AssistantMenu } from "./ManifestAssistant.tsx";
 import { checkManifest, type DraftProblem } from "./manifest.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import type { WizardState } from "./parts.tsx";
@@ -134,6 +135,7 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
         {!wizard.readOnly && (
           <>
             <DescribeButton wizard={wizard} />
+            <AssistantMenu wizard={wizard} />
             <MenuTrigger>
               <Button data-guide="wizard-start-template">
                 <LayoutTemplate aria-hidden />

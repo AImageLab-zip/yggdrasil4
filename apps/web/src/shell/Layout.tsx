@@ -26,6 +26,7 @@ import { lazy, Suspense } from "react";
 import type { Key } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { needsProfile } from "../account/needs.ts";
+import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery, signOut } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { GuideButton, GuideOffer } from "../guides/GuideContext.tsx";
@@ -209,6 +210,7 @@ export function Layout() {
         <div className="flex-1" />
         <GuideOffer />
         <GuideButton />
+        <HelpButton me={me} />
         {me?.isSuperadmin && !me.passkeyRequired && (
           <Link
             to="/admin"

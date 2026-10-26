@@ -28,6 +28,7 @@ import {
 } from "./data.ts";
 import { formatWhen, GIB } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
+import { RequestSummary } from "./RequestSummary.tsx";
 import { RequestStatusBadge, supportMessages } from "./RequestsPage.tsx";
 
 const route = getRouteApi("/app/admin/requests/$requestId");
@@ -373,6 +374,7 @@ export function AdminRequestPage() {
         <RequestStatusBadge status={request.status} />
       </header>
       {isOpen(request) && <RequestActions request={request} />}
+      {isOpen(request) && <RequestSummary requestId={request.id} />}
       <section
         aria-label={intl.formatMessage(messages.details)}
         className="rounded-panel border border-line bg-surface p-4"

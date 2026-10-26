@@ -123,10 +123,17 @@ GATES: dict[str, GateSpec] = {
     "admin_update_catalog_entry": Gate.SUPERADMIN,
     "admin_withdraw_catalog_entry": Gate.SUPERADMIN,
     "catalog_list_offered": Gate.USER,
-    # The LLM assistant (architecture §40): whether it is on, for anyone signed in; a turn of
-    # "Describe your project" for those who edit the manifest (it answers 404 while off).
+    # The LLM assistant (architecture §40): whether it is on, for anyone signed in; turns of
+    # the manifest's purposes for those who edit it, the methods paragraph's for those who read
+    # the data, help for any standard account (each answers 404 while off), and a request's
+    # summary for superadmins.
     "llm_get_assistant": Gate.USER,
     "llm_describe_turn": P.MANIFEST_EDIT,
+    "llm_edit_turn": P.MANIFEST_EDIT,
+    "llm_texts_turn": P.MANIFEST_EDIT,
+    "llm_polish_turn": P.DATA_READ,
+    "llm_help_turn": Gate.USER,
+    "admin_summarize_request": Gate.SUPERADMIN,
     # The plugin catalog: enabled plugins and their modules are public.
     "admin_list_plugins": Gate.SUPERADMIN,
     "admin_add_plugin": Gate.SUPERADMIN,

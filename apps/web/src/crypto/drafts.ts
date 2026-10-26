@@ -26,7 +26,8 @@ const TYPE = "draft-store";
  * - `descriptors`: processor descriptor files kept for registration
  *   (`processors/keptDescriptors.ts`);
  * - `snapshot-form`: the New snapshot form (`snapshots/form.ts`);
- * - `describe-form`: the wizard's "Describe your project" texts (`wizard/describeForm.ts`).
+ * - `describe-form`: the wizard's "Describe your project" texts (`wizard/describeForm.ts`);
+ * - `help-form`: the in-app help's question, under the account's ID (`assistant/HelpDialog.tsx`).
  */
 export const DRAFT_KINDS = [
   "manifest",
@@ -36,6 +37,7 @@ export const DRAFT_KINDS = [
   "descriptors",
   "snapshot-form",
   "describe-form",
+  "help-form",
 ] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 

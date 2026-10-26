@@ -109,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         escrow.router,
         demo.router,
         llm.router,
+        llm.admin_router,
         secrets.router,
         data.router,
         assets.router,

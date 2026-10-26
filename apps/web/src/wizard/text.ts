@@ -37,34 +37,70 @@ const object = (value: unknown): Holder | undefined =>
     ? (value as Holder)
     : undefined;
 
-/** Where the manifest's `Name` and `Text` fields are: each holder object and member name. */
-function* textFields(manifest: Holder): Generator<[Holder, string]> {
+/** A `Name` or `Text` field of the manifest: its holder, member and JSON pointer. */
+export interface TextEntry {
+  readonly holder: Holder;
+  readonly key: string;
+  readonly pointer: string;
+  /** What the field is. */
+  readonly kind: "name" | "guideline" | "intro" | "ethics";
+}
+
+const escapeToken = (token: string | number) =>
+  String(token).replace(/~/g, "~0").replace(/\//g, "~1");
+const indexed = (value: unknown, base: string): [Holder, string][] =>
+  Array.isArray(value)
+    ? value.flatMap((item, index) =>
+        typeof item === "object" && item !== null ? [[item as Holder, `${base}/${index}`]] : [],
+      )
+    : [];
+
+/** Where the manifest's `Name` and `Text` fields are, with their JSON pointers. */
+export function* textEntries(manifest: Holder): Generator<TextEntry> {
+  const at = (holder: Holder, base: string, key: string, kind: TextEntry["kind"]): TextEntry => ({
+    holder,
+    key,
+    pointer: `${base}/${escapeToken(key)}`,
+    kind,
+  });
   const settings = object(manifest.settings);
-  if (settings) yield [settings, "ethicsReference"];
-  for (const entry of objects(manifest.modalities)) {
-    yield [entry, "name"];
-    for (const sequence of objects(entry.sequences)) yield [sequence, "name"];
+  if (settings) yield at(settings, "/settings", "ethicsReference", "ethics");
+  for (const [entry, base] of indexed(manifest.modalities, "/modalities")) {
+    yield at(entry, base, "name", "name");
+    for (const [sequence, path] of indexed(entry.sequences, `${base}/sequences`))
+      yield at(sequence, path, "name", "name");
   }
   const structure = object(manifest.structure);
-  for (const timepoint of objects(structure?.timepoints)) yield [timepoint, "name"];
-  for (const item of [...objects(structure?.clinicalForm), ...objects(manifest.tasks)]) {
-    yield [item, "name"];
+  for (const [timepoint, base] of indexed(structure?.timepoints, "/structure/timepoints"))
+    yield at(timepoint, base, "name", "name");
+  for (const [item, base] of [
+    ...indexed(structure?.clinicalForm, "/structure/clinicalForm"),
+    ...indexed(manifest.tasks, "/tasks"),
+  ]) {
+    yield at(item, base, "name", "name");
     const config = object(item.config);
     // Options, ordinal levels and labels of the built-in types.
     for (const list of ["options", "scale", "labels"]) {
-      for (const choice of objects(config?.[list])) {
-        yield [choice, "name"];
-        yield [choice, "guideline"];
+      for (const [choice, path] of indexed(config?.[list], `${base}/config/${list}`)) {
+        yield at(choice, path, "name", "name");
+        yield at(choice, path, "guideline", "guideline");
       }
     }
   }
-  for (const processor of objects(manifest.processors)) yield [processor, "name"];
+  for (const [processor, base] of indexed(manifest.processors, "/processors"))
+    yield at(processor, base, "name", "name");
   const guides = object(manifest.guides);
   if (guides) {
-    yield [guides, "intro"];
+    yield at(guides, "/guides", "intro", "intro");
     const tasks = object(guides.tasks);
-    for (const key of Object.keys(tasks ?? {})) if (tasks) yield [tasks, key];
+    for (const key of Object.keys(tasks ?? {}))
+      if (tasks) yield at(tasks, "/guides/tasks", key, "guideline");
   }
+}
+
+/** Where the manifest's `Name` and `Text` fields are: each holder object and member name. */
+function* textFields(manifest: Holder): Generator<[Holder, string]> {
+  for (const { holder, key } of textEntries(manifest)) yield [holder, key];
 }
 
 /**
