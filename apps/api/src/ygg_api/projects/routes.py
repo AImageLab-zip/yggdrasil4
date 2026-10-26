@@ -17,12 +17,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
+from ygg_api.auth.models import AccountTier, User
 from ygg_api.auth.sessions import CurrentAuth, Superadmin
 from ygg_api.auth.users import Email, get_or_create_user
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.projects import epochs
 from ygg_api.projects.authz import (
+    VISITOR,
+    VISITOR_STATUSES,
     Flag,
     Permission,
     ProjectAccess,
@@ -30,8 +33,16 @@ from ygg_api.projects.authz import (
     allowed,
     flags_of,
     permissions_of,
+    visitor_membership,
 )
-from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus, Site
+from ygg_api.projects.models import (
+    JoinRequest,
+    Membership,
+    MembershipState,
+    Project,
+    ProjectStatus,
+    Site,
+)
 from ygg_api.projects.notify import send_invitation_email
 from ygg_api.schema import ApiModel, EncryptedText
 
@@ -95,15 +106,26 @@ class ProjectOut(ApiModel):
     open: bool
     """Open, not end-to-end encrypted: the server holds the project key (spec §8). Clients take
     it from the log they verify, not from here, before wrapping any key to the server."""
+    demo: bool
+    """A demo project (spec §9): every demo account may view it without being a member."""
     protocol: EncryptedText | None
     notes: EncryptedText | None
     created_at: datetime
     updated_at: datetime
     membership: MyMembership | None
-    """Absent for a superadmin who is not a member."""
+    """Absent for a superadmin who is not a member. A demo account visiting a demo project has
+    the role `visitor`, which reads only."""
+    join_requested_at: datetime | None = None
+    """For a visitor: when it asked to join, if it did and no admin has answered yet."""
 
     @classmethod
-    def of(cls, project: Project, membership: Membership | None) -> ProjectOut:
+    def of(
+        cls,
+        project: Project,
+        membership: Membership | None,
+        join_requested_at: datetime | None = None,
+    ) -> ProjectOut:
+        visiting = membership is not None and membership.role == VISITOR
         return cls(
             id=project.id,
             slug=project.slug,
@@ -114,11 +136,14 @@ class ProjectOut(ApiModel):
             manifest_version=project.manifest_version,
             epoch=project.epoch,
             open=project.open,
+            demo=project.demo,
             protocol=_text(project.protocol),
-            notes=_text(project.notes),
+            # Internal notes are members' only.
+            notes=None if visiting else _text(project.notes),
             created_at=project.created_at,
             updated_at=project.updated_at,
             membership=MyMembership.of(membership) if membership else None,
+            join_requested_at=join_requested_at,
         )
 
 
@@ -226,7 +251,8 @@ async def list_projects(
     after: Annotated[uuid.UUID | None, Query(description="Return projects after this ID.")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[ProjectOut]:
-    """Projects the caller is an active member of, by ID."""
+    """Projects the caller is an active member of, by ID; for a demo account, also the demo
+    projects it may visit (spec §9), with the role `visitor`."""
     query = (
         select(Project, Membership)
         .join(Membership, Membership.project_id == Project.id)
@@ -236,14 +262,58 @@ async def list_projects(
     )
     if after is not None:
         query = query.where(Project.id > after)
-    return [ProjectOut.of(project, membership) for project, membership in await db.execute(query)]
+    found = [(project, membership) for project, membership in await db.execute(query)]
+    if auth.user.tier is AccountTier.DEMO:
+        found += await _visits(db, auth.user, after, limit)
+        found = sorted(found, key=lambda pair: pair[0].id)[:limit]
+    requested = await _join_requests(db, auth.user, [p.id for p, m in found if m.role == VISITOR])
+    return [ProjectOut.of(p, m, requested.get(p.id)) for p, m in found]
+
+
+async def _visits(
+    db: AsyncSession, user: User, after: uuid.UUID | None, limit: int
+) -> list[tuple[Project, Membership]]:
+    """The demo projects a demo account may visit and is not an active member of."""
+    member = select(Membership.project_id).where(
+        Membership.user_id == user.id, Membership.state == MembershipState.ACTIVE
+    )
+    query = (
+        select(Project)
+        .where(
+            Project.demo.is_(True),
+            Project.open.is_(True),
+            Project.status.in_(VISITOR_STATUSES),
+            Project.id.not_in(member),
+        )
+        .order_by(Project.id)
+        .limit(limit)
+    )
+    if after is not None:
+        query = query.where(Project.id > after)
+    return [(project, visitor_membership(project, user)) for project in await db.scalars(query)]
+
+
+async def _join_requests(
+    db: AsyncSession, user: User, project_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, datetime]:
+    if not project_ids:
+        return {}
+    rows = await db.execute(
+        select(JoinRequest.project_id, JoinRequest.created_at).where(
+            JoinRequest.user_id == user.id, JoinRequest.project_id.in_(project_ids)
+        )
+    )
+    return {project_id: created_at for project_id, created_at in rows}
 
 
 @router.get("/{project_id}")
 async def get_project(
-    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ, visitors=True)],
+    auth: CurrentAuth,
+    db: Session,
 ) -> ProjectOut:
-    return ProjectOut.of(access.project, access.membership)
+    requested = await _join_requests(db, auth.user, [access.project.id]) if access.visitor else {}
+    return ProjectOut.of(access.project, access.membership, requested.get(access.project.id))
 
 
 class UpdateProject(ApiModel):
@@ -394,12 +464,18 @@ async def _flush_site(db: Session) -> None:
 
 @router.get("/{project_id}/sites")
 async def list_sites(
-    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)], db: Session
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ, visitors=True)],
+    db: Session,
 ) -> list[SiteOut]:
+    """The project's sites; a visitor of a demo project gets their names only, without the
+    contact details (spec §9)."""
     sites = await db.scalars(
         select(Site).where(Site.project_id == access.project.id).order_by(Site.id)
     )
-    return [SiteOut.of(site) for site in sites]
+    shown = [SiteOut.of(site) for site in sites]
+    if access.visitor:
+        return [site.model_copy(update={"contact": None}) for site in shown]
+    return shown
 
 
 @router.post("/{project_id}/sites", status_code=201)

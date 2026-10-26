@@ -193,9 +193,10 @@ export class FreshProject {
     this.admin = admin;
   }
 
-  static async create(label: string): Promise<FreshProject> {
+  /** A keyed project; `open`: made open first (not end-to-end encrypted, YGG1 1.10). */
+  static async create(label: string, { open = false } = {}): Promise<FreshProject> {
     const project = await FreshProject.createShell(label);
-    await project.key();
+    await project.key({ open });
     return project;
   }
 
@@ -207,8 +208,9 @@ export class FreshProject {
     label: string,
     manifest: string,
     siteNames: readonly string[],
+    { open = false }: { open?: boolean } = {},
   ): Promise<{ project: FreshProject; sites: Map<string, string> }> {
-    const project = await FreshProject.create(label);
+    const project = await FreshProject.create(label, { open });
     await project.admit(await Account.create(uniqueEmail(`${label}-admin2`)), "admin");
     const { api } = project.admin.session;
     const sites = new Map<string, string>();
@@ -377,8 +379,11 @@ export class FreshProject {
     };
   }
 
-  /** Genesis, epoch 1 wrapped to the admin, and a project secret under it. */
-  private async key(): Promise<void> {
+  /**
+   * Genesis, epoch 1 wrapped to the admin, and a project secret under it; `open`: the `escrow`
+   * record before the epoch, whose key is then sealed to the server's escrow key too.
+   */
+  private async key({ open = false } = {}): Promise<void> {
     const { api } = this.admin.session;
     const { x25519, ed25519 } = this.admin.identity;
     ok(
@@ -388,7 +393,23 @@ export class FreshProject {
       }),
       "posting the genesis record",
     );
-    await this.replay();
+    let state = await this.replay();
+    let escrowKey: Uint8Array | undefined;
+    if (open) {
+      const served = ok(
+        await api.GET("/v1/projects/{project_id}/escrow-key", { params: this.params }),
+        "reading the escrow key",
+      );
+      escrowKey = fromBase64(served.publicKey);
+      const made = await api.POST("/v1/projects/{project_id}/escrow", {
+        params: this.params,
+        body: this.sign({ type: "escrow", x25519: escrowKey }),
+      });
+      if (made.response.status !== 204) {
+        throw new Error(`making the project open: ${made.response.status}`);
+      }
+      state = await this.replay();
+    }
     const epoch = createProjectEpoch();
     this.epoch = epoch;
     ok(
@@ -402,6 +423,16 @@ export class FreshProject {
               key: toBase64(await wrapEpochKeyFor(this.id, epoch, x25519.publicKey)),
             },
           ],
+          ...(escrowKey && {
+            escrow: toBase64(
+              await sealKey(escrowKey, epoch.privateKey, {
+                purpose: "bound-epoch-key",
+                subjectId: this.id,
+                epoch: 1,
+                root: state.root,
+              }),
+            ),
+          }),
         },
       }),
       "creating epoch 1",

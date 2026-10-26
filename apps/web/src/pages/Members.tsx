@@ -57,6 +57,7 @@ import {
   projectQuery,
   sitesQuery,
 } from "../projects/data.ts";
+import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
 import { KeyHistory } from "../projects/KeyHistory.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
 import {
@@ -96,6 +97,17 @@ const messages = defineMessages({
   },
   loading: { id: "members.loading", defaultMessage: "Loading members…" },
   invite: { id: "members.invite", defaultMessage: "Invite" },
+  joinTitle: { id: "members.join.title", defaultMessage: "Requests to join" },
+  joinText: {
+    id: "members.join.text",
+    defaultMessage:
+      "People with a demo account who viewed this demo project and asked to join. Invite them as any member, or dismiss the request.",
+  },
+  joinPerson: { id: "members.join.person", defaultMessage: "Person" },
+  joinAsked: { id: "members.join.asked", defaultMessage: "Asked" },
+  joinNone: { id: "members.join.none", defaultMessage: "No requests to join." },
+  joinNoProfile: { id: "members.join.noProfile", defaultMessage: "No profile yet" },
+  joinDismiss: { id: "members.join.dismiss", defaultMessage: "Dismiss" },
   tableLabel: { id: "members.tableLabel", defaultMessage: "Project members" },
   email: { id: "members.email", defaultMessage: "Email" },
   role: { id: "members.role", defaultMessage: "Role" },
@@ -402,11 +414,22 @@ function RoleField({ value, onChange }: { value: string; onChange: (role: string
   );
 }
 
-export function InviteDialog({ projectId }: { projectId: string }) {
+export function InviteDialog({
+  projectId,
+  initialEmail = "",
+  guide = "members-invite",
+  variant = "primary",
+}: {
+  projectId: string;
+  /** The address to invite, when the dialog answers a request to join. */
+  initialEmail?: string;
+  guide?: string;
+  variant?: "primary" | "secondary";
+}) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const [isOpen, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [role, setRole] = useState<string>("annotator");
   const [flags, setFlags] = useState<MemberFlags>(NO_FLAGS);
   const [siteId, setSiteId] = useState<string | null>(null);
@@ -415,11 +438,15 @@ export function InviteDialog({ projectId }: { projectId: string }) {
     onSuccess: async () => {
       toasts.add({ title: intl.formatMessage(messages.invited), tone: "ok" }, { timeout: 5000 });
       setOpen(false);
-      await refreshMembers(queryClient, projectId);
+      await Promise.all([
+        refreshMembers(queryClient, projectId),
+        // Inviting someone answers their request to join.
+        queryClient.invalidateQueries({ queryKey: joinRequestsQuery(projectId).queryKey }),
+      ]);
     },
   });
   const open = () => {
-    setEmail("");
+    setEmail(initialEmail);
     setRole("annotator");
     setFlags(NO_FLAGS);
     setSiteId(null);
@@ -432,7 +459,7 @@ export function InviteDialog({ projectId }: { projectId: string }) {
   };
   return (
     <>
-      <Button variant="primary" onPress={open} data-guide="members-invite">
+      <Button variant={variant} onPress={open} data-guide={guide}>
         <UserPlus aria-hidden />
         <FormattedMessage {...messages.invite} />
       </Button>
@@ -1160,9 +1187,84 @@ export function MembersPanel({ project }: { project: Project }) {
         </p>
       )}
       {current && <MembersTable project={project} members={current} keys={keys.data} />}
+      {project.demo && <JoinRequests projectId={projectId} />}
       {current && <TaskAssignments project={project} members={current} />}
       <KeyChanges projectId={projectId} keys={keys.data} />
     </>
+  );
+}
+
+/**
+ * Demo accounts that asked to join this demo project (spec §9): invite one (an invitation as any
+ * other, which ends the request) or dismiss the request.
+ */
+function JoinRequests({ projectId }: { projectId: string }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const requests = useQuery(joinRequestsQuery(projectId));
+  const dismiss = useMutation({
+    mutationFn: (userId: string) => dismissJoinRequest(projectId, userId),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: joinRequestsQuery(projectId).queryKey }),
+  });
+  const rows = requests.data ?? [];
+  return (
+    <section className="flex flex-col gap-1.5" data-guide="join-requests">
+      <h2 className="text-sm font-semibold">{intl.formatMessage(messages.joinTitle)}</h2>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.joinText} />
+      </p>
+      <Failure error={requests.error ?? dismiss.error} />
+      <Table aria-label={intl.formatMessage(messages.joinTitle)}>
+        <TableHeader>
+          <Column isRowHeader>{intl.formatMessage(messages.joinPerson)}</Column>
+          <Column>{intl.formatMessage(messages.email)}</Column>
+          <Column>{intl.formatMessage(messages.joinAsked)}</Column>
+          <Column>
+            <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+          </Column>
+        </TableHeader>
+        <TableBody
+          items={rows.map((row) => ({ ...row, id: row.userId }))}
+          renderEmptyState={() => intl.formatMessage(messages.joinNone)}
+        >
+          {(row) => (
+            <Row data-guide="join-request-row">
+              <Cell>
+                {row.givenName && row.familyName
+                  ? `${row.givenName} ${row.familyName}`
+                  : intl.formatMessage(messages.joinNoProfile)}
+                {row.institution && (
+                  <span className="block text-xs text-fg-muted">{row.institution}</span>
+                )}
+              </Cell>
+              <Cell>{row.email}</Cell>
+              <Cell className="whitespace-nowrap">
+                {intl.formatDate(row.requestedAt, { dateStyle: "medium" })}
+              </Cell>
+              <Cell>
+                <div className="flex flex-wrap justify-end gap-1">
+                  <InviteDialog
+                    projectId={projectId}
+                    initialEmail={row.email}
+                    guide="join-request-invite"
+                    variant="secondary"
+                  />
+                  <Button
+                    variant="ghost"
+                    isPending={dismiss.isPending && dismiss.variables === row.userId}
+                    onPress={() => dismiss.mutate(row.userId)}
+                    data-guide="join-request-dismiss"
+                  >
+                    <FormattedMessage {...messages.joinDismiss} />
+                  </Button>
+                </div>
+              </Cell>
+            </Row>
+          )}
+        </TableBody>
+      </Table>
+    </section>
   );
 }
 
@@ -1230,7 +1332,7 @@ export function MembersPage() {
             <FormattedMessage {...messages.intro} />
           </p>
         </div>
-        {manages && <InviteDialog projectId={projectId} />}
+        {manages && <InviteDialog projectId={projectId} guide="members-invite" />}
       </header>
       {manages ? (
         <MembersPanel project={data} />

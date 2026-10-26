@@ -47,6 +47,13 @@ export const projectsQuery = queryOptions({
     ),
 });
 
+/**
+ * Whether the user visits the project as a demo account without being a member (spec §9): it
+ * reads the project and its images, and annotates in this tab's memory only.
+ */
+export const isVisitor = (project: Pick<Project, "membership">): boolean =>
+  project.membership?.role === "visitor";
+
 export const projectQuery = (projectId: string) =>
   queryOptions({
     queryKey: ["projects", projectId],
@@ -169,8 +176,40 @@ export interface ProjectKeys {
 export const projectKeysQuery = (projectId: string) =>
   queryOptions({
     queryKey: [...KEYED, projectId, "keys"],
-    queryFn: async (): Promise<ProjectKeys> => {
+    queryFn: async ({ client }): Promise<ProjectKeys> => {
       const worker = keyWorker();
+      // A visitor reads no log (its invitation records name members' emails): the server's key
+      // and epoch public keys instead (`openVisit`).
+      const project = await client.ensureQueryData(projectQuery(projectId)).catch(() => null);
+      if (project && isVisitor(project)) {
+        const visit = unwrap(
+          await api.GET("/v1/projects/{project_id}/visit", {
+            params: { path: { project_id: projectId } },
+          }),
+        );
+        const log = await worker.openVisit(projectId, {
+          root: fromBase64(visit.root),
+          escrow: fromBase64(visit.escrow),
+          epoch: visit.epoch,
+          epochs: visit.epochs.map((entry) => ({
+            epoch: entry.epoch,
+            publicKey: fromBase64(entry.publicKey),
+          })),
+          manifest: visit.manifest && {
+            version: visit.manifest.version,
+            sha256: fromBase64(visit.manifest.sha256),
+          },
+          wrap: {
+            epoch: visit.wrap.epoch,
+            key: fromBase64(visit.wrap.key),
+            chain: visit.wrap.chain.map((entry) => ({
+              epoch: entry.epoch,
+              key: fromBase64(entry.key),
+            })),
+          },
+        });
+        return { log, epochs: visit.epochs.map((entry) => entry.epoch) };
+      }
       const after = await worker.logCursor(projectId);
       const entries = await fetchLog(projectId, after);
       // Nothing to verify or pin yet: the creator has not posted the genesis record.

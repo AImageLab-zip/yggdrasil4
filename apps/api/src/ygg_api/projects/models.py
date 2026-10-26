@@ -89,6 +89,9 @@ class Project(IdMixin, TimestampMixin, Base):
     open: Mapped[bool] = mapped_column(server_default=false(), default=False)
     """Open, not end-to-end encrypted (spec §8): the log's `escrow` record made it so, before the
     first epoch, and nothing makes it end-to-end encrypted again."""
+    demo: Mapped[bool] = mapped_column(server_default=false(), default=False)
+    """A demo project (spec §9): open, and readable by every demo account without membership,
+    which annotates in its browser's memory only. Its admins turn it on and off."""
 
 
 class Site(IdMixin, TimestampMixin, Base):
@@ -147,6 +150,21 @@ class Membership(TimestampMixin, Base):
     record_seq: Mapped[int | None]
     """The signed record that last created or changed the membership; null for the creator
     until the genesis record."""
+
+
+class JoinRequest(Base):
+    """A demo account's request to join a demo project it visits (spec §9): its admins see it
+    and invite the person as usual, or dismiss it."""
+
+    __tablename__ = "join_requests"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class LogRecord(Base):

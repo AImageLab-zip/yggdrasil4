@@ -38,7 +38,7 @@ import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
 import { startReadyJobs } from "../processors/trigger.ts";
-import { type Project, projectKeysQuery } from "../projects/data.ts";
+import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
@@ -293,7 +293,9 @@ export function TaskPanel({
   const placeholder = intl.formatMessage(messages.encrypted);
   const permissions = project.membership?.permissions ?? [];
   const writable = project.status === "active";
-  const canWrite = writable && permissions.includes("annotations.write");
+  const visitor = isVisitor(project);
+  // A visitor of a demo project answers too, in its tab's memory (spec §9, `practice.ts`).
+  const canWrite = writable && (permissions.includes("annotations.write") || visitor);
   // Answers, shapes and masks change in annotation mode only (spec §12).
   const editing = canWrite && annotating;
   const canDecide = writable && permissions.includes("annotations.consensus");
@@ -326,9 +328,9 @@ export function TaskPanel({
   );
   // The readers' opinions of a task with several readers or a correction stage: an annotator
   // sees those of the items they submitted or correct, a viewer all (the server decides).
-  const seesOpinions = (manifest?.tasks ?? []).some(
-    (task) => (task.readers ?? 1) > 1 || task.correction === true,
-  );
+  const seesOpinions =
+    !visitor &&
+    (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1 || task.correction === true);
   // How answers become submitted (spec §6): automatically unless the manifest asks for Submit.
   const submission = manifest?.settings?.submission === "explicit" ? "explicit" : "auto";
   useEffect(() => session.setSubmission(submission), [session, submission]);
@@ -1152,22 +1154,28 @@ export function TaskPanel({
           )}
         </div>
         <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
-        {onPreview && manifest && patientId && ready && !annotating && mode === "annotate" && (
-          <HistorySection
-            projectId={project.id}
-            userId={userId}
-            item={{ patientId, studyId: opened.study?.id, seriesId: series?.id }}
-            session={session}
-            canWrite={canWrite}
-            canSeeMembers={permissions.includes("usage.read")}
-            taskName={(taskId) => {
-              const task = manifest.tasks.find((each) => each.id === taskId);
-              return task ? nameOf(task.name, placeholder) : taskId;
-            }}
-            previewing={previewing}
-            onPreview={onPreview}
-          />
-        )}
+        {onPreview &&
+          !visitor &&
+          manifest &&
+          patientId &&
+          ready &&
+          !annotating &&
+          mode === "annotate" && (
+            <HistorySection
+              projectId={project.id}
+              userId={userId}
+              item={{ patientId, studyId: opened.study?.id, seriesId: series?.id }}
+              session={session}
+              canWrite={canWrite}
+              canSeeMembers={permissions.includes("usage.read")}
+              taskName={(taskId) => {
+                const task = manifest.tasks.find((each) => each.id === taskId);
+                return task ? nameOf(task.name, placeholder) : taskId;
+              }}
+              previewing={previewing}
+              onPreview={onPreview}
+            />
+          )}
       </div>
     </AnnotationServicesContext.Provider>
   );

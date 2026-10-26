@@ -429,6 +429,12 @@ class Settings(BaseSettings):
         description="Demo accounts the whole instance may create per UTC day; past it, sign-up "
         "answers 429 until the next day.",
     )
+    demo_downloads_per_day: int = Field(
+        20_000,
+        ge=1,
+        description="Images (asset download URLs) a demo account may fetch per UTC day from the "
+        "demo projects it visits without being a member; past it, 429 until the next day.",
+    )
     sign_up_proof_difficulty: int = Field(
         100_000,
         ge=1,

@@ -186,8 +186,22 @@ test("a project made open before its key is open for good, and says so", async (
   expect(log.map((entry) => entry.type)).toEqual(["genesis", "escrow", "epoch"]);
   const read = (await (await page.request.get(`/v1/projects/${project.id}`)).json()) as {
     open: boolean;
+    demo: boolean;
   };
   expect(read.open).toBe(true);
+  expect(read.demo).toBe(false);
+  // An open project may become a demo project (spec §9), applied as it is ticked.
+  const demo = /Demo project: anyone with a demo account/;
+  await expect(page.getByRole("checkbox", { name: demo })).not.toBeChecked();
+  await page.getByText(demo).click();
+  await expect(page.getByRole("checkbox", { name: demo })).toBeChecked();
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(`/v1/projects/${project.id}`)).json()) as { demo: boolean })
+          .demo,
+    )
+    .toBe(true);
 });
 
 test("the first version needs a site; ethics and tasks are warnings; upload explains a missing site", async ({

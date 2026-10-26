@@ -122,6 +122,8 @@ class AdminProject(ApiModel):
     epoch: int
     open: bool
     """Open, not end-to-end encrypted (spec §8)."""
+    demo: bool
+    """A demo project, which every demo account may view (spec §9)."""
     creator_id: uuid.UUID
     created_at: datetime
     updated_at: datetime
@@ -294,6 +296,7 @@ def _project_out(project: Project, figures: dict[str, Any], last: datetime | Non
         manifest_version=project.manifest_version,
         epoch=project.epoch,
         open=project.open,
+        demo=project.demo,
         creator_id=project.creator_id,
         created_at=project.created_at,
         updated_at=project.updated_at,

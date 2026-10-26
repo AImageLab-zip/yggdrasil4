@@ -21,7 +21,7 @@ import type { ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { OpenedLogEntry } from "../crypto/service.ts";
-import { projectKeysQuery } from "../projects/data.ts";
+import { isVisitor, projectKeysQuery, projectQuery } from "../projects/data.ts";
 import { onLatestLog, signed } from "../projects/members.ts";
 import { verifiedManifest } from "../projects/published.ts";
 import {
@@ -67,8 +67,14 @@ export function descriptorOf(processor: Processor): ProcessorDescriptor {
 export const processorsQuery = (projectId: string) =>
   queryOptions({
     queryKey: ["projects", projectId, "processors"],
-    queryFn: async () =>
-      unwrap(await api.GET("/v1/projects/{project_id}/processors", { params: path(projectId) })),
+    queryFn: async ({ client }): Promise<Processor[]> => {
+      // A visitor of a demo project sees none (spec §9).
+      const project = await client.ensureQueryData(projectQuery(projectId));
+      if (isVisitor(project)) return [];
+      return unwrap(
+        await api.GET("/v1/projects/{project_id}/processors", { params: path(projectId) }),
+      );
+    },
     staleTime: 30_000,
   });
 

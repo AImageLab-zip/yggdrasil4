@@ -49,10 +49,17 @@ from test_data import (
 )
 
 from ygg_api.annotations.models import Annotation, AnnotationStatus
-from ygg_api.auth.models import KeySlot, SignInMethod
+from ygg_api.auth.models import AccountTier, KeySlot, SignInMethod
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.data.models import Asset, EncryptedRow, Patient, Series, Study
-from ygg_api.projects.authz import STATUS_ALLOWS, Flag, Permission, Role, permissions_of
+from ygg_api.projects.authz import (
+    STATUS_ALLOWS,
+    VISITOR_STATUSES,
+    Flag,
+    Permission,
+    Role,
+    permissions_of,
+)
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus, Site
 
 P = Permission
@@ -233,6 +240,12 @@ GATES: dict[str, GateSpec] = {
     "keys_post_epoch": P.MEMBERS_MANAGE,
     "keys_get_escrow_key": P.MEMBERS_MANAGE,
     "keys_make_open": P.MEMBERS_MANAGE,
+    # Demo projects (spec §9): the flag, a visitor's key, requests to join.
+    "projects_set_demo": P.MEMBERS_MANAGE,
+    "projects_visit": P.DATA_READ,
+    "projects_request_to_join": P.PROJECT_READ,
+    "projects_list_join_requests": P.MEMBERS_MANAGE,
+    "projects_dismiss_join_request": P.MEMBERS_MANAGE,
     "data_list_patients": P.DATA_READ,
     "data_get_patient": P.DATA_READ,
     "data_create_patient": P.DATA_UPLOAD,
@@ -323,6 +336,29 @@ GATES: dict[str, GateSpec] = {
     "exports_revoke_export": P.DATA_EXPORT,
 }
 
+VISITOR_OPS = frozenset(
+    {
+        "projects_get_project",
+        "projects_list_manifests",
+        "projects_get_manifest",
+        "projects_list_sites",
+        "projects_visit",
+        "projects_request_to_join",
+        "data_list_patients",
+        "data_get_patient",
+        "data_list_studies",
+        "data_get_study",
+        "data_list_series",
+        "data_get_series",
+        "data_list_assets",
+        "data_get_asset",
+        "data_download_assets",
+    }
+)
+"""The project operations a demo account visiting a demo project gets past (spec §9): reads of
+the project and its images, its key and asking to join. Every other one answers it 404, the log
+(invitees' emails) and annotations included. The swept project is a demo project."""
+
 # Bodies for operations whose handler picks the permission from the body: without one, every
 # caller would fail validation before the gate.
 SAMPLE_BODIES: dict[str, Callable[[], Any]] = {
@@ -361,6 +397,8 @@ class Actor:
     superadmin: bool = False
     passkey: bool = False
     """Signed in with a passkey (the superadmin's session)."""
+    visitor: bool = False
+    """A demo account, not a member, visiting the swept (demo) project."""
 
 
 @dataclass
@@ -447,6 +485,8 @@ def refusal(
         return None if actor.member or actor.pending else 404
     if gate is Gate.INVITEE:
         return None if actor.pending else 404
+    if actor.visitor:
+        return None if op.id in VISITOR_OPS and status in VISITOR_STATUSES else 404
     if not actor.member:
         return 404
     needed = gate if isinstance(gate, frozenset) else frozenset({gate})
@@ -536,6 +576,9 @@ async def bench(
     async with sessionmaker() as db:
         project = await db.get_one(Project, setup.id)
         project.status = ProjectStatus.ACTIVE
+        # A demo project, so that a demo account visits it (the flags only: no escrow).
+        project.open = True
+        project.demo = True
         # `give_identity` sets a stand-in bundle; a real one always has a slot.
         db.add(KeySlot(user_id=setup.admin_id, id=uuid.uuid7(), kind="device", wrapped=b"w"))
         await db.commit()
@@ -579,6 +622,11 @@ async def bench(
             pending = state in (MembershipState.INVITED, MembershipState.AWAITING_KEY)
             granted = permissions_of(role, flags) if active else frozenset()
             bench.actors.append(Actor(name, http, granted, member=active, pending=pending))
+
+        email = f"demo-{uuid.uuid4().hex[:8]}@example.org"
+        await create_user(sessionmaker, email, tier=AccountTier.DEMO)
+        http = await _session(make_client, stack, queued_code, email, "10.37.2.1")
+        bench.actors.append(Actor("demo-visitor", http, visitor=True))
 
         bench.actors.append(Actor("superadmin", superadmin, superadmin=True, passkey=True))
         # A superadmin who signed in by email only: may only register a passkey.

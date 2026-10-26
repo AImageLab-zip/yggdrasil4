@@ -14,7 +14,7 @@ import type { Authorship } from "../crypto/data.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { EncryptedPayload } from "../crypto/service.ts";
 import { checkId } from "../data/verify.ts";
-import { projectKeysQuery } from "../projects/data.ts";
+import { isVisitor, projectKeysQuery, projectQuery } from "../projects/data.ts";
 
 export type Annotation = Schemas["AnnotationOut"];
 export type AnnotationStatus = Schemas["AnnotationStatus"];
@@ -137,6 +137,9 @@ export const patientAnnotationsQuery = (projectId: string, patientId: string) =>
   queryOptions({
     queryKey: [...KEYED, projectId, "annotations", "patient", patientId],
     queryFn: async ({ client }): Promise<OpenedAnnotation[]> => {
+      // A visitor of a demo project reads no annotations (spec §9): its own stay in its tab.
+      const project = await client.ensureQueryData(projectQuery(projectId));
+      if (isVisitor(project)) return [];
       await client.ensureQueryData(projectKeysQuery(projectId));
       return openAnnotations(projectId, await listAnnotations(projectId, { patientId }));
     },

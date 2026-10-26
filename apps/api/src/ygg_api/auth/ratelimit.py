@@ -73,9 +73,10 @@ async def hit(
     limit: int,
     *,
     window_seconds: int | None = None,
+    amount: int = 1,
 ) -> None:
-    """Count one request by ``subject``; answer 429 once it exceeds ``limit`` this window
-    (``rate_limit_window_seconds`` unless ``window_seconds`` is given).
+    """Count one request by ``subject`` (``amount`` of them); answer 429 once the count exceeds
+    ``limit`` this window (``rate_limit_window_seconds`` unless ``window_seconds`` is given).
 
     The count is written in the caller's transaction, so the caller must commit it.
     """
@@ -83,10 +84,10 @@ async def hit(
     bucket = subject_hash(settings, kind, subject)
     statement = (
         insert(RateLimitCounter)
-        .values(bucket=bucket, window_start=datetime.fromtimestamp(start, UTC), count=1)
+        .values(bucket=bucket, window_start=datetime.fromtimestamp(start, UTC), count=amount)
         .on_conflict_do_update(
             index_elements=[RateLimitCounter.bucket, RateLimitCounter.window_start],
-            set_={"count": RateLimitCounter.count + 1},
+            set_={"count": RateLimitCounter.count + amount},
         )
         .returning(RateLimitCounter.count)
     )

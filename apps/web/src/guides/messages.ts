@@ -93,6 +93,11 @@ const pageTours = defineMessages({
     id: "guide.members.invite",
     defaultMessage: "Invite people by email, with a role and, in multi-site projects, a site.",
   },
+  "guide.members.joinRequests": {
+    id: "guide.members.joinRequests",
+    defaultMessage:
+      "People with a demo account who asked to join this demo project. Invite them as any member, or dismiss the request.",
+  },
   "guide.members.table": {
     id: "guide.members.table",
     defaultMessage:
@@ -1199,7 +1204,12 @@ const generated = defineMessages({
   "guide.project.role": {
     id: "guide.project.role",
     defaultMessage:
-      "{role, select, admin {As an admin you set the project up, invite members and follow their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} other {Your role in this project.}}",
+      "{role, select, admin {As an admin you set the project up, invite members and follow their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} visitor {This is a demo project: you can view its images and try its tasks, but nothing you annotate is kept.} other {Your role in this project.}}",
+  },
+  "guide.project.joinRequest": {
+    id: "guide.project.joinRequest",
+    defaultMessage:
+      "Ask the project's admins to make you a member. They see your name and institution, and invite you by email.",
   },
   "guide.upload.drop": {
     id: "guide.upload.drop",

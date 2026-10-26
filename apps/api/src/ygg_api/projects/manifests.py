@@ -549,7 +549,8 @@ router = APIRouter(prefix="/projects/{project_id}/manifests", tags=["projects"])
 
 @router.get("")
 async def list_manifests(
-    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)], db: Session
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ, visitors=True)],
+    db: Session,
 ) -> list[ManifestInfo]:
     """Published manifest versions, oldest first."""
     rows = await db.execute(_versions(access.project.id).order_by(ManifestVersion.version))
@@ -559,7 +560,7 @@ async def list_manifests(
 @router.get("/{version}")
 async def get_manifest(
     version: int,
-    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ, visitors=True)],
     db: Session,
 ) -> Manifest:
     """One manifest version with its exact text."""

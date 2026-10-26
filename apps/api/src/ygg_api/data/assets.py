@@ -58,6 +58,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit
 from ygg_api.annotations import service as annotations
 from ygg_api.annotations.models import Annotation
+from ygg_api.auth import ratelimit
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
 from ygg_api.data.routes import Reader, derived_series
@@ -71,6 +72,7 @@ from ygg_api.data.rows import (
     not_in_pending_series,
     page,
     scoped,
+    visitor_assets,
 )
 from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
@@ -435,6 +437,8 @@ def readable(access: ProjectAccess) -> Select[Asset]:
         query = query.where(
             or_(Asset.site_id == access.site_scope, Asset.role == AssetRole.EXAMPLE)
         )
+    if access.visitor:
+        query = query.where(visitor_assets())
     return query
 
 
@@ -656,6 +660,10 @@ async def list_assets(
     return AssetPage(items=[AssetOut.of(row) for row in rows], next=next_)
 
 
+DAY_SECONDS = 86400
+"""The window of a visitor's download limit: a UTC day."""
+
+
 @router.post("/downloads")
 async def download_assets(
     body: DownloadRequest,
@@ -664,7 +672,10 @@ async def download_assets(
     storage: AppStorage,
     settings: AppSettings,
 ) -> Downloads:
-    """Short-lived URLs to GET complete assets; they accept `Range` headers."""
+    """Short-lived URLs to GET complete assets; they accept `Range` headers.
+
+    A visitor of a demo project gets at most `YGG_DEMO_DOWNLOADS_PER_DAY` asset URLs a UTC day
+    (429 `rate-limited` past it)."""
     rows = {
         row.id: row
         for row in await db.scalars(
@@ -682,6 +693,17 @@ async def download_assets(
     ]
     if missing:
         raise ProblemError(422, "unknown-asset", "Some assets are not available.", errors=missing)
+    if access.visitor:
+        await ratelimit.hit(
+            db,
+            settings,
+            "demo-downloads",
+            str(access.membership.user_id),
+            settings.demo_downloads_per_day,
+            window_seconds=DAY_SECONDS,
+            amount=len(body.ids),
+        )
+        await db.commit()
     ttl = settings.download_url_ttl_seconds
     return Downloads(
         expires_at=datetime.now(UTC) + timedelta(seconds=ttl),

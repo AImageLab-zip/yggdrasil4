@@ -525,6 +525,21 @@ interface ProjectKeys {
    * epoch, which a removed member may still hold (`epoch-behind`).
    */
   readonly epochSeen: { highest: number };
+  /**
+   * A demo project this account visits without being a member (spec §9): its state is the
+   * server's word (`openVisit`), not a verified log, and nothing is sealed or signed in it.
+   */
+  readonly visitor?: boolean;
+}
+
+/** What a visitor's client holds in place of the verified log (`GET …/visit`, spec §9). */
+export interface Visit {
+  readonly root: Uint8Array;
+  readonly escrow: Uint8Array;
+  readonly epoch: number;
+  readonly epochs: readonly { readonly epoch: number; readonly publicKey: Uint8Array }[];
+  readonly manifest: { readonly version: number; readonly sha256: Uint8Array } | null;
+  readonly wrap: EpochWrap;
 }
 
 /** A `sealed` object as `verifiedOutputs` knows it: its ID, epoch and the exact sealed key. */
@@ -1118,6 +1133,9 @@ export function createKeyService() {
    * removed party still holds that epoch's key.
    */
   function sealingEpoch(project: VerifiedProject): number {
+    if (project.visitor) {
+      throw keyError("record-refused", "a visitor of a demo project seals nothing");
+    }
     const { state, history } = project.trust;
     const pending = history ? pendingRotation(history, state) : null;
     if (pending) {
@@ -1209,8 +1227,10 @@ export function createKeyService() {
 
   /** Keeps `next` as the project's trust in this worker; an alert wipes its keys. */
   function keep(projectId: string, next: ProjectTrust): void {
-    const project = projects.get(projectId);
-    if (project && next.alert) wipeProject(project);
+    let project = projects.get(projectId);
+    if (project && (next.alert || project.visitor)) wipeProject(project);
+    // A visit's keys and state were the server's word: a verified log starts afresh.
+    if (project?.visitor) project = undefined;
     projects.set(projectId, {
       trust: next,
       keys: project?.keys ?? new Map(),
@@ -1677,6 +1697,52 @@ export function createKeyService() {
      */
     syncLog(projectId: string, after: number, entries: readonly LogEntryBytes[]) {
       return serialized(projectId, () => sync(projectId, after, entries));
+    },
+
+    /**
+     * Opens a visitor's key to a demo project (`GET …/visit`, spec §9), checking it against the
+     * epoch public keys the server sent with it: a visitor reads no log (its invitation records
+     * name members' emails), so in place of a verified state it holds the server's word, as
+     * everything in an open project is. Nothing is pinned or kept on the device, and nothing can
+     * be sealed or signed with it. A later `syncLog` (the visitor became a member) starts afresh.
+     */
+    async openVisit(projectId: string, visit: Visit): Promise<LogStatus> {
+      const { identity } = requireUnlocked();
+      const epochs = new Map(
+        visit.epochs.map((entry) => [
+          entry.epoch,
+          { publicKey: entry.publicKey, recordHash: new Uint8Array(32) },
+        ]),
+      );
+      const keys = await openEpochChain(projectId, identity.x25519.privateKey, visit.wrap, epochs);
+      const state: LogState = {
+        projectId,
+        root: visit.root,
+        head: { seq: 0, hash: new Uint8Array(32) },
+        members: new Map(),
+        formerMembers: new Map(),
+        retiredKeys: new Map(),
+        invitations: new Map(),
+        processors: new Map(),
+        epochs,
+        epoch: visit.epoch,
+        manifest: visit.manifest,
+        escrow: visit.escrow,
+      };
+      const previous = projects.get(projectId);
+      if (previous) wipeProject(previous);
+      const trust: ProjectTrust = { state, alert: null, history: [] };
+      projects.set(projectId, {
+        trust,
+        keys,
+        secrets: new Map(),
+        verifiedAssets: new Set(),
+        verifiedOutputs: new Map(),
+        annotationFloors: new Map(),
+        epochSeen: { highest: 0 },
+        visitor: true,
+      });
+      return statusOf(trust);
     },
 
     /**

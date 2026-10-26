@@ -48,6 +48,7 @@ import {
   asText,
   auditQuery,
   type EncryptedText,
+  isVisitor,
   openedQuery,
   type Project,
   type ProjectKeys,
@@ -56,6 +57,7 @@ import {
   secretsQuery,
   type TextType,
 } from "../projects/data.ts";
+import { JoinRequestButton } from "../projects/demo.tsx";
 import { TrustResets } from "../projects/KeyHistory.tsx";
 import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
 import { membersQuery } from "../projects/members.ts";
@@ -412,6 +414,56 @@ function AuditLog({ projectId, canReadMembers }: { projectId: string; canReadMem
 }
 
 /** A project's overview: status, decrypted texts and secrets, the verified log, the audit chain. */
+/**
+ * A demo project as a demo account visiting it sees it (spec §9): its public fields and
+ * protocol, the workspace, and a request to join; nothing of its members.
+ */
+function VisitorProject({ project }: { project: Project }) {
+  const intl = useIntl();
+  const hasData =
+    project.status === "active" || project.status === "read-only" || project.status === "archived";
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+      <Link
+        to="/"
+        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+      >
+        <ArrowLeft aria-hidden className="size-4" />
+        <FormattedMessage {...messages.back} />
+      </Link>
+      <header className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h1 className="text-2xl font-semibold">{project.title}</h1>
+          <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
+          {project.summary && <p className="text-sm">{project.summary}</p>}
+          <ProjectBadges project={project} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasData && (
+            <Link
+              to="/projects/$projectId/workspace"
+              params={{ projectId: project.id }}
+              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+              data-guide="project-workspace"
+            >
+              <PanelsTopLeft aria-hidden />
+              <FormattedMessage {...messages.workspace} />
+            </Link>
+          )}
+          <JoinRequestButton project={project} />
+        </div>
+      </header>
+      <ProjectText
+        project={project}
+        value={project.protocol}
+        empty={messages.noProtocol}
+        guide="project-protocol"
+        title={intl.formatMessage(messages.protocol)}
+      />
+    </div>
+  );
+}
+
 export function ProjectPage() {
   const intl = useIntl();
   const { projectId } = route.useParams();
@@ -444,6 +496,7 @@ export function ProjectPage() {
     );
   }
   const data = project.data;
+  if (isVisitor(data)) return <VisitorProject project={data} />;
   const hasData =
     data.status === "active" || data.status === "read-only" || data.status === "archived";
   const canSetUp =

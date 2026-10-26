@@ -648,6 +648,11 @@
             "title": "Creatorid",
             "type": "string"
           },
+          "demo": {
+            "description": "A demo project, which every demo account may view (spec \u00a79).",
+            "title": "Demo",
+            "type": "boolean"
+          },
           "epoch": {
             "title": "Epoch",
             "type": "integer"
@@ -725,6 +730,7 @@
           "manifestVersion",
           "epoch",
           "open",
+          "demo",
           "creatorId",
           "createdAt",
           "updatedAt",
@@ -762,6 +768,11 @@
             "format": "uuid",
             "title": "Creatorid",
             "type": "string"
+          },
+          "demo": {
+            "description": "A demo project, which every demo account may view (spec \u00a79).",
+            "title": "Demo",
+            "type": "boolean"
           },
           "epoch": {
             "title": "Epoch",
@@ -890,6 +901,7 @@
           "manifestVersion",
           "epoch",
           "open",
+          "demo",
           "creatorId",
           "createdAt",
           "updatedAt",
@@ -2462,6 +2474,9 @@
           "project.genesis",
           "project.epoch",
           "project.open",
+          "project.demo",
+          "join.request",
+          "join.dismiss",
           "project.declare",
           "project.quotas",
           "project.delete",
@@ -3279,6 +3294,20 @@
           }
         },
         "title": "Decline",
+        "type": "object"
+      },
+      "DemoChange": {
+        "additionalProperties": false,
+        "properties": {
+          "demo": {
+            "title": "Demo",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "demo"
+        ],
+        "title": "DemoChange",
         "type": "object"
       },
       "Deployment": {
@@ -6564,6 +6593,80 @@
         "title": "JobTrigger",
         "type": "string"
       },
+      "JoinRequestOut": {
+        "additionalProperties": false,
+        "properties": {
+          "affiliation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affiliation"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "familyName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Familyname"
+          },
+          "givenName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Givenname"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "title": "Requestedat",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "email",
+          "givenName",
+          "familyName",
+          "affiliation",
+          "institution",
+          "requestedAt"
+        ],
+        "title": "JoinRequestOut",
+        "type": "object"
+      },
       "KeyAccess": {
         "anyOf": [
           {
@@ -9036,6 +9139,11 @@
             "title": "Createdat",
             "type": "string"
           },
+          "demo": {
+            "description": "A demo project (spec \u00a79): every demo account may view it without being a member.",
+            "title": "Demo",
+            "type": "boolean"
+          },
           "epoch": {
             "description": "The current key epoch; 0 until the project is keyed.",
             "title": "Epoch",
@@ -9045,6 +9153,19 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "joinRequestedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a visitor: when it asked to join, if it did and no admin has answered yet.",
+            "title": "Joinrequestedat"
           },
           "manifestVersion": {
             "anyOf": [
@@ -9066,7 +9187,7 @@
                 "type": "null"
               }
             ],
-            "description": "Absent for a superadmin who is not a member."
+            "description": "Absent for a superadmin who is not a member. A demo account visiting a demo project has\nthe role `visitor`, which reads only."
           },
           "notes": {
             "anyOf": [
@@ -9127,6 +9248,7 @@
           "manifestVersion",
           "epoch",
           "open",
+          "demo",
           "protocol",
           "notes",
           "createdAt",
@@ -13104,6 +13226,101 @@
           "status"
         ],
         "title": "UserStatusChange",
+        "type": "object"
+      },
+      "Visit": {
+        "additionalProperties": false,
+        "description": "What a visitor's client holds in place of the verified log (spec \u00a79): the server's word,\nsince the project is open.",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "epochs": {
+            "description": "Every epoch's public key, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/VisitEpoch"
+            },
+            "title": "Epochs",
+            "type": "array"
+          },
+          "escrow": {
+            "contentEncoding": "base64",
+            "description": "The escrow key the log's `escrow` record names.",
+            "title": "Escrow",
+            "type": "string"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisitManifest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest published manifest version and the SHA-256 of its text."
+          },
+          "root": {
+            "contentEncoding": "base64",
+            "description": "Hash of the log's genesis record.",
+            "title": "Root",
+            "type": "string"
+          },
+          "wrap": {
+            "$ref": "#/components/schemas/EpochWrap",
+            "description": "The current epoch key sealed to the caller's X25519 key (purpose `epoch-key`), and the\nchain below it."
+          }
+        },
+        "required": [
+          "root",
+          "escrow",
+          "epoch",
+          "epochs",
+          "manifest",
+          "wrap"
+        ],
+        "title": "Visit",
+        "type": "object"
+      },
+      "VisitEpoch": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "publicKey": {
+            "contentEncoding": "base64",
+            "title": "Publickey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "publicKey"
+        ],
+        "title": "VisitEpoch",
+        "type": "object"
+      },
+      "VisitManifest": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "contentEncoding": "base64",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "sha256"
+        ],
+        "title": "VisitManifest",
         "type": "object"
       },
       "Wrap": {
@@ -19440,7 +19657,7 @@
     },
     "/v1/projects": {
       "get": {
-        "description": "Projects the caller is an active member of, by ID.",
+        "description": "Projects the caller is an active member of, by ID; for a demo account, also the demo\nprojects it may visit (spec \u00a79), with the role `visitor`.",
         "operationId": "projects_list_projects",
         "parameters": [
           {
@@ -21153,7 +21370,7 @@
     },
     "/v1/projects/{project_id}/assets/downloads": {
       "post": {
-        "description": "Short-lived URLs to GET complete assets; they accept `Range` headers.",
+        "description": "Short-lived URLs to GET complete assets; they accept `Range` headers.\n\nA visitor of a demo project gets at most `YGG_DEMO_DOWNLOADS_PER_DAY` asset URLs a UTC day\n(429 `rate-limited` past it).",
         "operationId": "data_download_assets",
         "parameters": [
           {
@@ -21717,6 +21934,70 @@
           }
         },
         "summary": "Declare",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/demo": {
+      "put": {
+        "description": "Make an open project a demo project, which every demo account may view, or stop it being\none; 409 `project-not-open` for an end-to-end encrypted project.",
+        "operationId": "projects_set_demo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Set Demo",
         "tags": [
           "projects"
         ]
@@ -23390,6 +23671,166 @@
         "summary": "Cancel Job",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/join-requests": {
+      "get": {
+        "description": "Demo accounts waiting to be invited, oldest first, with the profile they gave.",
+        "operationId": "projects_list_join_requests",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JoinRequestOut"
+                  },
+                  "title": "Response Projects List Join Requests",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Join Requests",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Ask the admins of a demo project one visits to be invited (the project's admins are\nemailed); asking again changes nothing. Members get 409 `already-member`.",
+        "operationId": "projects_request_to_join",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Request To Join",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/join-requests/{user_id}": {
+      "delete": {
+        "description": "Dismiss a request to join without inviting; inviting the person ends it too.",
+        "operationId": "projects_dismiss_join_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Dismiss Join Request",
+        "tags": [
+          "projects"
         ]
       }
     },
@@ -25556,6 +25997,7 @@
     },
     "/v1/projects/{project_id}/sites": {
       "get": {
+        "description": "The project's sites; a visitor of a demo project gets their names only, without the\ncontact details (spec \u00a79).",
         "operationId": "projects_list_sites",
         "parameters": [
           {
@@ -26844,6 +27286,60 @@
         "summary": "Update Study",
         "tags": [
           "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/visit": {
+      "get": {
+        "description": "A visitor's key to a demo project, sealed from its escrow to the caller's X25519 key, and\nwhat its client checks it against. Members read the log and `GET \u2026/wrap` instead (409\n`not-a-visitor`).",
+        "operationId": "projects_visit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Visit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Visit",
+        "tags": [
+          "projects"
         ]
       }
     },

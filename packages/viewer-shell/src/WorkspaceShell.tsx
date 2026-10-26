@@ -73,6 +73,8 @@ const redoThis = defineMessage<{ label: string }>({
 export interface WorkspaceShellProps {
   /** The top bar's content: project, patient, progress. */
   header: ReactNode;
+  /** A notice under the top bar, across the page (a demo project's to its visitors). */
+  notice?: ReactNode;
   /** The worklist zone. */
   worklist: ReactNode;
   /** The task panel zone; plugins' side panels follow it. */
@@ -213,6 +215,7 @@ type SheetId = "worklist" | "tasks";
 
 export function WorkspaceShell({
   header,
+  notice,
   worklist,
   taskPanel,
   children,
@@ -387,6 +390,7 @@ export function WorkspaceShell({
             />
           )}
         </header>
+        {notice && !focusMode && <div className="shrink-0">{notice}</div>}
         <div className="flex min-h-0 flex-1">
           {!compact && (
             <div

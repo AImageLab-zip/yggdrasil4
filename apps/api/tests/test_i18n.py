@@ -22,6 +22,7 @@ EMAIL_MODULES = (
     "ygg_api.instance.requests",
     "ygg_api.exports.notify",
     "ygg_api.projects.notify",
+    "ygg_api.projects.demo",
 )
 
 

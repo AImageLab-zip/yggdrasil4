@@ -34,7 +34,7 @@ from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.processors import registration
 from ygg_api.processors.models import Processor
-from ygg_api.projects import epochs, escrow, log
+from ygg_api.projects import demo, epochs, escrow, log
 from ygg_api.projects.authz import Flag, Permission, ProjectAccess, Role, allowed, flags_of
 from ygg_api.projects.models import (
     KeyWrap,
@@ -303,6 +303,7 @@ async def invite(
     membership.invitation_id = uuid.UUID(record.str_field("invitationId"))
     membership.record_seq = record.seq
     _set_flags(membership, body.flags)
+    await demo.end_request(db, project.id, user.id)
     await jobs.defer(
         db,
         send_invitation_email,

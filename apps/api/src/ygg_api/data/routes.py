@@ -67,7 +67,8 @@ def _receipt(receipt: dict[str, Any]) -> dict[str, Any]:
 Receipt = Annotated[dict[str, Any], AfterValidator(_receipt)]
 """A de-identification receipt (spec §7, `specs/deid/receipt-v1`), stored as plaintext."""
 
-Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ)]
+Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ, visitors=True)]
+"""Members who read data, and visitors of a demo project (spec §9), who see only its images."""
 Writer = Annotated[ProjectAccess, allowed(Permission.DATA_UPLOAD, lock=True)]
 
 

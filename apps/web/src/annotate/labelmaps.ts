@@ -1065,6 +1065,8 @@ export interface LabelmapsOptions {
    * read-only in place of the annotations they are states of.
    */
   readonly preview?: readonly OpenedAnnotation[] | undefined;
+  /** Where masks are read and written: the API and the worker unless given (a visitor's memory). */
+  readonly io?: LabelmapIo;
 }
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
@@ -1157,10 +1159,11 @@ export function useWorkspaceLabelmaps({
   media,
   colours,
   preview,
+  io,
 }: LabelmapsOptions): WorkspaceLabelmaps {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const [store] = useState(() => new LabelmapStore(apiIo(queryClient, projectId), session));
+  const [store] = useState(() => new LabelmapStore(io ?? apiIo(queryClient, projectId), session));
   const tasks = useMemo(
     () => labelmapTasks(manifest, registry, colours),
     [manifest, registry, colours],

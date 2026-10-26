@@ -1931,7 +1931,8 @@ export interface paths {
         };
         /**
          * List Projects
-         * @description Projects the caller is an active member of, by ID.
+         * @description Projects the caller is an active member of, by ID; for a demo account, also the demo
+         *     projects it may visit (spec §9), with the role `visitor`.
          */
         get: operations["projects_list_projects"];
         put?: never;
@@ -2300,6 +2301,9 @@ export interface paths {
         /**
          * Download Assets
          * @description Short-lived URLs to GET complete assets; they accept `Range` headers.
+         *
+         *     A visitor of a demo project gets at most `YGG_DEMO_DOWNLOADS_PER_DAY` asset URLs a UTC day
+         *     (429 `rate-limited` past it).
          */
         post: operations["data_download_assets"];
         delete?: never;
@@ -2431,6 +2435,27 @@ export interface paths {
          * @description Record the admin's declarations as a `project.declare` audit event.
          */
         post: operations["projects_declare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Demo
+         * @description Make an open project a demo project, which every demo account may view, or stop it being
+         *     one; 409 `project-not-open` for an end-to-end encrypted project.
+         */
+        put: operations["projects_set_demo"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2839,6 +2864,51 @@ export interface paths {
          */
         post: operations["jobs_cancel_job"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Join Requests
+         * @description Demo accounts waiting to be invited, oldest first, with the profile they gave.
+         */
+        get: operations["projects_list_join_requests"];
+        put?: never;
+        /**
+         * Request To Join
+         * @description Ask the admins of a demo project one visits to be invited (the project's admins are
+         *     emailed); asking again changes nothing. Members get 409 `already-member`.
+         */
+        post: operations["projects_request_to_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/join-requests/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Dismiss Join Request
+         * @description Dismiss a request to join without inviting; inviting the person ends it too.
+         */
+        delete: operations["projects_dismiss_join_request"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3301,7 +3371,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sites */
+        /**
+         * List Sites
+         * @description The project's sites; a visitor of a demo project gets their names only, without the
+         *     contact details (spec §9).
+         */
         get: operations["projects_list_sites"];
         put?: never;
         /** Create Site */
@@ -3507,6 +3581,28 @@ export interface paths {
         head?: never;
         /** Update Study */
         patch: operations["data_update_study"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Visit
+         * @description A visitor's key to a demo project, sealed from its escrow to the caller's X25519 key, and
+         *     what its client checks it against. Members read the log and `GET …/wrap` instead (409
+         *     `not-a-visitor`).
+         */
+        get: operations["projects_visit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects/{project_id}/wrap": {
@@ -3936,6 +4032,11 @@ export interface components {
              * Format: uuid
              */
             creatorId: string;
+            /**
+             * Demo
+             * @description A demo project, which every demo account may view (spec §9).
+             */
+            demo: boolean;
             /** Epoch */
             epoch: number;
             /**
@@ -3990,6 +4091,11 @@ export interface components {
              * Format: uuid
              */
             creatorId: string;
+            /**
+             * Demo
+             * @description A demo project, which every demo account may view (spec §9).
+             */
+            demo: boolean;
             /** Epoch */
             epoch: number;
             /**
@@ -4789,7 +4895,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.demo" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5155,6 +5261,11 @@ export interface components {
              * @description Emailed to the requester with the decision; omit to send the decision alone.
              */
             message?: string | null;
+        };
+        /** DemoChange */
+        DemoChange: {
+            /** Demo */
+            demo: boolean;
         };
         /**
          * Deployment
@@ -6805,6 +6916,29 @@ export interface components {
          * @enum {string}
          */
         JobTrigger: "manual" | "on-upload";
+        /** JoinRequestOut */
+        JoinRequestOut: {
+            /** Affiliation */
+            affiliation: string | null;
+            /** Email */
+            email: string;
+            /** Familyname */
+            familyName: string | null;
+            /** Givenname */
+            givenName: string | null;
+            /** Institution */
+            institution: string | null;
+            /**
+             * Requestedat
+             * Format: date-time
+             */
+            requestedAt: string;
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
+        };
         KeyAccess: components["schemas"]["GrantedKey"] | components["schemas"]["DerivedKey"] | components["schemas"]["SealedKey"];
         /** KeyGrant */
         KeyGrant: {
@@ -8070,6 +8204,11 @@ export interface components {
              */
             createdAt: string;
             /**
+             * Demo
+             * @description A demo project (spec §9): every demo account may view it without being a member.
+             */
+            demo: boolean;
+            /**
              * Epoch
              * @description The current key epoch; 0 until the project is keyed.
              */
@@ -8079,9 +8218,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Joinrequestedat
+             * @description For a visitor: when it asked to join, if it did and no admin has answered yet.
+             */
+            joinRequestedAt?: string | null;
             /** Manifestversion */
             manifestVersion: number | null;
-            /** @description Absent for a superadmin who is not a member. */
+            /**
+             * @description Absent for a superadmin who is not a member. A demo account visiting a demo project has
+             *     the role `visitor`, which reads only.
+             */
             membership: components["schemas"]["MyMembership"] | null;
             notes: components["schemas"]["EncryptedText"] | null;
             /**
@@ -10073,6 +10220,51 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "suspended";
+        };
+        /**
+         * Visit
+         * @description What a visitor's client holds in place of the verified log (spec §9): the server's word,
+         *     since the project is open.
+         */
+        Visit: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Epochs
+             * @description Every epoch's public key, oldest first.
+             */
+            epochs: components["schemas"]["VisitEpoch"][];
+            /**
+             * Escrow
+             * @description The escrow key the log's `escrow` record names.
+             */
+            escrow: string;
+            /** @description The latest published manifest version and the SHA-256 of its text. */
+            manifest: components["schemas"]["VisitManifest"] | null;
+            /**
+             * Root
+             * @description Hash of the log's genesis record.
+             */
+            root: string;
+            /**
+             * @description The current epoch key sealed to the caller's X25519 key (purpose `epoch-key`), and the
+             *     chain below it.
+             */
+            wrap: components["schemas"]["EpochWrap"];
+        };
+        /** VisitEpoch */
+        VisitEpoch: {
+            /** Epoch */
+            epoch: number;
+            /** Publickey */
+            publicKey: string;
+        };
+        /** VisitManifest */
+        VisitManifest: {
+            /** Sha256 */
+            sha256: string;
+            /** Version */
+            version: number;
         };
         /** Wrap */
         Wrap: {
@@ -15650,6 +15842,50 @@ export interface operations {
             };
         };
     };
+    projects_set_demo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     keys_post_epoch: {
         parameters: {
             query?: never;
@@ -16621,6 +16857,123 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobOut"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_join_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinRequestOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_request_to_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_dismiss_join_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {
@@ -18722,6 +19075,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StudyOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_visit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
                 };
             };
             /** @description Client error */

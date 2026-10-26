@@ -8,7 +8,14 @@ import {
   type MessageDescriptor,
 } from "react-intl";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
-import { type Project, type ProjectStatus, projectKeysQuery, sitesQuery } from "./data.ts";
+import {
+  isVisitor,
+  type Project,
+  type ProjectStatus,
+  projectKeysQuery,
+  sitesQuery,
+} from "./data.ts";
+import { DemoBadge } from "./demo.tsx";
 
 export const statusMessages = defineMessages({
   shell: { id: "projects.status.shell", defaultMessage: "Shell" },
@@ -32,6 +39,7 @@ export const roleMessages = defineMessages({
   admin: { id: "projects.role.admin", defaultMessage: "Admin" },
   annotator: { id: "projects.role.annotator", defaultMessage: "Annotator" },
   viewer: { id: "projects.role.viewer", defaultMessage: "Viewer" },
+  visitor: { id: "projects.role.visitor", defaultMessage: "Visitor" },
 });
 
 const messages = defineMessages({
@@ -95,10 +103,23 @@ export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "op
 
 /**
  * Status, the user's role and site, whether it is end-to-end encrypted, the recovery badge every project shows, and its processors
- * with full-project access (spec §8).
+ * with full-project access (spec §8). A demo project says so; its visitors see the status, their
+ * role and the encryption only (spec §9).
  */
 export function ProjectBadges({ project }: { project: Project }) {
   const { membership } = project;
+  if (isVisitor(project)) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5" data-guide="project-badges">
+        <StatusBadge status={project.status} />
+        <Badge tone="ash" data-guide="project-role">
+          <FormattedMessage {...roleMessages.visitor} />
+        </Badge>
+        <DemoBadge project={project} />
+        <EncryptionBadge project={project} />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-guide="project-badges">
       <StatusBadge status={project.status} />
@@ -117,6 +138,7 @@ export function ProjectBadges({ project }: { project: Project }) {
           </Badge>
         )
       )}
+      <DemoBadge project={project} />
       <EncryptionBadge project={project} />
       <Badge data-guide="project-recovery">
         <LifeBuoy aria-hidden />

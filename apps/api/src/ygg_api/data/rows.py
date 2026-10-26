@@ -25,7 +25,7 @@ from sqlalchemy import Select, exists, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from ygg_api.data.models import Asset, EncryptedRow, KeyMode, ScopedRow, Series
+from ygg_api.data.models import Asset, AssetRole, EncryptedRow, KeyMode, ScopedRow, Series
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.authz import ProjectAccess
 from ygg_api.projects.epochs import SealedKey, check_current
@@ -144,9 +144,24 @@ def scoped[R: ScopedRow](model: type[R], access: ProjectAccess) -> Select[R]:
         query = query.where(model.site_id == access.site_scope)
     if model is Series:
         query = query.where(Series.pending.is_(False))
+        if access.visitor:
+            query = query.where(Series.derived_from_series_id.is_(None))
     elif model is Asset:
         query = query.where(not_in_pending_series())
+        if access.visitor:
+            query = query.where(visitor_assets())
     return query
+
+
+def visitor_assets() -> Any:
+    """What a visitor of a demo project may read of its assets (spec §9): the images members
+    uploaded, never a member's mask (a `derived` asset) or a processor's output (in a derived
+    series)."""
+    held = aliased(Series)
+    return (Asset.role != AssetRole.DERIVED) & or_(
+        Asset.series_id.is_(None),
+        ~exists().where(held.id == Asset.series_id, held.derived_from_series_id.is_not(None)),
+    )
 
 
 def not_in_pending_series() -> Any:

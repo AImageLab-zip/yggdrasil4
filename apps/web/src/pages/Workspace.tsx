@@ -34,11 +34,17 @@ import { apiBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { DictationContext, useDictationHost } from "../annotate/dictation.ts";
 import { useLabelColours } from "../annotate/labelColours.ts";
-import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
+import { type LabelmapIo, labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { LeaveHooks } from "../annotate/leave.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { NextItemButton } from "../annotate/NextItemButton.tsx";
 import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
+import {
+  memoryBackend,
+  memoryLabelmapIo,
+  memoryRecorderIo,
+  memorySyncIo,
+} from "../annotate/practice.ts";
 import { logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
@@ -62,7 +68,8 @@ import { registry } from "../plugins.ts";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { RunProcessorButton } from "../processors/RunDialog.tsx";
 import { useChaining } from "../processors/useChaining.ts";
-import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
+import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/data.ts";
+import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { EncryptionBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
@@ -131,9 +138,26 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
 function useAnnotationSession(
   projectId: string,
   userId: string,
-): { session: AnnotationSession; sync: DraftSync; recorder: SessionRecorder } {
+  visitor: boolean,
+): {
+  session: AnnotationSession;
+  sync: DraftSync;
+  recorder: SessionRecorder;
+  masks: LabelmapIo | undefined;
+} {
   const queryClient = useQueryClient();
   const [state] = useState(() => {
+    if (visitor) {
+      // A visitor of a demo project annotates in this tab's memory only (spec §9).
+      const backend = memoryBackend();
+      const session = new AnnotationSession(backend);
+      return {
+        session,
+        sync: new DraftSync(session, memorySyncIo(backend)),
+        recorder: new SessionRecorder(memoryRecorderIo()),
+        masks: memoryLabelmapIo(),
+      };
+    }
     const recorder = new SessionRecorder(apiRecorderIo(projectId));
     const backend = apiBackend(queryClient, projectId, userId, () => recorder.current());
     const session = new AnnotationSession(backend);
@@ -141,6 +165,7 @@ function useAnnotationSession(
       session,
       sync: new DraftSync(session, syncIo(queryClient, backend, projectId)),
       recorder,
+      masks: undefined,
     };
   });
   // Leaving the workspace: save what is pending now rather than on a timer. The tab going away
@@ -451,7 +476,7 @@ function TopBar({
       <span className="contents max-lg:hidden">
         <EncryptionBadge project={project} />
       </span>
-      <FullAccessBadges project={project} />
+      {!isVisitor(project) && <FullAccessBadges project={project} />}
       <div className="flex-1" />
       {next}
       {sync}
@@ -516,7 +541,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     [manifest],
   );
   const [view, setView] = useState<WorklistView | null>(null);
-  const processorName = useDerivedNames(project.id);
+  // A visitor sees no processors (spec §9), nor the derived series they made.
+  const processorName = useDerivedNames(project.id, !isVisitor(project));
   const formControls = useMemo(() => formFilterControls(manifest, registry), [manifest]);
   const formTypes = useMemo(() => fieldTypes(manifest, registry), [manifest]);
   const located = useMemo(() => (index.data ? locate(index.data, item) : {}), [index.data, item]);
@@ -524,7 +550,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     () => ({ ...located, assetId: located.series ? asset : undefined }),
     [located, asset],
   );
-  const { session, sync, recorder } = useAnnotationSession(project.id, userId);
+  const visitor = isVisitor(project);
+  const { session, sync, recorder, masks } = useAnnotationSession(project.id, userId, visitor);
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
   // A session of the item's history previewed in the viewer (view mode only).
   const [preview, setPreview] = useState<{
@@ -538,7 +565,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // Shapes: the reader's drawings on the open series, shared by the viewers and the task panel.
   const [undo] = useState(() => new UndoStack());
   const permissions = project.membership?.permissions ?? [];
-  const canWrite = project.status === "active" && permissions.includes("annotations.write");
+  // A visitor of a demo project annotates too, in this tab's memory (spec §9).
+  const canWrite =
+    project.status === "active" && (permissions.includes("annotations.write") || visitor);
   // Annotation mode (spec §12): readers who may annotate change answers only in it.
   const annotating = canWrite && urlMode === "annotate";
   const mode: PanelMode = annotating ? "annotate" : panelMode;
@@ -670,6 +699,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     undo,
     media,
     preview: previewed,
+    ...(masks && { io: masks }),
   });
   // Smart segment: an interactive processor as a segmentation tool on the open series' tasks.
   const assist = useAiAssist({
@@ -776,7 +806,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useProcessLog({
     projectId: project.id,
     recorder,
-    level: manifest?.settings?.processLog ?? "full",
+    // A visitor's work is no project's process: never logged.
+    level: visitor ? "off" : (manifest?.settings?.processLog ?? "full"),
     annotating,
     item: located.patient && {
       patient: located.patient.id,
@@ -907,7 +938,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         index={index.data}
                         located={located}
                         sync={
-                          canWrite && (
+                          canWrite &&
+                          !visitor && (
                             <SyncIndicator
                               session={session}
                               masks={labelmaps.store}
@@ -918,6 +950,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         }
                         next={
                           canWrite &&
+                          !visitor &&
                           manifest && (
                             <NextItemButton
                               projectId={project.id}
@@ -932,6 +965,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         }
                       />
                     }
+                    notice={visitor && <DemoBanner project={project} />}
                     worklist={worklist}
                     taskPanel={
                       <TaskPanel

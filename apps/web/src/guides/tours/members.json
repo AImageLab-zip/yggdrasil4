@@ -18,6 +18,14 @@
       ]
     },
     {
+      "anchor": "join-requests",
+      "body": [
+        {
+          "message": "guide.members.joinRequests"
+        }
+      ]
+    },
+    {
       "anchor": "member-needs-confirmation",
       "body": [
         {

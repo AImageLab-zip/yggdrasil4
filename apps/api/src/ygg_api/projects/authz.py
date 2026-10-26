@@ -5,6 +5,10 @@ The project's status then gates them: read-only and not-yet-active projects refu
 archived ones allow only reads, suspended ones nothing. Site-scoped members act only on their
 site; admins see every site. Superadmins are not members, so ``require`` refuses them unless a
 project admin made them one.
+
+A demo account visits a demo project without being a member (spec §9): only routes that opt in
+with ``visitors=True`` let it in, with a `visitor` place that is never stored and reads only
+(`VISITOR_PERMISSIONS`); every other route answers it as a non-member.
 """
 
 import uuid
@@ -16,7 +20,7 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api.auth.models import User
+from ygg_api.auth.models import AccountTier, User
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -99,8 +103,21 @@ STATUS_ALLOWS: dict[ProjectStatus, frozenset[Permission]] = {
 """What each status lets members do at all, whatever their role."""
 
 
+VISITOR = "visitor"
+"""The place of a demo account in a demo project it is not a member of: not a `Role`, so no one
+can be invited as one, and never stored."""
+VISITOR_PERMISSIONS = frozenset({Permission.PROJECT_READ, Permission.DATA_READ})
+"""What a visitor may do on the routes that let visitors in: read the project and its images."""
+VISITOR_STATUSES = frozenset(
+    {ProjectStatus.ACTIVE, ProjectStatus.READ_ONLY, ProjectStatus.ARCHIVED}
+)
+"""The statuses in which a demo project is shown to visitors."""
+
+
 def permissions_of(role: str, flags: set[Flag]) -> frozenset[Permission]:
     """The permissions of ``role`` (an unknown role has none) with ``flags`` set."""
+    if role == VISITOR:
+        return VISITOR_PERMISSIONS
     try:
         bundle = Role(role)
     except ValueError:
@@ -120,6 +137,11 @@ class ProjectAccess:
     project: Project
     membership: Membership
     permissions: frozenset[Permission]
+
+    @property
+    def visitor(self) -> bool:
+        """A demo account visiting a demo project: the membership is a stand-in, never stored."""
+        return self.membership.role == VISITOR
 
     @property
     def site_scope(self) -> uuid.UUID | None:
@@ -150,11 +172,14 @@ async def require(
     site_id: uuid.UUID | None = None,
     *,
     lock: bool = False,
+    visitors: bool = False,
 ) -> ProjectAccess:
     """Check that ``user`` may use ``permission`` in the project (and on ``site_id``).
 
     Non-members get 404, as if the project did not exist. ``lock`` takes the project row
     ``FOR UPDATE`` for the rest of the transaction, serializing writes that depend on it.
+    With ``visitors``, a demo account also gets in to a demo project it is not a member of, as
+    a visitor (`visitor_access`).
     """
     query = (
         select(Project, Membership)
@@ -169,6 +194,9 @@ async def require(
         query = query.with_for_update(of=Project)
     row = (await db.execute(query)).one_or_none()
     if row is None:
+        if visitors and (access := await visitor_access(db, user, project_id)) is not None:
+            access.demand(permission)
+            return access
         raise ProblemError(404, "not-found", "No such project.")
     project, membership = row
     access = ProjectAccess(
@@ -180,11 +208,47 @@ async def require(
     return access
 
 
-def allowed(permission: Permission, *, lock: bool = False) -> Any:
+async def visitor_access(
+    db: AsyncSession, user: User, project_id: uuid.UUID
+) -> ProjectAccess | None:
+    """A demo account's visit to a demo project (open, and active, read-only or archived), or
+    None. The caller has checked that the user is not an active member."""
+    if user.tier is not AccountTier.DEMO:
+        return None
+    project = await db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.demo.is_(True),
+            Project.open.is_(True),
+            Project.status.in_(VISITOR_STATUSES),
+        )
+    )
+    if project is None:
+        return None
+    return ProjectAccess(project, visitor_membership(project, user), VISITOR_PERMISSIONS)
+
+
+def visitor_membership(project: Project, user: User) -> Membership:
+    """The stand-in membership of a visitor: transient, never added to a session."""
+    return Membership(
+        project_id=project.id,
+        user_id=user.id,
+        role=VISITOR,
+        state=MembershipState.ACTIVE,
+        can_upload=False,
+        can_run_processors=False,
+        site_id=None,
+    )
+
+
+def allowed(permission: Permission, *, lock: bool = False, visitors: bool = False) -> Any:
     """``require`` as a route dependency on the ``project_id`` path parameter:
-    ``access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT)]``."""
+    ``access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT)]``. ``visitors`` lets
+    demo accounts visiting a demo project in too (read routes only)."""
+    if visitors and permission not in VISITOR_PERMISSIONS:
+        raise ValueError(f"visitors never get {permission.value}")
 
     async def dependency(project_id: uuid.UUID, auth: CurrentAuth, db: Session) -> ProjectAccess:
-        return await require(db, auth.user, permission, project_id, lock=lock)
+        return await require(db, auth.user, permission, project_id, lock=lock, visitors=visitors)
 
     return Depends(dependency)
