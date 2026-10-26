@@ -42,6 +42,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 
-[AGPL-3.0-only](LICENSE). Contributions are accepted under the [Developer Certificate of Origin](https://developercertificate.org/); there is no CLA and no dual licensing.
+[AGPL-3.0-only](LICENSE). Research use is free under the AGPL. Companies can support development and hosting through sponsorship. For a use the AGPL does not fit, such as shipping Yggdrasil inside a closed product, AImageLab can offer a separate licence, agreed case by case: contact [AImageLab](https://aimagelab.unimore.it). The AGPL release stays as it is; see [GOVERNANCE.md](GOVERNANCE.md#licensing-decided).
+
+Contributions are accepted under the [Developer Certificate of Origin](https://developercertificate.org/); there is no CLA.
 
 Developed by [AImageLab](https://aimagelab.unimore.it), University of Modena and Reggio Emilia.

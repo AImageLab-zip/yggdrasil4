@@ -582,7 +582,7 @@ The first release of export (Phase 1b) writes the Yggdrasil Native Export in eve
 2. How it works: Collect, View, Annotate, Process, Export.
 3. Modalities and annotation types, as a compact grid.
 4. Privacy model in plain language: "Your files are anonymized and encrypted in your browser. We store data we cannot read."
-5. Open source: AGPL-3.0, GitHub link, specs, plugin and processor SDK docs.
+5. Open source: AGPL-3.0, GitHub link, specs, plugin and processor SDK docs, and the licensing notice (below).
 6. **Request a project** form: name, institution, email (verified by OTP), project summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support. Submissions land in the superadmin requests inbox, and AImageLab replies by email to discuss terms.
 7. Publications and how to cite (CITATION.cff, DOI).
 8. Team, partners, **sponsors and funding**.
@@ -596,7 +596,14 @@ No tracking cookies; if analytics are needed, a self-hosted, cookie-free tool su
 - Tiers such as Supporter, Lab and Institution, with logos on the landing page and README only, never inside the annotation workspace.
 - A "Funded by" block for grants, listing only confirmed funders.
 
-**Governance**: CONTRIBUTING, Code of Conduct, GOVERNANCE, SECURITY.md with private disclosure and `security.txt`. Contributions under DCO sign-off. No CLA and no dual licensing: Yggdrasil stays AGPL-3.0 only (decided).
+**Licensing** (owner's decision, 25 Oct 2026; replaces "no dual licensing" of 3 Oct)
+
+- Yggdrasil stays AGPL-3.0 only and is not relicensed. Research use is free under the AGPL.
+- Companies support development and hosting through sponsorship (above). For a use the AGPL does not fit, AImageLab offers a **separate sponsor or commercial licence**, agreed case by case with the organisation that asks; the software ships no such licence's terms.
+- The README, the landing page (its Open source and Sponsors sections) and the documentation's overview say so in a short notice, with the contact.
+- A separate licence covers only code whose rights AImageLab holds: with no CLA, a contribution from someone else stays AGPL-3.0 only unless its author agrees otherwise (GOVERNANCE).
+
+**Governance**: CONTRIBUTING, Code of Conduct, GOVERNANCE, SECURITY.md with private disclosure and `security.txt`. Contributions under DCO sign-off. No CLA.
 
 ## 17. Brand and design system
 
@@ -675,7 +682,7 @@ Phases are sequential but not to scale. The crypto review gate decided when the 
 | Service promise | Best-effort hosting on redundant, secured infrastructure; users warned in advance; no responsibility for lost keys or data |
 | Data responsibility | Uploaders and project admins are responsible for their data. GDPR roles (10 Oct 2026): one institution per installation, the controller of its projects' data; partners' contributions under agreements with it (section 16) |
 | De-identification | One TypeScript core for browser and CLI (section 7) |
-| Licensing | AGPL-3.0 only, DCO sign-off, no CLA, no dual licensing |
+| Licensing | AGPL-3.0 only, DCO sign-off, no CLA, no relicensing; since 25 Oct 2026 also a separate sponsor or commercial licence for uses the AGPL does not fit (section 16) |
 | Yggdrasil 3 data | Re-upload through the new client |
 | Hosting terms | Non-profit; requesters ask to be contacted and terms are agreed case by case |
 | Name | Yggdrasil 4 |

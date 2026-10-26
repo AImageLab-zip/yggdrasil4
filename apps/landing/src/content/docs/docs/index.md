@@ -21,6 +21,10 @@ Yggdrasil is an open-source platform to collect, view, annotate, process and exp
 
 Each installation of Yggdrasil belongs to one institution and holds only that institution's research projects; partners from other institutions join them as invited members. Another institution [installs its own](/docs/install/) with Docker Compose: the same release, with no closed features, and none of the other installations' data. Researchers of an institution that runs one request a project from its [landing page](/#request).
 
+## Licensing
+
+Yggdrasil is free software under the [GNU AGPL v3.0](https://www.gnu.org/licenses/agpl-3.0.html), and research use is free under it. An installation that runs a modified version links its own source code from the app (AGPL §13; see [the install guide](/docs/install/)). Companies support development and hosting through sponsorship. For a use the AGPL does not fit, such as a closed product, AImageLab offers a separate licence, agreed case by case: contact [AImageLab](https://aimagelab.unimore.it). The AGPL release stays as it is.
+
 ## Words used in these pages
 
 | Term | Meaning |

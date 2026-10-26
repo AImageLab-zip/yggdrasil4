@@ -379,6 +379,11 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
             </>
           )
         }
+        <h3 id="licensing" class="mt-4 text-lg font-semibold">{m.team.licenceTitle}</h3>
+        <p class="text-fg-muted">{m.team.licenceText}</p>
+        <p class="text-fg-muted">
+          {m.team.licenceContact} <a href={lab.href} class={linkClass}>{lab.name}</a>.
+        </p>
       </div>
     </div>
   </Section>

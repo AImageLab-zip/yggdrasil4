@@ -223,7 +223,10 @@ const en = {
   },
   openSource: {
     title: "Open source",
-    source: { title: "Source code", text: "AGPL-3.0 only. No CLA, no dual licensing." },
+    source: {
+      title: "Source code",
+      text: "AGPL-3.0 only, free for research use. No CLA.",
+    },
     specs: {
       title: "Specifications",
       text: "Manifest, annotations, plugins, processors and the YGG1 format.",
@@ -252,6 +255,10 @@ const en = {
       "Donations and sponsorships fund development. Sponsors at the Supporter, Lab and Institution tiers are listed here and in the README, never inside the annotation workspace, and sponsorship confers no control over the roadmap.",
     tiers: { Institution: "Institution", Lab: "Lab", Supporter: "Supporter" },
     sponsorContact: "To sponsor the project, contact",
+    licenceTitle: "Licensing",
+    licenceText:
+      "Research use is free under the AGPL-3.0. Companies support development and hosting through sponsorship. For a use the AGPL does not fit, such as a closed product, AImageLab offers a separate licence, agreed case by case.",
+    licenceContact: "For a separate licence, contact",
     fundedBy: "Funded by",
   },
   security: {
@@ -464,7 +471,7 @@ const it: Dictionary = {
     title: "Open source",
     source: {
       title: "Codice sorgente",
-      text: "Solo AGPL-3.0. Nessun CLA, nessuna doppia licenza.",
+      text: "Solo AGPL-3.0, libero per l'uso in ricerca. Nessun CLA.",
     },
     specs: {
       title: "Specifiche",
@@ -498,6 +505,10 @@ const it: Dictionary = {
       "Donazioni e sponsorizzazioni finanziano lo sviluppo. Gli sponsor dei livelli Supporter, Lab e Institution sono elencati qui e nel README, mai nell'area di lavoro di annotazione, e la sponsorizzazione non dà alcun controllo sulla roadmap.",
     tiers: { Institution: "Institution", Lab: "Lab", Supporter: "Supporter" },
     sponsorContact: "Per sponsorizzare il progetto, contatta",
+    licenceTitle: "Licenza",
+    licenceText:
+      "L'uso in ricerca è libero secondo la licenza AGPL-3.0. Le aziende sostengono lo sviluppo e l'hosting tramite sponsorizzazioni. Per un uso a cui la AGPL non si adatta, come un prodotto chiuso, AImageLab offre una licenza separata, concordata caso per caso.",
+    licenceContact: "Per una licenza separata, contatta",
     fundedBy: "Finanziato da",
   },
   security: {

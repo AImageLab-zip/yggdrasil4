@@ -17,8 +17,10 @@ Maintainers review and merge pull requests, decide on the roadmap, and handle se
 
 ## Licensing (decided)
 
-Yggdrasil is licensed under AGPL-3.0-only. Contributions are accepted under the Developer Certificate of Origin. There is no CLA and no dual licensing, so the project cannot be relicensed as closed source.
+Yggdrasil is licensed under AGPL-3.0-only, and stays so: it is not relicensed. Research use is free under the AGPL.
+
+AImageLab also offers a separate sponsor or commercial licence for uses the AGPL does not fit, agreed case by case with the organisation that asks. Such a licence covers only code whose rights AImageLab holds. Contributions are accepted under the Developer Certificate of Origin and there is no CLA, so a contribution from someone else stays under AGPL-3.0-only alone unless its author agrees otherwise; contributing never grants AImageLab more than the AGPL does.
 
 ## Funding and sponsors
 
-Donations and sponsorships fund development and hosting. Sponsor logos appear on the landing page and README only, never inside the annotation workspace, and sponsorship confers no control over the roadmap.
+Donations, sponsorships and separate licences fund development and hosting. Sponsor logos appear on the landing page and README only, never inside the annotation workspace, and sponsorship confers no control over the roadmap.
