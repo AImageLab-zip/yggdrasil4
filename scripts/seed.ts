@@ -670,6 +670,33 @@ async function seedTexts(project: Project): Promise<void> {
   log("encrypted protocol and notes");
 }
 
+/**
+ * Gives a seeded account its profile and accepts the research-use terms in force, as its first
+ * visit to the app would (spec §9), so that the demo opens on the projects.
+ */
+async function welcome(
+  who: Person,
+  givenName: string,
+  familyName: string,
+  affiliation: Schemas["Affiliation"],
+): Promise<void> {
+  const me = ok(await who.session.api.GET("/v1/me"), "reading the account");
+  if (!me.profile) {
+    ok(
+      await who.session.api.PUT("/v1/me/profile", {
+        body: { givenName, familyName, affiliation, institution: "Seed University" },
+      }),
+      "giving the profile",
+    );
+  }
+  if (!me.termsAcceptedAt) {
+    ok(
+      await who.session.api.POST("/v1/me/terms", { body: { version: me.termsVersion } }),
+      "accepting the terms",
+    );
+  }
+}
+
 // --- Main --------------------------------------------------------------------------------------
 
 async function seed(apiUrl: string): Promise<void> {
@@ -680,6 +707,9 @@ async function seed(apiUrl: string): Promise<void> {
   const ada = await person(apiUrl, ADA, users, { log });
   const bruno = await person(apiUrl, BRUNO, users, { log });
   const chiara = await person(apiUrl, CHIARA, users, { log });
+  await welcome(ada, "Ada", "Lovelace", "research");
+  await welcome(bruno, "Bruno", "Rossi", "clinical");
+  await welcome(chiara, "Chiara", "Bianchi", "student");
 
   const listed = ok(await ada.session.api.GET("/v1/projects"), "listing projects");
   let projectId = listed.find((p) => p.slug === SLUG)?.id;

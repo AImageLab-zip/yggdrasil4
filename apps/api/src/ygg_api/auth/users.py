@@ -1,12 +1,14 @@
-"""Accounts: email normalization, lookup and creation, and ``GET /v1/me``."""
+"""Accounts: email normalization, lookup and creation, the profile and research-use terms
+(``auth.profile`` serves their routes), and ``GET /v1/me``."""
 
 import re
 import uuid
 from datetime import datetime
 from email.utils import parseaddr
+from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,6 +79,56 @@ async def get_or_create_user(db: AsyncSession, email: str) -> User:
     return user
 
 
+TERMS_VERSION = "2026-10-draft"
+"""The research-use terms in force: the web app shows their text (``TERMS_VERSION`` in
+``apps/web/src/account/terms.ts``, which must match) and sends this version back on acceptance.
+The wording is a draft pending legal review; the version changes with it."""
+
+
+class Affiliation(StrEnum):
+    RESEARCH = "research"
+    COMPANY = "company"
+    STUDENT = "student"
+    CLINICAL = "clinical"
+
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Institution = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class AccountProfile(ApiModel):
+    """Who the person is: plaintext account data (spec §4)."""
+
+    given_name: Name
+    family_name: Name
+    affiliation: Affiliation
+    """Research institution, company, student or clinical."""
+    institution: Institution
+    """The university, hospital, institute or company."""
+
+
+def profile_of(user: User) -> AccountProfile | None:
+    """The account's profile, or null until it is given."""
+    if (
+        user.given_name is None
+        or user.family_name is None
+        or user.affiliation is None
+        or user.institution is None
+    ):
+        return None
+    return AccountProfile(
+        given_name=user.given_name,
+        family_name=user.family_name,
+        affiliation=Affiliation(user.affiliation),
+        institution=user.institution,
+    )
+
+
+def terms_accepted_at(user: User) -> datetime | None:
+    """When the account accepted the terms in force; null if it has not (yet, or again)."""
+    return user.terms_accepted_at if user.terms_version == TERMS_VERSION else None
+
+
 class Me(ApiModel):
     """The signed-in account."""
 
@@ -91,6 +143,13 @@ class Me(ApiModel):
     """Identities this account has had; it grows when keys are set after a reset."""
     locale: Locale | None = None
     """The interface and email language the account chose; null: the browser's."""
+    profile: AccountProfile | None = None
+    """Who the person is; null until given (the web app asks before anything else)."""
+    terms_version: str = TERMS_VERSION
+    """The research-use terms in force."""
+    terms_accepted_at: datetime | None = None
+    """When the account accepted the terms in force; null until it does (again, after a new
+    version)."""
     keys_replaced_at: datetime | None = None
     """When the account's keys were replaced (started over elsewhere, or reset by an operator)
     since this session began: the app shows a notice. Null otherwise, and in the session that
@@ -122,4 +181,6 @@ class Me(ApiModel):
             key_generation=user.key_generation,
             keys_replaced_at=replaced,
             locale=pick(user.locale) if user.locale else None,
+            profile=profile_of(user),
+            terms_accepted_at=terms_accepted_at(user),
         )

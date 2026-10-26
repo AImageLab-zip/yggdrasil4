@@ -28,6 +28,7 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import { affiliationNames } from "../account/profile.tsx";
 import { ApiError, type Schemas } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
@@ -48,6 +49,11 @@ import { formatWhen } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 import { KeysText, SuperadminBadge, UserStatusBadge } from "./UsersPage.tsx";
 
+const termsAccepted = defineMessage<{ version: string; when: string }>({
+  id: "admin.user.termsAccepted",
+  defaultMessage: "{version}, accepted {when}",
+});
+
 const route = getRouteApi("/app/admin/users/$userId");
 
 type MembershipState = Schemas["MembershipState"];
@@ -62,6 +68,11 @@ const messages = defineMessages({
   keysUpdated: { id: "admin.user.keysUpdated", defaultMessage: "Keys last changed" },
   never: { id: "admin.user.never", defaultMessage: "Never" },
   facts: { id: "admin.user.facts", defaultMessage: "Account facts" },
+  personName: { id: "admin.user.personName", defaultMessage: "Name" },
+  affiliation: { id: "admin.user.affiliation", defaultMessage: "Affiliation" },
+  noProfile: { id: "admin.user.noProfile", defaultMessage: "Not given yet" },
+  terms: { id: "admin.user.terms", defaultMessage: "Research-use terms" },
+  noTerms: { id: "admin.user.noTerms", defaultMessage: "Not accepted" },
   own: {
     id: "admin.user.own",
     defaultMessage:
@@ -678,6 +689,28 @@ export function AdminUserPage() {
         className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-2"
         data-guide="console-user-facts"
       >
+        <Fact label={intl.formatMessage(messages.personName)}>
+          <span data-guide="console-user-name">
+            {user.profile
+              ? `${user.profile.givenName} ${user.profile.familyName}`
+              : intl.formatMessage(messages.noProfile)}
+          </span>
+        </Fact>
+        <Fact label={intl.formatMessage(messages.affiliation)}>
+          {user.profile
+            ? `${intl.formatMessage(affiliationNames[user.profile.affiliation])} · ${user.profile.institution}`
+            : intl.formatMessage(messages.noProfile)}
+        </Fact>
+        <Fact label={intl.formatMessage(messages.terms)}>
+          <span data-guide="console-user-terms">
+            {user.termsVersion && user.termsAcceptedAt
+              ? intl.formatMessage(termsAccepted, {
+                  version: user.termsVersion,
+                  when: formatWhen(intl, user.termsAcceptedAt, never),
+                })
+              : intl.formatMessage(messages.noTerms)}
+          </span>
+        </Fact>
         <Fact label={intl.formatMessage(messages.created)}>
           {formatWhen(intl, user.createdAt, never)}
         </Fact>

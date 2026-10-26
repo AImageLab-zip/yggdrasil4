@@ -217,6 +217,41 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
   await expect(page.getByLabel("Code")).toBeVisible();
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
+  await completeWelcome(page);
+}
+
+/** What `completeWelcome` fills in. */
+export const PROFILE = {
+  givenName: "Erika",
+  familyName: "Tester",
+  institution: "E2E Institute",
+} as const;
+
+/**
+ * Answers the welcome form (spec §9) when the signed-in account still needs it: a profile and the
+ * research-use terms in force. Works in any interface language. Does nothing otherwise.
+ */
+export async function completeWelcome(page: Page): Promise<void> {
+  const needed = await page.evaluate(async () => {
+    const response = await fetch("/v1/me", { credentials: "same-origin" });
+    if (!response.ok) return false;
+    const me = (await response.json()) as {
+      passkeyRequired: boolean;
+      profile: unknown;
+      termsAcceptedAt: string | null;
+    };
+    return !me.passkeyRequired && (!me.profile || !me.termsAcceptedAt);
+  });
+  if (!needed) return;
+  const form = page.locator('[data-guide="welcome"]');
+  await expect(form).toBeVisible();
+  await form.locator('input[autocomplete="given-name"]').fill(PROFILE.givenName);
+  await form.locator('input[autocomplete="family-name"]').fill(PROFILE.familyName);
+  await form.locator('[data-guide="profile-affiliation"] label').first().click();
+  await form.locator('input[autocomplete="organization"]').fill(PROFILE.institution);
+  await form.locator('[data-guide="terms-accept"]').click();
+  await form.locator('button[type="submit"]').click();
+  await expect(form).toHaveCount(0);
 }
 
 /**
@@ -351,6 +386,7 @@ export async function signInAsSuperadmin(page: Page): Promise<string> {
   await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
   await expect(page).toHaveURL("/admin/projects");
+  await completeWelcome(page);
   await expect(page.getByRole("heading", { name: "Console" })).toBeVisible();
   return email;
 }

@@ -1,6 +1,43 @@
 {
   "components": {
     "schemas": {
+      "AccountProfile": {
+        "additionalProperties": false,
+        "description": "Who the person is: plaintext account data (spec \u00a74).",
+        "properties": {
+          "affiliation": {
+            "$ref": "#/components/schemas/Affiliation",
+            "description": "Research institution, company, student or clinical."
+          },
+          "familyName": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Familyname",
+            "type": "string"
+          },
+          "givenName": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Givenname",
+            "type": "string"
+          },
+          "institution": {
+            "description": "The university, hospital, institute or company.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Institution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "givenName",
+          "familyName",
+          "affiliation",
+          "institution"
+        ],
+        "title": "AccountProfile",
+        "type": "object"
+      },
       "ActiveUsers": {
         "additionalProperties": false,
         "properties": {
@@ -979,6 +1016,26 @@
         "title": "AdminSite",
         "type": "object"
       },
+      "AdminTermsAcceptance": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "title": "Acceptedat",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "acceptedAt"
+        ],
+        "title": "AdminTermsAcceptance",
+        "type": "object"
+      },
       "AdminUser": {
         "additionalProperties": false,
         "description": "An account as the console lists it.",
@@ -1039,6 +1096,17 @@
             "title": "Passkeycount",
             "type": "integer"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the person said they are; null until given."
+          },
           "projectCount": {
             "description": "Projects the account is a member of or invited to (removed memberships excluded).",
             "title": "Projectcount",
@@ -1046,6 +1114,30 @@
           },
           "status": {
             "$ref": "#/components/schemas/UserStatus"
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termsacceptedat"
+          },
+          "termsVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest research-use terms version the account accepted.",
+            "title": "Termsversion"
           }
         },
         "required": [
@@ -1137,6 +1229,17 @@
             "title": "Passkeys",
             "type": "array"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the person said they are; null until given."
+          },
           "projectCount": {
             "description": "Projects the account is a member of or invited to (removed memberships excluded).",
             "title": "Projectcount",
@@ -1152,6 +1255,38 @@
           },
           "status": {
             "$ref": "#/components/schemas/UserStatus"
+          },
+          "termsAcceptances": {
+            "description": "Every research-use terms version the account accepted, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AdminTermsAcceptance"
+            },
+            "title": "Termsacceptances",
+            "type": "array"
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termsacceptedat"
+          },
+          "termsVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest research-use terms version the account accepted.",
+            "title": "Termsversion"
           }
         },
         "required": [
@@ -1166,6 +1301,7 @@
           "keysUpdatedAt",
           "passkeyCount",
           "projectCount",
+          "termsAcceptances",
           "memberships",
           "passkeys",
           "sessions"
@@ -1190,6 +1326,16 @@
         ],
         "title": "Admission",
         "type": "object"
+      },
+      "Affiliation": {
+        "enum": [
+          "research",
+          "company",
+          "student",
+          "clinical"
+        ],
+        "title": "Affiliation",
+        "type": "string"
       },
       "AnnotationIn": {
         "additionalProperties": false,
@@ -7118,6 +7264,36 @@
             "description": "The session may only register a passkey: a superadmin signed in without one.",
             "title": "Passkeyrequired",
             "type": "boolean"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the person is; null until given (the web app asks before anything else)."
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the account accepted the terms in force; null until it does (again, after a new\nversion).",
+            "title": "Termsacceptedat"
+          },
+          "termsVersion": {
+            "default": "2026-10-draft",
+            "description": "The research-use terms in force.",
+            "title": "Termsversion",
+            "type": "string"
           }
         },
         "required": [
@@ -12368,6 +12544,23 @@
         "title": "TaskSplitOut",
         "type": "object"
       },
+      "TermsAccept": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "The version of the terms the person read: it must be the one in force.",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "TermsAccept",
+        "type": "object"
+      },
       "TermsNotice": {
         "additionalProperties": false,
         "properties": {
@@ -12396,6 +12589,26 @@
           "summary"
         ],
         "title": "TermsNotice",
+        "type": "object"
+      },
+      "TermsState": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "title": "Acceptedat",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "acceptedAt"
+        ],
+        "title": "TermsState",
         "type": "object"
       },
       "TokenResponse": {
@@ -16821,6 +17034,58 @@
         ]
       }
     },
+    "/v1/me/profile": {
+      "put": {
+        "description": "Give or change the account's profile (an account setting: not audited).",
+        "operationId": "me_set_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Set Profile",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/me/sessions": {
       "get": {
         "description": "The account's open sessions, most recently used first.",
@@ -16944,6 +17209,58 @@
           }
         },
         "summary": "Revoke Session",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/terms": {
+      "post": {
+        "description": "Accept the research-use terms in force. Refused (409 `terms-outdated`) for any other\nversion: the page showed older terms and must load the new ones. Accepting again keeps the\nfirst acceptance's time.",
+        "operationId": "me_accept_terms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermsAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Accept Terms",
         "tags": [
           "me"
         ]

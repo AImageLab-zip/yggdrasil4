@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from ygg_api import jobs, mail
 from ygg_api.auth.models import User
+from ygg_api.auth.users import profile_of, terms_accepted_at
 from ygg_api.i18n import catalog, pick
 from ygg_api.projects.models import Membership, MembershipState
 from ygg_api.settings import get_settings
@@ -31,6 +32,8 @@ TEXTS = catalog(
             "invited": "You have been invited to the Yggdrasil project “{title}” as {role}.",
             "sign-in": "Sign in at {url} with this email address. Once your keys are set up, a "
             "project admin shares the project key with you.",
+            "first-visit": "On your first visit you give your name and affiliation and accept the "
+            "research-use terms.",
             "ignore": "If you did not expect this, ignore this email.",
             "button": "Sign in",
             "role.admin": "admin",
@@ -43,6 +46,8 @@ TEXTS = catalog(
             "sign-in": "Accedi su {url} con questo indirizzo email. Quando le tue chiavi saranno "
             "configurate, un amministratore del progetto condividerà con te la chiave del "
             "progetto.",
+            "first-visit": "Alla prima visita indichi nome e affiliazione e accetti le condizioni "
+            "d'uso per la ricerca.",
             "ignore": "Se non te lo aspettavi, ignora questa email.",
             "button": "Accedi",
             "role.admin": "amministratore",
@@ -92,7 +97,11 @@ async def send_invitation_email(
         logger.info("Invitation email dropped: the invitation no longer exists")
         return
     async with jobs.session() as db:
-        chosen = await db.scalar(select(User.locale).where(User.email == to))
+        invitee = await db.scalar(select(User).where(User.email == to))
+    chosen = invitee.locale if invitee else None
+    # Someone who has not yet given a profile or accepted the terms in force is told what the
+    # first visit asks.
+    first_visit = invitee is None or profile_of(invitee) is None or not terms_accepted_at(invitee)
     settings = get_settings()
     language = pick(chosen, locale, settings.default_locale)
     texts = TEXTS[language]
@@ -101,11 +110,14 @@ async def send_invitation_email(
     shown_role = texts.get(f"role.{role}", role)
     invited = texts["invited"].format(title=title, role=shown_role)
     sign_in = texts["sign-in"].format(url=url)
-    text = f"{invited}\n\n{sign_in}\n\n{texts['ignore']}\n"
+    lines = [sign_in, texts["first-visit"]] if first_visit else [sign_in]
+    text = "\n\n".join([invited, *lines, texts["ignore"]]) + "\n"
     linked = texts["sign-in"].format(url=f'<a href="{html.escape(url)}">{html.escape(url)}</a>')
     page = (
         f"<p>{html.escape(invited)}</p>{mail.button(url, texts['button'])}"
-        f"<p>{linked}</p><p>{html.escape(texts['ignore'])}</p>"
+        f"<p>{linked}</p>"
+        + (f"<p>{html.escape(texts['first-visit'])}</p>" if first_visit else "")
+        + f"<p>{html.escape(texts['ignore'])}</p>"
     )
     subject = texts["subject"].format(title=title)
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=language)

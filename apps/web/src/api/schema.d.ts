@@ -1250,6 +1250,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Profile
+         * @description Give or change the account's profile (an account setting: not audited).
+         */
+        put: operations["me_set_profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/sessions": {
         parameters: {
             query?: never;
@@ -1305,6 +1325,28 @@ export interface paths {
          * @description Sign a device out. Revoking the current session also clears its cookies.
          */
         delete: operations["me_revoke_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Terms
+         * @description Accept the research-use terms in force. Refused (409 `terms-outdated`) for any other
+         *     version: the page showed older terms and must load the new ones. Accepting again keeps the
+         *     first acceptance's time.
+         */
+        post: operations["me_accept_terms"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3518,6 +3560,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccountProfile
+         * @description Who the person is: plaintext account data (spec §4).
+         */
+        AccountProfile: {
+            /** @description Research institution, company, student or clinical. */
+            affiliation: components["schemas"]["Affiliation"];
+            /** Familyname */
+            familyName: string;
+            /** Givenname */
+            givenName: string;
+            /**
+             * Institution
+             * @description The university, hospital, institute or company.
+             */
+            institution: string;
+        };
         /** ActiveUsers */
         ActiveUsers: {
             /**
@@ -3977,6 +4036,16 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** AdminTermsAcceptance */
+        AdminTermsAcceptance: {
+            /**
+             * Acceptedat
+             * Format: date-time
+             */
+            acceptedAt: string;
+            /** Version */
+            version: string;
+        };
         /**
          * AdminUser
          * @description An account as the console lists it.
@@ -4012,12 +4081,21 @@ export interface components {
             lastSignInAt: string | null;
             /** Passkeycount */
             passkeyCount: number;
+            /** @description Who the person said they are; null until given. */
+            profile?: components["schemas"]["AccountProfile"] | null;
             /**
              * Projectcount
              * @description Projects the account is a member of or invited to (removed memberships excluded).
              */
             projectCount: number;
             status: components["schemas"]["UserStatus"];
+            /** Termsacceptedat */
+            termsAcceptedAt?: string | null;
+            /**
+             * Termsversion
+             * @description The latest research-use terms version the account accepted.
+             */
+            termsVersion?: string | null;
         };
         /** AdminUserDetail */
         AdminUserDetail: {
@@ -4055,6 +4133,8 @@ export interface components {
             passkeyCount: number;
             /** Passkeys */
             passkeys: components["schemas"]["AdminPasskey"][];
+            /** @description Who the person said they are; null until given. */
+            profile?: components["schemas"]["AccountProfile"] | null;
             /**
              * Projectcount
              * @description Projects the account is a member of or invited to (removed memberships excluded).
@@ -4066,6 +4146,18 @@ export interface components {
              */
             sessions: components["schemas"]["AdminSession"][];
             status: components["schemas"]["UserStatus"];
+            /**
+             * Termsacceptances
+             * @description Every research-use terms version the account accepted, newest first.
+             */
+            termsAcceptances: components["schemas"]["AdminTermsAcceptance"][];
+            /** Termsacceptedat */
+            termsAcceptedAt?: string | null;
+            /**
+             * Termsversion
+             * @description The latest research-use terms version the account accepted.
+             */
+            termsVersion?: string | null;
         };
         /** Admission */
         Admission: {
@@ -4073,6 +4165,11 @@ export interface components {
             record: components["schemas"]["SignedRecord"];
             wrap: components["schemas"]["EpochKeyWrap"];
         };
+        /**
+         * Affiliation
+         * @enum {string}
+         */
+        Affiliation: "research" | "company" | "student" | "clinical";
         /** AnnotationIn */
         AnnotationIn: {
             /**
@@ -7022,6 +7119,20 @@ export interface components {
              * @description The session may only register a passkey: a superadmin signed in without one.
              */
             passkeyRequired: boolean;
+            /** @description Who the person is; null until given (the web app asks before anything else). */
+            profile?: components["schemas"]["AccountProfile"] | null;
+            /**
+             * Termsacceptedat
+             * @description When the account accepted the terms in force; null until it does (again, after a new
+             *     version).
+             */
+            termsAcceptedAt?: string | null;
+            /**
+             * Termsversion
+             * @description The research-use terms in force.
+             * @default 2026-10-draft
+             */
+            termsVersion: string;
         };
         /** MemberFlags */
         MemberFlags: {
@@ -9613,6 +9724,14 @@ export interface components {
              */
             task: string;
         };
+        /** TermsAccept */
+        TermsAccept: {
+            /**
+             * Version
+             * @description The version of the terms the person read: it must be the one in force.
+             */
+            version: string;
+        };
         /** TermsNotice */
         TermsNotice: {
             /**
@@ -9632,6 +9751,16 @@ export interface components {
              * @description What changes, in a few lines: the email quotes it (instance metadata, no patient data).
              */
             summary: string;
+        };
+        /** TermsState */
+        TermsState: {
+            /**
+             * Acceptedat
+             * Format: date-time
+             */
+            acceptedAt: string;
+            /** Version */
+            version: string;
         };
         /** TokenResponse */
         TokenResponse: {
@@ -12645,6 +12774,48 @@ export interface operations {
             };
         };
     };
+    me_set_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProfile"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     me_list_sessions: {
         parameters: {
             query?: never;
@@ -12736,6 +12907,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_accept_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsAccept"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsState"];
+                };
             };
             /** @description Client error */
             "4XX": {

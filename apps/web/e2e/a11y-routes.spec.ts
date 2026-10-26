@@ -76,6 +76,7 @@ const ROUTES = [
   "projects/$projectId/upload",
   "projects/$projectId/setup",
   "devices",
+  "profile",
   "passkeys",
   "security",
   "admin",
@@ -209,6 +210,7 @@ for (const language of LANGUAGES) {
       await expect(page.locator('[data-guide="preview-task-grade"]')).toBeVisible();
       await expectNoViolations(page);
       await visit(page, "/devices", page.getByText(t("devices.thisDevice")));
+      await visit(page, "/profile", page.locator('[data-guide="terms-accepted"]'));
       await visit(page, "/passkeys", page.getByRole("heading", { name: t("passkeys.title") }));
       await visit(page, "/security", page.locator('[data-guide="key-slot"]').first());
     });
@@ -337,6 +339,21 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await expect(code).toBeVisible();
   await tabTo(page, code);
   await page.keyboard.type(await readOtp(email, asked));
+  await page.keyboard.press("Enter");
+
+  // The welcome form: profile and research-use terms (spec §9).
+  const welcome = page.locator('[data-guide="welcome"]');
+  await tabTo(page, welcome.getByRole("textbox", { name: "Given name" }));
+  await page.keyboard.type("Kay");
+  await tabTo(page, welcome.getByRole("textbox", { name: "Family name" }));
+  await page.keyboard.type("Board");
+  await tabTo(page, welcome.getByRole("radio", { name: "Research institution" }));
+  await page.keyboard.press("Space");
+  await tabTo(page, welcome.getByRole("textbox", { name: "Institution" }));
+  await page.keyboard.type("Keyboard Institute");
+  await tabTo(page, welcome.getByRole("checkbox", { name: "I accept the research-use terms" }));
+  await page.keyboard.press("Space");
+  await tabTo(page, welcome.getByRole("button", { name: "Accept and continue" }));
   await page.keyboard.press("Enter");
 
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible({ timeout: 20_000 });

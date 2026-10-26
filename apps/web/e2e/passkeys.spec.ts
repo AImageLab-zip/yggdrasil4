@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   accountMenu,
   addVirtualAuthenticator,
+  completeWelcome,
   createUser,
   setUpKeys,
   signInWithOtp,
@@ -86,6 +87,8 @@ test("a superadmin must register a passkey before anything else", async ({ page 
 
   // A superadmin's start page is the console.
   await expect(page).toHaveURL("/admin/projects");
+  // Then the welcome form, as for every account (spec §9).
+  await completeWelcome(page);
   await page.goto("/devices");
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
   await expect(page.locator('[data-guide="device"][data-current]')).toContainText("Passkey");

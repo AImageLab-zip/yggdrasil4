@@ -99,7 +99,10 @@ const downloadRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Download.tsx"), "DownloadPage"),
 });
 
-/** Everything behind sign-in. A superadmin without a passkey may only register one. */
+/**
+ * Everything behind sign-in. A superadmin without a passkey may only register one; an account
+ * without a profile or the terms in force accepted gets the layout's welcome form first.
+ */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
@@ -239,6 +242,13 @@ const devicesRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Devices.tsx"), "DevicesPage"),
 });
 
+/** The account's profile and the research-use terms it accepted (spec §9). */
+const profileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "profile",
+  component: lazyRouteComponent(() => import("./pages/Profile.tsx"), "ProfilePage"),
+});
+
 const passkeysRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "passkeys",
@@ -359,6 +369,7 @@ const routeTree = rootRoute.addChildren([
       securityRoute,
     ]),
     devicesRoute,
+    profileRoute,
     passkeysRoute,
     adminRoute.addChildren([
       adminIndexRoute,

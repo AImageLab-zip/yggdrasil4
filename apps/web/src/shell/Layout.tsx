@@ -13,6 +13,7 @@ import {
 import {
   ChevronDown,
   CircleUser,
+  IdCard,
   KeyRound,
   Languages,
   Lock,
@@ -21,8 +22,10 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
+import { lazy, Suspense } from "react";
 import type { Key } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { needsProfile } from "../account/needs.ts";
 import { meQuery, signOut } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { GuideButton, GuideOffer } from "../guides/GuideContext.tsx";
@@ -34,10 +37,14 @@ import { AboutButton } from "./AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "./Credit.tsx";
 import { LegalLinks } from "./LegalLinks.tsx";
 
+/** The welcome form loads only for the accounts that need it. */
+const Welcome = lazy(async () => ({ default: (await import("../account/Welcome.tsx")).Welcome }));
+
 const messages = defineMessages({
   skipToContent: { id: "shell.skipToContent", defaultMessage: "Skip to content" },
   home: { id: "shell.home", defaultMessage: "Yggdrasil home" },
   account: { id: "shell.account", defaultMessage: "Account" },
+  profile: { id: "shell.profile", defaultMessage: "Profile" },
   devices: { id: "shell.devices", defaultMessage: "Devices" },
   passkeys: { id: "shell.passkeys", defaultMessage: "Passkeys" },
   security: { id: "shell.security", defaultMessage: "Security" },
@@ -59,7 +66,7 @@ const languageMessage = defineMessage<{ language: string }>({
 });
 
 /**
- * The signed-in account's menu: devices, passkeys, security, lock, the language, sign-out and the theme. `compact` shows an
+ * The signed-in account's menu: profile, devices, passkeys, security, lock, the language, sign-out and the theme. `compact` shows an
  * icon in place of the email address; so does a phone-width screen.
  */
 export function AccountMenu({ compact = false }: { compact?: boolean }) {
@@ -75,6 +82,7 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
 
   const onAction = async (key: Key) => {
     if (key === "language") chooseLocale(nextLocale);
+    if (key === "profile") await navigate({ to: "/profile" });
     if (key === "devices") await navigate({ to: "/devices" });
     if (key === "passkeys") await navigate({ to: "/passkeys" });
     if (key === "security") await navigate({ to: "/security" });
@@ -100,6 +108,12 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
         aria-label={intl.formatMessage(messages.account)}
         onAction={(key) => void onAction(key)}
       >
+        {!me.passkeyRequired && (
+          <MenuItem id="profile" data-guide="menu-profile">
+            <IdCard aria-hidden />
+            <FormattedMessage {...messages.profile} />
+          </MenuItem>
+        )}
         {!me.passkeyRequired && (
           <MenuItem id="devices" data-guide="menu-devices">
             <MonitorSmartphone aria-hidden />
@@ -170,7 +184,9 @@ export function Layout() {
   const immersive = useMatches({
     select: (matches) => matches.some((match) => match.staticData.immersive),
   });
-  if (immersive && keyStatus?.unlocked) return <Outlet />;
+  // The welcome form (profile and terms) comes before any page, the workspace included.
+  const welcome = !!me && needsProfile(me);
+  if (immersive && keyStatus?.unlocked && !welcome) return <Outlet />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-fg">
@@ -209,7 +225,13 @@ export function Layout() {
       </header>
       <main id="content" className="flex-1 px-4 py-6">
         {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
-        <Outlet />
+        {welcome ? (
+          <Suspense fallback={null}>
+            <Welcome />
+          </Suspense>
+        ) : (
+          <Outlet />
+        )}
       </main>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

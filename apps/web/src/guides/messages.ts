@@ -14,7 +14,7 @@ const pageTours = defineMessages({
   "guide.app.account": {
     id: "guide.app.account",
     defaultMessage:
-      "Your account: devices, passkeys, security, locking the keys, the language, signing out and the theme (system, light or dark).",
+      "Your account: profile, devices, passkeys, security, locking the keys, the language, signing out and the theme (system, light or dark).",
   },
   "guide.app.about": {
     id: "guide.app.about",
@@ -395,6 +395,32 @@ const pageTours = defineMessages({
     id: "guide.statistics.masks",
     defaultMessage:
       "Masks are compared only when you ask: every mask of items with two or more is downloaded and decrypted first.",
+  },
+  "guide.welcome.profile": {
+    id: "guide.welcome.profile",
+    defaultMessage:
+      "Your name, affiliation and institution. The operators of this instance see them; your account menu's Profile changes them later.",
+  },
+  "guide.welcome.terms": {
+    id: "guide.welcome.terms",
+    defaultMessage: "The terms of using this research platform, with their version.",
+  },
+  "guide.welcome.accept": {
+    id: "guide.welcome.accept",
+    defaultMessage: "Accept the terms to continue. A new version asks again.",
+  },
+  "guide.profile.fields": {
+    id: "guide.profile.fields",
+    defaultMessage:
+      "Your name, affiliation and institution, as the operators of this instance see them.",
+  },
+  "guide.profile.state": {
+    id: "guide.profile.state",
+    defaultMessage: "Changes go to the server as you type.",
+  },
+  "guide.profile.terms": {
+    id: "guide.profile.terms",
+    defaultMessage: "The research-use terms you accepted, and when.",
   },
   "guide.devices.list": {
     id: "guide.devices.list",

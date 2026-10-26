@@ -1,0 +1,29 @@
+{
+  "id": "welcome",
+  "steps": [
+    {
+      "anchor": "profile-fields",
+      "body": [
+        {
+          "message": "guide.welcome.profile"
+        }
+      ]
+    },
+    {
+      "anchor": "terms-text",
+      "body": [
+        {
+          "message": "guide.welcome.terms"
+        }
+      ]
+    },
+    {
+      "anchor": "terms-accept",
+      "body": [
+        {
+          "message": "guide.welcome.accept"
+        }
+      ]
+    }
+  ]
+}

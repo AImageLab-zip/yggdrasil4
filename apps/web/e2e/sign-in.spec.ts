@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  completeWelcome,
   createUser,
   expectLegalLinks,
   readOtp,
@@ -56,6 +57,7 @@ test("sign-in returns to the page that asked for it", async ({ page }) => {
   await page.getByLabel("Code").fill(`${code.slice(0, 3)} ${code.slice(3)}`);
 
   await expect(page).toHaveURL("/devices");
+  await completeWelcome(page);
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
 });
 

@@ -1,0 +1,29 @@
+{
+  "id": "profile",
+  "steps": [
+    {
+      "anchor": "profile-fields",
+      "body": [
+        {
+          "message": "guide.profile.fields"
+        }
+      ]
+    },
+    {
+      "anchor": "profile-state",
+      "body": [
+        {
+          "message": "guide.profile.state"
+        }
+      ]
+    },
+    {
+      "anchor": "terms-text",
+      "body": [
+        {
+          "message": "guide.profile.terms"
+        }
+      ]
+    }
+  ]
+}

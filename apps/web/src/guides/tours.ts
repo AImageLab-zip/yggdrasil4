@@ -24,6 +24,7 @@ import keySetup from "./tours/key-setup.json";
 import members from "./tours/members.json";
 import passkeys from "./tours/passkeys.json";
 import processors from "./tours/processors.json";
+import profile from "./tours/profile.json";
 import project from "./tours/project.json";
 import projects from "./tours/projects.json";
 import request from "./tours/request.json";
@@ -42,6 +43,7 @@ import signIn from "./tours/sign-in.json";
 import snapshots from "./tours/snapshots.json";
 import statistics from "./tours/statistics.json";
 import unlock from "./tours/unlock.json";
+import welcome from "./tours/welcome.json";
 import whatsNewCatalog from "./tours/whats-new.catalog.json";
 import whatsNewCorrection from "./tours/whats-new.correction.json";
 import whatsNewGuides from "./tours/whats-new.guides.json";
@@ -73,6 +75,7 @@ export const TOURS = {
   members: members as Tour,
   passkeys: passkeys as Tour,
   processors: processors as Tour,
+  profile: profile as Tour,
   project: project as Tour,
   projects: projects as Tour,
   request: request as Tour,
@@ -92,6 +95,7 @@ export const TOURS = {
   statistics: statistics as Tour,
   archive: archive as Tour,
   unlock: unlock as Tour,
+  welcome: welcome as Tour,
   "whats-new.guides": whatsNewGuides as Tour,
   "whats-new.catalog": whatsNewCatalog as Tour,
   "whats-new.phase-1b": whatsNewPhase1b as Tour,

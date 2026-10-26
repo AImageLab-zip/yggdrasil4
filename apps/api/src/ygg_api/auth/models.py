@@ -63,6 +63,9 @@ class User(IdMixin, TimestampMixin, Base):
     __table_args__ = (
         one_of("status", UserStatus),
         CheckConstraint(
+            "affiliation IN ('research', 'company', 'student', 'clinical')", name="affiliation"
+        ),
+        CheckConstraint(
             "(x25519_public IS NULL) = (ed25519_public IS NULL) "
             "AND (x25519_public IS NULL) = (key_bundle IS NULL)",
             name="identity_complete",
@@ -111,6 +114,30 @@ class User(IdMixin, TimestampMixin, Base):
     locale: Mapped[str | None] = mapped_column(String(8))
     """The account's interface and email language (``en``, ``it``); null until chosen:
     the web app then follows the browser."""
+
+    # Profile and research-use terms (``auth.profile``): null until the person gives them.
+    given_name: Mapped[str | None] = mapped_column(String(100))
+    family_name: Mapped[str | None] = mapped_column(String(100))
+    affiliation: Mapped[str | None] = mapped_column(String(16))
+    """``research``, ``company``, ``student`` or ``clinical`` (`profile.Affiliation`)."""
+    institution: Mapped[str | None] = mapped_column(String(200))
+    terms_version: Mapped[str | None] = mapped_column(String(32))
+    """The latest research-use terms version the account accepted (all are in
+    ``terms_acceptances``)."""
+    terms_accepted_at: Mapped[datetime | None] = _ts(nullable=True)
+
+
+class TermsAcceptance(Base):
+    """An account's acceptance of one version of the research-use terms (spec §4): kept for
+    every version it accepted, at the time of its first acceptance."""
+
+    __tablename__ = "terms_acceptances"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[str] = mapped_column(String(32), primary_key=True)
+    accepted_at: Mapped[datetime] = _ts()
 
 
 class KeySlot(Base):

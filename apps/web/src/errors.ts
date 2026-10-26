@@ -112,6 +112,10 @@ const messages = defineMessages({
     defaultMessage: "This instance does not take project requests.",
   },
   slugTaken: { id: "errors.slugTaken", defaultMessage: "Another project uses this slug." },
+  termsOutdated: {
+    id: "errors.termsOutdated",
+    defaultMessage: "The research-use terms changed meanwhile. Reload the page to read them.",
+  },
   adminIsSuperadmin: {
     id: "errors.adminIsSuperadmin",
     defaultMessage: "A superadmin cannot be a project's admin. Ask for another address.",
@@ -224,6 +228,8 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.requestsClosed);
       case "slug-taken":
         return intl.formatMessage(messages.slugTaken);
+      case "terms-outdated":
+        return intl.formatMessage(messages.termsOutdated);
       case "keys-changed":
         return intl.formatMessage(messages.keysChanged);
       case "admin-is-superadmin":

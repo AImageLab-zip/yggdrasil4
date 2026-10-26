@@ -1,8 +1,9 @@
 """User administration for superadmins (spec §8, §13): search, suspension, sign-in history and
 identity reset.
 
-Everything returned is the plaintext account data of spec §4 (email, status, sign-in times,
-sessions' user agent and coarse network, passkeys' PRF support, key generation): never a key
+Everything returned is the plaintext account data of spec §4 (email, profile, accepted
+research-use terms, status, sign-in times, sessions' user agent and coarse network, passkeys' PRF
+support, key generation): never a key
 bundle, a slot or a public key.
 
 **Suspension** sets `users.status`: every route refuses the account at once and sign-in is
@@ -30,9 +31,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.auth.keys import reset_identity
-from ygg_api.auth.models import Passkey, SignInMethod, User, UserStatus
+from ygg_api.auth.models import Passkey, SignInMethod, TermsAcceptance, User, UserStatus
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.sessions import Superadmin, revoke_passkey_sessions, revoke_user_sessions
+from ygg_api.auth.users import AccountProfile, profile_of
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
@@ -61,6 +63,11 @@ class AdminUser(ApiModel):
     passkey_count: int
     project_count: int
     """Projects the account is a member of or invited to (removed memberships excluded)."""
+    profile: AccountProfile | None = None
+    """Who the person said they are; null until given."""
+    terms_version: str | None = None
+    """The latest research-use terms version the account accepted."""
+    terms_accepted_at: datetime | None = None
 
 
 class AdminMembership(ApiModel):
@@ -99,7 +106,14 @@ class AdminSession(ApiModel):
     """Still usable: neither revoked nor idle past its deadline."""
 
 
+class AdminTermsAcceptance(ApiModel):
+    version: str
+    accepted_at: datetime
+
+
 class AdminUserDetail(AdminUser):
+    terms_acceptances: list[AdminTermsAcceptance]
+    """Every research-use terms version the account accepted, newest first."""
     memberships: list[AdminMembership]
     passkeys: list[AdminPasskey]
     sessions: list[AdminSession]
@@ -136,6 +150,9 @@ def _user_out(user: User, passkeys: int, projects: int) -> dict[str, Any]:
         "keys_updated_at": user.keys_updated_at,
         "passkey_count": passkeys,
         "project_count": projects,
+        "profile": profile_of(user),
+        "terms_version": user.terms_version,
+        "terms_accepted_at": user.terms_accepted_at,
     }
 
 
@@ -182,9 +199,17 @@ async def _detail(db: AsyncSession, user_id: uuid.UUID) -> AdminUserDetail:
         .order_by(SessionRow.created_at.desc(), SessionRow.id.desc())
         .limit(MAX_SESSIONS)
     )
+    acceptances = await db.scalars(
+        select(TermsAcceptance)
+        .where(TermsAcceptance.user_id == user_id)
+        .order_by(TermsAcceptance.accepted_at.desc())
+    )
     now = datetime.now(UTC)
     return AdminUserDetail(
         **_user_out(user, passkey_count, project_count),
+        terms_acceptances=[
+            AdminTermsAcceptance(version=a.version, accepted_at=a.accepted_at) for a in acceptances
+        ],
         memberships=[
             AdminMembership(
                 project_id=project.id,

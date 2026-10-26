@@ -502,6 +502,9 @@ async def test_users_are_searched_by_email(superadmin: httpx2.AsyncClient, sign_
         "keysUpdatedAt": None,
         "passkeyCount": 0,
         "projectCount": 0,
+        "profile": None,
+        "termsVersion": None,
+        "termsAcceptedAt": None,
     }
     assert row["lastSignInAt"] is not None
     paged = (
