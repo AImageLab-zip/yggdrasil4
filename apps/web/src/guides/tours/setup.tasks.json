@@ -50,6 +50,14 @@
       ]
     },
     {
+      "anchor": "task-research",
+      "body": [
+        {
+          "message": "guide.setup.tasks.research"
+        }
+      ]
+    },
+    {
       "anchor": "add-task",
       "body": [
         {

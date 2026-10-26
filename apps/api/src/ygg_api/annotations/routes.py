@@ -41,6 +41,7 @@ from ygg_api.annotations import (
     assignments,
     correction,
     independence,
+    research,
     service,
     sessions,
     split,
@@ -148,6 +149,10 @@ class ProcessorActor(ApiModel):
     version: str
 
 
+def _is_false(value: object) -> bool:
+    return value is False
+
+
 def _is_none(value: object) -> bool:
     return value is None
 
@@ -227,6 +232,9 @@ class AnnotationOut(_Revision):
     correction: bool
     """A correction of other readers' annotations, which `provenance.derivedFrom` names: the
     task's second stage (spec §6)."""
+    reference: Annotated[bool, Field(exclude_if=_is_false)] = False
+    """Present (true) on a known answer: an admin's annotation of a task with known answers
+    (spec §6), which annotators never see."""
     frame: Annotated[int | None, Field(exclude_if=_is_none)] = None
     """The video frame of a mask of one; absent otherwise."""
     archived: Annotated[Archive | None, Field(exclude_if=_is_none)] = None
@@ -305,6 +313,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "frame": row.frame,
             "archived": archive_of(row),
             "correction": row.correction,
+            "reference": row.reference,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
         }
@@ -368,10 +377,16 @@ def _author_only(row: Annotation, auth: CurrentAuth, access: ProjectAccess) -> N
         raise ProblemError(403, "not-author", "Only the author changes this annotation.")
 
 
+async def _current_task(db: AsyncSession, access: ProjectAccess, task_id: str) -> tasks.Json:
+    project = access.project
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    return tasks.tasks_of(document).get(task_id)
+
+
 async def _check_assigned(
     db: AsyncSession,
     access: ProjectAccess,
-    task_id: str,
+    task: tasks.Json | None,
     target: Target,
     user_id: uuid.UUID,
     derived_from: list[uuid.UUID],
@@ -380,8 +395,6 @@ async def _check_assigned(
     """Checks that the caller may annotate the item; whether the new annotation is a correction
     (`correction.classify`), which the split's readers do not write."""
     project = access.project
-    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    task = tasks.tasks_of(document).get(task_id)
     if task is None:
         return False
     if not await assignments.may_annotate(db, project.id, task, user_id):
@@ -470,14 +483,21 @@ async def create_annotation(
         return await _out(db, found)
     task_id, version = tasks.parse_ref(body.task)
     session = await sessions.check_for_write(db, access, auth.user.id, body.session)
-    corrects = body.consensus is None and await _check_assigned(
-        db,
-        access,
-        task_id,
-        body.target,
-        auth.user.id,
-        body.provenance.derived_from,
-        body.frame,
+    task = await _current_task(db, access, task_id) if body.consensus is None else None
+    # A known answer is no reading: the split and the assignment do not apply to it.
+    reference = await research.gives_known_answer(db, access, task, auth.user.id)
+    corrects = (
+        body.consensus is None
+        and not reference
+        and await _check_assigned(
+            db,
+            access,
+            task,
+            body.target,
+            auth.user.id,
+            body.provenance.derived_from,
+            body.frame,
+        )
     )
     row, _ = await service.insert(
         db,
@@ -490,6 +510,7 @@ async def create_annotation(
         content=_content(body, version),
         consensus=body.consensus,
         correction=corrects,
+        reference=reference,
         frame=body.frame,
     )
     # Last, so the envelope's own problems are reported first; the insert rolls back with it.

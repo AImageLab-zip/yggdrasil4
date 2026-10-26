@@ -272,6 +272,7 @@ async def progress(
                 Annotation.status == DONE,
                 Annotation.consensus.is_(None),
                 Annotation.correction.is_(False),
+                Annotation.reference.is_(False),
             )
             .group_by(Annotation.target_id)
             .having(func.count(func.distinct(READER)) >= readers)
@@ -335,6 +336,7 @@ async def _split_completed(
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
             Annotation.correction.is_(False),
+            Annotation.reference.is_(False),
             Annotation.status == DONE,
         )
         .correlate(reader)

@@ -1504,6 +1504,12 @@
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
           },
+          "reference": {
+            "default": false,
+            "description": "Present (true) on a known answer: an admin's annotation of a task with known answers\n(spec \u00a76), which annotators never see.",
+            "title": "Reference",
+            "type": "boolean"
+          },
           "reverts": {
             "anyOf": [
               {
@@ -3919,6 +3925,19 @@
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True on a known answer (an admin's annotation of a gold item); absent otherwise.",
+            "title": "Reference"
           },
           "revision": {
             "title": "Revision",

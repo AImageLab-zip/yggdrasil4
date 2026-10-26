@@ -47,6 +47,38 @@ const problem = (path: Path, code: ManifestRuleCode, detail: string): ManifestPr
 const OPTION_LISTS = ["options", "scale", "labels", "terms"] as const;
 const REGION_TYPE_PREFIXES = ["ygg.geometry.", "ygg.segmentation."];
 
+/**
+ * A confidence task (`confidenceOf`, since 1.38.0) names another task that asks for no confidence
+ * itself, and is the only one to name it; it has that task's level, modality entry and
+ * `regionOf`, or, for a geometry task, is the region-level task of its shapes.
+ */
+function confidenceProblems(
+  task: Task,
+  index: number,
+  byId: ReadonlyMap<string, Task>,
+  tasks: readonly Task[],
+): ManifestProblem[] {
+  const path = ["tasks", index, "confidenceOf"];
+  const of = task.confidenceOf ?? "";
+  const named = byId.get(of);
+  if (named === undefined || named === task || named.confidenceOf !== undefined) {
+    return [
+      problem(path, "unknown-ref", "confidenceOf must name another task, not a confidence task."),
+    ];
+  }
+  if (tasks.findIndex((other) => other.confidenceOf === of) !== index) {
+    return [problem(path, "unknown-ref", "Another task already asks the confidence in this task.")];
+  }
+  const fits = named.type.startsWith("ygg.geometry.")
+    ? task.level === "region" && task.regionOf === of
+    : task.level === named.level &&
+      task.modality === named.modality &&
+      task.regionOf === named.regionOf;
+  return fits
+    ? []
+    : [problem(path, "unknown-ref", "A confidence task is bound like the task it rates.")];
+}
+
 interface WithId {
   readonly id: string;
 }
@@ -232,6 +264,9 @@ export function manifestRuleProblems(
           ),
         ]);
       }
+    }
+    if (task.confidenceOf !== undefined) {
+      add(confidenceProblems(task, index, byId, tasks));
     }
   }
   const timepointIds = ids(timepoints);

@@ -381,6 +381,7 @@ async def _started(
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
             Annotation.correction.is_(False),
+            Annotation.reference.is_(False),
         )
         .distinct()
     )
@@ -476,6 +477,7 @@ async def list_splits(
                 Annotation.deleted_at.is_(None),
                 Annotation.consensus.is_(None),
                 Annotation.correction.is_(False),
+                Annotation.reference.is_(False),
                 Annotation.status == AnnotationStatus.SUBMITTED,
             )
             .group_by(ItemAssignment.user_id)

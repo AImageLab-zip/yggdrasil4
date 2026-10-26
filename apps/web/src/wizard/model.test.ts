@@ -1,7 +1,15 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Draft, freshId, readDraft, renamed, renameRefs } from "./model.ts";
+import {
+  bindConfidenceTasks,
+  type Draft,
+  dropRefs,
+  freshId,
+  readDraft,
+  renamed,
+  renameRefs,
+} from "./model.ts";
 import { hasEncryptedText, mapManifestText } from "./text.ts";
 
 const templateText = (id: string) =>
@@ -147,5 +155,80 @@ describe("manifest text", () => {
     expect(manifest.modalities[0].id).toBe("mri");
     expect(manifest.structure.clinicalForm[0].config.unit).toBe("a");
     expect(manifest.tasks[0].config.labels[0]).toMatchObject({ id: "core", color: "#E5484D" });
+  });
+});
+
+describe("bindConfidenceTasks", () => {
+  const scale = {
+    scale: [
+      { id: "1", name: "1" },
+      { id: "2", name: "2" },
+    ],
+  };
+  const confidence = (of: string, extra: object = {}) => ({
+    id: `${of}-confidence`,
+    name: "Confidence",
+    type: "ygg.classification.ordinal@1",
+    level: "patient" as const,
+    config: scale,
+    confidenceOf: of,
+    ...extra,
+  });
+  const research = (): Draft =>
+    readDraft(
+      JSON.stringify({
+        manifestVersion: 1,
+        modalities: [{ id: "ct", plugin: "ygg.volume@1" }],
+        tasks: [
+          {
+            id: "mask",
+            name: "Mask",
+            type: "ygg.segmentation.labelmap@1",
+            level: "series",
+            modality: "ct",
+            independent: false,
+          },
+          confidence("mask", { required: true, split: { design: "everyone" } }),
+          {
+            id: "boxes",
+            name: "Boxes",
+            type: "ygg.geometry.box@1",
+            level: "series",
+            modality: "ct",
+          },
+          confidence("boxes"),
+          confidence("missing"),
+        ],
+      }),
+    );
+
+  it("binds each like the task it rates, a geometry task's to its shapes", () => {
+    const d = research();
+    bindConfidenceTasks(d);
+    expect(d.tasks.map((task) => task.id)).toEqual([
+      "mask",
+      "mask-confidence",
+      "boxes",
+      "boxes-confidence",
+    ]);
+    expect(d.tasks[1]).toMatchObject({ level: "series", modality: "ct", independent: false });
+    expect(d.tasks[1]?.required).toBeUndefined();
+    expect(d.tasks[1]?.split).toBeUndefined();
+    expect(d.tasks[3]).toMatchObject({ level: "region", regionOf: "boxes" });
+    expect(d.tasks[3]?.modality).toBeUndefined();
+  });
+
+  it("follows renames and goes with its task", () => {
+    const d = research();
+    renameRefs(
+      d,
+      "task",
+      d.tasks.map((task) => task.id),
+      "mask",
+      "lesion",
+    );
+    expect(d.tasks[1]?.confidenceOf).toBe("lesion");
+    dropRefs(d, "task", "boxes");
+    expect(d.tasks.some((task) => task.confidenceOf === "boxes")).toBe(false);
   });
 });

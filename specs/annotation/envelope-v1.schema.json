@@ -38,6 +38,10 @@
       "description": "Present on a consensus: an annotation a reviewer derived from several readers' annotations of the same task and target (named in `provenance.derivedFrom`) with this rule. It never replaces them, and it counts as no reader.",
       "$ref": "urn:ygg:schema:common:1#/$defs/consensusRule"
     },
+    "reference": {
+      "description": "Since 1.38.0: present (true) on a known answer, an admin's annotation of a task with `knownAnswers` (a gold item's answer, against which readers are measured). It is no reader's, annotators never see it, and it is fixed for the annotation's life.",
+      "const": true
+    },
     "frame": {
       "description": "Present on a mask of one video frame (a labelmap task on a modality entry whose viewers place annotations in media time, since 1.12.0): the zero-based frame its `pixel` selector names. A reader keeps one live annotation of such a task per target and frame, and a task, target and frame have at most one live consensus. Fixed for the annotation's life.",
       "type": "integer",

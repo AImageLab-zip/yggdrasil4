@@ -293,7 +293,23 @@ test("tasks: each type says what it records, and example tasks start from the te
   const card = page.locator('[data-guide="task-0"]');
   await expect(card.getByRole("textbox", { name: "Name" }).first()).toHaveValue("Diagnosis");
   await expect(card.locator('[data-guide="task-type-help"]')).toContainText("For example:");
+
+  // Research options: a confidence task joins after the task, bound like it.
+  await card.locator('[data-guide="task-confidence"]').click();
+  const rating = page.locator('[data-guide="task-1"]');
+  await expect(rating.locator('[data-guide="task-confidence-of"]')).toContainText(
+    "Confidence in Diagnosis",
+  );
+  await expect(rating.getByRole("textbox", { name: "Name" }).first()).toHaveValue(
+    "Confidence: Diagnosis",
+  );
+  await card.locator('[data-guide="task-random-assist"]').click();
+  await expect(card.getByRole("textbox", { name: "Items with AI help (%)" })).toHaveValue("50");
+  await card.locator('[data-guide="task-known-answers"]').click();
   await expectNoViolations(page);
+  // Off again, the confidence task goes.
+  await card.locator('[data-guide="task-confidence"]').click();
+  await expect(page.locator('[data-guide="task-1"]')).toHaveCount(0);
 });
 
 test("the project home lists what activation still needs, until the project is active", async ({

@@ -75,6 +75,14 @@ A task can add a **correction stage**. Its readers first answer each item on the
 
 **Opinions** in the task panel shows every reader's submitted answers, shapes, masks and their region answers, the corrections and, for tasks with several readers, the consensus, which project admins record. Nothing there is accepted or rejected.
 
+## Reader studies
+
+A task can carry research options, chosen when the project is set up:
+
+- **Confidence**: a scale next to the task (for shapes, under each shape) asks how sure you are of your answer, from 1 to 5.
+- **Known answers**: what a project admin answers on such a task is a known answer, which annotators never see and against which the readers are measured. The task panel tells admins when their answers are known answers.
+- **Randomised AI help**: smart segment and processors' proposals are offered on some items only, chosen at random but fixed for every reader, so that readings with and without them can be compared. On the other items you see processors' answers once you have submitted your own.
+
 ## Further reading
 
 - [Privacy and security model](/docs/privacy-security/): what the server can and cannot see of this work.

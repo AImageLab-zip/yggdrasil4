@@ -338,6 +338,8 @@ class Envelope(ApiModel):
     modified: datetime
     consensus: Annotated[ConsensusRule | None, Field(exclude_if=is_none)] = None
     """The rule of a consensus; absent on readers' annotations."""
+    reference: Annotated[Literal[True] | None, Field(exclude_if=is_none)] = None
+    """True on a known answer (an admin's annotation of a gold item); absent otherwise."""
     frame: Annotated[int | None, Field(exclude_if=is_none)] = None
     """The video frame of a mask of one; absent otherwise."""
     archived: Annotated[Archive | None, Field(exclude_if=is_none)] = None
@@ -358,6 +360,7 @@ def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
         created=utc(annotation.created_at),
         modified=utc(revision.created_at),
         consensus=ConsensusRule(annotation.consensus) if annotation.consensus else None,
+        reference=True if annotation.reference else None,
         frame=annotation.frame,
         archived=archive_of(annotation),
     )

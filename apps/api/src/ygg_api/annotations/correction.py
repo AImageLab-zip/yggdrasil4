@@ -39,8 +39,14 @@ def corrected(task: tasks.Json) -> bool:
 
 
 def reading(row: Any = Annotation) -> ColumnElement[bool]:
-    """A reader's annotation: a member's, neither a consensus nor a correction."""
-    return and_(row.author_user_id.is_not(None), row.consensus.is_(None), row.correction.is_(False))
+    """A reader's annotation: a member's, neither a consensus, a correction nor a known
+    answer."""
+    return and_(
+        row.author_user_id.is_not(None),
+        row.consensus.is_(None),
+        row.correction.is_(False),
+        row.reference.is_(False),
+    )
 
 
 def readings_complete(

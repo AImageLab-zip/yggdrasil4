@@ -300,6 +300,10 @@ export interface AnnotationEnvelope {
    */
   consensus?: ConsensusRule;
   /**
+   * Since 1.38.0: present (true) on a known answer, an admin's annotation of a task with `knownAnswers` (a gold item's answer, against which readers are measured). It is no reader's, annotators never see it, and it is fixed for the annotation's life.
+   */
+  reference?: true;
+  /**
    * Present on a mask of one video frame (a labelmap task on a modality entry whose viewers place annotations in media time, since 1.12.0): the zero-based frame its `pixel` selector names. A reader keeps one live annotation of such a task per target and frame, and a task, target and frame have at most one live consensus. Fixed for the annotation's life.
    */
   frame?: number;
@@ -1818,6 +1822,27 @@ export interface FormField {
     [k: string]: unknown | undefined;
   };
   required?: boolean;
+  /**
+   * Since 1.38.0, a research option (off when absent): AI help with this task, its interactive processors' tools (smart segment) and processors' annotations of it, is offered to annotators on a seeded random `percent` per cent of its items and withheld on the others, for comparing readings with and without it. An item's arm is fixed by SHA-256 of the UTF-8 text `assist|{project ID}|{task ID}|{seed}|{target ID}` (IDs as lower-case hyphenated UUIDs, the seed in decimal): the item is offered help when the first 8 bytes of the digest, read as a big-endian unsigned integer, are below floor(`percent` × 2^64 / 100). On the other items an annotator sees no processor's annotation of the task until they have submitted their own. Admins and members who do not annotate see everything. Not for region-level tasks.
+   */
+  randomAssist?: {
+    /**
+     * Per cent of the items on which AI help is offered.
+     */
+    percent: number;
+    /**
+     * Seed of the arms; another seed gives other arms of the same items.
+     */
+    seed?: number;
+  };
+  /**
+   * Since 1.38.0, a research option (gold items): an admin's annotation of this task, unless the admin is one of the task's assignees, is a known answer to its item (the envelope's `reference`), against which statistics measure the readers. Annotators never see known answers, and known answers count as no reader.
+   */
+  knownAnswers?: boolean;
+  /**
+   * Since 1.38.0, a research option: this task asks each reader how confident they are in their answer to the task it names, on the same items (an ordinal scale, `ygg.classification.ordinal`). It has that task's level, modality entry and `regionOf`, or, for a geometry task, is the region-level task of its shapes. Statistics read it as the readers' self-rated confidence, not as an annotation task.
+   */
+  confidenceOf?: LocalId;
   showIf?: Condition;
 }
 /**
@@ -1892,6 +1917,27 @@ export interface Task {
    * Processor outputs for this task count as submitted annotations, as they are, instead of `proposal`s for a member to correct (before 1.36.0: `accepted`).
    */
   autoAccept?: boolean;
+  /**
+   * Since 1.38.0, a research option (off when absent): AI help with this task, its interactive processors' tools (smart segment) and processors' annotations of it, is offered to annotators on a seeded random `percent` per cent of its items and withheld on the others, for comparing readings with and without it. An item's arm is fixed by SHA-256 of the UTF-8 text `assist|{project ID}|{task ID}|{seed}|{target ID}` (IDs as lower-case hyphenated UUIDs, the seed in decimal): the item is offered help when the first 8 bytes of the digest, read as a big-endian unsigned integer, are below floor(`percent` × 2^64 / 100). On the other items an annotator sees no processor's annotation of the task until they have submitted their own. Admins and members who do not annotate see everything. Not for region-level tasks.
+   */
+  randomAssist?: {
+    /**
+     * Per cent of the items on which AI help is offered.
+     */
+    percent: number;
+    /**
+     * Seed of the arms; another seed gives other arms of the same items.
+     */
+    seed?: number;
+  };
+  /**
+   * Since 1.38.0, a research option (gold items): an admin's annotation of this task, unless the admin is one of the task's assignees, is a known answer to its item (the envelope's `reference`), against which statistics measure the readers. Annotators never see known answers, and known answers count as no reader.
+   */
+  knownAnswers?: boolean;
+  /**
+   * Since 1.38.0, a research option: this task asks each reader how confident they are in their answer to the task it names, on the same items (an ordinal scale, `ygg.classification.ordinal`). It has that task's level, modality entry and `regionOf`, or, for a geometry task, is the region-level task of its shapes. Statistics read it as the readers' self-rated confidence, not as an annotation task.
+   */
+  confidenceOf?: LocalId;
   showIf?: Condition;
 }
 /**

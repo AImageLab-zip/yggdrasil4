@@ -1,7 +1,9 @@
 """Independent opinions: an annotator sees the others' annotations of a task on a target
 only once they have submitted their own there, when the task is `independent` (the manifest's
 default). Processors' proposals and the annotator's own work always show. Admins and members who
-do not annotate (viewers) see everything.
+do not annotate (viewers) see everything. Annotators never see known answers, and on an item
+where a task's AI help is withheld they see no processor's annotation of it before submitting
+their own (`research`).
 
 A task with a correction stage (`correction`) shows the readers' annotations of an item to the
 annotators who are not among its readers once every reader has submitted: they are its
@@ -15,11 +17,11 @@ cryptographic one (architecture §19).
 import uuid
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, exists, or_
+from sqlalchemy import ColumnElement, and_, exists, not_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from ygg_api.annotations import correction, split, tasks
+from ygg_api.annotations import correction, research, split, tasks
 from ygg_api.annotations.models import Annotation, AnnotationStatus
 from ygg_api.projects.authz import Permission, ProjectAccess
 
@@ -68,14 +70,16 @@ def _corrector(project_id: uuid.UUID, task: tasks.Json, user_id: uuid.UUID) -> C
 async def visible_to(
     db: AsyncSession, access: ProjectAccess, user_id: uuid.UUID
 ) -> ColumnElement[bool] | None:
-    """The condition on `Annotation` rows the caller may see, or None when they see all."""
+    """The condition on `Annotation` rows the caller may see, or None when they see all.
+
+    Besides independence: annotators never see known answers, and on an item where a task's AI
+    help is withheld (`randomAssist`) they see no processor's annotation of the task until they
+    have submitted their own (`research`)."""
     if sees_everything(access):
         return None
     project = access.project
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    hidden_tasks = [task for task in tasks.tasks_of(document).values() if independent(task)]
-    if not hidden_tasks:
-        return None
+    every_task = list(tasks.tasks_of(document).values())
     mine = aliased(Annotation)
     answered: Any = exists().where(
         mine.task_id == Annotation.task_id,
@@ -85,13 +89,33 @@ async def visible_to(
         mine.deleted_at.is_(None),
         mine.status == AnnotationStatus.SUBMITTED,
     )
-    corrects = [
-        _corrector(project.id, task, user_id) for task in hidden_tasks if correction.corrected(task)
-    ]
-    return or_(
-        Annotation.task_id.not_in([task["id"] for task in hidden_tasks]),
-        Annotation.author_user_id.is_(None),
-        and_(Annotation.author_user_id == user_id, Annotation.consensus.is_(None)),
-        answered,
-        *corrects,
-    )
+    conditions: list[ColumnElement[bool]] = [Annotation.reference.is_(False)]
+    for task in every_task:
+        if research.random_assist(task) is not None:
+            conditions.append(
+                not_(
+                    and_(
+                        Annotation.task_id == task["id"],
+                        Annotation.author_processor.is_not(None),
+                        research.withheld(project.id, task),
+                        ~answered,
+                    )
+                )
+            )
+    hidden_tasks = [task for task in every_task if independent(task)]
+    if hidden_tasks:
+        corrects = [
+            _corrector(project.id, task, user_id)
+            for task in hidden_tasks
+            if correction.corrected(task)
+        ]
+        conditions.append(
+            or_(
+                Annotation.task_id.not_in([task["id"] for task in hidden_tasks]),
+                Annotation.author_user_id.is_(None),
+                and_(Annotation.author_user_id == user_id, Annotation.consensus.is_(None)),
+                answered,
+                *corrects,
+            )
+        )
+    return and_(*conditions)

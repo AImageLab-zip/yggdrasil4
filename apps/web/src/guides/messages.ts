@@ -689,6 +689,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "How items are split: everyone reads every item, a number of readers per item, one reader with a share read twice, or readers from the item's site. The seed fixes who reads what.",
   },
+  "guide.setup.tasks.research": {
+    id: "guide.setup.tasks.research",
+    defaultMessage:
+      "Research options, off unless chosen: readers rate their confidence in each answer, admins give known answers to measure readers against, and AI help is offered on a seeded share of the items only.",
+  },
   "guide.setup.tasks.assignment": {
     id: "guide.setup.tasks.assignment",
     defaultMessage:

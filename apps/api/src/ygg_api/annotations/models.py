@@ -28,6 +28,11 @@ stage, derived from other members' submitted annotations of the same task and ta
 stage's work, which the reader indexes count like a reading (one per member, task and target) and
 the reader counts leave out.
 
+A **known answer** (`reference`, manifest `knownAnswers`, spec §6) is an admin's annotation of a
+task with known answers, the admin not being one of its assignees: a gold item's answer. Like a
+reading it takes the admin's one place per task and target; no reader count includes it, and
+annotators never see it.
+
 An **annotation session** (`annotation_sessions`, spec §6) is one span of a member's annotation
 mode in a project: the revisions they write in it name it (`session_id`). When it ends, the
 derived assets only its intermediate revisions referenced are deleted (`annotations.sessions`).
@@ -151,6 +156,11 @@ class Annotation(ScopedRow, Base):
             "NOT correction OR (author_user_id IS NOT NULL AND consensus IS NULL)",
             name="correction_by_member",
         ),
+        CheckConstraint(
+            "NOT reference OR (author_user_id IS NOT NULL AND consensus IS NULL"
+            " AND NOT correction)",
+            name="reference_by_member",
+        ),
         one_of("consensus", ConsensusRule),
         CheckConstraint("frame IS NULL OR frame >= 0", name="frame"),
         CheckConstraint(
@@ -229,6 +239,9 @@ class Annotation(ScopedRow, Base):
     """The newest revision."""
     correction: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     """A correction of other members' annotations (spec §6), fixed when it is created."""
+    reference: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    """A known answer (spec §6, manifest `knownAnswers`): an admin's annotation of a gold item,
+    fixed when it is created."""
     consensus: Mapped[str | None] = mapped_column(String(32))
     """For a consensus: the rule it was derived with (`ConsensusRule`); null for a
     reader's annotation."""

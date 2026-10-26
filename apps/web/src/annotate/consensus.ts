@@ -81,6 +81,7 @@ export function opinionsOf(
       (row.frame ?? undefined) === frame &&
       !isConsensus(row) &&
       !row.correction &&
+      !row.reference &&
       row.target.id === targetId &&
       taskIdOf(row.task) === taskId &&
       OPINION.has(row.status) &&

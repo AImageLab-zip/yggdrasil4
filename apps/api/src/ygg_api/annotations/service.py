@@ -566,6 +566,7 @@ async def insert(
     content: Content,
     consensus: ConsensusRule | None = None,
     correction: bool = False,
+    reference: bool = False,
     frame: int | None = None,
 ) -> tuple[Annotation, tasks.Json]:
     """Check and add a new annotation with its first revision (flushed, not committed); with
@@ -601,6 +602,7 @@ async def insert(
         revision=1,
         consensus=consensus,
         correction=correction,
+        reference=reference,
         frame=frame,
     )
     db.add(row)

@@ -126,6 +126,31 @@ const messages = defineMessages({
     defaultMessage:
       "Correction stage: once an item's readers submit, another annotator corrects their annotations",
   },
+  research: { id: "wizard.tasks.research", defaultMessage: "Research options" },
+  researchText: {
+    id: "wizard.tasks.researchText",
+    defaultMessage: "For reader studies; all off unless chosen.",
+  },
+  confidence: {
+    id: "wizard.tasks.confidence",
+    defaultMessage: "Ask readers how confident they are in each answer (1 to 5)",
+  },
+  knownAnswers: {
+    id: "wizard.tasks.knownAnswers",
+    defaultMessage:
+      "Known answers: admins' answers are the reference readers are measured against; annotators never see them",
+  },
+  randomAssist: {
+    id: "wizard.tasks.randomAssist",
+    defaultMessage:
+      "Randomise AI help per item: offer smart segment and processors' answers on some items only",
+  },
+  assistPercent: { id: "wizard.tasks.assistPercent", defaultMessage: "Items with AI help (%)" },
+  confidenceOfText: {
+    id: "wizard.tasks.confidenceOfText",
+    defaultMessage:
+      "Readers rate here how confident they are in their answer to this task, on the same items. It follows that task's level and modality.",
+  },
   guideline: { id: "wizard.tasks.guideline", defaultMessage: "Annotation guideline" },
   guidelineText: {
     id: "wizard.tasks.guidelineText",
@@ -138,6 +163,26 @@ const messages = defineMessages({
   taskType: { id: "wizard.tasks.taskType", defaultMessage: "Task type" },
   addTask: { id: "wizard.tasks.addTask", defaultMessage: "Add task" },
 });
+
+const confidenceOfMessage = defineMessage<{ task: string }>({
+  id: "wizard.tasks.confidenceOf",
+  defaultMessage: "Confidence in {task}",
+});
+
+const confidenceName = defineMessage<{ task: string }>({
+  id: "wizard.tasks.confidenceName",
+  defaultMessage: "Confidence: {task}",
+});
+
+const confidenceLevels = defineMessages({
+  1: { id: "wizard.tasks.confidence.level1", defaultMessage: "Very unsure" },
+  2: { id: "wizard.tasks.confidence.level2", defaultMessage: "Unsure" },
+  3: { id: "wizard.tasks.confidence.level3", defaultMessage: "Neither sure nor unsure" },
+  4: { id: "wizard.tasks.confidence.level4", defaultMessage: "Sure" },
+  5: { id: "wizard.tasks.confidence.level5", defaultMessage: "Very sure" },
+});
+
+const CONFIDENCE_TYPE = "ygg.classification.ordinal@1";
 
 const withdrawnMessage = defineMessage<{ type: string }>({
   id: "wizard.tasks.withdrawn",
@@ -459,11 +504,65 @@ function TaskFields({
       </Notice>
     );
   }
+  const guidelineField = (
+    <GuidelineField wizard={wizard} draft={draft} task={task} update={update} text={text} />
+  );
+  if (task.confidenceOf !== undefined) {
+    // A confidence task follows the task it rates (`bindConfidenceTasks`): its name, ID, scale
+    // and guideline are its own.
+    const rated = draft.tasks.find((other) => other.id === task.confidenceOf);
+    return (
+      <>
+        <div className="flex flex-wrap items-start gap-2">
+          <NameField
+            value={task.name}
+            error={fieldErrors("name").errorMessage}
+            onChange={(name) =>
+              update((t) => {
+                t.name = name;
+              })
+            }
+          />
+          <IdField
+            error={fieldErrors("id").errorMessage}
+            value={task.id}
+            onChange={(id) =>
+              update((t, d) => {
+                renameRefs(
+                  d,
+                  "task",
+                  d.tasks.map((x) => x.id),
+                  t.id,
+                  id,
+                );
+                t.id = id;
+              })
+            }
+          />
+        </div>
+        <Notice guide="task-confidence-of">
+          {intl.formatMessage(confidenceOfMessage, {
+            task: rated ? text(rated.name) || rated.id : (task.confidenceOf ?? ""),
+          })}{" "}
+          <FormattedMessage {...messages.confidenceOfText} />
+        </Notice>
+        <ConfigField
+          item={task}
+          onChange={(config) =>
+            update((t) => {
+              t.config = config;
+            })
+          }
+        />
+        {guidelineField}
+      </>
+    );
+  }
+  const rating = draft.tasks.find((other) => other.confidenceOf === task.id);
   const type = registry.annotationType(task.type);
   const levels = type ? LEVELS.filter((level) => type.levels.includes(level)) : LEVELS;
   const entries = entriesFor(draft, task.type);
   const targets = regionTargets(draft, task.id);
-  const guideline = draft.guides?.tasks?.[task.id];
   return (
     <>
       <div className="flex flex-wrap items-start gap-2">
@@ -760,6 +859,107 @@ function TaskFields({
           </Checkbox>
         )}
       </div>
+      <fieldset className="flex flex-col gap-2" data-guide="task-research">
+        <legend className="text-sm font-medium">
+          <FormattedMessage {...messages.research} />
+        </legend>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.researchText} />
+        </p>
+        <Checkbox
+          isSelected={rating !== undefined}
+          onChange={(on) =>
+            update((t, d) => {
+              if (!on) {
+                d.tasks = d.tasks.filter((other) => other.confidenceOf !== t.id);
+                return;
+              }
+              if (d.tasks.some((other) => other.confidenceOf === t.id)) return;
+              d.tasks.splice(d.tasks.indexOf(t) + 1, 0, {
+                id: freshId(
+                  `${t.id}-confidence`,
+                  d.tasks.map((other) => other.id),
+                ),
+                name: intl.formatMessage(confidenceName, { task: text(t.name) || t.id }),
+                type: CONFIDENCE_TYPE,
+                level: t.level,
+                config: {
+                  scale: ([1, 2, 3, 4, 5] as const).map((n) => ({
+                    id: String(n),
+                    name: intl.formatMessage(confidenceLevels[n]),
+                  })),
+                },
+                confidenceOf: t.id,
+              });
+            })
+          }
+          data-guide="task-confidence"
+        >
+          <FormattedMessage {...messages.confidence} />
+        </Checkbox>
+        <Checkbox
+          isSelected={task.knownAnswers === true}
+          onChange={(on) =>
+            update((t) => {
+              if (on) t.knownAnswers = true;
+              else delete t.knownAnswers;
+            })
+          }
+          data-guide="task-known-answers"
+        >
+          <FormattedMessage {...messages.knownAnswers} />
+        </Checkbox>
+        {task.level !== "region" && (
+          <div className="flex flex-wrap items-end gap-3">
+            <Checkbox
+              isSelected={task.randomAssist !== undefined}
+              onChange={(on) =>
+                update((t) => {
+                  if (on) t.randomAssist = { percent: 50 };
+                  else delete t.randomAssist;
+                })
+              }
+              data-guide="task-random-assist"
+            >
+              <FormattedMessage {...messages.randomAssist} />
+            </Checkbox>
+            {task.randomAssist && (
+              <>
+                <NumberField
+                  label={intl.formatMessage(messages.assistPercent)}
+                  value={task.randomAssist.percent}
+                  onChange={(percent) =>
+                    update((t) => {
+                      if (t.randomAssist) {
+                        t.randomAssist.percent = Number.isNaN(percent) ? 50 : percent;
+                      }
+                    })
+                  }
+                  minValue={1}
+                  maxValue={99}
+                  step={1}
+                  className="w-44"
+                />
+                <NumberField
+                  label={intl.formatMessage(messages.seed)}
+                  value={task.randomAssist.seed ?? 0}
+                  onChange={(seed) =>
+                    update((t) => {
+                      if (!t.randomAssist) return;
+                      if (Number.isNaN(seed) || seed === 0) delete t.randomAssist.seed;
+                      else t.randomAssist.seed = seed;
+                    })
+                  }
+                  minValue={0}
+                  maxValue={2147483647}
+                  step={1}
+                  className="w-32"
+                />
+              </>
+            )}
+          </div>
+        )}
+      </fieldset>
       <ShowIfField
         value={task.showIf}
         refs={conditionRefs(
@@ -775,6 +975,29 @@ function TaskFields({
           })
         }
       />
+      {guidelineField}
+    </>
+  );
+}
+
+/** A task's written guideline (`guides.tasks`), shown to readers with the task. */
+function GuidelineField({
+  wizard,
+  draft,
+  task,
+  update,
+  text,
+}: {
+  wizard: WizardState;
+  draft: Draft;
+  task: DraftTask;
+  update: (change: (task: DraftTask, draft: Draft) => void) => void;
+  text: ReturnType<typeof useText>;
+}) {
+  const intl = useIntl();
+  const guideline = draft.guides?.tasks?.[task.id];
+  return (
+    <>
       <TextArea
         label={intl.formatMessage(messages.guideline)}
         description={intl.formatMessage(

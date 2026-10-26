@@ -675,6 +675,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     labelmaps,
     shapes,
     canWrite: annotating,
+    ...(asset !== undefined && { assetId: asset }),
   });
   // Dictation: transcription processors on the open series' free-text tasks.
   const dictation = useDictationHost({

@@ -6,6 +6,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | --- | --- | --- |
 | account | account | m. |
 | admin, project admin | amministratore, amministratore del progetto | role name |
+| AI help (randomised) | aiuto dell’IA (casuale) | smart segment and processors' answers together |
 | annotation | annotazione | |
 | annotator, reader | annotatore, lettore | *reader* as in multi-reader studies |
 | archive (verb / noun) | archiviare / archivio | |
@@ -13,6 +14,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | audit log | registro di audit | |
 | browser | browser | |
 | catalog (plugins, processors) | catalogo | |
+| confidence (self-rated) | sicurezza | how sure a reader is of an answer; not *confidenza* |
 | consensus | consenso | |
 | correction, correction stage | correzione, fase di correzione | the task's second stage (spec §6) |
 | de-identify, de-identification | de-identificare, de-identificazione | not *anonimizzare* |
@@ -23,6 +25,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | invitation | invito | |
 | job | job | m., invariable |
 | keyboard keys | printed English names (Shift, Ctrl, Alt, Esc, Tab, Enter, Delete, Page Up) | the space bar is *Spazio* |
+| known answer (gold item) | risposta nota | an admin's reference answer (spec §6) |
 | operator (of the installation) | gestore | a processor's operator: *operatore* |
 | region grow | Accresci | *Accresci regione* for the task mode |
 | region tasks | attività per regione | |

@@ -1,0 +1,378 @@
+{
+  "rule": 2,
+  "description": "Confidence tasks (1.38.0): one naming itself, one naming a confidence task, a second one of the same task, one bound unlike the task it rates, one of a geometry task that is not the region task of its shapes, and one naming a missing task.",
+  "latestVersion": 0,
+  "epoch": 1,
+  "manifest": {
+    "manifestVersion": 1,
+    "modalities": [
+      {
+        "id": "ct",
+        "plugin": "ygg.volume@1",
+        "name": "Chest CT",
+        "formats": ["dicom"],
+        "deid": {
+          "profile": "ps3.15-basic"
+        },
+        "layout": "mpr"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "nodule-seg",
+        "name": "Nodule segmentation",
+        "type": "ygg.segmentation.labelmap@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "labels": [
+            {
+              "id": "nodule",
+              "name": "Nodule",
+              "color": "#E5484D"
+            }
+          ]
+        },
+        "required": true,
+        "readers": 2,
+        "randomAssist": {
+          "percent": 50,
+          "seed": 11
+        },
+        "knownAnswers": true
+      },
+      {
+        "id": "nodule-seg-confidence",
+        "name": "Confidence: nodule segmentation",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "nodule-seg"
+      },
+      {
+        "id": "nodules",
+        "name": "Nodules",
+        "type": "ygg.geometry.point@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "labels": [
+            {
+              "id": "nodule",
+              "name": "Nodule",
+              "color": "#0091FF"
+            }
+          ]
+        },
+        "knownAnswers": true
+      },
+      {
+        "id": "nodules-confidence",
+        "name": "Confidence: nodules",
+        "type": "ygg.classification.ordinal@1",
+        "level": "region",
+        "regionOf": "nodules",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "nodules"
+      },
+      {
+        "id": "self-conf",
+        "name": "Self",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "self-conf"
+      },
+      {
+        "id": "conf-of-conf",
+        "name": "Of confidence",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "nodule-seg-confidence"
+      },
+      {
+        "id": "again",
+        "name": "Again",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "nodule-seg"
+      },
+      {
+        "id": "grade",
+        "name": "Grade",
+        "type": "ygg.classification.single@1",
+        "level": "patient",
+        "config": {
+          "options": [
+            {
+              "id": "a",
+              "name": "A"
+            },
+            {
+              "id": "b",
+              "name": "B"
+            }
+          ]
+        }
+      },
+      {
+        "id": "grade-confidence",
+        "name": "Confidence: grade",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "grade"
+      },
+      {
+        "id": "boxes",
+        "name": "Boxes",
+        "type": "ygg.geometry.box@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "labels": [
+            {
+              "id": "n",
+              "name": "N",
+              "color": "#0091FF"
+            }
+          ]
+        }
+      },
+      {
+        "id": "boxes-confidence",
+        "name": "Confidence: boxes",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "boxes"
+      },
+      {
+        "id": "missing-confidence",
+        "name": "Missing",
+        "type": "ygg.classification.ordinal@1",
+        "level": "patient",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very unsure"
+            },
+            {
+              "id": "2",
+              "name": "Unsure"
+            },
+            {
+              "id": "3",
+              "name": "Neutral"
+            },
+            {
+              "id": "4",
+              "name": "Confident"
+            },
+            {
+              "id": "5",
+              "name": "Very confident"
+            }
+          ]
+        },
+        "confidenceOf": "missing"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "pointer": "/tasks/4/confidenceOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/5/confidenceOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/6/confidenceOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/8/confidenceOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/10/confidenceOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/11/confidenceOf",
+      "code": "unknown-ref"
+    }
+  ]
+}

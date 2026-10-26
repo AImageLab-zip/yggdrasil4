@@ -103,7 +103,8 @@ export function correctable(
       (frame === undefined || row.frame === frame) &&
       row.provenance.actor.kind === "user" &&
       !row.consensus &&
-      !row.correction,
+      !row.correction &&
+      !row.reference,
   );
   if (here.some(({ row }) => row.provenance.actor.id === userId)) return [];
   const readings = here.filter(({ row }) => row.status === "submitted");

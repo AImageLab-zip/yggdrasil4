@@ -42,6 +42,7 @@ import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
+import { assignmentsQuery } from "./Assignments.tsx";
 import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { serverAnnotation } from "./backend.ts";
@@ -296,6 +297,33 @@ export function TaskPanel({
   // Answers, shapes and masks change in annotation mode only (spec §12).
   const editing = canWrite && annotating;
   const canDecide = writable && permissions.includes("annotations.consensus");
+  // Tasks whose new answers of this admin's are known answers (manifest `knownAnswers`): the
+  // admin is no assignee of the task (spec §6).
+  const assigned = useQuery({
+    ...assignmentsQuery(project.id),
+    enabled:
+      canDecide &&
+      (manifest?.tasks ?? []).some((task) => task.knownAnswers && task.assignment === "assigned"),
+  });
+  const knownAnswers = useMemo(
+    () =>
+      new Set(
+        canDecide && project.membership?.role === "admin"
+          ? (manifest?.tasks ?? [])
+              .filter(
+                (task) =>
+                  task.knownAnswers === true &&
+                  (task.assignment !== "assigned" ||
+                    (assigned.data !== undefined &&
+                      !assigned.data.some(
+                        (entry) => entry.task === task.id && entry.userIds.includes(userId),
+                      ))),
+              )
+              .map((task) => task.id)
+          : [],
+      ),
+    [canDecide, project.membership?.role, manifest, assigned.data, userId],
+  );
   // The readers' opinions of a task with several readers or a correction stage: an annotator
   // sees those of the items they submitted or correct, a viewer all (the server decides).
   const seesOpinions = (manifest?.tasks ?? []).some(
@@ -1049,6 +1077,7 @@ export function TaskPanel({
             regionTasks={regionTasksFor}
             attach={attachFor(section)}
             recordParent={parentFor(section)}
+            knownAnswers={knownAnswers}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>

@@ -42,6 +42,7 @@ import type { Project } from "../projects/data.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { maskOutline } from "./outline.ts";
 import { logProcess } from "./processLog.ts";
+import { assistOffered, randomisedTasks } from "./research.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 
 const applyMessage = defineMessage<{ label: string }>({
@@ -139,6 +140,8 @@ export interface AssistOptions {
   readonly shapes: WorkspaceShapes;
   /** The reader may write (annotation mode, not review). */
   readonly canWrite: boolean;
+  /** The image open in the series, for the arms of image-level tasks' randomised AI help. */
+  readonly assetId?: string;
 }
 
 /** The other two index axes of a slice across `axis`, in increasing order: its x and y. */
@@ -226,6 +229,28 @@ export function useVerifiedProcessors(
 const NONE: readonly Processor[] = [];
 
 /**
+ * The randomised tasks whose AI help is withheld on the open item: a series-level task's arm is
+ * the series', an image-level task's the open image's (withheld while none is open), and other
+ * levels' tools do not run on a series.
+ */
+async function withheldTasks(
+  projectId: string,
+  manifest: Manifest | undefined,
+  seriesId: string | undefined,
+  assetId: string | undefined,
+): Promise<Set<string>> {
+  const withheld = new Set<string>();
+  for (const task of randomisedTasks(manifest)) {
+    const target =
+      task.level === "series" ? seriesId : task.level === "asset" ? assetId : undefined;
+    if (target === undefined || !(await assistOffered(projectId, task, target))) {
+      withheld.add(task.id);
+    }
+  }
+  return withheld;
+}
+
+/**
  * The interactive processors of `mode` bound to each task, from verified descriptors: those the
  * manifest runs as `interactive`, with per-job access, reading the open series' modality.
  */
@@ -272,6 +297,7 @@ export function useAiAssist({
   labelmaps,
   shapes,
   canWrite,
+  assetId,
 }: AssistOptions): WorkspaceAssist {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -280,13 +306,27 @@ export function useAiAssist({
     project.status === "active" &&
     !!project.membership?.permissions.includes("jobs.run");
   const { processors, verified, verifiedKey } = useVerifiedProcessors(project.id, canRun);
-  const byTask = useMemo(
-    () =>
-      canRun
-        ? interactiveByTask(processors, manifest, verified, series?.plugin, "segment")
-        : new Map<string, AssistProcessor[]>(),
-    [canRun, processors, manifest, verifiedKey, series?.plugin],
-  );
+  // Tasks whose randomised AI help (manifest `randomAssist`) is withheld on the open item.
+  const withheld = useQuery({
+    queryKey: ["assist-arms", project.id, manifest?.manifestVersion, series?.id, assetId],
+    queryFn: () => withheldTasks(project.id, manifest, series?.id, assetId),
+    enabled: canRun && series !== undefined && randomisedTasks(manifest).length > 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    networkMode: "always",
+  });
+  const randomised = randomisedTasks(manifest).length > 0;
+  const byTask = useMemo(() => {
+    const found = canRun
+      ? interactiveByTask(processors, manifest, verified, series?.plugin, "segment")
+      : new Map<string, AssistProcessor[]>();
+    if (randomised) {
+      // Until the arms are known, randomised tasks offer nothing.
+      for (const task of randomisedTasks(manifest)) {
+        if (!withheld.data || withheld.data.has(task.id)) found.delete(task.id);
+      }
+    }
+    return found;
+  }, [canRun, processors, manifest, verifiedKey, series?.plugin, randomised, withheld.data]);
   // The processor a session opens with when the item opens: the first bound to a task of the
   // series (series-level, of its modality entry).
   const warmProcessor = useMemo(() => {

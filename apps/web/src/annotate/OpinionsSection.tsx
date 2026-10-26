@@ -38,6 +38,7 @@ const messages = defineMessages({
   },
   you: { id: "review.you", defaultMessage: "You" },
   correction: { id: "review.correction", defaultMessage: "Correction" },
+  reference: { id: "review.reference", defaultMessage: "Known answer" },
   unreadable: {
     id: "review.unreadable",
     defaultMessage: "This annotation cannot be decrypted or verified.",
@@ -193,6 +194,11 @@ export function OpinionsSection({
           {item.row.correction && (
             <Badge tone="ok" data-guide="annotation-correction">
               {intl.formatMessage(messages.correction)}
+            </Badge>
+          )}
+          {item.row.reference && (
+            <Badge tone="info" data-guide="annotation-known-answer">
+              {intl.formatMessage(messages.reference)}
             </Badge>
           )}
           <AuthorBadge item={item} />

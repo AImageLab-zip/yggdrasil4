@@ -1,0 +1,121 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "ct",
+      "plugin": "ygg.volume@1",
+      "name": "Chest CT",
+      "formats": ["dicom"],
+      "deid": {
+        "profile": "ps3.15-basic"
+      },
+      "layout": "mpr"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "nodule-seg",
+      "name": "Nodule segmentation",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "labels": [
+          {
+            "id": "nodule",
+            "name": "Nodule",
+            "color": "#E5484D"
+          }
+        ]
+      },
+      "required": true,
+      "readers": 2,
+      "randomAssist": {
+        "percent": 50,
+        "seed": 11
+      },
+      "knownAnswers": "yes"
+    },
+    {
+      "id": "nodule-seg-confidence",
+      "name": "Confidence: nodule segmentation",
+      "type": "ygg.classification.ordinal@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "scale": [
+          {
+            "id": "1",
+            "name": "Very unsure"
+          },
+          {
+            "id": "2",
+            "name": "Unsure"
+          },
+          {
+            "id": "3",
+            "name": "Neutral"
+          },
+          {
+            "id": "4",
+            "name": "Confident"
+          },
+          {
+            "id": "5",
+            "name": "Very confident"
+          }
+        ]
+      },
+      "confidenceOf": "nodule-seg"
+    },
+    {
+      "id": "nodules",
+      "name": "Nodules",
+      "type": "ygg.geometry.point@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "labels": [
+          {
+            "id": "nodule",
+            "name": "Nodule",
+            "color": "#0091FF"
+          }
+        ]
+      },
+      "knownAnswers": true
+    },
+    {
+      "id": "nodules-confidence",
+      "name": "Confidence: nodules",
+      "type": "ygg.classification.ordinal@1",
+      "level": "region",
+      "regionOf": "nodules",
+      "config": {
+        "scale": [
+          {
+            "id": "1",
+            "name": "Very unsure"
+          },
+          {
+            "id": "2",
+            "name": "Unsure"
+          },
+          {
+            "id": "3",
+            "name": "Neutral"
+          },
+          {
+            "id": "4",
+            "name": "Confident"
+          },
+          {
+            "id": "5",
+            "name": "Very confident"
+          }
+        ]
+      },
+      "confidenceOf": "nodules"
+    }
+  ]
+}

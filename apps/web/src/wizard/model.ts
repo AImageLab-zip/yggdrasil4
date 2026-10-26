@@ -60,6 +60,12 @@ export interface DraftTask extends DraftField {
   split?: Task["split"];
   /** Annotation frame rate on videos. */
   frameRate?: number;
+  /** Research options (contracts 1.38.0): AI help offered on a seeded share of the items. */
+  randomAssist?: Task["randomAssist"];
+  /** Admins' answers are known answers (gold items). */
+  knownAnswers?: boolean;
+  /** This task asks the readers' confidence in the named task's answer. */
+  confidenceOf?: string;
 }
 
 /** A processor entry (spec §10): its descriptor, keys and token come with its registration. */
@@ -126,7 +132,10 @@ function tidy(draft: Draft): void {
     if (task.autoAccept === false) delete task.autoAccept;
     if (task.assignment === "open") delete task.assignment;
     if (task.independent === true) delete task.independent;
+    if (task.knownAnswers === false || task.confidenceOf !== undefined) delete task.knownAnswers;
+    if (task.level === "region" || task.confidenceOf !== undefined) delete task.randomAssist;
   }
+  bindConfidenceTasks(draft);
   for (const processor of draft.processors ?? []) {
     if (processor.outputs?.length === 0) delete processor.outputs;
     if (processor.inputs?.length === 0) delete processor.inputs;
@@ -138,6 +147,53 @@ function tidy(draft: Draft): void {
     if (guides.tasks && Object.keys(guides.tasks).length === 0) delete guides.tasks;
     if (Object.keys(guides).length === 0) delete draft.guides;
   }
+}
+
+/**
+ * Keeps each confidence task (`confidenceOf`) bound like the task it rates (manifest rule 2): its
+ * level, modality entry and `regionOf`, or for a geometry task the region level of its shapes;
+ * independent like it, without workflow options of its own. One whose task is gone, or rated
+ * twice, goes.
+ */
+export function bindConfidenceTasks(draft: Draft): void {
+  const rated = new Set<string>();
+  draft.tasks = draft.tasks.filter((task) => {
+    const of = task.confidenceOf;
+    if (of === undefined) return true;
+    const named = draft.tasks.find((other) => other.id === of);
+    if (!named || named === task || named.confidenceOf !== undefined || rated.has(of)) {
+      return false;
+    }
+    rated.add(of);
+    if (named.type.startsWith("ygg.geometry.")) {
+      task.level = "region";
+      task.regionOf = named.id;
+      delete task.modality;
+    } else {
+      task.level = named.level;
+      for (const key of ["modality", "regionOf"] as const) {
+        const value = named[key];
+        if (value === undefined) delete task[key];
+        else task[key] = value;
+      }
+    }
+    if (named.independent === false) task.independent = false;
+    else delete task.independent;
+    for (const key of [
+      "required",
+      "readers",
+      "split",
+      "correction",
+      "consensus",
+      "assignment",
+      "autoAccept",
+      "frameRate",
+      "showIf",
+    ] as const) {
+      delete task[key];
+    }
+    return true;
+  });
 }
 
 /**
@@ -245,6 +301,7 @@ export function renameRefs(
   } else if (kind === "task") {
     for (const task of draft.tasks) {
       if (task.regionOf === from) task.regionOf = to;
+      if (task.confidenceOf === from) task.confidenceOf = to;
       if (task.showIf) renameInCondition(task.showIf, from, to);
     }
     for (const binding of (draft.processors ?? []).flatMap((p) => [
@@ -281,6 +338,10 @@ export function dropRefs(draft: Draft, kind: "modality" | "timepoint" | "task", 
     }
   } else if (kind === "task") {
     if (draft.guides?.tasks) delete draft.guides.tasks[id];
+    // The task's confidence task goes with it.
+    const rating = draft.tasks.filter((task) => task.confidenceOf === id).map((task) => task.id);
+    draft.tasks = draft.tasks.filter((task) => task.confidenceOf !== id);
+    for (const other of rating) if (draft.guides?.tasks) delete draft.guides.tasks[other];
     for (const processor of draft.processors ?? []) {
       processor.outputs = processor.outputs?.filter((binding) => binding.task !== id);
       processor.inputs = processor.inputs?.filter((binding) => binding.task !== id);

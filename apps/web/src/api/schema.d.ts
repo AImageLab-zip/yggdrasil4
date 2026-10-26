@@ -4246,6 +4246,13 @@ export interface components {
             payload: components["schemas"]["Payload"];
             provenance: components["schemas"]["Provenance"];
             /**
+             * Reference
+             * @description Present (true) on a known answer: an admin's annotation of a task with known answers
+             *     (spec §6), which annotators never see.
+             * @default false
+             */
+            reference: boolean;
+            /**
              * Reverts
              * @description The discarded annotation session whose work the revision reverts; absent otherwise.
              */
@@ -5386,6 +5393,11 @@ export interface components {
              */
             modified: string;
             provenance: components["schemas"]["Provenance"];
+            /**
+             * Reference
+             * @description True on a known answer (an admin's annotation of a gold item); absent otherwise.
+             */
+            reference?: true | null;
             /** Revision */
             revision: number;
             status: components["schemas"]["AnnotationStatus"];

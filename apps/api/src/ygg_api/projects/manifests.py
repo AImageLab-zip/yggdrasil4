@@ -302,6 +302,31 @@ def _encrypted_epochs(value: Json, path: list[str | int]) -> Iterator[tuple[int,
             yield from _encrypted_epochs(item, [*path, index])
 
 
+def _confidence_problems(
+    task: Json, index: int, by_id: dict[str, Json], tasks: list[Json]
+) -> list[InvalidParam]:
+    """A confidence task (`confidenceOf`, since 1.38.0) names another task that asks for no
+    confidence itself, and is the only one to name it; it has that task's level, modality entry
+    and `regionOf`, or, for a geometry task, is the region-level task of its shapes."""
+    path: list[str | int] = ["tasks", index, "confidenceOf"]
+    of = task["confidenceOf"]
+    named = by_id.get(of)
+    if named is None or named is task or "confidenceOf" in named:
+        detail = "confidenceOf must name another task, not a confidence task."
+        return [_problem(path, detail, "unknown-ref")]
+    first = next(i for i, other in enumerate(tasks) if other.get("confidenceOf") == of)
+    if first != index:
+        detail = "Another task already asks the confidence in this task."
+        return [_problem(path, detail, "unknown-ref")]
+    if named["type"].startswith("ygg.geometry."):
+        fits = task["level"] == "region" and task.get("regionOf") == of
+    else:
+        fits = all(task.get(key) == named.get(key) for key in ("level", "modality", "regionOf"))
+    if fits:
+        return []
+    return [_problem(path, "A confidence task is bound like the task it rates.", "unknown-ref")]
+
+
 def rule_problems(
     document: Json, *, latest_version: int, epoch: int, previous: Json | None = None
 ) -> list[InvalidParam]:
@@ -359,6 +384,8 @@ def rule_problems(
                         )
                     ]
                 )
+        if "confidenceOf" in task:
+            add(_confidence_problems(task, index, by_id, tasks))
     timepoint_ids = _ids(timepoints)
     for index, required in enumerate(structure.get("requiredSeries", [])):
         path: list[str | int] = ["structure", "requiredSeries", index]

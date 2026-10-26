@@ -61,6 +61,12 @@ const messages = defineMessages({
   noSavedValue: { id: "annotate.noSavedValue", defaultMessage: "No saved answer." },
 });
 
+const knownAnswersMessage = defineMessage<{ tasks: string }>({
+  id: "annotate.knownAnswers",
+  defaultMessage:
+    "Your answers to {tasks} are known answers: annotators never see them, and statistics measure the readers against them.",
+});
+
 /** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */
 const shown = (name: Name | Text) => (typeof name === "string" ? name : "…");
 
@@ -196,6 +202,8 @@ export interface AnnotateSectionProps {
    * what the reader answered (spec §6).
    */
   leave?: LeaveHooks;
+  /** Tasks whose new answers of the reader's are known answers (an admin's, `knownAnswers`). */
+  knownAnswers?: ReadonlySet<string>;
 }
 
 export function AnnotateSection({
@@ -226,6 +234,7 @@ export function AnnotateSection({
   submission = "auto",
   viewing = false,
   leave,
+  knownAnswers,
 }: AnnotateSectionProps) {
   const intl = useIntl();
   // The panel's services, with file storage on this section's target.
@@ -316,6 +325,9 @@ export function AnnotateSection({
   );
   const resolved = resolveFields(section.tasks, values, registry, context);
   const visible = resolved.filter((field) => field.visible);
+  const knownTasks = visible
+    .map(({ field }) => field as Task)
+    .filter((task) => knownAnswers?.has(task.id));
   // A task of a type this app cannot show (a catalog plugin not loaded; withdrawn built-in types
   // never reach the panel, `sectionsOf`) is not the reader's to answer: it neither blocks Submit nor counts as unanswered.
   const answerable = visible.filter(({ problem }) => problem?.code !== "config");
@@ -627,6 +639,18 @@ export function AnnotateSection({
         {!canWrite && !viewing && (
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.readOnly} />
+          </p>
+        )}
+        {canWrite && knownTasks.length > 0 && (
+          <p className="text-sm text-info-fg" data-guide="known-answers">
+            {intl.formatMessage(knownAnswersMessage, {
+              tasks: intl.formatList(
+                knownTasks.map((task) => taskName(task)),
+                {
+                  type: "conjunction",
+                },
+              ),
+            })}
           </p>
         )}
         {visible.map(({ field, problem, required }) => {

@@ -75,6 +75,14 @@ Un'attività può aggiungere una **fase di correzione**. I suoi lettori rispondo
 
 **Opinioni** nel pannello delle attività mostra le risposte, le forme e le maschere inviate da ogni lettore e le relative risposte per regione, le correzioni e, per le attività con più lettori, il consenso, che registrano gli amministratori del progetto. Lì nulla viene accettato o rifiutato.
 
+## Studi sui lettori
+
+Un'attività può avere opzioni di ricerca, scelte quando si configura il progetto:
+
+- **Sicurezza**: una scala accanto all'attività (per le forme, sotto ogni forma) chiede quanto sei sicuro della tua risposta, da 1 a 5.
+- **Risposte note**: ciò che un amministratore del progetto risponde su un'attività di questo tipo è una risposta nota, che gli annotatori non vedono mai e rispetto alla quale si misurano i lettori. Il pannello delle attività indica agli amministratori quando le loro risposte sono risposte note.
+- **Aiuto dell'IA casuale**: la segmentazione intelligente e le proposte dei processori sono offerte solo su alcuni elementi, scelti a caso ma uguali per ogni lettore, così da confrontare le letture con e senza di esse. Sugli altri elementi vedi le risposte dei processori dopo aver inviato la tua.
+
 ## Approfondimenti
 
 - [Modello di privacy e sicurezza](/it/docs/privacy-security/): cosa il server può e non può vedere di questo lavoro.

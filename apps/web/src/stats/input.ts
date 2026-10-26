@@ -23,6 +23,7 @@ import type {
 } from "@yggdrasil/specs";
 import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
+import { isConfidenceTask } from "../annotate/research.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import type {
   DatasetRows,
@@ -38,42 +39,45 @@ const OPINION = new Set(["submitted", "proposal"]);
 
 /** The manifest's tasks as the statistics compare them. */
 export function statsTasks(manifest: Manifest, registry: PluginRegistry): StatsTask[] {
-  return manifest.tasks.map((task) => {
-    const type = registry.annotationType(task.type);
-    const config = type?.config.validate(task.config ?? {});
-    const valid = config?.ok ? config.value : undefined;
-    let kind: TaskKind = "none";
-    let categories: string[] = [];
-    if (type?.labelmap) {
-      kind = "mask";
-      categories = valid === undefined ? [] : type.labelmap.labels(valid).map(({ id }) => id);
-    } else if (type?.shape) {
-      kind = "shape";
-      categories = valid === undefined ? [] : type.shape.labels(valid).map(({ id }) => id);
-    } else if (type?.agreement) {
-      kind = type.agreement.scale;
-      categories =
-        valid === undefined ? [] : (type.agreement.categories?.(valid) ?? []).map(({ id }) => id);
-    }
-    if (type?.shape) {
-      // A shape compared by distance (points), or not at all (lines, angles: measurements).
-      if (type.compare?.measure === "distance") kind = "distance";
-      else if (type.compare?.measure !== "overlap") kind = "none";
-    } else if (!type?.labelmap && !type?.agreement && type?.compare) {
-      // Compared from its bodies (intervals, tagged frames, events).
-      kind = type.compare.measure;
-    }
-    return {
-      id: task.id,
-      level: task.level,
-      ...(task.modality !== undefined && { modality: task.modality }),
-      readers: task.readers ?? 1,
-      kind,
-      categories,
-      rule: ruleOf(task, type),
-      ...(type?.extent && { extent: type.extent.kind }),
-    };
-  });
+  // Readers' self-rated confidence is no annotation task to agree on.
+  return manifest.tasks
+    .filter((task) => !isConfidenceTask(task))
+    .map((task) => {
+      const type = registry.annotationType(task.type);
+      const config = type?.config.validate(task.config ?? {});
+      const valid = config?.ok ? config.value : undefined;
+      let kind: TaskKind = "none";
+      let categories: string[] = [];
+      if (type?.labelmap) {
+        kind = "mask";
+        categories = valid === undefined ? [] : type.labelmap.labels(valid).map(({ id }) => id);
+      } else if (type?.shape) {
+        kind = "shape";
+        categories = valid === undefined ? [] : type.shape.labels(valid).map(({ id }) => id);
+      } else if (type?.agreement) {
+        kind = type.agreement.scale;
+        categories =
+          valid === undefined ? [] : (type.agreement.categories?.(valid) ?? []).map(({ id }) => id);
+      }
+      if (type?.shape) {
+        // A shape compared by distance (points), or not at all (lines, angles: measurements).
+        if (type.compare?.measure === "distance") kind = "distance";
+        else if (type.compare?.measure !== "overlap") kind = "none";
+      } else if (!type?.labelmap && !type?.agreement && type?.compare) {
+        // Compared from its bodies (intervals, tagged frames, events).
+        kind = type.compare.measure;
+      }
+      return {
+        id: task.id,
+        level: task.level,
+        ...(task.modality !== undefined && { modality: task.modality }),
+        readers: task.readers ?? 1,
+        kind,
+        categories,
+        rule: ruleOf(task, type),
+        ...(type?.extent && { extent: type.extent.kind }),
+      };
+    });
 }
 
 /** An annotation as the statistics read it; undefined when it is no opinion or does not open. */
@@ -89,6 +93,8 @@ export function statsOpinion(
     row.deletedAt !== null ||
     !OPINION.has(row.status) ||
     row.correction ||
+    // A known answer is no reader's opinion (statistics measure readers against it apart).
+    row.reference ||
     body === undefined ||
     // Its writer did not sign it (YGG1 1.7 §6.5): not counted as its author's opinion.
     authorUnverified(opened)
