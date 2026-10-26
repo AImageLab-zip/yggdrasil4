@@ -109,3 +109,15 @@ A volume whose instances fail §3 is not a volume; the others still are.
 **Metadata.** The series' `geometry` (`data/entity-meta-v1`) is the geometry of volume 0, and its `volumes` lists each volume's key: the kept attribute values its instances share (`echoNumber`, `temporalPosition`, `diffusionBValue`, `diffusionDirection`, `triggerTime`, as the DICOM asset structure records them), or the file's index `t` (`index`). The attributes that appear in any key are the kept ones: an instance belongs to the volume whose key is exactly its own values of the kept attributes.
 
 **Annotations and processors.** Voxel and patient selectors and labelmaps on such a series lie on its `geometry`, volume 0's; they name no volume. Volumes of one series share their patient space, so viewers show and edit them on every volume through LPS positions; a processor reads the volume it needs (the SDK's `load_series(series, volume=n)`, volume 0 by default) and writes its results on the series' `geometry`. Hanging protocol cells and the viewer's selector pick the volume shown.
+
+## 8. Tracked shapes on video frames
+
+Added in contracts 1.41.0. A shape on a video frame (a `pixel` selector with `frame` and geometry) MAY name a `track` in its payload (`annotation/payload-v1`): the object it follows through the video. Shapes of one task, on one target, by one author (a reader, a processor or the consensus) that name the same track are that object's **keyframes**; a shape without `track` starts the track named by its own annotation ID, so a later keyframe of it names that ID.
+
+**Interpolation.** On a frame `f` strictly between two consecutive keyframes `a` (frame `fa`) and `b` (frame `fb`) of a track, with no keyframe on `f`, the object lies at `t = (f − fa) / (fb − fa)` between them (frame numbers, not times), shown with `a`'s label:
+
+- a `Point`, a `Box` (`min` and `max`), an `Ellipse` or an `OrientedBox` (`center` and `axes`), and a `LineString` or `MultiLineString` with the same number of lines and positions: each position `p = pa + t · (pb − pa)`;
+- a `Polygon` without holes: vertex by vertex when both outer rings have as many positions; else each ring is resampled to `n = max(len(a), len(b)) − 1` points equally spaced along its perimeter starting at its first vertex, then interpolated point by point and closed;
+- anything else (different shape types, polygons with holes, lines of different lengths): nothing is shown.
+
+Nothing is stored for the frames between keyframes, and nothing is shown before a track's first keyframe or after its last. Clients show the interpolated shape only on frames the task annotates (its `frameRate`); a reader who moves or reshapes it there stores a new keyframe of the track.

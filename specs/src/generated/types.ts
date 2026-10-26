@@ -375,6 +375,10 @@ export interface AnnotationPayload {
     [k: string]: unknown | undefined;
   };
   selector?: Selector;
+  /**
+   * Since 1.41.0: the object a shape on a video frame follows (a `pixel` selector with `frame`). Shapes of one task on one target by one author that name the same track are one object's keyframes; a shape without `track` starts the track named by its own annotation ID. Between two consecutive keyframes of a track, clients show the object interpolated (specs/geometry/volume-v1.md §8); nothing is stored for the frames between.
+   */
+  track?: Uuid;
 }
 /**
  * 2D pixel coordinates `[x, y]` of one frame of an asset: x is the column, y the row, and `[0, 0]` is the centre of the top-left pixel. Without geometry the selector designates the whole frame.
@@ -3394,6 +3398,10 @@ export interface ResultAnnotation {
    * The annotation payload (`urn:ygg:schema:annotation:payload:1`), sealed.
    */
   payload: SealedPayload;
+  /**
+   * Since 1.41.0: the zero-based video frame of a mask of one (a labelmap task on a video entry, whose masks are one per frame), which the payload's `pixel` selector names too. Required on such tasks (`frame-required`), refused on others (`frame-unexpected`).
+   */
+  frame?: number;
   /**
    * Completed output assets the payload references.
    *

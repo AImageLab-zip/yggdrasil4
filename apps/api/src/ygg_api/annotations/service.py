@@ -629,12 +629,13 @@ async def insert_processor_result(
     assets: list[uuid.UUID],
     derived_from: list[uuid.UUID] | None = None,
     site: uuid.UUID | None = None,
+    frame: int | None = None,
 ) -> Annotation:
     """A processor's output (``processors.outputs`` calls it): a `proposal`, or `submitted` when
     the task takes its processors' outputs as they are (`autoAccept`). The payload's key is
     `sealed` to the epoch public key; the target and `derivedFrom` must lie in ``site`` when
     given (the job's). Flushed, not committed; the caller holds the project row lock, audits and
-    commits.
+    commits. ``frame`` is the video frame of a mask of one.
     """
     if payload.key_mode is not KeyMode.SEALED:
         raise _bad("/body/payload/keyMode", "invalid-key-mode", "Processors seal their keys.")
@@ -663,6 +664,7 @@ async def insert_processor_result(
         target=target,
         author=author,
         content=content,
+        frame=frame,
     )
     return row
 

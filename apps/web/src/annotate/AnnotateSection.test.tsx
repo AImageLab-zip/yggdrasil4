@@ -105,6 +105,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   start: async () => {},
   unreadable: () => undefined,
   paint: () => "locked",
+  copyFrame: async () => "locked",
 });
 
 function backend() {
@@ -163,6 +164,8 @@ const noShapes: WorkspaceShapes = {
   taken: new Set(),
   adopt: () => {},
   addShape: () => false,
+  frameOf: () => undefined,
+  copyToFrame: () => {},
 };
 
 function renderSection(

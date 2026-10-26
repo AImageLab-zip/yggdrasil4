@@ -712,8 +712,12 @@ export function AnnotateSection({
           }
           const mask = labelmaps.tasks.get(task.id);
           if (mask) {
-            const proposals = processorProposals(annotations, task.id, section.target.id);
             const frame = isFramed(task) ? (section.frames?.get(task.id) ?? null) : undefined;
+            // A video's: the proposals and readings of the annotated frame on screen.
+            const proposals =
+              frame === null
+                ? []
+                : processorProposals(annotations, task.id, section.target.id, frame);
             const readings =
               frame === null
                 ? []

@@ -762,6 +762,16 @@ def test_measurement_columns_and_new_shapes() -> None:
         {},
     )
     assert lines["coordinates"] == [[[0, 0], [9, 0]], [[4, -2], [4, 2]]]
+    # A shape on a video frame names the object it follows; on an image without frames, none.
+    assert ellipse["track"] is None
+    tracked = tables.geometry_values(
+        {"label": "lesion"},
+        {"space": "pixel", "frame": 12, "geometry": {"type": "Point", "coordinates": [1, 2]}},
+        None,
+        {},
+        track="0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77",
+    )
+    assert (tracked["frame"], tracked["track"]) == (12, "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77")
 
 
 def test_mesh_shapes_in_tables() -> None:

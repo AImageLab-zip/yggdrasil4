@@ -104,6 +104,14 @@ export {
   TimelineLayerContext,
   useTimelineLayer,
 } from "./timeline.ts";
+export {
+  framedSelector,
+  interpolateGeometry,
+  type Keyframe,
+  resampleRing,
+  type Tween,
+  tweensAt,
+} from "./tracks.ts";
 export { MERGE_MS, type UndoCommand, UndoStack, type UndoState } from "./undo.ts";
 export {
   annotationFrames,

@@ -24,11 +24,14 @@ import type {
 } from "@yggdrasil/specs";
 import {
   type DrawingTool,
+  framedSelector,
+  type Keyframe,
   type Shape,
   type ShapeLayer,
   ShapePlacers,
   ShapeRevealers,
   type ShapeSketch,
+  tweensAt,
   type UndoStack,
 } from "@yggdrasil/viewer-shell";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -36,6 +39,7 @@ import { defineMessage, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { type LabelColours, withColours } from "./labelColours.ts";
+import { annotatedFrame, type PlayerPosition } from "./player.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import { newShapeInfo, regionTasksOf } from "./tasks.ts";
@@ -64,6 +68,32 @@ const holeMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.hole",
   defaultMessage: "Cut a hole in {label}",
 });
+const keyframeMessage = defineMessage<{ label: string }>({
+  id: "shapes.undo.keyframe",
+  defaultMessage: "Keyframe {label}",
+});
+const copyMessage = defineMessage<{ count: number; frame: number }>({
+  id: "shapes.undo.copy",
+  defaultMessage: "Copy {count, plural, one {# shape} other {# shapes}} of frame {frame}",
+});
+
+/**
+ * The track a shape's payload follows on a video (`specs/annotation/payload-v1` `track`): the
+ * one it names, else the one its own annotation `id` starts.
+ */
+export function trackOf(value: unknown, id: string): string {
+  const track = (value as AnnotationPayload | undefined)?.track;
+  return typeof track === "string" ? track : id;
+}
+
+/** A tracked shape shown between two keyframes, and what a keyframe there takes from it. */
+interface ShownTween {
+  readonly entry: ShapeTask;
+  readonly target: Target;
+  readonly track: string;
+  /** The payload of the keyframe before it (its body: label and measurements). */
+  readonly value: AnnotationPayload;
+}
 
 /** The tool the reader armed: a geometry task and one of its labels, or a polygon's hole tool. */
 export interface ArmedTool {
@@ -164,7 +194,19 @@ export interface WorkspaceShapes {
    * reader cannot draw now.
    */
   addShape(taskId: string, labelId: string, target: Target, selector: Selector): boolean;
+  /**
+   * The video frame on screen that task `taskId`'s shapes go on: undefined without a video on
+   * screen, null off the task's annotated frames.
+   */
+  frameOf(taskId: string): number | null | undefined;
+  /**
+   * Copies the reader's shapes `keys` (on one earlier frame) to video frame `frame`, each on
+   * its track, as one undo step; shapes whose track has a keyframe there already are left out.
+   */
+  copyToFrame(keys: readonly string[], frame: number): void;
 }
+
+type RegionAnswers = ReturnType<AnnotationSession["regionsOf"]>;
 
 export interface ShapesOptions {
   readonly session: AnnotationSession;
@@ -199,6 +241,8 @@ export interface ShapesOptions {
    * read-only in place of the annotations they are states of.
    */
   readonly preview?: readonly OpenedAnnotation[] | undefined;
+  /** The open series' video player: tracked shapes show interpolated on its frame. */
+  readonly player?: PlayerPosition;
 }
 
 export function useWorkspaceShapes({
@@ -220,6 +264,7 @@ export function useWorkspaceShapes({
   setTransform,
   colours,
   preview,
+  player,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -241,6 +286,22 @@ export function useWorkspaceShapes({
     [manifest, registry, colours],
   );
   const drawing = canWrite && !opinions;
+  // The video frame on screen (read as text, so playback re-renders only when it changes):
+  // tracked shapes show interpolated there.
+  const subscribePlayer = useMemo(
+    () => (listener: () => void) => player?.subscribe(listener) ?? (() => {}),
+    [player],
+  );
+  const onScreen = useSyncExternalStore(subscribePlayer, () => {
+    const position = player?.at(seriesId);
+    return position ? `${position.assetId}|${position.frame}` : "";
+  });
+  /** The frame on screen that task `entry`'s shapes go on (see `frameOf`). */
+  const frameFor = (entry: ShapeTask | undefined): number | null | undefined => {
+    const position = player?.at(seriesId);
+    if (!position || !entry) return undefined;
+    return annotatedFrame(position, entry.task.frameRate);
+  };
 
   const name = (text: Name) => (typeof text === "string" ? text : "…");
   const labelInfo = (entry: ShapeTask, labelId: string | undefined) => {
@@ -274,9 +335,28 @@ export function useWorkspaceShapes({
     return ids;
   }, [slots]);
 
-  const shapes = useMemo((): Shape[] => {
+  const [shapes, tweens] = useMemo((): [Shape[], ReadonlyMap<string, ShownTween>] => {
     const list: Shape[] = [];
     const held = new Set<string>();
+    // Shapes on the video on screen, as keyframes of their tracks.
+    const [assetOnScreen, frameText] = onScreen.split("|");
+    const keyframes: Keyframe<{
+      readonly shape: Shape;
+      readonly entry: ShapeTask;
+      readonly value: AnnotationPayload;
+    }>[] = [];
+    const keyframe = (shape: Shape, entry: ShapeTask, value: unknown, id: string, by: string) => {
+      const selector = framedSelector(shape.selector);
+      if (!selector || !onScreen) return;
+      const on = shape.target.id === seriesId || shape.target.id === assetOnScreen;
+      if (!on) return;
+      keyframes.push({
+        track: trackOf(value, id),
+        group: `${entry.task.id}|${shape.target.kind}:${shape.target.id}|${by}`,
+        selector,
+        item: { shape, entry, value: value as AnnotationPayload },
+      });
+    };
     // A previewed state replaces the annotation's own, read-only.
     const previewed = new Set((preview ?? []).map(({ row }) => row.id));
     for (const { row, payload } of preview ?? []) {
@@ -309,7 +389,7 @@ export function useWorkspaceShapes({
       if (!entry || !selector) continue;
       const label = labelInfo(entry, labelOf(entry, state.value));
       const measurements = measurementsOf(entry, state.value);
-      list.push({
+      const shape: Shape = {
         key,
         taskId: entry.task.id,
         target: state.info.target as Target,
@@ -321,7 +401,9 @@ export function useWorkspaceShapes({
         kind: shapeKind(entry.type.shape),
         ...(measurements && { measurements }),
         ...(drawing && pending.has(key) && { pending: true }),
-      });
+      };
+      list.push(shape);
+      keyframe(shape, entry, state.value, state.id, "own");
     }
     // In opinions mode, a task's several readers' shapes show each in its reader's colour.
     const colours = readerColours(annotations ?? []);
@@ -344,7 +426,7 @@ export function useWorkspaceShapes({
       const label = labelInfo(entry, labelOf(entry, payload));
       const byReader = opinions && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
       const measurements = measurementsOf(entry, payload);
-      list.push({
+      const shape: Shape = {
         kind: shapeKind(entry.type.shape),
         ...(measurements && { measurements }),
         key: `saved|${row.id}`,
@@ -356,10 +438,43 @@ export function useWorkspaceShapes({
         editable: false,
         own,
         ...(proposal && { proposal: true }),
-      });
+      };
+      list.push(shape);
+      keyframe(shape, entry, payload, row.id, isConsensus(row) ? "consensus" : readerKey(row));
     }
-    return list;
-  }, [slots, annotations, tasks, userId, opinions, drawing, pending, taken, preview]);
+    // Between two keyframes of a track, on the frames its task annotates, the shape
+    // interpolated: the reader's own move or reshape it into a keyframe there.
+    const tweens = new Map<string, ShownTween>();
+    if (keyframes.length > 0) {
+      const frame = Number(frameText);
+      const position = player?.at(seriesId);
+      for (const tween of tweensAt(keyframes, frame)) {
+        const { shape, entry, value } = tween.from;
+        if (annotatedFrame(position ?? null, entry.task.frameRate) !== frame) continue;
+        const key = `tween|${shape.key}|${tween.track}`;
+        // What the keyframe measured is not this shape's.
+        const { measurements: _measured, pending: _pending, ...shown } = shape;
+        list.push({ ...shown, key, selector: tween.selector, interpolated: true });
+        if (shape.own && shape.editable) {
+          tweens.set(key, { entry, target: shape.target, track: tween.track, value });
+        }
+      }
+    }
+    return [list, tweens];
+  }, [
+    slots,
+    annotations,
+    tasks,
+    userId,
+    opinions,
+    drawing,
+    pending,
+    taken,
+    preview,
+    onScreen,
+    seriesId,
+    player,
+  ]);
 
   // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
   // continued once their task's tool is armed again.
@@ -496,6 +611,57 @@ export function useWorkspaceShapes({
     });
   };
 
+  /**
+   * Adds the reader's shapes `values` (each a task, target and payload) as one undo step under
+   * `label`, the last one selected.
+   */
+  const addAll = (
+    values: readonly { entry: ShapeTask; target: Target; value: object }[],
+    label: string,
+  ) => {
+    if (!manifest || values.length === 0) return;
+    const added = values.map(({ entry, target, value }) => {
+      const key = session.add(newShapeInfo(manifest, entry.task, target, uuidv7()), value);
+      return { entry, target, value, handle: handleOf(key), regions: [] as RegionAnswers };
+    });
+    setSelected(added.at(-1)?.handle.key ?? null);
+    undo.push({
+      label,
+      undo: () => {
+        for (const item of added) {
+          const now = stateOf(item.handle);
+          if (!now) continue;
+          item.regions = session.regionsOf(now.id);
+          session.change(item.handle.key, undefined);
+        }
+      },
+      redo: () => {
+        for (const item of added) {
+          redraw(
+            item.handle,
+            newShapeInfo(manifest, item.entry.task, item.target, item.handle.key),
+            item.value,
+            item.regions,
+          );
+        }
+      },
+    });
+  };
+
+  /** The reader moved or reshaped an interpolated shape: a keyframe of its track there. */
+  const keyframeAt = (tween: ShownTween, selector: Selector, measurements?: Measurements) => {
+    const { entry, value } = tween;
+    const label = labelOf(entry, value);
+    const body =
+      entry.type.shape.measurements && label !== undefined
+        ? bodyWith(entry, label, measurements)
+        : value.body;
+    addAll(
+      [{ entry, target: tween.target, value: { body, selector, track: tween.track } }],
+      intl.formatMessage(keyframeMessage, { label: labelInfo(entry, label).name }),
+    );
+  };
+
   const layer: ShapeLayer = {
     shapes,
     tool: armedTool,
@@ -548,7 +714,12 @@ export function useWorkspaceShapes({
           redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload, regions),
       });
     },
-    change: (key, selector, measurements, how) =>
+    change: (key, selector, measurements, how) => {
+      const tween = tweens.get(key);
+      if (tween) {
+        if (drawing) keyframeAt(tween, selector, measurements);
+        return;
+      }
       edit(
         key,
         (before) => {
@@ -562,7 +733,8 @@ export function useWorkspaceShapes({
         },
         (state) => intl.formatMessage(changeMessage, { label: labelText(state) }),
         how === "nudge" ? `nudge:${key}` : undefined,
-      ),
+      );
+    },
     cut: (key, selector) => {
       edit(
         key,
@@ -664,6 +836,39 @@ export function useWorkspaceShapes({
       });
       return true;
     },
+    frameOf: (taskId) => frameFor(tasks.get(taskId)),
+    copyToFrame: (keys, frame) => {
+      if (!drawing) return;
+      const own = [...slots].filter(([, state]) => state.info.shape !== undefined);
+      // Tracks with a keyframe on `frame` already, by task and target.
+      const there = new Set(
+        own.flatMap(([, state]) => {
+          const selector = framedSelector(selectorOf(state.value));
+          return selector?.frame === frame
+            ? [`${state.info.taskId}|${state.info.target.id}|${trackOf(state.value, state.id)}`]
+            : [];
+        }),
+      );
+      const values: { entry: ShapeTask; target: Target; value: object }[] = [];
+      let from: number | undefined;
+      for (const key of keys) {
+        const state = session.get(key);
+        const entry = state && tasks.get(state.info.taskId);
+        const selector = framedSelector(selectorOf(state?.value));
+        if (!state || !entry || !selector || selector.frame === frame) continue;
+        const track = trackOf(state.value, state.id);
+        if (there.has(`${state.info.taskId}|${state.info.target.id}|${track}`)) continue;
+        from = selector.frame;
+        const payload = state.value as AnnotationPayload;
+        values.push({
+          entry,
+          target: state.info.target as Target,
+          value: { body: payload.body, selector: { ...selector, frame }, track },
+        });
+      }
+      if (from === undefined) return;
+      addAll(values, intl.formatMessage(copyMessage, { count: values.length, frame: from + 1 }));
+    },
     pending,
     taken,
     adopt: (proposal) => {
@@ -671,7 +876,15 @@ export function useWorkspaceShapes({
       const payload = proposal.payload;
       if (!manifest || !entry || !drawing || !payload || !selectorOf(payload)) return;
       const target = proposal.row.target as Target;
-      const value = { body: payload.body, selector: payload.selector };
+      // A proposal on a video frame: its track goes with it, so the proposals of one track
+      // taken over stay one track.
+      const value = {
+        body: payload.body,
+        selector: payload.selector,
+        ...(framedSelector(payload.selector) && {
+          track: trackOf(payload, proposal.row.id),
+        }),
+      };
       const derivedFrom = [proposal.row.id];
       const key = session.add(
         newShapeInfo(manifest, entry.task, target, uuidv7()),

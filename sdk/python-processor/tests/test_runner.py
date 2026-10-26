@@ -36,6 +36,7 @@ from yggdrasil_processor.crypto import (
     uuid7,
     verify_output,
 )
+from yggdrasil_processor.labelmap import Geometry, read_labelmap, write_labelmap
 from yggdrasil_processor.trust import TrustError, sync_log
 
 
@@ -119,6 +120,42 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
     assert json.loads((tmp_path / "trust.json").read_text())["project"] == fake.project
     # The working directory is gone with the job.
     assert [p.name for p in tmp_path.iterdir()] == ["trust.json"]
+
+
+def test_masks_of_video_frames_name_their_frame(tmp_path: Path) -> None:
+    """A propagation writes one mask per video frame: each result names its frame, as its
+    payload's pixel selector does."""
+    fake = FakeApi()
+    job_id = fake.add_job(b"video")
+    width, height = 4, 3
+    grid = Geometry.pixel(width, height)
+
+    def propagate(job: Job) -> None:
+        (series,) = job.targets_as("series")
+        (video,) = series.assets
+        for frame in (0, 7):
+            column = frame % width
+            voxels = bytes(1 if x == column else 0 for _ in range(height) for x in range(width))
+            mask = write_labelmap(grid, voxels)
+            job.add_frame_mask("mask", video, frame, mask, {1: "foreground"})
+        with pytest.raises(ValueError, match="pixel selector"):
+            job.add_annotation(
+                "mask",
+                video,
+                {"mask": {"asset": str(uuid7()), "encoding": "nifti+gzip"}, "segments": []},
+                selector={"space": "pixel", "frame": 2},
+                frame=3,
+            )
+
+    run(runner(fake, propagate, tmp_path).run(max_jobs=1))
+    assert fake.status[job_id] == "succeeded"
+    assert [result["frame"] for result in fake.results] == [0, 7]
+    for result, frame in zip(fake.results, (0, 7), strict=True):
+        payload = fake.opened(result["id"], result["payload"], "annotation-payload", revision=1)
+        assert payload["selector"] == {"space": "pixel", "frame": frame}
+        assert result["target"]["kind"] == "asset"
+        (asset_id,) = result["assets"]
+        assert read_labelmap(fake.asset_plaintext(asset_id), grid).geometry.dimensions == (4, 3, 1)
 
 
 def test_every_output_is_signed(tmp_path: Path) -> None:

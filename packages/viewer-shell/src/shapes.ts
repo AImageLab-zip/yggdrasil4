@@ -29,6 +29,11 @@ export interface Shape {
   readonly pending?: boolean;
   /** A processor's proposal (dashed, read-only), which the reader may take over. */
   readonly proposal?: boolean;
+  /**
+   * A tracked object between two keyframes on a video (dotted): moving or reshaping it, where
+   * it is `editable`, makes a keyframe there (`ShapeLayer.change` with its key).
+   */
+  readonly interpolated?: boolean;
   /** How it is edited and measured; its geometry's default kind when absent. */
   readonly kind?: ShapeKind;
   /** What was measured on it, as its body keeps it. */

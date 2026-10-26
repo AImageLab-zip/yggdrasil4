@@ -623,6 +623,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const queryClient = useQueryClient();
   // Label colours this reader chose on this device, in place of the manifest's.
   const colours = useLabelColours(project.id);
+  // Videos: the player's position for temporal fields and tracked shapes, the frames it steps
+  // between.
+  const [player] = useState(() => new PlayerPosition());
   const shapes = useWorkspaceShapes({
     session,
     manifest,
@@ -636,6 +639,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     image: series ? asset : undefined,
     onImage,
     preview: previewed,
+    player,
     undo,
     path: openPath,
     calibration: (assetId, frame) => calibrationOf(series?.meta, assetId, frame),
@@ -668,8 +672,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         },
       }),
   });
-  // Videos: the player's position for temporal fields, the frames it steps between.
-  const [player] = useState(() => new PlayerPosition());
   const [seek, setSeek] = useState<VideoLayer["seek"]>();
   // Each request a new nonce, even two in the same millisecond.
   const seeks = useRef(0);

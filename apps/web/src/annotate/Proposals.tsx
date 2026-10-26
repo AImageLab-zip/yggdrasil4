@@ -66,17 +66,22 @@ export interface ProposalsProps {
   details?: (proposal: OpenedAnnotation) => ReactNode;
 }
 
-/** Processor-written annotations of a task on one target, still proposals. */
+/**
+ * Processor-written annotations of a task on one target, still proposals; with `frame`, those of
+ * that video frame only (a propagation writes a mask per frame).
+ */
 export function processorProposals(
   annotations: readonly OpenedAnnotation[],
   taskId: string,
   targetId: string,
+  frame?: number,
 ): OpenedAnnotation[] {
   return annotations.filter(
     ({ row }) =>
       row.deletedAt === null &&
       row.target.id === targetId &&
       row.task.split("@")[0] === taskId &&
+      (frame === undefined || row.frame === frame) &&
       row.provenance.actor.kind === "processor",
   );
 }

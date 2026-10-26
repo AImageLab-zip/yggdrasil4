@@ -957,6 +957,8 @@ class _Export:
             "body": body,
             "selector": payload.get("selector"),
         }
+        if payload.get("track") is not None:
+            record["track"] = payload["track"]
         selector = payload.get("selector")
         slide = isinstance(selector, dict) and selector.get("space") == "slide"
         if family.startswith("ygg.geometry.") and slide:
@@ -1558,6 +1560,7 @@ class _Export:
                             record["selector"],
                             plan.geometries.get(series) if series else None,
                             names,
+                            track=record.get("track") or record["id"],
                         ),
                         **tables.measurement_values(record["body"], type_ref),
                     }

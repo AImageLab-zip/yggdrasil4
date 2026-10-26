@@ -24,8 +24,17 @@ from sqlalchemy import update
 from test_annotations import TASKS, Lab, lab, manifest_text  # noqa: F401
 from test_data import data  # noqa: F401
 from test_manifests import publication
-from test_processors import VERSION, Bench, Proc, bench, processors_manifest, valid  # noqa: F401
+from test_processors import (  # noqa: F401
+    THRESHOLD,
+    VERSION,
+    Bench,
+    Proc,
+    bench,
+    processors_manifest,
+    valid,
+)
 from test_projects import problem_type
+from test_video_masks import FRAMES, VIDEO
 
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.processors.models import InputKind, JobInput
@@ -807,3 +816,66 @@ async def test_processor_writes_must_be_signed(bench: Bench) -> None:  # noqa: F
     # Members' assets carry no signature: they derive their keys.
     member_asset = (await bench.admin.get(f"{bench.url}/assets/{assets[0]}")).json()
     assert member_asset["signature"] is None
+
+
+async def test_masks_of_video_frames(bench: Bench) -> None:  # noqa: F811
+    """A processor writes one mask per video frame (a propagation): each result names its frame,
+    as a member's does, and frames are required on such tasks and refused elsewhere."""
+    document = json.loads(processors_manifest(VERSION + 1))
+    document["modalities"] = [*document["modalities"], VIDEO]
+    document["tasks"] = [*document["tasks"], {**FRAMES, "readers": 1}]
+    document["processors"] = [
+        *document["processors"],
+        {
+            "id": "propagate",
+            "trigger": "manual",
+            "access": "per-job",
+            "outputs": [{"output": "mask", "task": "instruments"}],
+        },
+    ]
+    published = await bench.admin.post(
+        f"{bench.url}/manifests", json=publication(bench.ring.setup, json.dumps(document))
+    )
+    assert published.status_code == 201, published.text
+    descriptor = {
+        **THRESHOLD,
+        "id": "org.example.propagate",
+        "inputs": {"level": "series", "modalities": ["ygg.video@1"]},
+    }
+    proc = await bench.register("propagate", descriptor)
+    tree = await bench.lab.tree(modality="endoscopy", plugin="ygg.video@1")
+    series = tree.series[0]
+    video = await bench.lab.asset(series)
+    run = await claimed(bench, proc, series, [series, video])
+    task = f"instruments@{VERSION + 1}"
+    target = {"kind": "asset", "id": video}
+
+    async def posted(frame: int | None) -> httpx2.Response:
+        asset_id = await run.upload(target)
+        item = run.result(target, [asset_id], task=task)
+        return await run.results(item if frame is None else {**item, "frame": frame})
+
+    missing = await posted(None)
+    assert (missing.status_code, problem_type(missing)) == (422, "frame-required")
+    stored = []
+    for frame in (0, 1, 2):
+        response = await posted(frame)
+        assert response.status_code == 200, response.text
+        stored.append(response.json()["annotations"][0])
+    assert [(item["frame"], item["status"]) for item in stored] == [
+        (0, "proposal"),
+        (1, "proposal"),
+        (2, "proposal"),
+    ]
+    # One proposal per frame: a second mask of frame 1 in the same job is refused.
+    twice = await posted(1)
+    assert (twice.status_code, problem_type(twice)) == (409, "annotation-exists")
+    # Posting a stored result again must name its frame.
+    item = run.result(target, [await run.upload(target)], task=task)
+    first = await run.results({**item, "frame": 5})
+    assert first.status_code == 200, first.text
+    moved = await run.results({**item, "frame": 6})
+    assert (moved.status_code, problem_type(moved)) == (409, "id-taken")
+    assert (await run.results({**item, "frame": 5})).status_code == 200
+    listed = await bench.admin.get(f"{bench.url}/annotations", params={"targetId": video})
+    assert sorted(row["frame"] for row in listed.json()["items"]) == [0, 1, 2, 5]

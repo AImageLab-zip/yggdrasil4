@@ -246,6 +246,9 @@ class ResultAnnotation(ApiModel):
     none)."""
     derived_from: service.References | None = None
     payload: ResultPayload
+    frame: Annotated[int, Field(ge=0)] | None = None
+    """The video frame of a mask of one (a labelmap task on a video entry), which the payload's
+    selector names too; absent otherwise."""
     assets: Annotated[service.References, Field(min_length=1)] | None = None
     """Completed output assets of this job, requested for this target, that the payload
     references."""
@@ -804,6 +807,7 @@ def _same(
         and revision.parameters_hash == bytes.fromhex(item.parameters_hash)
         and list(revision.derived_from) == (item.derived_from or [])
         and list(revision.assets) == (item.assets or [])
+        and annotation.frame == item.frame
         and (revision.payload, revision.epoch, revision.sealed_key, revision.signature)
         == (
             item.payload.ciphertext,
@@ -956,6 +960,7 @@ async def post_results(
                 assets=list(item.assets or []),
                 derived_from=list(item.derived_from or []),
                 site=job.site_id,
+                frame=item.frame,
             )
         except ProblemError as exc:
             raise _rebased(exc, pointer) from None

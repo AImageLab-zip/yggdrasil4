@@ -23,6 +23,7 @@ import {
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
 import { isFillMode } from "@yggdrasil/viewer-shell";
+import { Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -155,6 +156,14 @@ const frameButton = defineMessage<{ frame: number }>({
   id: "labelmap.frameButton",
   defaultMessage: "Frame {frame}",
 });
+const copyFrame = defineMessage<{ frame: number }>({
+  id: "labelmap.copyFrame",
+  defaultMessage: "Copy the mask of frame {frame}",
+});
+const copiedFrame = defineMessage<{ frame: number }>({
+  id: "labelmap.undo.copyFrame",
+  defaultMessage: "Copy the mask of frame {frame}",
+});
 const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
   defaultMessage: "Show the proposal of {name}",
@@ -255,6 +264,12 @@ export function LabelmapTaskField({
   else if (geometry === null) place = intl.formatMessage(messages.notVolume);
   const hasMask = state?.value !== undefined || working !== undefined;
   const anyShown = proposals.some((proposal) => labelmaps.shown.has(proposal.row.id));
+  // A video's: the reader's mask of the nearest earlier frame, to copy onto this one.
+  const previous =
+    framed && frame !== null && writable
+      ? frames.filter((item) => item.frame < frame).at(-1)
+      : undefined;
+  const [copying, setCopying] = useState(false);
   /** A body's segments with the task's colours and names. */
   const segmentsOf = (body: object | undefined) =>
     body === undefined
@@ -409,6 +424,23 @@ export function LabelmapTaskField({
                 </li>
               ))}
             </ul>
+          )}
+          {previous && (
+            <Button
+              className="self-start text-xs"
+              isDisabled={copying}
+              onPress={() => {
+                setCopying(true);
+                const label = intl.formatMessage(copiedFrame, { frame: previous.frame + 1 });
+                void labelmaps
+                  .copyFrame(slotKey, previous.key, label)
+                  .finally(() => setCopying(false));
+              }}
+              data-guide="labelmap-copy-frame"
+            >
+              <Copy aria-hidden />
+              {intl.formatMessage(copyFrame, { frame: previous.frame + 1 })}
+            </Button>
           )}
         </div>
       )}

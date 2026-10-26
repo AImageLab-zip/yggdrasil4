@@ -1055,6 +1055,8 @@ class _Run:
                         item["assets"] = a.assets
                     if a.derived_from:
                         item["derivedFrom"] = a.derived_from
+                    if a.frame is not None:
+                        item["frame"] = a.frame
                     body.append(item)
                 try:
                     await self.api.results(self.job_id, self.lease_id, body)

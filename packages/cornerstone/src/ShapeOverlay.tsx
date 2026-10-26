@@ -1325,7 +1325,7 @@ function Overlay({
           // With a tool armed, presses draw; only the selected shape's handles stay live.
           const live = shape.editable && !armed;
           const width = selected ? 2.5 : 1.5;
-          const dash = shape.own ? undefined : "5 3";
+          const dash = shape.interpolated ? "2 3" : shape.own ? undefined : "5 3";
           const ring = item.view.rings[0] ?? [];
           const handles = selected && shape.editable && item.view.geometry !== "Point";
           const pickedHere = pick?.key === shape.key ? pick.handle : undefined;
@@ -1345,6 +1345,7 @@ function Overlay({
               data-selected={selected || undefined}
               data-pending={shape.pending || undefined}
               data-proposal={shape.proposal || undefined}
+              data-interpolated={shape.interpolated || undefined}
               data-picked={pickedHere}
               data-rings={item.view.rings.length}
               data-points={item.view.handles.map((p) => toCanvas(p).join(",")).join(" ")}

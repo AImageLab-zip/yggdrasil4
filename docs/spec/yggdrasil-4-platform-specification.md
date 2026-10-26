@@ -475,6 +475,7 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 - Zoom to single pixels with nearest-neighbour sampling, a magnifier loupe, crosshair cursor, and brush size shown in millimetres.
 - Window/level presets, synchronized MPR with crosshairs, slice interpolation for segmentations, threshold-limited brush, region grow, and **smart segment (SAM)** where an interactive processor is bound to the task (§10).
 - Fill tools for masks: a drag draws a lasso, a rectangle or a circle on the slice, image or video frame shown, and releasing fills it with the label (one undoable change). Each label of a mask task can be hidden or drawn at its own opacity, a share of the mask opacity, on every mask of the task shown.
+- Videos: tracked objects, whose boxes and polygons are keyframes of one identity (a track) and show interpolated between them, where moving one makes a keyframe; copying the previous frame's shapes or mask onto the frame shown; and processors that propagate a mask through the video, one proposal per frame.
 - Unlimited undo and redo, keyboard shortcuts for every tool, and a `?` cheat sheet. Number keys select classification options.
 - Stylus pressure support on tablets.
 

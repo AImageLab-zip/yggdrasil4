@@ -1053,6 +1053,11 @@ export interface WorkspaceLabelmaps {
    */
   paint(taskId: string, labelId: string, indices: Iterable<number>, label: string): PaintResult;
   /**
+   * Makes the reader's mask of video frame slot `key` a copy of their mask of another frame's
+   * slot `from` (loaded first if it is not open), as one undoable change named `label`.
+   */
+  copyFrame(key: string, from: string, label: string): Promise<PaintResult>;
+  /**
    * Whether the brush's size on masks of `target` is in millimetres: volumes and images with a
    * pixel spacing; on other images (pictures) it is in pixels.
    */
@@ -1477,7 +1482,8 @@ export function useWorkspaceLabelmaps({
         mode,
         ...strokeExtent(diff, labelmap.geometry.dimensions),
         ...(mode !== "interpolate" &&
-          mode !== "assist" && { durationMs: Math.round(strokeMs() ?? 0) }),
+          mode !== "assist" &&
+          mode !== "copy" && { durationMs: Math.round(strokeMs() ?? 0) }),
       });
     }
     undo.push({
@@ -1625,6 +1631,47 @@ export function useWorkspaceLabelmaps({
       await store.start(key, seriesId, entry, from, on);
     },
     millimetres: (target) => target.kind !== "asset" || spacings.get(target.id) === true,
+    copyFrame: async (key, from, label) => {
+      const state = session.get(key);
+      const source = session.get(from);
+      const entry = state && tasks.get(state.info.taskId);
+      const on = state && geometryOf(state.info.target);
+      if (!state || !source || !entry?.framed || !on || !seriesId || !painting) return "locked";
+      if (!editable(state) || !paintedOn(state.info.target)) return "locked";
+      // The earlier frame's mask: its working copy, else the saved one, loaded.
+      const copied = await new Promise<Labelmap | null>((resolve) => {
+        const check = () => {
+          const now = store.labelmap(from) ?? store.workingFor(from, source, entry, on, seriesId);
+          if (now === null) {
+            // Still loading, unless there is nothing to load.
+            if (source.value !== undefined) return false;
+            resolve(null);
+            return true;
+          }
+          resolve(now instanceof Labelmap ? now : null);
+          return true;
+        };
+        if (check()) return;
+        const unsubscribe = store.subscribe(() => {
+          if (check()) unsubscribe();
+        });
+      });
+      if (!copied) return "locked";
+      if (!store.labelmap(key) && state.value === undefined) store.create(key, seriesId, entry, on);
+      const working = store.labelmap(key) ?? store.workingFor(key, state, entry, on, seriesId);
+      if (!(working instanceof Labelmap)) return working === null ? "loading" : "locked";
+      if (working.voxels.length !== copied.voxels.length) return "locked";
+      const edit = new LabelmapEdit(working);
+      for (let index = 0; index < copied.voxels.length; index++) {
+        edit.set(index, copied.voxels[index] ?? 0);
+      }
+      const diff = edit.finish();
+      if (!diff) return "unchanged";
+      working.changed();
+      record(key, label, diff, "copy");
+      setVisible(key, true);
+      return "painted";
+    },
     paint: (taskId, labelId, indices, label) => {
       const entry = tasks.get(taskId);
       if (!entry || entry.framed || !painting || !seriesId) return "locked";

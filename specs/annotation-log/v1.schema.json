@@ -99,7 +99,7 @@
           "additionalProperties": false
         },
         "mode": {
-          "description": "`stroke`: how the mask changed: `paint`, `eraser`, `grow`, `threshold`, `lasso`, `rectangle` or `circle` (an outline filled), `interpolate` or `assist` (an AI result applied).",
+          "description": "`stroke`: how the mask changed: `paint`, `eraser`, `grow`, `threshold`, `lasso`, `rectangle` or `circle` (an outline filled), `interpolate`, `assist` (an AI result applied) or `copy` (a video frame's mask copied from an earlier frame, since 1.41.0).",
           "$ref": "#/$defs/word"
         },
         "added": { "type": "integer", "minimum": 0, "maximum": 4294967295 },

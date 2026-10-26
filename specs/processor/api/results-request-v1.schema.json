@@ -42,6 +42,11 @@
             "description": "The annotation payload (`urn:ygg:schema:annotation:payload:1`), sealed.",
             "$ref": "urn:ygg:schema:common:1#/$defs/sealedPayload"
           },
+          "frame": {
+            "description": "Since 1.41.0: the zero-based video frame of a mask of one (a labelmap task on a video entry, whose masks are one per frame), which the payload's `pixel` selector names too. Required on such tasks (`frame-required`), refused on others (`frame-unexpected`).",
+            "type": "integer",
+            "minimum": 0
+          },
           "assets": {
             "description": "Completed output assets the payload references.",
             "type": "array",

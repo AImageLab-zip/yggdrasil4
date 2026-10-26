@@ -97,6 +97,7 @@ All paths start with `/v1/processors/{processorId}`, where `processorId` is the 
 - **Results.** Annotations, each with a processor-generated ID, a task ref from the lease's `outputs`, type, target, `parametersHash`, the sealed payload, and the completed assets it references.
   - The server sets the provenance (processor ID and descriptor version, job ID, method, parameters hash), revision 1 and the status: `proposal`, or `accepted` when the task has `autoAccept`.
   - Every asset a result references MUST have been requested by this job for the result's target (`invalid-output` otherwise).
+  - A mask of a video frame (a labelmap task on a video entry, whose masks are one per frame) names its zero-based `frame` (since 1.41.0), as its payload's `pixel` selector does: required on such tasks (`frame-required`), refused on others (`frame-unexpected`). The processor keeps one proposal per task, target and frame, so a propagation (a mask carried through the video) posts one result per frame.
   - Re-posting an identical annotation ID returns the stored envelope; a different body for an existing ID is a conflict.
 - **Complete or fail.** Ends the job. `fail` MAY carry sealed error details. `complete` on a job that already succeeded returns it unchanged.
 

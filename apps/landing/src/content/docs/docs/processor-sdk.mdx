@@ -43,7 +43,7 @@ def process(job: Job) -> None:
 - `load_series(series, job)` reads a series' volume. A series of several volumes (MR echoes, phases, diffusion directions, a 4D NIfTI file) gives its first by default; `load_series(series, job, volume=1)` reads another, and `series_volumes(series)` lists what tells them apart. Labelmaps and shapes lie on the series' geometry, the first volume's.
 - `job.parameters` are validated against the descriptor's parameter schema, with defaults filled in.
 - `job.log(...)` sends an encrypted log line and the progress the project's members see.
-- `job.add_labelmap`, `job.add_annotation` and `job.add_asset` add outputs. The SDK checks each result against its type's schema, encrypts and uploads the outputs, then posts the results. The server cannot read results, so an invalid one fails the job before anything is posted.
+- `job.add_labelmap`, `job.add_annotation` and `job.add_asset` add outputs. The SDK checks each result against its type's schema, encrypts and uploads the outputs, then posts the results. The server cannot read results, so an invalid one fails the job before anything is posted. `job.add_frame_mask` adds a mask of one video frame: a propagation writes one per frame.
 - An exception fails the job with its message, encrypted for the project's members. Long functions call `job.check()` to stop when the job is cancelled.
 
 ## 3. Describe it

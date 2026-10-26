@@ -137,7 +137,7 @@ A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `ta
 | `ygg.classification.boolean` | `value` |
 | `ygg.value.number` | `value`, and `value.unit` when the task has a unit |
 | `ygg.value.text` | `text`; since 1.18.0, when the task keeps voice (`voice` `transcript-and-audio`) or an exported answer has recordings, also `recordings` (JSON: each recording's `mediaType`, `size`, `duration` in seconds, `asset` and `path`, its archive path when the export holds it) |
-| `ygg.geometry.*` (point, box, polygon, line, polyline, angle, cobb, bidirectional, ellipse, freehand, probe, oriented-box, mesh-region) | `label`, `label.name`, `space`, `frame`, `shape`, `coordinates`, `lps`, then the type's measurements (below) |
+| `ygg.geometry.*` (point, box, polygon, line, polyline, angle, cobb, bidirectional, ellipse, freehand, probe, oriented-box, mesh-region) | `label`, `label.name`, `space`, `frame`, `track` (since 1.41.0: on a frame, the object the shape follows, its payload's `track` or else its own annotation ID; `geometry/volume-v1.md` §8), `shape`, `coordinates`, `lps`, then the type's measurements (below) |
 | `ygg.ontology.term` | `term`, `term.name`, `term.system`, `term.code` (the code list's ID, meaning, code system and code); with `multiple`, `terms`, `terms.name`, `terms.system`, `terms.code`, each a JSON list in the order picked |
 | `ygg.attachment.file` | `files.count`, `files` (JSON: each file's `name`, `mediaType`, `size`, `asset` and `path`, its archive path when the export holds it) |
 | `ygg.temporal.interval` | `intervals.count`, `intervals` (JSON: each interval's `label`, its `name`, `start` and `end`, the first and last frames from 0, and `startTime` and `endTime` in seconds) |

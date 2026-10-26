@@ -10,7 +10,11 @@
       "description": "Validated against `urn:ygg:schema:types:<type id>:body:<major>` for the envelope's `type`.",
       "type": "object"
     },
-    "selector": { "$ref": "urn:ygg:schema:annotation:selectors:1" }
+    "selector": { "$ref": "urn:ygg:schema:annotation:selectors:1" },
+    "track": {
+      "description": "Since 1.41.0: the object a shape on a video frame follows (a `pixel` selector with `frame`). Shapes of one task on one target by one author that name the same track are one object's keyframes; a shape without `track` starts the track named by its own annotation ID. Between two consecutive keyframes of a track, clients show the object interpolated (specs/geometry/volume-v1.md §8); nothing is stored for the frames between.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    }
   },
   "additionalProperties": false
 }

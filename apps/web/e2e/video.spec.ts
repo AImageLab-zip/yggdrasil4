@@ -16,8 +16,11 @@
  *   autosave, and after a reload sit on the same frames;
  * - masks painted on two annotated frames are two annotations, each shown on its own frame only,
  *   and come back after a reload;
- * - the export holds the video without its metadata, the task tables the box's frame, the
- *   interval and the phases, and the masks as an image sequence (one PNG per frame).
+ * - the export holds the video without its metadata, the task tables the box's frame and track,
+ *   the interval and the phases, and the masks as an image sequence (one PNG per frame);
+ * - a box followed through the video: copied to a later frame and moved, it shows interpolated on
+ *   the frames between, where moving it makes a keyframe of the same track; a frame's mask is
+ *   copied from the previous one, and undone.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -95,6 +98,14 @@ const MANIFEST = JSON.stringify({
       modality: "lap",
       frameRate: 1,
       config: { labels: [{ id: "liver", name: "Liver", color: "#0091FF" }] },
+    },
+    {
+      id: "objects",
+      name: "Tracked instruments",
+      type: "ygg.geometry.box@1",
+      level: "series",
+      modality: "lap",
+      config: { labels: [{ id: "hook", name: "Hook", color: "#F76B15" }] },
     },
   ],
 });
@@ -681,7 +692,10 @@ test("the export holds the video without its metadata, and the frames in its tab
   const [video] = Object.values(videos);
   expect(video?.length).toBe(VIDEO.length);
   expect(IDENTIFYING.filter((word) => video?.includes(word))).toEqual([]);
-  expect(tables["tables/tasks/tools.csv"]?.[0]).toMatchObject({ shape: "Box", frame: "10" });
+  const box = tables["tables/tasks/tools.csv"]?.[0];
+  expect(box).toMatchObject({ shape: "Box", frame: "10" });
+  // A box naming no track starts the one of its own ID.
+  expect(box?.track).toBe(box?.annotation);
   const phases = tables["tables/tasks/phases.csv"]?.[0] ?? {};
   expect(phases["intervals.count"]).toBe("1");
   expect(JSON.parse(phases.intervals ?? "[]")).toEqual([
@@ -700,4 +714,127 @@ test("the export holds the video without its metadata, and the frames in its tab
     { label: "prep", name: "Preparation", start: 0, end: 0.5, startFrame: 0, endFrame: 4 },
     { label: "cut", name: "Cutting", start: 0.5, end: 3, startFrame: 5, endFrame: 29 },
   ]);
+});
+
+test("a box followed through the video, and a mask copied from the previous frame", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(enableViewerHooks);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await openSeries(page);
+  await annotate(page);
+  const objects = page.locator('[data-guide="task-objects"]');
+  // The boxes on screen, to the nearest pixel (the pointer lands within a pixel's width).
+  const boxes = async () =>
+    (await drawnShapes(page, "stack")).shapes
+      .filter((shape) => shape.task === "objects")
+      .map(({ selector }) => ({
+        ...selector,
+        geometry: {
+          type: selector.geometry.type,
+          min: (selector.geometry.min ?? []).map(Math.round),
+          max: (selector.geometry.max ?? []).map(Math.round),
+        },
+      }));
+  const interpolated = page.locator(
+    '[data-guide="shape-overlay"][data-view="stack"] [data-guide="shape"][data-interpolated]',
+  );
+
+  await test.step("a box on frame 6, copied to frame 16 and moved there", async () => {
+    await viewerHook(page, series).setIndex(5);
+    await expectFrame(page, 5);
+    await objects.locator('[data-guide="shape-label-hook"]').click();
+    await drag(page, [10, 10], [30, 30]);
+    await expect.poll(async () => (await boxes()).map((s) => s.frame)).toEqual([5]);
+    // The tool down; the box stays selected.
+    await page.keyboard.press("Escape");
+    await viewerHook(page, series).setIndex(15);
+    await expectFrame(page, 15);
+    const copy = objects.locator('[data-guide="shape-copy-frame"]');
+    await expect(copy).toHaveText("Copy the shape of frame 6 here");
+    await copy.click();
+    await expect
+      .poll(boxes)
+      .toEqual([
+        { space: "pixel", frame: 15, geometry: { type: "Box", min: [10, 10], max: [30, 30] } },
+      ]);
+    // Its track has a keyframe here now: nothing left to copy.
+    await expect(copy).toHaveCount(0);
+    await drag(page, [20, 20], [30, 24]);
+    await expect
+      .poll(async () => (await boxes())[0]?.geometry)
+      .toEqual({ type: "Box", min: [20, 14], max: [40, 34] });
+  });
+
+  await test.step("between the keyframes, the box interpolated; moved, a keyframe", async () => {
+    await viewerHook(page, series).setIndex(10);
+    await expectFrame(page, 10);
+    await expect(interpolated).toHaveCount(1);
+    await expect
+      .poll(boxes)
+      .toEqual([
+        { space: "pixel", frame: 10, geometry: { type: "Box", min: [15, 12], max: [35, 32] } },
+      ]);
+    await drag(page, [25, 22], [25, 30]);
+    await expect(interpolated).toHaveCount(0);
+    await expect
+      .poll(async () => (await boxes())[0]?.geometry)
+      .toEqual({ type: "Box", min: [15, 20], max: [35, 40] });
+    // Before the first keyframe and after the last: nothing.
+    await viewerHook(page, series).setIndex(20);
+    await expectFrame(page, 20);
+    await expect.poll(boxes).toEqual([]);
+    await expectSynced(page);
+    // On the server: three keyframes of one track, named by the first one's ID.
+    await expect
+      .poll(
+        async () => {
+          const rows = (await project.annotations(series)).filter(
+            ({ row }) => row.task === "objects@1",
+          );
+          const frameOf = (payload: unknown) =>
+            (payload as { selector?: { frame?: number } }).selector?.frame ?? -1;
+          rows.sort((a, b) => frameOf(a.payload) - frameOf(b.payload));
+          const first = rows[0]?.row.id;
+          return rows.map(({ payload }) => [
+            frameOf(payload),
+            (payload as { track?: string }).track === undefined
+              ? "own"
+              : (payload as { track?: string }).track === first
+                ? "first"
+                : "other",
+          ]);
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        [5, "own"],
+        [10, "first"],
+        [15, "first"],
+      ]);
+    await expectNoViolations(page);
+  });
+
+  await test.step("the mask of frame 21 copied from frame 11, then undone", async () => {
+    const tissue = page.locator('[data-guide="task-tissue"]');
+    await expect(tissue.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 21");
+    await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
+    const copy = tissue.locator('[data-guide="labelmap-copy-frame"]');
+    await expect(copy).toHaveText("Copy the mask of frame 11");
+    await copy.click();
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBeGreaterThan(50);
+    await expect.poll(() => maskAlpha(page, [16, 16])).toBe(0);
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
+    await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
+    await expectSynced(page);
+  });
+
+  expect(errors).toEqual([]);
 });

@@ -43,7 +43,7 @@ def process(job: Job) -> None:
 - `load_series(series, job)` legge il volume di una serie. Una serie con più volumi (echi MR, fasi, direzioni di diffusione, un file NIfTI 4D) restituisce per default il primo; `load_series(series, job, volume=1)` ne legge un altro, e `series_volumes(series)` elenca ciò che li distingue. Mappe di etichette e forme stanno sulla geometria della serie, quella del primo volume.
 - `job.parameters` è validato rispetto allo schema dei parametri del descrittore, con i valori predefiniti già inseriti.
 - `job.log(...)` invia una riga di log cifrata e l'avanzamento che i membri del progetto vedono.
-- `job.add_labelmap`, `job.add_annotation` e `job.add_asset` aggiungono output. L'SDK verifica ogni risultato rispetto allo schema del suo tipo, cifra e carica gli output, poi pubblica i risultati. Il server non può leggere i risultati, quindi uno non valido fa fallire il job prima che venga pubblicato qualsiasi cosa.
+- `job.add_labelmap`, `job.add_annotation` e `job.add_asset` aggiungono output. L'SDK verifica ogni risultato rispetto allo schema del suo tipo, cifra e carica gli output, poi pubblica i risultati. Il server non può leggere i risultati, quindi uno non valido fa fallire il job prima che venga pubblicato qualsiasi cosa. `job.add_frame_mask` aggiunge la maschera di un fotogramma di un video: una propagazione ne scrive una per fotogramma.
 - Un'eccezione fa fallire il job con il suo messaggio, cifrato per i membri del progetto. Le funzioni lunghe chiamano `job.check()` per fermarsi quando il job viene annullato.
 
 ## 3. Descrivilo

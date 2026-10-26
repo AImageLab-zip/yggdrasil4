@@ -18,14 +18,21 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { measurementText } from "@yggdrasil/viewer-shell";
-import { Crosshair, Scissors, Trash2 } from "lucide-react";
+import { framedSelector, measurementText } from "@yggdrasil/viewer-shell";
+import { Copy, Crosshair, Scissors, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { LabelColoursButton } from "./LabelColourPicker.tsx";
 import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
-import { labelOf, measurementsOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
+import {
+  labelOf,
+  measurementsOf,
+  type ShapeTask,
+  selectorOf,
+  trackOf,
+  type WorkspaceShapes,
+} from "./shapes.ts";
 
 const messages = defineMessages({
   hint: {
@@ -70,6 +77,11 @@ const holeHint = defineMessage<{ name: string }>({
 const shapeName = defineMessage<{ label: string; n: number }>({
   id: "shapes.item",
   defaultMessage: "{label} {n}",
+});
+const copyFrame = defineMessage<{ count: number; frame: number }>({
+  id: "shapes.copyFrame",
+  defaultMessage:
+    "Copy {count, plural, one {the shape} other {the # shapes}} of frame {frame} here",
 });
 const deleteShape = defineMessage<{ name: string }>({
   id: "shapes.deleteItem",
@@ -140,6 +152,23 @@ export function ShapeTaskField({
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
   const names = shapeNames(intl, entry, states, text);
   const painted = shapeKind(entry.type.shape) === "mesh-region";
+  // On a video: the reader's shapes of the nearest earlier frame whose tracks have no keyframe
+  // on the frame shown or after it (those show interpolated here), to copy here.
+  const frame = canWrite ? shapes.frameOf(task.id) : undefined;
+  const copyable = (() => {
+    if (typeof frame !== "number") return null;
+    const onFrames = states.flatMap(([key, state]) => {
+      const selector = framedSelector(selectorOf(state.value));
+      return selector
+        ? [{ key, frame: selector.frame, track: trackOf(state.value, state.id) }]
+        : [];
+    });
+    const here = new Set(onFrames.filter((item) => item.frame >= frame).map(({ track }) => track));
+    const before = onFrames.filter((item) => item.frame < frame && !here.has(item.track));
+    const from = Math.max(-1, ...before.map((item) => item.frame));
+    const keys = before.filter((item) => item.frame === from).map(({ key }) => key);
+    return keys.length > 0 ? { from, keys } : null;
+  })();
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-1">
@@ -203,6 +232,19 @@ export function ShapeTaskField({
         <Button className="self-start" onPress={() => shapes.place()} data-guide="shape-place">
           <Crosshair aria-hidden />
           {intl.formatMessage(messages.place)}
+        </Button>
+      )}
+      {copyable && typeof frame === "number" && (
+        <Button
+          className="self-start text-xs"
+          onPress={() => shapes.copyToFrame(copyable.keys, frame)}
+          data-guide="shape-copy-frame"
+        >
+          <Copy aria-hidden />
+          {intl.formatMessage(copyFrame, {
+            count: copyable.keys.length,
+            frame: copyable.from + 1,
+          })}
         </Button>
       )}
       {states.length === 0 ? (

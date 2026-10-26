@@ -160,6 +160,12 @@ class Annotation:
     def status(self) -> str:
         return str(self.envelope["status"])
 
+    @property
+    def frame(self) -> int | None:
+        """The video frame of a mask of one (its envelope's ``frame``); None otherwise."""
+        frame = self.envelope.get("frame")
+        return frame if isinstance(frame, int) else None
+
 
 @dataclass(frozen=True)
 class InputLabelmap:
@@ -251,6 +257,8 @@ class OutputAnnotation:
     assets: list[str]
     derived_from: list[str]
     method: Literal["automatic", "semi-automatic"]
+    frame: int | None = None
+    """The video frame of a mask of one (posted as the result's ``frame``)."""
 
 
 Targetable = Entity | Asset | Annotation | Mapping[str, str]
@@ -483,8 +491,10 @@ class Job:
         assets: Iterable[str] = (),
         derived_from: Iterable[str] = (),
         method: Literal["automatic", "semi-automatic"] = "automatic",
+        frame: int | None = None,
     ) -> str:
-        """A result of ``output`` on ``target``; ``assets`` are output assets its body references.
+        """A result of ``output`` on ``target``; ``assets`` are output assets its body references;
+        ``frame`` is the video frame of a mask of one (the selector's ``frame`` too).
         Returns the annotation's ID. Raises
         :class:`~yggdrasil_processor.payloads.PayloadError` when the body (or the selector) is
         not valid for the output's type; the runner checks every payload again before posting."""
@@ -493,6 +503,10 @@ class Job:
         if selector is not None:
             payload["selector"] = dict(selector)
         validate_payload(self.output_type(output), payload, f"output {output!r}")
+        if frame is not None:
+            named = payload.get("selector", {})
+            if frame < 0 or named.get("space") != "pixel" or named.get("frame", 0) != frame:
+                raise ValueError("a mask of a video frame names its frame in a pixel selector")
         annotation = OutputAnnotation(
             uuid7(),
             output,
@@ -501,6 +515,7 @@ class Job:
             list(assets),
             list(derived_from),
             method,
+            frame,
         )
         with self._lock:
             known = {a.id for a in self.output_assets}
@@ -536,3 +551,45 @@ class Job:
         }
         selector = {"space": "voxel", "frameOfReference": "series"}
         return self.add_annotation(output, series, body, selector=selector, assets=[asset])
+
+    def add_frame_mask(
+        self,
+        output: str,
+        video: Asset | Mapping[str, str],
+        frame: int,
+        labelmap: Path | bytes,
+        segments: Mapping[int, str] | Iterable[tuple[int, str]],
+        *,
+        derived_from: Iterable[str] = (),
+    ) -> str:
+        """A ``ygg.segmentation.labelmap@1`` result on frame ``frame`` (from 0, in presentation
+        order) of a video asset: ``labelmap`` is the gzipped NIfTI on the video's pixel grid
+        (:meth:`~yggdrasil_processor.labelmap.Geometry.pixel` of its width and height, then
+        :func:`~yggdrasil_processor.labelmap.write_labelmap`) and ``segments`` maps its values to
+        label IDs of the bound task, an asset-level task on videos. A propagation writes one per
+        frame; ``derived_from`` names the masks it started from."""
+        target = _target(video)
+        if target["kind"] != "asset":
+            raise ValueError("a mask of a video frame targets the video asset")
+        pairs = sorted(dict(segments).items())
+        task = self.task(output)
+        labels = {label.get("id") for label in task.get("config", {}).get("labels", [])}
+        unknown = sorted({label for _, label in pairs} - labels)
+        if unknown:
+            raise ValueError(f"task {task['id']!r} has no labels {unknown}")
+        if self.output_type(output) != "ygg.segmentation.labelmap@1":
+            raise ValueError(f"output {output!r} is not a labelmap")
+        asset = self.add_asset(target, labelmap if isinstance(labelmap, Path) else bytes(labelmap))
+        body = {
+            "mask": {"asset": asset, "encoding": "nifti+gzip"},
+            "segments": [{"value": value, "label": label} for value, label in pairs],
+        }
+        return self.add_annotation(
+            output,
+            target,
+            body,
+            selector={"space": "pixel", "frame": frame},
+            assets=[asset],
+            derived_from=derived_from,
+            frame=frame,
+        )
