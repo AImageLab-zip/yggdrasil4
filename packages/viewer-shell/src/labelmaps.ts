@@ -360,12 +360,106 @@ export function interpolateSlices(
 
 // --- The workspace seam -------------------------------------------------------------------------
 
+// --- Fill shapes --------------------------------------------------------------------------------
+
+/** The brush modes that fill an outline drawn on the view rather than paint discs. */
+export type FillMode = "lasso" | "rectangle" | "circle";
+
+export const FILL_MODES: readonly FillMode[] = ["lasso", "rectangle", "circle"];
+
+export function isFillMode(mode: BrushMode): mode is FillMode {
+  return (FILL_MODES as readonly string[]).includes(mode);
+}
+
+/** A point of a view's canvas (CSS pixels). */
+export type CanvasPoint = readonly [x: number, y: number];
+
+/**
+ * A closed outline drawn on a view, in its canvas coordinates: what a fill mode fills. The canvas
+ * shows world millimetres at the same scale along both axes, so a circle on it is a circle on the
+ * image.
+ */
+export interface FillShape {
+  /** The box around it: `[x0, y0, x1, y1]`. */
+  readonly bounds: readonly [number, number, number, number];
+  /** Whether canvas point `(x, y)` lies inside it. */
+  inside(x: number, y: number): boolean;
+  /** Its outline as SVG path data, to show while it is drawn. */
+  readonly path: string;
+}
+
+/** Even–odd rule: whether `(x, y)` lies inside the polygon through `points`. */
+function inPolygon(points: readonly CanvasPoint[], x: number, y: number): boolean {
+  let inside = false;
+  for (let a = 0, b = points.length - 1; a < points.length; b = a++) {
+    const [xa, ya] = points[a] ?? [0, 0];
+    const [xb, yb] = points[b] ?? [0, 0];
+    if (ya > y !== yb > y && x < ((xb - xa) * (y - ya)) / (yb - ya) + xa) inside = !inside;
+  }
+  return inside;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The shape a fill mode draws through the pointer's positions `points` (the press first): the
+ * lasso's polygon through all of them, the rectangle with the press and the last one as opposite
+ * corners, the circle centred on the press through the last one. Null when it encloses nothing
+ * (a click, a line).
+ */
+export function fillShape(mode: FillMode, points: readonly CanvasPoint[]): FillShape | null {
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last) return null;
+  if (mode === "rectangle") {
+    const [x0, x1] = [Math.min(first[0], last[0]), Math.max(first[0], last[0])];
+    const [y0, y1] = [Math.min(first[1], last[1]), Math.max(first[1], last[1])];
+    if (x1 - x0 <= 0 || y1 - y0 <= 0) return null;
+    return {
+      bounds: [x0, y0, x1, y1],
+      inside: (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1,
+      path: `M${round(x0)} ${round(y0)}H${round(x1)}V${round(y1)}H${round(x0)}Z`,
+    };
+  }
+  if (mode === "circle") {
+    const [cx, cy] = first;
+    const r = Math.hypot(last[0] - cx, last[1] - cy);
+    if (r <= 0) return null;
+    const [x, y, d] = [round(cx), round(cy), round(r)];
+    return {
+      bounds: [cx - r, cy - r, cx + r, cy + r],
+      inside: (px, py) => (px - cx) ** 2 + (py - cy) ** 2 <= r * r,
+      path: `M${round(x - d)} ${y}a${d} ${d} 0 1 0 ${round(2 * d)} 0a${d} ${d} 0 1 0 ${round(-2 * d)} 0Z`,
+    };
+  }
+  if (points.length < 3) return null;
+  let area = 0;
+  for (let a = 0, b = points.length - 1; a < points.length; b = a++) {
+    const [xa, ya] = points[a] ?? [0, 0];
+    const [xb, yb] = points[b] ?? [0, 0];
+    area += xb * ya - xa * yb;
+  }
+  if (area === 0) return null;
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  return {
+    bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+    inside: (x, y) => inPolygon(points, x, y),
+    path: `M${points.map(([x, y]) => `${round(x)} ${round(y)}`).join("L")}Z`,
+  };
+}
+
 /** A voxel value of a shown mask, and how it is drawn. */
 export interface LabelmapSegment {
   readonly value: number;
   /** `#RRGGBB`. */
   readonly color: string;
   readonly label: string;
+  /**
+   * How opaque this label is drawn, a share of the layer's opacity (0 to 1; 0 hides it). Fully
+   * when absent.
+   */
+  readonly opacity?: number;
 }
 
 /** A mask to show over a series. */
@@ -390,10 +484,12 @@ export interface ShownLabelmap {
 }
 
 /**
- * What the brush does: paint the label, paint it only within a value range, erase, or grow the
- * label from the clicked voxel over the connected voxels whose value lies in the range.
+ * What the brush does: paint the label, paint it only within a value range, erase, grow the
+ * label from the clicked voxel over the connected voxels whose value lies in the range, or fill
+ * an outline drawn on the view (`FillMode`: a lasso, a rectangle, a circle) with the label, in
+ * the plane, image or frame shown.
  */
-export type BrushMode = "brush" | "threshold" | "eraser" | "grow";
+export type BrushMode = "brush" | "threshold" | "eraser" | "grow" | FillMode;
 
 /** The segmentation tool the reader armed in the task panel. */
 export interface SegmentationTool {

@@ -1,6 +1,7 @@
 /**
  * A labelmap task in the task panel (spec §6, §12): its labels arm the brush (digits pick them,
- * B arms the task), the brush's mode (paint, threshold, erase, grow), its diameter in millimetres
+ * B arms the task), the brush's mode (paint, threshold, erase, grow, and lasso, rectangle and
+ * circle fills), its diameter in millimetres
  * and the value range of the threshold brush and of region growing, slice
  * interpolation, and how far the reader's mask is saved. Processor proposals for the target, and
  * in a correction stage the readers' masks, can be shown in the viewer and taken as the start of
@@ -8,7 +9,7 @@
  * painted in the volume viewer. Masks of asset-level tasks lie on one image and are
  * painted in the stack viewer, with the brush sized in millimetres, or in pixels on
  * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
- * and sets how opaque masks are drawn.
+ * and sets how opaque masks are drawn, and shows or hides each label at its own opacity.
  */
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
@@ -21,6 +22,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
+import { isFillMode } from "@yggdrasil/viewer-shell";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -29,7 +31,13 @@ import type { OpenedAnnotation, Target } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { MODE_KEYS, SMART_SEGMENT_KEY } from "./keys.ts";
 import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
-import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import { LabelDisplayButton } from "./LabelDisplay.tsx";
+import {
+  BRUSH_MODES,
+  BRUSH_SIZES,
+  type LabelmapTask,
+  type WorkspaceLabelmaps,
+} from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
 import { smartSegmentMessages } from "./SmartSegment.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
@@ -45,6 +53,14 @@ const messages = defineMessages({
   threshold: { id: "labelmap.mode.threshold", defaultMessage: "Threshold" },
   eraser: { id: "labelmap.mode.eraser", defaultMessage: "Erase" },
   grow: { id: "labelmap.mode.grow", defaultMessage: "Grow" },
+  lasso: { id: "labelmap.mode.lasso", defaultMessage: "Lasso" },
+  rectangle: { id: "labelmap.mode.rectangle", defaultMessage: "Rectangle" },
+  circle: { id: "labelmap.mode.circle", defaultMessage: "Circle" },
+  fillHelp: {
+    id: "labelmap.fillHelp",
+    defaultMessage:
+      "Drag on the image to draw the outline: around the region (lasso), corner to corner (rectangle) or from the centre (circle). Releasing fills it with the label.",
+  },
   size: { id: "labelmap.size", defaultMessage: "Brush diameter" },
   from: { id: "labelmap.from", defaultMessage: "From value" },
   to: { id: "labelmap.to", defaultMessage: "To value" },
@@ -291,6 +307,7 @@ export function LabelmapTaskField({
   };
 
   const range = brush.range;
+  const filling = isFillMode(brush.mode);
   const fromNumber = (value: number) => (Number.isFinite(value) ? value : undefined);
 
   return (
@@ -347,6 +364,13 @@ export function LabelmapTaskField({
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
+        <LabelDisplayButton
+          taskId={task.id}
+          labels={entry.labels}
+          text={text}
+          display={labelmaps.labelDisplay}
+          setDisplay={labelmaps.setLabelDisplay}
+        />
         <LabelColoursButton
           projectId={projectId}
           taskId={task.id}
@@ -397,22 +421,18 @@ export function LabelmapTaskField({
             selectedKeys={[smartOn ? "smart" : brush.mode]}
             onSelectionChange={(keys) => {
               const [key] = [...keys];
+              const mode = BRUSH_MODES.find((known) => known === key);
               if (key === "smart") {
                 assist?.arm(task.id, armed ?? undefined);
-              } else if (
-                key === "brush" ||
-                key === "threshold" ||
-                key === "eraser" ||
-                key === "grow"
-              ) {
-                labelmaps.setBrush({ mode: key });
+              } else if (mode) {
+                labelmaps.setBrush({ mode });
                 // From smart segment, the brush takes over with the same label.
-                if (smartOn) labelmaps.arm(task.id, smartOn.labelId, key);
+                if (smartOn) labelmaps.arm(task.id, smartOn.labelId, mode);
               }
             }}
             data-guide="labelmap-mode"
           >
-            {(["brush", "threshold", "eraser", "grow"] as const).map((mode) => (
+            {BRUSH_MODES.map((mode) => (
               <ToggleButton
                 key={mode}
                 id={mode}
@@ -434,7 +454,12 @@ export function LabelmapTaskField({
               </ToggleButton>
             )}
           </ToggleButtonGroup>
-          {!smartOn && (
+          {!smartOn && filling && (
+            <p className="text-xs text-fg-muted" data-guide="labelmap-fill-help">
+              {intl.formatMessage(messages.fillHelp)}
+            </p>
+          )}
+          {!smartOn && !filling && (
             <Slider
               label={intl.formatMessage(messages.size)}
               unit={millimetres ? "mm" : "px"}
@@ -447,7 +472,7 @@ export function LabelmapTaskField({
               data-guide="labelmap-size"
             />
           )}
-          {!millimetres && !smartOn && (
+          {!millimetres && !smartOn && !filling && (
             <p className="text-xs text-fg-muted" data-guide="labelmap-size-pixels">
               {intl.formatMessage(messages.sizePixels)}
             </p>

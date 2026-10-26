@@ -566,6 +566,112 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
   });
 });
 
+/** A drag through image pixels `pixels`: a fill mode's outline. */
+async function drag(page: Page, series: string, ...pixels: [number, number][]) {
+  const hook = viewerHook(page, series);
+  const [first, ...rest] = pixels;
+  if (!first) return;
+  const [x, y] = await hook.clientPointOfImage(first);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (const pixel of rest) {
+    const [px, py] = await hook.clientPointOfImage(pixel);
+    await page.mouse.move(px, py, { steps: 4 });
+  }
+  await expect(page.locator('[data-guide="labelmap-fill-outline"]').first()).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator('[data-guide="labelmap-fill-outline"]').first()).toBeHidden();
+}
+
+test("2D labelmaps: rectangle, circle and lasso fills; each label shown or hidden at its opacity", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+  await page.addInitScript(instrumentPlaintext);
+  await page.addInitScript(enableViewerHooks);
+  await strictCsp(page, STORAGE_ORIGIN);
+
+  const { project, series } = await paintProject("fill2d");
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await openWorkspace(page, project, series);
+  const lesion = page.locator('[data-guide="task-lesion"]');
+
+  await test.step("a rectangle fills the pixels between its corners", async () => {
+    await arm(page, "lesion", "lesion", "rectangle");
+    await expect(lesion.locator('[data-guide="labelmap-fill-help"]')).toBeVisible();
+    await expect(lesion.getByRole("slider", { name: "Brush diameter" })).toHaveCount(0);
+    await drag(page, series, [20, 10], [26, 13], [30, 16]);
+    for (const pixel of [
+      [21, 11],
+      [25, 13],
+      [29, 15],
+    ] as [number, number][]) {
+      await expectMask(page, series, pixel, LESION, OWN);
+    }
+    await expectMask(page, series, [18, 13], null);
+    await expectMask(page, series, [25, 18], null);
+    await expectNoViolations(page);
+  });
+
+  await test.step("a circle fills around its centre; a lasso fills inside its path", async () => {
+    await arm(page, "lesion", "scar", "circle");
+    await drag(page, series, [45, 16], [49, 16]);
+    await expectMask(page, series, [45, 16], SCAR, OWN);
+    await expectMask(page, series, [45, 19], SCAR, OWN);
+    await expectMask(page, series, [48, 19], null);
+    await arm(page, "lesion", "scar", "lasso");
+    // A triangle with its right angle at the bottom left.
+    await drag(page, series, [4, 14], [4, 28], [18, 28], [4, 14]);
+    await expectMask(page, series, [6, 25], SCAR, OWN);
+    await expectMask(page, series, [15, 17], null);
+    // Undo takes back the lasso alone.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectMask(page, series, [6, 25], null);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expectMask(page, series, [6, 25], SCAR, OWN);
+    await expectSynced(page);
+    const saved = await savedMask(project, "lesion");
+    expect(saved?.at([25, 13])).toBe(1);
+    expect(saved?.at([18, 13])).toBe(0);
+    expect(saved?.at([45, 16])).toBe(2);
+    expect(saved?.at([6, 25])).toBe(2);
+    expect(saved?.at([15, 17])).toBe(0);
+  });
+
+  await test.step("each label can be hidden, or drawn at its own share of the opacity", async () => {
+    await lesion.locator('[data-guide="label-display"]').click();
+    const dialog = page.getByRole("dialog", { name: "Label display" });
+    const lesionRow = dialog.locator('[data-guide="label-display-row"][data-label="lesion"]');
+    const scarRow = dialog.locator('[data-guide="label-display-row"][data-label="scar"]');
+    // React Aria checkboxes: the label takes the click for the visually hidden input.
+    await lesionRow.getByText("Lesion", { exact: true }).click();
+    await expect(lesionRow.getByRole("checkbox", { name: "Lesion" })).not.toBeChecked();
+    await expectMask(page, series, [25, 13], null);
+    await expectMask(page, series, [45, 16], SCAR, OWN);
+    const share = scarRow.getByRole("slider", { name: "Opacity of Scar" });
+    await share.fill("50");
+    await share.press("Tab");
+    await expectMask(page, series, [45, 16], SCAR, 70);
+    await expectNoViolations(page);
+    await page.keyboard.press("Escape");
+    // Arming a hidden label shows it again.
+    await arm(page, "lesion", "lesion", "brush");
+    await expectMask(page, series, [25, 13], LESION, OWN);
+  });
+
+  await test.step("no Blob, File, object URL, CSP violation or error", async () => {
+    expect(await leaks(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
 /**
  * The autosave matrix for a 2D stroke: each scenario paints its own pixel and then, without
  * waiting for the upload, (a) closes the page without `beforeunload`, (b) crashes it, (c) goes

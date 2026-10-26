@@ -42,7 +42,9 @@ import { isTransient } from "@yggdrasil/upload/retry";
 import {
   applyDiff,
   type BrushMode,
+  FILL_MODES,
   interpolateSlices,
+  isFillMode,
   Labelmap,
   type LabelmapDiff,
   LabelmapEdit,
@@ -83,6 +85,10 @@ const paintMessage = defineMessage<{ label: string }>({
 const growMessage = defineMessage<{ label: string }>({
   id: "labelmaps.undo.grow",
   defaultMessage: "Grow {label}",
+});
+const fillMessage = defineMessage<{ label: string }>({
+  id: "labelmaps.undo.fill",
+  defaultMessage: "Fill {label}",
 });
 const interpolateMessage = defineMessage<{ label: string }>({
   id: "labelmaps.undo.interpolate",
@@ -989,6 +995,15 @@ export interface BrushSettings {
   readonly follow: boolean;
 }
 
+/** How one label of a task is drawn, a choice of this page (`WorkspaceLabelmaps.labelDisplay`). */
+export interface LabelDisplay {
+  readonly visible: boolean;
+  /** A share of the masks' opacity, 0 to 1. */
+  readonly opacity: number;
+}
+
+export const LABEL_DISPLAY: LabelDisplay = { visible: true, opacity: 1 };
+
 /** What `WorkspaceLabelmaps.paint` did: one undoable stroke, nothing to change, or why not. */
 export type PaintResult = "painted" | "unchanged" | "loading" | "locked";
 
@@ -1012,6 +1027,12 @@ export interface WorkspaceLabelmaps {
   /** How opaque masks are drawn (0 to 1), a preference of this device. */
   readonly opacity: number;
   setOpacity(opacity: number): void;
+  /**
+   * Whether a task's label is drawn and how opaque (a share of `opacity`), on every mask of the
+   * task shown: the reader's, others', proposals. Kept while the page is open.
+   */
+  labelDisplay(taskId: string, labelId: string): LabelDisplay;
+  setLabelDisplay(taskId: string, labelId: string, change: Partial<LabelDisplay>): void;
   /** Interpolates the armed label between the slices it is painted on; false if nothing to do. */
   interpolate(): boolean;
   /** Another annotation's mask shown in the viewer, or hidden. */
@@ -1074,6 +1095,15 @@ const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
 /** Where this device keeps the brush settings (a preference: no patient data). */
 const BRUSH_KEY = "ygg-brush";
 
+/** Every brush mode, as the task panel lists them. */
+export const BRUSH_MODES: readonly BrushMode[] = [
+  "brush",
+  "threshold",
+  "eraser",
+  "grow",
+  ...FILL_MODES,
+];
+
 /** The brush settings this device used last, or the defaults. */
 export function storedBrush(): BrushSettings {
   const defaults: BrushSettings = {
@@ -1085,13 +1115,7 @@ export function storedBrush(): BrushSettings {
   };
   try {
     const value = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? "null") as Partial<BrushSettings>;
-    const mode =
-      value?.mode === "brush" ||
-      value?.mode === "threshold" ||
-      value?.mode === "eraser" ||
-      value?.mode === "grow"
-        ? value.mode
-        : defaults.mode;
+    const mode = BRUSH_MODES.find((known) => known === value?.mode) ?? defaults.mode;
     const size =
       typeof value?.size === "number" &&
       value.size >= BRUSH_SIZES.min &&
@@ -1185,6 +1209,15 @@ export function useWorkspaceLabelmaps({
   useEffect(() => storeOpacity(opacity), [opacity]);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  // Labels drawn otherwise than fully, by `taskId|labelId`.
+  const [displays, setDisplays] = useState<ReadonlyMap<string, LabelDisplay>>(new Map());
+  const displayOf = (taskId: string, labelId: string) =>
+    displays.get(`${taskId}|${labelId}`) ?? LABEL_DISPLAY;
+  /** A label's share of the masks' opacity (0: hidden). */
+  const shareOf = (taskId: string, labelId: string) => {
+    const { visible, opacity: share } = displayOf(taskId, labelId);
+    return visible ? share : 0;
+  };
 
   // Leaving the workspace saves what is pending (after a Lock there is nothing left to save).
   useEffect(() => () => void store.flush(), [store]);
@@ -1244,6 +1277,7 @@ export function useWorkspaceLabelmaps({
       value: index + 1,
       color: label.color,
       label: nameOf(label.name),
+      opacity: shareOf(entry.task.id, label.id),
     }));
 
   const subscribeMedia = useMemo(
@@ -1286,6 +1320,7 @@ export function useWorkspaceLabelmaps({
             value,
             color: known?.color ?? "#9a9a9a",
             label: known ? nameOf(known.name) : label,
+            opacity: shareOf(entry.task.id, label),
           };
         }),
         editable: false,
@@ -1352,6 +1387,7 @@ export function useWorkspaceLabelmaps({
             value,
             color: readerColour ?? known?.color ?? "#9a9a9a",
             label: known ? nameOf(known.name) : label,
+            opacity: shareOf(entry.task.id, label),
           };
         }),
         editable: false,
@@ -1375,6 +1411,7 @@ export function useWorkspaceLabelmaps({
     version,
     framesOnScreen,
     preview,
+    displays,
   ]);
 
   /** Whether the reader paints slot `target`'s mask now: the open series, or the panel's image. */
@@ -1475,9 +1512,14 @@ export function useWorkspaceLabelmaps({
       const label =
         now?.mode === "eraser"
           ? intl.formatMessage(messages.erase)
-          : intl.formatMessage(now?.mode === "grow" ? growMessage : paintMessage, {
-              label: now?.label ?? "",
-            });
+          : intl.formatMessage(
+              now?.mode === "grow"
+                ? growMessage
+                : now && isFillMode(now.mode)
+                  ? fillMessage
+                  : paintMessage,
+              { label: now?.label ?? "" },
+            );
       record(key, label, diff, now?.mode === "brush" || !now ? "paint" : now.mode);
     },
     disarm: () => setTool(null),
@@ -1506,6 +1548,13 @@ export function useWorkspaceLabelmaps({
       if (!entry || !label) return;
       setTool({ taskId, labelId: label });
       if (mode) setBrushState((previous) => ({ ...previous, mode }));
+      // The label painted is shown.
+      setDisplays((previous) => {
+        const id = `${taskId}|${label}`;
+        const display = previous.get(id);
+        if (!display || display.visible) return previous;
+        return new Map(previous).set(id, { ...display, visible: true });
+      });
       // The mask painted on is shown (a video's: every frame's).
       for (const [key, { entry: own, state }] of ownSlots) {
         if (own.task.id === taskId && paintedOn(state.info.target)) setVisible(key, true);
@@ -1517,6 +1566,22 @@ export function useWorkspaceLabelmaps({
     setOpacity: (next) => {
       if (Number.isFinite(next)) setOpacityState(Math.min(1, Math.max(0, next)));
     },
+    labelDisplay: displayOf,
+    setLabelDisplay: (taskId, labelId, change) =>
+      setDisplays((previous) => {
+        const id = `${taskId}|${labelId}`;
+        const old = previous.get(id) ?? LABEL_DISPLAY;
+        const opacity =
+          change.opacity !== undefined && Number.isFinite(change.opacity)
+            ? Math.min(1, Math.max(0, change.opacity))
+            : old.opacity;
+        const next = { visible: change.visible ?? old.visible, opacity };
+        if (next.visible === old.visible && next.opacity === old.opacity) return previous;
+        const map = new Map(previous);
+        if (next.visible && next.opacity === 1) map.delete(id);
+        else map.set(id, next);
+        return map;
+      }),
     interpolate: () => {
       if (!segmentationTool || segmentationTool.mode === "eraser") return false;
       const labelmap = store.labelmap(segmentationTool.key);

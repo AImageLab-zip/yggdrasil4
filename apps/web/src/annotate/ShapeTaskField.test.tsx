@@ -81,6 +81,8 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   setBrush: () => {},
   opacity: 0.55,
   setOpacity: () => {},
+  labelDisplay: () => ({ visible: true, opacity: 1 }),
+  setLabelDisplay: () => {},
   interpolate: () => false,
   shown: new Set(),
   toggle: () => {},

@@ -239,6 +239,29 @@ describe("LabelmapOverlay", () => {
     expect(light).toBeLessThan(full / 4);
   });
 
+  it("fills an outline on the plane shown, nothing on a cancelled pointer", () => {
+    const { element, labelmap, painted, strokes } = armedVolume({ mode: "rectangle" });
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 1, 2, 0));
+      element.dispatchEvent(pointer("pointermove", 3, 4, -1));
+      element.dispatchEvent(pointer("pointercancel", 3, 4, -1));
+    });
+    expect(painted()).toBe(0);
+    expect(strokes).toHaveLength(0);
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 1, 2, 0));
+      element.dispatchEvent(pointer("pointermove", 3, 4, -1));
+      element.dispatchEvent(pointer("pointerup", 3, 4, 0));
+    });
+    // Voxels [1..3] × [2..4] of the one slice.
+    expect(painted()).toBe(9);
+    expect(labelmap.voxels[1 + 8 * 2]).toBe(1);
+    expect(labelmap.voxels[3 + 8 * 4]).toBe(1);
+    expect(labelmap.voxels[4 + 8 * 4]).toBe(0);
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]?.indices.length).toBe(9);
+  });
+
   it("grows the label from the voxel pressed over its connected range, one stroke", () => {
     // The image: 100 in columns 0–2 and 6–7, 0 in columns 3–5.
     const sample: Sampler = ([x]) => (x <= 2 || x >= 6 ? 100 : 0);
@@ -329,6 +352,24 @@ describe("2D masks over a stack view", () => {
     expect(maskPixels(8, 6, at, masks, 0).every((value) => value === 0)).toBe(true);
     expect(maskAlpha(0.55, true)).toBe(140);
     expect(maskAlpha(0.55, false)).toBeLessThan(140);
+  });
+
+  it("draws each label at its share of the opacity, and not at all when hidden", () => {
+    const masks = imageMasks(
+      [
+        {
+          ...shown,
+          segments: [
+            { value: 1, color: "#FF0000", label: "Lesion", opacity: 0.5 },
+            { value: 2, color: "#00FF00", label: "Bone", opacity: 0 },
+          ],
+        },
+      ],
+      image,
+    );
+    const pixels = maskPixels(8, 6, at, masks, 1);
+    expect(pixels[2 + 8 * 4]).toBe(((102 << 24) | 0xff) >>> 0);
+    expect(pixels[7]).toBe(0);
   });
 
   it("shows a mask only on its image and frame, and only on the image's pixel grid", () => {
@@ -492,6 +533,60 @@ describe("painting 2D masks over a stack view", () => {
       [0, 2],
     ]);
     expect(strokes).toHaveLength(1);
+  });
+
+  it("fills a rectangle, a circle and a lasso drawn on the image, one stroke each", () => {
+    // Canvas (1, 1) to (5, 5): the centres of pixels [0, 0] to [2, 2] lie inside (and not
+    // pixel [0, 0], which holds 2, any less).
+    const rectangle = paint({ mode: "rectangle", size: 1 }, [
+      [1, 1],
+      [3, 3],
+      [5, 5],
+    ]);
+    expect(rectangle.taken).toBe(true);
+    expect(rectangle.painted(1)).toEqual([
+      [0, 0],
+      [1, 0],
+      [2, 0],
+      [0, 1],
+      [1, 1],
+      [2, 1],
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+    expect(rectangle.strokes).toHaveLength(1);
+    // Centred on pixel [1, 1] (canvas (3, 3)), radius 2 canvas pixels: it and its four edge
+    // neighbours.
+    expect(
+      paint({ mode: "circle" }, [
+        [3, 3],
+        [5, 3],
+      ]).painted(1),
+    ).toEqual([
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [2, 1],
+      [1, 2],
+    ]);
+    // A triangle over the top right: pixels [2, 0], [3, 0] and [3, 1].
+    expect(
+      paint({ mode: "lasso" }, [
+        [4, 0],
+        [8, 0],
+        [8, 4],
+        [4, 0],
+      ]).painted(1),
+    ).toEqual([
+      [2, 0],
+      [3, 0],
+      [3, 1],
+    ]);
+    // A click encloses nothing: no stroke.
+    const click = paint({ mode: "rectangle" }, [[3, 3]]);
+    expect(click.painted(1)).toEqual([]);
+    expect(click.strokes).toHaveLength(0);
   });
 
   it("leaves the pointer to the viewer when the armed mask is not the image's on screen", () => {

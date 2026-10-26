@@ -34,6 +34,9 @@ export const MODE_KEYS: Record<BrushMode, string> = {
   threshold: "t",
   eraser: "e",
   grow: "l",
+  lasso: "shift+l",
+  rectangle: "shift+r",
+  circle: "shift+c",
 };
 
 /** Slice interpolation of the armed labelmap. */

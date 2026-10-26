@@ -254,7 +254,7 @@ A classification uses the same envelope with a tiny body, for example `{"choice"
 | Voice | Dictated free text: the transcript, streamed live by an interactive transcription processor, is the answer; the recording (WAV) is kept only when the task says so | Push-to-talk in the task panel |
 | 2D geometry | Point/landmark, line, angle, box, ellipse, polygon, polyline, freehand | Drawing tools |
 | 3D geometry | 3D landmark, 3D box, oriented box | MPR tools |
-| Segmentation | Labelmap (2D/3D, multi-label), contour set, surface mesh | Brush, eraser, threshold, interpolation |
+| Segmentation | Labelmap (2D/3D, multi-label), contour set, surface mesh | Brush, eraser, threshold, region grow, lasso, rectangle and circle fill, interpolation |
 | Temporal | Video interval, frame tag, phases (a video or signal split into consecutive phases), signal interval (ECG beat) | Timeline scrubber, a timeline with a track per phase |
 | Attachment | Any file produced for a target (report PDF, heatmap, embedding) | Download/preview |
 
@@ -474,6 +474,7 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 
 - Zoom to single pixels with nearest-neighbour sampling, a magnifier loupe, crosshair cursor, and brush size shown in millimetres.
 - Window/level presets, synchronized MPR with crosshairs, slice interpolation for segmentations, threshold-limited brush, region grow, and **smart segment (SAM)** where an interactive processor is bound to the task (§10).
+- Fill tools for masks: a drag draws a lasso, a rectangle or a circle on the slice, image or video frame shown, and releasing fills it with the label (one undoable change). Each label of a mask task can be hidden or drawn at its own opacity, a share of the mask opacity, on every mask of the task shown.
 - Unlimited undo and redo, keyboard shortcuts for every tool, and a `?` cheat sheet. Number keys select classification options.
 - Stylus pressure support on tablets.
 

@@ -2,8 +2,10 @@ import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import {
   applyDiff,
+  fillShape,
   GROW_LIMIT,
   interpolateSlices,
+  isFillMode,
   Labelmap,
   LabelmapEdit,
   regionGrow,
@@ -214,5 +216,72 @@ describe("region growing", () => {
     expect(painted(map, 2)).toEqual([at(5, 5, 5)]);
     expect(painted(map, 1)).toEqual([]);
     expect(edit.finish()).toBeNull();
+  });
+});
+
+describe("fill shapes", () => {
+  it("makes a rectangle from opposite corners, either way round", () => {
+    const shape = fillShape("rectangle", [
+      [6, 1],
+      [3, 3],
+      [2, 5],
+    ]);
+    expect(shape?.bounds).toEqual([2, 1, 6, 5]);
+    expect(shape?.inside(2, 1)).toBe(true);
+    expect(shape?.inside(4, 3)).toBe(true);
+    expect(shape?.inside(6.1, 3)).toBe(false);
+    expect(shape?.path).toBe("M2 1H6V5H2Z");
+  });
+
+  it("makes a circle centred on the press through the last point", () => {
+    const shape = fillShape("circle", [
+      [10, 10],
+      [13, 14],
+    ]);
+    expect(shape?.bounds).toEqual([5, 5, 15, 15]);
+    expect(shape?.inside(10, 15)).toBe(true);
+    expect(shape?.inside(14, 14)).toBe(false);
+  });
+
+  it("closes a lasso through every point, even–odd", () => {
+    // An L: the square [0, 4]² without its top right quarter.
+    const shape = fillShape("lasso", [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+      [4, 2],
+      [4, 4],
+      [0, 4],
+    ]);
+    expect(shape?.inside(1, 1)).toBe(true);
+    expect(shape?.inside(3, 3)).toBe(true);
+    expect(shape?.inside(3, 1)).toBe(false);
+    expect(shape?.bounds).toEqual([0, 0, 4, 4]);
+  });
+
+  it("encloses nothing for a click or a line", () => {
+    expect(fillShape("rectangle", [[1, 1]])).toBeNull();
+    expect(
+      fillShape("rectangle", [
+        [1, 1],
+        [1, 5],
+      ]),
+    ).toBeNull();
+    expect(fillShape("circle", [[1, 1]])).toBeNull();
+    expect(
+      fillShape("lasso", [
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ]),
+    ).toBeNull();
+    expect(fillShape("lasso", [])).toBeNull();
+  });
+
+  it("tells fill modes from the brush's others", () => {
+    expect(["lasso", "rectangle", "circle"].every((m) => isFillMode(m as never))).toBe(true);
+    expect(["brush", "threshold", "eraser", "grow"].some((m) => isFillMode(m as never))).toBe(
+      false,
+    );
   });
 });

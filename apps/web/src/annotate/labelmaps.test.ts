@@ -17,6 +17,7 @@ import {
   labelmapSelector,
   labelmapTasks,
   PIXEL_SELECTOR,
+  storedBrush,
   VOXEL_SELECTOR,
 } from "./labelmaps.ts";
 import { AnnotationSession, type Backend, frameKey, slotKey } from "./session.ts";
@@ -604,5 +605,15 @@ describe("LabelmapStore, masks of video frames", () => {
     if (!task) throw new Error("no task");
     expect(labelmapSelector(task)).toEqual(PIXEL_SELECTOR);
     expect(labelmapSelector(task, 0)).toEqual({ space: "pixel", frame: 0 });
+  });
+});
+
+describe("the brush kept on this device", () => {
+  it("comes back in a fill mode, and in the default mode for one it does not know", () => {
+    localStorage.setItem("ygg-brush", JSON.stringify({ mode: "lasso", size: 4 }));
+    expect(storedBrush()).toMatchObject({ mode: "lasso", size: 4 });
+    localStorage.setItem("ygg-brush", JSON.stringify({ mode: "spray" }));
+    expect(storedBrush().mode).toBe("brush");
+    localStorage.removeItem("ygg-brush");
   });
 });

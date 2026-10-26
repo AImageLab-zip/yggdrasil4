@@ -143,6 +143,9 @@ const modeMessages = defineMessages({
   threshold: { id: "tasks.mode.threshold", defaultMessage: "Threshold brush" },
   eraser: { id: "tasks.mode.eraser", defaultMessage: "Eraser" },
   grow: { id: "tasks.mode.grow", defaultMessage: "Region grow" },
+  lasso: { id: "tasks.mode.lasso", defaultMessage: "Lasso fill" },
+  rectangle: { id: "tasks.mode.rectangle", defaultMessage: "Rectangle fill" },
+  circle: { id: "tasks.mode.circle", defaultMessage: "Circle fill" },
 });
 
 const toolMessages = defineMessages({
@@ -692,8 +695,9 @@ export function TaskPanel({
         }
       : null,
   );
-  // The brush: B, T, E and L arm the labelmap task on screen (the armed one, else the first) in that
-  // mode, and put it down when pressed again in the same mode; I interpolates, [ and ] resize.
+  // The brush: B, T, E, L and the fills' Shift+L, Shift+R and Shift+C arm the labelmap task on
+  // screen (the armed one, else the first) in that mode, and put it down when pressed again in the
+  // same mode; I interpolates, [ and ] resize.
   const brushTarget = drawing
     ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ?? maskTargets[0])
     : undefined;
@@ -717,6 +721,9 @@ export function TaskPanel({
   useShortcut(brushShortcut("threshold"));
   useShortcut(brushShortcut("eraser"));
   useShortcut(brushShortcut("grow"));
+  useShortcut(brushShortcut("lasso"));
+  useShortcut(brushShortcut("rectangle"));
+  useShortcut(brushShortcut("circle"));
   const segmentation = intl.formatMessage(messages.segmentationGroup);
   // Interpolation fills slices: volume masks only.
   const interpolates =

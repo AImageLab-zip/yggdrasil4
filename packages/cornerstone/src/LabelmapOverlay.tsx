@@ -14,7 +14,12 @@
 import { Enums, type Types } from "@cornerstonejs/core";
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import {
+  type CanvasPoint,
+  type FillMode,
+  type FillShape,
+  fillShape,
   type IndexBox,
+  isFillMode,
   type Labelmap,
   type LabelmapDiff,
   LabelmapEdit,
@@ -51,6 +56,19 @@ export function maskAlpha(opacity: number, own: boolean): number {
   return Math.round(255 * clamped * (own ? 1 : OTHERS));
 }
 
+/**
+ * The RGBA word of each segment's value at mask alpha `alpha` (0–255), times the segment's own
+ * opacity (a hidden label's is clear).
+ */
+function segmentColors(segments: ShownLabelmap["segments"], alpha: number): Map<number, number> {
+  const colors = new Map<number, number>();
+  for (const { value, color, opacity = 1 } of segments) {
+    const share = Math.min(1, Math.max(0, Number.isFinite(opacity) ? opacity : 1));
+    colors.set(value, share === 0 ? 0 : rgba(color, Math.round(alpha * share)));
+  }
+  return colors;
+}
+
 /** A mask as one view draws it: where a world position falls in its voxels. */
 export interface DrawnMask {
   readonly labelmap: Labelmap;
@@ -81,8 +99,7 @@ export function maskPixels(
     const [I, J, K] = geometry.dimensions;
     const alpha = maskAlpha(opacity, own);
     if (alpha === 0) continue;
-    const colors = new Map<number, number>();
-    for (const { value, color } of segments) colors.set(value, rgba(color, alpha));
+    const colors = segmentColors(segments, alpha);
     const unknown = rgba("#9a9a9a", alpha);
     const i0 = toIndex(w00);
     const dx = sub(toIndex(w10), i0);
@@ -251,8 +268,7 @@ export function maskImages(
       const stride = strides(labelmap.geometry.dimensions);
       const [sa, sb] = [stride[a], stride[b]];
       const alpha = maskAlpha(opacity, own);
-      const colors = new Map<number, number>();
-      for (const { value, color } of segments) colors.set(value, rgba(color, alpha));
+      const colors = segmentColors(segments, alpha);
       const unknown = rgba("#9a9a9a", alpha);
       const { count: columns, first: a0, last: a1 } = across;
       const single = a0 === a1 && down.first === down.last;
@@ -427,7 +443,7 @@ function useMaskCanvas(
   const signature = shown
     .map(
       (item) =>
-        `${item.labelmap?.id ?? 0}:${item.assetId ?? ""}:${item.own}:${item.segments.map((s) => s.color).join()}`,
+        `${item.labelmap?.id ?? 0}:${item.assetId ?? ""}:${item.own}:${item.segments.map((s) => `${s.color}/${s.opacity ?? 1}`).join()}`,
     )
     .join("|");
   useEffect(() => {
@@ -450,6 +466,8 @@ interface Brush {
   readonly dab: (edit: LabelmapEdit, centre: Vec3, size: number) => void;
   /** In `grow` mode: grows the region from the voxel at world position `centre`. */
   readonly grow: (edit: LabelmapEdit, centre: Vec3) => void;
+  /** In a fill mode: fills `shape`, drawn on the view's canvas, with the tool's label. */
+  readonly fill: (edit: LabelmapEdit, shape: FillShape) => void;
   /** A stroke starts on `labelmap`. */
   readonly begin?: (labelmap: Labelmap) => void;
   /** A stroke changed `diff` on `labelmap`, recorded on the layer already. */
@@ -466,8 +484,104 @@ function axesOf(view: ShapeView) {
 }
 
 /**
+ * World positions of a view's canvas: canvas point `(x, y)` is `origin + x·right + y·down`
+ * (Cornerstone's canvas is an affine image of the view's plane), and back.
+ */
+export interface ViewPlane {
+  readonly origin: Vec3;
+  /** World millimetres per CSS pixel along the canvas' x and y axes. */
+  readonly right: Vec3;
+  readonly down: Vec3;
+}
+
+export function planeOf(view: ShapeView): ViewPlane {
+  const origin = vec(view.viewport.canvasToWorld([0, 0]));
+  return {
+    origin,
+    right: sub(vec(view.viewport.canvasToWorld([1, 0])), origin),
+    down: sub(vec(view.viewport.canvasToWorld([0, 1])), origin),
+  };
+}
+
+/** The canvas point of world position `world` projected on the view's plane. */
+function toCanvas({ origin, right, down }: ViewPlane, world: Vec3): [number, number] {
+  const d = sub(world, origin);
+  return [dot(d, right) / (dot(right, right) || 1), dot(d, down) / (dot(down, down) || 1)];
+}
+
+/**
+ * Fills `shape` (canvas coordinates of a volume view) on a volume mask with `value`: every voxel
+ * of the plane shown whose centre, projected on it, lies inside. Voxels are found by sampling the
+ * shape at half the smallest voxel spacing.
+ */
+export function volumeFill(edit: LabelmapEdit, shape: FillShape, plane: ViewPlane, value: number) {
+  const { geometry } = edit.labelmap;
+  const [I, J, K] = geometry.dimensions;
+  const mm = Math.min(norm(plane.right), norm(plane.down)) || 1;
+  const step = Math.min(...geometry.spacing) / 2 / mm;
+  const [x0, y0, x1, y1] = shape.bounds;
+  const seen = new Set<number>();
+  for (let y = y0; y <= y1 + step / 2; y += step) {
+    for (let x = x0; x <= x1 + step / 2; x += step) {
+      const world = add(plane.origin, add(scaled(plane.right, x), scaled(plane.down, y)));
+      const [i, j, k] = worldToIndex(geometry, world).map(Math.round) as [number, number, number];
+      if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) continue;
+      const index = i + I * (j + J * k);
+      if (seen.has(index)) continue;
+      seen.add(index);
+      const [cx, cy] = toCanvas(plane, indexToWorld(geometry, [i, j, k]));
+      if (shape.inside(cx, cy)) edit.set(index, value);
+    }
+  }
+}
+
+/**
+ * Fills `shape` (canvas coordinates of a stack view) on a 2D mask of `image` with `value`: every
+ * pixel whose centre lies inside.
+ */
+export function imageFill(
+  image: ViewImage,
+  edit: LabelmapEdit,
+  shape: FillShape,
+  plane: ViewPlane,
+  value: number,
+) {
+  const [I, J] = edit.labelmap.geometry.dimensions;
+  const { pixels } = image;
+  const [x0, y0, x1, y1] = shape.bounds;
+  const corners = [
+    [x0, y0],
+    [x1, y0],
+    [x0, y1],
+    [x1, y1],
+  ].map(([x, y]) =>
+    pixels.fromWorld(
+      add(plane.origin, add(scaled(plane.right, x ?? 0), scaled(plane.down, y ?? 0))),
+    ),
+  );
+  const columns = corners.map(([i]) => i);
+  const rows = corners.map(([, j]) => j);
+  const i0 = Math.max(0, Math.floor(Math.min(...columns)));
+  const i1 = Math.min(I - 1, Math.ceil(Math.max(...columns)));
+  const j0 = Math.max(0, Math.floor(Math.min(...rows)));
+  const j1 = Math.min(J - 1, Math.ceil(Math.max(...rows)));
+  // Pixel centres are an affine image of their indices.
+  const p00 = toCanvas(plane, pixels.toWorld([0, 0]));
+  const p10 = toCanvas(plane, pixels.toWorld([1, 0]));
+  const p01 = toCanvas(plane, pixels.toWorld([0, 1]));
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const x = p00[0] + i * (p10[0] - p00[0]) + j * (p01[0] - p00[0]);
+      const y = p00[1] + i * (p10[1] - p00[1]) + j * (p01[1] - p00[1]);
+      if (shape.inside(x, y)) edit.set(i + I * j, value);
+    }
+  }
+}
+
+/**
  * The brush over one view: with a tool armed (`brush()` is not null) the primary button paints
  * strokes, which go to the layer once finished, and the cursor circle shows the brush's diameter.
+ * In a fill mode a drag draws the outline (`outline` shows it) and releasing fills it, one stroke.
  * It takes the primary button before Cornerstone's tools see it; the other buttons and the wheel
  * stay theirs, so the reader can pan, zoom and scroll while painting. A finger paints as the
  * primary button does, and a second finger hands both to Cornerstone's pinch (pan and zoom),
@@ -478,6 +592,7 @@ function useBrush(
   view: ShapeView,
   brush: () => Brush | null,
   cursor: RefObject<SVGCircleElement | null>,
+  outline: RefObject<SVGPathElement | null>,
 ) {
   const element = view.viewport.element;
   const current = useRef(brush);
@@ -491,6 +606,20 @@ function useBrush(
       brush: Brush;
       pressure: StrokePressure;
     } | null = null;
+    /** A fill mode's outline being drawn: the pointer's canvas positions, the press first. */
+    let drawn: { points: CanvasPoint[]; mode: FillMode; brush: Brush } | null = null;
+    const showOutline = () => {
+      const path = outline.current;
+      if (!path) return;
+      const shape = drawn && fillShape(drawn.mode, drawn.points);
+      if (!drawn || !shape) {
+        path.setAttribute("visibility", "hidden");
+        return;
+      }
+      path.setAttribute("d", shape.path);
+      path.setAttribute("stroke", drawn.brush.tool.color);
+      path.setAttribute("visibility", "visible");
+    };
     /** Touch pointers down on the view, and whether they make a gesture of several fingers. */
     const touches = new Set<number>();
     let gesture = false;
@@ -503,7 +632,7 @@ function useBrush(
       const circle = cursor.current;
       if (!circle) return;
       const now = current.current();
-      if (!now || !event || event.pointerType === "touch") {
+      if (!now || !event || event.pointerType === "touch" || isFillMode(now.tool.mode)) {
         circle.setAttribute("visibility", "hidden");
         return;
       }
@@ -525,6 +654,8 @@ function useBrush(
     };
     /** Drops the stroke in progress: what it painted is put back, nothing is recorded. */
     const drop = () => {
+      drawn = null;
+      showOutline();
       if (!stroke) return;
       stroke.edit.cancel();
       stroke.edit.labelmap.changed();
@@ -548,6 +679,12 @@ function useBrush(
       event.stopPropagation();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       element.setPointerCapture?.(event.pointerId);
+      const { mode } = now.tool;
+      if (isFillMode(mode)) {
+        drawn = { points: [canvasPoint(event)], mode, brush: now };
+        showOutline();
+        return;
+      }
       const { labelmap } = now.target;
       now.begin?.(labelmap);
       const edit = new LabelmapEdit(labelmap);
@@ -560,6 +697,17 @@ function useBrush(
     };
     const move = (event: PointerEvent) => {
       showCursor(event);
+      if (drawn && event.isPrimary !== false) {
+        const point = canvasPoint(event);
+        const last = drawn.points.at(-1);
+        // The lasso keeps its path (points at least a pixel apart); the others its last point.
+        if (drawn.mode !== "lasso") drawn.points = [drawn.points[0] ?? point, point];
+        else if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) >= 1) {
+          drawn.points.push(point);
+        }
+        showOutline();
+        return;
+      }
       if (!stroke || event.isPrimary === false || stroke.brush.tool.mode === "grow") return;
       const world = worldAt(event);
       const { brush, edit, last, pressure } = stroke;
@@ -574,13 +722,27 @@ function useBrush(
         touches.delete(event.pointerId);
         if (touches.size === 0) gesture = false;
       }
-      if (
-        !stroke ||
-        event.isPrimary === false ||
-        (event.type === "pointerup" && event.button !== 0)
-      ) {
+      if (event.isPrimary === false || (event.type === "pointerup" && event.button !== 0)) return;
+      if (drawn) {
+        event.stopPropagation();
+        const { points, mode, brush } = drawn;
+        drawn = null;
+        showOutline();
+        // A cancelled pointer drops the outline; a release fills it.
+        const shape = event.type === "pointerup" ? fillShape(mode, points) : null;
+        if (!shape) return;
+        const { labelmap } = brush.target;
+        brush.begin?.(labelmap);
+        const edit = new LabelmapEdit(labelmap);
+        brush.fill(edit, shape);
+        const diff = edit.finish();
+        if (!diff) return;
+        labelmap.changed();
+        brush.layer.stroke(brush.target.key, diff);
+        brush.end?.(labelmap, diff);
         return;
       }
+      if (!stroke) return;
       event.stopPropagation();
       const { edit, key, brush } = stroke;
       stroke = null;
@@ -602,7 +764,7 @@ function useBrush(
       element.removeEventListener("pointercancel", up, { capture: true });
       element.removeEventListener("pointerleave", leave);
     };
-  }, [element, view, cursor]);
+  }, [element, view, cursor, outline]);
 }
 
 /** The voxel a mask's value is painted only where, in threshold mode, the image's value lies. */
@@ -778,6 +940,7 @@ function ImageOverlay({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cursor = useRef<SVGCircleElement>(null);
+  const outline = useRef<SVGPathElement>(null);
   const shown = layer.labelmaps.filter(
     (item) => item.seriesId === seriesId && item.assetId !== undefined,
   );
@@ -804,9 +967,10 @@ function ImageOverlay({
       layer,
       dab: (edit, centre, size) => imageDab(image, edit, centre, { ...tool, size }, sample),
       grow: (edit, centre) => imageGrow(image, edit, centre, tool, sample),
+      fill: (edit, shape) => imageFill(image, edit, shape, planeOf(view), tool.value),
     };
   };
-  useBrush(view, brush, cursor);
+  useBrush(view, brush, cursor, outline);
   const armed = layer.tool !== null && shown.some((item) => item.key === layer.tool?.key);
   useEffect(() => {
     if (!armed) cursor.current?.setAttribute("visibility", "hidden");
@@ -827,6 +991,14 @@ function ImageOverlay({
           strokeWidth={1.5}
           visibility="hidden"
           data-guide="labelmap-brush"
+        />
+        <path
+          ref={outline}
+          fill="none"
+          strokeWidth={1.5}
+          strokeDasharray="4 3"
+          visibility="hidden"
+          data-guide="labelmap-fill-outline"
         />
       </svg>
     </>
@@ -906,6 +1078,7 @@ function Overlay({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cursor = useRef<SVGCircleElement>(null);
+  const outline = useRef<SVGPathElement>(null);
   const shown = layer.labelmaps.filter(
     (item) => item.seriesId === seriesId && item.assetId === undefined,
   );
@@ -942,6 +1115,7 @@ function Overlay({
         layer: current.current.layer,
         dab: (edit, centre, size) => volumeDab(view, edit, centre, { ...now.tool, size }, sampler),
         grow: (edit, centre) => volumeGrow(edit, centre, now.tool, sampler, axisOf(now.target)),
+        fill: (edit, shape) => volumeFill(edit, shape, planeOf(view), now.tool.value),
         begin: (painted) => {
           const normal = view.viewport.getCamera().viewPlaneNormal;
           if (normal) painted.axis = axisAlong(now.target, vec(normal));
@@ -955,6 +1129,7 @@ function Overlay({
       };
     },
     cursor,
+    outline,
   );
 
   // The cursor goes when the tool is put down.
@@ -978,6 +1153,14 @@ function Overlay({
           strokeWidth={1.5}
           visibility="hidden"
           data-guide="labelmap-brush"
+        />
+        <path
+          ref={outline}
+          fill="none"
+          strokeWidth={1.5}
+          strokeDasharray="4 3"
+          visibility="hidden"
+          data-guide="labelmap-fill-outline"
         />
       </svg>
     </>
