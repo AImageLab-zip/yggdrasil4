@@ -1,7 +1,7 @@
 /**
  * The members step's preview of split tasks (spec §6, §11 step 7): for each task of the draft
- * with a `split`, the share of the items each of its annotators would read and the agreement
- * statistics the design allows. The server computes the actual split once items exist; the
+ * with a `split`, the share of the items each of its annotators would read (and, with assigned
+ * correctors, correct) and the agreement statistics the design allows. The server computes the actual split once items exist; the
  * Members page lists it.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -46,6 +46,11 @@ const shareMessage = defineMessage<{ email: string; share: number }>({
 const siteShareMessage = defineMessage<{ email: string; share: number }>({
   id: "wizard.split.siteShare",
   defaultMessage: "{email}: {share, number, ::percent} of their site's items",
+});
+
+const correctorShareMessage = defineMessage<{ email: string; share: number }>({
+  id: "wizard.split.correctorShare",
+  defaultMessage: "{email}: corrects {share, number, ::percent} of the items",
 });
 
 const multiReadMessage = defineMessage<{ share: number }>({
@@ -123,6 +128,18 @@ function TaskPreview({
               </li>
             ))}
           </ul>
+          {preview.correctorShares.size > 0 && (
+            <ul className="text-sm" data-guide="split-correctors">
+              {pool.map((member) => (
+                <li key={member.userId}>
+                  {intl.formatMessage(correctorShareMessage, {
+                    email: member.email,
+                    share: preview.correctorShares.get(member.userId) ?? 0,
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-sm text-fg-muted">
             {preview.statistics.length === 0 ? (
               <FormattedMessage {...messages.noStatistics} />

@@ -108,6 +108,11 @@ const messages = defineMessages({
   },
   overlap: { id: "wizard.tasks.overlap", defaultMessage: "Items read twice (%)" },
   seed: { id: "wizard.tasks.seed", defaultMessage: "Seed" },
+  correctors: { id: "wizard.tasks.correctors", defaultMessage: "Correctors per item" },
+  correctorsText: {
+    id: "wizard.tasks.correctorsText",
+    defaultMessage: "Assigned like the readers. Empty: any other annotator, first come.",
+  },
   consensus: { id: "wizard.tasks.consensus", defaultMessage: "Consensus" },
   consensusText: {
     id: "wizard.tasks.consensusText",
@@ -701,10 +706,12 @@ function TaskFields({
                 }
                 const design = key as SplitDesign;
                 const seed = t.split?.seed;
+                const correctors = t.split?.correctors;
                 t.split = {
                   design,
                   ...(design === "overlap" ? { overlap: t.split?.overlap ?? 20 } : {}),
                   ...(seed !== undefined ? { seed } : {}),
+                  ...(correctors !== undefined && design !== "everyone" ? { correctors } : {}),
                 };
               })
             }
@@ -748,6 +755,25 @@ function TaskFields({
             maxValue={2147483647}
             step={1}
             className="w-32"
+          />
+        )}
+        {task.correction === true && task.split && task.split.design !== "everyone" && (
+          <NumberField
+            label={intl.formatMessage(messages.correctors)}
+            description={intl.formatMessage(messages.correctorsText)}
+            value={task.split.correctors ?? Number.NaN}
+            onChange={(correctors) =>
+              update((t) => {
+                if (!t.split) return;
+                if (Number.isNaN(correctors)) delete t.split.correctors;
+                else t.split.correctors = correctors;
+              })
+            }
+            minValue={1}
+            maxValue={20}
+            step={1}
+            className="w-40"
+            data-guide="task-correctors"
           />
         )}
         {(!task.split || task.split.design === "balanced" || task.split.design === "site") && (
@@ -836,7 +862,10 @@ function TaskFields({
             onChange={(on) =>
               update((t) => {
                 if (on) t.correction = true;
-                else delete t.correction;
+                else {
+                  delete t.correction;
+                  delete t.split?.correctors;
+                }
               })
             }
             data-guide="task-correction"

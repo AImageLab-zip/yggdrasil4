@@ -1888,7 +1888,7 @@ export interface Task {
    */
   review?: "none" | "reviewer" | "adjudicator";
   /**
-   * Since 1.36.0: a second stage after the readers' independent annotation. Once each reader of an item has submitted, the task's other annotators (not among the item's readers) see the readers' annotations and save a corrected annotation derived from them, or confirm one unchanged; the task's value on the item is then its latest correction. Not for region-level tasks or geometry types.
+   * Since 1.36.0: a second stage after the readers' independent annotation. Once each reader of an item has submitted, the task's other annotators (not among the item's readers) see the readers' annotations and save a corrected annotation derived from them, or confirm one unchanged; the task's value on the item is then its latest correction. With a split's `correctors` (since 1.42.0), only the correctors the split gives an item correct it. Not for region-level tasks or geometry types.
    */
   correction?: boolean;
   /**
@@ -1908,6 +1908,10 @@ export interface Task {
      * Seed of the split's order; another seed gives another split of the same items.
      */
     seed?: number;
+    /**
+     * Since 1.42.0, with `correction`: correctors per item, assigned like the readers. The server gives each item this many of the task's annotators who do not read it, loads differing by at most one (for `site`, among those of the item's site), and only they correct it and see its readers' annotations to correct. Absent: any annotator of the task who does not read the item corrects it, first come, first served. Not with `everyone`, where every annotator reads every item.
+     */
+    correctors?: number;
   };
   /**
    * Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent; with `correction`, the annotators who are not readers of an item see them once every reader has submitted. Admins and members who do not annotate see them all.

@@ -79,6 +79,16 @@ const loadMessage = defineMessage<{ name: string; items: number; done: number }>
   defaultMessage: "{name}: {items, plural, one {# item} other {# items}}, {done} done",
 });
 
+const correctorsTitle = defineMessage({
+  id: "assignments.correctorsTitle",
+  defaultMessage: "Items per corrector",
+});
+
+const correctorLoadMessage = defineMessage<{ name: string; items: number; done: number }>({
+  id: "assignments.correctorLoad",
+  defaultMessage: "{name}: {items, plural, one {# item} other {# items}} to correct, {done} done",
+});
+
 const readersMessage = defineMessage<{ readers: number }>({
   id: "assignments.readers",
   defaultMessage: "{readers, plural, one {# reader per item} other {# readers per item}}",
@@ -168,6 +178,24 @@ function SplitLoads({
           </li>
         ))}
       </ul>
+      {split.correctors.length > 0 && (
+        <>
+          <h3 className="text-sm font-medium">
+            {name} · {intl.formatMessage(correctorsTitle)}
+          </h3>
+          <ul className="text-sm" data-guide="split-correctors">
+            {split.correctors.map((corrector) => (
+              <li key={corrector.userId}>
+                {intl.formatMessage(correctorLoadMessage, {
+                  name: emails.get(corrector.userId) ?? corrector.userId,
+                  items: corrector.items,
+                  done: corrector.done,
+                })}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

@@ -135,6 +135,20 @@
           { "id": "skin", "name": "Healthy skin", "color": "#8E4EC6" }
         ]
       }
+    },
+    {
+      "id": "mri-quality",
+      "name": "MR image quality",
+      "type": "ygg.classification.single@1",
+      "level": "series",
+      "modality": "mri",
+      "correction": true,
+      "config": {
+        "options": [
+          { "id": "diagnostic", "name": "Diagnostic" },
+          { "id": "limited", "name": "Limited" }
+        ]
+      }
     }
   ],
   "guides": {

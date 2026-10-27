@@ -11,6 +11,9 @@ same way, in either stage: a reading derived from a proposal is still a reading.
 The item's readings are complete when, with a `split`, each reader the split gives the item has
 submitted, and otherwise when at least `readers` members have. The task's final value on the item
 is then its latest submitted correction (spec §6).
+
+With a split's `correctors`, the split also names each item's correctors (`split`): only they
+correct it, and see its readers' annotations to correct.
 """
 
 import uuid
@@ -71,6 +74,7 @@ def readings_complete(
             reader.project_id == project_id,
             reader.task_id == task["id"],
             reader.target_id == target_id,
+            reader.stage == split.READER,
         )
         return and_(
             exists().where(assigned),
@@ -97,7 +101,8 @@ async def classify(
     checked: other members' annotations of the same task and target among them make it one,
     which needs a task with a correction stage (422 `no-correction`), submitted inputs (422
     `correction-inputs`), complete readings (409 `readings-incomplete`) and a corrector who is
-    not one of the item's split readers (403 `reader-corrects`)."""
+    not one of the item's split readers (403 `reader-corrects`) and, when the split assigns
+    correctors (`split.correctors`), one of the item's (403 `not-a-corrector`)."""
     if task is None or not derived_from:
         return False
     found = list(
@@ -129,6 +134,12 @@ async def classify(
     ):
         raise ProblemError(
             403, "reader-corrects", "The task's split makes you a reader of this item."
+        )
+    if split.correctors_of(task) and not await split.is_corrector(
+        db, project, task, target_id, user_id
+    ):
+        raise ProblemError(
+            403, "not-a-corrector", "The task's split gives this item's correction to others."
         )
     if not await db.scalar(select(readings_complete(project.id, task, target_id, frame))):
         raise ProblemError(

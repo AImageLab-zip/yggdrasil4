@@ -28,6 +28,11 @@ export type SplitStatistic =
 export interface SplitPreview {
   /** Per annotator: the share (0 to 1) of the items they read; for `site`, of their site's. */
   readonly shares: ReadonlyMap<string, number>;
+  /**
+   * Per annotator, with the split's `correctors`: the share of the items they correct (empty
+   * without assigned correctors).
+   */
+  readonly correctorShares: ReadonlyMap<string, number>;
   /** The share of the items read by two readers or more. */
   readonly multiRead: number;
   /** The statistics the design allows, once the readers submitted. */
@@ -64,6 +69,8 @@ export function splitPreview(
   pool: readonly PoolMember[],
 ): SplitPreview {
   const shares = new Map<string, number>();
+  const correctorShares = new Map<string, number>();
+  const correctors = split.design === "everyone" ? 0 : (split.correctors ?? 0);
   let multiRead = 0;
   let mostReaders = 0;
   let allRead = pool.length > 0;
@@ -82,6 +89,16 @@ export function splitPreview(
       multiRead = 1;
     }
     for (const member of group) shares.set(member.userId, size > 0 ? perItem / size : 0);
+    if (correctors > 0 && size > 0) {
+      // Correctors come from the annotators who do not read the item.
+      const doubled = split.design === "overlap" && most >= 2 ? (split.overlap ?? 0) / 100 : 0;
+      const perItemCorrectors =
+        split.design === "overlap"
+          ? doubled * Math.min(correctors, size - most) +
+            (1 - doubled) * Math.min(correctors, size - Math.min(1, most))
+          : Math.min(correctors, size - most);
+      for (const member of group) correctorShares.set(member.userId, perItemCorrectors / size);
+    }
   }
   const statistics: SplitStatistic[] = [];
   if (mostReaders >= 2) {
@@ -89,5 +106,5 @@ export function splitPreview(
     statistics.push("cohen", "fleiss", "krippendorff", allRead ? "icc-two-way" : "icc-one-way");
     statistics.push("pairwise");
   }
-  return { shares, multiRead, statistics };
+  return { shares, correctorShares, multiRead, statistics };
 }

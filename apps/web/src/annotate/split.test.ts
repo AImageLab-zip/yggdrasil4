@@ -40,4 +40,13 @@ describe("splitPreview", () => {
     expect(preview.shares.get("b-0")).toBe(1);
     expect(preview.statistics).toEqual([]);
   });
+
+  it("shares assigned correctors among each item's non-readers", () => {
+    const preview = splitPreview({ design: "balanced", correctors: 1 }, 2, pool(4));
+    expect([...preview.correctorShares.values()]).toEqual([0.25, 0.25, 0.25, 0.25]);
+    // Not enough non-readers: as many as there are.
+    const few = splitPreview({ design: "balanced", correctors: 3 }, 2, pool(3));
+    expect(few.correctorShares.get("any-0")).toBeCloseTo(1 / 3);
+    expect(splitPreview({ design: "balanced" }, 2, pool(4)).correctorShares.size).toBe(0);
+  });
 });

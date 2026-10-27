@@ -8913,12 +8913,13 @@ export interface components {
         ReaderLoad: {
             /**
              * Done
-             * @description Of those, the items with the reader's submitted annotation.
+             * @description Of those, the items with the reader's submitted annotation (the corrector's submitted
+             *     correction).
              */
             done: number;
             /**
              * Items
-             * @description Items the split gives the reader.
+             * @description Items the split gives the reader (or corrector).
              */
             items: number;
             /**
@@ -10284,6 +10285,11 @@ export interface components {
         };
         /** TaskSplitOut */
         TaskSplitOut: {
+            /**
+             * Correctors
+             * @description With the split's `correctors`: the items each corrector corrects.
+             */
+            correctors: components["schemas"]["ReaderLoad"][];
             /**
              * Items
              * @description Items of the task with at least one reader.

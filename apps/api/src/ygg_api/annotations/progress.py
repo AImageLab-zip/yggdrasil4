@@ -13,7 +13,9 @@ includes them.
 
 **Corrections** (manifest `correction`, `ygg_api.annotations.correction`): once an item's readers
 have all submitted, the queue offers it to the task's other annotators until it has a correction,
-and progress counts it complete once it has a submitted one.
+and progress counts it complete once it has a submitted one. A split that assigns correctors
+(`split.correctors`) offers it to each of the item's correctors instead, and progress counts it
+complete once each of them submitted a correction.
 
 **Split tasks** (manifest `split`, `ygg_api.annotations.split`) give each item its own readers:
 the queue offers an item of such a task only to them, and progress counts it complete once each
@@ -304,7 +306,10 @@ async def progress(
 async def _corrected(
     db: AsyncSession, project: Project, task: tasks.Json, targets: Select[Any]
 ) -> int:
-    """Items of a task with a correction stage in ``targets`` with a submitted correction."""
+    """Items of a task with a correction stage in ``targets`` with a submitted correction (with
+    assigned correctors, one of each of the item's correctors)."""
+    if split.correctors_of(task):
+        return await _assigned_completed(db, project, task, targets, split.CORRECTOR)
     live = targets.subquery()
     query = select(func.count()).where(
         exists().where(
@@ -324,6 +329,14 @@ async def _split_completed(
 ) -> int:
     """Items of a split task in ``targets`` whose every reader submitted an annotation of it,
     as the stored split has it."""
+    return await _assigned_completed(db, project, task, targets, split.READER)
+
+
+async def _assigned_completed(
+    db: AsyncSession, project: Project, task: tasks.Json, targets: Select[Any], stage: str
+) -> int:
+    """Items of a split task in ``targets`` whose every annotator of ``stage`` (`reader`, or
+    `corrector`) submitted an annotation (a correction) of it, as the stored split has it."""
     live = targets.subquery()
     reader = split.ItemAssignment
     did = (
@@ -335,7 +348,7 @@ async def _split_completed(
             Annotation.author_user_id == reader.user_id,
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
-            Annotation.correction.is_(False),
+            Annotation.correction.is_(stage == split.CORRECTOR),
             Annotation.reference.is_(False),
             Annotation.status == DONE,
         )
@@ -346,6 +359,7 @@ async def _split_completed(
         .where(
             reader.project_id == project.id,
             reader.task_id == task["id"],
+            reader.stage == stage,
             reader.target_id.in_(select(live.c.target)),
         )
         .group_by(reader.target_id)
@@ -442,12 +456,13 @@ async def next_item(
         query = select(candidates.c.target, *key).where(
             ~exists().where(on_target, Annotation.author_user_id == user_id)
         )
-        reads_it = exists().where(
+        assigned_here = and_(
             split.ItemAssignment.project_id == project.id,
             split.ItemAssignment.task_id == task["id"],
             split.ItemAssignment.target_id == candidates.c.target,
             split.ItemAssignment.user_id == user_id,
         )
+        reads_it = exists().where(assigned_here, split.ItemAssignment.stage == split.READER)
         to_read: ColumnElement[bool]
         if split.split_of(task) is not None:
             # The split names the item's readers: the caller must be one of them.
@@ -456,12 +471,19 @@ async def next_item(
             to_read = readers < int(task.get("readers", 1))
         if correction.corrected(task):
             # Or, once its readings are complete, a corrector: no reader, and no correction yet.
-            to_correct = and_(
-                correction.readings_complete(project.id, task, candidates.c.target),
-                ~exists().where(on_target, Annotation.correction.is_(True)),
-            )
-            if split.split_of(task) is not None:
-                to_correct = and_(to_correct, ~reads_it)
+            to_correct = correction.readings_complete(project.id, task, candidates.c.target)
+            if split.correctors_of(task):
+                # Assigned correctors: each of the item's, whoever corrected it already.
+                to_correct = and_(
+                    to_correct,
+                    exists().where(assigned_here, split.ItemAssignment.stage == split.CORRECTOR),
+                )
+            else:
+                to_correct = and_(
+                    to_correct, ~exists().where(on_target, Annotation.correction.is_(True))
+                )
+                if split.split_of(task) is not None:
+                    to_correct = and_(to_correct, ~reads_it)
             query = query.where(or_(to_read, to_correct))
         else:
             query = query.where(to_read)

@@ -72,7 +72,7 @@ Il processore riceve la tua voce e nessun dato del progetto, e dichiara di non c
 
 ## Correzione e opinioni
 
-Un'attività può aggiungere una **fase di correzione**. I suoi lettori rispondono prima a ogni elemento da soli; quando tutti i lettori di un elemento hanno inviato, gli altri annotatori dell'attività trovano l'elemento in **Elemento successivo**, e l'attività elenca le **Annotazioni dei lettori da correggere**. Parti da una con **Usa questa risposta** (**Parti da questa** per una maschera), correggila, o lasciala invariata per confermarla: la tua annotazione è la correzione, e l'ultima correzione è il valore dell'attività sull'elemento. I lettori non correggono i propri elementi.
+Un'attività può aggiungere una **fase di correzione**. I suoi lettori rispondono prima a ogni elemento da soli; quando tutti i lettori di un elemento hanno inviato, gli altri annotatori dell'attività trovano l'elemento in **Elemento successivo**, e l'attività elenca le **Annotazioni dei lettori da correggere**. Parti da una con **Usa questa risposta** (**Parti da questa** per una maschera), correggila, o lasciala invariata per confermarla: la tua annotazione è la correzione, e l'ultima correzione è il valore dell'attività sull'elemento. I lettori non correggono i propri elementi. Quando l'attività divide i suoi elementi, può anche assegnare dei **correttori per elemento**: allora solo i correttori assegnati a un elemento lo trovano e lo correggono.
 
 **Opinioni** nel pannello delle attività mostra le risposte, le forme e le maschere inviate da ogni lettore e le relative risposte per regione, le correzioni e, per le attività con più lettori, il consenso, che registrano gli amministratori del progetto. Lì nulla viene accettato o rifiutato.
 

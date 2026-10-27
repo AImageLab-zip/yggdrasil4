@@ -72,7 +72,7 @@ The processor receives your voice and none of the project's data, and declares t
 
 ## Correction and opinions
 
-A task can add a **correction stage**. Its readers first answer each item on their own; once every reader of an item has submitted, the task's other annotators find the item in **Next item**, and the task lists **Readers' annotations to correct**. Start from one with **Use this answer** (**Start from this** for a mask), correct it, or keep it unchanged to confirm it: your annotation is the correction, and the latest correction is the task's value on the item. Readers do not correct their own items.
+A task can add a **correction stage**. Its readers first answer each item on their own; once every reader of an item has submitted, the task's other annotators find the item in **Next item**, and the task lists **Readers' annotations to correct**. Start from one with **Use this answer** (**Start from this** for a mask), correct it, or keep it unchanged to confirm it: your annotation is the correction, and the latest correction is the task's value on the item. Readers do not correct their own items. When the task splits its items, it can also assign **correctors per item**: then only an item's assigned correctors find it and correct it.
 
 **Opinions** in the task panel shows every reader's submitted answers, shapes, masks and their region answers, the corrections and, for tasks with several readers, the consensus, which project admins record. Nothing there is accepted or rejected.
 

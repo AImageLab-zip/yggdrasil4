@@ -4,7 +4,8 @@
  * from "Next item", finds the reader's answer under "Readers' annotations to correct", starts
  * from it, changes it and submits by leaving: the server stores a correction derived from the
  * reading. The reader is offered nothing to correct, and the admin sees the correction, marked as
- * such, in opinions mode, with no Accept or Reject anywhere.
+ * such, in opinions mode, with no Accept or Reject anywhere. With assigned correctors (the split's
+ * `correctors`), only the item's corrector finds the readers' annotations to correct.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
@@ -48,6 +49,17 @@ const MANIFEST = JSON.stringify({
           { id: "high", name: "High" },
         ],
       },
+    },
+  ],
+});
+
+/** The same task, its items split one reader each, with one assigned corrector per item. */
+const ASSIGNED = JSON.stringify({
+  ...JSON.parse(MANIFEST),
+  tasks: [
+    {
+      ...JSON.parse(MANIFEST).tasks[0],
+      split: { design: "balanced", correctors: 1 },
     },
   ],
 });
@@ -167,4 +179,56 @@ test("the reader corrects nothing; the admin sees the correction among the opini
   await expect(admin.getByRole("button", { name: /^(Accept|Reject)$/ })).toHaveCount(0);
   await expectNoViolations(admin);
   await admin.context().close();
+});
+
+test("with assigned correctors, only the item's corrector corrects it", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const created = await FreshProject.createActive("assigned-correctors", ASSIGNED, ["Modena"]);
+  const assigned = created.project;
+  const siteId = created.sites.get("Modena") ?? "";
+  const { patient } = await assigned.createSeries(siteId, "CORR-002", "ct", "ygg.volume@1");
+  const accounts = [
+    await Account.create(uniqueEmail("first")),
+    await Account.create(uniqueEmail("second")),
+    await Account.create(uniqueEmail("third")),
+  ];
+  for (const account of accounts) await assigned.admit(account, "annotator");
+  const params = { params: { path: { project_id: assigned.id } } };
+  const [split] = ok(
+    await assigned.admin.session.api.GET("/v1/projects/{project_id}/splits", params),
+    "the split",
+  ).items;
+  const byId = (id: string | undefined) => accounts.find((account) => account.userId === id);
+  const itemReader = byId(split?.readers[0]?.userId);
+  const itemCorrector = byId(split?.correctors[0]?.userId);
+  const outsider = accounts.find((a) => a !== itemReader && a !== itemCorrector);
+  if (!itemReader || !itemCorrector || !outsider) throw new Error("no reader or corrector");
+  await assigned.annotate(
+    "grade@1",
+    SINGLE,
+    { kind: "patient", id: patient },
+    { body: { choice: "high" } },
+    [],
+    itemReader,
+  );
+
+  const open = async (account: Account): Promise<Page> => {
+    const page = await (await browser.newContext()).newPage();
+    await signInWithOtp(page, account.email);
+    await unlockWithDeviceKey(page, account.device);
+    await page.goto(annotating(`/projects/${assigned.id}/workspace?item=${patient}`));
+    await unlockHere(page);
+    await expect(grade(page)).toBeVisible({ timeout: 30_000 });
+    return page;
+  };
+  const theirs = await open(outsider);
+  await expect(grade(theirs)).toBeVisible();
+  await expect(corrections(theirs)).toHaveCount(0);
+  await theirs.context().close();
+
+  const mine = await open(itemCorrector);
+  const item = corrections(mine).locator('[data-guide="proposal"]');
+  await expect(item).toHaveCount(1, { timeout: 30_000 });
+  await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
+  await mine.context().close();
 });

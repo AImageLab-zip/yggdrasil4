@@ -10329,12 +10329,12 @@
         "additionalProperties": false,
         "properties": {
           "done": {
-            "description": "Of those, the items with the reader's submitted annotation.",
+            "description": "Of those, the items with the reader's submitted annotation (the corrector's submitted\ncorrection).",
             "title": "Done",
             "type": "integer"
           },
           "items": {
-            "description": "Items the split gives the reader.",
+            "description": "Items the split gives the reader (or corrector).",
             "title": "Items",
             "type": "integer"
           },
@@ -13105,6 +13105,14 @@
       "TaskSplitOut": {
         "additionalProperties": false,
         "properties": {
+          "correctors": {
+            "description": "With the split's `correctors`: the items each corrector corrects.",
+            "items": {
+              "$ref": "#/components/schemas/ReaderLoad"
+            },
+            "title": "Correctors",
+            "type": "array"
+          },
           "items": {
             "description": "Items of the task with at least one reader.",
             "title": "Items",
@@ -13126,7 +13134,8 @@
         "required": [
           "task",
           "items",
-          "readers"
+          "readers",
+          "correctors"
         ],
         "title": "TaskSplitOut",
         "type": "object"

@@ -7,7 +7,8 @@ their own (`research`).
 
 A task with a correction stage (`correction`) shows the readers' annotations of an item to the
 annotators who are not among its readers once every reader has submitted: they are its
-correctors (spec §6).
+correctors (spec §6). When the split assigns correctors (`split.correctors`), only the item's
+assigned correctors see them.
 
 This is the server's part, a filter of what the annotation routes answer; the payloads stay
 encrypted under keys every member holds, so independence is a workflow guarantee, not a
@@ -38,8 +39,8 @@ def sees_everything(access: ProjectAccess) -> bool:
 
 
 def _corrector(project_id: uuid.UUID, task: tasks.Json, user_id: uuid.UUID) -> ColumnElement[bool]:
-    """``user_id`` is no reader of the annotation's item of ``task`` and its readings are
-    complete."""
+    """``user_id`` is no reader of the annotation's item of ``task`` (with assigned correctors:
+    is one of its correctors) and its readings are complete."""
     mine = aliased(Annotation)
     reads: Any = exists().where(
         mine.task_id == Annotation.task_id,
@@ -55,15 +56,17 @@ def _corrector(project_id: uuid.UUID, task: tasks.Json, user_id: uuid.UUID) -> C
     )
     if split.split_of(task) is not None:
         reader = split.ItemAssignment
-        condition = and_(
-            condition,
-            ~exists().where(
-                reader.project_id == project_id,
-                reader.task_id == task["id"],
-                reader.target_id == Annotation.target_id,
-                reader.user_id == user_id,
-            ),
+        assigned = and_(
+            reader.project_id == project_id,
+            reader.task_id == task["id"],
+            reader.target_id == Annotation.target_id,
+            reader.user_id == user_id,
         )
+        if split.correctors_of(task):
+            # Assigned correctors: only the item's see its readings.
+            condition = and_(condition, exists().where(assigned, reader.stage == split.CORRECTOR))
+        else:
+            condition = and_(condition, ~exists().where(assigned, reader.stage == split.READER))
     return condition
 
 

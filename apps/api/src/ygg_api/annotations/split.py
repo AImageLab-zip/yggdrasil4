@@ -20,6 +20,12 @@ rebalanced, and the work already started (an annotation of the reader's on the i
 reader. Changing the design, the readers, the overlap or the seed recomputes every item nobody
 started from scratch.
 
+**Correctors** (`split.correctors`, with the task's `correction` stage): the split also gives each
+item that many correctors, chosen the same way among the item's eligible annotators who do not
+read it, with loads of their own. Only they correct the item. A correction already started keeps
+its corrector, who is never made a reader of that item. Rows carry their stage (`reader` or
+`corrector`); an annotator is one or the other on an item, never both.
+
 Nothing triggers it: the queue, the write check and the split listing bring it up to date
 (`ensure`) when its fingerprint (the design, the pool and the live items) changed since the
 last time, under a transaction-level advisory lock.
@@ -29,13 +35,13 @@ import hashlib
 import json
 import math
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter
-from sqlalchemy import DateTime, ForeignKey, String, delete, func, select, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -56,10 +62,13 @@ from ygg_api.schema import ApiModel
 
 SPLIT_LEVELS = ("patient", "study", "series", "asset")
 DESIGNS = ("everyone", "balanced", "overlap", "site")
+READER = "reader"
+CORRECTOR = "corrector"
 
 
 class ItemAssignment(Base):
     __tablename__ = "item_assignments"
+    __table_args__ = (CheckConstraint("stage IN ('reader', 'corrector')", name="stage"),)
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
@@ -69,6 +78,8 @@ class ItemAssignment(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    stage: Mapped[str] = mapped_column(String(16), server_default=READER)
+    """`reader`, or `corrector` (the split's `correctors`)."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -98,6 +109,15 @@ def split_of(task: tasks.Json) -> dict[str, Any] | None:
     return split if split.get("design") in DESIGNS else None
 
 
+def correctors_of(task: tasks.Json) -> int:
+    """How many correctors the split gives each item of ``task``: 0 for none assigned (a task
+    without a split, without a correction stage, or a split without `correctors`)."""
+    split = split_of(task)
+    if split is None or not task.get("correction", False) or split.get("design") == "everyone":
+        return 0
+    return int(split.get("correctors", 0))
+
+
 # --- The computation (pure) -------------------------------------------------------------------
 
 
@@ -109,6 +129,8 @@ class Design:
     seed: int
     salt: str
     """The project and task IDs: two tasks or projects split the same items differently."""
+    correctors: int = 0
+    """Correctors per item (`split.correctors`); 0: none assigned."""
 
     def hash(self, *parts: object) -> int:
         raw = "|".join([self.salt, str(self.seed), *(str(part) for part in parts)]).encode()
@@ -123,20 +145,17 @@ def design_of(project_id: uuid.UUID, task: tasks.Json) -> Design:
         overlap=int(split.get("overlap", 0)),
         seed=int(split.get("seed", 0)),
         salt=f"{project_id}|{task['id']}",
+        correctors=correctors_of(task),
     )
 
 
-def compute(
+def _eligible_of(
     design: Design,
     items: Mapping[uuid.UUID, uuid.UUID | None],
     pool: Mapping[uuid.UUID, uuid.UUID | None],
-    existing: Mapping[uuid.UUID, Iterable[uuid.UUID]],
-    started: set[tuple[uuid.UUID, uuid.UUID]],
-) -> dict[uuid.UUID, set[uuid.UUID]]:
-    """The readers of each item: ``items`` and ``pool`` map IDs to sites, ``existing`` is the
-    stored split (the one to keep where it still fits), ``started`` the (item, reader) pairs
-    with the reader's annotation. Deterministic for the same arguments."""
-    order = sorted(items, key=lambda item: (design.hash(item), item))
+) -> Callable[[uuid.UUID], list[uuid.UUID]]:
+    """The annotators of ``pool`` an item may take, sorted: every one, or for `site` those of the
+    item's site (those of every site for a site none of them is scoped to)."""
     users = sorted(pool)
     unscoped = [user for user in users if pool[user] is None]
     by_site: dict[uuid.UUID, list[uuid.UUID]] = {}
@@ -151,23 +170,24 @@ def compute(
         site = items[item]
         return by_site.get(site, unscoped) if site is not None else unscoped
 
-    doubled = math.ceil(len(order) * design.overlap / 100)
+    return eligible
 
-    def need(index: int, item: uuid.UUID) -> int:
-        available = len(eligible(item))
-        match design.design:
-            case "everyone":
-                return available
-            case "overlap":
-                return min(2 if index < doubled else 1, available)
-        return min(design.readers, available)
 
-    # Whoever started an item reads it, assigned or not (work from before the split included).
+def _assign(
+    design: Design,
+    order: list[uuid.UUID],
+    users: list[uuid.UUID],
+    eligible: Callable[[uuid.UUID], list[uuid.UUID]],
+    need: Callable[[int, uuid.UUID], int],
+    existing: Mapping[uuid.UUID, Iterable[uuid.UUID]],
+    started: set[tuple[uuid.UUID, uuid.UUID]],
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Who takes each item of ``order``: ``need`` of its ``eligible`` annotators, keeping the
+    ``existing`` ones that still fit and whoever ``started`` it, balancing the loads."""
     started_by: dict[uuid.UUID, set[uuid.UUID]] = {}
     for item, user in started:
-        if item in items:
-            started_by.setdefault(item, set()).add(user)
-    readers: dict[uuid.UUID, set[uuid.UUID]] = {}
+        started_by.setdefault(item, set()).add(user)
+    chosen_by: dict[uuid.UUID, set[uuid.UUID]] = {}
     load = dict.fromkeys(users, 0)
     for item in order:
         allowed_here = set(eligible(item))
@@ -176,7 +196,7 @@ def compute(
             for user in existing.get(item, ())
             if (item, user) in started or user in allowed_here
         } | started_by.get(item, set())
-        readers[item] = kept
+        chosen_by[item] = kept
         for user in kept:
             if user in load:
                 load[user] += 1
@@ -184,9 +204,9 @@ def compute(
     def tie(item: uuid.UUID, user: uuid.UUID) -> tuple[int, int, uuid.UUID]:
         return (load[user], design.hash(item, user), user)
 
-    # Too many readers (fewer needed now): drop unstarted ones, the most loaded first.
+    # Too many (fewer needed now): drop unstarted ones, the most loaded first.
     for index, item in enumerate(order):
-        chosen = readers[item]
+        chosen = chosen_by[item]
         while len(chosen) > need(index, item):
             droppable = [user for user in chosen if (item, user) not in started and user in load]
             if not droppable:
@@ -197,7 +217,7 @@ def compute(
 
     # Too few: the least loaded eligible annotators.
     for index, item in enumerate(order):
-        chosen = readers[item]
+        chosen = chosen_by[item]
         while len(chosen) < need(index, item):
             free = [user for user in eligible(item) if user not in chosen]
             if not free:
@@ -206,12 +226,12 @@ def compute(
             chosen.add(user)
             load[user] += 1
 
-    # Balance: move unstarted items from a reader to an eligible one with two or more fewer.
+    # Balance: move unstarted items from one annotator to an eligible one with two or more fewer.
     moved = True
     while moved:
         moved = False
         for item in order:
-            chosen = readers[item]
+            chosen = chosen_by[item]
             for user in sorted(chosen, key=lambda u: (-load.get(u, 0), u)):
                 if (item, user) in started or user not in load:
                     continue
@@ -226,7 +246,83 @@ def compute(
                     load[other] += 1
                     moved = True
                     break
-    return readers
+    return chosen_by
+
+
+def compute(
+    design: Design,
+    items: Mapping[uuid.UUID, uuid.UUID | None],
+    pool: Mapping[uuid.UUID, uuid.UUID | None],
+    existing: Mapping[uuid.UUID, Iterable[uuid.UUID]],
+    started: set[tuple[uuid.UUID, uuid.UUID]],
+    barred: Set[tuple[uuid.UUID, uuid.UUID]] = frozenset(),
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The readers of each item: ``items`` and ``pool`` map IDs to sites, ``existing`` is the
+    stored split (the one to keep where it still fits), ``started`` the (item, reader) pairs
+    with the reader's annotation, ``barred`` the (item, annotator) pairs never to make readers
+    (a correction started). Deterministic for the same arguments."""
+    order = sorted(items, key=lambda item: (design.hash(item), item))
+    within = _eligible_of(design, items, pool)
+
+    def eligible(item: uuid.UUID) -> list[uuid.UUID]:
+        return [user for user in within(item) if (item, user) not in barred]
+
+    doubled = math.ceil(len(order) * design.overlap / 100)
+
+    def need(index: int, item: uuid.UUID) -> int:
+        available = len(eligible(item))
+        match design.design:
+            case "everyone":
+                return available
+            case "overlap":
+                return min(2 if index < doubled else 1, available)
+        return min(design.readers, available)
+
+    # Whoever started an item reads it, assigned or not (work from before the split included).
+    return _assign(
+        design,
+        order,
+        sorted(pool),
+        eligible,
+        need,
+        existing,
+        {(item, user) for item, user in started if item in items},
+    )
+
+
+def compute_correctors(
+    design: Design,
+    items: Mapping[uuid.UUID, uuid.UUID | None],
+    pool: Mapping[uuid.UUID, uuid.UUID | None],
+    readers: Mapping[uuid.UUID, set[uuid.UUID]],
+    existing: Mapping[uuid.UUID, Iterable[uuid.UUID]],
+    started: set[tuple[uuid.UUID, uuid.UUID]],
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The correctors of each item (``design.correctors`` of them; none when 0): its eligible
+    annotators who do not read it (``readers``, as ``compute`` gave them), balanced on loads of
+    their own. ``existing`` is the stored correctors, ``started`` the (item, corrector) pairs
+    with the corrector's correction, which keep it."""
+    if design.correctors <= 0:
+        return {}
+    order = sorted(items, key=lambda item: (design.hash("correct", item), item))
+    within = _eligible_of(design, items, pool)
+
+    def eligible(item: uuid.UUID) -> list[uuid.UUID]:
+        reads = readers.get(item, set())
+        return [user for user in within(item) if user not in reads]
+
+    def need(_index: int, item: uuid.UUID) -> int:
+        return min(design.correctors, len(eligible(item)))
+
+    return _assign(
+        design,
+        order,
+        sorted(pool),
+        eligible,
+        need,
+        existing,
+        {(item, user) for item, user in started if item in items},
+    )
 
 
 # --- Reading and storing ----------------------------------------------------------------------
@@ -291,28 +387,37 @@ async def ensure(db: AsyncSession, project: Project, task: tasks.Json) -> None:
         {"key": f"split|{project.id}|{task['id']}"},
     )
     design = design_of(project.id, task)
-    design_hash = _digest([split_of(task), design.readers])
+    # The readers' design: `correctors` changes no reader.
+    reading = {key: value for key, value in (split_of(task) or {}).items() if key != "correctors"}
+    design_hash = _digest([reading, design.readers])
     items = await _items(db, project, task)
     pool = await _pool(db, project, task)
-    fingerprint = _digest(
-        [
-            design_hash,
-            sorted(f"{user}|{site}" for user, site in pool.items()),
-            sorted(f"{item}|{site}" for item, site in items.items()),
-        ]
-    )
+    parts: list[object] = [
+        design_hash,
+        sorted(f"{user}|{site}" for user, site in pool.items()),
+        sorted(f"{item}|{site}" for item, site in items.items()),
+    ]
+    if design.correctors:
+        parts.append(["correctors", design.correctors])
+    fingerprint = _digest(parts)
     stored = await db.get(TaskSplit, (project.id, task["id"]))
     if stored is not None and stored.fingerprint == fingerprint:
         return
     rows = await db.execute(
-        select(ItemAssignment.target_id, ItemAssignment.user_id).where(
+        select(ItemAssignment.target_id, ItemAssignment.user_id, ItemAssignment.stage).where(
             ItemAssignment.project_id == project.id, ItemAssignment.task_id == task["id"]
         )
     )
     existing: dict[uuid.UUID, set[uuid.UUID]] = {}
-    for target, user in rows:
-        existing.setdefault(target, set()).add(user)
+    existing_correctors: dict[uuid.UUID, set[uuid.UUID]] = {}
+    stages: dict[tuple[uuid.UUID, uuid.UUID], str] = {}
+    for target, user, stage in rows:
+        (existing_correctors if stage == CORRECTOR else existing).setdefault(target, set()).add(
+            user
+        )
+        stages[(target, user)] = stage
     started = await _started(db, project, task["id"])
+    correcting = await _started(db, project, task["id"], corrections=True)
     kept = (
         existing
         if stored is not None and stored.design == design_hash
@@ -321,14 +426,16 @@ async def ensure(db: AsyncSession, project: Project, task: tasks.Json) -> None:
             for target, users in existing.items()
         }
     )
-    result = compute(design, items, pool, kept, started)
-    removed = [
-        (target, user)
-        for target, users in existing.items()
-        for user in users
-        if user not in result.get(target, set())
-    ]
-    for target, user in removed:
+    readers = compute(design, items, pool, kept, started, correcting)
+    correctors = compute_correctors(design, items, pool, readers, existing_correctors, correcting)
+    wanted: dict[tuple[uuid.UUID, uuid.UUID], str] = {}
+    for stage, chosen in ((CORRECTOR, correctors), (READER, readers)):
+        for target, users in chosen.items():
+            for user in users:
+                wanted[(target, user)] = stage
+    for (target, user), stage in stages.items():
+        if wanted.get((target, user)) == stage:
+            continue
         await db.execute(
             delete(ItemAssignment).where(
                 ItemAssignment.project_id == project.id,
@@ -337,13 +444,18 @@ async def ensure(db: AsyncSession, project: Project, task: tasks.Json) -> None:
                 ItemAssignment.user_id == user,
             )
         )
-    for target, users in result.items():
-        for user in users - existing.get(target, set()):
-            db.add(
-                ItemAssignment(
-                    project_id=project.id, task_id=task["id"], target_id=target, user_id=user
-                )
+    for (target, user), stage in wanted.items():
+        if stages.get((target, user)) == stage:
+            continue
+        db.add(
+            ItemAssignment(
+                project_id=project.id,
+                task_id=task["id"],
+                target_id=target,
+                user_id=user,
+                stage=stage,
             )
+        )
     if stored is None:
         db.add(
             TaskSplit(
@@ -370,8 +482,10 @@ async def ensure_all(db: AsyncSession, project: Project, document: tasks.Json | 
 
 
 async def _started(
-    db: AsyncSession, project: Project, task_id: str
+    db: AsyncSession, project: Project, task_id: str, *, corrections: bool = False
 ) -> set[tuple[uuid.UUID, uuid.UUID]]:
+    """The (item, member) pairs with the member's reading of the item, or with
+    ``corrections`` their correction of it."""
     rows = await db.execute(
         select(Annotation.target_id, Annotation.author_user_id)
         .where(
@@ -380,7 +494,7 @@ async def _started(
             Annotation.author_user_id.is_not(None),
             Annotation.deleted_at.is_(None),
             Annotation.consensus.is_(None),
-            Annotation.correction.is_(False),
+            Annotation.correction.is_(corrections),
             Annotation.reference.is_(False),
         )
         .distinct()
@@ -388,12 +502,14 @@ async def _started(
     return {(target, user) for target, user in rows if user is not None}
 
 
-async def is_reader(
-    db: AsyncSession, project: Project, task: tasks.Json, target_id: uuid.UUID, user_id: uuid.UUID
+async def _assigned(
+    db: AsyncSession,
+    project: Project,
+    task: tasks.Json,
+    target_id: uuid.UUID,
+    user_id: uuid.UUID,
+    stage: str,
 ) -> bool:
-    """Whether the split gives ``user_id`` the item ``target_id`` of ``task`` (brought up to date
-    first when it does not)."""
-
     async def stored() -> bool:
         return (
             await db.scalar(
@@ -402,6 +518,7 @@ async def is_reader(
                     ItemAssignment.task_id == task["id"],
                     ItemAssignment.target_id == target_id,
                     ItemAssignment.user_id == user_id,
+                    ItemAssignment.stage == stage,
                 )
             )
             is not None
@@ -413,15 +530,32 @@ async def is_reader(
     return await stored()
 
 
+async def is_reader(
+    db: AsyncSession, project: Project, task: tasks.Json, target_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    """Whether the split makes ``user_id`` a reader of the item ``target_id`` of ``task``
+    (brought up to date first when it does not)."""
+    return await _assigned(db, project, task, target_id, user_id, READER)
+
+
+async def is_corrector(
+    db: AsyncSession, project: Project, task: tasks.Json, target_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    """Whether the split makes ``user_id`` a corrector of the item ``target_id`` of ``task``
+    (brought up to date first when it does not)."""
+    return await _assigned(db, project, task, target_id, user_id, CORRECTOR)
+
+
 # --- Listing ----------------------------------------------------------------------------------
 
 
 class ReaderLoad(ApiModel):
     user_id: uuid.UUID
     items: int
-    """Items the split gives the reader."""
+    """Items the split gives the reader (or corrector)."""
     done: int
-    """Of those, the items with the reader's submitted annotation."""
+    """Of those, the items with the reader's submitted annotation (the corrector's submitted
+    correction)."""
 
 
 class TaskSplitOut(ApiModel):
@@ -430,6 +564,8 @@ class TaskSplitOut(ApiModel):
     items: int
     """Items of the task with at least one reader."""
     readers: list[ReaderLoad]
+    correctors: list[ReaderLoad]
+    """With the split's `correctors`: the items each corrector corrects."""
 
 
 class Splits(ApiModel):
@@ -438,6 +574,50 @@ class Splits(ApiModel):
 
 
 router = APIRouter(prefix="/projects/{project_id}/splits", tags=["annotations"])
+
+
+async def _loads(
+    db: AsyncSession, project: Project, task: tasks.Json, stage: str
+) -> tuple[list[ReaderLoad], set[uuid.UUID]]:
+    """Per annotator of ``stage``: the items the split gives them and how many they finished;
+    and the items with one."""
+    loads: dict[uuid.UUID, int] = {}
+    targets: set[uuid.UUID] = set()
+    for target, user in await db.execute(
+        select(ItemAssignment.target_id, ItemAssignment.user_id).where(
+            ItemAssignment.project_id == project.id,
+            ItemAssignment.task_id == task["id"],
+            ItemAssignment.stage == stage,
+        )
+    ):
+        loads[user] = loads.get(user, 0) + 1
+        targets.add(target)
+    done_rows = await db.execute(
+        select(ItemAssignment.user_id, func.count(func.distinct(Annotation.target_id)))
+        .join(
+            Annotation,
+            (Annotation.project_id == ItemAssignment.project_id)
+            & (Annotation.task_id == ItemAssignment.task_id)
+            & (Annotation.target_id == ItemAssignment.target_id)
+            & (Annotation.author_user_id == ItemAssignment.user_id),
+        )
+        .where(
+            ItemAssignment.project_id == project.id,
+            ItemAssignment.task_id == task["id"],
+            ItemAssignment.stage == stage,
+            Annotation.deleted_at.is_(None),
+            Annotation.consensus.is_(None),
+            Annotation.correction.is_(stage == CORRECTOR),
+            Annotation.reference.is_(False),
+            Annotation.status == AnnotationStatus.SUBMITTED,
+        )
+        .group_by(ItemAssignment.user_id)
+    )
+    done = {user: int(count) for user, count in done_rows}
+    return [
+        ReaderLoad(user_id=user, items=count, done=done.get(user, 0))
+        for user, count in sorted(loads.items(), key=lambda kv: str(kv[0]))
+    ], targets
 
 
 @router.get("")
@@ -453,44 +633,11 @@ async def list_splits(
     for task in tasks.tasks_of(document).values():
         if split_of(task) is None:
             continue
-        loads: dict[uuid.UUID, int] = {}
-        targets: set[uuid.UUID] = set()
-        for target, user in await db.execute(
-            select(ItemAssignment.target_id, ItemAssignment.user_id).where(
-                ItemAssignment.project_id == project.id, ItemAssignment.task_id == task["id"]
-            )
-        ):
-            loads[user] = loads.get(user, 0) + 1
-            targets.add(target)
-        done_rows = await db.execute(
-            select(ItemAssignment.user_id, func.count(func.distinct(Annotation.target_id)))
-            .join(
-                Annotation,
-                (Annotation.project_id == ItemAssignment.project_id)
-                & (Annotation.task_id == ItemAssignment.task_id)
-                & (Annotation.target_id == ItemAssignment.target_id)
-                & (Annotation.author_user_id == ItemAssignment.user_id),
-            )
-            .where(
-                ItemAssignment.project_id == project.id,
-                ItemAssignment.task_id == task["id"],
-                Annotation.deleted_at.is_(None),
-                Annotation.consensus.is_(None),
-                Annotation.correction.is_(False),
-                Annotation.reference.is_(False),
-                Annotation.status == AnnotationStatus.SUBMITTED,
-            )
-            .group_by(ItemAssignment.user_id)
-        )
-        done = {user: int(count) for user, count in done_rows}
+        readers, targets = await _loads(db, project, task, READER)
+        correctors = (await _loads(db, project, task, CORRECTOR))[0] if correctors_of(task) else []
         result.append(
             TaskSplitOut(
-                task=task["id"],
-                items=len(targets),
-                readers=[
-                    ReaderLoad(user_id=user, items=count, done=done.get(user, 0))
-                    for user, count in sorted(loads.items(), key=lambda kv: str(kv[0]))
-                ],
+                task=task["id"], items=len(targets), readers=readers, correctors=correctors
             )
         )
     return Splits(items=result)

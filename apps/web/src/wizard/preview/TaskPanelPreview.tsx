@@ -1,7 +1,8 @@
 /**
  * The task panel a draft manifest generates (spec §11, §12), as the wizard previews it: a section
  * per level, series and image ones per modality entry, form tasks answerable (the answers are not
- * kept), drawn tasks with their labels and key, guideline cards.
+ * kept), drawn tasks with their labels and key, a correction stage's list of the readers'
+ * annotations, guideline cards.
  */
 import { shapeKind } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
@@ -9,6 +10,7 @@ import { Badge } from "@yggdrasil/ui";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { MODE_KEYS, TOOL_KEYS } from "../../annotate/keys.ts";
+import { CorrectionPreview } from "../../annotate/Proposals.tsx";
 import type { FieldContext } from "../../fields/check.ts";
 import { FieldRenderer } from "../../fields/FieldRenderer.tsx";
 import { GuidelineCards, guidelineItems } from "../../guides/GuidelineCards.tsx";
@@ -198,6 +200,11 @@ export function TaskPanelPreview({
                     registry={registry}
                     context={context}
                     density="compact"
+                  />
+                )}
+                {task.correction === true && (
+                  <CorrectionPreview
+                    readers={task.split?.design === "overlap" ? 1 : Math.min(task.readers ?? 1, 20)}
                   />
                 )}
                 <GuidelineCards

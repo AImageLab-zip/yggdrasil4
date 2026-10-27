@@ -31,6 +31,10 @@ const messages = defineMessages({
     id: "proposals.correctHelp",
     defaultMessage: "Start from one and correct it; kept unchanged, your annotation confirms it.",
   },
+  previewNote: {
+    id: "proposals.previewNote",
+    defaultMessage: "Correctors see the readers' annotations here once every reader submitted.",
+  },
   adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
   show: { id: "proposals.show", defaultMessage: "Show in the view" },
   taken: { id: "proposals.taken", defaultMessage: "Taken over as one of your shapes." },
@@ -214,6 +218,36 @@ export function Proposals({
             </li>
           );
         })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The wizard's preview of a correction stage (spec §11): the card list a corrector finds under the
+ * task, with one placeholder per reader, nothing to take over.
+ */
+export function CorrectionPreview({ readers }: { readers: number }) {
+  const intl = useIntl();
+  return (
+    <section className="flex flex-col gap-1.5" data-guide="corrections-preview">
+      <h4 className="flex items-center gap-1 text-xs font-semibold">
+        <PencilLine aria-hidden className="size-3.5" />
+        <FormattedMessage {...messages.correctTitle} />
+      </h4>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.previewNote} />
+      </p>
+      <ul className="flex flex-col gap-2">
+        {Array.from({ length: readers }, (_, index) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: placeholders, one per reader
+            key={index}
+            className="rounded-control border border-line p-2 text-sm"
+          >
+            {intl.formatMessage(readerLabel, { n: index + 1 })}
+          </li>
+        ))}
       </ul>
     </section>
   );

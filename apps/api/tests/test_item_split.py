@@ -10,14 +10,23 @@ from test_data import _bucket_configured, data  # noqa: F401 (fixtures)
 from test_multi_annotator import publish_v3
 from test_projects import problem_type
 
-from ygg_api.annotations.split import Design, compute
+from ygg_api.annotations.split import Design, compute, compute_correctors
 
 SITE_A = uuid.uuid7()
 SITE_B = uuid.uuid7()
 
 
-def design(name: str, readers: int = 1, overlap: int = 0, seed: int = 0) -> Design:
-    return Design(design=name, readers=readers, overlap=overlap, seed=seed, salt="project|task")
+def design(
+    name: str, readers: int = 1, overlap: int = 0, seed: int = 0, correctors: int = 0
+) -> Design:
+    return Design(
+        design=name,
+        readers=readers,
+        overlap=overlap,
+        seed=seed,
+        salt="project|task",
+        correctors=correctors,
+    )
 
 
 def loads(split: dict[uuid.UUID, set[uuid.UUID]]) -> Counter[uuid.UUID]:
@@ -93,6 +102,33 @@ def test_new_items_join_and_annotators_come_and_go() -> None:
     assert all(len(users) >= 1 for users in left.values())
 
 
+def test_correctors_are_assigned_among_the_items_non_readers() -> None:
+    found = items(12)
+    pool = dict.fromkeys([uuid.uuid7() for _ in range(4)])
+    plan = design("balanced", readers=2, correctors=1)
+    readers = compute(plan, found, pool, {}, set())
+    correctors = compute_correctors(plan, found, pool, readers, {}, set())
+    assert all(len(users) == 1 and not users & readers[item] for item, users in correctors.items())
+    assert sorted(loads(correctors).values()) == [3, 3, 3, 3]
+    assert compute_correctors(plan, found, pool, readers, {}, set()) == correctors
+    # None asked: none assigned. More than there are non-readers: all of them.
+    assert compute_correctors(design("balanced", 2), found, pool, readers, {}, set()) == {}
+    many = design("balanced", readers=2, correctors=5)
+    assert all(
+        len(users) == 2
+        for users in compute_correctors(many, found, pool, readers, {}, set()).values()
+    )
+
+    # A correction started keeps its corrector, who is never made a reader of that item.
+    item = next(iter(found))
+    outsider = next(user for user in pool if user not in readers[item] | correctors[item])
+    started = {(item, outsider)}
+    again = compute(plan, found, pool, {}, set(), started)
+    assert outsider not in again[item]
+    kept = compute_correctors(plan, found, pool, again, {}, started)
+    assert outsider in kept[item]
+
+
 # --- On a project ------------------------------------------------------------------------------
 
 
@@ -163,3 +199,61 @@ async def test_a_split_task_offers_each_item_to_its_readers(lab: Lab) -> None:  
     final = (await lab.admin.get(f"{lab.url}/splits")).json()["items"][0]
     assert final["items"] == 5
     assert late not in await queued(lab, lab.annotator.http, "finding")
+
+
+async def test_assigned_correctors_alone_correct_an_item(lab: Lab) -> None:  # noqa: F811
+    await publish_v3(
+        lab,
+        readers=1,
+        correction=True,
+        assignment="assigned",
+        split={"design": "balanced", "correctors": 1},
+    )
+    members = [lab.annotator, lab.other, lab.third]
+    put = await lab.admin.put(
+        f"{lab.url}/assignments/finding", json={"userIds": [str(m.id) for m in members]}
+    )
+    assert put.status_code == 200, put.text
+    series = (await lab.tree()).series[0]
+    splits = (await lab.admin.get(f"{lab.url}/splits")).json()["items"]
+    [finding] = splits
+    assert [load["items"] for load in finding["readers"]] == [1]
+    assert [load["items"] for load in finding["correctors"]] == [1]
+    reader = next(m for m in members if str(m.id) == finding["readers"][0]["userId"])
+    corrector = next(m for m in members if str(m.id) == finding["correctors"][0]["userId"])
+    [outsider] = [m for m in members if m is not reader and m is not corrector]
+
+    reading = await lab.annotate(
+        reader.http, "finding", "series", series, version=3, status="submitted"
+    )
+    derived = {"method": "manual", "derivedFrom": [reading["id"]]}
+    params = {"targetId": series}
+    # The outsider is no corrector of the item: offered nothing, shown nothing, refused.
+    assert series not in await queued(lab, outsider.http, "finding")
+    seen = await outsider.http.get(f"{lab.url}/annotations", params=params)
+    assert seen.json()["items"] == []
+    refused = await lab.create(
+        outsider.http, "finding", "series", series, version=3, provenance=derived
+    )
+    assert (refused.status_code, problem_type(refused)) == (403, "not-a-corrector")
+
+    assert series in await queued(lab, corrector.http, "finding")
+    seen = await corrector.http.get(f"{lab.url}/annotations", params=params)
+    assert {item["id"] for item in seen.json()["items"]} == {reading["id"]}
+    made = await lab.create(
+        corrector.http,
+        "finding",
+        "series",
+        series,
+        version=3,
+        status="submitted",
+        provenance=derived,
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["correction"] is True
+    assert series not in await queued(lab, corrector.http, "finding")
+    progress = (await lab.admin.get(f"{lab.url}/annotations/progress")).json()
+    task = next(task for task in progress["tasks"] if task["task"] == "finding")
+    assert task["completed"] == 1
+    after = (await lab.admin.get(f"{lab.url}/splits")).json()["items"][0]
+    assert after["correctors"] == [{"userId": str(corrector.id), "items": 1, "done": 1}]

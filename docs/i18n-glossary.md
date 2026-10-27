@@ -17,6 +17,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | confidence (self-rated) | sicurezza | how sure a reader is of an answer; not *confidenza* |
 | consensus | consenso | |
 | correction, correction stage | correzione, fase di correzione | the task's second stage (spec §6) |
+| corrector | correttore | an annotator who corrects an item's readings (spec §6) |
 | de-identify, de-identification | de-identificare, de-identificazione | not *anonimizzare* |
 | device, trusted device | dispositivo, dispositivo attendibile | |
 | draft, device draft | bozza, bozza sul dispositivo | |
