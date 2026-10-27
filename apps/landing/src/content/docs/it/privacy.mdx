@@ -6,6 +6,7 @@ description: Informativa sulla privacy di questo servizio Yggdrasil e di questo 
 import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../../components/OperatorEmail.astro";
 import {
+  demoAccountRetentionIt as demoAccountRetention,
   operatorIt as operator,
   privacyIt as privacy,
   privacyInForceIt as privacyInForce,
@@ -68,6 +69,7 @@ Nessuna decisione che ti riguarda è presa con mezzi automatizzati. Il gestore n
 | Dati dei progetti | Finché gli amministratori del progetto non li eliminano, oppure finché il progetto termina e il gestore li elimina. L'eliminazione di un progetto distrugge le sue chiavi sul server, quindi i suoi dati non possono più essere letti. |
 | Elementi eliminati (pazienti, studi, serie, file, annotazioni) | Le loro righe cifrate restano come marcatori per **90 giorni** dopo l'eliminazione, affinché le app dei membri ne vengano a conoscenza, e poi sono rimosse. |
 | Il tuo account | Finché sei membro di un progetto o hai un invito in sospeso, poi {privacy.accountRetention}. |
+| Un account demo (creato tramite la registrazione demo) | {demoAccountRetention} |
 | Sessioni | Una sessione termina dopo 14 giorni di inutilizzo, oppure quando esci o la revochi; le sessioni terminate sono rimosse 30 giorni dopo. |
 | Codici di accesso | 10 minuti, o fino al loro utilizzo. |
 | Richieste di progetto | Finché sono in sospeso; le richieste approvate e respinte sono rimosse **365 giorni** dopo la decisione. |

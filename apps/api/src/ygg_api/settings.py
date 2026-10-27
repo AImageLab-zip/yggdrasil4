@@ -74,7 +74,13 @@ class _SecretFiles(PydanticBaseSettingsSource):
 
 # Retention periods: unset takes the default, but an empty value means "keep for good",
 # unlike every other setting, where an empty variable counts as unset.
-RETENTION_SETTINGS = ("tombstone_retention_days", "project_request_retention_days")
+RETENTION_SETTINGS = (
+    "tombstone_retention_days",
+    "project_request_retention_days",
+    "demo_account_retention_days",
+)
+DEMO_ACCOUNT_RETENTION_MIN = 30
+"""The shortest period idle demo accounts may be kept, when their deletion is on."""
 
 
 class _RetentionOff(PydanticBaseSettingsSource):
@@ -195,8 +201,9 @@ class Settings(BaseSettings):
     )
 
     # --- Retention ------------------------------------------------------------------------
-    # Defaults by the owner's decision. `0`, or the variable set to an empty value
-    # (`_RetentionOff`), keeps everything for good: both read as None.
+    # Tombstones and requests: defaults by the owner's decision; idle demo accounts: kept unless
+    # set. `0`, or the variable set to an empty value (`_RetentionOff`), keeps everything for
+    # good: both read as None.
     tombstone_retention_days: int | None = Field(
         90,
         ge=0,
@@ -211,6 +218,15 @@ class Settings(BaseSettings):
         description="Days approved and declined project requests (the requester's name, "
         "institution and email) are kept after the decision (365 by default). 0 or an empty "
         "value: kept for good.",
+    )
+    demo_account_retention_days: int | None = Field(
+        None,
+        ge=0,
+        description="Days a demo account (one that signed up on its own) is kept after its last "
+        "sign-in or session, when it is a member of no project (an invitation counts), has no "
+        "join request waiting and is not suspended; then the daily sweep deletes it, audited "
+        "(`user.purge`). Standard accounts are never deleted. Unset, 0 or an empty value (the "
+        "default): demo accounts are kept for good. At least 30 when set.",
     )
 
     # --- Processors -----------------------------------------------------------------------
@@ -593,6 +609,15 @@ class Settings(BaseSettings):
         if value is not None and info.field_name == "tombstone_retention_days" and value < 2:
             # The sync horizon is one day inside the period.
             raise ValueError("YGG_TOMBSTONE_RETENTION_DAYS must be 0 (keep) or at least 2.")
+        if (
+            value is not None
+            and info.field_name == "demo_account_retention_days"
+            and value < DEMO_ACCOUNT_RETENTION_MIN
+        ):
+            raise ValueError(
+                "YGG_DEMO_ACCOUNT_RETENTION_DAYS must be 0 (keep) or at least "
+                f"{DEMO_ACCOUNT_RETENTION_MIN}."
+            )
         return value
 
     @field_validator("open_projects_key", mode="after")

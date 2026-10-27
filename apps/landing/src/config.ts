@@ -17,6 +17,9 @@
  *   (spec §16). The landing page's hero names it; unset, it names no institution.
  * - `YGG_PUBLIC_SIGN_UP`: the API's setting of the same name. True, the hero offers "Try the demo",
  *   which opens the web app's `/sign-up` route; unset, it does not.
+ * - `YGG_DEMO_ACCOUNT_RETENTION_DAYS`: the API's setting of the same name, for the privacy notice.
+ *   A number of days (at least 30), idle demo accounts are deleted after it; unset, 0 or empty,
+ *   they are kept as other accounts are.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
  *   with a "DRAFT, pending review" banner; set, every operator setting is required.
  * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's
@@ -47,6 +50,30 @@ export const requestUrl = `${appUrl}/request`;
 export const signUpUrl = /^(true|1|yes|on)$/i.test(process.env.YGG_PUBLIC_SIGN_UP?.trim() ?? "")
   ? `${appUrl}/sign-up`
   : undefined;
+
+/** Days idle demo accounts are kept, when the API deletes them (spec §9); else undefined. */
+export const demoAccountRetentionDays = ((): number | undefined => {
+  const value = process.env.YGG_DEMO_ACCOUNT_RETENTION_DAYS?.trim() ?? "";
+  if (value === "" || value === "0") return undefined;
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 30) {
+    throw new Error(
+      `YGG_DEMO_ACCOUNT_RETENTION_DAYS: "${value}" is not 0 or a number of days >= 30`,
+    );
+  }
+  return days;
+})();
+
+/** The privacy notice's retention line for demo accounts, in English and in Italian. */
+export const demoAccountRetention =
+  demoAccountRetentionDays === undefined
+    ? "As for any account (above)."
+    : `While you are a member of a project, have a pending invitation or a request to join waiting; otherwise deleted ${demoAccountRetentionDays} days after your last sign-in or use, with your sessions, passkeys and keys.`;
+
+export const demoAccountRetentionIt =
+  demoAccountRetentionDays === undefined
+    ? "Come per ogni account (sopra)."
+    : `Finché sei membro di un progetto, hai un invito in sospeso o una richiesta di partecipazione in attesa; altrimenti è eliminato ${demoAccountRetentionDays} giorni dopo l'ultimo accesso o utilizzo, con le tue sessioni, passkey e chiavi.`;
 
 /** A file or directory of the repository, on the source host, at the default branch. */
 export const sourceFile = (path: string): string =>

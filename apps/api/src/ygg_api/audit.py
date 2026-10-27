@@ -179,6 +179,8 @@ class AuditAction(StrEnum):
     USER_SESSIONS_REVOKE = "user.sessions-revoke"
     """A superadmin ended every session of an account without suspending it."""
     USER_PASSKEY_REMOVE = "user.passkey-remove"
+    USER_PURGE = "user.purge"
+    """The retention sweep deleted an idle demo account (instance chain, no actor)."""
     """A superadmin removed one of an account's passkeys, alone or with an identity reset."""
     PROJECT_REQUEST_APPROVE = "project-request.approve"
     PROJECT_REQUEST_DECLINE = "project-request.decline"

@@ -5,7 +5,7 @@ description: Privacy notice of this Yggdrasil service and of this website.
 
 import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../components/OperatorEmail.astro";
-import { operator, privacy, privacyInForce } from "../../config.ts";
+import { demoAccountRetention, operator, privacy, privacyInForce } from "../../config.ts";
 
 {!privacyInForce && (
   <Aside type="caution" title="DRAFT, pending review">
@@ -59,6 +59,7 @@ No decision about you is made by automated means. The operator does not sell dat
 | Project data | Until the project's admins delete it, or the project ends and the operator deletes it. Deleting a project destroys its keys on the server, so its data cannot be read again. |
 | Deleted items (patients, studies, series, files, annotations) | Their encrypted rows stay as markers for **90 days** after the deletion, so members' apps learn of it, then are removed. |
 | Your account | While you are a member of a project or have a pending invitation, then {privacy.accountRetention}. |
+| A demo account (created through the demo sign-up) | {demoAccountRetention} |
 | Sessions | A session ends after 14 days without use, or when you sign out or revoke it; ended sessions are removed 30 days later. |
 | Sign-in codes | 10 minutes, or until used. |
 | Project requests | While pending; approved and declined requests are removed **365 days** after the decision. |

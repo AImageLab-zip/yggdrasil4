@@ -113,7 +113,7 @@ These are known and accepted, and users are told (arch §16, YGG1 §14.4). The r
 - **Authorization sweep** over every operation and caller, and the `Origin` sweep (above).
 - **Request size limit** (`YGG_MAX_REQUEST_BYTES`, 16 MiB) and `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` on every API answer, independent of the reverse proxy.
 - **Key slot changes are compare-and-swap** (`PUT /v1/me/keys` with `previous`): two tabs changing slots at once can no longer drop one change silently.
-- **Retention**: tombstoned rows (with their encrypted metadata) and handled project requests can be deleted after a configurable period; clients that synced before the horizon start over (`sync-expired`).
+- **Retention**: tombstoned rows (with their encrypted metadata) and handled project requests can be deleted after a configurable period; clients that synced before the horizon start over (`sync-expired`). Idle demo accounts can be too (off by default): only `demo` accounts that are in no project, each deletion audited.
 - **The server's log replay is cached** per process and checked against the stored head, so appends no longer replay the whole log.
 - **Dependency audits and a secrets scan** of the whole history run in CI (workflow `security`).
 

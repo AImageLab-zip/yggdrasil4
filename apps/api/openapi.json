@@ -2706,6 +2706,7 @@
           "user.reinstate",
           "user.sessions-revoke",
           "user.passkey-remove",
+          "user.purge",
           "project-request.approve",
           "project-request.decline",
           "project-request.ask",
