@@ -23,13 +23,14 @@ import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
-import { correctable, Proposals, processorProposals } from "./Proposals.tsx";
+import { correctable, jobFrames, Proposals, processorProposals } from "./Proposals.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
 import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
 import { SmartSegment } from "./SmartSegment.tsx";
 import {
   type AnnotationSession,
   editable,
+  frameKey,
   type SlotState,
   slotKey,
   withdrawable,
@@ -771,6 +772,22 @@ export function AnnotateSection({
                   )}
                   text={(name) => (typeof name === "string" ? name : "…")}
                   {...(isFramed(task) && {
+                    // A propagation's other frames the reader has no mask of yet: its masks
+                    // there start theirs (never one they have).
+                    jobFrames: (proposal: OpenedAnnotation) =>
+                      jobFrames(annotations, proposal).flatMap((item) => {
+                        const at = item.row.frame ?? 0;
+                        const frameSlot = frameKey(task.id, section.target.id, at);
+                        const state = slots.get(frameSlot);
+                        const held = labelmaps.store.state(frameSlot);
+                        return state &&
+                          state.value === undefined &&
+                          editable(state) &&
+                          !held?.dirty &&
+                          !held?.saving
+                          ? [{ frame: at, key: frameSlot, proposal: item }]
+                          : [];
+                      }),
                     frame: section.frames?.get(task.id) ?? null,
                     // Frames with a mask: saved, or strokes not saved yet.
                     frames: framesOf(task)

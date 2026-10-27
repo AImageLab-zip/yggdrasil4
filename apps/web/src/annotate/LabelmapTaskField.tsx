@@ -164,6 +164,10 @@ const copiedFrame = defineMessage<{ frame: number }>({
   id: "labelmap.undo.copyFrame",
   defaultMessage: "Copy the mask of frame {frame}",
 });
+const startFramesMessage = defineMessage<{ count: number }>({
+  id: "labelmap.startFrames",
+  defaultMessage: "Start from this job's masks on {count, plural, one {# frame} other {# frames}}",
+});
 const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
   defaultMessage: "Show the proposal of {name}",
@@ -205,6 +209,18 @@ export interface LabelmapTaskFieldProps {
   frame?: number | null;
   /** With `frame`: the frames the reader has masks of, with their slot keys, in order. */
   frames?: readonly { readonly frame: number; readonly key: string }[];
+  /**
+   * With `frame`: a processor proposal's job's masks on the frames the reader has none of yet
+   * (a propagation), each with the slot it would start.
+   */
+  jobFrames?: (proposal: OpenedAnnotation) => readonly JobFrame[];
+}
+
+/** A propagation's mask on a frame, and the reader's slot of that frame it would start. */
+export interface JobFrame {
+  readonly frame: number;
+  readonly key: string;
+  readonly proposal: OpenedAnnotation;
 }
 
 export function LabelmapTaskField({
@@ -225,6 +241,7 @@ export function LabelmapTaskField({
   text,
   frame,
   frames = [],
+  jobFrames,
 }: LabelmapTaskFieldProps) {
   const intl = useIntl();
   const { media } = useAnnotationServices();
@@ -270,6 +287,19 @@ export function LabelmapTaskField({
       ? frames.filter((item) => item.frame < frame).at(-1)
       : undefined;
   const [copying, setCopying] = useState(false);
+  // Frames of a propagation being started, one after the other.
+  const [startingFrames, setStartingFrames] = useState(false);
+  const startFrames = async (items: readonly JobFrame[]) => {
+    setStartError(null);
+    setStartingFrames(true);
+    try {
+      for (const item of items) await labelmaps.start(item.key, item.proposal);
+    } catch (error: unknown) {
+      setStartError(errorMessage(intl, error));
+    } finally {
+      setStartingFrames(false);
+    }
+  };
   /** A body's segments with the task's colours and names. */
   const segmentsOf = (body: object | undefined) =>
     body === undefined
@@ -656,6 +686,9 @@ export function LabelmapTaskField({
           const actor = proposal.row.provenance.actor;
           const name =
             actor.kind === "processor" ? proposer(proposal) : intl.formatMessage(messages.reader);
+          // A propagation: its masks start the reader's on every frame they have none of, at
+          // once, when that is more than the frame on screen.
+          const others = canPaint && jobFrames ? jobFrames(proposal) : [];
           return (
             <>
               <ToggleButton
@@ -680,6 +713,15 @@ export function LabelmapTaskField({
                   data-guide="labelmap-proposal-edit"
                 >
                   {intl.formatMessage(messages.edit)}
+                </Button>
+              )}
+              {others.some((item) => item.key !== slotKey) && (
+                <Button
+                  onPress={() => void startFrames(others)}
+                  isDisabled={startingFrames}
+                  data-guide="labelmap-proposal-frames"
+                >
+                  {intl.formatMessage(startFramesMessage, { count: others.length })}
                 </Button>
               )}
             </>

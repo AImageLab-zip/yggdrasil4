@@ -91,6 +91,32 @@ export function processorProposals(
 }
 
 /**
+ * A video frame proposal's companions: the masks the same job (one propagation) wrote of the
+ * same task and target, one per frame (the newest, should a job have written two), readable
+ * ones only, in frame order. `proposal` itself is among them.
+ */
+export function jobFrames(
+  annotations: readonly OpenedAnnotation[],
+  proposal: OpenedAnnotation,
+): OpenedAnnotation[] {
+  const { row } = proposal;
+  const job = row.provenance.job;
+  if (row.provenance.actor.kind !== "processor" || !job || typeof row.frame !== "number") {
+    return [];
+  }
+  const byFrame = new Map<number, OpenedAnnotation>();
+  for (const item of processorProposals(annotations, row.task.split("@")[0] ?? "", row.target.id)) {
+    const frame = item.row.frame;
+    if (item.row.provenance.job !== job || typeof frame !== "number") continue;
+    if (item.body === undefined) continue;
+    const held = byFrame.get(frame);
+    // UUIDv7: the later ID is the later annotation.
+    if (!held || held.row.id < item.row.id) byFrame.set(frame, item);
+  }
+  return [...byFrame].sort(([a], [b]) => a - b).map(([, item]) => item);
+}
+
+/**
  * The readers' submitted annotations of `task` on `targetId` that `userId` corrects (spec §6):
  * none unless the task has a correction stage, the reader holds no reading of their own there
  * (readers read, the others correct) and every reader the task asks for has submitted. The

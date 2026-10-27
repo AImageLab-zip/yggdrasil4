@@ -492,6 +492,19 @@ export function TaskPanel({
     );
     return [...answers, ...labelmaps.store.keptFrames()];
   }, [drafts.data, labelmaps.store, maskVersion]);
+  // Frames processors wrote masks of (a propagation): each has a slot, so the reader can start
+  // their masks there from them all at once.
+  const proposedFrames = useMemo(
+    (): FrameRef[] =>
+      (annotations.data ?? []).flatMap(({ row }) =>
+        row.deletedAt === null &&
+        row.provenance.actor.kind === "processor" &&
+        typeof row.frame === "number"
+          ? [{ taskId: row.task.split("@")[0] ?? "", targetId: row.target.id, frame: row.frame }]
+          : [],
+      ),
+    [annotations.data],
+  );
   const slotInfos = useMemo(() => {
     if (!manifest) return [];
     const isShape = (task: Task) => shapeTasks.has(task.id);
@@ -499,11 +512,27 @@ export function TaskPanel({
       maskTasks.has(task.id) ? labelmapSelector(task, frame) : undefined;
     return [
       ...slotsOf(manifest, sections, isShape, selectorOf),
-      ...frameSlotsOf(manifest, sections, [...mine.frameRefs, ...keptFrames], selectorOf),
+      ...frameSlotsOf(
+        manifest,
+        sections,
+        [...mine.frameRefs, ...keptFrames, ...proposedFrames],
+        selectorOf,
+      ),
       ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data?.answers ?? []),
       ...regionSlotsOf(manifest, parents, (task) => isRegionField(task, registry)),
     ];
-  }, [manifest, sections, shapeTasks, maskTasks, mine, keptFrames, drafts.data, parents, registry]);
+  }, [
+    manifest,
+    sections,
+    shapeTasks,
+    maskTasks,
+    mine,
+    keptFrames,
+    proposedFrames,
+    drafts.data,
+    parents,
+    registry,
+  ]);
 
   // Offline, an item not opened before is answered from its device drafts alone: the
   // list comes when the connection is back, and a reading saved meanwhile elsewhere meets the

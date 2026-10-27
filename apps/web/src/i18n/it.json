@@ -1503,6 +1503,7 @@
   "labelmap.size": "Diametro del pennello",
   "labelmap.sizePixels": "Questa immagine non ha una spaziatura dei pixel, quindi il diametro del pennello è in pixel.",
   "labelmap.sizeUnknown": "La dimensione di questa immagine non è nota, quindi le sue maschere non possono essere mostrate.",
+  "labelmap.startFrames": "Parti dalle maschere di questo job su {count, plural, one {# fotogramma} other {# fotogrammi}}",
   "labelmap.summary.empty": "Ancora nessuna maschera.",
   "labelmap.summary.none": "Nulla di segmentato.",
   "labelmap.summary.unknown": "Etichetta sconosciuta",

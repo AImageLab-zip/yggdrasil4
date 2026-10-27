@@ -11,7 +11,7 @@ key, signed by the registered processor, uploaded and posted as results. The pla
                   "asset": "<base64 bytes>"}]}
 
 The asset, when an output has one, is uploaded for the output's target; ``"$asset"`` anywhere in
-the payload stands for its ID.
+the payload stands for its ID. An output naming ``"frame"`` is a mask of that video frame.
 """
 
 from __future__ import annotations
@@ -52,5 +52,6 @@ def propose(job: Job) -> None:
             payload["body"],
             selector=payload.get("selector"),
             assets=[asset] if asset else [],
+            frame=planned.get("frame"),
         )
     job.log(f"{len(plan['outputs'])} planned outputs", progress=1.0)

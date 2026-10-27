@@ -1503,6 +1503,7 @@
   "labelmap.size": "Brush diameter",
   "labelmap.sizePixels": "This image has no pixel spacing, so the brush diameter is in pixels.",
   "labelmap.sizeUnknown": "This image's size is not known, so its masks cannot be shown.",
+  "labelmap.startFrames": "Start from this job's masks on {count, plural, one {# frame} other {# frames}}",
   "labelmap.summary.empty": "No mask yet.",
   "labelmap.summary.none": "Nothing segmented.",
   "labelmap.summary.unknown": "Unknown label",

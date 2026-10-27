@@ -85,6 +85,8 @@ interface PlannedOutput {
   readonly payload: unknown;
   /** The asset's plaintext, base64, uploaded for `target`. */
   readonly asset?: string;
+  /** The video frame of a mask of one. */
+  readonly frame?: number;
 }
 
 /** `identity` as an SDK keys file (`ygg-processor keygen`'s format). */
@@ -750,6 +752,38 @@ export class FreshProject {
     ]);
     if (!written?.assetId) throw new Error("the processor wrote no asset");
     return { annotationId: written.annotationId, assetId: written.assetId };
+  }
+
+  /**
+   * A propagation: masks `frames` of `task` on video asset `video` of `seriesId`, one per frame,
+   * written by one job of the registered processor as `propose` writes.
+   */
+  async proposeFrames(
+    file: string,
+    task: string,
+    seriesId: string,
+    video: string,
+    frames: readonly {
+      readonly frame: number;
+      readonly plaintext: Uint8Array;
+      readonly segments: readonly { readonly value: number; readonly label: string }[];
+    }[],
+  ): Promise<void> {
+    const output = this.outputFor(task, "ygg.segmentation.labelmap@1");
+    await this.runPlan(
+      file,
+      seriesId,
+      frames.map(({ frame, plaintext, segments }) => ({
+        output,
+        target: { kind: "asset", id: video },
+        payload: {
+          body: { mask: { asset: "$asset", encoding: "nifti+gzip" }, segments },
+          selector: { space: "pixel", frame },
+        },
+        asset: Buffer.from(plaintext).toString("base64"),
+        frame,
+      })),
+    );
   }
 
   /**

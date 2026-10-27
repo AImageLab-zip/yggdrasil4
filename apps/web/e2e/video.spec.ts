@@ -20,11 +20,14 @@
  *   the interval and the phases, and the masks as an image sequence (one PNG per frame);
  * - a box followed through the video: copied to a later frame and moved, it shows interpolated on
  *   the frames between, where moving it makes a keyframe of the same track; a frame's mask is
- *   copied from the previous one, and undone.
+ *   copied from the previous one, and undone;
+ * - a processor's propagation (a mask per annotated frame, one job, through the SDK) starts the
+ *   reader's masks on every frame at once, but on a frame they already painted.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { pixelGeometry, writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { WEB_URL } from "./env.ts";
@@ -107,8 +110,36 @@ const MANIFEST = JSON.stringify({
       modality: "lap",
       config: { labels: [{ id: "hook", name: "Hook", color: "#F76B15" }] },
     },
+    {
+      id: "organs",
+      name: "Organs",
+      type: "ygg.segmentation.labelmap@1",
+      level: "asset",
+      modality: "lap",
+      frameRate: 1,
+      config: { labels: [{ id: "gallbladder", name: "Gallbladder", color: "#30A46C" }] },
+    },
+  ],
+  processors: [
+    {
+      id: "propagator",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "organs", task: "organs" }],
+    },
   ],
 });
+
+/** A propagation (as SAM2-video's): one job writing a mask per annotated frame. */
+const PROPAGATOR = {
+  id: "ygg.propagator",
+  version: "1.0.0",
+  name: "Propagator",
+  inputs: { level: "series", modalities: ["ygg.video@1"] },
+  outputs: [{ id: "organs", type: "ygg.segmentation.labelmap@1", labels: ["gallbladder"] }],
+  triggers: ["manual"],
+  access: "per-job",
+};
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 test.describe.configure({ mode: "serial" });
@@ -844,6 +875,104 @@ test("a box followed through the video, and a mask copied from the previous fram
     await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
     await expect.poll(() => maskAlpha(page, [48, 32])).toBe(0);
     await expectSynced(page);
+  });
+
+  expect(errors).toEqual([]);
+});
+
+test("a propagation's masks start the reader's on every frame at once", async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(enableViewerHooks);
+  await project.registerProcessor("propagator", PROPAGATOR);
+  const [video] = await project.assetsOf(series);
+  if (!video) throw new Error("the series has no video");
+  // The gallbladder (value 3) at the top centre of frames 1, 11 and 21.
+  const voxels = new Uint8Array(64 * 48);
+  for (let y = 4; y < 12; y++) for (let x = 28; x < 36; x++) voxels[x + 64 * y] = 3;
+  const plaintext = await writeLabelmap({ geometry: pixelGeometry(64, 48), voxels });
+  await project.proposeFrames(
+    test.info().outputPath("propagation.json"),
+    "organs@1",
+    series,
+    video.id,
+    [0, 10, 20].map((frame) => ({
+      frame,
+      plaintext,
+      segments: [{ value: 3, label: "gallbladder" }],
+    })),
+  );
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await openSeries(page);
+  await annotate(page);
+  const organs = page.locator('[data-guide="task-organs"]');
+  const startFrames = organs.locator('[data-guide="labelmap-proposal-frames"]');
+
+  await test.step("the reader paints frame 21 first", async () => {
+    await viewerHook(page, series).setIndex(20);
+    await expectFrame(page, 20);
+    await expect(organs.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 21");
+    await expect(organs.locator('[data-guide="proposal"]')).toHaveCount(1);
+    await organs.locator('[data-guide="labelmap-label-gallbladder"]').click();
+    await dab(page, [50, 20]);
+    await expect.poll(() => maskAlpha(page, [50, 20])).toBeGreaterThan(50);
+    // The brush down.
+    await organs.locator('[data-guide="labelmap-label-gallbladder"]').click();
+    await expectSynced(page);
+  });
+
+  await test.step("the job's masks start the other frames' at once", async () => {
+    await viewerHook(page, series).setIndex(0);
+    await expectFrame(page, 0);
+    await expect(organs.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 1");
+    await expect(startFrames).toHaveText("Start from this job's masks on 2 frames");
+    await startFrames.click();
+    await expect(startFrames).toHaveCount(0);
+    await expect(organs.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
+      "Frame 1",
+      "Frame 11",
+      "Frame 21",
+    ]);
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBeGreaterThan(50);
+    await expectSynced(page);
+    // On the server: frames 1 and 11 made from the job's masks of those frames; frame 21 the
+    // reader's own.
+    await expect
+      .poll(
+        async () => {
+          const rows = (await project.annotations(series))
+            .map(({ row }) => row)
+            .filter((row) => row.task === "organs@1");
+          const frameOf = new Map(rows.map((row) => [row.id, row.frame]));
+          return rows
+            .filter((row) => row.provenance.actor.id === project.admin.userId)
+            .map((row) => [
+              row.frame,
+              (row.provenance.derivedFrom ?? []).map((id) => frameOf.get(id)),
+            ])
+            .sort(([a], [b]) => Number(a) - Number(b));
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        [0, [0]],
+        [10, [10]],
+        [20, []],
+      ]);
+    await expectNoViolations(page);
+  });
+
+  await test.step("frame 21 keeps the reader's mask", async () => {
+    await viewerHook(page, series).setIndex(10);
+    await expectFrame(page, 10);
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBeGreaterThan(50);
+    await viewerHook(page, series).setIndex(20);
+    await expectFrame(page, 20);
+    await expect.poll(() => maskAlpha(page, [50, 20])).toBeGreaterThan(50);
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBe(0);
   });
 
   expect(errors).toEqual([]);
