@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { AnnotationPayload } from "@yggdrasil/specs";
 import { isTransient } from "@yggdrasil/upload/retry";
 import { ApiError } from "../api/client.ts";
-import { keyWorker } from "../crypto/keys.ts";
+import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { registry } from "../plugins.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import {
@@ -151,7 +151,12 @@ export function apiBackend(
         );
         return { ...server, status: row.status, updatedAt: row.updatedAt };
       }),
-    remove: (server) => mapped(() => deleteAnnotation(projectId, server.id)),
+    remove: (server) =>
+      mapped(async () => {
+        await deleteAnnotation(projectId, server.id, session());
+        // What view mode shows of the reader's work comes from the read annotations: not this one.
+        void queryClient.invalidateQueries({ queryKey: [...KEYED, projectId, "annotations"] });
+      }),
     fetchMine: (info, id) =>
       mapped(async () => {
         if (info.shape !== undefined) {

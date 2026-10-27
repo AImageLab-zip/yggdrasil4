@@ -1,14 +1,18 @@
 /**
  * The item's history in the task panel (view mode; spec §12): the annotation sessions that
  * changed its annotations, newest first, with who, when, how long and what. Any session's final
- * state can be previewed in the viewer; a member restores one of their own sessions, or deletes
- * one that has ended (its work reverted on every item it touched, its masks deleted).
+ * state can be previewed: its masks and shapes in the viewer, its other answers here, as text; a
+ * member restores one of their own sessions, or deletes one that has ended (its work reverted on
+ * every item it touched, what it deleted brought back, its masks deleted).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PluginRegistry } from "@yggdrasil/plugin-api";
+import type { Task } from "@yggdrasil/specs";
 import { Badge, Button, Dialog, Modal } from "@yggdrasil/ui";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { membersQuery } from "../projects/members.ts";
 import type { OpenedAnnotation } from "./api.ts";
 import {
@@ -40,13 +44,14 @@ const messages = defineMessages({
     id: "history.previewNote",
     defaultMessage: "The viewer shows this session's masks and shapes as they were at its end.",
   },
+  answers: { id: "history.answers", defaultMessage: "Answers at the end of this session" },
   restore: { id: "history.restore", defaultMessage: "Restore" },
   delete: { id: "history.delete", defaultMessage: "Delete this session" },
   deleteTitle: { id: "history.deleteTitle", defaultMessage: "Delete this session?" },
   deleteText: {
     id: "history.deleteText",
     defaultMessage:
-      "Every annotation it changed, on every item, goes back to its state before the session; the ones it created are deleted, and so are its masks. The session stays in the history, marked deleted.",
+      "Every annotation it changed, on every item, goes back to its state before the session: the ones it created are deleted, the ones it deleted come back, and its masks are deleted. The session stays in the history, marked deleted.",
   },
   keep: { id: "history.keep", defaultMessage: "Keep it" },
   superseded: {
@@ -73,6 +78,9 @@ export interface HistorySectionProps {
   /** Whether the member sees members' emails (`usage.read`). */
   readonly canSeeMembers: boolean;
   readonly taskName: (taskId: string) => string;
+  /** The task of an answer the panel shows as text (not a shape or a mask), if `taskId` is one. */
+  readonly answerTask: (taskId: string) => Task | undefined;
+  readonly registry: PluginRegistry;
   /** The session previewed, if one is. */
   readonly previewing: string | null;
   /** Shows a session's final state in the viewer (null: none). */
@@ -87,6 +95,8 @@ export function HistorySection({
   canWrite,
   canSeeMembers,
   taskName,
+  answerTask,
+  registry,
   previewing,
   onPreview,
 }: HistorySectionProps) {
@@ -242,6 +252,9 @@ export function HistorySection({
                   <FormattedMessage {...messages.previewNote} />
                 </p>
               )}
+              {shown && preview.variables?.id === entry.id && preview.data && (
+                <PreviewAnswers states={preview.data} answerTask={answerTask} registry={registry} />
+              )}
             </li>
           );
         })}
@@ -286,5 +299,46 @@ export function HistorySection({
         </Modal>
       )}
     </section>
+  );
+}
+
+/** A task without its condition: a previewed answer shows whatever the other answers were. */
+function unconditional(task: Task): Task {
+  const { showIf: _condition, ...rest } = task;
+  return rest;
+}
+
+/** The answers (not shapes or masks) of a previewed session's final state, as text. */
+function PreviewAnswers({
+  states,
+  answerTask,
+  registry,
+}: {
+  readonly states: readonly OpenedAnnotation[];
+  readonly answerTask: (taskId: string) => Task | undefined;
+  readonly registry: PluginRegistry;
+}) {
+  const answers = states.flatMap((state) => {
+    const task = answerTask(state.row.task.split("@")[0] ?? "");
+    return task ? [{ id: state.row.id, task: unconditional(task), body: state.body }] : [];
+  });
+  if (answers.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-2" data-guide="history-answers">
+      <h4 className="text-xs font-semibold">
+        <FormattedMessage {...messages.answers} />
+      </h4>
+      {answers.map(({ id, task, body }) => (
+        <FieldRenderer
+          key={id}
+          fields={[task]}
+          values={{ [task.id]: body }}
+          onChange={() => {}}
+          registry={registry}
+          asText
+          density="compact"
+        />
+      ))}
+    </div>
   );
 }

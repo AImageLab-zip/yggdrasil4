@@ -361,29 +361,39 @@ export async function createAnnotation(
 export async function reviseAnnotation(
   queryClient: QueryClient,
   projectId: string,
-  input: Omit<WriteInput, "type"> & { readonly revision: number },
+  input: Omit<WriteInput, "type"> & {
+    readonly revision: number;
+    /** Brings back a deleted annotation with this revision (deleted in an annotation session). */
+    readonly undelete?: boolean;
+  },
 ): Promise<OpenedAnnotation> {
-  const row = await sealed(queryClient, projectId, async () =>
-    unwrap(
-      await api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/revisions", {
-        params: { path: { project_id: projectId, annotation_id: input.id } },
-        ...(input.keepalive && { keepalive: true }),
-        body: {
-          revision: input.revision,
-          task: input.task,
-          status: input.status,
-          provenance: {
-            method: input.method ?? "manual",
-            derivedFrom: [...(input.derivedFrom ?? [])],
-          },
-          payload: await sealPayload(projectId, input, input.revision),
-          assets: [...(input.assets ?? [])],
-          ...(input.session && { session: input.session }),
-          ...(input.reverts && { reverts: input.reverts }),
+  const row = await sealed(queryClient, projectId, async () => {
+    const request = {
+      params: { path: { project_id: projectId, annotation_id: input.id } },
+      ...(input.keepalive && { keepalive: true }),
+      body: {
+        revision: input.revision,
+        task: input.task,
+        status: input.status,
+        provenance: {
+          method: input.method ?? "manual",
+          derivedFrom: [...(input.derivedFrom ?? [])],
         },
-      }),
-    ),
-  );
+        payload: await sealPayload(projectId, input, input.revision),
+        assets: [...(input.assets ?? [])],
+        ...(input.session && { session: input.session }),
+        ...(input.reverts && { reverts: input.reverts }),
+      },
+    };
+    return unwrap(
+      input.undelete
+        ? await api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/undelete", request)
+        : await api.POST(
+            "/v1/projects/{project_id}/annotations/{annotation_id}/revisions",
+            request,
+          ),
+    );
+  });
   return { row, body: input.payload.body, payload: input.payload };
 }
 
@@ -405,10 +415,21 @@ export async function setStatus(
   );
 }
 
-export async function deleteAnnotation(projectId: string, id: string): Promise<void> {
+/**
+ * Deletes an annotation (its author; an admin, a consensus). One deleted in the reader's annotation
+ * session `session` comes back when that session is deleted or an earlier one restored.
+ */
+export async function deleteAnnotation(
+  projectId: string,
+  id: string,
+  session?: string,
+): Promise<void> {
   unwrap(
     await api.DELETE("/v1/projects/{project_id}/annotations/{annotation_id}", {
-      params: { path: { project_id: projectId, annotation_id: id } },
+      params: {
+        path: { project_id: projectId, annotation_id: id },
+        ...(session && { query: { session } }),
+      },
     }),
   );
 }

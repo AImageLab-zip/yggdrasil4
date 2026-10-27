@@ -5,7 +5,10 @@
 - **create** (`annotations.write`): → `draft` or `submitted`;
 - **new revision** (`annotations.write`, the author): → `draft` or `submitted`;
 - **submit** (`annotations.write`, the author): `draft` → `submitted`;
-- **delete** (`annotations.write`, the author).
+- **delete** (`annotations.write`, the author), recorded with the annotation session it was
+  deleted in (`annotation_deletions`);
+- **undelete** (`annotations.write`, the author): an annotation deleted in an annotation session
+  comes back with a new revision, when deleting that session or restoring an earlier one.
 
 There is no review: a member's annotation derived from other members' submitted annotations of
 the same task and target is a **correction** (`correction`, the task's second stage), and one
@@ -34,6 +37,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Query, Response
 from pydantic import Field
 from sqlalchemy import select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -49,7 +53,9 @@ from ygg_api.annotations import (
 )
 from ygg_api.annotations.models import (
     Annotation,
+    AnnotationDeletion,
     AnnotationRevision,
+    AnnotationSession,
     AnnotationStatus,
     ConsensusRule,
     Method,
@@ -67,8 +73,8 @@ from ygg_api.annotations.service import (
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.data.models import KeyMode
 from ygg_api.data.routes import PluginRef
-from ygg_api.data.rows import Cursor, Limit, UpdatedSince, get_visible, page, scoped
-from ygg_api.db import Session
+from ygg_api.data.rows import Cursor, Limit, UpdatedSince, page, scoped
+from ygg_api.db import Session, locked_now
 from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.epochs import check_current
@@ -413,14 +419,22 @@ async def _check_assigned(
 
 
 async def _visible(
-    db: AsyncSession, access: ProjectAccess, auth: CurrentAuth, annotation_id: uuid.UUID
+    db: AsyncSession,
+    access: ProjectAccess,
+    auth: CurrentAuth,
+    annotation_id: uuid.UUID,
+    *,
+    tombstones: bool = False,
 ) -> Annotation:
-    """An annotation the caller may see, independence included (404 otherwise)."""
-    row = await get_visible(db, Annotation, access, annotation_id, what="annotation")
-    condition = await independence.visible_to(db, access, auth.user.id)
-    if condition is not None and not await db.scalar(
-        select(Annotation.id).where(Annotation.id == row.id, condition)
-    ):
+    """An annotation the caller may see, independence included (404 otherwise): a live one, or
+    with ``tombstones`` a deleted one too."""
+    query = scoped(Annotation, access).where(Annotation.id == annotation_id)
+    if not tombstones:
+        query = query.where(Annotation.deleted_at.is_(None))
+    if (condition := await independence.visible_to(db, access, auth.user.id)) is not None:
+        query = query.where(condition)
+    row = await db.scalar(query)
+    if row is None:
         raise ProblemError(404, "not-found", "No such annotation.")
     return row
 
@@ -443,6 +457,56 @@ async def _record(
         project_id=row.project_id,
         site_id=row.site_id,
     )
+
+
+async def _append_revision(
+    db: AsyncSession,
+    access: ProjectAccess,
+    auth: CurrentAuth,
+    row: Annotation,
+    body: RevisionIn,
+) -> AnnotationSession | None:
+    """Checks ``body`` as revision ``body.revision`` of ``row`` and appends it; returns the
+    annotation session it names."""
+    _at_revision(row, body.revision - 1)
+    if row.status not in REVISABLE:
+        raise ProblemError(
+            409, "invalid-transition", f"A {row.status.value} annotation is not revised."
+        )
+    task_id, version = tasks.parse_ref(body.task)
+    if task_id != row.task_id:
+        raise ProblemError(422, "task-mismatch", f"The annotation belongs to task {row.task_id!r}.")
+    scope = _scope(access)
+    session = await sessions.check_for_write(db, access, auth.user.id, body.session)
+    reverts = await sessions.check_revert(db, access, auth.user.id, body.reverts)
+    check_current(access.project, body.payload.epoch)
+    target = Target(kind=row.target_kind, id=row.target_id)
+    placement = await service.locate(db, scope, target)
+    await service.check_task(db, access.project, body.task, row.type, target, placement)
+    await service.check_assets(db, scope, placement, body.assets)
+    await service.check_derived_from(db, scope, body.provenance.derived_from)
+    if row.consensus is not None:
+        await service.check_consensus_inputs(
+            db, scope, row.task_id, target, body.provenance.derived_from
+        )
+    await service.check_member_signature(
+        db,
+        access.project,
+        writer=auth.user.id,
+        author=row.author_user_id or auth.user.id,
+        annotation_id=row.id,
+        revision=body.revision,
+        target=target,
+        task_ref=body.task,
+        consensus=row.consensus,
+        derived_from=body.provenance.derived_from,
+        payload=body.payload,
+    )
+    content = _content(body, version, reverts)
+    db.add(service.revision_row(row, body.revision, content, Author(user_id=auth.user.id)))
+    row.revision = body.revision
+    row.status = content.status
+    return session
 
 
 router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotations"])
@@ -557,44 +621,7 @@ async def revise_annotation(
         if newest.payload == body.payload.enc:
             response.status_code = 200
             return annotation_out(row, newest)
-    _at_revision(row, body.revision - 1)
-    if row.status not in REVISABLE:
-        raise ProblemError(
-            409, "invalid-transition", f"A {row.status.value} annotation is not revised."
-        )
-    task_id, version = tasks.parse_ref(body.task)
-    if task_id != row.task_id:
-        raise ProblemError(422, "task-mismatch", f"The annotation belongs to task {row.task_id!r}.")
-    scope = _scope(access)
-    session = await sessions.check_for_write(db, access, auth.user.id, body.session)
-    reverts = await sessions.check_revert(db, access, auth.user.id, body.reverts)
-    check_current(access.project, body.payload.epoch)
-    target = Target(kind=row.target_kind, id=row.target_id)
-    placement = await service.locate(db, scope, target)
-    await service.check_task(db, access.project, body.task, row.type, target, placement)
-    await service.check_assets(db, scope, placement, body.assets)
-    await service.check_derived_from(db, scope, body.provenance.derived_from)
-    if row.consensus is not None:
-        await service.check_consensus_inputs(
-            db, scope, row.task_id, target, body.provenance.derived_from
-        )
-    await service.check_member_signature(
-        db,
-        access.project,
-        writer=auth.user.id,
-        author=row.author_user_id or auth.user.id,
-        annotation_id=row.id,
-        revision=body.revision,
-        target=target,
-        task_ref=body.task,
-        consensus=row.consensus,
-        derived_from=body.provenance.derived_from,
-        payload=body.payload,
-    )
-    content = _content(body, version, reverts)
-    db.add(service.revision_row(row, body.revision, content, Author(user_id=auth.user.id)))
-    row.revision = body.revision
-    row.status = content.status
+    session = await _append_revision(db, access, auth, row, body)
     await _record(db, audit.AuditAction.ANNOTATION_REVISE, auth, row)
     await sessions.after_write(db, session)
     await db.commit()
@@ -629,15 +656,97 @@ async def set_status(
 
 @router.delete("/{annotation_id}", status_code=204)
 async def delete_annotation(
-    annotation_id: uuid.UUID, access: Annotator, auth: CurrentAuth, db: Session
+    annotation_id: uuid.UUID,
+    access: Annotator,
+    auth: CurrentAuth,
+    db: Session,
+    session_id: Annotated[
+        uuid.UUID | None,
+        Query(
+            alias="session",
+            description="The caller's annotation session it is deleted in (`annotation-sessions`).",
+        ),
+    ] = None,
 ) -> Response:
-    """Tombstone an annotation, with the region annotations on it."""
+    """Tombstone an annotation, with the region annotations on it. The deletion of it and of
+    the caller's own region annotations on it is recorded with the revision each was at and the
+    session named, so deleting that session, or restoring an earlier one, brings them back
+    (`…/undelete`)."""
     row = await _visible(db, access, auth, annotation_id)
     _author_only(row, auth, access)
-    await service.tombstone(db, Annotation.id == row.id)
+    session = await sessions.check_for_write(db, access, auth.user.id, session_id)
+    moment = await locked_now(db)
+    gone = await service.tombstone(db, Annotation.id == row.id, at=moment)
+    recorded = (
+        await db.execute(
+            select(Annotation.id, Annotation.revision).where(
+                Annotation.id.in_(gone),
+                (Annotation.id == row.id) | (Annotation.author_user_id == auth.user.id),
+            )
+        )
+    ).all()
+    for gone_id, revision in recorded:
+        db.add(
+            AnnotationDeletion(
+                annotation_id=gone_id,
+                revision=revision,
+                user_id=auth.user.id,
+                session_id=session.id if session is not None else None,
+                deleted_at=moment,
+            )
+        )
     await _record(db, audit.AuditAction.ANNOTATION_DELETE, auth, row)
+    await sessions.after_write(db, session)
     await db.commit()
     return Response(status_code=204)
+
+
+@router.post("/{annotation_id}/undelete")
+async def undelete_annotation(
+    annotation_id: uuid.UUID,
+    body: RevisionIn,
+    access: Annotator,
+    auth: CurrentAuth,
+    db: Session,
+) -> AnnotationOut:
+    """Bring back an annotation deleted in an annotation session, with a new revision (the
+    state its client seals again): deleting that session (`reverts` names it) or restoring an
+    earlier one. Only its author (any admin, a consensus); its target must be live (a region
+    annotation's shape or mask comes back first), and a reader's place on the target must be free
+    (409 `slot-taken`: another annotation of theirs took it since). An annotation deleted
+    outside a session, with its patient, study, series or asset, or archived does not come back
+    (409 `not-restorable`). A retry returns it."""
+    row = await _visible(db, access, auth, annotation_id, tombstones=True)
+    _author_only(row, auth, access)
+    _members_derive(body.payload)
+    if row.deleted_at is None:
+        newest = await db.get_one(AnnotationRevision, (row.id, row.revision))
+        if body.revision == row.revision and newest.payload == body.payload.enc:
+            return annotation_out(row, newest)  # A retry.
+        raise ProblemError(409, "not-deleted", "The annotation is not deleted.")
+    deletion = await db.get(AnnotationDeletion, (row.id, row.revision))
+    if row.archived_at is not None or deletion is None or deletion.session_id is None:
+        raise ProblemError(
+            409,
+            "not-restorable",
+            "Only an annotation deleted in an annotation session comes back.",
+        )
+    moment = await locked_now(db)
+    session = await _append_revision(db, access, auth, row, body)
+    row.deleted_at = None
+    row.updated_at = moment
+    try:
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError:
+        raise ProblemError(
+            409, "slot-taken", "Another annotation of the reader's took its place since."
+        ) from None
+    await _record(db, audit.AuditAction.ANNOTATION_UNDELETE, auth, row)
+    await sessions.after_write(db, session)
+    await db.commit()
+    await db.refresh(row)
+    return await _out(db, row)
 
 
 # --- Reads ------------------------------------------------------------------------------------
@@ -683,19 +792,37 @@ async def list_annotations(
     return AnnotationPage(items=[annotation_out(row, current[row.id]) for row in rows], next=next_)
 
 
+Tombstones = Annotated[
+    bool,
+    Query(
+        alias="deleted",
+        description="Answer a deleted annotation too (a tombstone, as lists with "
+        "`updatedSince` return it).",
+    ),
+]
+
+
 @router.get("/{annotation_id}")
 async def get_annotation(
-    annotation_id: uuid.UUID, access: Reader, auth: CurrentAuth, db: Session
+    annotation_id: uuid.UUID,
+    access: Reader,
+    auth: CurrentAuth,
+    db: Session,
+    tombstones: Tombstones = False,
 ) -> AnnotationOut:
-    return await _out(db, await _visible(db, access, auth, annotation_id))
+    return await _out(db, await _visible(db, access, auth, annotation_id, tombstones=tombstones))
 
 
 @router.get("/{annotation_id}/revisions")
 async def list_revisions(
-    annotation_id: uuid.UUID, access: Reader, auth: CurrentAuth, db: Session
+    annotation_id: uuid.UUID,
+    access: Reader,
+    auth: CurrentAuth,
+    db: Session,
+    tombstones: Tombstones = False,
 ) -> list[RevisionOut]:
     """Every revision, oldest first."""
-    row = await _visible(db, access, auth, annotation_id)
+    row = await _visible(db, access, auth, annotation_id, tombstones=tombstones)
     revisions = await db.scalars(
         select(AnnotationRevision)
         .where(AnnotationRevision.annotation_id == row.id)

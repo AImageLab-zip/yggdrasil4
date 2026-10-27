@@ -1184,6 +1184,12 @@ export function TaskPanel({
                 const task = manifest.tasks.find((each) => each.id === taskId);
                 return task ? nameOf(task.name, placeholder) : taskId;
               }}
+              answerTask={(taskId) => {
+                const task = manifest.tasks.find((each) => each.id === taskId);
+                if (!task || shapeTasks.has(taskId) || maskTasks.has(taskId)) return undefined;
+                return { ...task, name: nameOf(task.name, placeholder) };
+              }}
+              registry={registry}
               previewing={previewing}
               onPreview={onPreview}
             />

@@ -2644,6 +2644,7 @@
           "annotation.accept",
           "annotation.reject",
           "annotation.delete",
+          "annotation.undelete",
           "annotation.archive",
           "annotation.migrate",
           "annotation-session.start",
@@ -3925,7 +3926,7 @@
             "type": "string"
           },
           "remaining": {
-            "description": "The live annotations still at their state from the session, which the client reverts\nbefore it calls again (a revision naming the session in `reverts`, with the state of revision\n`before`, or, without one, deleting the annotation); once none remains, the session's masks\nare deleted.",
+            "description": "The annotations still at their state from the session, which the client reverts before it\ncalls again (a revision naming the session in `reverts`, with the state of revision `before`,\nthrough `\u2026/undelete` for one the session deleted, or, without `before`, deleting the\nannotation); once none remains, the session's masks are deleted.",
             "items": {
               "$ref": "#/components/schemas/Remaining"
             },
@@ -10528,11 +10529,17 @@
             ],
             "description": "The revision with its state before the session (none: the session created it).",
             "title": "Before"
+          },
+          "deleted": {
+            "description": "The session deleted it: it comes back (`\u2026/undelete`) with the state of `before`.",
+            "title": "Deleted",
+            "type": "boolean"
           }
         },
         "required": [
           "annotationId",
-          "before"
+          "before",
+          "deleted"
         ],
         "title": "Remaining",
         "type": "object"
@@ -11448,30 +11455,61 @@
       },
       "SessionChange": {
         "additionalProperties": false,
-        "description": "One annotation a session wrote revisions of.",
+        "description": "One annotation a session wrote revisions of, or deleted.",
         "properties": {
           "annotationId": {
             "format": "uuid",
             "title": "Annotationid",
             "type": "string"
           },
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision with its state before the session: `first - 1`, or the revision it was\ndeleted at when the session only deleted it (none: the session created it).",
+            "title": "Before"
+          },
           "current": {
             "description": "Its revision now.",
             "title": "Current",
             "type": "integer"
           },
+          "deleted": {
+            "description": "The session deleted it: its final state there is deleted.",
+            "title": "Deleted",
+            "type": "boolean"
+          },
           "first": {
-            "description": "Its first revision written in the session: the state before it is revision `first - 1`\n(none when `first` is 1, the session created it).",
-            "title": "First",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first revision written in the session: the state before it is revision `first - 1`\n(none when `first` is 1, the session created it). None when the session only deleted it.",
+            "title": "First"
           },
           "last": {
-            "description": "Its last revision written in the session: the session's final state.",
-            "title": "Last",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its last revision written in the session: the session's final state, unless it deleted\nthe annotation. None when the session only deleted it.",
+            "title": "Last"
           },
           "standing": {
-            "description": "Where it stands now: still at its state from the session (`current`, though later\nrevisions of deleted sessions, or reverting them, may follow), `reverted` (the session was\ndeleted), `superseded` (revised since) or `deleted`.",
+            "description": "Where it stands now: still at its state from the session (`current`, deleted if the\nsession deleted it; later revisions of deleted sessions, or reverting them, may follow),\n`reverted` (the session was deleted), `superseded` (revised, or deleted in another session,\nsince) or `deleted` (otherwise deleted, or created and deleted by the session).",
             "enum": [
               "current",
               "reverted",
@@ -11502,6 +11540,8 @@
           "targetId",
           "first",
           "last",
+          "before",
+          "deleted",
           "current",
           "standing"
         ],
@@ -20601,7 +20641,7 @@
     },
     "/v1/projects/{project_id}/annotation-sessions": {
       "get": {
-        "description": "An item's history: the sessions whose revisions touched the annotations on it (of the\npatient, and of the study and series named; without one, none of that level), newest first,\nwith what each changed. Members who annotate see their own sessions; admins and viewers\neveryone's. Only the annotations the caller may see count (site, independence).",
+        "description": "An item's history: the sessions whose revisions touched the annotations on it, or that\ndeleted one (of the patient, and of the study and series named; without one, none of that\nlevel), newest first, with what each changed. Members who annotate see their own sessions;\nadmins and viewers everyone's. Only the annotations the caller may see count (site,\nindependence).",
         "operationId": "annotations_list_sessions",
         "parameters": [
           {
@@ -20768,7 +20808,7 @@
     },
     "/v1/projects/{project_id}/annotation-sessions/{session_id}/discard": {
       "post": {
-        "description": "Delete an ended session of one's own: the first call flags it discarded and lists the\nannotations still at their state from it (`remaining`), which the client then reverts to\ntheir state before it (a revision naming it in `reverts`, or deleting one the session\ncreated); a call once none remains deletes the masks only the session's revisions name.\nRefused while the session is open (409 `session-open`) and, before it is flagged, when an\nannotation it touched was revised since (409 `session-superseded`): a later session's work\nis deleted first.",
+        "description": "Delete an ended session of one's own: the first call flags it discarded and lists the\nannotations still at their state from it (`remaining`), which the client then reverts to\ntheir state before it (a revision naming it in `reverts`, bringing back one it deleted, or\ndeleting one the session created); a call once none remains deletes the masks only the\nsession's revisions name. Refused while the session is open (409 `session-open`) and, before\nit is flagged, when an annotation it touched was revised, or deleted in another session,\nsince (409 `session-superseded`): a later session's work is deleted first.",
         "operationId": "annotations_discard_session",
         "parameters": [
           {
@@ -21445,7 +21485,7 @@
     },
     "/v1/projects/{project_id}/annotations/{annotation_id}": {
       "delete": {
-        "description": "Tombstone an annotation, with the region annotations on it.",
+        "description": "Tombstone an annotation, with the region annotations on it. The deletion of it and of\nthe caller's own region annotations on it is recorded with the revision each was at and the\nsession named, so deleting that session, or restoring an earlier one, brings them back\n(`\u2026/undelete`).",
         "operationId": "annotations_delete_annotation",
         "parameters": [
           {
@@ -21466,6 +21506,25 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The caller's annotation session it is deleted in (`annotation-sessions`).",
+            "in": "query",
+            "name": "session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The caller's annotation session it is deleted in (`annotation-sessions`).",
+              "title": "Session"
             }
           }
         ],
@@ -21520,6 +21579,18 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Answer a deleted annotation too (a tombstone, as lists with `updatedSince` return it).",
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Answer a deleted annotation too (a tombstone, as lists with `updatedSince` return it).",
+              "title": "Deleted",
+              "type": "boolean"
             }
           }
         ],
@@ -21584,6 +21655,18 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Answer a deleted annotation too (a tombstone, as lists with `updatedSince` return it).",
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Answer a deleted annotation too (a tombstone, as lists with `updatedSince` return it).",
+              "title": "Deleted",
+              "type": "boolean"
             }
           }
         ],
@@ -21773,6 +21856,80 @@
           }
         },
         "summary": "Set Status",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/{annotation_id}/undelete": {
+      "post": {
+        "description": "Bring back an annotation deleted in an annotation session, with a new revision (the\nstate its client seals again): deleting that session (`reverts` names it) or restoring an\nearlier one. Only its author (any admin, a consensus); its target must be live (a region\nannotation's shape or mask comes back first), and a reader's place on the target must be free\n(409 `slot-taken`: another annotation of theirs took it since). An annotation deleted\noutside a session, with its patient, study, series or asset, or archived does not come back\n(409 `not-restorable`). A retry returns it.",
+        "operationId": "annotations_undelete_annotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Undelete Annotation",
         "tags": [
           "annotations"
         ]

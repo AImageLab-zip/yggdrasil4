@@ -125,6 +125,9 @@ class AuditAction(StrEnum):
     ANNOTATION_REJECT = "annotation.reject"
     """A reviewer rejected the annotation, with the same history as `ANNOTATION_ACCEPT`."""
     ANNOTATION_DELETE = "annotation.delete"
+    ANNOTATION_UNDELETE = "annotation.undelete"
+    """An annotation deleted in an annotation session came back with a new revision (deleting
+    that session, or restoring an earlier one)."""
     ANNOTATION_ARCHIVE = "annotation.archive"
     """A manifest version's publication archived the annotation."""
     ANNOTATION_MIGRATE = "annotation.migrate"

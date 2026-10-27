@@ -1,9 +1,12 @@
 /**
  * An item's history (spec §12): the annotation sessions that changed it, in view mode. A member
- * deletes one of their sessions (its work reverted, the session kept and marked deleted) and
- * restores an earlier session's final state.
+ * previews a session (its answers as text in the panel), deletes one of their sessions (its work
+ * reverted, the session kept and marked deleted) and restores an earlier session's final state.
+ * On a picture, a mask painted in two sessions previews as the first left it, and deleting the
+ * second brings back the shape it deleted.
  */
 import { expect, type Page, test } from "@playwright/test";
+import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
@@ -13,6 +16,9 @@ import {
   unlockHere,
   unlockWithDeviceKey,
 } from "./helpers.ts";
+import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
+
+test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
 const manifest = JSON.stringify({
   manifestVersion: 1,
@@ -84,6 +90,10 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await expect(sessions(page).nth(1).locator('[data-guide="history-delete"]')).toHaveCount(0);
   await newest.locator('[data-guide="history-preview"]').click();
   await expect(newest.locator('[data-guide="history-preview"]')).toHaveText("Hide preview");
+  // The previewed session's answers show as text, as it left them.
+  await expect(
+    newest.locator('[data-guide="history-answers"] [data-guide="field-answer"]'),
+  ).toHaveText("second");
   await expectNoViolations(page);
 
   // Delete the newest: the note goes back to its state before it; the session stays, deleted.
@@ -105,4 +115,147 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   // The restored note is the reader's again: annotating changes it on top.
   await session(page, project, "fourth");
   await expect(answer(page)).toHaveText("fourth");
+});
+
+const PICTURE = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "photo",
+      plugin: "ygg.image2d@1",
+      name: "Photo",
+      formats: ["png"],
+      deid: { profile: "strip-metadata" },
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [
+    {
+      id: "lesion",
+      name: "Lesion mask",
+      type: "ygg.segmentation.labelmap@1",
+      level: "asset",
+      modality: "photo",
+      config: { labels: [{ id: "lesion", name: "Lesion", color: "#E5484D" }] },
+    },
+    {
+      id: "line",
+      name: "Line",
+      type: "ygg.geometry.line@1",
+      level: "asset",
+      modality: "photo",
+      config: { labels: [{ id: "mark", name: "Mark", color: "#30A46C" }] },
+    },
+  ],
+  settings: { submission: "auto" },
+});
+
+/** The reader's line on screen: one shape of the task, or none. */
+const lines = (page: Page) =>
+  page.locator(
+    '[data-guide="shape-overlay"][data-view="stack"] [data-guide="shape"][data-task="line"]',
+  );
+
+test("history: a mask over two sessions previewed, a deleted shape brought back", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.addInitScript(enableViewerHooks);
+  const { project, sites } = await FreshProject.createActive("history-masks", PICTURE, ["Modena"]);
+  const { width, height } = ORIENTATION_PNG;
+  const { series } = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "HIST-002",
+    "photo",
+    "ygg.image2d@1",
+  );
+  await project.uploadAsset(series, orientationPng(), {
+    kind: "asset",
+    format: "png",
+    mediaType: "image/png",
+    image: { width, height },
+  });
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await unlockHere(page);
+  await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute("data-state", "ready", {
+    timeout: 30_000,
+  });
+  const hook = viewerHook(page, series);
+  const painted = async (pixel: [number, number]) => (await hook.labelmapImage(pixel))[3] > 0;
+  const paint = async (pixel: [number, number]) => {
+    const field = page.locator('[data-guide="task-lesion"]');
+    for (const selector of [
+      '[data-guide="labelmap-label-lesion"]',
+      '[data-guide="labelmap-mode-brush"]',
+    ]) {
+      const button = field.locator(selector);
+      if ((await button.getAttribute("aria-checked")) !== "true") await button.click();
+    }
+    const [x, y] = await hook.clientPointOfImage(pixel);
+    await page.mouse.move(x, y);
+    await expect(page.locator('[data-guide="labelmap-brush"]').first()).toBeVisible();
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(() => painted(pixel)).toBe(true);
+    // The brush goes down, so the next click does not paint.
+    await page.keyboard.press("Escape");
+  };
+  const leave = async () => {
+    await expectSynced(page);
+    await page.locator('[data-guide="exit-annotate"]').click();
+    await expect(page.locator('[data-guide="annotate-mode"]')).toBeVisible();
+  };
+  const first: [number, number] = [10, 10];
+  const second: [number, number] = [40, 20];
+
+  // The first session paints a mask and draws a line.
+  await annotate(page);
+  await paint(first);
+  await page.locator('[data-guide="workspace-viewer"]').hover();
+  await page.keyboard.press("d");
+  for (const pixel of [
+    [5, height - 5],
+    [30, height - 5],
+  ] as [number, number][]) {
+    const [x, y] = await hook.clientPointOfImage(pixel);
+    await page.mouse.click(x, y);
+  }
+  await expect(lines(page)).toHaveCount(1);
+  await leave();
+
+  // The second paints more and deletes the line.
+  await annotate(page);
+  await paint(second);
+  await page.locator('[data-guide="task-line"] [data-guide="shape-delete"]').click();
+  await expect(lines(page)).toHaveCount(0);
+  await leave();
+  await expect(sessions(page)).toHaveCount(2, { timeout: 30_000 });
+  await expect(lines(page)).toHaveCount(0);
+  expect(await painted(second)).toBe(true);
+
+  // The first session's preview: its mask without the later stroke, and its line.
+  const older = sessions(page).nth(1);
+  await older.locator('[data-guide="history-preview"]').click();
+  await expect(older.locator('[data-guide="history-preview"]')).toHaveText("Hide preview");
+  await expect.poll(() => painted(second)).toBe(false);
+  expect(await painted(first)).toBe(true);
+  await expect(lines(page)).toHaveCount(1);
+  await older.locator('[data-guide="history-preview"]').click();
+  await expect.poll(() => painted(second)).toBe(true);
+
+  // Deleting the second session brings the line back and takes the stroke away.
+  const newest = sessions(page).first();
+  await expect(newest.locator('[data-guide="history-delete"]')).toBeVisible({ timeout: 30_000 });
+  await newest.locator('[data-guide="history-delete"]').click();
+  await page.locator('[data-guide="history-delete-confirm"]').click();
+  await expect(newest.locator('[data-guide="history-discarded"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(lines(page)).toHaveCount(1, { timeout: 30_000 });
+  await expect.poll(() => painted(second), { timeout: 30_000 }).toBe(false);
+  expect(await painted(first)).toBe(true);
+  const live = await project.annotationsOf({ task: "line" });
+  expect(live.filter(({ row }) => row.deletedAt === null)).toHaveLength(1);
 });

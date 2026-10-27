@@ -2079,10 +2079,11 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description An item's history: the sessions whose revisions touched the annotations on it (of the
-         *     patient, and of the study and series named; without one, none of that level), newest first,
-         *     with what each changed. Members who annotate see their own sessions; admins and viewers
-         *     everyone's. Only the annotations the caller may see count (site, independence).
+         * @description An item's history: the sessions whose revisions touched the annotations on it, or that
+         *     deleted one (of the patient, and of the study and series named; without one, none of that
+         *     level), newest first, with what each changed. Members who annotate see their own sessions;
+         *     admins and viewers everyone's. Only the annotations the caller may see count (site,
+         *     independence).
          */
         get: operations["annotations_list_sessions"];
         put?: never;
@@ -2110,11 +2111,11 @@ export interface paths {
          * Discard Session
          * @description Delete an ended session of one's own: the first call flags it discarded and lists the
          *     annotations still at their state from it (`remaining`), which the client then reverts to
-         *     their state before it (a revision naming it in `reverts`, or deleting one the session
-         *     created); a call once none remains deletes the masks only the session's revisions name.
-         *     Refused while the session is open (409 `session-open`) and, before it is flagged, when an
-         *     annotation it touched was revised since (409 `session-superseded`): a later session's work
-         *     is deleted first.
+         *     their state before it (a revision naming it in `reverts`, bringing back one it deleted, or
+         *     deleting one the session created); a call once none remains deletes the masks only the
+         *     session's revisions name. Refused while the session is open (409 `session-open`) and, before
+         *     it is flagged, when an annotation it touched was revised, or deleted in another session,
+         *     since (409 `session-superseded`): a later session's work is deleted first.
          */
         post: operations["annotations_discard_session"];
         delete?: never;
@@ -2270,7 +2271,10 @@ export interface paths {
         post?: never;
         /**
          * Delete Annotation
-         * @description Tombstone an annotation, with the region annotations on it.
+         * @description Tombstone an annotation, with the region annotations on it. The deletion of it and of
+         *     the caller's own region annotations on it is recorded with the revision each was at and the
+         *     session named, so deleting that session, or restoring an earlier one, brings them back
+         *     (`…/undelete`).
          */
         delete: operations["annotations_delete_annotation"];
         options?: never;
@@ -2317,6 +2321,32 @@ export interface paths {
          * @description Submit a draft (its author; any admin, a consensus).
          */
         post: operations["annotations_set_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/{annotation_id}/undelete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undelete Annotation
+         * @description Bring back an annotation deleted in an annotation session, with a new revision (the
+         *     state its client seals again): deleting that session (`reverts` names it) or restoring an
+         *     earlier one. Only its author (any admin, a consensus); its target must be live (a region
+         *     annotation's shape or mask comes back first), and a reader's place on the target must be free
+         *     (409 `slot-taken`: another annotation of theirs took it since). An annotation deleted
+         *     outside a session, with its patient, study, series or asset, or archived does not come back
+         *     (409 `not-restorable`). A retry returns it.
+         */
+        post: operations["annotations_undelete_annotation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5088,7 +5118,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.demo" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.demo" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5694,10 +5724,10 @@ export interface components {
             lastSeenAt: string;
             /**
              * Remaining
-             * @description The live annotations still at their state from the session, which the client reverts
-             *     before it calls again (a revision naming the session in `reverts`, with the state of revision
-             *     `before`, or, without one, deleting the annotation); once none remains, the session's masks
-             *     are deleted.
+             * @description The annotations still at their state from the session, which the client reverts before it
+             *     calls again (a revision naming the session in `reverts`, with the state of revision `before`,
+             *     through `…/undelete` for one the session deleted, or, without `before`, deleting the
+             *     annotation); once none remains, the session's masks are deleted.
              */
             remaining: components["schemas"]["Remaining"][];
             /**
@@ -9021,6 +9051,11 @@ export interface components {
              * @description The revision with its state before the session (none: the session created it).
              */
             before: number | null;
+            /**
+             * Deleted
+             * @description The session deleted it: it comes back (`…/undelete`) with the state of `before`.
+             */
+            deleted: boolean;
         };
         /** Removal */
         Removal: {
@@ -9447,7 +9482,7 @@ export interface components {
         };
         /**
          * SessionChange
-         * @description One annotation a session wrote revisions of.
+         * @description One annotation a session wrote revisions of, or deleted.
          */
         SessionChange: {
             /**
@@ -9456,26 +9491,39 @@ export interface components {
              */
             annotationId: string;
             /**
+             * Before
+             * @description The revision with its state before the session: `first - 1`, or the revision it was
+             *     deleted at when the session only deleted it (none: the session created it).
+             */
+            before: number | null;
+            /**
              * Current
              * @description Its revision now.
              */
             current: number;
             /**
+             * Deleted
+             * @description The session deleted it: its final state there is deleted.
+             */
+            deleted: boolean;
+            /**
              * First
              * @description Its first revision written in the session: the state before it is revision `first - 1`
-             *     (none when `first` is 1, the session created it).
+             *     (none when `first` is 1, the session created it). None when the session only deleted it.
              */
-            first: number;
+            first: number | null;
             /**
              * Last
-             * @description Its last revision written in the session: the session's final state.
+             * @description Its last revision written in the session: the session's final state, unless it deleted
+             *     the annotation. None when the session only deleted it.
              */
-            last: number;
+            last: number | null;
             /**
              * Standing
-             * @description Where it stands now: still at its state from the session (`current`, though later
-             *     revisions of deleted sessions, or reverting them, may follow), `reverted` (the session was
-             *     deleted), `superseded` (revised since) or `deleted`.
+             * @description Where it stands now: still at its state from the session (`current`, deleted if the
+             *     session deleted it; later revisions of deleted sessions, or reverting them, may follow),
+             *     `reverted` (the session was deleted), `superseded` (revised, or deleted in another session,
+             *     since) or `deleted` (otherwise deleted, or created and deleted by the session).
              * @enum {string}
              */
             standing: "current" | "reverted" | "superseded" | "deleted";
@@ -15652,7 +15700,10 @@ export interface operations {
     };
     annotations_get_annotation: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Answer a deleted annotation too (a tombstone, as lists with `updatedSince` return it). */
+                deleted?: boolean;
+            };
             header?: never;
             path: {
                 annotation_id: string;
@@ -15693,7 +15744,10 @@ export interface operations {
     };
     annotations_delete_annotation: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The caller's annotation session it is deleted in (`annotation-sessions`). */
+                session?: string | null;
+            };
             header?: never;
             path: {
                 annotation_id: string;
@@ -15732,7 +15786,10 @@ export interface operations {
     };
     annotations_list_revisions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Answer a deleted annotation too (a tombstone, as lists with `updatedSince` return it). */
+                deleted?: boolean;
+            };
             header?: never;
             path: {
                 annotation_id: string;
@@ -15836,6 +15893,51 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["StatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_undelete_annotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionIn"];
             };
         };
         responses: {

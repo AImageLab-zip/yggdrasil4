@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from test_annotations import Lab, lab  # noqa: F401
+from test_annotations import Lab, lab, payload  # noqa: F401
 from test_data import (
     _bucket_configured,  # noqa: F401 (a session fixture)
     data,  # noqa: F401 (a fixture)
@@ -18,6 +18,7 @@ from ygg_api.annotations import sessions
 from ygg_api.annotations.models import AnnotationSession
 from ygg_api.audit import AuditEvent
 from ygg_api.data.models import Asset
+from ygg_api.instance import purge
 from ygg_api.snapshots.models import Snapshot, SnapshotEntry
 
 
@@ -270,6 +271,8 @@ async def test_an_items_history(lab: Lab) -> None:  # noqa: F811
             "targetId": series,
             "first": 2,
             "last": 3,
+            "before": 1,
+            "deleted": False,
             "current": 4,
             "standing": "superseded",
         }
@@ -323,7 +326,9 @@ async def test_deleting_a_session(
     assert (superseded.status_code, problem_type(superseded)) == (409, "session-superseded")
     flagged = await http.post(f"{_sessions(lab)}/{later}/discard")
     assert flagged.status_code == 200, flagged.text
-    assert flagged.json()["remaining"] == [{"annotationId": current["id"], "before": 3}]
+    assert flagged.json()["remaining"] == [
+        {"annotationId": current["id"], "before": 3, "deleted": False}
+    ]
     # Only a discarded session of one's own is reverted.
     wrong = await lab.revise(http, current, assets=[saves[1]], reverts=session)
     assert (wrong.status_code, problem_type(wrong)) == (422, "invalid-session")
@@ -344,8 +349,8 @@ async def test_deleting_a_session(
     assert flagged.json()["discardedAt"] is not None
     assert flagged.json()["remaining"] == sorted(
         [
-            {"annotationId": current["id"], "before": 1},
-            {"annotationId": created["id"], "before": None},
+            {"annotationId": current["id"], "before": 1, "deleted": False},
+            {"annotationId": created["id"], "before": None, "deleted": False},
         ],
         key=lambda entry: str(entry["annotationId"]),
     )
@@ -355,7 +360,9 @@ async def test_deleting_a_session(
     assert response.status_code == 201, response.text
     current = response.json()
     again = await http.post(f"{_sessions(lab)}/{session}/discard")
-    assert again.json()["remaining"] == [{"annotationId": created["id"], "before": None}]
+    assert again.json()["remaining"] == [
+        {"annotationId": created["id"], "before": None, "deleted": False}
+    ]
     gone = await http.delete(f"{lab.url}/annotations/{created['id']}")
     assert gone.status_code == 204, gone.text
     done = await http.post(f"{_sessions(lab)}/{session}/discard")
@@ -390,3 +397,186 @@ async def test_deleting_a_session(
         )
     assert actions[-1] == "annotation-session.discard"
     assert actions.count("annotation-session.discard") == 1
+
+
+async def _undelete(setup: Lab, http: Any, annotation: dict[str, Any], **extra: Any) -> Any:
+    """Brings back ``annotation`` (its tombstone as the API answers it) with a new revision,
+    signed as its client does."""
+    body = {
+        "revision": annotation["revision"] + 1,
+        "task": annotation["task"],
+        "payload": payload(),
+        **extra,
+    }
+    body["payload"] = setup.sign(
+        http,
+        body["payload"],
+        annotation_id=annotation["id"],
+        revision=body["revision"],
+        target=annotation["target"],
+        task=body["task"],
+        consensus=annotation.get("consensus"),
+        author=annotation["provenance"]["actor"]["id"],
+    )
+    return await http.post(f"{setup.url}/annotations/{annotation['id']}/undelete", json=body)
+
+
+async def _tombstone_of(setup: Lab, http: Any, annotation_id: str) -> dict[str, Any]:
+    response = await http.get(
+        f"{setup.url}/annotations/{annotation_id}", params={"deleted": "true"}
+    )
+    assert response.status_code == 200, response.text
+    result: dict[str, Any] = response.json()
+    return result
+
+
+async def test_deleting_a_session_brings_back_what_it_deleted(
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    tree = await lab.tree()
+    series = tree.series[0]
+    http = lab.annotator.http
+    first = await _start(lab, http)
+    box = await lab.annotate(http, "lesion", "series", series, session=first)
+    region = await lab.annotate(http, "lesion-type", "annotation", box["id"], session=first)
+    # Another member's region answer on the box goes with it, but is not theirs to bring back.
+    theirs = await lab.annotate(lab.other.http, "lesion-type", "annotation", box["id"])
+    await _end(lab, http, first)
+
+    second = await _start(lab, http)
+    gone = await http.delete(f"{lab.url}/annotations/{box['id']}", params={"session": second})
+    assert gone.status_code == 204, gone.text
+    await _end(lab, http, second)
+    # A tombstone answers only when asked for.
+    hidden = await http.get(f"{lab.url}/annotations/{box['id']}")
+    assert hidden.status_code == 404
+    tombstone = await _tombstone_of(lab, http, box["id"])
+    assert tombstone["deletedAt"] is not None
+    revisions = await http.get(
+        f"{lab.url}/annotations/{box['id']}/revisions", params={"deleted": "true"}
+    )
+    assert [revision["revision"] for revision in revisions.json()] == [1]
+
+    item = {"patientId": tree.patient, "studyId": tree.studies[0], "seriesId": series}
+    history = (await http.get(_sessions(lab), params=item)).json()
+    assert [entry["id"] for entry in history] == [second, first]
+    assert history[0]["items"] == 1
+    assert sorted(
+        (change["task"], change["first"], change["last"], change["before"], change["deleted"])
+        for change in history[0]["changes"]
+    ) == [("lesion", None, None, 1, True), ("lesion-type", None, None, 1, True)]
+    assert {change["standing"] for change in history[0]["changes"]} == {"current"}
+    # The deletion in a later session supersedes the first one's state.
+    assert {change["standing"] for change in history[1]["changes"]} == {"superseded"}
+    refused = await http.post(f"{_sessions(lab)}/{first}/discard")
+    assert (refused.status_code, problem_type(refused)) == (409, "session-superseded")
+
+    flagged = await http.post(f"{_sessions(lab)}/{second}/discard")
+    assert flagged.status_code == 200, flagged.text
+    assert flagged.json()["remaining"] == sorted(
+        [
+            {"annotationId": box["id"], "before": 1, "deleted": True},
+            {"annotationId": region["id"], "before": 1, "deleted": True},
+        ],
+        key=lambda entry: str(entry["annotationId"]),
+    )
+    # A region answer comes back after its shape; another member's not at all.
+    early = await _undelete(lab, http, await _tombstone_of(lab, http, region["id"]), reverts=second)
+    assert (early.status_code, problem_type(early)) == (422, "unknown-target")
+    foreign = await _undelete(
+        lab, lab.other.http, await _tombstone_of(lab, lab.other.http, theirs["id"])
+    )
+    assert (foreign.status_code, problem_type(foreign)) == (409, "not-restorable")
+    back = await _undelete(lab, http, tombstone, reverts=second)
+    assert back.status_code == 200, back.text
+    assert (back.json()["revision"], back.json()["deletedAt"], back.json()["reverts"]) == (
+        2,
+        None,
+        second,
+    )
+    retried = await _undelete(lab, http, tombstone, reverts=second)
+    assert (retried.status_code, problem_type(retried)) == (409, "not-deleted")
+    answer = await _undelete(
+        lab, http, await _tombstone_of(lab, http, region["id"]), reverts=second
+    )
+    assert answer.status_code == 200, answer.text
+    done = await http.post(f"{_sessions(lab)}/{second}/discard")
+    assert done.json()["remaining"] == []
+    history = (await http.get(_sessions(lab), params=item)).json()
+    assert {change["standing"] for change in history[0]["changes"]} == {"reverted"}
+    # With its deletion undone, the first session stands again and can go too.
+    assert {change["standing"] for change in history[1]["changes"]} == {"current"}
+    assert (await http.post(f"{_sessions(lab)}/{first}/discard")).status_code == 200
+
+    async with sessionmaker() as db:
+        actions = list(
+            await db.scalars(
+                select(AuditEvent.action)
+                .where(AuditEvent.object_id == uuid.UUID(box["id"]))
+                .order_by(AuditEvent.seq)
+            )
+        )
+    assert actions == ["annotation.create", "annotation.delete", "annotation.undelete"]
+
+
+async def test_bringing_back_needs_its_place(lab: Lab) -> None:  # noqa: F811
+    """A reader's one answer per task and target: one deleted in a session comes back only once
+    the answer that took its place is gone; one deleted outside a session does not."""
+    tree = await lab.tree()
+    http = lab.annotator.http
+    session = await _start(lab, http)
+    grade = await lab.annotate(http, "grade", "patient", tree.patient)
+    gone = await http.delete(f"{lab.url}/annotations/{grade['id']}", params={"session": session})
+    assert gone.status_code == 204, gone.text
+    newer = await lab.annotate(http, "grade", "patient", tree.patient, session=session)
+    await _end(lab, http, session)
+    flagged = await http.post(f"{_sessions(lab)}/{session}/discard")
+    assert {(entry["annotationId"], entry["deleted"]) for entry in flagged.json()["remaining"]} == {
+        (grade["id"], True),
+        (newer["id"], False),
+    }
+    tombstone = await _tombstone_of(lab, http, grade["id"])
+    taken = await _undelete(lab, http, tombstone, reverts=session)
+    assert (taken.status_code, problem_type(taken)) == (409, "slot-taken")
+    assert (await http.delete(f"{lab.url}/annotations/{newer['id']}")).status_code == 204
+    back = await _undelete(lab, http, tombstone, reverts=session)
+    assert back.status_code == 200, back.text
+    assert (await http.post(f"{_sessions(lab)}/{session}/discard")).json()["remaining"] == []
+
+    # Deleted outside a session: it stays deleted.
+    gone = await http.delete(f"{lab.url}/annotations/{grade['id']}")
+    assert gone.status_code == 204, gone.text
+    refused = await _undelete(lab, http, await _tombstone_of(lab, http, grade["id"]))
+    assert (refused.status_code, problem_type(refused)) == (409, "not-restorable")
+
+
+async def test_masks_of_annotations_deleted_in_a_session_stay(
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """The orphan sweep keeps the masks of an annotation deleted in a session (it may come back)
+    and deletes those of one deleted outside."""
+    series = (await lab.tree()).series[0]
+    other_series = (await lab.tree()).series[0]
+    http = lab.annotator.http
+    kept = await lab.asset(series, role="derived", http=http)
+    swept = await lab.asset(other_series, role="derived", http=http)
+    in_session = await lab.annotate(http, "mask", "series", series, assets=[kept])
+    outside = await lab.annotate(http, "mask", "series", other_series, assets=[swept])
+    session = await _start(lab, http)
+    deleted = await http.delete(
+        f"{lab.url}/annotations/{in_session['id']}", params={"session": session}
+    )
+    assert deleted.status_code == 204, deleted.text
+    assert (await http.delete(f"{lab.url}/annotations/{outside['id']}")).status_code == 204
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Asset)
+            .where(Asset.id.in_([uuid.UUID(kept), uuid.UUID(swept)]))
+            .values(created_at=Asset.created_at - timedelta(days=2))
+        )
+        await db.commit()
+    async with sessionmaker() as db:
+        await purge.tombstone_orphans(db)
+    assert await _deleted(sessionmaker, [kept, swept]) == {kept: False, swept: True}

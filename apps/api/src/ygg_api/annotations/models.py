@@ -38,6 +38,10 @@ mode in a project: the revisions they write in it name it (`session_id`). When i
 derived assets only its intermediate revisions referenced are deleted (`annotations.sessions`).
 A session its member deleted is flagged `discarded_at`; the revisions that revert its work name it
 (`reverts_session_id`).
+
+A member's **deletion** of an annotation (`annotation_deletions`) records the revision it was at,
+who deleted it and the annotation session it was deleted in, so deleting or restoring that session
+brings the annotation back (`annotations.sessions`).
 """
 
 import uuid
@@ -287,6 +291,28 @@ class AnnotationSession(IdMixin, Base):
     targets lie in), counted when it ends."""
     discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When its work was reverted ("Delete this session"); its row stays, flagged."""
+
+
+class AnnotationDeletion(Base):
+    """A member's deletion of an annotation (the route's tombstone, spec §6, §12): the revision
+    it was at, who deleted it, when, and the annotation session it was deleted in. An annotation
+    deleted in a session can come back (`POST …/undelete`), as a new revision, when that session is
+    deleted or an earlier one restored; until the purge removes its tombstone, the derived assets
+    its revisions name stay. Every column is plaintext metadata (spec §4)."""
+
+    __tablename__ = "annotation_deletions"
+
+    annotation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("annotations.id", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    """The annotation's revision when it was deleted: bringing it back writes the next one."""
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("annotation_sessions.id"), index=True
+    )
+    """The member's annotation session it was deleted in; null outside one."""
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class AnnotationLogBatch(IdMixin, Base):

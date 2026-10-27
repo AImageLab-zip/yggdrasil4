@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api.annotations import tasks
 from ygg_api.annotations.models import (
     Annotation,
+    AnnotationDeletion,
     AnnotationRevision,
     AnnotationStatus,
     ConsensusRule,
@@ -672,11 +673,23 @@ async def insert_processor_result(
 def referenced(asset: Any) -> Exists:
     """Whether a revision of a live annotation, current or earlier, names ``asset`` (an asset ID,
     or the column ``Asset.id`` in a correlated query) among its derived assets. Such an asset
-    is in use: nobody deletes it (review finding M7) and no sweep removes it."""
+    is in use: nobody deletes it (review finding M7) and no sweep removes it. So is one a
+    revision of an annotation a member deleted in an annotation session names, which deleting or
+    restoring a session can bring back, until the purge removes its tombstone."""
     return exists().where(
         AnnotationRevision.assets.contains(array([asset])),
         Annotation.id == AnnotationRevision.annotation_id,
-        kept(),
+        kept() | restorable(),
+    )
+
+
+def restorable() -> Any:
+    """Tombstoned annotations a member deleted in an annotation session (the deletion at their
+    current revision names one): deleting or restoring a session brings them back."""
+    return exists().where(
+        AnnotationDeletion.annotation_id == Annotation.id,
+        AnnotationDeletion.revision == Annotation.revision,
+        AnnotationDeletion.session_id.is_not(None),
     )
 
 
@@ -686,10 +699,11 @@ def kept() -> Any:
     return Annotation.deleted_at.is_(None) | Annotation.archived_at.is_not(None)
 
 
-async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -> None:
+async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -> list[uuid.UUID]:
     """Tombstone the live annotations matching ``where``, and the region-level annotations on
     them, at ``at`` (a `db.locked_now` time), or else at the current time rather than the
-    transaction's start: callers hold the project lock, which they may have waited for."""
+    transaction's start: callers hold the project lock, which they may have waited for. Returns
+    the IDs of the live annotations it tombstoned, region-level ones first."""
     moment = at if at is not None else func.clock_timestamp()
     # Archived annotations under deleted rows become ordinary tombstones, which the purge
     # removes in time: they go with their patient's data.
@@ -699,7 +713,7 @@ async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -
         .values(archived_at=None, archived_version=None, deleted_at=moment, updated_at=moment)
     )
     doomed = select(Annotation.id).where(Annotation.deleted_at.is_(None), *where)
-    await db.execute(
+    regions = await db.scalars(
         update(Annotation)
         .where(
             Annotation.deleted_at.is_(None),
@@ -707,9 +721,13 @@ async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -
             Annotation.target_id.in_(doomed.scalar_subquery()),
         )
         .values(deleted_at=moment, updated_at=moment)
+        .returning(Annotation.id)
     )
-    await db.execute(
+    gone = list(regions)
+    rows = await db.scalars(
         update(Annotation)
         .where(Annotation.deleted_at.is_(None), *where)
         .values(deleted_at=moment, updated_at=moment)
+        .returning(Annotation.id)
     )
+    return [*gone, *rows]

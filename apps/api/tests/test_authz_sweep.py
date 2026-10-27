@@ -291,6 +291,7 @@ GATES: dict[str, GateSpec] = {
     "annotations_create_annotation": P.ANNOTATIONS_WRITE,
     "annotations_revise_annotation": P.ANNOTATIONS_WRITE,
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,
+    "annotations_undelete_annotation": P.ANNOTATIONS_WRITE,
     "annotations_set_status": P.ANNOTATIONS_WRITE,
     # Annotation sessions: the caller's own (another member's answers 404 past the gate).
     "annotations_start_session": P.ANNOTATIONS_WRITE,
@@ -841,6 +842,12 @@ WORLD_BODIES: dict[str, Callable[[World], Any]] = {
     "data_download_assets": lambda w: {"ids": [w.source, w.mask]},
     "annotations_create_annotation": lambda w: w.lab.body("finding", "series", w.series),
     "annotations_revise_annotation": lambda w: {
+        "revision": 2,
+        "task": "mask@2",
+        "payload": {"enc": b64(os.urandom(64)), "epoch": 1},
+        "assets": [w.mask],
+    },
+    "annotations_undelete_annotation": lambda w: {
         "revision": 2,
         "task": "mask@2",
         "payload": {"enc": b64(os.urandom(64)), "epoch": 1},
