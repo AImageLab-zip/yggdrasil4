@@ -4,7 +4,9 @@
  * through tools that run here. Only the question and documentation pages go to the provider:
  * the model sees no project, image or annotation. Follow-up questions continue the conversation
  * in this page's memory; the question being typed autosaves on the device (draft kind
- * `help-form`). Shown when the operator turned the assistant on, to standard accounts only.
+ * `help-form`). Shown when the operator turned the assistant on, to standard accounts only: in the
+ * header and in the workspace's top bar. A question asked from the workspace sends the question
+ * alone, never the item, image or task on screen.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Button, Dialog, Modal, TextArea } from "@yggdrasil/ui";
@@ -90,16 +92,28 @@ function useQuestionAutosave(userId: string, question: string, ready: boolean) {
   }, [userId, question, ready]);
 }
 
-/** The header button, for standard accounts of an instance with an assistant. */
-export function HelpButton({ me }: { me: { id: string; tier: string } | null | undefined }) {
+/**
+ * The header button, for standard accounts of an instance with an assistant. `compact` (the
+ * workspace's top bar, which has no pixel to spare) names it for assistive technology only.
+ */
+export function HelpButton({
+  me,
+  compact = false,
+  guide = "nav-help",
+}: {
+  me: { id: string; tier: string } | null | undefined;
+  compact?: boolean;
+  /** Its `data-guide` anchor. */
+  guide?: string;
+}) {
   const assistant = useQuery(assistantQuery);
   const [open, setOpen] = useState(false);
   if (!me || me.tier === "demo" || !assistant.data?.enabled) return null;
   return (
     <>
-      <Button variant="ghost" onPress={() => setOpen(true)} data-guide="nav-help">
+      <Button variant="ghost" onPress={() => setOpen(true)} data-guide={guide}>
         <MessageCircleQuestion aria-hidden />
-        <span className="max-sm:sr-only">
+        <span className={compact ? "sr-only" : "max-sm:sr-only"}>
           <FormattedMessage {...messages.open} />
         </span>
       </Button>

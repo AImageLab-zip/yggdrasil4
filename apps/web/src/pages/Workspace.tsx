@@ -71,6 +71,7 @@ import {
 } from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
 import { ApiError } from "../api/client.ts";
+import { HelpButton } from "../assistant/HelpDialog.tsx";
 import { meQuery } from "../auth/session.ts";
 import { onLock } from "../crypto/keys.ts";
 import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts";
@@ -470,6 +471,7 @@ function TopBar({
   sync: ReactNode;
 }) {
   const intl = useIntl();
+  const me = useQuery(meQuery);
   const { done, total } = index ? progress(index) : { done: 0, total: 0 };
   return (
     <>
@@ -509,6 +511,7 @@ function TopBar({
         />
       )}
       <GuideOffer />
+      <HelpButton me={me.data} compact guide="workspace-help" />
       <AccountMenu compact />
     </>
   );
