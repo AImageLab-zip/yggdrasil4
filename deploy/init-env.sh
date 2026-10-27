@@ -4,8 +4,8 @@
 # S3 access key ID, which every presigned URL shows, goes in .env), Garage's RPC secret and admin
 # token (used with deploy/compose.garage.yml only) and the token of the hosting server's export
 # worker (which runs by default; YGG_EXPORT_WORKER_REPLICAS=0 in .env
-# turns it off). Empty smtp_password and metrics_token files are created for the operator to
-# fill in when needed. Refuses to overwrite an existing file, since the secrets of a running
+# turns it off). Empty smtp_password, metrics_token and llm_api_key files are created for the
+# operator to fill in when needed. Refuses to overwrite an existing file, since the secrets of a running
 # instance must not change (a new S3 key or database password would lock the API out of its own
 # data).
 #
@@ -28,6 +28,8 @@ added_secrets() {
   [[ -e "$secrets/export_worker_token" ]] || write_secret export_worker_token "$(hex 32)"
   # The API's escrow key for open (not end-to-end encrypted) projects; empty: none.
   [[ -e "$secrets/open_projects_key" ]] || write_secret open_projects_key "$(hex 32)"
+  # The LLM assistant's provider key, for the operator to fill in; empty: none.
+  [[ -e "$secrets/llm_api_key" ]] || write_secret llm_api_key ""
 }
 
 if [[ "${1:-}" == "--missing" ]]; then

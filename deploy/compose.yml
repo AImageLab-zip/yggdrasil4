@@ -65,6 +65,9 @@ x-api-env: &api-env
   # No colon: unset takes the default, set but empty keeps everything.
   YGG_TOMBSTONE_RETENTION_DAYS: ${YGG_TOMBSTONE_RETENTION_DAYS-90}
   YGG_PROJECT_REQUEST_RETENTION_DAYS: ${YGG_PROJECT_REQUEST_RETENTION_DAYS-365}
+  # Idle demo accounts: kept unless set (at least 30). The job worker's daily sweep deletes
+  # them; the landing build below reads the same value for the privacy notice.
+  YGG_DEMO_ACCOUNT_RETENTION_DAYS: ${YGG_DEMO_ACCOUNT_RETENTION_DAYS:-}
   YGG_LOG_LEVEL: ${YGG_LOG_LEVEL:-INFO}
   # OpenTelemetry: empty, nothing is exported; http://otel-collector:4318 with the
   # `otel` profile's collector, or any OTLP/HTTP receiver the `telemetry` network reaches.
@@ -126,6 +129,8 @@ services:
         YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
         # "Try the demo" on the landing page, as the API's setting.
         YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
+        # The privacy notice's line on idle demo accounts, as the API's setting.
+        YGG_DEMO_ACCOUNT_RETENTION_DAYS: ${YGG_DEMO_ACCOUNT_RETENTION_DAYS:-}
     environment:
       YGG_APP_URL: ${YGG_APP_URL}
       YGG_S3_URL: ${YGG_S3_URL}
@@ -184,9 +189,22 @@ services:
       YGG_EXPORT_WORKER_TOKEN_FILE: /run/secrets/export_worker_token
       # The escrow key of open (not end-to-end encrypted) projects; an empty file: none.
       YGG_OPEN_PROJECTS_KEY_FILE: /run/secrets/open_projects_key
+      # The LLM assistant (architecture §40), off unless YGG_LLM_PROVIDER is set: what project
+      # admins type to it goes to that provider over the egress network, never patient data.
+      # The API alone calls it, so the job worker has none of these.
+      YGG_LLM_PROVIDER: ${YGG_LLM_PROVIDER:-}
+      YGG_LLM_BASE_URL: ${YGG_LLM_BASE_URL:-}
+      YGG_LLM_MODEL: ${YGG_LLM_MODEL:-}
+      YGG_LLM_MAX_TOKENS: ${YGG_LLM_MAX_TOKENS:-}
+      YGG_LLM_TOKEN_LIMIT_FIELD: ${YGG_LLM_TOKEN_LIMIT_FIELD:-}
+      YGG_LLM_TIMEOUT_SECONDS: ${YGG_LLM_TIMEOUT_SECONDS:-}
+      YGG_LLM_TURNS_PER_DAY: ${YGG_LLM_TURNS_PER_DAY:-}
+      YGG_LLM_MAX_TURNS: ${YGG_LLM_MAX_TURNS:-}
+      # The provider's API key; an empty file: none (a local server may need none).
+      YGG_LLM_API_KEY_FILE: /run/secrets/llm_api_key
     secrets:
       [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token,
-       export_worker_token, open_projects_key]
+       export_worker_token, open_projects_key, llm_api_key]
     tmpfs: [/tmp]
     # Egress: the console's health page probes the SMTP server. Exports: the bundled export
     # worker's way in. Telemetry: to the optional collector.
@@ -392,7 +410,7 @@ volumes:
 # Files in YGG_SECRETS_DIR (default deploy/secrets), written by init-env.sh. The directory is
 # private to its owner (mode 700) and the files are readable by all (mode 644), since the
 # services read them under their own users (10001, 999, 10002 and 10004; RustFS runs as 10001).
-# Empty smtp_password and metrics_token files mean unset; garage_rpc_secret and
+# Empty smtp_password, metrics_token and llm_api_key files mean unset; garage_rpc_secret and
 # garage_admin_token are used with deploy/compose.garage.yml only.
 secrets:
   postgres_password:
@@ -409,3 +427,5 @@ secrets:
     file: ${YGG_SECRETS_DIR:-./secrets}/export_worker_token
   open_projects_key:
     file: ${YGG_SECRETS_DIR:-./secrets}/open_projects_key
+  llm_api_key:
+    file: ${YGG_SECRETS_DIR:-./secrets}/llm_api_key
