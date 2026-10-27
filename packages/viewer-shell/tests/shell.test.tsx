@@ -2,13 +2,14 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ModalityPlugin, ViewerData, ViewerProps } from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
-import { Button } from "@yggdrasil/ui";
+import { Button, Popover, PopoverTrigger } from "@yggdrasil/ui";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
 import { Component, type ReactNode, useState } from "react";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   COMPACT_QUERY,
+  closePopOut,
   ShortcutConflictError,
   SidePanel,
   ToolbarGroup,
@@ -476,5 +477,97 @@ describe("ViewerSlot", () => {
       </IntlProvider>,
     );
     expect(screen.getByRole("main").textContent).toContain("No viewer for this series yet.");
+  });
+});
+
+/**
+ * A Document Picture-in-Picture stand-in: an iframe's window, which `close` empties as the
+ * browser's would (pagehide).
+ */
+function fakePictureInPicture() {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const win = frame.contentWindow as Window;
+  let open: Window | null = null;
+  win.close = () => {
+    if (!open) return;
+    open = null;
+    win.dispatchEvent(new Event("pagehide"));
+  };
+  vi.stubGlobal("documentPictureInPicture", {
+    get window() {
+      return open;
+    },
+    requestWindow: async () => {
+      open = win;
+      return win;
+    },
+  });
+  return win;
+}
+
+function Counter() {
+  const [count, setCount] = useState(0);
+  return (
+    <>
+      <Button onPress={() => setCount((n) => n + 1)}>{`Count ${count}`}</Button>
+      <PopoverTrigger>
+        <Button>Details</Button>
+        <Popover title="Details">
+          <p>More about it</p>
+        </Popover>
+      </PopoverTrigger>
+    </>
+  );
+}
+
+describe("pop-out window", () => {
+  test("hidden where the browser has no Document Picture-in-Picture", () => {
+    renderShell(<Shell />);
+    expect(zone("pop-out")).toBeNull();
+  });
+
+  test("moves the task panel and tools without remounting them, and comes back", async () => {
+    const style = document.createElement("style");
+    style.textContent = ".x { color: red }";
+    document.head.append(style);
+    const win = fakePictureInPicture();
+    renderShell(<Shell taskPanel={<Counter />} />);
+    await userEvent.click(screen.getByRole("button", { name: "Count 0" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pop out the task panel and tools" }));
+    const pip = within(win.document.body);
+    // The state survived the move: the zone's nodes moved, React kept them.
+    expect(pip.getByRole("button", { name: "Count 1" })).toBeDefined();
+    expect(pip.getByRole("toolbar", { name: "Viewer tools" })).toBeDefined();
+    expect(pip.getByRole("region", { name: "Point list" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Count 1" })).toBeNull();
+    expect(zone("task-panel-place")?.hidden).toBe(true);
+    expect(zone("toggle-tasks")).toBeNull();
+    expect(win.document.head.textContent).toContain(".x { color: red }");
+    expect(win.document.title).toBe("Tasks and tools");
+    // Keys typed in the window reach the shell's shortcuts.
+    await act(async () => {
+      win.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true }));
+    });
+    expect(screen.getByRole("main").textContent).toContain("1 points");
+    // Overlays open in the window that holds their button.
+    await userEvent.click(pip.getByRole("button", { name: "Details" }));
+    expect(pip.getByRole("dialog", { name: "Details" }).textContent).toContain("More about it");
+    expect(screen.queryByRole("dialog", { name: "Details" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+
+    // The button travels with the tools: in the window, it puts them back.
+    await userEvent.click(pip.getByRole("button", { name: "Put the task panel and tools back" }));
+    expect(screen.getByRole("button", { name: "Count 1" })).toBeDefined();
+    expect(win.document.body.textContent).toBe("");
+    expect(zone("task-panel-place")?.hidden).toBe(false);
+
+    // A Lock closes it (`closePopOut`), as the user closing the window does.
+    await userEvent.click(screen.getByRole("button", { name: "Pop out the task panel and tools" }));
+    expect(pip.getByRole("button", { name: "Count 1" })).toBeDefined();
+    act(() => closePopOut());
+    expect(screen.getByRole("button", { name: "Count 1" })).toBeDefined();
+    expect(screen.getByRole("toolbar", { name: "Viewer tools" })).toBeDefined();
+    style.remove();
   });
 });

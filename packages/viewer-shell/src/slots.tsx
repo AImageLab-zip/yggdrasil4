@@ -26,7 +26,8 @@ export interface ToolbarGroupProps {
 
 /**
  * A group of controls in the viewer toolbar, or in the floating tool palette in focus mode.
- * Groups appear in the order they mount; arrow keys move between all the toolbar's controls.
+ * Groups follow the undo and redo buttons in the order they mount; arrow keys move between all
+ * the toolbar's controls.
  */
 export function ToolbarGroup({ label, children, "data-guide": guide }: ToolbarGroupProps) {
   const { toolbar } = useShell();
@@ -35,7 +36,7 @@ export function ToolbarGroup({ label, children, "data-guide": guide }: ToolbarGr
     <Group
       aria-label={label}
       data-guide={guide}
-      className="flex items-center gap-1 border-line ps-2 not-first:border-s"
+      className="flex items-center gap-1 border-s border-line ps-2"
     >
       {children}
     </Group>,

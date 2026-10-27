@@ -2,8 +2,9 @@
  * The annotation workspace (spec §12): a thin top bar, a collapsible worklist, the viewer on the
  * dark canvas and a collapsible task panel. `F` hides everything but the viewer and a floating tool
  * palette; on phones the viewer fills the screen and the panels open as bottom sheets. Annotation
- * mode (Annotate, `Shift+A`; Exit or `Esc` leaves) hides the worklist and the side panels. The
- * shell never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
+ * mode (Annotate, `Shift+A`; Exit or `Esc` leaves) hides the worklist and the side panels. Pop out
+ * moves the task panel and the tool palette to a window of their own (`popout.tsx`). The shell
+ * never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
  */
 import { Button, cn, Dialog, IconButton, Sheet } from "@yggdrasil/ui";
 import {
@@ -17,6 +18,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   PenLine,
+  PictureInPicture2,
   Redo2,
   SquareCheckBig,
   Undo2,
@@ -28,6 +30,7 @@ import { CheatSheet } from "./CheatSheet.tsx";
 import { ShellContext, type ShellContextValue, useShell, useShortcut, useUndo } from "./context.ts";
 import { COMPACT_QUERY, matchesNow, NARROW_QUERY, useMediaQuery } from "./media.ts";
 import { PanelHandle, TASKS_WIDTH, usePanelWidth, WORKLIST_WIDTH } from "./panels.tsx";
+import { canPopOut, PopOutWindow, usePopOut, useZoneNode, Zone, ZoneSlot } from "./popout.tsx";
 import { ShortcutRegistry } from "./shortcuts.ts";
 import { UndoStack } from "./undo.ts";
 
@@ -59,6 +62,9 @@ const messages = defineMessages({
     defaultMessage: "Exit annotation mode",
   },
   enterAnnotate: { id: "viewerShell.enterAnnotate", defaultMessage: "Enter annotation mode" },
+  popOut: { id: "viewerShell.popOut", defaultMessage: "Pop out the task panel and tools" },
+  popIn: { id: "viewerShell.popIn", defaultMessage: "Put the task panel and tools back" },
+  popOutTitle: { id: "viewerShell.popOutTitle", defaultMessage: "Tasks and tools" },
 });
 
 const undoThis = defineMessage<{ label: string }>({
@@ -144,9 +150,11 @@ function History() {
 function ShellShortcuts({
   onCheatSheet,
   annotate,
+  popOut,
 }: {
   onCheatSheet: () => void;
   annotate: WorkspaceShellProps["annotate"];
+  popOut: Window | null;
 }) {
   const intl = useIntl();
   const { undo, focusMode, setFocusMode } = useShell();
@@ -173,7 +181,10 @@ function ShellShortcuts({
           group,
           run: () => {
             // An open popover or dialog keeps Escape, even when the focus has left it.
-            if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false;
+            const dialogs = '[role="dialog"], [role="alertdialog"]';
+            if (document.querySelector(dialogs) || popOut?.document.querySelector(dialogs)) {
+              return false;
+            }
             if (!annotate.cancel?.()) annotate.onChange(false);
           },
           fallback: true,
@@ -243,14 +254,22 @@ export function WorkspaceShell({
   const worklistId = useId();
   const tasksId = useId();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [poppable] = useState(canPopOut);
+  const popOut = usePopOut();
+  const popped = popOut.window !== null;
+  // The zones that can move to the pop-out window (`display: contents`: the layout is the page's).
+  const toolbarNode = useZoneNode("contents");
+  const tasksNode = useZoneNode("contents");
 
   useEffect(() => {
-    const target: Window | HTMLElement | null = embedded ? root : window;
-    if (!target) return;
+    // Keys typed in the pop-out window reach the shortcuts too.
+    const targets: (Window | HTMLElement | null)[] = embedded ? [root] : [window, popOut.window];
     const onKeyDown = (event: Event) => shortcuts.handle(event as KeyboardEvent);
-    target.addEventListener("keydown", onKeyDown);
-    return () => target.removeEventListener("keydown", onKeyDown);
-  }, [shortcuts, embedded, root]);
+    for (const target of targets) target?.addEventListener("keydown", onKeyDown);
+    return () => {
+      for (const target of targets) target?.removeEventListener("keydown", onKeyDown);
+    };
+  }, [shortcuts, embedded, root, popOut.window]);
   // Landmarks belong to the page around an embedded shell.
   const Main = embedded ? "section" : "main";
   const Aside = embedded ? "section" : "aside";
@@ -286,7 +305,11 @@ export function WorkspaceShell({
 
   return (
     <ShellContext.Provider value={value}>
-      <ShellShortcuts onCheatSheet={() => setCheatSheet(true)} annotate={annotate} />
+      <ShellShortcuts
+        onCheatSheet={() => setCheatSheet(true)}
+        annotate={annotate}
+        popOut={popOut.window}
+      />
       <div
         ref={setRoot}
         className={cn(
@@ -372,7 +395,7 @@ export function WorkspaceShell({
               </span>
             </Button>
           )}
-          {compact ? (
+          {popped ? null : compact ? (
             <IconButton
               icon={SquareCheckBig}
               label={intl.formatMessage(messages.tasks)}
@@ -427,33 +450,12 @@ export function WorkspaceShell({
             className="relative flex min-w-0 flex-1 flex-col bg-bark-950"
             data-guide="workspace-viewer"
           >
-            <Toolbar
-              ref={setToolbar}
-              aria-label={intl.formatMessage(messages.toolbar)}
-              className={cn(
-                "flex items-center gap-2",
-                focusMode
-                  ? "absolute start-1/2 top-3 z-10 -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
-                  : "h-11 shrink-0 overflow-x-auto border-b border-line bg-surface px-2",
-              )}
-              data-guide={focusMode ? "tool-palette" : "viewer-toolbar"}
-            >
-              <History />
-              {focusMode && (
-                <IconButton
-                  icon={Minimize2}
-                  label={intl.formatMessage(messages.exitFocusMode)}
-                  onPress={() => setFocusMode(false)}
-                  className="order-last"
-                  data-guide="exit-focus-mode"
-                />
-              )}
-            </Toolbar>
+            {!popped && <ZoneSlot node={toolbarNode} className="contents" />}
             <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
           </Main>
           {!compact && (
             <div
-              hidden={focusMode || !tasksOpen}
+              hidden={focusMode || !tasksOpen || popped}
               className="relative shrink-0"
               style={{ width: tasksWidth }}
               data-guide="task-panel-place"
@@ -461,13 +463,13 @@ export function WorkspaceShell({
               <Aside
                 id={tasksId}
                 aria-label={intl.formatMessage(messages.tasks)}
-                hidden={focusMode || !tasksOpen}
+                hidden={focusMode || !tasksOpen || popped}
                 className="flex h-full flex-col overflow-y-auto border-s border-line bg-surface"
                 data-guide="workspace-task-panel"
               >
-                {taskZone}
+                {!popped && <ZoneSlot node={tasksNode} className="contents" />}
               </Aside>
-              {tasksOpen && (
+              {tasksOpen && !popped && (
                 <PanelHandle
                   side="end"
                   label={intl.formatMessage(messages.resizeTasks)}
@@ -501,6 +503,60 @@ export function WorkspaceShell({
             <Dialog title={intl.formatMessage(messages.tasks)}>{taskZone}</Dialog>
           </Sheet>
         </>
+      )}
+      <Zone node={toolbarNode} popOut={popOut.window}>
+        <Toolbar
+          aria-label={intl.formatMessage(messages.toolbar)}
+          className={cn(
+            "flex items-center gap-2",
+            focusMode && !popped
+              ? "absolute start-1/2 top-3 z-10 -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
+              : "h-11 shrink-0 overflow-x-auto border-b border-line bg-surface px-2",
+          )}
+          data-guide={focusMode && !popped ? "tool-palette" : "viewer-toolbar"}
+        >
+          <History />
+          {/* Plugins' groups go here, before the shell's last buttons, so Tab enters the
+              toolbar on the first tool. */}
+          <div ref={setToolbar} className="contents" />
+          {focusMode && !popped && (
+            <IconButton
+              icon={Minimize2}
+              label={intl.formatMessage(messages.exitFocusMode)}
+              onPress={() => setFocusMode(false)}
+              data-guide="exit-focus-mode"
+            />
+          )}
+          {poppable && !compact && !embedded && (
+            <IconButton
+              icon={PictureInPicture2}
+              label={intl.formatMessage(popped ? messages.popIn : messages.popOut)}
+              onPress={() => {
+                if (popped) popOut.close();
+                else {
+                  void popOut.open(
+                    { width: tasksWidth, height: Math.min(window.innerHeight, 900) },
+                    intl.formatMessage(messages.popOutTitle),
+                  );
+                }
+              }}
+              data-guide="pop-out"
+            />
+          )}
+        </Toolbar>
+      </Zone>
+      {!compact && (
+        <Zone node={tasksNode} popOut={popOut.window}>
+          {taskZone}
+        </Zone>
+      )}
+      {popOut.window && (
+        <PopOutWindow
+          popOut={popOut.window}
+          toolbar={toolbarNode}
+          tasks={tasksNode}
+          label={intl.formatMessage(messages.tasks)}
+        />
       )}
       <CheatSheet isOpen={cheatSheet} onOpenChange={setCheatSheet} />
     </ShellContext.Provider>

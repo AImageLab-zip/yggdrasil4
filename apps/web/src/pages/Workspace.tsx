@@ -13,6 +13,7 @@ import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { EmptyState, ProgressBar } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
+  closePopOut,
   type HangingSeries,
   HangingView,
   LabelmapLayerContext,
@@ -59,6 +60,7 @@ import { hasAssetTasks, pathOf, sectionsOf } from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
+import { onLock } from "../crypto/keys.ts";
 import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
@@ -521,6 +523,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
   const { item, asset, volume, form, mode: urlMode } = route.useSearch();
   const routeNavigate = route.useNavigate();
+  // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
+  // `beforeLock`, so its answers have reached their device drafts).
+  useEffect(() => onLock(() => closePopOut()), []);
   // Every move keeps the worklist's clinical form filters (`?form=`) and annotation mode, as the
   // address has it when the move happens (a move may be one scheduled before the mode changed).
   const navigate = ({ search, replace }: { search: WorkspaceSearch; replace?: boolean }) =>

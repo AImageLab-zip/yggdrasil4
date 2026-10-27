@@ -133,14 +133,25 @@ export function eventKeys(event: KeyboardEvent, apple: boolean): string | null {
   return comboString({ modifiers, key });
 }
 
+/**
+ * `target` as an element, whichever window made it: elements of the pop-out window (`popout.tsx`)
+ * belong to that window's realm, so `instanceof HTMLElement` of this one fails for them.
+ */
+function asElement(target: EventTarget | null): Element | null {
+  const node = target as Partial<Node> | null;
+  return node?.nodeType === 1 ? (target as Element) : null;
+}
+
 /** Whether keys typed here belong to the element (text entry), not to shortcuts. */
 function isEditable(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
-  if (target instanceof HTMLInputElement) {
+  const element = asElement(target) as HTMLElement | null;
+  if (!element) return false;
+  if (element.isContentEditable) return true;
+  const tag = element.tagName.toLowerCase();
+  if (tag === "textarea" || tag === "select") return true;
+  if (tag === "input") {
     return !["checkbox", "radio", "button", "submit", "reset", "range", "color"].includes(
-      target.type,
+      (element as HTMLInputElement).type,
     );
   }
   return false;
@@ -203,12 +214,7 @@ export class ShortcutRegistry {
    */
   handle(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.isComposing || isEditable(event.target)) return false;
-    if (
-      event.target instanceof Element &&
-      event.target.closest('[role="dialog"], [role="alertdialog"]')
-    ) {
-      return false;
-    }
+    if (asElement(event.target)?.closest('[role="dialog"], [role="alertdialog"]')) return false;
     const keys = eventKeys(event, this.apple);
     if (!keys) return false;
     for (const shortcut of [this.byKeys.get(keys), this.fallbacks.get(keys)]) {

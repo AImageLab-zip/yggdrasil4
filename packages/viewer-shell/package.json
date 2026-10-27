@@ -16,6 +16,7 @@
     "@yggdrasil/specs": "workspace:*",
     "@yggdrasil/ui": "workspace:*",
     "lucide-react": "catalog:",
+    "react-aria": "catalog:",
     "react-aria-components": "catalog:",
     "react-intl": "catalog:"
   },

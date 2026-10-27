@@ -71,17 +71,25 @@ const echoValue = (value: number, echo: number) => Math.round(value / 10) * echo
 /** The open viewer's volume selector, and the volume it shows. */
 const selector = (page: Page) => page.locator('[data-guide="volume-volume"]');
 
-/** Presses Tab until the volume selector's button has the focus (at most 80 times). */
+/**
+ * Reaches the volume selector's button with the keyboard: Tab until the focus is in the viewer
+ * toolbar (one tab stop), then the arrow keys within it (at most 80 and 20 presses).
+ */
 async function tabToSelector(page: Page): Promise<void> {
-  await page.locator('[data-guide="workspace-project"]').focus();
-  for (let n = 0; n < 80; n++) {
-    await page.keyboard.press("Tab");
-    const inside = await page.evaluate(
-      () => document.activeElement?.closest('[data-guide="volume-volume"]') !== null,
+  const inside = (guide: string) =>
+    page.evaluate(
+      (selector) => document.activeElement?.closest(selector) !== null,
+      `[data-guide="${guide}"]`,
     );
-    if (inside) return;
+  await page.locator('[data-guide="workspace-project"]').focus();
+  for (let n = 0; n < 80 && !(await inside("viewer-toolbar")); n++) {
+    await page.keyboard.press("Tab");
   }
-  throw new Error("Tab never reached the volume selector");
+  for (let n = 0; n < 20; n++) {
+    if (await inside("volume-volume")) return;
+    await page.keyboard.press("ArrowRight");
+  }
+  throw new Error("the keyboard never reached the volume selector");
 }
 
 /** Picks the option `name` with the keyboard, from the focused selector. */

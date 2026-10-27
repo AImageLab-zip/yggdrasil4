@@ -1207,6 +1207,11 @@ const generated = defineMessages({
     id: "guide.workspace.focus",
     defaultMessage: "Focus mode (F) hides everything but the images.",
   },
+  "guide.workspace.popOut": {
+    id: "guide.workspace.popOut",
+    defaultMessage:
+      "Pop out moves the task panel and the tools to a small window that stays above the others, so the images keep the whole page. Close that window, or press the button again there, to bring them back.",
+  },
   "guide.workspace.guide": {
     id: "guide.workspace.guide",
     defaultMessage: "Open this guide again at any time. It covers the tasks on screen.",

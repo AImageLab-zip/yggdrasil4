@@ -361,6 +361,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ]),
     // An item's annotation sessions, in view mode.
     ...(annotating ? [] : step("history", [message("workspace.history")])),
+    // Shown only where the browser has Document Picture-in-Picture.
+    ...step("pop-out", [message("workspace.popOut")]),
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),
   ];
