@@ -6260,6 +6260,74 @@
         "title": "Invite",
         "type": "object"
       },
+      "ItemStage": {
+        "additionalProperties": false,
+        "properties": {
+          "corrects": {
+            "description": "Whether the caller may correct the item once its readers have all submitted: no reader of\nit and, when the split assigns correctors, one of them.",
+            "title": "Corrects",
+            "type": "boolean"
+          },
+          "readers": {
+            "description": "How many readers the split gives the item: each of them submits before it is corrected.",
+            "title": "Readers",
+            "type": "integer"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reader",
+                  "corrector"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the split makes the caller on this item: one of its readers, one of its assigned\ncorrectors (`split.correctors`), or neither.",
+            "title": "Stage"
+          },
+          "targetId": {
+            "format": "uuid",
+            "title": "Targetid",
+            "type": "string"
+          },
+          "task": {
+            "description": "A task of the current manifest with a split and a correction stage.",
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "targetId",
+          "stage",
+          "corrects",
+          "readers"
+        ],
+        "title": "ItemStage",
+        "type": "object"
+      },
+      "ItemStages": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Per task with a split and a correction stage and per target asked for in the caller's\nscope at the task's level and modality entry.",
+            "items": {
+              "$ref": "#/components/schemas/ItemStage"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ItemStages",
+        "type": "object"
+      },
       "JobCounts": {
         "additionalProperties": false,
         "properties": {
@@ -21700,6 +21768,76 @@
           }
         },
         "summary": "Get Progress",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/stages": {
+      "get": {
+        "description": "The caller's stage on each item of the split tasks with a correction stage: whether they\nread it or correct it, so the workspace offers the readers' annotations to correct only to\nwhom the server lets correct them (spec \u00a76).",
+        "operationId": "annotations_get_stages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The items asked about (targets on screen).",
+            "in": "query",
+            "name": "target",
+            "required": true,
+            "schema": {
+              "description": "The items asked about (targets on screen).",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Target",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemStages"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Stages",
         "tags": [
           "annotations"
         ]

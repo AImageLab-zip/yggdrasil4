@@ -1,6 +1,7 @@
 /**
- * The statistics page's research sections: the annotation effort, from the process log, and the
- * human–AI figures, from the annotations (`humanAi.ts`). Each appears only when its data exists.
+ * The statistics page's research sections: the annotation effort, from the process log, the
+ * human–AI figures, from the annotations (`humanAi.ts`), and the readers against the corrections
+ * (`corrections.ts`). Each appears only when its data exists.
  */
 import { Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import {
@@ -12,6 +13,7 @@ import {
 } from "react-intl";
 import { StatTile } from "../admin/charts.tsx";
 import type { Figure } from "./compute.ts";
+import type { CorrectionTask } from "./corrections.ts";
 import type { EffortStats, LogData } from "./effort.ts";
 import type { HumanAiTask } from "./humanAi.ts";
 
@@ -83,6 +85,26 @@ const repeatTitle = defineMessage<{ items: number }>({
   id: "stats.humanAi.repeatTitle",
   defaultMessage:
     "Readers against themselves, items read twice ({items, plural, one {# item} other {# items}})",
+});
+const correctionText = defineMessages({
+  title: { id: "stats.corrections", defaultMessage: "Readers against corrections" },
+  note: {
+    id: "stats.corrections.note",
+    defaultMessage:
+      "Each corrected item's latest correction against the readings it corrects. Masks are compared once Compare masks has read them.",
+  },
+  allReaders: { id: "stats.corrections.allReaders", defaultMessage: "All readers" },
+  reader: { id: "stats.corrections.reader", defaultMessage: "Reader" },
+});
+const correctedItems = defineMessage<{ items: number; readings: number }>({
+  id: "stats.corrections.items",
+  defaultMessage:
+    "{items, plural, one {# corrected item} other {# corrected items}}, {readings, plural, one {# reading} other {# readings}}.",
+});
+const changedReadings = defineMessage<{ changed: number; measured: number }>({
+  id: "stats.corrections.changed",
+  defaultMessage:
+    "The correction changed {changed} of {measured, plural, one {# reading} other {# readings}}.",
 });
 const figureValue = defineMessage<{ measure: string; value: string; items: number }>({
   id: "stats.humanAi.figure",
@@ -499,6 +521,98 @@ export function HumanAiSection({
                       <Cell className={number}>{n(c.readings)}</Cell>
                       <Cell className={number}>{share(c.consensus)}</Cell>
                       <Cell className={number}>{share(c.known)}</Cell>
+                    </Row>
+                  )}
+                </TableBody>
+              </Table>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+interface CorrectionsProps extends Names {
+  readonly tasks: readonly CorrectionTask[];
+  readonly measureName: (figure: Figure) => string;
+  readonly figureText: (figure: Figure) => string;
+}
+
+/** Per task with corrections, how they changed the readings and each reader's agreement. */
+export function CorrectionsSection({
+  tasks,
+  taskName,
+  readerName,
+  measureName,
+  figureText,
+}: CorrectionsProps) {
+  const intl = useIntl();
+  if (tasks.length === 0) return null;
+  const figure = (found: Figure | undefined) =>
+    found && found.items > 0
+      ? intl.formatMessage(figureValue, {
+          measure: measureName(found),
+          value: figureText(found),
+          items: found.items,
+        })
+      : "";
+  return (
+    <section className="flex flex-col gap-4" data-guide="stats-corrections">
+      <h2 className="text-lg font-semibold">
+        <FormattedMessage {...correctionText.title} />
+      </h2>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...correctionText.note} />
+      </p>
+      {tasks.map((t) => {
+        const name = taskName(t.task);
+        const rows = [
+          ...(t.pooled.length > 0
+            ? [{ id: "", name: intl.formatMessage(correctionText.allReaders), figures: t.pooled }]
+            : []),
+          ...t.readers.map((r) => ({
+            id: r.reader,
+            name: readerName(r.reader),
+            figures: r.figures,
+          })),
+        ];
+        return (
+          <article
+            key={t.task}
+            aria-labelledby={`stats-corrections-${t.task}`}
+            className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
+          >
+            <h3 id={`stats-corrections-${t.task}`} className="text-base font-semibold">
+              {name}
+            </h3>
+            <p className="text-sm">
+              {intl.formatMessage(correctedItems, { items: t.targets, readings: t.readings })}
+              {t.changed !== null && t.measured > 0 && (
+                <>
+                  {" "}
+                  {intl.formatMessage(changedReadings, {
+                    changed: t.changed,
+                    measured: t.measured,
+                  })}
+                </>
+              )}
+            </p>
+            {rows.length > 0 && (
+              <Table aria-label={`${intl.formatMessage(correctionText.title)}: ${name}`}>
+                <TableHeader>
+                  <Column id="reader" isRowHeader>
+                    {intl.formatMessage(correctionText.reader)}
+                  </Column>
+                  <Column id="value" className="text-end">
+                    {intl.formatMessage(messages.value)}
+                  </Column>
+                </TableHeader>
+                <TableBody items={rows}>
+                  {(row) => (
+                    <Row id={row.id || "all"}>
+                      <Cell>{row.name}</Cell>
+                      <Cell className={number}>{figure(row.figures[0])}</Cell>
                     </Row>
                   )}
                 </TableBody>

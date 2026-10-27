@@ -7,12 +7,16 @@ import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, OpenedAnnotation } from "../annotate/api.ts";
+import { CORRECTION } from "./compute.ts";
 import {
   acquisitionOf,
   adoptions,
   confidenceRatings,
+  correctionPlace,
+  finalCorrections,
   pairComparisons,
   snapshotRows,
+  statsInput,
   statsOpinion,
   statsTasks,
 } from "./input.ts";
@@ -432,5 +436,50 @@ describe("a snapshot's dataset", () => {
     expect(kept.patients.map((r) => r.id)).toEqual(["p1"]);
     expect(kept.studies.map((r) => r.id)).toEqual(["s1"]);
     expect(kept.series.map((r) => r.id)).toEqual(["x1"]);
+  });
+});
+
+describe("the final corrections", () => {
+  it("keep each place's latest submitted correction", () => {
+    const body = { value: "g1" };
+    const type = "ygg.classification.ordinal@1";
+    const rows = [
+      opened("grade", type, body, { id: "c1", correction: true }),
+      opened("grade", type, body, {
+        id: "c2",
+        correction: true,
+        modified: "2026-10-12T10:00:00Z",
+      }),
+      // A draft, a deleted one, a reading and another frame's are no final correction here.
+      opened("grade", type, body, {
+        id: "c3",
+        correction: true,
+        status: "draft",
+        modified: "2026-10-13T10:00:00Z",
+      }),
+      opened("grade", type, body, {
+        id: "c4",
+        correction: true,
+        deletedAt: "2026-10-13T10:00:00Z",
+        modified: "2026-10-13T10:00:00Z",
+      }),
+      opened("grade", type, body, { id: "r1", modified: "2026-10-14T10:00:00Z" }),
+      opened("grade", type, body, { id: "f1", correction: true, frame: 3 }),
+    ];
+    const found = finalCorrections(rows);
+    expect(found.get(correctionPlace("grade", "p1"))?.row.id).toBe("c2");
+    expect(found.get(correctionPlace("grade", "p1", 3))?.row.id).toBe("f1");
+    expect(found.size).toBe(2);
+    // The statistics read it under the reader key `correction`, and no reader's opinion.
+    const input = statsInput(manifest, registry, rows, {
+      patients: new Map(),
+      studies: new Map(),
+      series: new Map(),
+    } as never);
+    expect(input.corrections?.map((o) => [o.id, o.reader])).toEqual([
+      ["c2", CORRECTION],
+      ["f1", CORRECTION],
+    ]);
+    expect(input.opinions.map((o) => o.id)).toEqual(["r1"]);
   });
 });

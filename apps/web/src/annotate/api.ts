@@ -20,6 +20,7 @@ export type Annotation = Schemas["AnnotationOut"];
 export type AnnotationStatus = Schemas["AnnotationStatus"];
 export type Target = Schemas["Target"];
 export type NextItem = Schemas["NextItem"];
+export type ItemStage = Schemas["ItemStage"];
 
 /** An annotation at its current revision, with its payload decrypted when that worked. */
 export interface OpenedAnnotation {
@@ -221,6 +222,23 @@ export async function nextItem(projectId: string, after?: string): Promise<NextI
   );
   return next.item;
 }
+
+/**
+ * The caller's stage on item `targetId` of each split task with a correction stage (reader,
+ * assigned corrector or neither, and how many readers the split gives it), as the server decides
+ * who corrects it.
+ */
+export const itemStagesQuery = (projectId: string, targetId: string) =>
+  queryOptions({
+    queryKey: [projectId, "annotations", "stages", targetId],
+    queryFn: async (): Promise<ItemStage[]> =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/annotations/stages", {
+          params: { path: { project_id: projectId }, query: { target: [targetId] } },
+        }),
+      ).items,
+    staleTime: 60_000,
+  });
 
 // --- Writes -------------------------------------------------------------------------------------
 

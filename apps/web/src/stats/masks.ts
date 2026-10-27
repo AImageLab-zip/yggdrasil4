@@ -9,16 +9,20 @@ import { Labelmap } from "@yggdrasil/viewer-shell";
 import type { OpenedAnnotation } from "../annotate/api.ts";
 import { readerKey } from "../annotate/consensus.ts";
 import type { LabelmapIo, LabelmapTask } from "../annotate/labelmaps.ts";
-import type { MaskExtent, MaskOverlap } from "./compute.ts";
+import { CORRECTION, type MaskExtent, type MaskOverlap } from "./compute.ts";
 import type { Overlap } from "./metrics.ts";
 
 type Voxels = Labelmap["voxels"];
 
-/** The masks of one target to compare: the readers' and the recorded consensus. */
+/**
+ * The masks of one target to compare: the readers', the recorded consensus and the final
+ * correction (compared under the reader key `CORRECTION`).
+ */
 export interface MaskGroup {
   readonly target: OpenedAnnotation["row"]["target"];
   readonly opinions: readonly OpenedAnnotation[];
   readonly consensus?: OpenedAnnotation;
+  readonly correction?: OpenedAnnotation;
 }
 
 export interface CompareMasks {
@@ -40,7 +44,7 @@ export interface CompareMasks {
 /**
  * Reads every group's masks, measures each label's volume (millimetres cubed on a series' volume,
  * pixels on an image) and compares each pair of readers, and each reader with the consensus
- * (`b` empty), label by label; a label neither drew is left out.
+ * (`b` empty) and the correction, label by label; a label neither drew is left out.
  */
 export async function compareMasks(
   input: CompareMasks,
@@ -59,6 +63,7 @@ export async function compareMasks(
       const sources = [
         ...group.opinions.map((opinion) => ({ reader: readerKey(opinion.row), opinion })),
         ...(group.consensus ? [{ reader: "", opinion: group.consensus }] : []),
+        ...(group.correction ? [{ reader: CORRECTION, opinion: group.correction }] : []),
       ];
       for (const { reader, opinion } of sources) {
         const body = opinion.body as never;

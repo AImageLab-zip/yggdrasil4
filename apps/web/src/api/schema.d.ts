@@ -2280,6 +2280,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotations/stages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stages
+         * @description The caller's stage on each item of the split tasks with a correction stage: whether they
+         *     read it or correct it, so the workspace offers the readers' annotations to correct only to
+         *     whom the server lets correct them (spec §6).
+         */
+        get: operations["annotations_get_stages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotations/{annotation_id}": {
         parameters: {
             query?: never;
@@ -6875,6 +6897,45 @@ export interface components {
             record: components["schemas"]["SignedRecord"];
             /** Siteid */
             siteId?: string | null;
+        };
+        /** ItemStage */
+        ItemStage: {
+            /**
+             * Corrects
+             * @description Whether the caller may correct the item once its readers have all submitted: no reader of
+             *     it and, when the split assigns correctors, one of them.
+             */
+            corrects: boolean;
+            /**
+             * Readers
+             * @description How many readers the split gives the item: each of them submits before it is corrected.
+             */
+            readers: number;
+            /**
+             * Stage
+             * @description What the split makes the caller on this item: one of its readers, one of its assigned
+             *     correctors (`split.correctors`), or neither.
+             */
+            stage: ("reader" | "corrector") | null;
+            /**
+             * Targetid
+             * Format: uuid
+             */
+            targetId: string;
+            /**
+             * Task
+             * @description A task of the current manifest with a split and a correction stage.
+             */
+            task: string;
+        };
+        /** ItemStages */
+        ItemStages: {
+            /**
+             * Items
+             * @description Per task with a split and a correction stage and per target asked for in the caller's
+             *     scope at the task's level and modality entry.
+             */
+            items: components["schemas"]["ItemStage"][];
         };
         /** JobCounts */
         JobCounts: {
@@ -15824,6 +15885,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Progress"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_get_stages: {
+        parameters: {
+            query: {
+                /** @description The items asked about (targets on screen). */
+                target: string[];
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemStages"];
                 };
             };
             /** @description Client error */

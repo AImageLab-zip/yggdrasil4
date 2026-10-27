@@ -135,6 +135,26 @@ class Next(ApiModel):
     """Null when nothing in the caller's scope needs them."""
 
 
+class ItemStage(ApiModel):
+    task: str
+    """A task of the current manifest with a split and a correction stage."""
+    target_id: uuid.UUID
+    stage: Literal["reader", "corrector"] | None
+    """What the split makes the caller on this item: one of its readers, one of its assigned
+    correctors (`split.correctors`), or neither."""
+    corrects: bool
+    """Whether the caller may correct the item once its readers have all submitted: no reader of
+    it and, when the split assigns correctors, one of them."""
+    readers: int
+    """How many readers the split gives the item: each of them submits before it is corrected."""
+
+
+class ItemStages(ApiModel):
+    items: list[ItemStage]
+    """Per task with a split and a correction stage and per target asked for in the caller's
+    scope at the task's level and modality entry."""
+
+
 # --- Targets of a level -----------------------------------------------------------------------
 
 
@@ -714,6 +734,80 @@ async def get_progress(
 ) -> Progress:
     """Progress of every task of the current manifest within the caller's site scope."""
     return await progress(db, access.project, access.site_scope, auth.user.id)
+
+
+@router.get("/stages")
+async def get_stages(
+    access: Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE)],
+    auth: CurrentAuth,
+    db: Session,
+    target: Annotated[
+        list[uuid.UUID],
+        Query(description="The items asked about (targets on screen).", max_length=100),
+    ],
+) -> ItemStages:
+    """The caller's stage on each item of the split tasks with a correction stage: whether they
+    read it or correct it, so the workspace offers the readers' annotations to correct only to
+    whom the server lets correct them (spec §6)."""
+    project = access.project
+    scope = Scope(project, access.site_scope)
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    asked = set(target)
+    found: list[ItemStage] = []
+    ensured = False
+    for task in tasks.tasks_of(document).values():
+        if split.split_of(task) is None or not correction.corrected(task):
+            continue
+        if tasks.several(task["type"]):
+            continue
+        targets = targets_of(task["level"], task.get("modality"), scope)
+        if targets is None or not asked:
+            continue
+        sub = targets.subquery()
+        here = set(await db.scalars(select(sub.c.target).where(sub.c.target.in_(asked))))
+        if not here:
+            continue
+        if not ensured:
+            await split.ensure_all(db, project, document)
+            ensured = True
+        rows = await db.execute(
+            select(
+                split.ItemAssignment.target_id,
+                split.ItemAssignment.user_id,
+                split.ItemAssignment.stage,
+            ).where(
+                split.ItemAssignment.project_id == project.id,
+                split.ItemAssignment.task_id == task["id"],
+                split.ItemAssignment.target_id.in_(here),
+            )
+        )
+        readers: dict[uuid.UUID, int] = {}
+        mine: dict[uuid.UUID, str] = {}
+        for target_id, user_id, stage in rows:
+            if stage == split.READER:
+                readers[target_id] = readers.get(target_id, 0) + 1
+            if user_id == auth.user.id:
+                # A reader of the item is never its corrector too.
+                mine[target_id] = stage if mine.get(target_id) != split.READER else split.READER
+        assigned = split.correctors_of(task) > 0
+        for target_id in sorted(here, key=str):
+            held = mine.get(target_id)
+            found.append(
+                ItemStage(
+                    task=task["id"],
+                    target_id=target_id,
+                    stage="reader"
+                    if held == split.READER
+                    else "corrector"
+                    if held == split.CORRECTOR
+                    else None,
+                    corrects=held != split.READER and (not assigned or held == split.CORRECTOR),
+                    readers=readers.get(target_id, 0),
+                )
+            )
+    if ensured:
+        await db.commit()
+    return ItemStages(items=found)
 
 
 @router.get("/next")

@@ -16,6 +16,7 @@ import {
   median,
 } from "@yggdrasil/plugin-api";
 import type { ConsensusRule, Selector } from "@yggdrasil/specs";
+import type { CorrectionTask } from "./corrections.ts";
 import type { HumanAiTask } from "./humanAi.ts";
 import {
   cohenKappa,
@@ -59,6 +60,8 @@ export interface StatsTask {
   readonly rule: ConsensusRule;
   /** What its type's extent measures, if it declares one. */
   readonly extent?: ExtentKind;
+  /** Whether the task has a correction stage (manifest `correction`). */
+  readonly correction?: boolean;
 }
 
 /** One reader's annotation (or a consensus), as the statistics need it. */
@@ -155,10 +158,18 @@ export interface StatsInput {
   readonly pairs: readonly PairComparison[];
   /** What the human–AI figures read (known answers, confidence, AI help); absent: none. */
   readonly research?: ResearchInput;
+  /**
+   * The final corrections of tasks with a correction stage (each place's latest submitted one),
+   * as opinions under the reader key `CORRECTION`; absent: none.
+   */
+  readonly corrections?: readonly StatsOpinion[];
 }
 
 /** The reader key a known answer is compared under. */
 export const REFERENCE = "reference";
+
+/** The reader key an item's correction is compared under (masks, pairs). */
+export const CORRECTION = "correction";
 
 /** A reader's self-rated confidence in one of their readings. */
 export interface ConfidenceRating {
@@ -368,6 +379,8 @@ export interface StatsResult {
   readonly readers: readonly string[];
   /** The human–AI figures per task, where the data has any (`humanAi.ts`). */
   readonly humanAi?: readonly HumanAiTask[];
+  /** Readers against the corrections, per task with corrections (`corrections.ts`). */
+  readonly corrections?: readonly CorrectionTask[];
 }
 
 export type Progress = (done: number, total: number) => void;

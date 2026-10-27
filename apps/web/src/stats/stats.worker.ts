@@ -4,6 +4,7 @@
  * given in memory only, like the page, and sends nothing anywhere but back to the page.
  */
 import { computeStats, type StatsInput } from "./compute.ts";
+import { correctionStats } from "./corrections.ts";
 import { humanAiStats } from "./humanAi.ts";
 import { labelCounts, labelOverlaps } from "./metrics.ts";
 import type { StatsReply, StatsRequest } from "./protocol.ts";
@@ -34,7 +35,11 @@ scope.addEventListener("message", ({ data }) => {
       scope.postMessage({
         id: data.id,
         type: "done",
-        result: { ...result, humanAi: humanAiStats(input, data.filters) },
+        result: {
+          ...result,
+          humanAi: humanAiStats(input, data.filters),
+          corrections: correctionStats(input, data.filters),
+        },
       });
     } else {
       const counts = data.masks.map((mask) => labelCounts(mask, data.labels));

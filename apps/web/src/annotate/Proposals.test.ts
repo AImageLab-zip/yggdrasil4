@@ -1,7 +1,8 @@
 import { uuidv7 } from "@yggdrasil/crypto";
+import type { Task } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
-import type { Annotation, OpenedAnnotation } from "./api.ts";
-import { jobFrames } from "./Proposals.tsx";
+import type { Annotation, ItemStage, OpenedAnnotation } from "./api.ts";
+import { correctable, jobFrames } from "./Proposals.tsx";
 
 const video = uuidv7();
 // Annotation IDs in the order made (UUIDv7s of one millisecond need not sort so).
@@ -72,5 +73,69 @@ describe("a propagation's frames", () => {
     const still = mask(null);
     expect(jobFrames([member, still, mask(10)], member)).toEqual([]);
     expect(jobFrames([member, still, mask(10)], still)).toEqual([]);
+  });
+});
+
+function reading(id: string, user: string, extra: Partial<Annotation> = {}): OpenedAnnotation {
+  const row = {
+    id,
+    task: "grade@1",
+    type: "ygg.classification.ordinal@1",
+    target: { kind: "series", id: "s1" },
+    status: "submitted",
+    revision: 1,
+    modified: "2026-10-11T10:00:00Z",
+    deletedAt: null,
+    seriesId: "s1",
+    siteId: "site",
+    consensus: null,
+    correction: false,
+    reference: false,
+    provenance: { actor: { kind: "user", id: user }, method: "manual" },
+    ...extra,
+  } as unknown as Annotation;
+  return { row, body: { value: "g1" } };
+}
+
+const task = {
+  id: "grade",
+  name: "Grade",
+  type: "ygg.classification.ordinal@1",
+  level: "series",
+  readers: 2,
+  correction: true,
+} as unknown as Task;
+const split = { ...task, split: { design: "overlap", overlap: 0, seed: 1 } } as Task;
+const stage = (value: Partial<ItemStage>): ItemStage => ({
+  task: "grade",
+  targetId: "s1",
+  stage: null,
+  corrects: true,
+  readers: 1,
+  ...value,
+});
+
+describe("the readers' annotations to correct", () => {
+  const one = [reading("a1", "u1")];
+  const two = [...one, reading("a2", "u2")];
+
+  it("waits for the task's readers without a split", () => {
+    expect(correctable(one, task, "s1", "me")).toEqual([]);
+    expect(correctable(two, task, "s1", "me").map(({ row }) => row.id)).toEqual(["a1", "a2"]);
+    // A reader of the item corrects nothing.
+    expect(correctable(two, task, "s1", "u1")).toEqual([]);
+  });
+
+  it("asks the server who corrects an item of a split task, and its readers", () => {
+    // Not answered yet: nothing.
+    expect(correctable(one, split, "s1", "me")).toEqual([]);
+    // The split's readers of the item, not the task's `readers`.
+    expect(correctable(one, split, "s1", "me", undefined, stage({})).length).toBe(1);
+    expect(correctable(one, split, "s1", "me", undefined, stage({ readers: 2 }))).toEqual([]);
+    // Not the item's corrector (another is assigned), or one of its readers.
+    expect(correctable(one, split, "s1", "me", undefined, stage({ corrects: false }))).toEqual([]);
+    expect(
+      correctable(one, split, "s1", "me", undefined, stage({ stage: "reader", corrects: false })),
+    ).toEqual([]);
   });
 });

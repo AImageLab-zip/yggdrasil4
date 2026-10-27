@@ -98,7 +98,10 @@ function unitMap(task: StatsTask, values: Iterable<readonly [string, Value]>): M
 }
 
 /** Per target, the value `rule` gives over `opinions`' values (one value: itself). */
-function agreedValues(task: StatsTask, opinions: readonly StatsOpinion[]): Map<string, Value> {
+export function agreedValues(
+  task: StatsTask,
+  opinions: readonly StatsOpinion[],
+): Map<string, Value> {
   const byTarget = new Map<string, Value[]>();
   for (const o of opinions) {
     if (o.value === undefined) continue;
@@ -114,7 +117,7 @@ function agreedValues(task: StatsTask, opinions: readonly StatsOpinion[]): Map<s
   return out;
 }
 
-const sameValue = (task: StatsTask, target: string, a: Value, b: Value): boolean => {
+export const sameValue = (task: StatsTask, target: string, a: Value, b: Value): boolean => {
   const x = unitsOf(task, target, a);
   const y = new Map(unitsOf(task, target, b));
   return x.length === y.size && x.every(([unit, rating]) => y.get(unit) === rating);
@@ -139,15 +142,17 @@ function comparedFigures(task: StatsTask, list: readonly PairComparison[]): Figu
 }
 
 /**
- * Each reader against the known answers, and every reader pooled: answers against the rule's
- * value over a target's known answers, shapes and types compared from bodies by their overlap or
- * distance. Masks are not compared here (their voxels are read on request).
+ * Each reader against the known answers (or, with `against`, other opinions under that reader
+ * key: the corrections), and every reader pooled: answers against the rule's value over a
+ * target's known answers, shapes and types compared from bodies by their overlap or distance,
+ * masks by the comparisons read so far (their voxels are read on request).
  */
-function knownFigures(
+export function knownFigures(
   task: StatsTask,
   readings: readonly StatsOpinion[],
   references: readonly StatsOpinion[],
   input: StatsInput,
+  against: string = REFERENCE,
 ): { byReader: Map<string, Figure[]>; pooled: Figure[] } {
   const byReader = new Map<string, Figure[]>();
   if (references.length === 0 || readings.length === 0) return { byReader, pooled: [] };
@@ -177,8 +182,8 @@ function knownFigures(
   if (task.kind === "shape") {
     const units = new Map<string, Overlap[]>();
     for (const { a, b, units: found } of shapeOverlaps([...readings, ...references]).values()) {
-      if (a !== REFERENCE && b !== REFERENCE) continue;
-      const reader = a === REFERENCE ? b : a;
+      if (a !== against && b !== against) continue;
+      const reader = a === against ? b : a;
       units.set(reader, [...(units.get(reader) ?? []), ...found]);
     }
     for (const [reader, found] of units) byReader.set(reader, overlapFigures(found));
@@ -187,15 +192,27 @@ function knownFigures(
   if (task.kind === "overlap" || task.kind === "distance") {
     const live = new Set([...readings, ...references].map((o) => key(o.target, o.reader)));
     const compared = livePairs(task, input.pairs, live).filter(
-      (p) => p.a === REFERENCE || p.b === REFERENCE,
+      (p) => p.a === against || p.b === against,
     );
     const lists = new Map<string, PairComparison[]>();
     for (const p of compared) {
-      const reader = p.a === REFERENCE ? p.b : p.a;
+      const reader = p.a === against ? p.b : p.a;
       lists.set(reader, [...(lists.get(reader) ?? []), p]);
     }
     for (const [reader, list] of lists) byReader.set(reader, comparedFigures(task, list));
     return { byReader, pooled: lists.size > 0 ? comparedFigures(task, compared) : [] };
+  }
+  if (task.kind === "mask") {
+    const live = new Set([...readings, ...references].map((o) => key(o.target, o.reader)));
+    const units = new Map<string, Overlap[]>();
+    for (const m of input.masks) {
+      if (m.task !== task.id || (m.a !== against && m.b !== against)) continue;
+      if (!live.has(key(m.target, m.a)) || !live.has(key(m.target, m.b))) continue;
+      const reader = m.a === against ? m.b : m.a;
+      units.set(reader, [...(units.get(reader) ?? []), m.overlap]);
+    }
+    for (const [reader, found] of units) byReader.set(reader, overlapFigures(found));
+    return { byReader, pooled: units.size > 0 ? overlapFigures([...units.values()].flat()) : [] };
   }
   return { byReader, pooled: [] };
 }

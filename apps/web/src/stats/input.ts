@@ -4,7 +4,8 @@
  * consensus) as a plain value with its extent, the pairwise comparisons types compute from their
  * bodies, and the dataset's rows from the project index. Drafts are no one's opinion and stay
  * out, as in a consensus; corrections (a task's second stage) are no independent opinion and stay
- * out too. Plugins' functions run here, on the page, since the worker has no plugins.
+ * out too, but for each place's final correction, which readers are measured against apart.
+ * Plugins' functions run here, on the page, since the worker has no plugins.
  */
 import { indexToWorld } from "@yggdrasil/cornerstone/geometry";
 import { measureSelector } from "@yggdrasil/cornerstone/measure";
@@ -28,6 +29,7 @@ import { isConfidenceTask, isSecondReading } from "../annotate/research.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import {
   type Adoption,
+  CORRECTION,
   type ConfidenceRating,
   type DatasetRows,
   type PairComparison,
@@ -82,6 +84,7 @@ export function statsTasks(manifest: Manifest, registry: PluginRegistry): StatsT
         categories,
         rule: ruleOf(task, type),
         ...(type?.extent && { extent: type.extent.kind }),
+        ...(task.correction && { correction: true }),
       };
     });
 }
@@ -272,6 +275,37 @@ export function acquisitionOf(meta: SeriesMeta): {
   };
 }
 
+/**
+ * The final corrections (spec §6): on each task, target and video frame, the latest submitted
+ * correction that opens and whose writer signed it.
+ */
+export function finalCorrections(
+  annotations: readonly OpenedAnnotation[],
+): Map<string, OpenedAnnotation> {
+  const latest = new Map<string, OpenedAnnotation>();
+  for (const opened of annotations) {
+    const { row } = opened;
+    if (
+      !row.correction ||
+      row.deletedAt !== null ||
+      row.status !== "submitted" ||
+      isSecondReading(row) ||
+      opened.body === undefined ||
+      authorUnverified(opened)
+    ) {
+      continue;
+    }
+    const place = correctionPlace(taskIdOf(row.task), row.target.id, row.frame ?? undefined);
+    const held = latest.get(place);
+    if (!held || held.row.modified < row.modified) latest.set(place, opened);
+  }
+  return latest;
+}
+
+/** The key of a task's place in `finalCorrections`. */
+export const correctionPlace = (task: string, target: string, frame?: number) =>
+  `${task}|${target}|${frame ?? ""}`;
+
 /** Everything the worker reads, but the mask comparisons (made on request). */
 export function statsInput(
   manifest: Manifest,
@@ -316,13 +350,34 @@ export function statsInput(
     const opinion = statsOpinion(opened, byId.get(id), registry, context);
     if (opinion) counted.push({ opened, opinion });
   }
+  // Each place's final correction, under the reader key `CORRECTION`.
+  const corrections: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
+  for (const opened of finalCorrections(annotations).values()) {
+    const id = taskIdOf(opened.row.task);
+    const final = statsOpinion(
+      { ...opened, row: { ...opened.row, correction: false } },
+      byId.get(id),
+      registry,
+      { config: configs.get(id), geometryOf },
+    );
+    if (final && !final.consensus) {
+      corrections.push({ opened, opinion: { ...final, reader: CORRECTION, done: false } });
+    }
+  }
   return {
     tasks,
     opinions: counted.map(({ opinion }) => opinion),
     dataset: datasetRows(index),
     masks: [],
     maskExtents: [],
-    pairs: pairComparisons(tasks, [...counted, ...references], registry, configs, geometryOf),
+    pairs: pairComparisons(
+      tasks,
+      [...counted, ...references, ...corrections],
+      registry,
+      configs,
+      geometryOf,
+    ),
+    corrections: corrections.map(({ opinion }) => opinion),
     research: {
       references: references.map(({ opinion }) => opinion),
       repeats,

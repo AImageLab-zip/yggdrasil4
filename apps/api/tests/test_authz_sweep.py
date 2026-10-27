@@ -288,6 +288,7 @@ GATES: dict[str, GateSpec] = {
     "annotations_list_revisions": P.DATA_READ,
     "annotations_get_progress": P.DATA_READ,
     "annotations_get_next": P.ANNOTATIONS_WRITE,
+    "annotations_get_stages": P.ANNOTATIONS_WRITE,
     "annotations_create_annotation": P.ANNOTATIONS_WRITE,
     "annotations_revise_annotation": P.ANNOTATIONS_WRITE,
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,

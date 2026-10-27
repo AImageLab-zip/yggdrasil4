@@ -5,7 +5,9 @@
  * from it, changes it and submits by leaving: the server stores a correction derived from the
  * reading. The reader is offered nothing to correct, and the admin sees the correction, marked as
  * such, in opinions mode, with no Accept or Reject anywhere. With assigned correctors (the split's
- * `correctors`), only the item's corrector finds the readers' annotations to correct.
+ * `correctors`), only the item's corrector finds the readers' annotations to correct, also on a
+ * task that is not independent, where every annotator sees the readings (the server says who
+ * corrects the item).
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
@@ -62,6 +64,12 @@ const ASSIGNED = JSON.stringify({
       split: { design: "balanced", correctors: 1 },
     },
   ],
+});
+
+/** The same, on a task that is not independent: everyone sees the readings. */
+const ASSIGNED_SHOWN = JSON.stringify({
+  ...JSON.parse(ASSIGNED),
+  tasks: [{ ...JSON.parse(ASSIGNED).tasks[0], independent: false }],
 });
 
 test.describe.configure({ mode: "serial" });
@@ -181,9 +189,8 @@ test("the reader corrects nothing; the admin sees the correction among the opini
   await admin.context().close();
 });
 
-test("with assigned correctors, only the item's corrector corrects it", async ({ browser }) => {
-  test.setTimeout(240_000);
-  const created = await FreshProject.createActive("assigned-correctors", ASSIGNED, ["Modena"]);
+async function onlyTheCorrector(browser: Browser, manifest: string, slug: string): Promise<void> {
+  const created = await FreshProject.createActive(slug, manifest, ["Modena"]);
   const assigned = created.project;
   const siteId = created.sites.get("Modena") ?? "";
   const { patient } = await assigned.createSeries(siteId, "CORR-002", "ct", "ygg.volume@1");
@@ -216,9 +223,19 @@ test("with assigned correctors, only the item's corrector corrects it", async ({
     const page = await (await browser.newContext()).newPage();
     await signInWithOtp(page, account.email);
     await unlockWithDeviceKey(page, account.device);
+    // The panel offers the readings to correct once the server said who corrects the item.
+    const stages = page.waitForResponse(
+      (response) => response.url().includes("/annotations/stages") && response.ok(),
+      { timeout: 60_000 },
+    );
+    const annotations = page.waitForResponse(
+      (response) => response.url().includes("/annotations?") && response.ok(),
+      { timeout: 60_000 },
+    );
     await page.goto(annotating(`/projects/${assigned.id}/workspace?item=${patient}`));
     await unlockHere(page);
     await expect(grade(page)).toBeVisible({ timeout: 30_000 });
+    await Promise.all([stages, annotations]);
     return page;
   };
   const theirs = await open(outsider);
@@ -231,4 +248,14 @@ test("with assigned correctors, only the item's corrector corrects it", async ({
   await expect(item).toHaveCount(1, { timeout: 30_000 });
   await expect(item.getByRole("radio", { name: "High" })).toBeChecked();
   await mine.context().close();
+}
+
+test("with assigned correctors, only the item's corrector corrects it", async ({ browser }) => {
+  test.setTimeout(240_000);
+  await onlyTheCorrector(browser, ASSIGNED, "assigned-correctors");
+});
+
+test("on a task that is not independent, too", async ({ browser }) => {
+  test.setTimeout(240_000);
+  await onlyTheCorrector(browser, ASSIGNED_SHOWN, "correctors-shown");
 });

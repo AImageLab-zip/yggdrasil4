@@ -223,6 +223,29 @@ async def test_assigned_correctors_alone_correct_an_item(lab: Lab) -> None:  # n
     corrector = next(m for m in members if str(m.id) == finding["correctors"][0]["userId"])
     [outsider] = [m for m in members if m is not reader and m is not corrector]
 
+    # Each member learns their own stage on the item, and how many readers it has.
+    async def stage(member: Any) -> list[dict[str, Any]]:
+        response = await member.http.get(
+            f"{lab.url}/annotations/stages", params={"target": [series, str(uuid.uuid4())]}
+        )
+        assert response.status_code == 200, response.text
+        return list(response.json()["items"])
+
+    def entry(found: str | None, corrects: bool) -> list[dict[str, Any]]:
+        return [
+            {
+                "task": "finding",
+                "targetId": series,
+                "stage": found,
+                "corrects": corrects,
+                "readers": 1,
+            }
+        ]
+
+    assert await stage(reader) == entry("reader", False)
+    assert await stage(corrector) == entry("corrector", True)
+    assert await stage(outsider) == entry(None, False)
+
     reading = await lab.annotate(
         reader.http, "finding", "series", series, version=3, status="submitted"
     )

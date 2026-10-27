@@ -22,7 +22,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge } from "./Authorship.tsx";
-import { authorUnverified, type OpenedAnnotation } from "./api.ts";
+import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
 
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
@@ -119,8 +119,10 @@ export function jobFrames(
 /**
  * The readers' submitted annotations of `task` on `targetId` that `userId` corrects (spec §6):
  * none unless the task has a correction stage, the reader holds no reading of their own there
- * (readers read, the others correct) and every reader the task asks for has submitted. The
- * server shows them only then, and refuses a correction otherwise.
+ * (readers read, the others correct) and every reader the task asks for has submitted. A task
+ * with a split asks the server (`stage`, `itemStagesQuery`): none until it answers, none when
+ * its split makes the reader no corrector of the item, and the item's own readers to wait for.
+ * The server shows them only then, and refuses a correction otherwise.
  */
 export function correctable(
   annotations: readonly OpenedAnnotation[],
@@ -128,8 +130,10 @@ export function correctable(
   targetId: string,
   userId: string,
   frame?: number,
+  stage?: ItemStage,
 ): OpenedAnnotation[] {
   if (!task.correction) return [];
+  if (task.split && (stage === undefined || !stage.corrects || stage.readers === 0)) return [];
   const here = annotations.filter(
     ({ row }) =>
       row.deletedAt === null &&
@@ -144,7 +148,8 @@ export function correctable(
   if (here.some(({ row }) => row.provenance.actor.id === userId)) return [];
   const readings = here.filter(({ row }) => row.status === "submitted");
   const readers = new Set(readings.map(({ row }) => row.provenance.actor.id));
-  return readers.size >= (task.readers ?? 1) ? readings : [];
+  const needed = task.split && stage ? stage.readers : (task.readers ?? 1);
+  return readers.size >= needed ? readings : [];
 }
 
 export function Proposals({

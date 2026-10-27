@@ -62,11 +62,11 @@ import type {
   TaskStats,
 } from "./compute.ts";
 import { effortStats, projectLogQuery } from "./effort.ts";
-import { snapshotRows, statsInput } from "./input.ts";
+import { correctionPlace, finalCorrections, snapshotRows, statsInput } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
 import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
-import { EffortSection, HumanAiSection } from "./research.tsx";
+import { CorrectionsSection, EffortSection, HumanAiSection } from "./research.tsx";
 import {
   CoverageTable,
   HardExamples,
@@ -622,11 +622,18 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       }
     }
     const groups: MaskGroup[] = [];
+    const corrections = finalCorrections(all);
     for (const { target, frame } of targets.values()) {
       const opinions = opinionsOf(all, taskId, target.id, frame);
       const consensus = consensusOf(all, taskId, target.id, frame);
+      const correction = corrections.get(correctionPlace(taskId, target.id, frame));
       if (opinions.length + (consensus ? 1 : 0) === 0) continue;
-      groups.push({ target, opinions, ...(consensus && { consensus }) });
+      groups.push({
+        target,
+        opinions,
+        ...(consensus && { consensus }),
+        ...(correction && { correction }),
+      });
     }
     setMaskError(null);
     setMaskProgress({ task: taskId, done: 0, total: groups.length });
@@ -1076,6 +1083,13 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
               const rating = manifest.tasks.find((t) => t.confidenceOf === task);
               return rating ? categoryName(rating.id, level) : level;
             }}
+          />
+          <CorrectionsSection
+            tasks={result.corrections ?? []}
+            taskName={taskName}
+            readerName={readerName}
+            measureName={(figure) => intl.formatMessage(measureNames[figure.measure])}
+            figureText={(figure) => formatFigure(intl, figure)}
           />
           <MethodsSection
             facts={methodsFacts(result)}

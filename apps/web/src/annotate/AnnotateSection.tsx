@@ -4,6 +4,8 @@
  * the server is the workspace's sync cloud's (spec §12); in a project with explicit submission,
  * leaving annotation mode submits the section's answers (spec §6).
  */
+
+import { useQuery } from "@tanstack/react-query";
 import {
   AnnotationServicesContext,
   type PluginRegistry,
@@ -18,7 +20,7 @@ import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import type { AssetParent } from "../upload/sealing.ts";
-import type { OpenedAnnotation } from "./api.ts";
+import { itemStagesQuery, type OpenedAnnotation } from "./api.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
@@ -238,6 +240,14 @@ export function AnnotateSection({
   knownAnswers,
 }: AnnotateSectionProps) {
   const intl = useIntl();
+  // Split tasks with a correction stage: the server says who corrects this item.
+  const splitCorrection = section.tasks.some((task) => task.correction && task.split);
+  const stages = useQuery({
+    ...itemStagesQuery(projectId, section.target.id),
+    enabled: splitCorrection && (canWrite || viewing),
+  });
+  const stageOf = (task: Task, targetId: string) =>
+    stages.data?.find((stage) => stage.task === task.id && stage.targetId === targetId);
   // The panel's services, with file storage on this section's target.
   const outer = useAnnotationServices();
   const services = useMemo(() => ({ ...outer, attach }), [outer, attach]);
@@ -576,7 +586,14 @@ export function AnnotateSection({
         {!nested && (
           <Proposals
             task={task}
-            proposals={correctable(annotations, task, targetId, userId)}
+            proposals={correctable(
+              annotations,
+              task,
+              targetId,
+              userId,
+              undefined,
+              stageOf(task, targetId),
+            )}
             registry={registry}
             withBodies
             correcting
@@ -724,7 +741,14 @@ export function AnnotateSection({
             const readings =
               frame === null
                 ? []
-                : correctable(annotations, task, section.target.id, userId, frame);
+                : correctable(
+                    annotations,
+                    task,
+                    section.target.id,
+                    userId,
+                    frame,
+                    stageOf(task, section.target.id),
+                  );
             return (
               <div
                 key={key}
