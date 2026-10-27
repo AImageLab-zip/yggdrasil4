@@ -1,7 +1,8 @@
 """Independent opinions: an annotator sees the others' annotations of a task on a target
 only once they have submitted their own there, when the task is `independent` (the manifest's
 default). Processors' proposals and the annotator's own work always show. Admins and members who
-do not annotate (viewers) see everything. Annotators never see known answers, and on an item
+do not annotate (viewers) see everything. Annotators never see known answers or other readers'
+second readings of hidden repeat items, and on an item
 where a task's AI help is withheld they see no processor's annotation of it before submitting
 their own (`research`).
 
@@ -23,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ygg_api.annotations import correction, research, split, tasks
-from ygg_api.annotations.models import Annotation, AnnotationStatus
+from ygg_api.annotations.models import FIRST_READING, Annotation, AnnotationStatus
 from ygg_api.projects.authz import Permission, ProjectAccess
 
 
@@ -75,9 +76,9 @@ async def visible_to(
 ) -> ColumnElement[bool] | None:
     """The condition on `Annotation` rows the caller may see, or None when they see all.
 
-    Besides independence: annotators never see known answers, and on an item where a task's AI
-    help is withheld (`randomAssist`) they see no processor's annotation of the task until they
-    have submitted their own (`research`)."""
+    Besides independence: annotators never see known answers nor the others' second readings
+    (`research`), and on an item where a task's AI help is withheld (`randomAssist`) they see
+    no processor's annotation of the task until they have submitted their own (`research`)."""
     if sees_everything(access):
         return None
     project = access.project
@@ -92,7 +93,10 @@ async def visible_to(
         mine.deleted_at.is_(None),
         mine.status == AnnotationStatus.SUBMITTED,
     )
-    conditions: list[ColumnElement[bool]] = [Annotation.reference.is_(False)]
+    conditions: list[ColumnElement[bool]] = [
+        Annotation.reference.is_(False),
+        or_(Annotation.reading == FIRST_READING, Annotation.author_user_id == user_id),
+    ]
     for task in every_task:
         if research.random_assist(task) is not None:
             conditions.append(

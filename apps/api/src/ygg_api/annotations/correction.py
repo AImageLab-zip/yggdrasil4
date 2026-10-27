@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ygg_api.annotations import split, tasks
-from ygg_api.annotations.models import Annotation, AnnotationStatus
+from ygg_api.annotations.models import FIRST_READING, Annotation, AnnotationStatus
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.models import Project
 
@@ -42,13 +42,14 @@ def corrected(task: tasks.Json) -> bool:
 
 
 def reading(row: Any = Annotation) -> ColumnElement[bool]:
-    """A reader's annotation: a member's, neither a consensus, a correction nor a known
-    answer."""
+    """A reader's annotation: a member's, neither a consensus, a correction, a known
+    answer nor a second reading."""
     return and_(
         row.author_user_id.is_not(None),
         row.consensus.is_(None),
         row.correction.is_(False),
         row.reference.is_(False),
+        row.reading == FIRST_READING,
     )
 
 

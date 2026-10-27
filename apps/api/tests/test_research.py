@@ -188,3 +188,112 @@ async def test_a_confidence_task_is_bound_like_the_task_it_rates(lab: Lab) -> No
     series = (await lab.tree()).series[0]
     rated = await lab.create(lab.annotator.http, "finding-confidence", "series", series, version=3)
     assert rated.status_code == 201, rated.text
+
+
+REPEATS = {
+    # Pinned: the hash is the manifest schema's (`repeat`), which other tools may recompute.
+    (50, 7): [False, False, False, True, False, False, False, False],
+    (20, 0): [False, True, False, False, False, False, False, False],
+}
+
+
+async def test_the_items_a_task_repeats(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    async with sessionmaker() as db:
+        for (percent, seed), arms in REPEATS.items():
+            task = {"id": "finding", "repeat": {"percent": percent, "seed": seed}}
+            assert [research.repeated(PROJECT, task, target) for target in TARGETS] == arms
+            for target, arm in zip(TARGETS, arms, strict=True):
+                sql = research.repeated_sql(PROJECT, task, literal(target, Uuid))
+                assert await db.scalar(select(sql)) is arm
+    assert not research.repeated(PROJECT, {"id": "finding"}, TARGETS[3])
+
+
+async def publish_repeats(lab: Lab, version: int = 3, **finding: Any) -> None:  # noqa: F811
+    """`finding` the only required task, with ``finding``'s options."""
+    changed = [
+        task if task["id"] == "finding" else {**task, "required": False}
+        for task in tasks_v3(**finding)
+    ]
+    published = await lab.publish(version, changed)
+    assert published.status_code == 201, published.text
+
+
+async def test_hidden_repeat_items_come_back_as_second_readings(lab: Lab) -> None:  # noqa: F811
+    await publish_repeats(lab, repeat={"percent": 100, "after": 1})
+    first, second = (await lab.tree()).series[0], (await lab.tree()).series[0]
+    http = lab.annotator.http
+
+    async def next_item(after: str | None = None) -> Any:
+        params = {"after": after} if after else {}
+        response = await http.get(f"{lab.url}/annotations/next", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["item"]
+
+    async def mine() -> Any:
+        return (await finding(lab))["byStatus"]
+
+    early = await lab.create(http, "finding", "series", first, version=3, reading=2)
+    assert (early.status_code, problem_type(early)) == (409, "first-reading-open"), early.text
+
+    item = await next_item()
+    assert (item["target"]["id"], "reading" in item) == (first, False)
+    one = await lab.annotate(http, "finding", "series", first, version=3, status="submitted")
+    assert "reading" not in one
+    # Not read anything since: the regular queue goes on.
+    item = await next_item()
+    assert (item["target"]["id"], "reading" in item) == (second, False)
+    await lab.annotate(http, "finding", "series", second, version=3, status="submitted")
+    before = await mine()
+    # One other item read since: the first comes back, saying only its reading.
+    item = await next_item()
+    assert (item["target"]["id"], item["reading"], item["tasks"]) == (first, 2, ["finding"])
+    # Skipped: nothing else is left, so the second item comes back whatever the gap.
+    skipped = await next_item(item["after"])
+    assert (skipped["target"]["id"], skipped["reading"]) == (second, 2)
+    assert await next_item(skipped["after"]) is None
+
+    again = await lab.annotate(
+        http, "finding", "series", first, version=3, status="submitted", reading=2
+    )
+    assert again["reading"] == 2
+    twice = await lab.create(http, "finding", "series", first, version=3, reading=2)
+    assert (twice.status_code, problem_type(twice)) == (409, "annotation-exists"), twice.text
+    # No reader count includes it.
+    assert await mine() == before
+    item = await next_item()
+    assert (item["target"]["id"], item["reading"]) == (second, 2)
+
+    # Another annotator, having submitted, sees the first reading, never the second; admins and
+    # the author see both.
+    params = {"targetId": first}
+    theirs = await lab.annotate(
+        lab.other.http, "finding", "series", first, version=3, status="submitted"
+    )
+    seen = await lab.other.http.get(f"{lab.url}/annotations", params=params)
+    assert ids(seen) == {one["id"], theirs["id"]}
+    hidden = await lab.other.http.get(f"{lab.url}/annotations/{again['id']}")
+    assert hidden.status_code == 404
+    everything = {one["id"], again["id"], theirs["id"]}
+    assert ids(await lab.admin.get(f"{lab.url}/annotations", params=params)) == everything
+    assert ids(await http.get(f"{lab.url}/annotations", params=params)) >= {
+        one["id"],
+        again["id"],
+    }
+    # A consensus does not take a second reading.
+    refused = await lab.create(
+        lab.admin,
+        "finding",
+        "series",
+        first,
+        version=3,
+        consensus="majority-vote",
+        provenance={"derivedFrom": [again["id"]]},
+    )
+    assert (refused.status_code, problem_type(refused)) == (422, "consensus-inputs"), refused.text
+
+    # A task without repeat items reads nothing a second time.
+    await publish_repeats(lab, 4)
+    plain = await lab.create(http, "finding", "series", second, version=4, reading=2)
+    assert (plain.status_code, problem_type(plain)) == (422, "not-repeated"), plain.text

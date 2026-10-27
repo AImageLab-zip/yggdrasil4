@@ -24,7 +24,7 @@ import type {
 } from "@yggdrasil/specs";
 import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
-import { isConfidenceTask } from "../annotate/research.ts";
+import { isConfidenceTask, isSecondReading } from "../annotate/research.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import {
   type Adoption,
@@ -101,6 +101,8 @@ export function statsOpinion(
     row.correction ||
     // A known answer is no reader's opinion (statistics measure readers against it apart).
     row.reference ||
+    // Nor is a second reading (readers are measured against themselves with it apart).
+    isSecondReading(row) ||
     body === undefined ||
     // Its writer did not sign it (YGG1 1.7 §6.5): not counted as its author's opinion.
     authorUnverified(opened)
@@ -284,6 +286,8 @@ export function statsInput(
   const counted: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
   // Known answers, read as opinions under the reader key `REFERENCE`.
   const references: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
+  // Second readings of hidden repeat items, under their readers' keys.
+  const repeats: StatsOpinion[] = [];
   for (const opened of annotations) {
     const id = taskIdOf(opened.row.task);
     const context = { config: configs.get(id), geometryOf };
@@ -299,6 +303,16 @@ export function statsInput(
       }
       continue;
     }
+    if (isSecondReading(opened.row)) {
+      const again = statsOpinion(
+        { ...opened, row: { ...opened.row, reading: 1 } },
+        byId.get(id),
+        registry,
+        context,
+      );
+      if (again && !again.consensus) repeats.push(again);
+      continue;
+    }
     const opinion = statsOpinion(opened, byId.get(id), registry, context);
     if (opinion) counted.push({ opened, opinion });
   }
@@ -311,6 +325,7 @@ export function statsInput(
     pairs: pairComparisons(tasks, [...counted, ...references], registry, configs, geometryOf),
     research: {
       references: references.map(({ opinion }) => opinion),
+      repeats,
       ...confidenceRatings(manifest, registry, annotations, counted),
       arms: [],
       adoptions: adoptions(tasks, counted, registry, configs),
@@ -324,6 +339,7 @@ const OPINION_ROW = (opened: OpenedAnnotation) =>
   OPINION.has(opened.row.status) &&
   !opened.row.correction &&
   !opened.row.reference &&
+  !isSecondReading(opened.row) &&
   opened.body !== undefined &&
   !authorUnverified(opened);
 

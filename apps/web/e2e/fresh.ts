@@ -655,6 +655,7 @@ export class FreshProject {
           provenance: { method: "manual", derivedFrom: [] },
           payload: await this.signedPayload(by, id, task, target, payload, 1),
           assets: [...assets],
+          reading: 1,
         },
       }),
       `annotating ${target.kind} ${target.id} for ${task}`,

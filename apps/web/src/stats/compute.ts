@@ -191,6 +191,11 @@ export interface Adoption {
 export interface ResearchInput {
   /** Known answers (`row.reference`), as opinions under the reader key `REFERENCE`. */
   readonly references: readonly StatsOpinion[];
+  /**
+   * Readers' second readings of hidden repeat items (`row.reading` 2), under their readers'
+   * keys: compared with the same readers' first readings, never with the others.
+   */
+  readonly repeats?: readonly StatsOpinion[];
   /** Per rated task, its confidence task's levels in order. */
   readonly levels: readonly { readonly task: string; readonly levels: readonly string[] }[];
   readonly confidence: readonly ConfidenceRating[];

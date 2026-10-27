@@ -1437,6 +1437,16 @@
           "provenance": {
             "$ref": "#/components/schemas/ProvenanceIn"
           },
+          "reading": {
+            "default": 1,
+            "description": "2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their\nfirst reading of it is submitted.",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Reading",
+            "type": "integer"
+          },
           "session": {
             "anyOf": [
               {
@@ -1698,6 +1708,16 @@
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
+          },
+          "reading": {
+            "default": 1,
+            "description": "Present (2) on a reader's second reading of a hidden repeat item (spec \u00a76), which only its\nauthor, admins and members who do not annotate see.",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Reading",
+            "type": "integer"
           },
           "reference": {
             "default": false,
@@ -4361,6 +4381,19 @@
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "const": 2,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "2 on a reader's second reading of a hidden repeat item; absent otherwise.",
+            "title": "Reading"
           },
           "reference": {
             "anyOf": [
@@ -8273,6 +8306,16 @@
             "title": "Patientid",
             "type": "string"
           },
+          "reading": {
+            "default": 1,
+            "description": "2 when the item comes back for a second reading of `tasks` (manifest `repeat`).",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Reading",
+            "type": "integer"
+          },
           "seriesId": {
             "anyOf": [
               {
@@ -8301,7 +8344,7 @@
             "$ref": "#/components/schemas/Target"
           },
           "tasks": {
-            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer.",
+            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer; with\n`reading` 2, the tasks that read it a second time.",
             "items": {
               "type": "string"
             },

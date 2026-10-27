@@ -304,6 +304,10 @@ export interface AnnotationEnvelope {
    */
   reference?: true;
   /**
+   * Since 1.43.0: present (2) on a reader's second reading of a hidden repeat item (manifest `repeat`), absent on every other annotation (a first reading). It counts as no reader; only its author, admins and members who do not annotate see it, and it is fixed for the annotation's life.
+   */
+  reading?: 2;
+  /**
    * Present on a mask of one video frame (a labelmap task on a modality entry whose viewers place annotations in media time, since 1.12.0): the zero-based frame its `pixel` selector names. A reader keeps one live annotation of such a task per target and frame, and a task, target and frame have at most one live consensus. Fixed for the annotation's life.
    */
   frame?: number;
@@ -1946,6 +1950,23 @@ export interface Task {
    * Since 1.38.0, a research option: this task asks each reader how confident they are in their answer to the task it names, on the same items (an ordinal scale, `ygg.classification.ordinal`). It has that task's level, modality entry and `regionOf`, or, for a geometry task, is the region-level task of its shapes. Statistics read it as the readers' self-rated confidence, not as an annotation task.
    */
   confidenceOf?: LocalId;
+  /**
+   * Since 1.43.0, a research option (off when absent): hidden repeat items, for agreement of each reader with themselves. A seeded random `percent` per cent of the task's items is shown again, later in the queue and without saying so, to each reader who has submitted their reading of it, as a second, independent reading (the envelope's `reading`). An item is repeated when the first 8 bytes of SHA-256 of the UTF-8 text `repeat|{project ID}|{task ID}|{seed}|{target ID}` (IDs as lower-case hyphenated UUIDs, the seed in decimal), read as a big-endian unsigned integer, are below floor(`percent` × 2^64 / 100). The queue offers the repeat once the reader has read `after` other items of the task since, or when nothing else is left for them. A second reading counts as no reader, and only its author, admins and members who do not annotate see it. Only on required tasks without `showIf` at the patient, study, series or asset level, of types with one answer per reader and target (not geometry, segmentation, temporal or signal types), and not on confidence tasks.
+   */
+  repeat?: {
+    /**
+     * Per cent of the items read a second time.
+     */
+    percent: number;
+    /**
+     * Seed of the repeated items; another seed repeats other items.
+     */
+    seed?: number;
+    /**
+     * How many other items of the task a reader reads before an item comes back.
+     */
+    after?: number;
+  };
   showIf?: Condition;
 }
 /**

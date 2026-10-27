@@ -72,6 +72,10 @@ export interface HumanAiTask {
   readonly known: readonly ReaderFigures[];
   /** Items with a known answer. */
   readonly knownTargets: number;
+  /** Each reader's second readings of hidden repeat items against their first readings. */
+  readonly repeat: readonly ReaderFigures[];
+  /** Items read a second time. */
+  readonly repeatTargets: number;
   /** With and without AI help, for a task whose help is randomised. */
   readonly arms: readonly ArmStats[];
   /** Per confidence level, in the scale's order, for a task whose readers rate it. */
@@ -194,6 +198,29 @@ function knownFigures(
     return { byReader, pooled: lists.size > 0 ? comparedFigures(task, compared) : [] };
   }
   return { byReader, pooled: [] };
+}
+
+/**
+ * Each reader against themselves: their second readings of hidden repeat items against their
+ * first readings of the same items (answer types only: repeats are not offered on others).
+ */
+function repeatFigures(
+  task: StatsTask,
+  readings: readonly StatsOpinion[],
+  repeats: readonly StatsOpinion[],
+): ReaderFigures[] {
+  if (repeats.length === 0 || !ANSWERS.has(task.kind)) return [];
+  const answers = (list: readonly StatsOpinion[], reader: string) =>
+    unitMap(
+      task,
+      list.flatMap((o) =>
+        o.reader === reader && o.value !== undefined ? [[o.target, o.value] as const] : [],
+      ),
+    );
+  return [...new Set(repeats.map((o) => o.reader))].sort().flatMap((reader) => {
+    const figures = answerPair(task, answers(readings, reader), answers(repeats, reader));
+    return (figures[0]?.items ?? 0) > 0 ? [{ reader, figures }] : [];
+  });
 }
 
 /** Each processor against the human readers of the same items. */
@@ -409,12 +436,18 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
     }
     const confidence = confidenceLevels(task, research, readings, consensus, references, filters);
     const knownTargets = new Set(references.map((o) => o.target)).size;
+    const repeats = (research.repeats ?? []).filter(
+      (o) => o.task === task.id && kept(o) && inRange(o, filters) && visible(o.reader),
+    );
+    const repeat = repeatFigures(task, readings, repeats);
+    const repeatTargets = new Set(repeats.map((o) => o.target)).size;
     if (
       adoption ||
       processors.length > 0 ||
       knownRows.length > 0 ||
       arms.length > 0 ||
-      confidence.length > 0
+      confidence.length > 0 ||
+      repeat.length > 0
     ) {
       out.push({
         task: task.id,
@@ -422,6 +455,8 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
         processors,
         known: knownRows,
         knownTargets,
+        repeat,
+        repeatTargets,
         arms,
         confidence,
       });

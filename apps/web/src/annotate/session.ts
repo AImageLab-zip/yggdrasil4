@@ -62,6 +62,11 @@ export interface SlotInfo {
    * target has one slot per frame of such a task.
    */
   readonly frame?: number;
+  /**
+   * 2: the reader's second reading of a hidden repeat item (manifest `repeat`), an annotation of
+   * its own beside their first; its slot key is the first's with `~2` (`readingKey`).
+   */
+  readonly reading?: 2;
 }
 
 export type ConflictReason =
@@ -167,6 +172,8 @@ export interface LocalDraft {
   readonly derivedFrom?: readonly string[];
   /** The video frame of a frame's mask. */
   readonly frame?: number;
+  /** 2: a draft of a second reading of a hidden repeat item. */
+  readonly reading?: 2;
 }
 
 const DRAFT_VERSION = 1;
@@ -182,6 +189,7 @@ export function encodeDraft(draft: LocalDraft): string {
     savedAt: draft.savedAt,
     ...(draft.derivedFrom && { derivedFrom: draft.derivedFrom }),
     ...(draft.frame !== undefined && { frame: draft.frame }),
+    ...(draft.reading === 2 && { reading: 2 }),
   });
 }
 
@@ -210,6 +218,7 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
       savedAt: value.savedAt,
       ...(Number.isSafeInteger(value.frame) &&
         (value.frame as number) >= 0 && { frame: value.frame as number }),
+      ...(value.reading === 2 && { reading: 2 as const }),
       ...(Array.isArray(derivedFrom) &&
         derivedFrom.every((item) => typeof item === "string") && {
           derivedFrom: derivedFrom as string[],
@@ -324,12 +333,18 @@ export const frameKey = (taskId: string, targetId: string, frame: number) =>
 /** A shape's slot key: its task, target and first annotation ID. */
 export const shapeKey = (taskId: string, targetId: string, id: string) =>
   `${taskId}|${targetId}|${id}`;
+/** The key of a second reading's slot (`reading` 2): its first reading's key with `~2`. */
+export const readingKey = (key: string, reading: number | undefined) =>
+  reading === 2 ? `${key}~2` : key;
 export const keyOfSlot = (info: SlotInfo) =>
-  info.shape !== undefined
-    ? shapeKey(info.taskId, info.target.id, info.shape)
-    : info.frame !== undefined
-      ? frameKey(info.taskId, info.target.id, info.frame)
-      : slotKey(info.taskId, info.target.id);
+  readingKey(
+    info.shape !== undefined
+      ? shapeKey(info.taskId, info.target.id, info.shape)
+      : info.frame !== undefined
+        ? frameKey(info.taskId, info.target.id, info.frame)
+        : slotKey(info.taskId, info.target.id),
+    info.reading,
+  );
 
 export interface SessionTiming {
   /** Delay before a change is kept on the device. */
@@ -561,7 +576,10 @@ export class AnnotationSession {
       }
       const own = drafts.filter((d) =>
         info.shape === undefined
-          ? d.taskId === info.taskId && d.target.id === info.target.id && d.frame === info.frame
+          ? d.taskId === info.taskId &&
+            d.target.id === info.target.id &&
+            d.frame === info.frame &&
+            d.reading === info.reading
           : d.id === info.shape,
       );
       const draft = newest(own);
@@ -745,6 +763,7 @@ export class AnnotationSession {
         savedAt: new Date().toISOString(),
         ...(state.derivedFrom && { derivedFrom: state.derivedFrom }),
         ...(state.info.frame !== undefined && { frame: state.info.frame }),
+        ...(state.info.reading === 2 && { reading: 2 }),
       };
       await this.local(state.id, () => this.backend.saveLocal(state.id, encodeDraft(draft)));
       this.device.report(true);

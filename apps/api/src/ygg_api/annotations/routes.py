@@ -52,6 +52,7 @@ from ygg_api.annotations import (
     tasks,
 )
 from ygg_api.annotations.models import (
+    SECOND_READING,
     Annotation,
     AnnotationDeletion,
     AnnotationRevision,
@@ -119,6 +120,9 @@ class AnnotationIn(ApiModel):
     selector names. A reader keeps one such mask per task, target and frame."""
     session: uuid.UUID | None = None
     """The caller's annotation session it is written in (`annotation-sessions`)."""
+    reading: Literal[1, 2] = 1
+    """2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their
+    first reading of it is submitted."""
 
 
 class RevisionIn(ApiModel):
@@ -241,6 +245,9 @@ class AnnotationOut(_Revision):
     reference: Annotated[bool, Field(exclude_if=_is_false)] = False
     """Present (true) on a known answer: an admin's annotation of a task with known answers
     (spec §6), which annotators never see."""
+    reading: Annotated[Literal[1, 2], Field(exclude_if=lambda value: value == 1)] = 1
+    """Present (2) on a reader's second reading of a hidden repeat item (spec §6), which only its
+    author, admins and members who do not annotate see."""
     frame: Annotated[int | None, Field(exclude_if=_is_none)] = None
     """The video frame of a mask of one; absent otherwise."""
     archived: Annotated[Archive | None, Field(exclude_if=_is_none)] = None
@@ -320,6 +327,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "archived": archive_of(row),
             "correction": row.correction,
             "reference": row.reference,
+            "reading": row.reading,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
         }
@@ -540,6 +548,7 @@ async def create_annotation(
             or first.payload != body.payload.enc
             or found.consensus != body.consensus
             or found.frame != body.frame
+            or found.reading != body.reading
         ):
             # One answer whatever project or site holds the ID (as `rows.existing`).
             raise ProblemError(409, "id-taken", "Another object uses this ID.")
@@ -550,6 +559,15 @@ async def create_annotation(
     task = await _current_task(db, access, task_id) if body.consensus is None else None
     # A known answer is no reading: the split and the assignment do not apply to it.
     reference = await research.gives_known_answer(db, access, task, auth.user.id)
+    second = body.reading == SECOND_READING
+    if second:
+        if body.consensus is not None or reference:
+            raise ProblemError(
+                422, "not-repeated", "A consensus or a known answer is not read a second time."
+            )
+        await research.check_second_reading(
+            db, access.project.id, task, body.target.id, auth.user.id
+        )
     corrects = (
         body.consensus is None
         and not reference
@@ -563,6 +581,10 @@ async def create_annotation(
             body.frame,
         )
     )
+    if corrects and second:
+        raise ProblemError(
+            422, "not-repeated", "A second reading is the reader's own, not a correction."
+        )
     row, _ = await service.insert(
         db,
         _scope(access),
@@ -575,6 +597,7 @@ async def create_annotation(
         consensus=body.consensus,
         correction=corrects,
         reference=reference,
+        reading=body.reading,
         frame=body.frame,
     )
     # Last, so the envelope's own problems are reported first; the insert rolls back with it.

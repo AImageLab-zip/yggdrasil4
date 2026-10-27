@@ -4591,6 +4591,14 @@ export interface components {
             payload: components["schemas"]["Payload"];
             provenance?: components["schemas"]["ProvenanceIn"];
             /**
+             * Reading
+             * @description 2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their
+             *     first reading of it is submitted.
+             * @default 1
+             * @enum {integer}
+             */
+            reading: 1 | 2;
+            /**
              * Session
              * @description The caller's annotation session it is written in (`annotation-sessions`).
              */
@@ -4735,6 +4743,14 @@ export interface components {
             patientId: string;
             payload: components["schemas"]["Payload"];
             provenance: components["schemas"]["Provenance"];
+            /**
+             * Reading
+             * @description Present (2) on a reader's second reading of a hidden repeat item (spec §6), which only its
+             *     author, admins and members who do not annotate see.
+             * @default 1
+             * @enum {integer}
+             */
+            reading: 1 | 2;
             /**
              * Reference
              * @description Present (true) on a known answer: an admin's annotation of a task with known answers
@@ -5969,6 +5985,11 @@ export interface components {
              */
             modified: string;
             provenance: components["schemas"]["Provenance"];
+            /**
+             * Reading
+             * @description 2 on a reader's second reading of a hidden repeat item; absent otherwise.
+             */
+            reading?: 2 | null;
             /**
              * Reference
              * @description True on a known answer (an admin's annotation of a gold item); absent otherwise.
@@ -7944,6 +7965,13 @@ export interface components {
              * Format: uuid
              */
             patientId: string;
+            /**
+             * Reading
+             * @description 2 when the item comes back for a second reading of `tasks` (manifest `repeat`).
+             * @default 1
+             * @enum {integer}
+             */
+            reading: 1 | 2;
             /** Seriesid */
             seriesId: string | null;
             /** Studyid */
@@ -7952,7 +7980,8 @@ export interface components {
             /**
              * Tasks
              * @description The required tasks that lack the caller's annotation of this target, in manifest order;
-             *     a region-level task when a shape or mask of the caller's on it lacks its answer.
+             *     a region-level task when a shape or mask of the caller's on it lacks its answer; with
+             *     `reading` 2, the tasks that read it a second time.
              */
             tasks: string[];
         };

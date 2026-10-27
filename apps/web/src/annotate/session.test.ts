@@ -7,6 +7,7 @@ import {
   decodeEntry,
   encodeDraft,
   type LocalDraft,
+  readingKey,
   SaveError,
   type ServerAnnotation,
   type SlotInfo,
@@ -483,6 +484,9 @@ it("encodes drafts and compares values structurally", () => {
   const framed = { ...draft, frame: 12 };
   expect(decodeDraft(draft.id, encodeDraft(framed))).toEqual(framed);
   expect(decodeDraft(draft.id, encodeDraft({ ...draft, frame: -1 }))).toEqual(draft);
+  // A second reading's draft says so.
+  const again = { ...draft, reading: 2 as const };
+  expect(decodeDraft(draft.id, encodeDraft(again))).toEqual(again);
   expect(decodeDraft(draft.id, "not json")).toBeNull();
   expect(decodeDraft(draft.id, JSON.stringify({ v: 2 }))).toBeNull();
   expect(sameValue({ a: [1, 2], b: undefined }, { a: [1, 2] })).toBe(true);
@@ -926,5 +930,35 @@ describe("shapes in progress", () => {
     await session.keepLocal();
     session.close();
     expect(backend.local.has(id)).toBe(true);
+  });
+});
+
+describe("second readings", () => {
+  const again: SlotInfo = { ...info, reading: 2 };
+  const AGAIN = readingKey(KEY, 2);
+  const draft = (id: string, body: unknown, reading?: 2): LocalDraft => ({
+    id,
+    taskId: info.taskId,
+    target: info.target,
+    base: 0,
+    body,
+    savedAt: stamp(),
+    ...(reading && { reading }),
+  });
+
+  it("keeps the first and the second reading in slots and drafts of their own", async () => {
+    const first = draft(uuidv7(), { choice: "normal" });
+    const second = draft(uuidv7(), { choice: "lesion" }, 2);
+    backend.local.set(first.id, encodeDraft(first));
+    backend.local.set(second.id, encodeDraft(second));
+    expect(AGAIN).toBe(`${KEY}~2`);
+    session.load([again], new Map(), [first, second]);
+    // The second reading recovers its own draft and leaves the first reading's alone.
+    expect(session.get(AGAIN)).toMatchObject({ id: second.id, value: { choice: "lesion" } });
+    expect(session.get(KEY)).toBeUndefined();
+    expect(backend.local.has(first.id)).toBe(true);
+    session.load([info], new Map(), [first, second]);
+    expect(state()).toMatchObject({ id: first.id, value: { choice: "normal" } });
+    expect(backend.local.has(second.id)).toBe(true);
   });
 });

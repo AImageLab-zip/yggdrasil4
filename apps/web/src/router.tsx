@@ -14,6 +14,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
+import type { RepeatReading } from "./annotate/tasks.ts";
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
@@ -203,7 +204,8 @@ const archiveRoute = createRoute({
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
  * (`volume`, from 0; volume-v1.md §7), the worklist's clinical-form filters (`form`: choices and
- * number ranges), and annotation mode (`mode=annotate`, spec §12).
+ * number ranges), annotation mode (`mode=annotate`, spec §12), and a second reading the queue
+ * brought back (`repeat`: its target and tasks, manifest `repeat`).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -217,10 +219,13 @@ const workspaceRoute = createRoute({
     volume?: number;
     form?: UrlFormFilters;
     mode?: "annotate";
+    repeat?: RepeatReading;
   } => {
     const volume = Number(search.volume);
     const form = parseUrlFormFilters(search.form);
+    const repeat = parseRepeat(search.repeat);
     return {
+      ...(repeat && { repeat }),
       ...(search.mode === "annotate" && { mode: "annotate" as const }),
       ...(typeof search.item === "string" && { item: search.item }),
       ...(typeof search.asset === "string" && { asset: search.asset }),
@@ -230,6 +235,15 @@ const workspaceRoute = createRoute({
   },
   component: gatedPage(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
 });
+
+/** A second reading in the address: its target and the tasks (IDs) that read it again. */
+function parseRepeat(value: unknown): RepeatReading | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { target, tasks } = value as Record<string, unknown>;
+  if (typeof target !== "string" || !Array.isArray(tasks) || tasks.length === 0) return undefined;
+  if (tasks.length > 100 || !tasks.every((task) => typeof task === "string")) return undefined;
+  return { target, tasks: tasks as string[] };
+}
 
 /** Uploading data to a project (spec §7). */
 const uploadRoute = createRoute({

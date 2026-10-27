@@ -761,7 +761,7 @@ const pageTours = defineMessages({
   "guide.setup.tasks.research": {
     id: "guide.setup.tasks.research",
     defaultMessage:
-      "Research options, off unless chosen: readers rate their confidence in each answer, admins give known answers to measure readers against, and AI help is offered on a seeded share of the items only.",
+      "Research options, off unless chosen: readers rate their confidence in each answer, admins give known answers to measure readers against, AI help is offered on a seeded share of the items only, and a seeded share of the items comes back to the same reader for a second reading.",
   },
   "guide.setup.tasks.assignment": {
     id: "guide.setup.tasks.assignment",

@@ -8,8 +8,15 @@
  *   of its assignees, is a known answer (`row.reference`), which annotators never see.
  * - **Self-rated confidence** (`confidenceOf`): a task of its own, an ordinal scale shown with the
  *   task it rates; statistics leave it out of the agreement between annotators.
+ * - **Hidden repeat items** (`repeat`): the server's queue brings a seeded share of a task's items
+ *   back to each reader who submitted their reading of it, as a second, independent reading
+ *   (`row.reading` 2, `ygg_api.annotations.research`). The workspace then shows that target's
+ *   repeated tasks alone and none of the first readings (`inReading`); everywhere else second
+ *   readings stay off screen, and statistics compare them with the readers' first readings.
  */
 import type { Manifest, Task } from "@yggdrasil/specs";
+import type { OpenedAnnotation } from "./api.ts";
+import type { RepeatReading } from "./tasks.ts";
 
 const SPAN = 1n << 64n;
 
@@ -42,3 +49,29 @@ export function randomisedTasks(manifest: Manifest | undefined): Task[] {
 /** Whether `task` asks the readers' confidence in another task's answer. */
 export const isConfidenceTask = (task: Pick<Task, "confidenceOf">): boolean =>
   task.confidenceOf !== undefined;
+
+/** Whether `row` is a reader's second reading of a hidden repeat item. */
+export const isSecondReading = (row: { readonly reading?: number }): boolean => row.reading === 2;
+
+/**
+ * The annotations the workspace shows: outside a second reading, every one but the second
+ * readings; in one (`repeat`), the reader's own second readings of its tasks and target, and
+ * processors' annotations, so that neither their first reading nor the others' show.
+ */
+export function inReading(
+  rows: readonly OpenedAnnotation[],
+  repeat: RepeatReading | undefined,
+  userId: string,
+): OpenedAnnotation[] {
+  if (!repeat) return rows.filter(({ row }) => !isSecondReading(row));
+  return rows.filter(({ row }) => {
+    const actor = row.provenance.actor;
+    if (actor.kind !== "user") return true;
+    return (
+      isSecondReading(row) &&
+      actor.id === userId &&
+      row.target.id === repeat.target &&
+      repeat.tasks.includes(row.task.split("@")[0] ?? "")
+    );
+  });
+}

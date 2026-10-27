@@ -9,12 +9,22 @@
  *
  * Geometry tasks (types with a `shape`) have one slot per shape the reader drew, from the server
  * and from drafts kept on the device; other tasks have one slot per target.
+ *
+ * A second reading of a hidden repeat item (`OpenItem.repeat`, manifest `repeat`) shows its
+ * target's repeated tasks alone, whose slots are `reading` 2 under keys of their own.
  */
 import type { PluginRegistry, TargetPath } from "@yggdrasil/plugin-api";
 import type { Manifest, Selector, Task } from "@yggdrasil/specs";
 import type { Located } from "../workspace/worklist.ts";
 import type { Target } from "./api.ts";
-import { frameKey, type LocalDraft, type SlotInfo, shapeKey, slotKey } from "./session.ts";
+import {
+  frameKey,
+  type LocalDraft,
+  readingKey,
+  type SlotInfo,
+  shapeKey,
+  slotKey,
+} from "./session.ts";
 
 export type SectionLevel = "patient" | "study" | "series" | "asset";
 
@@ -51,11 +61,27 @@ export interface Section {
    * player is on (null: none). Their slot on screen is that frame's.
    */
   readonly frames?: ReadonlyMap<string, number | null>;
+  /** Tasks read a second time on this target (hidden repeat items): their slots are `reading` 2. */
+  readonly repeat?: ReadonlySet<string>;
+}
+
+/**
+ * An item the queue brought back for a second reading (manifest `repeat`): its target and the
+ * tasks that read it again.
+ */
+export interface RepeatReading {
+  readonly target: string;
+  readonly tasks: readonly string[];
 }
 
 /** The open item's path, with the image chosen in its series. */
 export interface OpenItem extends Located {
   readonly assetId?: string;
+  /**
+   * The second reading on screen, when its target is on the path: the panel then shows only
+   * that target's repeated tasks, and none of the first readings.
+   */
+  readonly repeat?: RepeatReading;
 }
 
 export function pathOf(item: OpenItem): TargetPath {
@@ -115,7 +141,18 @@ export function sectionsOf(
   add("study", item.study?.id);
   add("series", item.series?.id);
   if (item.series) add("asset", item.assetId);
-  return sections;
+  const { repeat } = item;
+  if (!repeat) return sections;
+  // A second reading: the repeated tasks of its target, alone.
+  return sections.flatMap((section) => {
+    if (section.target.id !== repeat.target) return [];
+    const tasks = section.tasks.filter(
+      (task) => task.repeat !== undefined && repeat.tasks.includes(task.id),
+    );
+    if (tasks.length === 0) return [];
+    const { regions: _, ...rest } = section;
+    return [{ ...rest, tasks, repeat: new Set(tasks.map((task) => task.id)) }];
+  });
 }
 
 /**
@@ -144,6 +181,7 @@ const infoOf = (
   shape?: string,
   selector?: Selector,
   frame?: number,
+  reading?: 2,
 ): SlotInfo => ({
   taskId: task.id,
   taskRef: `${task.id}@${manifest.manifestVersion}`,
@@ -152,6 +190,7 @@ const infoOf = (
   ...(shape !== undefined && { shape }),
   ...(selector && { selector }),
   ...(frame !== undefined && { frame }),
+  ...(reading === 2 && { reading }),
 });
 
 /** The slots of the sections' tasks other than geometry tasks: one per task and target. */
@@ -166,7 +205,10 @@ export function slotsOf(
       .filter((task) => !isShape(task))
       .flatMap((task) => {
         if (!section.frames?.has(task.id)) {
-          return [infoOf(manifest, task, section.target, undefined, selectorOf(task))];
+          const reading = section.repeat?.has(task.id) ? 2 : undefined;
+          return [
+            infoOf(manifest, task, section.target, undefined, selectorOf(task), undefined, reading),
+          ];
         }
         // A video's frames' masks: the slot of the annotated frame on screen.
         const frame = section.frames.get(task.id);
@@ -287,5 +329,5 @@ export function keyOf(section: Section, task: Task): string {
       ? `${slotKey(task.id, section.target.id)}#none`
       : frameKey(task.id, section.target.id, frame);
   }
-  return slotKey(task.id, section.target.id);
+  return readingKey(slotKey(task.id, section.target.id), section.repeat?.has(task.id) ? 2 : 1);
 }

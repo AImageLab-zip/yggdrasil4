@@ -111,6 +111,7 @@ export function slotOfDraft(tasks: SyncTasks, draft: LocalDraft): SlotInfo | nul
     ...(tasks.isShape(task) && { shape: draft.id }),
     ...(selector && { selector }),
     ...(draft.frame !== undefined && { frame: draft.frame }),
+    ...(draft.reading === 2 && { reading: 2 }),
   };
 }
 

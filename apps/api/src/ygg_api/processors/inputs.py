@@ -26,7 +26,13 @@ from typing import Any
 from sqlalchemy import exists, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationStatus, TargetKind
+from ygg_api.annotations.models import (
+    FIRST_READING,
+    Annotation,
+    AnnotationRevision,
+    AnnotationStatus,
+    TargetKind,
+)
 from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
 from ygg_api.data.rows import scoped
 from ygg_api.errors import InvalidParam, ProblemError
@@ -249,6 +255,8 @@ def matches(requirement: dict[str, Any], task: str | None) -> list[Any]:
         Annotation.type == requirement["type"],
         Annotation.status.in_(statuses(requirement)),
         Annotation.deleted_at.is_(None),
+        # A reader's second reading of a repeat item is for agreement statistics only.
+        Annotation.reading == FIRST_READING,
     ]
     if task is not None:
         conditions.append(Annotation.task_id == task)

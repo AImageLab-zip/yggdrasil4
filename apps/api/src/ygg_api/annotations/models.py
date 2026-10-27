@@ -33,6 +33,11 @@ task with known answers, the admin not being one of its assignees: a gold item's
 reading it takes the admin's one place per task and target; no reader count includes it, and
 annotators never see it.
 
+A **second reading** (`reading` 2, manifest `repeat`, spec §6) is a reader's second, independent
+annotation of a hidden repeat item: the reader index includes `reading`, so the reader keeps one
+annotation per task, target and reading. No reader count includes it, and only its author, admins
+and members who do not annotate see it. Every other annotation has `reading` 1.
+
 An **annotation session** (`annotation_sessions`, spec §6) is one span of a member's annotation
 mode in a project: the revisions they write in it name it (`session_id`). When it ends, the
 derived assets only its intermediate revisions referenced are deleted (`annotations.sessions`).
@@ -56,6 +61,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     LargeBinary,
+    SmallInteger,
     String,
     UniqueConstraint,
     func,
@@ -69,6 +75,10 @@ from ygg_api.data.models import KeyMode, ScopedRow
 from ygg_api.db import Base, IdMixin, enum_column, one_of
 
 SINGLE_PREDICATE = "type NOT LIKE 'ygg.geometry.%'"
+FIRST_READING = 1
+SECOND_READING = 2
+"""`Annotation.reading` of a reader's second reading of a hidden repeat item (manifest
+`repeat`); every other annotation has `FIRST_READING`."""
 """Annotations of the types a reader has one of per task and target (`tasks.SEVERAL`)."""
 
 
@@ -165,6 +175,11 @@ class Annotation(ScopedRow, Base):
             " AND NOT correction)",
             name="reference_by_member",
         ),
+        CheckConstraint(
+            "reading = 1 OR (reading = 2 AND author_user_id IS NOT NULL AND consensus IS NULL"
+            " AND NOT correction AND NOT reference)",
+            name="reading",
+        ),
         one_of("consensus", ConsensusRule),
         CheckConstraint("frame IS NULL OR frame >= 0", name="frame"),
         CheckConstraint(
@@ -189,6 +204,7 @@ class Annotation(ScopedRow, Base):
             "target_id",
             "author_user_id",
             "frame",
+            "reading",
             postgresql_nulls_not_distinct=True,
             unique=True,
             postgresql_where=text(
@@ -246,6 +262,9 @@ class Annotation(ScopedRow, Base):
     reference: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     """A known answer (spec §6, manifest `knownAnswers`): an admin's annotation of a gold item,
     fixed when it is created."""
+    reading: Mapped[int] = mapped_column(SmallInteger, default=1, server_default=text("1"))
+    """2 on a reader's second reading of a hidden repeat item (spec §6, manifest `repeat`), 1
+    otherwise; fixed when it is created."""
     consensus: Mapped[str | None] = mapped_column(String(32))
     """For a consensus: the rule it was derived with (`ConsensusRule`); null for a
     reader's annotation."""

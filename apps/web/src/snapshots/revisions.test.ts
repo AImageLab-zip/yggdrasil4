@@ -57,6 +57,7 @@ describe("an export of a snapshot", () => {
         status: "submitted",
         correction: false,
         reference: false,
+        reading: 1,
         patientId: uuidv7(),
         studyId: null,
         seriesId: target.id,

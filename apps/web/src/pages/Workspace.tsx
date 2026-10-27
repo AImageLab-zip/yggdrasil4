@@ -28,9 +28,14 @@ import {
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
 import { ArrowLeft } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { type NextItem, type OpenedAnnotation, patientAnnotationsQuery } from "../annotate/api.ts";
+import {
+  type NextItem,
+  type OpenedAnnotation,
+  patientAnnotationsQuery,
+  taskIdOf,
+} from "../annotate/api.ts";
 import { AssistContext, useAiAssist } from "../annotate/assist.ts";
 import { apiBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
@@ -50,13 +55,20 @@ import {
 } from "../annotate/practice.ts";
 import { logFrame, logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
+import { inReading } from "../annotate/research.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { useWorkspaceSignals } from "../annotate/signals.ts";
 import { DraftSync } from "../annotate/sync.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
-import { hasAssetTasks, pathOf, sectionsOf } from "../annotate/tasks.ts";
+import {
+  hasAssetTasks,
+  type OpenItem,
+  pathOf,
+  type RepeatReading,
+  sectionsOf,
+} from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
@@ -517,11 +529,12 @@ type WorkspaceSearch = {
   volume?: number;
   form?: UrlFormFilters;
   mode?: "annotate";
+  repeat?: RepeatReading;
 };
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset, volume, form, mode: urlMode } = route.useSearch();
+  const { item, asset, volume, form, mode: urlMode, repeat } = route.useSearch();
   const routeNavigate = route.useNavigate();
   // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
   // `beforeLock`, so its answers have reached their device drafts).
@@ -553,10 +566,13 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const formControls = useMemo(() => formFilterControls(manifest, registry), [manifest]);
   const formTypes = useMemo(() => fieldTypes(manifest, registry), [manifest]);
   const located = useMemo(() => (index.data ? locate(index.data, item) : {}), [index.data, item]);
-  const open = useMemo(
-    () => ({ ...located, assetId: located.series ? asset : undefined }),
-    [located, asset],
-  );
+  const open = useMemo((): OpenItem => {
+    const assetId = located.series ? asset : undefined;
+    // A second reading the queue brought back, while its target is on screen.
+    const path = [located.patient?.id, located.study?.id, located.series?.id, assetId];
+    const reading = repeat && path.includes(repeat.target) ? repeat : undefined;
+    return { ...located, assetId, ...(reading && { repeat: reading }) };
+  }, [located, asset, repeat]);
   const visitor = isVisitor(project);
   const { session, sync, recorder, masks } = useAnnotationSession(project.id, userId, visitor);
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
@@ -600,9 +616,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
   const startGuide = useStartGuide();
   const patientId = located.patient?.id;
+  // A second reading shows none of the first readings (`inReading`).
+  const inView = useCallback(
+    (rows: OpenedAnnotation[]) => inReading(rows, open.repeat, userId),
+    [open.repeat, userId],
+  );
   const annotations = useQuery({
     ...patientAnnotationsQuery(project.id, patientId ?? ""),
     enabled: patientId !== undefined,
+    select: inView,
   });
   const series = located.series;
   const followsViewer =
@@ -614,7 +636,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     clearTimeout(imageTimer.current);
     if (!followsViewer || seriesId !== series?.id || assetId === asset) return;
     imageTimer.current = setTimeout(
-      () => void navigate({ search: { item, asset: assetId, volume }, replace: true }),
+      () =>
+        void navigate({
+          search: { item, asset: assetId, volume, ...(repeat && { repeat }) },
+          replace: true,
+        }),
       250,
     );
   };
@@ -914,7 +940,14 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     );
     setSelectPending(regionTask ? next.target.id : null);
     const id = next.seriesId ?? next.studyId ?? next.patientId;
-    void navigate({ search: { item: id, ...(next.assetId && { asset: next.assetId }) } });
+    // A second reading (hidden repeat item): its target and tasks, which the panel alone shows.
+    const reading =
+      next.reading === 2
+        ? { repeat: { target: next.target.id, tasks: next.tasks.map((ref) => taskIdOf(ref)) } }
+        : {};
+    void navigate({
+      search: { item: id, ...(next.assetId && { asset: next.assetId }), ...reading },
+    });
   };
 
   let worklist: ReactNode;

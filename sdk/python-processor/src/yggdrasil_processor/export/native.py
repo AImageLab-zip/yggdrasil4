@@ -437,6 +437,8 @@ def annotation_document(
         document["consensus"] = consensus
     if (frame := envelope.get("frame")) is not None:
         document["frame"] = frame
+    if envelope.get("reading") == 2:
+        document["reading"] = 2
     if archived := envelope.get("archived"):
         document["archived"] = archived
     if assets:

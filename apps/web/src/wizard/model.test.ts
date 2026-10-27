@@ -9,6 +9,7 @@ import {
   readDraft,
   renamed,
   renameRefs,
+  repeatable,
 } from "./model.ts";
 import { hasEncryptedText, mapManifestText } from "./text.ts";
 
@@ -230,5 +231,26 @@ describe("bindConfidenceTasks", () => {
     expect(d.tasks[1]?.confidenceOf).toBe("lesion");
     dropRefs(d, "task", "boxes");
     expect(d.tasks.some((task) => task.confidenceOf === "boxes")).toBe(false);
+  });
+});
+
+describe("repeatable", () => {
+  const grade = {
+    id: "grade",
+    name: "Grade",
+    type: "ygg.classification.single@1",
+    level: "series" as const,
+    modality: "ct",
+    required: true,
+  };
+
+  it("takes required answer tasks without a show-if condition", () => {
+    expect(repeatable(grade)).toBe(true);
+    expect(repeatable({ ...grade, required: false })).toBe(false);
+    expect(repeatable({ ...grade, showIf: { op: "eq", ref: "x", value: true } })).toBe(false);
+    expect(repeatable({ ...grade, type: "ygg.segmentation.labelmap@1" })).toBe(false);
+    expect(repeatable({ ...grade, type: "ygg.geometry.box@1" })).toBe(false);
+    expect(repeatable({ ...grade, level: "region" })).toBe(false);
+    expect(repeatable({ ...grade, confidenceOf: "other" })).toBe(false);
   });
 });

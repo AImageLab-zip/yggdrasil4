@@ -31,7 +31,15 @@ import {
 } from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
 import { ToolbarGroup, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -63,6 +71,7 @@ import { OpinionsSection } from "./OpinionsSection.tsx";
 import { annotatedFrame } from "./player.ts";
 import { attachFile, downloadFile } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
+import { inReading } from "./research.ts";
 import { smartSegmentMessages } from "./SmartSegment.tsx";
 import type { UnsavedBoard } from "./SyncIndicator.tsx";
 import {
@@ -72,6 +81,7 @@ import {
   frameKey,
   keyOfSlot,
   type LocalDraft,
+  readingKey,
   type ServerAnnotation,
   type Sketch,
   shapeKey,
@@ -422,9 +432,16 @@ export function TaskPanel({
         regionTasks.get(taskId) ?? [],
     [regionTasks],
   );
+  // A second reading shows none of the first readings (`inReading`).
+  const repeat = opened.repeat;
+  const inView = useCallback(
+    (rows: OpenedAnnotation[]) => inReading(rows, repeat, userId),
+    [repeat, userId],
+  );
   const annotations = useQuery({
     ...patientAnnotationsQuery(project.id, patientId ?? ""),
     enabled: patientId !== undefined,
+    select: inView,
   });
   const drafts = useQuery({
     ...deviceDraftsQuery(project.id, patientId ?? ""),
@@ -456,7 +473,10 @@ export function TaskPanel({
         bySlot.set(frameKey(taskId, targetId, frame), serverAnnotation(opened));
         frameRefs.push({ taskId, targetId, frame });
       } else {
-        bySlot.set(slotKey(taskId, targetId), serverAnnotation(opened));
+        bySlot.set(
+          readingKey(slotKey(taskId, targetId), opened.row.reading),
+          serverAnnotation(opened),
+        );
       }
       byId.set(opened.row.id, opened);
     }
@@ -1172,6 +1192,7 @@ export function TaskPanel({
           patientId &&
           ready &&
           !annotating &&
+          !repeat &&
           mode === "annotate" && (
             <HistorySection
               projectId={project.id}

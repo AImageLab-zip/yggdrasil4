@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.annotations import tasks
 from ygg_api.annotations.models import (
+    FIRST_READING,
     Annotation,
     AnnotationDeletion,
     AnnotationRevision,
@@ -386,8 +387,8 @@ async def check_consensus_inputs(
     frame: int | None = None,
 ) -> None:
     """A consensus names the readers' annotations it was derived from: at least one, each
-    a live annotation of the same task, target (and video frame) that is neither a draft nor a
-    consensus."""
+    a live annotation of the same task, target (and video frame) that is neither a draft, a
+    consensus nor a second reading."""
     pointer = "/body/provenance/derivedFrom"
     if not ids:
         raise _bad(pointer, "consensus-inputs", "A consensus names the annotations it combines.")
@@ -399,6 +400,7 @@ async def check_consensus_inputs(
         Annotation.frame.is_not_distinct_from(frame),
         Annotation.deleted_at.is_(None),
         Annotation.consensus.is_(None),
+        Annotation.reading == FIRST_READING,
         Annotation.status != AnnotationStatus.DRAFT,
     )
     known = set(await db.scalars(query))
@@ -419,10 +421,11 @@ async def check_reader_free(
     author: Author,
     consensus: ConsensusRule | None = None,
     frame: int | None = None,
+    reading: int = FIRST_READING,
 ) -> None:
-    """One live annotation per task, target and reader, except for shapes (`tasks.several`); and
-    one live consensus per task and target, which belongs to no reader. A video's masks: one per
-    frame of each."""
+    """One live annotation per task, target, reader and reading, except for shapes
+    (`tasks.several`); and one live consensus per task and target, which belongs to no reader. A
+    video's masks: one per frame of each."""
     if tasks.several(type_):
         return
     query = select(func.count()).where(
@@ -439,7 +442,9 @@ async def check_reader_free(
         return
     query = query.where(Annotation.consensus.is_(None))
     if author.user_id is not None:
-        query = query.where(Annotation.author_user_id == author.user_id)
+        query = query.where(
+            Annotation.author_user_id == author.user_id, Annotation.reading == reading
+        )
     else:
         query = query.where(Annotation.author_processor == author.processor)
     if await db.scalar(query):
@@ -568,6 +573,7 @@ async def insert(
     consensus: ConsensusRule | None = None,
     correction: bool = False,
     reference: bool = False,
+    reading: int = FIRST_READING,
     frame: int | None = None,
 ) -> tuple[Annotation, tasks.Json]:
     """Check and add a new annotation with its first revision (flushed, not committed); with
@@ -584,7 +590,7 @@ async def insert(
     await check_derived_from(db, scope, content.derived_from)
     if consensus is not None:
         await check_consensus_inputs(db, scope, task["id"], target, content.derived_from, frame)
-    await check_reader_free(db, task["id"], type_, target, author, consensus, frame)
+    await check_reader_free(db, task["id"], type_, target, author, consensus, frame, reading)
     row = Annotation(
         id=annotation_id,
         project_id=scope.project.id,
@@ -604,6 +610,7 @@ async def insert(
         consensus=consensus,
         correction=correction,
         reference=reference,
+        reading=reading,
         frame=frame,
     )
     db.add(row)

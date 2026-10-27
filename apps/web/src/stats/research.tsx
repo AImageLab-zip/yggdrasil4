@@ -45,7 +45,7 @@ const messages = defineMessages({
   humanAiNote: {
     id: "stats.humanAi.note",
     defaultMessage:
-      "How annotators changed the AI proposals they took, how processors agree with the annotators, and readers against known answers, with and without AI help and by self-rated confidence. Masks are not compared here.",
+      "How annotators changed the AI proposals they took, how processors agree with the annotators, readers against known answers and against themselves on hidden repeat items, with and without AI help and by self-rated confidence. Masks are not compared here.",
   },
   adoption: { id: "stats.humanAi.adoption", defaultMessage: "AI proposals taken" },
   readings: { id: "stats.humanAi.readings", defaultMessage: "Readings" },
@@ -78,6 +78,11 @@ const sessionsMessage = defineMessage<{ sessions: number; discarded: number }>({
 const knownTitle = defineMessage<{ items: number }>({
   id: "stats.humanAi.knownTitle",
   defaultMessage: "Readers against known answers ({items, plural, one {# item} other {# items}})",
+});
+const repeatTitle = defineMessage<{ items: number }>({
+  id: "stats.humanAi.repeatTitle",
+  defaultMessage:
+    "Readers against themselves, items read twice ({items, plural, one {# item} other {# items}})",
 });
 const figureValue = defineMessage<{ measure: string; value: string; items: number }>({
   id: "stats.humanAi.figure",
@@ -409,6 +414,29 @@ export function HumanAiSection({
                     <Row id={k.reader}>
                       <Cell>{readerName(k.reader)}</Cell>
                       <Cell className={number}>{figure(k.figures[0])}</Cell>
+                    </Row>
+                  )}
+                </TableBody>
+              </Table>
+            )}
+            {t.repeat.length > 0 && (
+              <Table
+                aria-label={title(intl.formatMessage(repeatTitle, { items: t.repeatTargets }))}
+                data-guide="stats-repeat"
+              >
+                <TableHeader>
+                  <Column id="reader" isRowHeader>
+                    {intl.formatMessage(repeatTitle, { items: t.repeatTargets })}
+                  </Column>
+                  <Column id="value" className="text-end">
+                    {intl.formatMessage(messages.value)}
+                  </Column>
+                </TableHeader>
+                <TableBody items={t.repeat.map((r) => ({ id: r.reader, r }))}>
+                  {({ r }) => (
+                    <Row id={r.reader}>
+                      <Cell>{readerName(r.reader)}</Cell>
+                      <Cell className={number}>{figure(r.figures[0])}</Cell>
                     </Row>
                   )}
                 </TableBody>

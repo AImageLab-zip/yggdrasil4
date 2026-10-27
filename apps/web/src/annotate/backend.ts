@@ -117,6 +117,7 @@ export function apiBackend(
             keepalive: options?.keepalive,
             session: session(),
             ...(info.frame !== undefined && { frame: info.frame }),
+            ...(info.reading === 2 && { reading: 2 }),
           }),
           info.shape !== undefined,
         );
@@ -165,7 +166,14 @@ export function apiBackend(
             ? serverAnnotation(shape, true)
             : null;
         }
-        const mine = await fetchMine(projectId, userId, info.taskId, info.target, info.frame);
+        const mine = await fetchMine(
+          projectId,
+          userId,
+          info.taskId,
+          info.target,
+          info.frame,
+          info.reading,
+        );
         return mine ? serverAnnotation(mine) : null;
       }),
     saveLocal: (id, text) => worker.saveAnnotationDraft(projectId, id, text),

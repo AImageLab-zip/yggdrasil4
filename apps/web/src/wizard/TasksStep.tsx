@@ -55,7 +55,15 @@ import {
   useText,
 } from "./items.tsx";
 import { parseManifest, problemsAt, withdrawnTask } from "./manifest.ts";
-import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } from "./model.ts";
+import {
+  type Draft,
+  type DraftTask,
+  dropRefs,
+  freshId,
+  renameRefs,
+  repeatable,
+  useDraft,
+} from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
 import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
 import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
@@ -151,6 +159,13 @@ const messages = defineMessages({
       "Randomise AI help per item: offer smart segment and processors' answers on some items only",
   },
   assistPercent: { id: "wizard.tasks.assistPercent", defaultMessage: "Items with AI help (%)" },
+  repeat: {
+    id: "wizard.tasks.repeat",
+    defaultMessage:
+      "Hidden repeat items: show some items again to the same reader later, without saying so, to measure how readers agree with themselves",
+  },
+  repeatPercent: { id: "wizard.tasks.repeatPercent", defaultMessage: "Items read twice (%)" },
+  repeatAfter: { id: "wizard.tasks.repeatAfter", defaultMessage: "Back after (items)" },
   confidenceOfText: {
     id: "wizard.tasks.confidenceOfText",
     defaultMessage:
@@ -977,6 +992,69 @@ function TaskFields({
                       if (!t.randomAssist) return;
                       if (Number.isNaN(seed) || seed === 0) delete t.randomAssist.seed;
                       else t.randomAssist.seed = seed;
+                    })
+                  }
+                  minValue={0}
+                  maxValue={2147483647}
+                  step={1}
+                  className="w-32"
+                />
+              </>
+            )}
+          </div>
+        )}
+        {repeatable(task) && (
+          <div className="flex flex-wrap items-end gap-3">
+            <Checkbox
+              isSelected={task.repeat !== undefined}
+              onChange={(on) =>
+                update((t) => {
+                  if (on) t.repeat = { percent: 10 };
+                  else delete t.repeat;
+                })
+              }
+              data-guide="task-repeat"
+            >
+              <FormattedMessage {...messages.repeat} />
+            </Checkbox>
+            {task.repeat && (
+              <>
+                <NumberField
+                  label={intl.formatMessage(messages.repeatPercent)}
+                  value={task.repeat.percent}
+                  onChange={(percent) =>
+                    update((t) => {
+                      if (t.repeat) t.repeat.percent = Number.isNaN(percent) ? 10 : percent;
+                    })
+                  }
+                  minValue={1}
+                  maxValue={100}
+                  step={1}
+                  className="w-44"
+                />
+                <NumberField
+                  label={intl.formatMessage(messages.repeatAfter)}
+                  value={task.repeat.after ?? 10}
+                  onChange={(after) =>
+                    update((t) => {
+                      if (!t.repeat) return;
+                      if (Number.isNaN(after) || after === 10) delete t.repeat.after;
+                      else t.repeat.after = after;
+                    })
+                  }
+                  minValue={1}
+                  maxValue={1000}
+                  step={1}
+                  className="w-44"
+                />
+                <NumberField
+                  label={intl.formatMessage(messages.seed)}
+                  value={task.repeat.seed ?? 0}
+                  onChange={(seed) =>
+                    update((t) => {
+                      if (!t.repeat) return;
+                      if (Number.isNaN(seed) || seed === 0) delete t.repeat.seed;
+                      else t.repeat.seed = seed;
                     })
                   }
                   minValue={0}

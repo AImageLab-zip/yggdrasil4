@@ -21,6 +21,13 @@ complete once each of them submitted a correction.
 the queue offers an item of such a task only to them, and progress counts it complete once each
 of them submitted an annotation of it.
 
+**Hidden repeat items** (manifest `repeat`, `ygg_api.annotations.research`): an item the task
+repeats comes back to each reader who submitted their reading of it, as a second reading
+(`reading` 2), once they have read `after` other items of the task since: such a due repeat comes
+before the rest of the queue. When nothing else is left, the reader's remaining repeats come,
+whatever the gap. The item says only `reading`; the cursor keeps the regular queue's place and
+the repeats' apart. Second readings count in no progress figure.
+
 **Region-level tasks** annotate what a reader draws: a required one is open work on each
 of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
 the queue offers the target that annotation is on (its series or image). Their progress counts
@@ -32,9 +39,10 @@ import base64
 import binascii
 import uuid
 from collections.abc import Mapping
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Query
+from pydantic import Field
 from sqlalchemy import (
     ColumnElement,
     Integer,
@@ -53,8 +61,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.types import Uuid
 
-from ygg_api.annotations import assignments, correction, split, tasks
-from ygg_api.annotations.models import Annotation, AnnotationStatus, TargetKind
+from ygg_api.annotations import assignments, correction, research, split, tasks
+from ygg_api.annotations.models import (
+    FIRST_READING,
+    SECOND_READING,
+    Annotation,
+    AnnotationStatus,
+    TargetKind,
+)
 from ygg_api.annotations.service import Scope, Target, in_scope
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
@@ -108,7 +122,10 @@ class NextItem(ApiModel):
     asset_id: uuid.UUID | None
     tasks: list[str]
     """The required tasks that lack the caller's annotation of this target, in manifest order;
-    a region-level task when a shape or mask of the caller's on it lacks its answer."""
+    a region-level task when a shape or mask of the caller's on it lacks its answer; with
+    `reading` 2, the tasks that read it a second time."""
+    reading: Annotated[Literal[1, 2], Field(exclude_if=lambda value: value == 1)] = 1
+    """2 when the item comes back for a second reading of `tasks` (manifest `repeat`)."""
     after: str
     """Pass as `after` to get the item following this one."""
 
@@ -238,7 +255,7 @@ async def progress(
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
     live = in_scope(
         select(Annotation.task_id, Annotation.status, func.count()), Annotation, scope
-    ).where(Annotation.consensus.is_(None))
+    ).where(Annotation.consensus.is_(None), Annotation.reading == FIRST_READING)
     by_status: dict[str, dict[str, int]] = {}
     for task_id, status, count in await db.execute(
         live.group_by(Annotation.task_id, Annotation.status)
@@ -275,6 +292,7 @@ async def progress(
                 Annotation.consensus.is_(None),
                 Annotation.correction.is_(False),
                 Annotation.reference.is_(False),
+                Annotation.reading == FIRST_READING,
             )
             .group_by(Annotation.target_id)
             .having(func.count(func.distinct(READER)) >= readers)
@@ -350,6 +368,7 @@ async def _assigned_completed(
             Annotation.consensus.is_(None),
             Annotation.correction.is_(stage == split.CORRECTOR),
             Annotation.reference.is_(False),
+            Annotation.reading == FIRST_READING,
             Annotation.status == DONE,
         )
         .correlate(reader)
@@ -371,23 +390,47 @@ async def _assigned_completed(
 # --- Queue ------------------------------------------------------------------------------------
 
 
-def _encode_after(key: tuple[Any, ...]) -> str:
+Key = tuple[Any, ...]
+
+
+class Cursor(NamedTuple):
+    """Where the caller is in the queue: past ``regular`` among the regular items, and past
+    ``repeat`` among the repeats (second readings); None where they have not moved yet."""
+
+    regular: Key | None = None
+    repeat: Key | None = None
+
+
+def _key_text(key: Key) -> str:
     patient, ordinal, study, series, asset = key
-    raw = f"{patient}|{ordinal}|{study}|{series}|{asset}".encode()
-    return base64.urlsafe_b64encode(raw).decode("ascii")
+    return f"{patient}|{ordinal}|{study}|{series}|{asset}"
 
 
-def _decode_after(after: str) -> tuple[Any, ...]:
+def _encode_after(cursor: Cursor) -> str:
+    """The regular place alone as before repeats existed; with a repeat place,
+    `{regular or -}#{repeat}`."""
+    regular = _key_text(cursor.regular) if cursor.regular is not None else "-"
+    raw = regular if cursor.repeat is None else f"{regular}#{_key_text(cursor.repeat)}"
+    return base64.urlsafe_b64encode(raw.encode()).decode("ascii")
+
+
+def _key_of(text: str) -> Key:
+    patient, ordinal, study, series, asset = text.split("|")
+    return (
+        uuid.UUID(patient),
+        int(ordinal),
+        uuid.UUID(study),
+        uuid.UUID(series),
+        uuid.UUID(asset),
+    )
+
+
+def _decode_after(after: str) -> Cursor:
     try:
-        patient, ordinal, study, series, asset = (
-            base64.urlsafe_b64decode(after.encode("ascii")).decode().split("|")
-        )
-        return (
-            uuid.UUID(patient),
-            int(ordinal),
-            uuid.UUID(study),
-            uuid.UUID(series),
-            uuid.UUID(asset),
+        raw = base64.urlsafe_b64decode(after.encode("ascii")).decode()
+        regular, _, repeat = raw.partition("#")
+        return Cursor(
+            None if regular == "-" else _key_of(regular), _key_of(repeat) if repeat else None
         )
     except ValueError, UnicodeError, binascii.Error:
         raise ProblemError(422, "invalid-cursor", "Pass `after` from a previous item.") from None
@@ -406,10 +449,144 @@ async def next_item(
     project: Project,
     site: uuid.UUID | None,
     user_id: uuid.UUID,
-    after: tuple[Any, ...] | None = None,
+    cursor: Cursor | None = None,
 ) -> NextItem | None:
     scope = Scope(project, site)
+    cursor = cursor or Cursor()
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    await split.ensure_all(db, project, document)
+    allowed_tasks: list[tasks.Json] = []
+    for task in tasks.tasks_of(document).values():
+        if not assignments.assigned_task(task) or await assignments.may_annotate(
+            db, project.id, task, user_id
+        ):
+            allowed_tasks.append(task)
+    due = await _next_repeat(db, project, scope, allowed_tasks, user_id, cursor, gap=True)
+    if due is not None:
+        return due
+    regular = await _next_regular(db, project, scope, allowed_tasks, user_id, cursor)
+    if regular is not None:
+        return regular
+    return await _next_repeat(db, project, scope, allowed_tasks, user_id, cursor, gap=False)
+
+
+def _item(
+    key: Key,
+    kind: TargetKind,
+    target_id: uuid.UUID,
+    task_ids: list[str],
+    after: Cursor,
+    reading: Literal[1, 2] = 1,
+) -> NextItem:
+    patient, _, study, series, asset = key
+    return NextItem(
+        target=Target(kind=kind, id=target_id),
+        patient_id=patient,
+        study_id=None if study == NIL else study,
+        series_id=None if series == NIL else series,
+        asset_id=None if asset == NIL else asset,
+        tasks=task_ids,
+        reading=reading,
+        after=_encode_after(after),
+    )
+
+
+async def _next_repeat(
+    db: AsyncSession,
+    project: Project,
+    scope: Scope,
+    allowed_tasks: list[tasks.Json],
+    user_id: uuid.UUID,
+    cursor: Cursor,
+    *,
+    gap: bool,
+) -> NextItem | None:
+    """The first item, past the cursor's repeat place, that a task repeats and the caller has
+    submitted their first reading of but not yet their second; with ``gap``, only once they have
+    read the task's `after` other items since."""
+    best: tuple[Key, TargetKind, uuid.UUID] | None = None
+    found_tasks: list[tuple[Key, str]] = []
+    for task in allowed_tasks:
+        options = research.repeat(task)
+        if options is None or task["level"] not in QUEUE_LEVELS:
+            continue
+        targets = targets_of(task["level"], task.get("modality"), scope)
+        if targets is None:
+            continue
+        candidates = targets.subquery()
+        key = [candidates.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
+
+        def my_reading(row: Any, task_id: str = task["id"]) -> ColumnElement[bool]:
+            return and_(
+                row.task_id == task_id,
+                row.author_user_id == user_id,
+                row.deleted_at.is_(None),
+                correction.reading(row),
+            )
+
+        mine, other = aliased(Annotation), aliased(Annotation)
+        first_read = (
+            select(func.min(mine.created_at))
+            .where(my_reading(mine), mine.target_id == candidates.c.target, mine.status == DONE)
+            .scalar_subquery()
+        )
+        query = select(candidates.c.target, *key).where(
+            first_read.is_not(None),
+            research.repeated_sql(project.id, task, candidates.c.target),
+            ~exists().where(
+                Annotation.task_id == task["id"],
+                Annotation.target_id == candidates.c.target,
+                Annotation.author_user_id == user_id,
+                Annotation.deleted_at.is_(None),
+                Annotation.reading == SECOND_READING,
+                # A second reading left as a draft comes back until it is submitted.
+                Annotation.status == DONE,
+            ),
+        )
+        if gap:
+            later = (
+                select(func.count(func.distinct(other.target_id)))
+                .where(
+                    my_reading(other),
+                    other.target_id != candidates.c.target,
+                    other.created_at > first_read,
+                )
+                .scalar_subquery()
+            )
+            query = query.where(later >= options[2])
+        if cursor.repeat is not None:
+            query = query.where(tuple_(*key) > tuple_(*cursor.repeat))
+        found = (await db.execute(query.order_by(*key).limit(1))).one_or_none()
+        if found is None:
+            continue
+        target_id, *order = found
+        found_key = tuple(order)
+        found_tasks.append((found_key, task["id"]))
+        if best is None or found_key < best[0]:
+            best = (found_key, _KINDS[task["level"]], target_id)
+    if best is None:
+        return None
+    first, kind, target_id = best
+    return _item(
+        first,
+        kind,
+        target_id,
+        [task_id for found_key, task_id in found_tasks if found_key == first],
+        Cursor(cursor.regular, first),
+        reading=2,
+    )
+
+
+async def _next_regular(
+    db: AsyncSession,
+    project: Project,
+    scope: Scope,
+    allowed_tasks: list[tasks.Json],
+    user_id: uuid.UUID,
+    cursor: Cursor,
+) -> NextItem | None:
+    """The first item past the cursor's regular place that still needs the caller."""
+    after = cursor.regular
     best: tuple[tuple[Any, ...], TargetKind, uuid.UUID] | None = None
     pending: list[tuple[tuple[Any, ...], str]] = []
 
@@ -419,17 +596,7 @@ async def next_item(
         if best is None or found_key < best[0]:
             best = (found_key, kind, on)
 
-    await split.ensure_all(db, project, document)
-    assigned: set[str] = set()
-    for task in tasks.tasks_of(document).values():
-        if assignments.assigned_task(task) and await assignments.may_annotate(
-            db, project.id, task, user_id
-        ):
-            assigned.add(task["id"])
-
-    for task in tasks.tasks_of(document).values():
-        if assignments.assigned_task(task) and task["id"] not in assigned:
-            continue
+    for task in allowed_tasks:
         if queued_region(task):
             found_region = await _next_region(db, task, scope, user_id, after)
             if found_region is not None:
@@ -497,15 +664,12 @@ async def next_item(
     if best is None:
         return None
     first, kind, target_id = best
-    patient, _, study, series, asset = first
-    return NextItem(
-        target=Target(kind=kind, id=target_id),
-        patient_id=patient,
-        study_id=None if study == NIL else study,
-        series_id=None if series == NIL else series,
-        asset_id=None if asset == NIL else asset,
-        tasks=[task_id for found_key, task_id in pending if found_key == first],
-        after=_encode_after(first),
+    return _item(
+        first,
+        kind,
+        target_id,
+        [task_id for found_key, task_id in pending if found_key == first],
+        Cursor(first, cursor.repeat),
     )
 
 
@@ -563,8 +727,8 @@ async def get_next(
     ] = None,
 ) -> Next:
     """The next target the caller should annotate, in queue order."""
-    key = _decode_after(after) if after is not None else None
-    item = await next_item(db, access.project, access.site_scope, auth.user.id, key)
+    cursor = _decode_after(after) if after is not None else None
+    item = await next_item(db, access.project, access.site_scope, auth.user.id, cursor)
     # `next_item` brings split tasks up to date first (`split.ensure`).
     await db.commit()
     return Next(item=item)

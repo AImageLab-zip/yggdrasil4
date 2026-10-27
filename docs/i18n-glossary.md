@@ -23,6 +23,7 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | draft, device draft | bozza, bozza sul dispositivo | |
 | export (noun / verb), export worker | esportazione / esportare, worker di esportazione | |
 | guide, tour, walkthrough | guida, tour, percorso guidato | |
+| hidden repeat item | elemento ripetuto nascosto | an item shown again to the same reader for a second reading (spec §6) |
 | invitation | invito | |
 | job | job | m., invariable |
 | keyboard keys | printed English names (Shift, Ctrl, Alt, Esc, Tab, Enter, Delete, Page Up) | the space bar is *Spazio* |

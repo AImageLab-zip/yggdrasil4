@@ -102,6 +102,30 @@ describe("human–AI figures", () => {
     expect(filtered?.known.map((k) => k.reader)).toEqual(["bob"]);
   });
 
+  it("measure each reader against their own first readings of repeated items", () => {
+    const opinions = [
+      opinion("grade", "p1", "ann", { value: "low" }),
+      opinion("grade", "p2", "ann", { value: "high" }),
+      opinion("grade", "p1", "bob", { value: "high" }),
+      opinion("grade", "p2", "bob", { value: "high" }),
+    ];
+    const repeats = [
+      opinion("grade", "p1", "ann", { value: "low" }),
+      opinion("grade", "p2", "ann", { value: "high" }),
+      opinion("grade", "p1", "bob", { value: "low" }),
+      opinion("grade", "p2", "bob", { value: "high" }),
+    ];
+    const [task] = humanAiStats(input([grade], opinions, { repeats }), {});
+    expect(task?.repeatTargets).toBe(2);
+    const percent = (reader: string) =>
+      task?.repeat.find((r) => r.reader === reader)?.figures.find((f) => f.measure === "percent")
+        ?.value;
+    expect(percent("ann")).toBe(1);
+    expect(percent("bob")).toBe(0.5);
+    // Second readings are no one else's: the readers' agreement leaves them out.
+    expect(task?.known).toEqual([]);
+  });
+
   it("compare processors with the human readers' consensus", () => {
     const opinions = [
       opinion("grade", "p1", "ann", { value: "low" }),

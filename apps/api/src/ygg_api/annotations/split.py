@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ygg_api.annotations import assignments, tasks
-from ygg_api.annotations.models import Annotation, AnnotationStatus
+from ygg_api.annotations.models import FIRST_READING, Annotation, AnnotationStatus
 from ygg_api.data.models import Asset, Patient, Series, Study
 from ygg_api.db import Base, Session
 from ygg_api.projects.authz import (
@@ -496,6 +496,7 @@ async def _started(
             Annotation.consensus.is_(None),
             Annotation.correction.is_(corrections),
             Annotation.reference.is_(False),
+            Annotation.reading == FIRST_READING,
         )
         .distinct()
     )
@@ -609,6 +610,7 @@ async def _loads(
             Annotation.consensus.is_(None),
             Annotation.correction.is_(stage == CORRECTOR),
             Annotation.reference.is_(False),
+            Annotation.reading == FIRST_READING,
             Annotation.status == AnnotationStatus.SUBMITTED,
         )
         .group_by(ItemAssignment.user_id)

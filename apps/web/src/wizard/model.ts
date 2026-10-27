@@ -66,6 +66,8 @@ export interface DraftTask extends DraftField {
   knownAnswers?: boolean;
   /** This task asks the readers' confidence in the named task's answer. */
   confidenceOf?: string;
+  /** Research option (contracts 1.43.0): hidden repeat items, read a second time. */
+  repeat?: Task["repeat"];
 }
 
 /** A processor entry (spec §10): its descriptor, keys and token come with its registration. */
@@ -134,6 +136,7 @@ function tidy(draft: Draft): void {
     if (task.independent === true) delete task.independent;
     if (task.knownAnswers === false || task.confidenceOf !== undefined) delete task.knownAnswers;
     if (task.level === "region" || task.confidenceOf !== undefined) delete task.randomAssist;
+    if (!repeatable(task)) delete task.repeat;
   }
   bindConfidenceTasks(draft);
   for (const processor of draft.processors ?? []) {
@@ -347,4 +350,24 @@ export function dropRefs(draft: Draft, kind: "modality" | "timepoint" | "task", 
       processor.inputs = processor.inputs?.filter((binding) => binding.task !== id);
     }
   }
+}
+
+/** Type families whose readers keep several annotations per target, or a mask: never repeated. */
+const UNREPEATED = /^ygg\.(geometry|segmentation|temporal|signal)\./;
+
+/**
+ * Whether a task may have hidden repeat items (manifest `repeat`): a required task without a
+ * show-if condition, at the patient, study, series or asset level, of a type with one answer per
+ * reader and target, and no confidence task.
+ */
+export function repeatable(
+  task: Pick<DraftTask, "required" | "showIf" | "level" | "type" | "confidenceOf">,
+): boolean {
+  return (
+    task.required === true &&
+    task.showIf === undefined &&
+    task.level !== "region" &&
+    task.confidenceOf === undefined &&
+    !UNREPEATED.test(task.type)
+  );
 }

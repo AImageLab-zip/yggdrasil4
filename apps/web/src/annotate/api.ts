@@ -163,10 +163,12 @@ export function isMine(
   taskId: string,
   target: Target,
   frame?: number,
+  reading?: 2,
 ): boolean {
   return (
     row.deletedAt === null &&
     (row.frame ?? undefined) === frame &&
+    (row.reading === 2) === (reading === 2) &&
     !row.consensus &&
     row.provenance.actor.kind === "user" &&
     row.provenance.actor.id === userId &&
@@ -176,16 +178,17 @@ export function isMine(
   );
 }
 
-/** The caller's live annotation of `task` on `target`, opened, or null. */
+/** The caller's live annotation of `task` on `target` (of their `reading`), opened, or null. */
 export async function fetchMine(
   projectId: string,
   userId: string,
   task: string,
   target: Target,
   frame?: number,
+  reading?: 2,
 ): Promise<OpenedAnnotation | null> {
   const rows = await listAnnotations(projectId, { targetId: target.id, task });
-  const mine = rows.find((row) => isMine(row, userId, task, target, frame));
+  const mine = rows.find((row) => isMine(row, userId, task, target, frame, reading));
   if (!mine) return null;
   const [opened] = await openAnnotations(projectId, [mine]);
   return opened ?? null;
@@ -318,6 +321,8 @@ export interface WriteInput {
   readonly author?: string;
   /** The video frame of a frame's mask, which its selector names too. */
   readonly frame?: number;
+  /** 2: the reader's second reading of a hidden repeat item (create only). */
+  readonly reading?: 2;
   /** The reader's annotation session it is written in (`recorder.ts`), while there is one. */
   readonly session?: string;
   /** A deleted annotation session of the reader's whose work this revision reverts (`history.ts`). */
@@ -351,6 +356,7 @@ export async function createAnnotation(
           ...(input.consensus && { consensus: input.consensus }),
           ...(input.frame !== undefined && { frame: input.frame }),
           ...(input.session && { session: input.session }),
+          reading: input.reading ?? 1,
         },
       }),
     ),
