@@ -13,6 +13,7 @@ import type {
   ValueTextBody,
   ValueTextConfig,
 } from "@yggdrasil/specs";
+import { NumberDisplay, TextDisplay } from "./display.tsx";
 import { NumberEditor, TextEditor } from "./editors.tsx";
 import { help } from "./help.ts";
 import { NumberInput, TextInput } from "./inputs.tsx";
@@ -62,6 +63,7 @@ export const numberValue: AnnotationTypePlugin<ValueNumberBody, ValueNumberConfi
   },
   agreement: { scale: "interval", value: (body) => body.value },
   input: NumberInput,
+  display: NumberDisplay,
   configEditor: NumberEditor,
 };
 
@@ -91,6 +93,7 @@ export const textValue: AnnotationTypePlugin<ValueTextBody, ValueTextConfig> = {
   // Dictation recordings are derived assets the body references.
   assets: (body) => (body.recordings ?? []).map((recording) => recording.asset),
   input: TextInput,
+  display: TextDisplay,
   configEditor: TextEditor,
 };
 

@@ -47,6 +47,8 @@ const manifest = (submission: "auto" | "explicit") =>
 
 const field = (page: Page) =>
   page.locator('[data-guide="task-note"]').getByRole("textbox", { name: "Note" });
+/** The note as text, outside annotation mode. */
+const answer = (page: Page) => page.locator('[data-guide="task-note"] [data-guide="field-answer"]');
 const shell = (page: Page) => page.locator('[data-guide="workspace"]');
 
 async function open(page: Page, project: FreshProject, patient: string): Promise<void> {
@@ -54,7 +56,7 @@ async function open(page: Page, project: FreshProject, patient: string): Promise
   await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
-  await expect(field(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
 }
 
 /** The project's notes on the server: their text and status. */
@@ -75,9 +77,10 @@ async function create(label: string, submission: "auto" | "explicit") {
 test("view, annotate, leave and reload", async ({ page }) => {
   const { project, patient } = await create("mode-auto", "auto");
   await open(page, project, patient);
-  // Viewing: the worklist is there, the answer cannot change, the panel says how to annotate.
+  // Viewing: the worklist is there, the answer is text, the panel says how to annotate.
   await expect(page.locator('[data-guide="workspace-worklist"]')).toBeVisible();
-  await expect(field(page)).not.toBeEditable();
+  await expect(field(page)).toHaveCount(0);
+  await expect(answer(page)).toHaveText("No answer");
   await expect(page.locator('[data-guide="view-mode-note"]')).toBeVisible();
 
   await annotate(page);
@@ -102,12 +105,12 @@ test("view, annotate, leave and reload", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(shell(page)).not.toHaveAttribute("data-annotating", "true");
   await expect(page).not.toHaveURL(/mode=annotate/);
-  await expect(field(page)).not.toBeEditable();
+  await expect(answer(page)).toHaveText("annotated in annotation mode");
   await page.keyboard.press("Shift+A");
   await expect(shell(page)).toHaveAttribute("data-annotating", "true");
   await page.locator('[data-guide="exit-annotate"]').click();
   await expect(page.locator('[data-guide="annotate-mode"]')).toBeVisible();
-  await expect(field(page)).toHaveValue("annotated in annotation mode");
+  await expect(answer(page)).toHaveText("annotated in annotation mode");
 });
 
 test("explicit submission: leaving annotation mode submits", async ({ page }) => {

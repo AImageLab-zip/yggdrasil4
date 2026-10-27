@@ -543,6 +543,8 @@ export function AnnotateSection({
           context={context}
           showMissing={showMissing}
           disabled={!canWrite || !state || !editable(state)}
+          // Outside annotation mode, and for members who cannot answer: answers as text.
+          asText={!canWrite}
           density="compact"
         />
         {task.type.startsWith("ygg.value.text@") && (

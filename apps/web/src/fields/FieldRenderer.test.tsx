@@ -1,6 +1,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { classificationTypes } from "@yggdrasil/annotation-classification";
+import { referenceTypes } from "@yggdrasil/annotation-references";
+import { temporalTypes } from "@yggdrasil/annotation-temporal";
 import { valueTypes } from "@yggdrasil/annotation-values";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
@@ -15,7 +17,9 @@ import { FieldRenderer, type FieldRendererProps } from "./FieldRenderer.tsx";
 afterEach(cleanup);
 
 const registry = new PluginRegistry();
-for (const type of [...classificationTypes, ...valueTypes]) registry.registerAnnotationType(type);
+for (const type of [...classificationTypes, ...valueTypes, ...referenceTypes, ...temporalTypes]) {
+  registry.registerAnnotationType(type);
+}
 
 /** The clinical form of the forms-only template: age, smoker, and pack-years for smokers. */
 const form: Field[] = [
@@ -278,5 +282,117 @@ describe("density", () => {
     const [inherited, comfortable] = [...container.children];
     expect(inherited?.hasAttribute("data-density")).toBe(false);
     expect(comfortable?.getAttribute("data-density")).toBe("comfortable");
+  });
+});
+
+describe("answers as text", () => {
+  const options = [
+    { id: "nodule", name: "Nodule" },
+    { id: "mass", name: "Mass" },
+    { id: "cyst", name: "Cyst" },
+  ];
+  const labels = [{ id: "dissection", name: "Dissection", color: "#E6194B" }];
+  const asset = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d72";
+  /** Every built-in type a task panel shows as a field, answered. */
+  const fields: Field[] = [
+    { id: "single", name: "Finding", type: "ygg.classification.single@1", config: { options } },
+    {
+      id: "multi",
+      name: "Findings",
+      type: "ygg.classification.multi@1",
+      config: { options },
+    },
+    { id: "yes-no", name: "Smoker", type: "ygg.classification.boolean@1" },
+    {
+      id: "ordinal",
+      name: "Lung-RADS",
+      type: "ygg.classification.ordinal@1",
+      config: {
+        scale: [
+          { id: "2", name: "Benign" },
+          { id: "4a", name: "Suspicious" },
+        ],
+      },
+    },
+    { id: "number", name: "Diameter", type: "ygg.value.number@1", config: { unit: "mm" } },
+    { id: "text", name: "Note", type: "ygg.value.text@1", config: { multiline: true } },
+    {
+      id: "term",
+      name: "Term",
+      type: "ygg.ontology.term@1",
+      config: {
+        multiple: true,
+        terms: [
+          {
+            id: "nodule",
+            name: "Lung nodule",
+            code: { system: "http://radlex.org", code: "RID50149" },
+          },
+        ],
+      },
+    },
+    { id: "files", name: "Reports", type: "ygg.attachment.file@1", config: {} },
+    { id: "intervals", name: "Phases", type: "ygg.temporal.interval@1", config: { labels } },
+  ];
+  const values = {
+    single: { choice: "mass" },
+    multi: { choices: ["nodule", "cyst"] },
+    "yes-no": { value: false },
+    ordinal: { level: "4a" },
+    number: { value: 12.5 },
+    text: { text: "Two lines\nof text" },
+    term: { terms: ["nodule"] },
+    files: { files: [{ asset, name: "report.pdf", mediaType: "application/pdf", size: 2048 }] },
+    intervals: {
+      intervals: [{ label: "dissection", start: 0, end: 24, startTime: 0, endTime: 0.96 }],
+    },
+  };
+  const answer = (id: string) =>
+    document.querySelector(`[data-guide="field-${id}"] [data-guide="field-answer"]`);
+
+  test("each built-in type shows its answer as text, with no control to change it", async () => {
+    renderFields({ fields, initial: values, asText: true });
+    expect(answer("single")?.textContent).toBe("Mass");
+    const chosen = within(answer("multi") as HTMLElement).getAllByRole("listitem");
+    expect(chosen.map((item) => item.textContent)).toEqual(["Nodule", "Cyst"]);
+    expect(answer("yes-no")?.textContent).toBe("No");
+    expect(answer("ordinal")?.textContent).toBe("Suspicious");
+    expect(answer("number")?.textContent).toBe("12.5mm");
+    expect(answer("text")?.textContent).toBe("Two lines\nof text");
+    expect(answer("term")?.textContent).toContain("Lung nodule");
+    expect(answer("term")?.textContent).toContain("RadLex RID50149");
+    expect(answer("files")?.textContent).toContain("report.pdf");
+    // Each name is the term of its answer.
+    expect(screen.getByText("Finding").tagName).toBe("DT");
+    // No inputs: no radio, checkbox, toggle or text box, and no button to remove a file.
+    for (const role of ["radio", "checkbox", "textbox", "combobox"]) {
+      expect(screen.queryAllByRole(role)).toEqual([]);
+    }
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+    // A type without a display (video intervals) shows its input, disabled: its list.
+    expect(answer("intervals")).toBeNull();
+    expect(screen.getByText("Dissection")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start an interval here" })).toBeNull();
+    await expectNoAxeViolations();
+  });
+
+  test("an unanswered field says so, never that it is required", () => {
+    renderFields({
+      fields: [{ ...(fields[0] as Field), required: true }],
+      asText: true,
+      showMissing: true,
+    });
+    expect(answer("single")?.textContent).toBe("No answer");
+    expect(screen.queryByText("Required.")).toBeNull();
+  });
+
+  test("an answer the type refuses shows its ID and why", () => {
+    renderFields({
+      fields: [fields[0] as Field],
+      initial: { single: { choice: "gone" } },
+      asText: true,
+    });
+    expect(answer("single")?.textContent).toBe("gone");
+    expect(screen.getByText("Not one of the options.")).toBeTruthy();
   });
 });

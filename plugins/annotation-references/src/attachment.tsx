@@ -1,5 +1,6 @@
 import {
   type ConfigEditorProps,
+  type DisplayProps,
   type InputProps,
   type StoredFile,
   useAnnotationServices,
@@ -78,6 +79,102 @@ export function sizeText(intl: IntlShape, bytes: number): string {
 const codeOf = (error: unknown) =>
   error instanceof Error && error.message ? error.message : "error";
 
+/** An attached file: its name, size and media type, and its download and remove buttons. */
+function FileRow({
+  file,
+  onDownload,
+  onRemove,
+  removeDisabled = false,
+}: {
+  file: AttachedFile;
+  onDownload?: (() => void) | undefined;
+  onRemove?: () => void;
+  removeDisabled?: boolean;
+}) {
+  const intl = useIntl();
+  return (
+    <li
+      className="flex items-center gap-2 rounded-control border border-line p-1.5 text-sm"
+      data-guide="attachment-file"
+    >
+      <FileText aria-hidden className="size-4 shrink-0 text-fg-muted" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium">{file.name}</span>
+        <span className="truncate text-xs text-fg-muted">
+          {intl.formatMessage(fileMessages.details, {
+            size: sizeText(intl, file.size),
+            type: file.mediaType,
+          })}
+        </span>
+      </span>
+      <span className="ms-auto flex shrink-0 items-center">
+        {onDownload && (
+          <IconButton
+            icon={Download}
+            label={intl.formatMessage(fileMessages.download, { name: file.name })}
+            onPress={onDownload}
+          />
+        )}
+        {onRemove && (
+          <IconButton
+            icon={Trash2}
+            label={intl.formatMessage(fileMessages.remove, { name: file.name })}
+            isDisabled={removeDisabled}
+            onPress={onRemove}
+          />
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** The download of an attached file, and why it failed. */
+function useDownload() {
+  const intl = useIntl();
+  const services = useAnnotationServices();
+  const [problems, setProblems] = useState<string[]>([]);
+  const download = services.download
+    ? async (file: AttachedFile) => {
+        try {
+          await services.download?.(file);
+        } catch (error) {
+          setProblems([
+            intl.formatMessage(fileMessages.downloadFailed, {
+              name: file.name,
+              code: codeOf(error),
+            }),
+          ]);
+        }
+      }
+    : undefined;
+  return { download, problems, setProblems };
+}
+
+/** The attached files as a list, each with its download button. */
+export function AttachmentDisplay({
+  value,
+}: DisplayProps<AttachmentFileBody, AttachmentFileConfig>) {
+  const { download, problems } = useDownload();
+  return (
+    <div className="flex flex-col gap-1.5" data-guide="attachment-files">
+      <ul className="flex flex-col gap-1.5">
+        {value.files.map((file) => (
+          <FileRow
+            key={file.asset}
+            file={file}
+            onDownload={download && (() => void download(file))}
+          />
+        ))}
+      </ul>
+      {problems.map((problem) => (
+        <p key={problem} className="text-xs text-error-fg" role="alert">
+          {problem}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Attachment (spec §6): the files attached to the target, each with its size and media type, a
  * download button and a remove button, and a file picker. A picked file is encrypted on this
@@ -97,7 +194,7 @@ export function AttachmentInput({
   const services = useAnnotationServices();
   const files = value?.files ?? [];
   const [busy, setBusy] = useState(false);
-  const [problems, setProblems] = useState<string[]>([]);
+  const { download, problems, setProblems } = useDownload();
   const max = config.maxFiles ?? MAX_FILES;
   const set = (next: readonly AttachedFile[]) => {
     const [first, ...rest] = next;
@@ -136,15 +233,6 @@ export function AttachmentInput({
     setProblems(errors);
     setBusy(false);
   };
-  const download = async (file: AttachedFile) => {
-    try {
-      await services.download?.(file);
-    } catch (error) {
-      setProblems([
-        intl.formatMessage(fileMessages.downloadFailed, { name: file.name, code: codeOf(error) }),
-      ]);
-    }
-  };
 
   return (
     <fieldset
@@ -161,37 +249,13 @@ export function AttachmentInput({
       ) : (
         <ul className="flex flex-col gap-1.5">
           {files.map((file) => (
-            <li
+            <FileRow
               key={file.asset}
-              className="flex items-center gap-2 rounded-control border border-line p-1.5 text-sm"
-              data-guide="attachment-file"
-            >
-              <FileText aria-hidden className="size-4 shrink-0 text-fg-muted" />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-medium">{file.name}</span>
-                <span className="truncate text-xs text-fg-muted">
-                  {intl.formatMessage(fileMessages.details, {
-                    size: sizeText(intl, file.size),
-                    type: file.mediaType,
-                  })}
-                </span>
-              </span>
-              <span className="ms-auto flex shrink-0 items-center">
-                {services.download && (
-                  <IconButton
-                    icon={Download}
-                    label={intl.formatMessage(fileMessages.download, { name: file.name })}
-                    onPress={() => void download(file)}
-                  />
-                )}
-                <IconButton
-                  icon={Trash2}
-                  label={intl.formatMessage(fileMessages.remove, { name: file.name })}
-                  isDisabled={disabled || busy}
-                  onPress={() => set(files.filter((other) => other.asset !== file.asset))}
-                />
-              </span>
-            </li>
+              file={file}
+              onDownload={download && (() => void download(file))}
+              onRemove={() => set(files.filter((other) => other.asset !== file.asset))}
+              removeDisabled={disabled || busy}
+            />
           ))}
         </ul>
       )}

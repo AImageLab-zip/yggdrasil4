@@ -1099,6 +1099,7 @@
   "fields.belowMinimum": "Below the minimum.",
   "fields.encrypted": "Encrypted",
   "fields.invalid": "Invalid value.",
+  "fields.noAnswer": "No answer",
   "fields.notInteger": "Enter a whole number.",
   "fields.required": "Required.",
   "fields.tooFew": "Select more options.",

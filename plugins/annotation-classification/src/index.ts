@@ -20,6 +20,12 @@ import type {
   ClassificationSingleConfig,
   Name,
 } from "@yggdrasil/specs";
+import {
+  MultipleChoiceDisplay,
+  OrdinalScaleDisplay,
+  SingleChoiceDisplay,
+  YesNoDisplay,
+} from "./display.tsx";
 import { MultipleChoiceEditor, OrdinalScaleEditor, SingleChoiceEditor } from "./editors.tsx";
 import { help } from "./help.ts";
 import {
@@ -78,6 +84,7 @@ export const singleChoice: AnnotationTypePlugin<
   },
   numberKeys: singleKeys,
   input: SingleChoiceInput,
+  display: SingleChoiceDisplay,
   configEditor: SingleChoiceEditor,
 };
 
@@ -127,6 +134,7 @@ export const multipleChoice: AnnotationTypePlugin<
   extent: { kind: "count", of: (body) => [{ value: body.choices.length, unit: "1" }] },
   numberKeys: multiKeys,
   input: MultipleChoiceInput,
+  display: MultipleChoiceDisplay,
   configEditor: MultipleChoiceEditor,
 };
 
@@ -157,6 +165,7 @@ export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, Classificati
   },
   numberKeys: booleanKeys,
   input: YesNoInput,
+  display: YesNoDisplay,
 };
 
 /** `ygg.classification.ordinal@1`: one level of an ordered scale (Likert, BI-RADS, PI-RADS). */
@@ -206,6 +215,7 @@ export const ordinalScale: AnnotationTypePlugin<
   },
   numberKeys: ordinalKeys,
   input: OrdinalScaleInput,
+  display: OrdinalScaleDisplay,
   configEditor: OrdinalScaleEditor,
 };
 

@@ -176,6 +176,13 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly compare?: Comparison<Body, Config>;
   /** Form control or drawing tool. */
   readonly input?: ComponentType<InputProps<Body, Config>>;
+  /**
+   * An answer as text (1.8.0): what the task panel shows outside annotation mode, and to members
+   * who cannot answer, in place of a disabled `input`. The host shows the field's name above it
+   * and says when there is no answer, so it renders a body only. Types without one are shown
+   * with their `input`, disabled.
+   */
+  readonly display?: ComponentType<DisplayProps<Body, Config>>;
   /** Wizard editor for the task config. */
   readonly configEditor?: ComponentType<ConfigEditorProps<Config>>;
   /**
@@ -519,6 +526,16 @@ export interface InputProps<Body, Config> {
   readonly disabled?: boolean;
   /** Why the value is invalid or missing, already localized by the host; shown with the field. */
   readonly errorMessage?: string;
+  /** Resolves option and level names from the config. */
+  readonly text: TextLookup;
+}
+
+/** Props of a type's `display` (1.8.0): an answer, read only. */
+export interface DisplayProps<Body, Config> {
+  readonly config: Config;
+  readonly value: Body;
+  /** The field's name, already resolved for display; the host shows it. */
+  readonly label: string;
   /** Resolves option and level names from the config. */
   readonly text: TextLookup;
 }

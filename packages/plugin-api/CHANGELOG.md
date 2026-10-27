@@ -1,5 +1,9 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.8.0 (27 October 2026)
+
+- **`AnnotationTypePlugin.display`** (optional, `DisplayProps`): a type's answer as text, read only. The task panel shows it outside annotation mode, and to members who cannot answer, under the field's name ("No answer" when there is none), in place of the disabled `input`; types without one are still shown with their `input`, disabled. The built-in single and multiple choice, yes/no, ordinal scale, number, free text, ontology term and attachment types declare theirs (attachments keep their download buttons).
+
 ## 1.7.0 (26 October 2026)
 
 - **`AnnotationServices.timeAxis`** (`TimeAxisServices`, `TimeAxisPosition`): one service for the open series' time axis, a video player or a waveform viewer: its position (`kind`, `time`, `duration`, and a video's `frame` and `times` or a recording's `selection` and `channels`), kept current (`useTimeAxisPosition`), and `seek({ time })` or `seek({ frame })`. It replaces `media` and `signal`, which the host still provides for plugins built against 1.6 and which are deprecated. `useTimeAxis()` gives the host's time axis, or one made from the older services of a 1.6 host.

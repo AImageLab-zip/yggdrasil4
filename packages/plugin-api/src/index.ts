@@ -6,6 +6,7 @@ export type {
   Comparison,
   ConditionValue,
   ConfigEditorProps,
+  DisplayProps,
   Extent,
   ExtentKind,
   ExtentPart,

@@ -55,8 +55,9 @@ const field = (page: Page, task: string, name: string) =>
 const place = (patient: string): Place => ({
   account: project.admin,
   path: `/projects/${project.id}/workspace?item=${patients.get(patient)}`,
+  // Outside annotation mode the note is text: its task's card is there.
   ready: async (page) => {
-    await expect(field(page, "note", "Note")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   },
 });
 

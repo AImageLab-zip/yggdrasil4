@@ -16,6 +16,7 @@ const messages = defineMessages({
   aboveMaximum: { id: "fields.aboveMaximum", defaultMessage: "Above the maximum." },
   notInteger: { id: "fields.notInteger", defaultMessage: "Enter a whole number." },
   tooLong: { id: "fields.tooLong", defaultMessage: "Too long." },
+  noAnswer: { id: "fields.noAnswer", defaultMessage: "No answer" },
 });
 
 const unavailable = defineMessage<{ name: string }>({
@@ -56,6 +57,11 @@ export interface FieldRendererProps {
   /** Also flag required fields that are still unanswered, as after a submit attempt. */
   showMissing?: boolean;
   disabled?: boolean;
+  /**
+   * Answers as text, read only (outside annotation mode): each type's `display`, or its input,
+   * disabled, for a type without one.
+   */
+  asText?: boolean;
   className?: string;
 }
 
@@ -74,6 +80,7 @@ export function FieldRenderer({
   density,
   showMissing = false,
   disabled,
+  asText = false,
   className,
 }: FieldRendererProps) {
   const intl = useIntl();
@@ -99,7 +106,28 @@ export function FieldRenderer({
             </p>
           );
         }
-        const shown = problem && (problem.code !== "required" || showMissing);
+        const Display = type?.display;
+        if (asText && Display) {
+          const value = values[field.id];
+          // An answer the type refuses (an option since removed) says why, never a missing one.
+          const invalid = problem && problem.code !== "required";
+          return (
+            <dl key={field.id} data-guide={`field-${field.id}`} className="flex flex-col gap-0.5">
+              <dt className="text-xs font-medium text-fg">{label}</dt>
+              <dd className="min-w-0 text-sm break-words" data-guide="field-answer">
+                {value === undefined ? (
+                  <span className="text-fg-muted">{intl.formatMessage(messages.noAnswer)}</span>
+                ) : (
+                  <Display config={config} value={value} label={label} text={text} />
+                )}
+              </dd>
+              {invalid && (
+                <dd className="text-xs text-error-fg">{problemMessage(intl, problem.code)}</dd>
+              )}
+            </dl>
+          );
+        }
+        const shown = problem && (problem.code !== "required" || (showMissing && !asText));
         return (
           <div key={field.id} data-guide={`field-${field.id}`}>
             <Input
@@ -108,7 +136,7 @@ export function FieldRenderer({
               onChange={(value) => onChange(field.id, value)}
               label={label}
               required={required}
-              disabled={disabled}
+              disabled={disabled || asText}
               errorMessage={shown ? problemMessage(intl, problem.code) : undefined}
               text={text}
             />

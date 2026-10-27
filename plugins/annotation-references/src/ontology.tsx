@@ -1,4 +1,9 @@
-import type { ConfigEditorProps, InputProps, TextLookup } from "@yggdrasil/plugin-api";
+import type {
+  ConfigEditorProps,
+  DisplayProps,
+  InputProps,
+  TextLookup,
+} from "@yggdrasil/plugin-api";
 import type { OntologyTerm, OntologyTermBody, OntologyTermConfig } from "@yggdrasil/specs";
 import {
   Button,
@@ -259,6 +264,23 @@ export function OntologyTermInput({
         }}
       />
     </div>
+  );
+}
+
+/** The picked terms as text, each with its code (an unknown ID as it is). */
+export function OntologyTermDisplay({
+  config,
+  value,
+  text,
+}: DisplayProps<OntologyTermBody, OntologyTermConfig>) {
+  const byId = new Map(config.terms.map((term) => [term.id, term]));
+  return (
+    <ul className="flex flex-col gap-0.5" data-guide="ontology-terms">
+      {value.terms.map((id) => {
+        const term = byId.get(id);
+        return <li key={id}>{term ? <TermText term={term} text={text} /> : id}</li>;
+      })}
+    </ul>
   );
 }
 

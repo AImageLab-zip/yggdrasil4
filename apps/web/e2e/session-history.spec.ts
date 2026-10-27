@@ -41,6 +41,8 @@ const manifest = JSON.stringify({
 
 const field = (page: Page) =>
   page.locator('[data-guide="task-note"]').getByRole("textbox", { name: "Note" });
+/** The note as text, outside annotation mode (where history is). */
+const answer = (page: Page) => page.locator('[data-guide="task-note"] [data-guide="field-answer"]');
 const sessions = (page: Page) => page.locator('[data-guide="history-session"]');
 
 async function note(project: FreshProject): Promise<string | undefined> {
@@ -70,7 +72,7 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
-  await expect(field(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-guide="history-empty"]')).toBeVisible();
 
   await session(page, project, "first");
@@ -90,7 +92,7 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await expect(newest.locator('[data-guide="history-discarded"]')).toBeVisible({
     timeout: 30_000,
   });
-  await expect(field(page)).toHaveValue("first");
+  await expect(answer(page)).toHaveText("first");
   await expect.poll(() => note(project), { timeout: 30_000 }).toBe("first");
 
   // Another session, then the first one's state restored.
@@ -98,9 +100,9 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await expect(sessions(page)).toHaveCount(3, { timeout: 30_000 });
   const first = sessions(page).last();
   await first.locator('[data-guide="history-restore"]').click();
-  await expect(field(page)).toHaveValue("first", { timeout: 30_000 });
+  await expect(answer(page)).toHaveText("first", { timeout: 30_000 });
   await expect.poll(() => note(project), { timeout: 30_000 }).toBe("first");
   // The restored note is the reader's again: annotating changes it on top.
   await session(page, project, "fourth");
-  await expect(field(page)).toHaveValue("fourth");
+  await expect(answer(page)).toHaveText("fourth");
 });

@@ -81,7 +81,7 @@ test("a demo account visits a demo project, annotates in memory and asks to join
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
   await expect(page.locator('[data-guide="demo-banner"]')).toBeVisible({ timeout: 30_000 });
-  await expect(field(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-guide="sync-state"]')).toHaveCount(0);
   await annotate(page);
   await field(page).fill("tried in the demo");

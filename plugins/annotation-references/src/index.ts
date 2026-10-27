@@ -21,10 +21,10 @@ import type {
   OntologyTermBody,
   OntologyTermConfig,
 } from "@yggdrasil/specs";
-import { AttachmentEditor, AttachmentInput, MAX_FILES } from "./attachment.tsx";
+import { AttachmentDisplay, AttachmentEditor, AttachmentInput, MAX_FILES } from "./attachment.tsx";
 import { mediaTypeAccepted } from "./files.ts";
 import { help } from "./help.ts";
-import { OntologyTermEditor, OntologyTermInput } from "./ontology.tsx";
+import { OntologyTermDisplay, OntologyTermEditor, OntologyTermInput } from "./ontology.tsx";
 
 const selector = { required: false };
 
@@ -73,6 +73,7 @@ export const ontologyTerm: AnnotationTypePlugin<OntologyTermBody, OntologyTermCo
   // How many terms a reader picked.
   extent: { kind: "count", of: (body) => [{ value: body.terms.length, unit: "1" }] },
   input: OntologyTermInput,
+  display: OntologyTermDisplay,
   configEditor: OntologyTermEditor,
 };
 
@@ -107,6 +108,7 @@ export const attachmentFile: AnnotationTypePlugin<AttachmentFileBody, Attachment
   extent: { kind: "count", of: (body) => [{ value: body.files.length, unit: "1" }] },
   assets: (body) => body.files.map((file) => file.asset),
   input: AttachmentInput,
+  display: AttachmentDisplay,
   configEditor: AttachmentEditor,
 };
 
