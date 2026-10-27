@@ -130,6 +130,22 @@
       ]
     },
     {
+      "anchor": "stats-effort",
+      "body": [
+        {
+          "message": "guide.statistics.effort"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-human-ai",
+      "body": [
+        {
+          "message": "guide.statistics.humanAi"
+        }
+      ]
+    },
+    {
       "anchor": "stats-methods",
       "body": [
         {

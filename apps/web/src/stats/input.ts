@@ -11,6 +11,7 @@ import { measureSelector } from "@yggdrasil/cornerstone/measure";
 import {
   type AnnotationTypePlugin,
   type ExtentPart,
+  type LabelOverlap,
   type PluginRegistry,
   shapeKind,
 } from "@yggdrasil/plugin-api";
@@ -25,15 +26,20 @@ import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/a
 import { isConsensus, readerKey, ruleOf } from "../annotate/consensus.ts";
 import { isConfidenceTask } from "../annotate/research.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
-import type {
-  DatasetRows,
-  PairComparison,
-  StatsInput,
-  StatsOpinion,
-  StatsTask,
-  TaskKind,
+import {
+  type Adoption,
+  type ConfidenceRating,
+  type DatasetRows,
+  type PairComparison,
+  REFERENCE,
+  type ResearchInput,
+  type StatsInput,
+  type StatsOpinion,
+  type StatsTask,
+  type TaskKind,
 } from "./compute.ts";
-import { pointDistances } from "./shapes.ts";
+import { dice } from "./metrics.ts";
+import { pointDistances, shapeOverlap } from "./shapes.ts";
 
 const OPINION = new Set(["submitted", "proposal"]);
 
@@ -276,12 +282,24 @@ export function statsInput(
   const configs = new Map(manifest.tasks.map((task) => [task.id, task.config ?? {}]));
   const geometryOf = (series: string) => index.series.get(series)?.meta.geometry ?? null;
   const counted: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
+  // Known answers, read as opinions under the reader key `REFERENCE`.
+  const references: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
   for (const opened of annotations) {
     const id = taskIdOf(opened.row.task);
-    const opinion = statsOpinion(opened, byId.get(id), registry, {
-      config: configs.get(id),
-      geometryOf,
-    });
+    const context = { config: configs.get(id), geometryOf };
+    if (opened.row.reference) {
+      const known = statsOpinion(
+        { ...opened, row: { ...opened.row, reference: false } },
+        byId.get(id),
+        registry,
+        context,
+      );
+      if (known && !known.consensus) {
+        references.push({ opened, opinion: { ...known, reader: REFERENCE, done: false } });
+      }
+      continue;
+    }
+    const opinion = statsOpinion(opened, byId.get(id), registry, context);
     if (opinion) counted.push({ opened, opinion });
   }
   return {
@@ -290,8 +308,152 @@ export function statsInput(
     dataset: datasetRows(index),
     masks: [],
     maskExtents: [],
-    pairs: pairComparisons(tasks, counted, registry, configs, geometryOf),
+    pairs: pairComparisons(tasks, [...counted, ...references], registry, configs, geometryOf),
+    research: {
+      references: references.map(({ opinion }) => opinion),
+      ...confidenceRatings(manifest, registry, annotations, counted),
+      arms: [],
+      adoptions: adoptions(tasks, counted, registry, configs),
+    },
   };
+}
+
+/** The opinion of a member annotation that does not open or counts as no one's. */
+const OPINION_ROW = (opened: OpenedAnnotation) =>
+  opened.row.deletedAt === null &&
+  OPINION.has(opened.row.status) &&
+  !opened.row.correction &&
+  !opened.row.reference &&
+  opened.body !== undefined &&
+  !authorUnverified(opened);
+
+/**
+ * Readers' self-rated confidence (`confidenceOf` tasks): each rating with the reading it rates,
+ * the shape it is a region of for a geometry task, else the reader's reading of the same target.
+ */
+export function confidenceRatings(
+  manifest: Manifest,
+  registry: PluginRegistry,
+  annotations: readonly OpenedAnnotation[],
+  counted: readonly { opened: OpenedAnnotation; opinion: StatsOpinion }[],
+): Pick<ResearchInput, "levels" | "confidence"> {
+  const levels: { task: string; levels: string[] }[] = [];
+  const confidence: ConfidenceRating[] = [];
+  const raters = new Map<string, { of: string; value: (body: unknown) => unknown }>();
+  for (const task of manifest.tasks) {
+    if (task.confidenceOf === undefined) continue;
+    const type = registry.annotationType(task.type);
+    const config = type?.config.validate(task.config ?? {});
+    if (!type?.agreement || !config?.ok) continue;
+    const agreement = type.agreement;
+    const scale = (agreement.categories?.(config.value) ?? []).map(({ id }) => id);
+    levels.push({ task: task.confidenceOf, levels: scale });
+    raters.set(task.id, { of: task.confidenceOf, value: (body) => agreement.value(body as never) });
+  }
+  if (raters.size === 0) return { levels, confidence };
+  const byId = new Map(counted.map(({ opinion }) => [opinion.id, opinion]));
+  // task → target → reader → the latest reading
+  const latest = new Map<string, StatsOpinion>();
+  for (const { opinion } of counted) {
+    if (opinion.consensus) continue;
+    const key = `${opinion.task}\u0000${opinion.target}\u0000${opinion.reader}`;
+    const found = latest.get(key);
+    if (!found || found.date < opinion.date) latest.set(key, opinion);
+  }
+  for (const opened of annotations) {
+    const rater = raters.get(taskIdOf(opened.row.task));
+    if (!rater || !OPINION_ROW(opened) || isConsensus(opened.row)) continue;
+    const level = rater.value(opened.body);
+    const scale = levels.find((l) => l.task === rater.of)?.levels ?? [];
+    if (typeof level !== "string" || !scale.includes(level)) continue;
+    const reader = readerKey(opened.row);
+    const target = opened.row.target.id;
+    const shape = byId.get(target);
+    const reading =
+      shape && shape.task === rater.of && shape.reader === reader
+        ? shape
+        : latest.get(`${rater.of}\u0000${target}\u0000${reader}`);
+    if (!reading) continue;
+    confidence.push({
+      task: rater.of,
+      reading: reading.id,
+      reader,
+      level,
+      rank: scale.indexOf(level),
+    });
+  }
+  return { levels, confidence };
+}
+
+const sortedValue = (value: StatsOpinion["value"]) =>
+  Array.isArray(value) ? JSON.stringify([...value].sort()) : JSON.stringify(value);
+
+/**
+ * Members' readings made from a processor's proposal (`provenance.derivedFrom` naming it), each
+ * with how much it changed: the same answer or not, the Dice of shapes and of types compared by
+ * overlap. Masks are counted, not measured (their voxels are read on request).
+ */
+export function adoptions(
+  tasks: readonly StatsTask[],
+  counted: readonly { opened: OpenedAnnotation; opinion: StatsOpinion }[],
+  registry: PluginRegistry,
+  configs: ReadonlyMap<string, unknown>,
+): Adoption[] {
+  const byId = new Map(counted.map((entry) => [entry.opinion.id, entry]));
+  const kinds = new Map(tasks.map((task) => [task.id, task.kind]));
+  const out: Adoption[] = [];
+  for (const { opened, opinion } of counted) {
+    if (opinion.consensus || opinion.reader.startsWith("processor:")) continue;
+    for (const id of opened.row.provenance.derivedFrom ?? []) {
+      const source = byId.get(id);
+      if (!source || source.opinion.task !== opinion.task) continue;
+      if (!source.opinion.reader.startsWith("processor:")) continue;
+      const kind = kinds.get(opinion.task);
+      const base = {
+        task: opinion.task,
+        target: opinion.target,
+        reader: opinion.reader,
+        processor: source.opinion.reader,
+        date: opinion.date,
+      };
+      if (
+        (kind === "nominal" || kind === "ordinal" || kind === "set" || kind === "interval") &&
+        opinion.value !== undefined &&
+        source.opinion.value !== undefined
+      ) {
+        out.push({
+          ...base,
+          same: sortedValue(opinion.value) === sortedValue(source.opinion.value),
+        });
+      } else if (kind === "shape" && opinion.shape && source.opinion.shape) {
+        const found = dice(shapeOverlap([opinion.shape.selector], [source.opinion.shape.selector]));
+        out.push({ ...base, ...(found !== null && { dice: found }) });
+      } else if (kind === "overlap") {
+        const type = registry.annotationType(opened.row.type);
+        const config = type?.config.validate(configs.get(opinion.task) ?? {});
+        const of = type?.compare?.measure === "overlap" ? type.compare.of : undefined;
+        if (!of || !config?.ok || opened.body === undefined || source.opened.body === undefined) {
+          out.push(base);
+          continue;
+        }
+        const parts = of(
+          opened.body as never,
+          source.opened.body as never,
+          config.value,
+        ) as readonly LabelOverlap[];
+        const sum = parts.reduce(
+          (total, p) => ({ a: total.a + p.a, b: total.b + p.b, both: total.both + p.both }),
+          { a: 0, b: 0, both: 0 },
+        );
+        const found = dice(sum);
+        out.push({ ...base, ...(found !== null && { dice: found }) });
+      } else {
+        out.push(base);
+      }
+      break;
+    }
+  }
+  return out;
 }
 
 /**

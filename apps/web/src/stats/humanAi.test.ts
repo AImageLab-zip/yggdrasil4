@@ -1,0 +1,201 @@
+import type { Selector } from "@yggdrasil/specs";
+import { describe, expect, it } from "vitest";
+import {
+  type DatasetRows,
+  REFERENCE,
+  type ResearchInput,
+  type StatsInput,
+  type StatsOpinion,
+  type StatsTask,
+} from "./compute.ts";
+import { humanAiStats } from "./humanAi.ts";
+
+const dataset: DatasetRows = {
+  patients: ["p1", "p2", "p3", "p4"].map((id) => ({ id, site: "mo" })),
+  studies: [],
+  series: [],
+};
+
+const grade: StatsTask = {
+  id: "grade",
+  level: "patient",
+  readers: 2,
+  kind: "nominal",
+  categories: ["low", "high"],
+  rule: "majority-vote",
+};
+
+let n = 0;
+function opinion(
+  task: string,
+  target: string,
+  reader: string,
+  extra: Partial<StatsOpinion>,
+): StatsOpinion {
+  n += 1;
+  return {
+    id: `a${n}`,
+    task,
+    target,
+    reader,
+    consensus: false,
+    done: true,
+    site: "mo",
+    series: null,
+    date: Date.UTC(2026, 9, 1),
+    ...extra,
+  };
+}
+
+const research = (part: Partial<ResearchInput>): ResearchInput => ({
+  references: [],
+  levels: [],
+  confidence: [],
+  arms: [],
+  adoptions: [],
+  ...part,
+});
+
+const input = (
+  tasks: StatsTask[],
+  opinions: StatsOpinion[],
+  part: Partial<ResearchInput>,
+): StatsInput => ({
+  tasks,
+  opinions,
+  dataset,
+  masks: [],
+  maskExtents: [],
+  pairs: [],
+  research: research(part),
+});
+
+describe("human–AI figures", () => {
+  it("are none without research data or without anything to show", () => {
+    const opinions = [opinion("grade", "p1", "ann", { value: "low" })];
+    expect(humanAiStats({ ...input([grade], opinions, {}), research: undefined }, {})).toEqual([]);
+    expect(humanAiStats(input([grade], opinions, {}), {})).toEqual([]);
+  });
+
+  it("measure each reader against the known answers", () => {
+    const answers = [
+      ["p1", "low", "low", "low"],
+      ["p2", "high", "high", "high"],
+      ["p3", "high", "low", "high"],
+    ] as const;
+    const opinions = answers.flatMap(([target, a, b]) => [
+      opinion("grade", target, "ann", { value: a }),
+      opinion("grade", target, "bob", { value: b }),
+    ]);
+    const references = answers.map(([target, , , known]) =>
+      opinion("grade", target, REFERENCE, { value: known, done: false }),
+    );
+    const [task] = humanAiStats(input([grade], opinions, { references }), {});
+    expect(task?.knownTargets).toBe(3);
+    const percent = (reader: string) =>
+      task?.known.find((k) => k.reader === reader)?.figures.find((f) => f.measure === "percent")
+        ?.value;
+    expect(percent("ann")).toBe(1);
+    expect(percent("bob")).toBeCloseTo(2 / 3);
+    // The annotator filter keeps the reader's row.
+    const [filtered] = humanAiStats(input([grade], opinions, { references }), { reader: "bob" });
+    expect(filtered?.known.map((k) => k.reader)).toEqual(["bob"]);
+  });
+
+  it("compare processors with the human readers' consensus", () => {
+    const opinions = [
+      opinion("grade", "p1", "ann", { value: "low" }),
+      opinion("grade", "p1", "bob", { value: "low" }),
+      opinion("grade", "p1", "processor:ai", { value: "low" }),
+      opinion("grade", "p2", "ann", { value: "high" }),
+      opinion("grade", "p2", "processor:ai", { value: "low" }),
+    ];
+    const [task] = humanAiStats(input([grade], opinions, {}), {});
+    expect(task?.processors.map((p) => p.reader)).toEqual(["processor:ai"]);
+    expect(task?.processors[0]?.figures.find((f) => f.measure === "percent")).toMatchObject({
+      value: 0.5,
+      items: 2,
+    });
+  });
+
+  it("split the readings by whether AI help was offered", () => {
+    const opinions = [
+      opinion("grade", "p1", "ann", { value: "low" }),
+      opinion("grade", "p1", "bob", { value: "low" }),
+      opinion("grade", "p2", "ann", { value: "high" }),
+      opinion("grade", "p2", "bob", { value: "high" }),
+      opinion("grade", "p3", "ann", { value: "high" }),
+      opinion("grade", "p3", "bob", { value: "low" }),
+    ];
+    const arms: ResearchInput["arms"] = [
+      {
+        task: "grade",
+        targets: [
+          { target: "p1", offered: true },
+          { target: "p2", offered: true },
+          { target: "p3", offered: false },
+        ],
+      },
+    ];
+    const [task] = humanAiStats(input([grade], opinions, { arms }), {});
+    expect(
+      task?.arms.map(({ offered, targets, readings }) => [offered, targets, readings]),
+    ).toEqual([
+      [true, 2, 4],
+      [false, 1, 2],
+    ]);
+    expect(task?.arms[0]?.group.find((f) => f.measure === "fleiss")?.items).toBe(2);
+  });
+
+  it("give agreement by self-rated confidence", () => {
+    const sure = opinion("grade", "p1", "ann", { value: "low" });
+    const unsure = opinion("grade", "p2", "ann", { value: "high" });
+    const opinions = [
+      sure,
+      unsure,
+      opinion("grade", "p1", "bob", { value: "low" }),
+      opinion("grade", "p1", "cat", { value: "low" }),
+      opinion("grade", "p2", "bob", { value: "low" }),
+      opinion("grade", "p2", "cat", { value: "low" }),
+    ];
+    const [task] = humanAiStats(
+      input([grade], opinions, {
+        levels: [{ task: "grade", levels: ["1", "2", "3"] }],
+        confidence: [
+          { task: "grade", reading: sure.id, reader: "ann", level: "3", rank: 2 },
+          { task: "grade", reading: unsure.id, reader: "ann", level: "1", rank: 0 },
+        ],
+      }),
+      {},
+    );
+    expect(task?.confidence.map((c) => [c.level, c.readings, c.consensus?.value])).toEqual([
+      ["1", 1, 0],
+      ["3", 1, 1],
+    ]);
+  });
+
+  it("count the AI proposals taken and how much they changed", () => {
+    const box = (max: number): Selector => ({
+      space: "pixel",
+      geometry: { type: "Box", min: [0, 0], max: [max, 10] },
+    });
+    const shape: StatsTask = { ...grade, id: "box", kind: "shape", categories: ["t"] };
+    const opinions = [
+      opinion("box", "p1", "ann", { shape: { label: "t", selector: box(10) } }),
+      opinion("box", "p1", REFERENCE, { shape: { label: "t", selector: box(10) } }),
+    ];
+    const adoptions: ResearchInput["adoptions"] = [
+      { task: "box", target: "p1", reader: "ann", processor: "processor:ai", date: 0, dice: 1 },
+      { task: "box", target: "p1", reader: "ann", processor: "processor:ai", date: 0, dice: 0.5 },
+    ];
+    const [task] = humanAiStats(
+      input([shape], opinions.slice(0, 1), {
+        adoptions,
+        references: opinions.slice(1),
+      }),
+      {},
+    );
+    expect(task?.adoption).toEqual({ readings: 2, unchanged: 1, measured: 2, dice: 0.75 });
+    expect(task?.known[0]?.figures.find((f) => f.measure === "dice")?.value).toBeCloseTo(1, 2);
+  });
+});

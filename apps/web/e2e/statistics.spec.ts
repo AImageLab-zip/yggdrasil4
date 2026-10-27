@@ -8,6 +8,9 @@
  * annotator filter narrows the figures, and axe passes. A second test: the methods paragraph
  * states the design and the agreement; after a snapshot is sealed and an answer revised, the
  * figures as they stand change while the snapshot's, chosen as the page's data, stay as frozen.
+ * A third: with known answers and confidence ratings and a process log, the human–AI section
+ * measures each reader against the known answers and by confidence, and the annotation effort
+ * gives each annotator's visits and active time.
  */
 import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
@@ -236,4 +239,117 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
     await expect(methods).toContainText("Fleiss' kappa 0.33");
     await expectNoViolations(page);
   });
+});
+
+const RESEARCH = JSON.stringify({
+  ...JSON.parse(MANIFEST),
+  tasks: [
+    { ...JSON.parse(MANIFEST).tasks[0], knownAnswers: true },
+    {
+      id: "grade-confidence",
+      name: "Confidence: Grade",
+      type: "ygg.classification.ordinal@1",
+      level: "patient",
+      confidenceOf: "grade",
+      config: {
+        scale: [
+          { id: "1", name: "Unsure" },
+          { id: "2", name: "Sure" },
+        ],
+      },
+    },
+  ],
+});
+
+test("known answers, confidence and the process log give the research sections", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const { project, sites } = await FreshProject.createActive("stats-ai", RESEARCH, ["Modena"]);
+  const site = sites.get("Modena") ?? "";
+  const first = await Account.create(uniqueEmail("stats-ai-1"));
+  const second = await Account.create(uniqueEmail("stats-ai-2"));
+  await project.admit(first, "annotator");
+  await project.admit(second, "annotator");
+  // Known answers high, high, low: the first reader gives them all, the second one of three.
+  const grades = [
+    ["AI-001", "high", "high", "high"],
+    ["AI-002", "high", "low", "high"],
+    ["AI-003", "low", "high", "low"],
+  ] as const;
+  const type = "ygg.classification.single@1";
+  const ordinal = "ygg.classification.ordinal@1";
+  const patients: string[] = [];
+  for (const [pseudonym, a, b, known] of grades) {
+    const { patient } = await project.createSeries(site, pseudonym, "ct", "ygg.volume@1");
+    patients.push(patient);
+    const target = { kind: "patient", id: patient } as const;
+    await project.annotate("grade@1", type, target, { body: { choice: a } }, [], first);
+    await project.annotate("grade@1", type, target, { body: { choice: b } }, [], second);
+    await project.annotate("grade@1", type, target, { body: { choice: known } });
+    // The second reader is sure of the first item only.
+    await project.annotate(
+      "grade-confidence@1",
+      ordinal,
+      target,
+      { body: { level: pseudonym === "AI-001" ? "2" : "1" } },
+      [],
+      second,
+    );
+  }
+  // The first reader's process log: two item visits, of one and three minutes.
+  const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 9, minute)).toISOString();
+  await project.logSession(first, [
+    { at: at(0), type: "item-open", item: { patient: patients[0] } },
+    { at: at(0), type: "edit", item: { patient: patients[0] }, task: "grade", action: "add" },
+    {
+      at: at(1),
+      type: "summary",
+      item: { patient: patients[0] },
+      activeMs: 60_000,
+      counts: { edit: 1 },
+    },
+    {
+      at: at(4),
+      type: "summary",
+      item: { patient: patients[1] },
+      activeMs: 180_000,
+      counts: { edit: 2, undo: 1 },
+    },
+  ]);
+
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.goto(`/projects/${project.id}/statistics`);
+
+  // Human–AI: each reader against the three known answers, and by the second reader's confidence.
+  const humanAi = page.locator('[data-guide="stats-human-ai"]');
+  await expect(humanAi).toBeVisible({ timeout: 60_000 });
+  const known = humanAi.getByRole("grid", { name: /Readers against known answers \(3 items\)/ });
+  await expect(known.getByRole("row", { name: new RegExp(first.email) })).toContainText(
+    "Cohen's kappa 1.00 (3 items)",
+  );
+  await expect(known.getByRole("row", { name: new RegExp(second.email) })).toBeVisible();
+  const byConfidence = humanAi.getByRole("grid", { name: "By self-rated confidence: Grade" });
+  await expect(byConfidence.getByRole("row", { name: /Sure/ })).toContainText("100%");
+  await expect(byConfidence.getByRole("row", { name: /Unsure/ })).toContainText("0%");
+  // The known answers are no reader: the agreement between annotators has two.
+  const pairs = page.locator('[data-guide="stats-task"]');
+  await pairs.locator('[data-guide="stats-details"] summary').click();
+  await expect(
+    pairs.getByRole("grid", { name: "Annotators: Grade", exact: true }).getByRole("row"),
+  ).toHaveCount(3);
+
+  // The effort: the first reader's two visits, four minutes active, one undo.
+  const effort = page.locator('[data-guide="stats-effort"]');
+  await expect(effort).toBeVisible({ timeout: 60_000 });
+  const byAnnotator = effort.getByRole("grid", { name: "Effort by annotator" });
+  const row = byAnnotator.getByRole("row", { name: new RegExp(first.email) });
+  await expect(row).toContainText("4 min");
+  await expect(row).toContainText("2 min");
+  await expect(effort.getByRole("grid", { name: "Effort by task" })).toContainText("Grade");
+  await expectNoViolations(page);
 });

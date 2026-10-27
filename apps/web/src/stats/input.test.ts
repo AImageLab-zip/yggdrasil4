@@ -7,7 +7,15 @@ import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation, OpenedAnnotation } from "../annotate/api.ts";
-import { acquisitionOf, pairComparisons, snapshotRows, statsOpinion, statsTasks } from "./input.ts";
+import {
+  acquisitionOf,
+  adoptions,
+  confidenceRatings,
+  pairComparisons,
+  snapshotRows,
+  statsOpinion,
+  statsTasks,
+} from "./input.ts";
 
 const registry = new PluginRegistry();
 for (const type of [
@@ -168,6 +176,68 @@ describe("the statistics' input", () => {
       registry,
     );
     expect(mask?.labels).toEqual(["liver"]);
+  });
+});
+
+describe("the human–AI input", () => {
+  const rated = {
+    ...manifest,
+    tasks: [
+      ...manifest.tasks,
+      {
+        id: "sure",
+        name: "Sure",
+        type: "ygg.classification.ordinal@1",
+        level: "patient",
+        confidenceOf: "grade",
+        config: {
+          scale: [
+            { id: "c1", name: "1" },
+            { id: "c2", name: "2" },
+          ],
+        },
+      },
+    ],
+  } as unknown as Manifest;
+  const tasks = statsTasks(rated, registry);
+  const grade = tasks[0];
+  const reading = opened("grade", "ygg.classification.ordinal@1", { level: "g2" });
+  const proposal = opened("grade", "ygg.classification.ordinal@1", { level: "g2" }, {
+    id: "a2",
+    status: "proposal",
+    provenance: { actor: { kind: "processor", id: "ai" }, method: "automatic" },
+  } as Partial<Annotation>);
+  const taken = opened("grade", "ygg.classification.ordinal@1", { level: "g1" }, {
+    id: "a3",
+    provenance: { actor: { kind: "user", id: "u2" }, method: "manual", derivedFrom: ["a2"] },
+  } as Partial<Annotation>);
+  const counted = [reading, proposal, taken].map((entry) => ({
+    opened: entry,
+    opinion: statsOpinion(entry, grade, registry) as NonNullable<ReturnType<typeof statsOpinion>>,
+  }));
+
+  it("leaves confidence tasks out of the tasks and reads each rating with its reading", () => {
+    expect(tasks.map((task) => task.id)).not.toContain("sure");
+    const rating = opened("sure", "ygg.classification.ordinal@1", { level: "c2" }, {
+      id: "a4",
+    } as Partial<Annotation>);
+    expect(confidenceRatings(rated, registry, [reading, rating], counted)).toEqual({
+      levels: [{ task: "grade", levels: ["c1", "c2"] }],
+      confidence: [{ task: "grade", reading: "a1", reader: "u1", level: "c2", rank: 1 }],
+    });
+  });
+
+  it("finds the readings made from a processor's proposal, and whether they changed it", () => {
+    expect(adoptions(tasks, counted, registry, new Map())).toEqual([
+      {
+        task: "grade",
+        target: "p1",
+        reader: "u2",
+        processor: "processor:ai",
+        date: Date.parse("2026-10-11T10:00:00Z"),
+        same: false,
+      },
+    ]);
   });
 });
 

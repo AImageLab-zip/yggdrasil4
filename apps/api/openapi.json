@@ -7404,6 +7404,69 @@
         "title": "LogBatchOut",
         "type": "object"
       },
+      "LogBatchSealed": {
+        "additionalProperties": false,
+        "properties": {
+          "ciphertext": {
+            "contentEncoding": "base64",
+            "description": "The `annotation-log` small object, as its member's client stored it.",
+            "title": "Ciphertext",
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "discarded": {
+            "description": "Whether the member deleted the session (its work was reverted).",
+            "title": "Discarded",
+            "type": "boolean"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "sessionId": {
+            "format": "uuid",
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "size": {
+            "description": "The ciphertext's size in bytes.",
+            "title": "Size",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "The member whose session it is.",
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "userId",
+          "seq",
+          "epoch",
+          "size",
+          "discarded",
+          "created",
+          "ciphertext"
+        ],
+        "title": "LogBatchSealed",
+        "type": "object"
+      },
       "LogBatchesPage": {
         "additionalProperties": false,
         "properties": {
@@ -7432,6 +7495,36 @@
           "batches"
         ],
         "title": "LogBatchesPage",
+        "type": "object"
+      },
+      "LogBatchesSealedPage": {
+        "additionalProperties": false,
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/LogBatchSealed"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "LogBatchesSealedPage",
         "type": "object"
       },
       "LogEntry": {
@@ -20634,6 +20727,91 @@
           }
         },
         "summary": "List Log Batches",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotation-log/batches": {
+      "get": {
+        "description": "The project's process log batches in ID order with their ciphertext, for the browser of\nan admin who exports to decrypt (the statistics page's annotation effort). The server never\nreads them.",
+        "operationId": "annotations_read_log_batches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogBatchesSealedPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Read Log Batches",
         "tags": [
           "annotations"
         ]

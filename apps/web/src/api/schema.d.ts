@@ -2070,6 +2070,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotation-log/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Log Batches
+         * @description The project's process log batches in ID order with their ciphertext, for the browser of
+         *     an admin who exports to decrypt (the statistics page's annotation effort). The server never
+         *     reads them.
+         */
+        get: operations["annotations_read_log_batches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotation-sessions": {
         parameters: {
             query?: never;
@@ -7460,10 +7482,63 @@ export interface components {
              */
             userId: string;
         };
+        /** LogBatchSealed */
+        LogBatchSealed: {
+            /**
+             * Ciphertext
+             * @description The `annotation-log` small object, as its member's client stored it.
+             */
+            ciphertext: string;
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Discarded
+             * @description Whether the member deleted the session (its work was reverted).
+             */
+            discarded: boolean;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Sessionid
+             * Format: uuid
+             */
+            sessionId: string;
+            /**
+             * Size
+             * @description The ciphertext's size in bytes.
+             */
+            size: number;
+            /**
+             * Userid
+             * Format: uuid
+             * @description The member whose session it is.
+             */
+            userId: string;
+        };
         /** LogBatchesPage */
         LogBatchesPage: {
             /** Batches */
             batches: components["schemas"]["LogBatchOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page; null on the last.
+             */
+            next?: string | null;
+        };
+        /** LogBatchesSealedPage */
+        LogBatchesSealedPage: {
+            /** Batches */
+            batches: components["schemas"]["LogBatchSealed"][];
             /**
              * Next
              * @description Pass as `after` for the next page; null on the last.
@@ -15210,6 +15285,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogBatchesPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_read_log_batches: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogBatchesSealedPage"];
                 };
             };
             /** @description Client error */

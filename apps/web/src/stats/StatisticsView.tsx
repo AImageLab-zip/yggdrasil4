@@ -38,6 +38,7 @@ import { StatTile } from "../admin/charts.tsx";
 import { authorUnverified, type OpenedAnnotation, taskIdOf } from "../annotate/api.ts";
 import { consensusOf, opinionsOf } from "../annotate/consensus.ts";
 import { apiIo, labelmapTasks } from "../annotate/labelmaps.ts";
+import { assistOffered, randomisedTasks } from "../annotate/research.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -55,14 +56,17 @@ import type {
   MaskExtent,
   MaskOverlap,
   Measure,
+  ResearchInput,
   StatsResult,
   TaskKind,
   TaskStats,
 } from "./compute.ts";
+import { effortStats, projectLogQuery } from "./effort.ts";
 import { snapshotRows, statsInput } from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
 import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
+import { EffortSection, HumanAiSection } from "./research.tsx";
 import {
   CoverageTable,
   HardExamples,
@@ -112,6 +116,7 @@ const messages = defineMessages({
   to: { id: "stats.filter.to", defaultMessage: "Annotated to" },
   clear: { id: "stats.filter.clear", defaultMessage: "Clear filters" },
   loadingIndex: { id: "stats.loadingIndex", defaultMessage: "Decrypting the dataset…" },
+  loadingLog: { id: "stats.loadingLog", defaultMessage: "Decrypting the process log…" },
   computing: { id: "stats.computing", defaultMessage: "Computing" },
   dataset: { id: "stats.datasetForLearning", defaultMessage: "Dataset for deep learning" },
   patients: { id: "stats.patients", defaultMessage: "Patients" },
@@ -386,10 +391,65 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
     // A snapshot's dataset is the patients, studies and series it names.
     return objects ? { ...made, dataset: snapshotRows(made.dataset, objects) } : made;
   }, [manifest, opened, index.data, objects]);
+  // Randomised AI help: whether it was offered on each annotated item (the workspace's hash).
+  const [arms, setArms] = useState<ResearchInput["arms"]>([]);
+  useEffect(() => {
+    const randomised = randomisedTasks(manifest);
+    if (randomised.length === 0 || !opened) {
+      setArms([]);
+      return;
+    }
+    let live = true;
+    void Promise.all(
+      randomised.map(async (task) => {
+        const targets = [
+          ...new Set(
+            opened
+              .filter(
+                ({ row }) => taskIdOf(row.task) === task.id && row.target.kind !== "annotation",
+              )
+              .map(({ row }) => row.target.id),
+          ),
+        ];
+        return {
+          task: task.id,
+          targets: await Promise.all(
+            targets.map(async (target) => ({
+              target,
+              offered: await assistOffered(project.id, task, target),
+            })),
+          ),
+        };
+      }),
+    ).then((found) => live && setArms(found));
+    return () => {
+      live = false;
+    };
+  }, [manifest, opened, project.id]);
   const input = useMemo(
-    () => (base ? { ...base, masks, maskExtents } : undefined),
-    [base, masks, maskExtents],
+    () =>
+      base
+        ? {
+            ...base,
+            masks,
+            maskExtents,
+            ...(base.research && { research: { ...base.research, arms } }),
+          }
+        : undefined,
+    [base, masks, maskExtents, arms],
   );
+  // The process log, for admins who export: the annotation effort.
+  const log = useQuery({ ...projectLogQuery(project.id), enabled: canSnapshot });
+  const effort = useMemo(() => {
+    if (!log.data || log.data.visits.length === 0) return undefined;
+    const data = index.data;
+    return effortStats(log.data.visits, filters, {
+      siteOf: (patient) => data?.patients.get(patient)?.siteId,
+      modalityOf: (series) => data?.series.get(series)?.modality,
+      levels: new Map(manifest.tasks.map((task) => [task.id, task.level])),
+      arms,
+    });
+  }, [log.data, index.data, filters, manifest, arms]);
 
   // One worker for the page's life.
   const worker = useRef<StatsWorker | null>(null);
@@ -668,6 +728,14 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       categoryName,
       measureName: (measure) => intl.formatMessage(measureNames[measure]),
       figureText: (figure) => formatFigure(intl, figure),
+      ...(effort &&
+        effort.median !== null && {
+          effort: {
+            visits: effort.visits,
+            readers: effort.readers.length,
+            median: effort.median,
+          },
+        }),
     };
   };
   const sourceError = sourceRow ? snapshot.error : annotations.error;
@@ -979,6 +1047,35 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
             taskName={taskName}
             categoryName={categoryName}
             itemOf={itemOf}
+          />
+          {log.isPending && canSnapshot && (
+            <p role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.loadingLog} />
+            </p>
+          )}
+          {log.isError && (
+            <p role="alert" className="text-sm text-error-fg">
+              {errorMessage(intl, log.error)}
+            </p>
+          )}
+          {effort && log.data && (
+            <EffortSection
+              stats={effort}
+              log={log.data}
+              taskName={taskName}
+              readerName={readerName}
+            />
+          )}
+          <HumanAiSection
+            tasks={result.humanAi ?? []}
+            taskName={taskName}
+            readerName={readerName}
+            measureName={(figure) => intl.formatMessage(measureNames[figure.measure])}
+            figureText={(figure) => formatFigure(intl, figure)}
+            levelName={(task, level) => {
+              const rating = manifest.tasks.find((t) => t.confidenceOf === task);
+              return rating ? categoryName(rating.id, level) : level;
+            }}
           />
           <MethodsSection
             facts={methodsFacts(result)}

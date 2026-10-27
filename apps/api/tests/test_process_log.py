@@ -75,6 +75,21 @@ async def test_members_store_their_sessions_batches(lab: Lab) -> None:  # noqa: 
     assert [batch["seq"] for batch in rest.json()["batches"]] == [1]
     assert rest.json()["next"] is None
 
+    # With their ciphertext, for the statistics page (admins who export, as the listing).
+    sealed = await http.get(f"{lab.url}/annotation-log/batches")
+    assert sealed.status_code == 403
+    first_page = await lab.admin.get(f"{lab.url}/annotation-log/batches", params={"limit": 1})
+    assert first_page.status_code == 200, first_page.text
+    [read] = first_page.json()["batches"]
+    assert (read["id"], read["seq"], read["ciphertext"]) == (first["id"], 0, first["ciphertext"])
+    following = await lab.admin.get(
+        f"{lab.url}/annotation-log/batches", params={"after": first_page.json()["next"]}
+    )
+    assert [batch["seq"] for batch in following.json()["batches"]] == [1]
+    assert following.json()["next"] is None
+    too_many = await lab.admin.get(f"{lab.url}/annotation-log/batches", params={"limit": 101})
+    assert too_many.status_code == 422
+
 
 async def test_a_project_without_a_log_refuses_batches(lab: Lab) -> None:  # noqa: F811
     document = json.loads(manifest_text(3, TASKS))

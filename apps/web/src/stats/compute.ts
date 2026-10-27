@@ -16,6 +16,7 @@ import {
   median,
 } from "@yggdrasil/plugin-api";
 import type { ConsensusRule, Selector } from "@yggdrasil/specs";
+import type { HumanAiTask } from "./humanAi.ts";
 import {
   cohenKappa,
   dice,
@@ -147,8 +148,58 @@ export interface StatsInput {
   readonly masks: readonly MaskOverlap[];
   /** Mask volumes read so far. */
   readonly maskExtents: readonly MaskExtent[];
-  /** Pairwise comparisons of tasks compared by overlap or distance (`TaskKind`). */
+  /**
+   * Pairwise comparisons of tasks compared by overlap or distance (`TaskKind`); a known answer
+   * is compared under the reader key `reference` (`REFERENCE`).
+   */
   readonly pairs: readonly PairComparison[];
+  /** What the human–AI figures read (known answers, confidence, AI help); absent: none. */
+  readonly research?: ResearchInput;
+}
+
+/** The reader key a known answer is compared under. */
+export const REFERENCE = "reference";
+
+/** A reader's self-rated confidence in one of their readings. */
+export interface ConfidenceRating {
+  /** The task rated (the confidence task's `confidenceOf`). */
+  readonly task: string;
+  /** The reading rated (a `StatsOpinion` ID of `task`). */
+  readonly reading: string;
+  readonly reader: string;
+  /** The level chosen (a category of the confidence task) and its rank, 0 the lowest. */
+  readonly level: string;
+  readonly rank: number;
+}
+
+/** A member's reading of a task made from a processor's proposal, and how much it changed. */
+export interface Adoption {
+  readonly task: string;
+  readonly target: string;
+  readonly reader: string;
+  /** The processor's reader key (`processor:` and its manifest ID). */
+  readonly processor: string;
+  /** The reading's date (ms), as its opinion's. */
+  readonly date: number;
+  /** Answers: whether the reading gives the proposal's answer. */
+  readonly same?: boolean;
+  /** Shapes and types compared by overlap: their Dice. */
+  readonly dice?: number;
+}
+
+/** What the human–AI figures read besides the opinions. */
+export interface ResearchInput {
+  /** Known answers (`row.reference`), as opinions under the reader key `REFERENCE`. */
+  readonly references: readonly StatsOpinion[];
+  /** Per rated task, its confidence task's levels in order. */
+  readonly levels: readonly { readonly task: string; readonly levels: readonly string[] }[];
+  readonly confidence: readonly ConfidenceRating[];
+  /** Tasks with randomised AI help: the targets annotated, and whether help was offered. */
+  readonly arms: readonly {
+    readonly task: string;
+    readonly targets: readonly { readonly target: string; readonly offered: boolean }[];
+  }[];
+  readonly adoptions: readonly Adoption[];
 }
 
 export interface Filters {
@@ -310,6 +361,8 @@ export interface StatsResult {
   readonly tasks: readonly TaskStats[];
   /** Every reader of the filtered annotations, for the annotator filter. */
   readonly readers: readonly string[];
+  /** The human–AI figures per task, where the data has any (`humanAi.ts`). */
+  readonly humanAi?: readonly HumanAiTask[];
 }
 
 export type Progress = (done: number, total: number) => void;
@@ -419,7 +472,7 @@ function targetsOf(task: StatsTask, rows: DatasetRows, filters: Filters): number
 }
 
 /** A consensus value of answers by `rule`, as the types compute it. */
-function consensusValue(
+export function consensusValue(
   task: StatsTask,
   values: readonly (string | number | readonly string[])[],
 ): string | number | readonly string[] | undefined {
@@ -447,7 +500,7 @@ function consensusValue(
 }
 
 /** Units of a categorical comparison: a set answer becomes yes/no per category. */
-function unitsOf(
+export function unitsOf(
   task: StatsTask,
   target: string,
   value: string | number | readonly string[],
@@ -466,7 +519,7 @@ function unitsOf(
  * The figures comparing two readers' answers on their shared items (`a` and `b` keyed by unit;
  * a set answer gives a unit per category).
  */
-function answerPair(
+export function answerPair(
   task: StatsTask,
   a: ReadonlyMap<string, Rating>,
   b: ReadonlyMap<string, Rating>,
@@ -549,7 +602,7 @@ function answerGroup(task: StatsTask, units: readonly ReadonlyMap<string, Rating
   return figures;
 }
 
-function overlapFigures(units: readonly Overlap[]): Figure[] {
+export function overlapFigures(units: readonly Overlap[]): Figure[] {
   const items = units.length;
   return [
     { measure: "dice", value: meanOf(units.map(dice)), items },
@@ -641,7 +694,7 @@ function withInterval(
 const pairKey = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
 
 /** Each pair of readers' shape overlaps, per target and label either drew. */
-function shapeOverlaps(
+export function shapeOverlaps(
   opinions: readonly StatsOpinion[],
 ): Map<string, { a: string; b: string; units: Overlap[]; targets: string[] }> {
   // target → label → reader → selectors
@@ -688,7 +741,7 @@ function shapeOverlaps(
   return pairs;
 }
 
-function inRange(opinion: StatsOpinion, filters: Filters): boolean {
+export function inRange(opinion: StatsOpinion, filters: Filters): boolean {
   if (filters.from !== undefined && opinion.date < filters.from) return false;
   if (filters.to !== undefined && opinion.date >= filters.to + DAY) return false;
   return true;
@@ -1081,7 +1134,7 @@ function labelsOf(task: StatsTask, o: StatsOpinion): readonly string[] {
 }
 
 /** The mean distance over every label's defined distance, with its unit. */
-function distanceFigures(distances: readonly LabelDistance[]): Figure[] {
+export function distanceFigures(distances: readonly LabelDistance[]): Figure[] {
   const defined = distances.filter((d) => d.distance !== null);
   const unit = defined[0]?.unit;
   return [

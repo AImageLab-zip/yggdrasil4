@@ -663,6 +663,42 @@ export class FreshProject {
   }
 
   /**
+   * One annotation session of `by` with `events` as its process log's first batch (spec §12),
+   * sealed as their client seals it (`annotation-log`, YGG1 1.9). Returns the session's ID.
+   */
+  async logSession(by: Account, events: readonly object[]): Promise<string> {
+    const session = uuidv7();
+    ok(
+      await by.session.api.POST("/v1/projects/{project_id}/annotation-sessions", {
+        params: this.params,
+        body: { id: session },
+      }),
+      "starting an annotation session",
+    );
+    const id = uuidv7();
+    const document = { session, seq: 0, level: "full", events };
+    ok(
+      await by.session.api.PUT(
+        "/v1/projects/{project_id}/annotation-sessions/{session_id}/log/{seq}",
+        {
+          params: { path: { project_id: this.id, session_id: session, seq: 0 } },
+          body: {
+            id,
+            epoch: 1,
+            ciphertext: await this.seal(
+              { type: "annotation-log", projectId: this.id, sessionId: session, seq: 0 },
+              id,
+              document,
+            ),
+          },
+        },
+      ),
+      "storing a process log batch",
+    );
+    return session;
+  }
+
+  /**
    * A processor's result: `payload` (`$asset` in it stands for the mask's ID) of `task` on
    * `target` (the series, or an image of it for a 2D mask), with `plaintext` as its asset, written
    * by the registered processor through the SDK (`ygg-processor run --once`, `runPlan`). `file` is

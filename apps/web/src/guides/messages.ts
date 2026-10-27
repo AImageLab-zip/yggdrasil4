@@ -367,6 +367,16 @@ const pageTours = defineMessages({
     defaultMessage:
       "Compute the figures on a sealed snapshot instead of the annotations as they stand, so that a paper's figures can be reproduced.",
   },
+  "guide.statistics.effort": {
+    id: "guide.statistics.effort",
+    defaultMessage:
+      "Annotation effort from the process log: active time per item visit, edits, strokes and undo, per annotator and task. Shown to admins who export.",
+  },
+  "guide.statistics.humanAi": {
+    id: "guide.statistics.humanAi",
+    defaultMessage:
+      "Human–AI: how much annotators changed the AI proposals they took, processors against annotators, readers against known answers, with and without AI help, and by self-rated confidence.",
+  },
   "guide.statistics.methods": {
     id: "guide.statistics.methods",
     defaultMessage:

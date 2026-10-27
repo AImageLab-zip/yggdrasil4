@@ -23,6 +23,7 @@ import { selectKey } from "../i18n/index.ts";
 import type { Project } from "../projects/data.ts";
 import type { Count, DatasetStats, Figure, Measure, TaskStats } from "./compute.ts";
 import { PolishParagraph } from "./polish.tsx";
+import { durationText } from "./research.tsx";
 
 /** Where the figures come from. */
 export type MethodsSource =
@@ -62,6 +63,13 @@ export interface MethodsFacts {
   readonly measureName: (measure: Measure) => string;
   /** A figure's value as the page shows it ("n/a" when undefined). */
   readonly figureText: (figure: Figure) => string;
+  /** The annotation effort from the process log, when the page has it. */
+  readonly effort?: {
+    readonly visits: number;
+    readonly readers: number;
+    /** Median active time per item visit, milliseconds. */
+    readonly median: number;
+  };
 }
 
 const text = defineMessages({
@@ -69,7 +77,7 @@ const text = defineMessages({
   note: {
     id: "stats.methods.note",
     defaultMessage:
-      "Written from the figures on this page by templates, in the interface's language: check it before use. Effort figures will join it with the process log's statistics.",
+      "Written from the figures on this page by templates, in the interface's language: check it before use.",
   },
   copy: { id: "stats.methods.copy", defaultMessage: "Copy paragraph" },
   copied: { id: "stats.methods.copied", defaultMessage: "Copied." },
@@ -316,12 +324,30 @@ function datasetText(intl: IntlShape, facts: MethodsFacts): string {
   });
 }
 
-/** The methods paragraph: the data, then each task, then how intervals and software were used. */
+const effortMessage = defineMessage<{ visits: number; readers: number; median: string }>({
+  id: "stats.methods.effort",
+  defaultMessage:
+    "The annotators' browsers recorded how they annotated (the process log): {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# annotator} other {# annotators}}, with a median active time of {median} per visit.",
+});
+
+/**
+ * The methods paragraph: the data, then each task, the effort, then how intervals and software
+ * were used.
+ */
 export function methodsParagraph(intl: IntlShape, facts: MethodsFacts): string {
   const sentences = [sourceSentence(intl, facts.source)];
   if (facts.filtered) sentences.push(intl.formatMessage(text.filtered));
   sentences.push(datasetText(intl, facts));
   for (const entry of facts.tasks) sentences.push(...taskSentences(intl, facts, entry));
+  if (facts.effort && facts.effort.visits > 0) {
+    sentences.push(
+      intl.formatMessage(effortMessage, {
+        visits: facts.effort.visits,
+        readers: facts.effort.readers,
+        median: durationText(intl, facts.effort.median),
+      }),
+    );
+  }
   if (facts.tasks.some(({ stats }) => mainFigure(stats)?.low !== undefined)) {
     sentences.push(intl.formatMessage(text.intervals));
   }

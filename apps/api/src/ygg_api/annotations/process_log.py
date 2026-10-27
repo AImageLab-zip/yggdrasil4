@@ -9,7 +9,9 @@ with the plaintext of spec §4 and never reads it; a project whose manifest turn
 refuses batches. Batches of a deleted session stay, as the session's row does (flagged).
 
 Admins who export **list** the project's batches (`GET`) to grant their keys to an export worker,
-which writes them as `annotation_log.jsonl` (specs/export/native-v1.md §12).
+which writes them as `annotation_log.jsonl` (specs/export/native-v1.md §12), and **read** them
+with their ciphertext (`GET …/annotation-log/batches`) for the statistics page's annotation effort,
+which their browser computes after decrypting them.
 """
 
 import uuid
@@ -36,6 +38,9 @@ MAX_BATCH_BYTES = 1024 * 1024
 
 PAGE = 1000
 """A listing returns at most this many batches."""
+
+CIPHERTEXT_PAGE = 100
+"""A listing with the ciphertexts returns at most this many batches (up to 100 MiB)."""
 
 MAX_SEQ = 2**32 - 1
 
@@ -66,6 +71,17 @@ class LogBatchOut(ApiModel):
 
 class LogBatchesPage(ApiModel):
     batches: list[LogBatchOut]
+    next: uuid.UUID | None = None
+    """Pass as `after` for the next page; null on the last."""
+
+
+class LogBatchSealed(LogBatchOut):
+    ciphertext: Base64Bytes
+    """The `annotation-log` small object, as its member's client stored it."""
+
+
+class LogBatchesSealedPage(ApiModel):
+    batches: list[LogBatchSealed]
     next: uuid.UUID | None = None
     """Pass as `after` for the next page; null on the last."""
 
@@ -132,6 +148,22 @@ async def store_log_batch(
     return _out(batch, row)
 
 
+async def _page(
+    db: Session, access: ProjectAccess, after: uuid.UUID | None, limit: int
+) -> tuple[list[tuple[AnnotationLogBatch, AnnotationSession]], uuid.UUID | None]:
+    """A page of the project's batches with their sessions, in ID order, and the next cursor."""
+    query = (
+        select(AnnotationLogBatch, AnnotationSession)
+        .join(AnnotationSession, AnnotationSession.id == AnnotationLogBatch.session_id)
+        .where(AnnotationLogBatch.project_id == access.project.id)
+    )
+    if after is not None:
+        query = query.where(AnnotationLogBatch.id > after)
+    found = (await db.execute(query.order_by(AnnotationLogBatch.id).limit(limit + 1))).all()
+    rows = [(batch, session) for batch, session in found[:limit]]
+    return rows, (rows[-1][0].id if len(found) > limit else None)
+
+
 @router.get("/annotation-log")
 async def list_log_batches(
     access: Exporter,
@@ -141,19 +173,27 @@ async def list_log_batches(
 ) -> LogBatchesPage:
     """The project's process log batches in ID order, without their ciphertext: what an
     admin's client grants to an export worker."""
-    query = (
-        select(AnnotationLogBatch, AnnotationSession)
-        .join(AnnotationSession, AnnotationSession.id == AnnotationLogBatch.session_id)
-        .where(AnnotationLogBatch.project_id == access.project.id)
-    )
-    if after is not None:
-        query = query.where(AnnotationLogBatch.id > after)
-    rows = (await db.execute(query.order_by(AnnotationLogBatch.id).limit(limit + 1))).all()
-    more = len(rows) > limit
-    rows = rows[:limit]
-    return LogBatchesPage(
-        batches=[_out(batch, session) for batch, session in rows],
-        next=rows[-1][0].id if more else None,
+    rows, following = await _page(db, access, after, limit)
+    return LogBatchesPage(batches=[_out(batch, session) for batch, session in rows], next=following)
+
+
+@router.get("/annotation-log/batches")
+async def read_log_batches(
+    access: Exporter,
+    db: Session,
+    after: Annotated[uuid.UUID | None, Query(description="`next` of the previous page.")] = None,
+    limit: Annotated[int, Query(ge=1, le=CIPHERTEXT_PAGE)] = CIPHERTEXT_PAGE,
+) -> LogBatchesSealedPage:
+    """The project's process log batches in ID order with their ciphertext, for the browser of
+    an admin who exports to decrypt (the statistics page's annotation effort). The server never
+    reads them."""
+    rows, following = await _page(db, access, after, limit)
+    return LogBatchesSealedPage(
+        batches=[
+            LogBatchSealed(**_out(batch, session).model_dump(), ciphertext=batch.ciphertext)
+            for batch, session in rows
+        ],
+        next=following,
     )
 
 
