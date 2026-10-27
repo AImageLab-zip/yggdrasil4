@@ -12,6 +12,11 @@
  *   of one site, a PNG photo uploaded by the annotator for a patient of the other, and a brain MR
  *   study of four sequences (T1, T1c, T2, FLAIR) for a third patient, which opens in the
  *   `t1-t1c-t2-flair` hanging protocol.
+ * - The project `seed-open-demo`: an open project (not end-to-end encrypted, the server holds its
+ *   key) made a demo project, with a CT phantom and a photo, administered by the same two admins,
+ *   and a demo account (`visitor@seed.example.org`, device key in `.seed/users.json`) that visits
+ *   it as the public sign-up's accounts do: annotating in its tab's memory only. Left out when
+ *   the server takes no open projects (no `YGG_OPEN_PROJECTS_KEY`).
  *
  * Each step checks what already exists, so running it again changes nothing. Data is created
  * only while the project has no patients. Data, texts and the secret written before YGG1 1.1
@@ -33,6 +38,7 @@ import {
   epochSecret,
   ready,
   sealBoundObject,
+  sealKey,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
@@ -44,7 +50,7 @@ import {
   type StudyMeta,
   validate,
 } from "@yggdrasil/specs";
-import { ok, type Schemas, toBase64 } from "./seed/client.ts";
+import { fromBase64, ok, type Schemas, toBase64 } from "./seed/client.ts";
 import {
   ADA,
   type Person,
@@ -70,6 +76,10 @@ const API_PORT = 8190;
 const BRUNO = "bruno@seed.example.org";
 const CHIARA = "chiara@seed.example.org";
 const SUPERADMIN = "superadmin@seed.example.org";
+/** A demo account (spec §9), which visits `OPEN_SLUG` without being a member. */
+const VISITOR = "visitor@seed.example.org";
+const OPEN_SLUG = "seed-open-demo";
+const OPEN_TITLE = "Public demo: synthetic sample";
 
 function log(message: string): void {
   console.log(`seed: ${message}`);
@@ -93,7 +103,12 @@ function admin(...args: string[]): string {
 
 // --- Setting the project up -------------------------------------------------------------------
 
-async function keyProject(project: Project): Promise<void> {
+/**
+ * Genesis and epoch 1 wrapped to the log's members; `escrowKey`: the server's escrow key, which an
+ * `escrow` record names before the epoch (an open project, YGG1 1.10) and the epoch key is sealed
+ * to as well.
+ */
+async function keyProject(project: Project, escrowKey?: Uint8Array): Promise<void> {
   const { api } = project.admin.session;
   const params = { path: { project_id: project.id } };
   if (!(await project.replay())) {
@@ -112,6 +127,17 @@ async function keyProject(project: Project): Promise<void> {
     log("genesis record");
     await project.replay();
   }
+  if (escrowKey && project.log.epoch === 0 && !project.log.escrow) {
+    const made = await api.POST("/v1/projects/{project_id}/escrow", {
+      params,
+      body: project.sign({ type: "escrow", x25519: escrowKey }),
+    });
+    if (made.response.status !== 204) {
+      throw new Error(`making the project open: ${made.response.status}`);
+    }
+    log("escrow record: open project");
+    await project.replay();
+  }
   if (project.log.epoch === 0) {
     const epoch = createProjectEpoch();
     const wraps = await Promise.all(
@@ -126,6 +152,16 @@ async function keyProject(project: Project): Promise<void> {
         body: {
           record: project.sign({ type: "epoch", epoch: 1, publicKey: epoch.publicKey }),
           wraps,
+          ...(project.log.escrow && {
+            escrow: toBase64(
+              await sealKey(project.log.escrow, epoch.privateKey, {
+                purpose: "bound-epoch-key",
+                subjectId: project.id,
+                epoch: 1,
+                root: project.log.root,
+              }),
+            ),
+          }),
         },
       }),
       "creating epoch 1",
@@ -211,11 +247,12 @@ async function admit(
 }
 
 /**
- * Publishes `seed/manifest.json` as version 1, or, when a database seeded before the file changed
- * holds another text, as the next version (only additions keep the data valid).
+ * Publishes `seed/<name>` (default `manifest.json`) as version 1, or, when a database seeded
+ * before the file changed holds another text, as the next version (only additions keep the data
+ * valid).
  */
-async function publishManifest(project: Project): Promise<void> {
-  const file = readFileSync(new URL("seed/manifest.json", import.meta.url), "utf8");
+async function publishManifest(project: Project, name = "manifest.json"): Promise<void> {
+  const file = readFileSync(new URL(`seed/${name}`, import.meta.url), "utf8");
   const published = (await project.get()).manifestVersion;
   const params = { path: { project_id: project.id } };
   let version = 1;
@@ -697,6 +734,142 @@ async function welcome(
   }
 }
 
+// --- The open demo project ---------------------------------------------------------------------
+
+/** A CT phantom and a lesion photo, once: while the project has no patients. */
+async function seedOpenData(project: Project, ada: Person, siteId: string): Promise<void> {
+  const existing = ok(
+    await ada.session.api.GET("/v1/projects/{project_id}/patients", {
+      params: { path: { project_id: project.id }, query: { limit: 1 } },
+    }),
+    "listing patients",
+  );
+  if (existing.items.length > 0) return;
+  const key = await project.epochKey();
+  const asAda = new Uploader(ada, project, key.epoch, await epochSecret(project.id, key));
+  const first = await asAda.patient(siteId, { kind: "patient", pseudonym: "OPEN-001" });
+  const study = await asAda.study(first, 0, {
+    kind: "study",
+    timepoint: "baseline",
+    label: "baseline",
+  });
+  // ctSeries's geometry, as in `seedData`.
+  const ctOrigin = -(63 * 4) / 2;
+  const ctId = await asAda.series(study, "ct", "ygg.volume@1", {
+    kind: "series",
+    description: "Synthetic CT phantom",
+    header: { Modality: "CT", SliceThickness: 5 },
+    geometry: {
+      dimensions: [64, 64, 16],
+      spacing: [4, 4, 5],
+      origin: [ctOrigin, ctOrigin, -40],
+      direction: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    },
+  });
+  await asAda.assets(
+    ctId,
+    ctSeries("OPEN-001").files.map((bytes, index) => ({
+      bytes,
+      meta: {
+        kind: "asset",
+        format: "dicom",
+        mediaType: "application/dicom",
+        dicom: {
+          instanceNumber: index + 1,
+          rows: 64,
+          columns: 64,
+          imagePositionPatient: [ctOrigin, ctOrigin, (index - 8) * 5],
+          imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+          pixelSpacing: [4, 4],
+        },
+      },
+    })),
+  );
+  const second = await asAda.patient(siteId, { kind: "patient", pseudonym: "OPEN-002" });
+  const visit = await asAda.study(second, 0, {
+    kind: "study",
+    timepoint: "baseline",
+    label: "baseline",
+  });
+  const photoId = await asAda.series(visit, "photo", "ygg.image2d@1", {
+    kind: "series",
+    description: "Synthetic lesion photo",
+  });
+  await asAda.assets(photoId, [
+    {
+      bytes: photoPng(),
+      meta: {
+        kind: "asset",
+        format: "png",
+        mediaType: "image/png",
+        image: { width: 256, height: 192 },
+      },
+    },
+  ]);
+  log(`${OPEN_SLUG}: patients OPEN-001 (CT) and OPEN-002 (photo)`);
+}
+
+/**
+ * `seed-open-demo`, an open demo project, and the demo account that visits it; nothing when the
+ * server takes no open projects. A project created before the server had an escrow key stays as
+ * it is (keyed, end-to-end encrypted: nothing makes it open later).
+ */
+async function seedOpenDemo(apiUrl: string, ada: Person, bruno: Person): Promise<void> {
+  const listed = ok(await ada.session.api.GET("/v1/projects"), "listing projects");
+  let projectId = listed.find((p) => p.slug === OPEN_SLUG)?.id;
+  if (!projectId) {
+    projectId = admin(
+      "create-project",
+      "--slug",
+      OPEN_SLUG,
+      "--title",
+      OPEN_TITLE,
+      "--admin-email",
+      ADA,
+    );
+    log(`project ${OPEN_SLUG} (${projectId})`);
+  }
+  const project = new Project(projectId, ada);
+  const params = { path: { project_id: project.id } };
+  const served = await ada.session.api.GET("/v1/projects/{project_id}/escrow-key", { params });
+  if (served.response.status === 404) {
+    log(`${OPEN_SLUG} left out: the server takes no open projects (YGG_OPEN_PROJECTS_KEY)`);
+    return;
+  }
+  await keyProject(project, fromBase64(ok(served, "reading the escrow key").publicKey));
+  if (!project.log.escrow) {
+    log(`${OPEN_SLUG} left out: it was keyed end-to-end encrypted`);
+    return;
+  }
+  await admit(project, bruno, "admin");
+  const siteIds = await sites(project, ["Modena"]);
+  const status = (await project.get()).status;
+  if (status !== "active") throw new Error(`${OPEN_SLUG} is ${status}, not active`);
+  await publishManifest(project, "open-manifest.json");
+  await seedSecret(project);
+  await seedOpenData(project, ada, siteIds.get("Modena") ?? "");
+  if (!(await project.get()).demo) {
+    ok(
+      await ada.session.api.PUT("/v1/projects/{project_id}/demo", {
+        params,
+        body: { demo: true },
+      }),
+      "making the project a demo",
+    );
+    log(`${OPEN_SLUG}: demo project`);
+  }
+
+  admin("create-user", "--demo", VISITOR);
+  const visitor = await person(apiUrl, VISITOR, readUsers(), { log });
+  await welcome(visitor, "Vera", "Visitor", "student");
+  ok(await visitor.session.api.GET("/v1/projects/{project_id}/visit", { params }), "visiting");
+  log(`${OPEN_SLUG}: ${VISITOR} visits it`);
+}
+
 // --- Main --------------------------------------------------------------------------------------
 
 async function seed(apiUrl: string): Promise<void> {
@@ -741,6 +914,7 @@ async function seed(apiUrl: string): Promise<void> {
   await seedData(project, ada, chiara, siteIds);
   await seedBrain(project, ada, siteIds);
   await project.replay();
+  await seedOpenDemo(apiUrl, ada, bruno);
   log(`done: ${SLUG} is active at epoch ${project.log.epoch}; device keys in ${USERS_FILE}`);
 }
 

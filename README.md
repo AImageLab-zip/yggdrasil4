@@ -34,7 +34,7 @@ make dev-up    # start Postgres, RustFS (S3) and Mailpit
 make check     # lint, type-check and test everything
 make dev-api   # API on http://127.0.0.1:8000
 make dev-web   # web app; open http://localhost:5173 (passkeys need a host name)
-make seed      # an encrypted demo project with synthetic images (after dev-up)
+make seed      # an encrypted and an open demo project with synthetic images (after dev-up)
 make e2e       # the browser suite (after dev-up)
 ```
 

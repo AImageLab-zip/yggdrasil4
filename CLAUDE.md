@@ -46,9 +46,9 @@ pnpm --filter @yggdrasil/landing test   # astro build + link checker; `… a11y`
 YGG_LANDING_SCREENSHOT=1 YGG_LANDING_DATA=<folder> pnpm --filter @yggdrasil/web exec playwright test landing-screenshots   # the landing page's pictures and hero video from the E2E stack on public datasets (layout in the spec's header; needs ImageMagick's magick, ffmpeg and uv)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
-make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; replaces pre-YGG1-1.1 data; device keys in .seed/, which E2E helpers put into a browser's IndexedDB)
+make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG, plus the open demo project `seed-open-demo` and its visitor, the demo account visitor@seed.example.org (after dev-up; idempotent; replaces pre-YGG1-1.1 data; device keys in .seed/, which E2E helpers put into a browser's IndexedDB)
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
-uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
+uv run ygg-admin create-user [--demo] <email>   # an ordinary account for development (invitations create them in normal use); --demo: a demo account, as the public sign-up makes
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
 uv run ygg-admin reset-identity <email> [--remove-passkeys]   # clear an account's keys and end its sessions (and its passkeys: a lost authenticator); admins then re-share after comparing safety codes (people can also start over themselves on the unlock screen)
 uv run ygg-admin restore-keys <email>        # put back the bundle and slots the account's last change replaced (again: undo)

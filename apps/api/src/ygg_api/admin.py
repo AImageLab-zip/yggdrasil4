@@ -20,7 +20,7 @@ import ygg_api.instance.models
 import ygg_api.processors.models  # noqa: F401
 from ygg_api import backup, db, migrations
 from ygg_api.auth.keys import reset_identity, restore_keys
-from ygg_api.auth.models import User
+from ygg_api.auth.models import AccountTier, User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
 from ygg_api.exports import sweep as export_sweep
@@ -176,14 +176,31 @@ async def _in_session[T](settings: Settings, run: Callable[[AsyncSession], Await
             await engine.dispose()
 
 
-async def create_account(settings: Settings, email: str, *, superadmin: bool = False) -> None:
+async def create_account(
+    settings: Settings, email: str, *, superadmin: bool = False, demo: bool = False
+) -> None:
     """Create the account if needed and, with ``superadmin``, promote it (idempotent).
 
-    It never demotes: ``create-user`` on an existing superadmin leaves it one.
+    It never demotes: ``create-user`` on an existing superadmin leaves it one. With ``demo``, a
+    new account is a demo account (``users.tier = demo``, as the public sign-up makes them, for
+    trying demo projects in development); an existing account keeps its tier, and one that is
+    not a demo account is refused (409 `not-a-demo-account`) rather than demoted.
     """
 
     async def run(session: AsyncSession) -> str:
+        if demo:
+            existing = await session.scalar(
+                select(User).where(User.email == normalize_email(email))
+            )
+            if existing is not None and (
+                existing.tier != AccountTier.DEMO or existing.is_superadmin
+            ):
+                raise ProblemError(
+                    409, "not-a-demo-account", f"{email} exists and is not a demo account."
+                )
         user = await get_or_create_user(session, email)
+        if demo:
+            user.tier = AccountTier.DEMO
         user.is_superadmin = user.is_superadmin or superadmin
         await session.commit()
         return str(user.id)
@@ -245,7 +262,10 @@ async def restore_account_keys(settings: Settings, email: str) -> None:
 
 
 def _create_user(settings: Settings, args: argparse.Namespace) -> None:
-    asyncio.run(create_account(settings, args.email))
+    try:
+        asyncio.run(create_account(settings, args.email, demo=args.demo))
+    except ProblemError as exc:
+        sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
 
 
 def _create_superadmin(settings: Settings, args: argparse.Namespace) -> None:
@@ -355,6 +375,12 @@ def main(argv: list[str] | None = None) -> None:
         "invitations create accounts in normal use).",
     )
     user.add_argument("email", type=_email)
+    user.add_argument(
+        "--demo",
+        action="store_true",
+        help="Make a new account a demo account, as the public sign-up does (it visits demo "
+        "projects only); an existing account that is not one is refused.",
+    )
     user.set_defaults(run=_create_user)
 
     superadmin = commands.add_parser(

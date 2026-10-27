@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ygg_api import admin
 from ygg_api.admin import create_account, create_project, stored_objects, worker_alive
 from ygg_api.audit import AuditEvent
-from ygg_api.auth.models import User
+from ygg_api.auth.models import AccountTier, User
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
 from ygg_api.projects.routes import CreateProject
@@ -39,6 +39,26 @@ async def test_create_account_creates_or_promotes(
         "root@example.org": True,
         "member@example.org": True,
         "plain@example.org": False,
+    }
+
+
+async def test_create_account_makes_demo_accounts_but_never_demotes(
+    settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    await create_user(sessionmaker, "member@example.org")
+
+    await create_account(settings, "visitor@example.org", demo=True)
+    await create_account(settings, "visitor@example.org", demo=True)  # idempotent
+    await create_account(settings, "visitor@example.org")  # keeps the tier
+    with pytest.raises(ProblemError) as refused:
+        await create_account(settings, "member@example.org", demo=True)
+    assert refused.value.slug == "not-a-demo-account"
+
+    async with sessionmaker() as db:
+        tiers = {u.email: u.tier for u in await db.scalars(select(User))}
+    assert tiers == {
+        "member@example.org": AccountTier.STANDARD,
+        "visitor@example.org": AccountTier.DEMO,
     }
 
 

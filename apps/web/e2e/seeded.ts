@@ -27,6 +27,10 @@ export const ADA = "ada@seed.example.org";
 export const BRUNO = "bruno@seed.example.org";
 /** Annotator of `seed-demo`, scoped to the Bologna site. */
 export const CHIARA = "chiara@seed.example.org";
+/** The seed's open demo project (spec §9), administered by Ada and Bruno. */
+export const OPEN_SEED_TITLE = "Public demo: synthetic sample";
+/** A demo account, which visits the open demo project without being a member. */
+export const VISITOR = "visitor@seed.example.org";
 
 /** The device key the seed made for `email`. */
 export function seededDevice(email: string): DeviceKey {

@@ -1,0 +1,80 @@
+{
+  "manifestVersion": 1,
+  "settings": { "submission": "auto" },
+  "modalities": [
+    {
+      "id": "ct",
+      "plugin": "ygg.volume@1",
+      "name": "CT",
+      "formats": ["dicom"],
+      "deid": { "profile": "ps3.15-basic" },
+      "layout": "mpr"
+    },
+    {
+      "id": "photo",
+      "plugin": "ygg.image2d@1",
+      "name": "Clinical photo",
+      "formats": ["png", "jpeg"],
+      "deid": { "profile": "strip-metadata" },
+      "layout": "single"
+    }
+  ],
+  "structure": { "timepoints": [{ "id": "baseline", "name": "Baseline" }] },
+  "tasks": [
+    {
+      "id": "finding",
+      "name": "Finding",
+      "type": "ygg.classification.single@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "options": [
+          { "id": "normal", "name": "Normal" },
+          {
+            "id": "lesion",
+            "name": "Lesion",
+            "guideline": "Any focal density that differs from the surrounding tissue."
+          }
+        ]
+      },
+      "required": true
+    },
+    {
+      "id": "landmarks",
+      "name": "Landmarks",
+      "type": "ygg.geometry.point@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "labels": [
+          { "id": "lesion-centre", "name": "Lesion centre", "color": "#E5484D" },
+          { "id": "spine", "name": "Spine", "color": "#30A46C" }
+        ]
+      }
+    },
+    {
+      "id": "lesion-mask",
+      "name": "Lesion mask",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "ct",
+      "config": { "labels": [{ "id": "lesion", "name": "Lesion", "color": "#12A594" }] }
+    },
+    {
+      "id": "lesion-outline",
+      "name": "Lesion outline",
+      "type": "ygg.geometry.polygon@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": {
+        "labels": [
+          { "id": "lesion", "name": "Lesion", "color": "#0091FF" },
+          { "id": "skin", "name": "Healthy skin", "color": "#8E4EC6" }
+        ]
+      }
+    }
+  ],
+  "guides": {
+    "intro": "A public demo on synthetic data: try the tools. What you annotate stays in this tab."
+  }
+}
