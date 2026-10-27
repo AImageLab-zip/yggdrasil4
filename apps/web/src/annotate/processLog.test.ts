@@ -1,12 +1,16 @@
 import { validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
+import type { KeptLogBatch } from "../crypto/service.ts";
 import {
   BATCH_EVENTS,
   cameraChange,
+  type KeptIo,
   type LogIo,
   ProcessLog,
+  type PutResult,
   type QueuedBatch,
   type StoreResult,
+  sendKept,
   strokeExtent,
   word,
 } from "./processLog.ts";
@@ -162,6 +166,107 @@ describe("ProcessLog", () => {
     await log.flush();
     expect(log.pending()).toHaveLength(0);
     expect(stored).toHaveLength(1);
+  });
+
+  it("keeps every batch of a session the server has on the device before sending any", async () => {
+    const { io, stored, state } = fakeIo("retry");
+    const kept: string[] = [];
+    io.keep = async (batch) => {
+      kept.push(`${batch.session} ${batch.seq}`);
+    };
+    const known = new Set([SESSION]);
+    const log = new ProcessLog(io, (id) => known.has(id));
+    log.begin(SESSION);
+    for (let n = 0; n < BATCH_EVENTS + 1; n++) log.record({ type: "undo" });
+    log.begin(OTHER); // Not confirmed yet: its batch waits in memory.
+    log.record({ type: "redo" });
+    await log.flush();
+    // The first was refused for now, the second never sent: both on the device, once.
+    expect(kept).toEqual([`${SESSION} 0`, `${SESSION} 1`]);
+    await log.flush();
+    expect(kept).toHaveLength(2);
+    known.add(OTHER);
+    state.result = "stored";
+    await log.flush();
+    expect(kept).toEqual([`${SESSION} 0`, `${SESSION} 1`, `${OTHER} 0`]);
+    expect(stored.map((batch) => `${batch.session} ${batch.seq}`)).toEqual(kept);
+  });
+
+  it("sends a batch even when the device cannot keep it", async () => {
+    const { io, stored } = fakeIo();
+    io.keep = () => Promise.reject(new Error("quota"));
+    const log = new ProcessLog(io, () => true);
+    log.begin(SESSION);
+    log.record({ type: "undo" });
+    await log.flush();
+    expect(stored).toHaveLength(1);
+  });
+
+  it("records the reader's frame steps and jumps on one video", async () => {
+    const { io, stored, state } = fakeIo();
+    const log = new ProcessLog(io, () => true);
+    const at = (frame: number, assetId = "video") => ({ seriesId: "s", assetId, frame });
+    log.begin(SESSION);
+    log.input();
+    log.frame(null, at(0)); // Loaded: nothing.
+    log.frame(at(0), at(1));
+    log.frame(at(1), at(1)); // The same frame: nothing.
+    log.frame(at(1), at(0, "another")); // Another video: nothing.
+    state.now += 5_000;
+    log.frame(at(1), at(7)); // No input for a while: not the reader's.
+    log.input();
+    log.frame(at(7), at(9));
+    await log.flush();
+    const frames = stored[0]?.document.events.filter((event) => event.type === "navigate");
+    expect(frames?.map((event) => [event.what, event.count])).toEqual([
+      ["frame", 1],
+      ["frame", 1],
+    ]);
+  });
+});
+
+describe("sendKept", () => {
+  const batch = (id: string, epoch = 1): KeptLogBatch => ({
+    id,
+    session: SESSION,
+    seq: Number(id.at(-1)),
+    epoch,
+    sealed: new Uint8Array([epoch]),
+  });
+
+  function keptIo(results: Record<string, PutResult[]>, opens = true) {
+    const forgotten: string[] = [];
+    const put: string[] = [];
+    const io: KeptIo = {
+      list: async () => [batch("b0"), batch("b1"), batch("b2"), batch("b3")],
+      async put(sent) {
+        put.push(`${sent.id}@${sent.epoch}`);
+        return results[sent.id]?.shift() ?? "stored";
+      },
+      reseal: async (old) => (opens ? { ...old, epoch: 2, sealed: new Uint8Array([2]) } : null),
+      async forget(id) {
+        forgotten.push(id);
+      },
+    };
+    return { io, forgotten, put };
+  }
+
+  it("sends what a closed page kept, sealing again after a new epoch, until the server cannot", async () => {
+    const { io, forgotten, put } = keptIo({ b1: ["stale"], b2: ["drop"], b3: ["retry"] });
+    await sendKept(io);
+    expect(put).toEqual(["b0@1", "b1@1", "b1@2", "b2@1", "b3@1"]);
+    // Stored, or refused for good: forgotten. Not taken now: kept for the next open.
+    expect(forgotten).toEqual(["b0", "b1", "b2"]);
+  });
+
+  it("forgets a batch that no longer opens, and stops while locked", async () => {
+    const unopened = keptIo({ b0: ["stale"] }, false);
+    await sendKept(unopened.io);
+    expect(unopened.forgotten).toEqual(["b0", "b1", "b2", "b3"]);
+    const locked = keptIo({ b0: ["stale"] });
+    locked.io.reseal = () => Promise.reject(new Error("locked"));
+    await sendKept(locked.io);
+    expect(locked.forgotten).toEqual([]);
   });
 });
 

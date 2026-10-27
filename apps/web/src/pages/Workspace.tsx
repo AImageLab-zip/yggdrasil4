@@ -48,7 +48,7 @@ import {
   memoryRecorderIo,
   memorySyncIo,
 } from "../annotate/practice.ts";
-import { logProcess, useProcessLog, word } from "../annotate/processLog.ts";
+import { logFrame, logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
@@ -794,7 +794,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     (): VideoLayer => ({
       ...(frameRate !== undefined && { frameRate }),
       ...(seek && { seek }),
-      onFrame: (position) => player.set(position),
+      onFrame: (position) => {
+        // A step or a jump of the reader's, in the process log (annotation mode holds the frame).
+        logFrame(player.at(position.seriesId), position);
+        player.set(position);
+      },
       // Annotation mode holds a video's frame (spec §12).
       ...(annotating && { locked: true }),
     }),

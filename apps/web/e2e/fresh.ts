@@ -698,6 +698,31 @@ export class FreshProject {
     return session;
   }
 
+  /** The events of the project's process log (spec §12), every batch opened, in batch order. */
+  async logEvents(): Promise<{ type: string; what?: string; count?: number }[]> {
+    const page = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/annotation-log/batches", {
+        params: this.params,
+      }),
+      "reading the process log",
+    );
+    const events = [];
+    for (const batch of page.batches) {
+      const key = await this.objectKey(batch.id);
+      const plaintext = openBoundObject(key, fromBase64(batch.ciphertext), {
+        context: {
+          type: "annotation-log",
+          projectId: this.id,
+          sessionId: batch.sessionId,
+          seq: batch.seq,
+        },
+        objectId: batch.id,
+      });
+      events.push(...JSON.parse(new TextDecoder().decode(plaintext)).events);
+    }
+    return events;
+  }
+
   /**
    * A processor's result: `payload` (`$asset` in it stands for the mask's ID) of `task` on
    * `target` (the series, or an image of it for a 2D mask), with `plaintext` as its asset, written

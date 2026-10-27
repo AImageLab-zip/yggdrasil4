@@ -17,6 +17,8 @@
  * - Revoke: the link page then says the link was revoked and the parts are gone from storage
  *   (listed under `exports/{project}/{export}/` only: the bucket is shared); an expired export
  *   (its expiry moved into the past in the database) says it expired;
+ * - the readers' process log, off by default, ticked: part 1 holds `annotation_log.jsonl` with the
+ *   events of the exported patient and of none (another patient's left out), and its schema;
  * - an annotator and a viewer see no Export entry, the Export page is not found for them, and
  *   their API calls are refused.
  */
@@ -622,4 +624,99 @@ test("export: annotators and viewers see nothing of it", async ({ browser }) => 
     await expect(page.locator('[data-guide="export-page"]')).toHaveCount(0);
     await page.context().close();
   }
+});
+
+test("export: the readers' process log, when the admin asks for it", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const { project, sites } = await FreshProject.createActive("export-log", MANIFEST, ["Modena"]);
+  const site = sites.get("Modena") ?? "";
+  const patients: string[] = [];
+  for (const pseudonym of ["LOG-001", "LOG-002"]) {
+    const { patient, series } = await project.createSeries(site, pseudonym, "ct", "ygg.volume@1");
+    await project.uploadAsset(series, new TextEncoder().encode(`original of ${pseudonym}`));
+    await project.annotate(
+      "lesion@1",
+      BOX,
+      { kind: "series", id: series },
+      {
+        body: { label: "tumour" },
+      },
+    );
+    patients.push(patient);
+  }
+  // An annotator's session: the device, a visit to each patient, an undo on none.
+  const reader = await Account.create(uniqueEmail("export-log-reader"));
+  await project.admit(reader, "annotator");
+  const at = "2026-10-25T09:00:00.000Z";
+  const session = await project.logSession(reader, [
+    { at, type: "device", input: "fine", hover: true },
+    { at, type: "item-open", item: { patient: patients[0] } },
+    { at, type: "item-open", item: { patient: patients[1] } },
+    { at, type: "undo" },
+  ]);
+
+  const page = await signIn(browser, project.admin);
+  await openExportPage(page, project);
+  await page.locator('[data-guide="export-register-bundled-open"]').click();
+  const register = page.locator('[data-guide="export-register-bundled"]');
+  await register.locator('[data-guide="export-register-submit"]').click();
+  await expect(register.getByRole("status")).toContainText("Registered.");
+  await register.locator('[data-guide="export-register-done"]').click();
+
+  await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(2, {
+    timeout: 30_000,
+  });
+  await choosePatients(page, ["LOG-001"]);
+  // Off by default.
+  const processLog = page.getByRole("checkbox", { name: /the readers' process log/ });
+  await expect(processLog).not.toBeChecked();
+  await page.locator('[data-guide="export-process-log"]').click();
+  await expect(processLog).toBeChecked();
+  await page.locator('[data-guide="export-confirm"]').click();
+  await expect(page.locator('[data-guide="export-started"]')).toContainText(
+    "The export continues without the browser",
+    { timeout: 60_000 },
+  );
+  const exportId = await newestExport(project);
+  await waitForStatus(project, exportId, "ready");
+  const token = (await copyLink(page, exportId)).split("/x/")[1] ?? "";
+
+  const response = await fetch(`${WEB_URL}/x/${token}/1`, { redirect: "follow" });
+  expect(response.status).toBe(200);
+  const path = testInfo.outputPath("export-log.zip");
+  writeFileSync(path, new Uint8Array(await response.arrayBuffer()));
+  const script =
+    "import json, sys, zipfile\n" +
+    "z = zipfile.ZipFile(sys.argv[1])\n" +
+    "print(json.dumps({'names': z.namelist(),\n" +
+    "  'lines': [json.loads(l) for l in z.read('annotation_log.jsonl').decode().splitlines()],\n" +
+    "  'roles': {f['path']: f['role'] for f in json.loads(z.read('manifest.json'))['files']}}))\n";
+  const archive = JSON.parse(
+    execFileSync("python3", ["-c", script, path], { encoding: "utf8" }),
+  ) as {
+    names: string[];
+    lines: {
+      session: string;
+      seq: number;
+      reader: string;
+      discarded: boolean;
+      event: { type: string; item?: unknown };
+    }[];
+    roles: Record<string, string>;
+  };
+  // The events of the exported patient and those of none; the other patient's left out.
+  expect(archive.lines.map((line) => [line.seq, line.event.type])).toEqual([
+    [0, "device"],
+    [0, "item-open"],
+    [0, "undo"],
+  ]);
+  expect(archive.lines[1]?.event.item).toEqual({ patient: patients[0] });
+  for (const line of archive.lines) {
+    expect(line).toMatchObject({ session, reader: reader.userId, discarded: false });
+  }
+  expect(archive.names).toContain("annotation_log.schema.json");
+  expect(archive.roles["annotation_log.jsonl"]).toBe("process-log");
+  expect(archive.roles["annotation_log.schema.json"]).toBe("process-log");
 });

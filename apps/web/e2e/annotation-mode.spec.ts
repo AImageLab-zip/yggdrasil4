@@ -222,3 +222,77 @@ test("a span of annotation mode is one session: revisions name it, leaving ends 
     })
     .not.toBe(session);
 });
+
+/** The sealed process log batches this browser keeps for the server (`crypto/logBatches.ts`). */
+function keptBatches(page: Page): Promise<{ session: string; seq: number; epoch: number }[]> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open("ygg-process-log", 1);
+        // As the worker creates it, should this be the first to open it.
+        req.onupgradeneeded = () =>
+          req.result.createObjectStore("entries", { keyPath: ["userId", "projectId", "id"] });
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const all = db.transaction("entries").objectStore("entries").getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            db.close();
+            resolve(
+              (
+                all.result as { session: string; seq: number; epoch: number; sealed: unknown }[]
+              ).map(({ session, seq, epoch, sealed }) => {
+                // Sealed bytes only, never the events.
+                if (!(sealed instanceof Uint8Array)) throw new Error("not sealed bytes");
+                return { session, seq, epoch };
+              }),
+            );
+          };
+        };
+      }),
+  );
+}
+
+test("a log batch the server cannot take yet waits on the device and is sent on the next open", async ({
+  page,
+}) => {
+  const { project, patient } = await create("mode-log-kept", "auto");
+  await open(page, project, patient);
+  await annotate(page);
+  await field(page).fill("written while the log cannot be stored");
+  await expect
+    .poll(async () => (await project.annotationsOf({ task: "note" }))[0]?.row.session, {
+      timeout: 30_000,
+    })
+    .toBeTruthy();
+  const [note] = await project.annotationsOf({ task: "note" });
+  const session = note?.row.session ?? "";
+  const batchesOf = async () => {
+    const { data } = await project.admin.session.api.GET(
+      "/v1/projects/{project_id}/annotation-log",
+      { params: { path: { project_id: project.id } } },
+    );
+    return (data?.batches ?? []).filter((b) => b.sessionId === session).map((b) => b.seq);
+  };
+  // The server cannot take log batches for now.
+  const logRoute = "**/annotation-sessions/*/log/*";
+  let refused = 0;
+  await page.route(logRoute, (route) => {
+    refused++;
+    return route.fulfill({ status: 503, body: "" });
+  });
+  await page.locator('[data-guide="exit-annotate"]').click();
+  await expect
+    .poll(() => keptBatches(page), { timeout: 30_000 })
+    .toEqual([{ session, seq: 0, epoch: 1 }]);
+  await expect.poll(() => refused).toBeGreaterThan(0);
+  expect(await batchesOf()).toEqual([]);
+
+  // The page closes before it could store it; the next open sends it.
+  await page.unroute(logRoute);
+  await page.reload();
+  await unlockHere(page);
+  await expect.poll(batchesOf, { timeout: 30_000 }).toEqual([0]);
+  await expect.poll(() => keptBatches(page), { timeout: 30_000 }).toEqual([]);
+});

@@ -574,6 +574,16 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     // A jump while playing pauses and lands on its frame: the interval's start, then a step. The
     // player plays outside annotation mode.
     await page.locator('[data-guide="exit-annotate"]').click();
+    // The steps and jumps made while annotating are in the session's process log (spec §12).
+    await expect
+      .poll(
+        async () =>
+          (await project.logEvents()).some(
+            (event) => event.type === "navigate" && event.what === "frame",
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
     const play = page.locator('[data-guide="video-play"]');
     await play.click();
     await expect(play).toHaveAccessibleName("Pause");

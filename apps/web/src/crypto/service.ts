@@ -26,7 +26,8 @@
  * Data (`data.ts`): rows' `enc_meta` and asset chunks the page fetched are decrypted here, and the
  * page's decrypted index is kept sealed under the device key on trusted devices (§10.3).
  * Annotation drafts are kept on the device under each annotation's object key (§10.4,
- * `annotationDrafts.ts`).
+ * `annotationDrafts.ts`); sealed process log batches wait on the device until the server has
+ * them (`logBatches.ts`).
  */
 import {
   APPROVAL_NONCE_BYTES,
@@ -136,6 +137,7 @@ import {
 } from "./indexCache.ts";
 import { emailKey, historyCurrent, keyChanges, keysSeenIn, pendingRotation } from "./keyChanges.ts";
 import { labelmapDrafts, type OpenedLabelmapDraft } from "./labelmapDrafts.ts";
+import { type KeptLogBatch, logBatches } from "./logBatches.ts";
 import {
   type Grant,
   type GrantedParameters,
@@ -171,6 +173,7 @@ export type {
 } from "./data.ts";
 export type { DraftKind } from "./drafts.ts";
 export type { OpenedLabelmapDraft } from "./labelmapDrafts.ts";
+export type { KeptLogBatch } from "./logBatches.ts";
 export type {
   Grant,
   GrantedParameters,
@@ -2015,6 +2018,26 @@ export function createKeyService() {
       const { userId } = requireUnlocked();
       const project = requireProject(projectId);
       await maskDraftsOf(userId, projectId, project).remove(annotationId, assetId);
+    },
+
+    /**
+     * Keeps a sealed process log batch on this device until the server has it (spec §12;
+     * `logBatches.ts`): ciphertext only, replacing the batch kept under the same ID.
+     */
+    async keepLogBatch(projectId: string, batch: KeptLogBatch): Promise<void> {
+      const { userId } = requireUnlocked();
+      await logBatches(userId, projectId).keep(batch);
+    },
+
+    /** The sealed process log batches kept on this device for the project, oldest first. */
+    async keptLogBatches(projectId: string): Promise<KeptLogBatch[]> {
+      const { userId } = requireUnlocked();
+      return logBatches(userId, projectId).readAll();
+    },
+
+    async forgetLogBatch(projectId: string, id: string): Promise<void> {
+      const { userId } = requireUnlocked();
+      await logBatches(userId, projectId).remove(id);
     },
 
     /**
