@@ -167,7 +167,18 @@ async def test_the_server_wraps_the_key_to_members_of_an_open_project(
     keys = open_wrap(ring.setup.id, member.identity, wrap, await replay(member.http, ring.url))
     assert keys[1].private_key == bytes(ring.epochs[1])
 
-    # Removing a member still rotates, with the new key escrowed too.
+    # An admin's rotation still wraps the new key to every member: the server's escrow is in
+    # addition to the admins' wraps, never instead of them.
+    partial = await escrowed(ring, key, advance=False)
+    partial["wraps"] = [w for w in partial["wraps"] if w["recipientId"] != str(member.id)]
+    response = await ring.admin.post(f"{ring.url}/epochs", json=partial)
+    assert response.status_code == 422 and problem_type(response) == "wrap-recipients"
+
+    # Removing a member still rotates, with the new key escrowed too: without its rotation the
+    # removed member's key would keep verifying signatures of the current epoch (YGG1 §6.5).
+    removal = ring.sign("removal", advance=False, subjectId=str(member.id))
+    response = await ring.admin.post(f"{ring.url}/removals", json={"record": removal})
+    assert response.status_code == 422 and problem_type(response) == "rotation-required"
     removal = ring.sign("removal", subjectId=str(member.id))
     del ring.recipients[member.id]
     rotation = await escrowed(ring, key)
