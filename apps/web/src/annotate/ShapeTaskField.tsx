@@ -19,7 +19,7 @@ import {
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
 import { framedSelector, measurementText } from "@yggdrasil/viewer-shell";
-import { Copy, Crosshair, Scissors, Trash2 } from "lucide-react";
+import { Copy, Crosshair, EyeOff, Scissors, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { LabelColoursButton } from "./LabelColourPicker.tsx";
@@ -28,6 +28,7 @@ import { editable } from "./session.ts";
 import {
   labelOf,
   measurementsOf,
+  outOfView,
   type ShapeTask,
   selectorOf,
   trackOf,
@@ -52,6 +53,13 @@ const messages = defineMessages({
   keepMine: { id: "shapes.keepMine", defaultMessage: "Keep mine" },
   useSaved: { id: "shapes.useSaved", defaultMessage: "Use the saved one" },
   pending: { id: "shapes.pending", defaultMessage: "Tasks to answer" },
+  outOfView: { id: "shapes.outOfView", defaultMessage: "Out of view from here" },
+  outside: { id: "shapes.outside", defaultMessage: "Out of view" },
+  tweenHint: {
+    id: "shapes.tweenHint",
+    defaultMessage:
+      "Shown from its track's keyframes. Moving or reshaping it makes a keyframe on this frame.",
+  },
   place: { id: "shapes.place", defaultMessage: "Place in the view" },
   label: { id: "shapes.label", defaultMessage: "Label" },
   hole: { id: "shapes.hole", defaultMessage: "Cut a hole" },
@@ -153,18 +161,33 @@ export function ShapeTaskField({
   const names = shapeNames(intl, entry, states, text);
   const painted = shapeKind(entry.type.shape) === "mesh-region";
   // On a video: the reader's shapes of the nearest earlier frame whose tracks have no keyframe
-  // on the frame shown or after it (those show interpolated here), to copy here.
+  // on the frame shown or after it and are not held here (those show interpolated or held), to
+  // copy here.
   const frame = canWrite ? shapes.frameOf(task.id) : undefined;
   const copyable = (() => {
     if (typeof frame !== "number") return null;
     const onFrames = states.flatMap(([key, state]) => {
       const selector = framedSelector(selectorOf(state.value));
       return selector
-        ? [{ key, frame: selector.frame, track: trackOf(state.value, state.id) }]
+        ? [
+            {
+              key,
+              frame: selector.frame,
+              track: trackOf(state.value, state.id),
+              outside: outOfView(state.value),
+            },
+          ]
         : [];
     });
-    const here = new Set(onFrames.filter((item) => item.frame >= frame).map(({ track }) => track));
-    const before = onFrames.filter((item) => item.frame < frame && !here.has(item.track));
+    const here = new Set([
+      ...onFrames.filter((item) => item.frame >= frame).map(({ track }) => track),
+      ...[...shapes.interpolated.values()]
+        .filter(({ taskId }) => taskId === task.id)
+        .map(({ track }) => track),
+    ]);
+    const before = onFrames.filter(
+      (item) => item.frame < frame && !item.outside && !here.has(item.track),
+    );
     const from = Math.max(-1, ...before.map((item) => item.frame));
     const keys = before.filter((item) => item.frame === from).map(({ key }) => key);
     return keys.length > 0 ? { from, keys } : null;
@@ -247,6 +270,19 @@ export function ShapeTaskField({
           })}
         </Button>
       )}
+      {canWrite && selected !== null && shapes.interpolated.get(selected)?.taskId === task.id && (
+        <div className="flex flex-col items-start gap-1" data-guide="shape-tween">
+          <p className="text-xs text-fg-muted">{intl.formatMessage(messages.tweenHint)}</p>
+          <Button
+            className="text-xs"
+            onPress={() => shapes.outOfView(selected)}
+            data-guide="shape-out-of-view"
+          >
+            <EyeOff aria-hidden />
+            {intl.formatMessage(messages.outOfView)}
+          </Button>
+        </div>
+      )}
       {states.length === 0 ? (
         <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
       ) : (
@@ -296,6 +332,9 @@ export function ShapeTaskField({
                       </span>
                     )}
                   </button>
+                  {outOfView(state.value) && (
+                    <Badge data-guide="shape-outside">{intl.formatMessage(messages.outside)}</Badge>
+                  )}
                   {pending && (
                     <Badge tone="warn" data-guide="shape-pending">
                       {intl.formatMessage(messages.pending)}

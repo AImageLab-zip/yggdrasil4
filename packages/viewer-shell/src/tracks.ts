@@ -1,7 +1,8 @@
 /**
  * Tracked objects on videos (`specs/geometry/volume-v1.md` §8): shapes of one task, target and
- * author that name the same track are one object's keyframes, and between two consecutive
- * keyframes the object is shown interpolated. Nothing is stored for the frames between.
+ * author that name the same track are one object's keyframes. Between two consecutive keyframes
+ * the object is shown interpolated; after the last one (or before one marking it out of view) a
+ * track of several keyframes is held where it was. Nothing is stored for those frames.
  */
 import type {
   Geometry2D,
@@ -128,6 +129,8 @@ export interface Keyframe<T> {
   /** What else the keyframe groups by: task, target and author. */
   readonly group: string;
   readonly selector: PixelSelector & { readonly frame: number; readonly geometry: Geometry2D };
+  /** The object is out of view from this keyframe until the next (the payload's `outside`). */
+  readonly outside?: boolean;
   readonly item: T;
 }
 
@@ -140,16 +143,22 @@ export function framedSelector(selector: Selector | undefined): Keyframe<never>[
     : null;
 }
 
-/** An interpolated shape: the keyframe before it (whose label and task it shows) and where. */
+/**
+ * An interpolated or held shape: the keyframe before it (whose label and task it shows) and
+ * where.
+ */
 export interface Tween<T> {
   readonly track: string;
   readonly from: T;
   readonly selector: PixelSelector & { readonly frame: number };
+  /** Held where the keyframe before shows it (no keyframe in view after it). */
+  readonly held?: boolean;
 }
 
 /**
- * The tracks' interpolated shapes at frame `frame`: for every track with a keyframe before and
- * one after it (and none on it), the shape between those two.
+ * The tracks' shapes at frame `frame` where none has a keyframe (§8): between a keyframe in view
+ * and the next, the shape interpolated between them; after a track's last keyframe, or before
+ * one out of view, the shape held where it was, when the track has several keyframes.
  */
 export function tweensAt<T>(keyframes: readonly Keyframe<T>[], frame: number): Tween<T>[] {
   const tracks = new Map<string, Keyframe<T>[]>();
@@ -170,15 +179,24 @@ export function tweensAt<T>(keyframes: readonly Keyframe<T>[], frame: number): T
       else if (at < frame && (!before || at > before.selector.frame)) before = keyframe;
       else if (at > frame && (!after || at < after.selector.frame)) after = keyframe;
     }
-    if (on || !before || !after) continue;
-    const t = (frame - before.selector.frame) / (after.selector.frame - before.selector.frame);
-    const geometry = interpolateGeometry(before.selector.geometry, after.selector.geometry, t);
-    if (!geometry) continue;
-    out.push({
-      track: before.track,
-      from: before.item,
-      selector: { space: "pixel", frame, geometry },
-    });
+    if (on || !before || before.outside) continue;
+    if (after && !after.outside) {
+      const t = (frame - before.selector.frame) / (after.selector.frame - before.selector.frame);
+      const geometry = interpolateGeometry(before.selector.geometry, after.selector.geometry, t);
+      if (!geometry) continue;
+      out.push({
+        track: before.track,
+        from: before.item,
+        selector: { space: "pixel", frame, geometry },
+      });
+    } else if (list.length > 1) {
+      out.push({
+        track: before.track,
+        from: before.item,
+        selector: { space: "pixel", frame, geometry: before.selector.geometry },
+        held: true,
+      });
+    }
   }
   return out;
 }

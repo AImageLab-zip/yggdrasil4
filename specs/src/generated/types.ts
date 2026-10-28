@@ -384,6 +384,10 @@ export interface AnnotationPayload {
    * Since 1.41.0: the object a shape on a video frame follows (a `pixel` selector with `frame`). Shapes of one task on one target by one author that name the same track are one object's keyframes; a shape without `track` starts the track named by its own annotation ID. Between two consecutive keyframes of a track, clients show the object interpolated (specs/geometry/volume-v1.md §8); nothing is stored for the frames between.
    */
   track?: Uuid;
+  /**
+   * Since 1.47.0: on a keyframe of a track (a shape on a video frame), the object is out of view from this frame until the track's next keyframe (specs/geometry/volume-v1.md §8). Its selector and body are where the object was last shown, so they validate as any shape's; clients do not draw such a keyframe and statistics do not count it as a shape.
+   */
+  outside?: true;
 }
 /**
  * 2D pixel coordinates `[x, y]` of one frame of an asset: x is the column, y the row, and `[0, 0]` is the centre of the top-left pixel. Without geometry the selector designates the whole frame.
@@ -2430,6 +2434,10 @@ export interface ExportParameters {
    * @maxItems 1000
    */
   tasks?: ExportTaskSelection[];
+  /**
+   * Since 1.47.0: shape tables (`tables-csv`, `tables-jsonl`, `tables-parquet`) also list tracked shapes on the video frames between and after their keyframes, as `specs/geometry/volume-v1.md` §8 places them, a row per frame with `interpolated` true (`specs/export/native-v1.md` §7). Absent or false: keyframes only. A worker that predates it refuses the parameter, so clients send it only when true.
+   */
+  trackFrames?: boolean;
   /**
    * The annotation statuses selected (all when empty or absent). `accepted` and `rejected` select nothing since 1.36.0, when review gave way to correction.
    */

@@ -166,6 +166,8 @@ const noShapes: WorkspaceShapes = {
   addShape: () => false,
   frameOf: () => undefined,
   copyToFrame: () => {},
+  interpolated: new Map(),
+  outOfView: () => {},
 };
 
 function renderSection(

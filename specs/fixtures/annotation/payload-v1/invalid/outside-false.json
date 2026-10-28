@@ -1,0 +1,9 @@
+{
+  "body": { "label": "instrument" },
+  "selector": {
+    "space": "pixel",
+    "frame": 120,
+    "geometry": { "type": "Box", "min": [10, 20], "max": [60, 80] }
+  },
+  "outside": false
+}

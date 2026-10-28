@@ -40,6 +40,11 @@ export interface ExportForm {
   readonly protectLink: boolean;
   readonly formats: readonly string[];
   readonly names: "ids" | "pseudonyms";
+  /**
+   * Shape tables also list tracked shapes on the video frames between and after their keyframes
+   * (`trackFrames`); absent in forms kept before: keyframes only.
+   */
+  readonly trackFrames?: boolean;
   readonly title: string;
   readonly summary: string;
   readonly notes: string;
@@ -179,6 +184,9 @@ export function parametersOf(
   return {
     formats: [...form.formats] as [string, ...string[]],
     names: form.names,
+    // Sent only when asked: a worker that predates it refuses the parameter.
+    ...(form.trackFrames === true &&
+      form.formats.some((format) => format.startsWith("tables-")) && { trackFrames: true }),
     ...(tasks.length > 0 && { tasks }),
     ...(form.statuses !== null && { statuses: [...form.statuses] }),
     ...(licenceName && {

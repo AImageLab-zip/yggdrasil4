@@ -220,6 +220,14 @@ describe("the form", () => {
     expect(() =>
       checkedParameters({ ...parametersOf(EMPTY_FORM, null), formats: [] as never }),
     ).toThrow(InvalidParameters);
+    // Tracked shapes frame by frame: only when asked, and only with tables.
+    expect(parametersOf({ ...EMPTY_FORM, trackFrames: true }, null).trackFrames).toBe(true);
+    expect(
+      parametersOf({ ...EMPTY_FORM, trackFrames: true, formats: ["ygg-native"] }, null),
+    ).not.toHaveProperty("trackFrames");
+    expect(parametersOf({ ...EMPTY_FORM, trackFrames: false }, null)).not.toHaveProperty(
+      "trackFrames",
+    );
   });
 
   it("gives the worker the opened texts of the selected tasks and the form", () => {

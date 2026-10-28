@@ -1,3 +1,5 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
 import type { Geometry2D, Polygon2D } from "@yggdrasil/specs";
 
 type Ring = Polygon2D["coordinates"][0];
@@ -160,15 +162,70 @@ describe("interpolation", () => {
 });
 
 describe("tracks", () => {
-  it("shows a track between its keyframes only", () => {
+  it("shows a track between its keyframes, and holds it after the last", () => {
     const keyframes = [keyframe(0, box(0, 0)), keyframe(10, box(10, 0)), keyframe(20, box(10, 10))];
     expect(tweensAt(keyframes, 5)).toEqual([
       { track: "t1", from: "t1@0", selector: { space: "pixel", frame: 5, geometry: box(5, 0) } },
     ]);
     expect(tweensAt(keyframes, 15)[0]?.selector.geometry).toEqual(box(10, 5));
-    // On a keyframe, before the first and after the last: nothing.
+    // On a keyframe and before the first: nothing.
     expect(tweensAt(keyframes, 10)).toEqual([]);
+    expect(tweensAt(keyframes, -1)).toEqual([]);
+    // After the last: held there.
+    expect(tweensAt(keyframes, 25)).toEqual([
+      {
+        track: "t1",
+        from: "t1@20",
+        selector: { space: "pixel", frame: 25, geometry: box(10, 10) },
+        held: true,
+      },
+    ]);
+  });
+
+  it("hides a track out of view, and never holds a single shape", () => {
+    const out = { ...keyframe(20, box(10, 10)), outside: true };
+    const keyframes = [keyframe(0, box(0, 0)), keyframe(10, box(10, 0)), out];
+    expect(tweensAt(keyframes, 15)[0]).toMatchObject({ held: true, from: "t1@10" });
     expect(tweensAt(keyframes, 25)).toEqual([]);
+    expect(tweensAt([keyframe(0, box(0, 0))], 5)).toEqual([]);
+  });
+
+  it("matches the shared vectors (specs/geometry/vectors/tracks-v1.json)", () => {
+    const vectors = JSON.parse(
+      readFileSync(
+        new URL("../../../specs/geometry/vectors/tracks-v1.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      cases: {
+        name: string;
+        keyframes: { track: string; frame: number; geometry: Geometry2D; outside?: true }[];
+        frames: {
+          frame: number;
+          shown: { track: string; from: number; geometry: Geometry2D; held?: true }[];
+        }[];
+      }[];
+    };
+    for (const { name, keyframes, frames } of vectors.cases) {
+      const given = keyframes.map(
+        ({ track, frame, geometry, outside }): Keyframe<number> => ({
+          track,
+          group: "g",
+          selector: { space: "pixel", frame, geometry },
+          ...(outside && { outside }),
+          item: frame,
+        }),
+      );
+      for (const { frame, shown } of frames) {
+        const got = tweensAt(given, frame).map(({ track, from, selector, held }) => ({
+          track,
+          from,
+          geometry: selector.geometry,
+          ...(held && { held }),
+        }));
+        expect(got, `${name} at ${frame}`).toEqual(shown);
+      }
+    }
   });
 
   it("keeps tracks, tasks and authors apart", () => {

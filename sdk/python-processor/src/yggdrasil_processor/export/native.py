@@ -106,6 +106,9 @@ class Parameters:
     """Encrypted manifest texts the admin's client opened, by ``EncryptedText`` ID."""
     snapshot: dict[str, Any] | None = None
     """The dataset snapshot the export packages, as the admin's client verified it."""
+    track_frames: bool = False
+    """``trackFrames`` (since 1.47.0): shape tables also list tracked shapes on the frames
+    between and after their keyframes (§7)."""
 
     def labels_of(self, task: str) -> set[str] | None:
         """The labels selected for ``task``; None when every label is."""
@@ -127,7 +130,17 @@ class Parameters:
     def parse(cls, raw: Any) -> Parameters:
         if not isinstance(raw, dict):
             raise ParameterError("the parameters are a JSON object")
-        known = {"formats", "names", "tasks", "statuses", "licence", "card", "texts", "snapshot"}
+        known = {
+            "formats",
+            "names",
+            "tasks",
+            "statuses",
+            "licence",
+            "card",
+            "texts",
+            "snapshot",
+            "trackFrames",
+        }
         if unknown := sorted(set(raw) - known):
             raise ParameterError(f"unknown parameters: {', '.join(unknown)}")
         formats = _local_ids(raw.get("formats"), "formats")
@@ -172,7 +185,20 @@ class Parameters:
                 raise ParameterError("texts are keyed by EncryptedText IDs")
             _text(value, "a text", 20_000)
         snapshot = _snapshot(raw.get("snapshot"))
-        return cls(formats, names, tasks, list(statuses), licence, card, dict(texts), snapshot)
+        track_frames = raw.get("trackFrames", False)
+        if not isinstance(track_frames, bool):
+            raise ParameterError("trackFrames is a boolean")
+        return cls(
+            formats,
+            names,
+            tasks,
+            list(statuses),
+            licence,
+            card,
+            dict(texts),
+            snapshot,
+            track_frames,
+        )
 
 
 _SNAPSHOT_KEYS = (

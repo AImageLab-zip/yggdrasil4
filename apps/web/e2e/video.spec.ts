@@ -19,8 +19,9 @@
  * - the export holds the video without its metadata, the task tables the box's frame and track,
  *   the interval and the phases, and the masks as an image sequence (one PNG per frame);
  * - a box followed through the video: copied to a later frame and moved, it shows interpolated on
- *   the frames between, where moving it makes a keyframe of the same track; a frame's mask is
- *   copied from the previous one, and undone;
+ *   the frames between, where moving it makes a keyframe of the same track, and held after its
+ *   last keyframe until marked out of view there; a frame's mask is copied from the previous
+ *   one, and undone;
  * - a processor's propagation (a mask per annotated frame, one job, through the SDK) starts the
  *   reader's masks on every frame at once, but on a frame they already painted.
  */
@@ -825,12 +826,37 @@ test("a box followed through the video, and a mask copied from the previous fram
     await expect
       .poll(async () => (await boxes())[0]?.geometry)
       .toEqual({ type: "Box", min: [15, 20], max: [35, 40] });
-    // Before the first keyframe and after the last: nothing.
+    // Before the first keyframe: nothing.
+    await viewerHook(page, series).setIndex(2);
+    await expectFrame(page, 2);
+    await expect.poll(boxes).toEqual([]);
+  });
+
+  await test.step("after the last keyframe, the box held; marked out of view there", async () => {
     await viewerHook(page, series).setIndex(20);
     await expectFrame(page, 20);
+    await expect(interpolated).toHaveCount(1);
+    await expect
+      .poll(boxes)
+      .toEqual([
+        { space: "pixel", frame: 20, geometry: { type: "Box", min: [20, 14], max: [40, 34] } },
+      ]);
+    const [x, y] = await viewerHook(page, series).clientPointOfImage([30, 24]);
+    await page.mouse.click(x, y);
+    const out = objects.locator('[data-guide="shape-out-of-view"]');
+    await expect(out).toHaveText("Out of view from here");
+    await out.click();
     await expect.poll(boxes).toEqual([]);
+    await expect(objects.locator('[data-guide="shape-outside"]')).toHaveCount(1);
+    // Nor later.
+    await viewerHook(page, series).setIndex(25);
+    await expectFrame(page, 25);
+    await expect.poll(boxes).toEqual([]);
+    await viewerHook(page, series).setIndex(20);
+    await expectFrame(page, 20);
     await expectSynced(page);
-    // On the server: three keyframes of one track, named by the first one's ID.
+    // On the server: four keyframes of one track, named by the first one's ID, the last one
+    // out of view.
     await expect
       .poll(
         async () => {
@@ -848,14 +874,16 @@ test("a box followed through the video, and a mask copied from the previous fram
               : (payload as { track?: string }).track === first
                 ? "first"
                 : "other",
+            (payload as { outside?: boolean }).outside === true,
           ]);
         },
         { timeout: 30_000 },
       )
       .toEqual([
-        [5, "own"],
-        [10, "first"],
-        [15, "first"],
+        [5, "own", false],
+        [10, "first", false],
+        [15, "first", false],
+        [20, "first", true],
       ]);
     await expectNoViolations(page);
   });

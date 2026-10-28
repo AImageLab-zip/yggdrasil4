@@ -393,6 +393,15 @@ describe("extents and comparisons the types declare", () => {
     ).toEqual([{ label: "les", value: 2.5, unit: "mm" }]);
   });
 
+  it("counts no keyframe marking its track out of view", () => {
+    const point = { type: "Point", coordinates: [3, 4] };
+    const item = shape("pt", "ygg.geometry.point@1", point, { label: "les" });
+    const config = { config: labels };
+    expect(statsOpinion(item, pt, registry, config)?.shape).toBeDefined();
+    const out = { ...item, payload: { ...item.payload, outside: true } } as OpenedAnnotation;
+    expect(statsOpinion(out, pt, registry, config)).toBeUndefined();
+  });
+
   it("compares intervals from their bodies and points from their selectors", () => {
     const interval = (start: number, end: number) => ({
       label: "cut",

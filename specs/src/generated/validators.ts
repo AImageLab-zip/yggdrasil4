@@ -4153,7 +4153,7 @@ return errors === 0;
 validate147.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v11 = validate150;
-const schema52 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:annotation:payload:1","title":"AnnotationPayload","description":"The encrypted part of an annotation (spec §6): the body, validated by the body schema of the envelope's type, and the optional selector. Only clients and processors see it; the server stores it as ciphertext.","type":"object","required":["body"],"properties":{"body":{"description":"Validated against `urn:ygg:schema:types:<type id>:body:<major>` for the envelope's `type`.","type":"object"},"selector":{"$ref":"urn:ygg:schema:annotation:selectors:1"},"track":{"description":"Since 1.41.0: the object a shape on a video frame follows (a `pixel` selector with `frame`). Shapes of one task on one target by one author that name the same track are one object's keyframes; a shape without `track` starts the track named by its own annotation ID. Between two consecutive keyframes of a track, clients show the object interpolated (specs/geometry/volume-v1.md §8); nothing is stored for the frames between.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"}},"additionalProperties":false};
+const schema52 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:annotation:payload:1","title":"AnnotationPayload","description":"The encrypted part of an annotation (spec §6): the body, validated by the body schema of the envelope's type, and the optional selector. Only clients and processors see it; the server stores it as ciphertext.","type":"object","required":["body"],"properties":{"body":{"description":"Validated against `urn:ygg:schema:types:<type id>:body:<major>` for the envelope's `type`.","type":"object"},"selector":{"$ref":"urn:ygg:schema:annotation:selectors:1"},"track":{"description":"Since 1.41.0: the object a shape on a video frame follows (a `pixel` selector with `frame`). Shapes of one task on one target by one author that name the same track are one object's keyframes; a shape without `track` starts the track named by its own annotation ID. Between two consecutive keyframes of a track, clients show the object interpolated (specs/geometry/volume-v1.md §8); nothing is stored for the frames between.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"outside":{"description":"Since 1.47.0: on a keyframe of a track (a shape on a video frame), the object is out of view from this frame until the track's next keyframe (specs/geometry/volume-v1.md §8). Its selector and body are where the object was last shown, so they validate as any shape's; clients do not draw such a keyframe and statistics do not count it as a shape.","const":true}},"additionalProperties":false};
 const schema53 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:annotation:selectors:1","title":"Selector","description":"Where inside its target an annotation sits (spec §6). Coordinates are continuous and integer values are pixel or voxel centres; specs/geometry/volume-v1.md defines the spaces. Selectors travel in the encrypted payload.","oneOf":[{"$ref":"#/$defs/pixel"},{"$ref":"#/$defs/voxel"},{"$ref":"#/$defs/patientLps"},{"$ref":"#/$defs/slide"},{"$ref":"#/$defs/mesh"}],"$defs":{"pixel":{"title":"PixelSelector","description":"2D pixel coordinates `[x, y]` of one frame of an asset: x is the column, y the row, and `[0, 0]` is the centre of the top-left pixel. Without geometry the selector designates the whole frame.","type":"object","required":["space"],"properties":{"space":{"const":"pixel"},"frame":{"description":"Zero-based frame index for multi-frame assets.","type":"integer","minimum":0,"default":0},"geometry":{"$ref":"#/$defs/geometry2d"}},"additionalProperties":false},"voxel":{"title":"VoxelSelector","description":"3D index coordinates `[i, j, k]` in the canonical volume geometry of the target series. Without geometry (a labelmap, for example) the selector designates the whole volume.","type":"object","required":["space","frameOfReference"],"properties":{"space":{"const":"voxel"},"frameOfReference":{"const":"series"},"geometry":{"$ref":"#/$defs/geometry3d"}},"additionalProperties":false},"patientLps":{"title":"PatientLpsSelector","description":"3D patient coordinates `[x, y, z]` in millimetres, LPS axes.","type":"object","required":["space","frameOfReference","geometry"],"properties":{"space":{"const":"patient-LPS"},"frameOfReference":{"description":"`series` for the target series' canonical volume geometry, or the de-identified DICOM Frame of Reference UID shared by the series it applies to.","anyOf":[{"const":"series"},{"type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"}]},"geometry":{"$ref":"#/$defs/geometry3d"}},"additionalProperties":false},"slide":{"title":"SlideSelector","description":"2D level-0 pixel coordinates `[x, y]` of a whole-slide image (since 1.13.0): x is the column and y the row of the slide's full-resolution level, and `[0, 0]` is the centre of its top-left pixel. Lower-resolution levels are views of the same coordinates. Without geometry the selector designates the whole slide.","type":"object","required":["space"],"properties":{"space":{"const":"slide"},"plane":{"description":"Zero-based plane of a slide of several planes of the full size (since 1.14.0): a confocal or focal stack, or channels (`SlideAssetStructure.planes`). Absent on a slide of one plane.","type":"integer","minimum":0,"default":0},"geometry":{"$ref":"#/$defs/geometry2d"}},"additionalProperties":false},"mesh":{"title":"MeshSelector","description":"A place on a surface mesh (since 1.16.0): a `Point` in the mesh's own coordinates (the file's units, usually millimetres), such as a landmark on its surface, or a `VertexSet` of its vertices (a region). Vertices are numbered from 0 as `MeshAssetStructure` defines: in file order for PLY and OBJ, in order of first appearance of each distinct position for STL. Without geometry the selector designates the whole mesh.","type":"object","required":["space"],"properties":{"space":{"const":"mesh"},"geometry":{"oneOf":[{"$ref":"#/$defs/point3d"},{"$ref":"#/$defs/vertexSet"}]}},"additionalProperties":false},"vertexSet":{"title":"VertexSet","description":"Vertices of a surface mesh by index (since 1.16.0), in ascending order without repeats. Not a GeoJSON type.","type":"object","required":["type","indices"],"properties":{"type":{"const":"VertexSet"},"indices":{"type":"array","minItems":1,"maxItems":16777216,"items":{"type":"integer","minimum":0,"maximum":4294967294}}},"additionalProperties":false},"position2d":{"title":"Position2D","type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},"position3d":{"title":"Position3D","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"geometry2d":{"title":"Geometry2D","oneOf":[{"$ref":"#/$defs/point2d"},{"$ref":"#/$defs/box2d"},{"$ref":"#/$defs/polygon2d"},{"$ref":"#/$defs/lineString2d"},{"$ref":"#/$defs/multiLineString2d"},{"$ref":"#/$defs/ellipse2d"},{"$ref":"#/$defs/orientedBox2d"}]},"geometry3d":{"title":"Geometry3D","oneOf":[{"$ref":"#/$defs/point3d"},{"$ref":"#/$defs/box3d"},{"$ref":"#/$defs/polygon3d"},{"$ref":"#/$defs/lineString3d"},{"$ref":"#/$defs/multiLineString3d"},{"$ref":"#/$defs/ellipse3d"},{"$ref":"#/$defs/orientedBox3d"}]},"point2d":{"title":"Point2D","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"Point"},"coordinates":{"$ref":"#/$defs/position2d"}},"additionalProperties":false},"point3d":{"title":"Point3D","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"Point"},"coordinates":{"$ref":"#/$defs/position3d"}},"additionalProperties":false},"box2d":{"title":"Box2D","description":"Axis-aligned rectangle from `min` to `max` (inclusive), with `min` ≤ `max` on every axis. Not a GeoJSON type.","type":"object","required":["type","min","max"],"properties":{"type":{"const":"Box"},"min":{"$ref":"#/$defs/position2d"},"max":{"$ref":"#/$defs/position2d"}},"additionalProperties":false},"box3d":{"title":"Box3D","description":"Axis-aligned cuboid from `min` to `max` (inclusive), with `min` ≤ `max` on every axis. A box drawn on one slice has equal `min` and `max` on the slice axis. Not a GeoJSON type.","type":"object","required":["type","min","max"],"properties":{"type":{"const":"Box"},"min":{"$ref":"#/$defs/position3d"},"max":{"$ref":"#/$defs/position3d"}},"additionalProperties":false},"polygon2d":{"title":"Polygon2D","description":"GeoJSON-style polygon: an outer ring, then optional holes. Each ring is closed (its last position equals its first) and has at least four positions.","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"Polygon"},"coordinates":{"type":"array","minItems":1,"items":{"type":"array","minItems":4,"items":{"$ref":"#/$defs/position2d"}}}},"additionalProperties":false},"polygon3d":{"title":"Polygon3D","description":"Planar GeoJSON-style polygon in 3D: an outer ring, then optional holes, all in one plane (typically one slice). Each ring is closed and has at least four positions.","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"Polygon"},"coordinates":{"type":"array","minItems":1,"items":{"type":"array","minItems":4,"items":{"$ref":"#/$defs/position3d"}}}},"additionalProperties":false},"lineString2d":{"title":"LineString2D","description":"GeoJSON-style open polyline: two or more positions in order (a line, a polyline, or an angle's three points with the vertex in the middle).","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"LineString"},"coordinates":{"type":"array","minItems":2,"items":{"$ref":"#/$defs/position2d"}}},"additionalProperties":false},"multiLineString2d":{"title":"MultiLineString2D","description":"GeoJSON-style set of open polylines, each of two or more positions (a Cobb angle's two lines; a bidirectional measurement's long axis, then its short axis).","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"MultiLineString"},"coordinates":{"type":"array","minItems":1,"items":{"type":"array","minItems":2,"items":{"$ref":"#/$defs/position2d"}}}},"additionalProperties":false},"ellipse2d":{"title":"Ellipse2D","description":"Ellipse from its `center` and its two semi-axes (`axes`: offsets from the centre to the ellipse, perpendicular to each other). Not a GeoJSON type.","type":"object","required":["type","center","axes"],"properties":{"type":{"const":"Ellipse"},"center":{"$ref":"#/$defs/position2d"},"axes":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/position2d"}}},"additionalProperties":false},"orientedBox2d":{"title":"OrientedBox2D","description":"Rectangle at any orientation, from its `center` and its half-extents (`axes`: offsets from the centre to the middle of a side, perpendicular to each other). Not a GeoJSON type.","type":"object","required":["type","center","axes"],"properties":{"type":{"const":"OrientedBox"},"center":{"$ref":"#/$defs/position2d"},"axes":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/position2d"}}},"additionalProperties":false},"lineString3d":{"title":"LineString3D","description":"GeoJSON-style open polyline: two or more positions in order (a line, a polyline, or an angle's three points with the vertex in the middle).","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"LineString"},"coordinates":{"type":"array","minItems":2,"items":{"$ref":"#/$defs/position3d"}}},"additionalProperties":false},"multiLineString3d":{"title":"MultiLineString3D","description":"GeoJSON-style set of open polylines, each of two or more positions (a Cobb angle's two lines; a bidirectional measurement's long axis, then its short axis).","type":"object","required":["type","coordinates"],"properties":{"type":{"const":"MultiLineString"},"coordinates":{"type":"array","minItems":1,"items":{"type":"array","minItems":2,"items":{"$ref":"#/$defs/position3d"}}}},"additionalProperties":false},"ellipse3d":{"title":"Ellipse3D","description":"Ellipse from its `center` and its two semi-axes (`axes`: offsets from the centre to the ellipse, perpendicular to each other, which span its plane). Not a GeoJSON type.","type":"object","required":["type","center","axes"],"properties":{"type":{"const":"Ellipse"},"center":{"$ref":"#/$defs/position3d"},"axes":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/position3d"}}},"additionalProperties":false},"orientedBox3d":{"title":"OrientedBox3D","description":"Rectangle or cuboid at any orientation, from its `center` and its half-extents (`axes`: offsets from the centre to the middle of a side, perpendicular to each other); two axes make a flat rectangle in their plane, three a cuboid. Not a GeoJSON type.","type":"object","required":["type","center","axes"],"properties":{"type":{"const":"OrientedBox"},"center":{"$ref":"#/$defs/position3d"},"axes":{"type":"array","minItems":2,"maxItems":3,"items":{"$ref":"#/$defs/position3d"}}},"additionalProperties":false}}};
 const schema54 = {"title":"PixelSelector","description":"2D pixel coordinates `[x, y]` of one frame of an asset: x is the column, y the row, and `[0, 0]` is the centre of the top-left pixel. Without geometry the selector designates the whole frame.","type":"object","required":["space"],"properties":{"space":{"const":"pixel"},"frame":{"description":"Zero-based frame index for multi-frame assets.","type":"integer","minimum":0,"default":0},"geometry":{"$ref":"#/$defs/geometry2d"}},"additionalProperties":false};
 const schema55 = {"title":"Geometry2D","oneOf":[{"$ref":"#/$defs/point2d"},{"$ref":"#/$defs/box2d"},{"$ref":"#/$defs/polygon2d"},{"$ref":"#/$defs/lineString2d"},{"$ref":"#/$defs/multiLineString2d"},{"$ref":"#/$defs/ellipse2d"},{"$ref":"#/$defs/orientedBox2d"}]};
@@ -7119,7 +7119,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!(((key0 === "body") || (key0 === "selector")) || (key0 === "track"))){
+if(!((((key0 === "body") || (key0 === "selector")) || (key0 === "track")) || (key0 === "outside"))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -7155,14 +7155,26 @@ vErrors = vErrors === null ? validate222.errors : vErrors.concat(validate222.err
 errors = vErrors.length;
 }
 }
-}
-else {
-const err3 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.outside !== undefined){
+if(true !== data.outside){
+const err3 = {instancePath:instancePath+"/outside",schemaPath:"#/properties/outside/const",keyword:"const",params:{allowedValue: true},message:"must be equal to constant"};
 if(vErrors === null){
 vErrors = [err3];
 }
 else {
 vErrors.push(err3);
+}
+errors++;
+}
+}
+}
+else {
+const err4 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err4];
+}
+else {
+vErrors.push(err4);
 }
 errors++;
 }
@@ -39253,7 +39265,7 @@ return errors === 0;
 validate848.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v126 = validate776;
-const schema261 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:parameters:1","title":"ExportParameters","description":"Plaintext of an export's `bound-export-parameters` small object (specs/ygg1 §4.3; `export-parameters` before YGG1 1.2), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).","type":"object","required":["formats"],"properties":{"formats":{"description":"What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others (§11, since 1.23.0: `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`). A worker refuses a format its descriptor does not list.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"names":{"description":"How folders under `data/` are named: `ids` (the default) by the entities' IDs; `pseudonyms` by the patient's pseudonym code, the study's label, timepoint or date and the series' sequence or description, each falling back to the ID.","enum":["ids","pseudonyms"]},"tasks":{"description":"The tasks the admin selected, each with the labels selected (all when absent).","type":"array","maxItems":1000,"items":{"title":"ExportTaskSelection","type":"object","required":["task"],"properties":{"task":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"labels":{"type":"array","uniqueItems":true,"maxItems":1000,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false}},"statuses":{"description":"The annotation statuses selected (all when empty or absent). `accepted` and `rejected` select nothing since 1.36.0, when review gave way to correction.","type":"array","uniqueItems":true,"items":{"enum":["draft","submitted","accepted","rejected","proposal"]}},"licence":{"title":"ExportLicence","description":"The licence the dataset card states.","type":"object","required":["name"],"properties":{"name":{"type":"string","minLength":1,"maxLength":2000},"spdx":{"description":"An SPDX licence identifier, for example `CC-BY-4.0`.","type":"string","minLength":1,"maxLength":2000},"url":{"type":"string","minLength":1,"maxLength":2000}},"additionalProperties":false},"card":{"title":"ExportCardText","description":"Texts for the dataset card.","type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":200},"summary":{"type":"string","minLength":1,"maxLength":10000},"protocol":{"description":"The annotation protocol as the admin chose to include it.","type":"string","minLength":1,"maxLength":200000},"notes":{"type":"string","minLength":1,"maxLength":200000}},"additionalProperties":false},"snapshot":{"title":"ExportSnapshot","description":"When the export packages a dataset snapshot (specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.","type":"object","required":["id","name","created","signer","manifestVersion","consensus","statementSha256"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"name":{"description":"The snapshot's name as its admin gave it (for example `v1.0`).","type":"string","minLength":1,"maxLength":200},"created":{"description":"When the snapshot was sealed.","$ref":"urn:ygg:schema:common:1#/$defs/timestamp"},"signer":{"description":"The user ID of the admin who signed the snapshot's statement.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"manifestVersion":{"description":"The manifest version the snapshot was made under.","type":"integer","minimum":1},"consensus":{"description":"Whether a recorded consensus replaced the readers' annotations it combines.","type":"boolean"},"statementSha256":{"description":"The SHA-256 of the snapshot's signed statement, lowercase hexadecimal.","type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false},"texts":{"description":"Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines. The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.","type":"object","maxProperties":20000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"additionalProperties":{"type":"string","minLength":1,"maxLength":20000}}},"additionalProperties":false};
+const schema261 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:parameters:1","title":"ExportParameters","description":"Plaintext of an export's `bound-export-parameters` small object (specs/ygg1 §4.3; `export-parameters` before YGG1 1.2), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).","type":"object","required":["formats"],"properties":{"formats":{"description":"What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others (§11, since 1.23.0: `dicom-seg`, `dicom-seg-labelmap`, `dicom-sr`, `nnunet`, `monai`, `bids`, `coco`, `huggingface`). A worker refuses a format its descriptor does not list.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"names":{"description":"How folders under `data/` are named: `ids` (the default) by the entities' IDs; `pseudonyms` by the patient's pseudonym code, the study's label, timepoint or date and the series' sequence or description, each falling back to the ID.","enum":["ids","pseudonyms"]},"tasks":{"description":"The tasks the admin selected, each with the labels selected (all when absent).","type":"array","maxItems":1000,"items":{"title":"ExportTaskSelection","type":"object","required":["task"],"properties":{"task":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"labels":{"type":"array","uniqueItems":true,"maxItems":1000,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false}},"trackFrames":{"description":"Since 1.47.0: shape tables (`tables-csv`, `tables-jsonl`, `tables-parquet`) also list tracked shapes on the video frames between and after their keyframes, as `specs/geometry/volume-v1.md` §8 places them, a row per frame with `interpolated` true (`specs/export/native-v1.md` §7). Absent or false: keyframes only. A worker that predates it refuses the parameter, so clients send it only when true.","type":"boolean"},"statuses":{"description":"The annotation statuses selected (all when empty or absent). `accepted` and `rejected` select nothing since 1.36.0, when review gave way to correction.","type":"array","uniqueItems":true,"items":{"enum":["draft","submitted","accepted","rejected","proposal"]}},"licence":{"title":"ExportLicence","description":"The licence the dataset card states.","type":"object","required":["name"],"properties":{"name":{"type":"string","minLength":1,"maxLength":2000},"spdx":{"description":"An SPDX licence identifier, for example `CC-BY-4.0`.","type":"string","minLength":1,"maxLength":2000},"url":{"type":"string","minLength":1,"maxLength":2000}},"additionalProperties":false},"card":{"title":"ExportCardText","description":"Texts for the dataset card.","type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":200},"summary":{"type":"string","minLength":1,"maxLength":10000},"protocol":{"description":"The annotation protocol as the admin chose to include it.","type":"string","minLength":1,"maxLength":200000},"notes":{"type":"string","minLength":1,"maxLength":200000}},"additionalProperties":false},"snapshot":{"title":"ExportSnapshot","description":"When the export packages a dataset snapshot (specs/ygg1 §6.4): which one, as the admin's client verified it. The inputs are then the snapshot's objects, its annotations at the revisions it names; the worker copies this into the export manifest and the dataset card.","type":"object","required":["id","name","created","signer","manifestVersion","consensus","statementSha256"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"name":{"description":"The snapshot's name as its admin gave it (for example `v1.0`).","type":"string","minLength":1,"maxLength":200},"created":{"description":"When the snapshot was sealed.","$ref":"urn:ygg:schema:common:1#/$defs/timestamp"},"signer":{"description":"The user ID of the admin who signed the snapshot's statement.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"manifestVersion":{"description":"The manifest version the snapshot was made under.","type":"integer","minimum":1},"consensus":{"description":"Whether a recorded consensus replaced the readers' annotations it combines.","type":"boolean"},"statementSha256":{"description":"The SHA-256 of the snapshot's signed statement, lowercase hexadecimal.","type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false},"texts":{"description":"Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines. The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.","type":"object","maxProperties":20000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"additionalProperties":{"type":"string","minLength":1,"maxLength":20000}}},"additionalProperties":false};
 
 function validate776(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:export:parameters:1" */;
@@ -39278,7 +39290,7 @@ vErrors.push(err0);
 errors++;
 }
 for(const key0 in data){
-if(!((((((((key0 === "formats") || (key0 === "names")) || (key0 === "tasks")) || (key0 === "statuses")) || (key0 === "licence")) || (key0 === "card")) || (key0 === "snapshot")) || (key0 === "texts"))){
+if(!(func1.call(schema261.properties, key0))){
 const err1 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err1];
@@ -39475,14 +39487,9 @@ vErrors.push(err13);
 errors++;
 }
 }
-if(data.statuses !== undefined){
-let data8 = data.statuses;
-if(Array.isArray(data8)){
-const len3 = data8.length;
-for(let i5=0; i5<len3; i5++){
-let data9 = data8[i5];
-if(!(((((data9 === "draft") || (data9 === "submitted")) || (data9 === "accepted")) || (data9 === "rejected")) || (data9 === "proposal"))){
-const err14 = {instancePath:instancePath+"/statuses/" + i5,schemaPath:"#/properties/statuses/items/enum",keyword:"enum",params:{allowedValues: schema261.properties.statuses.items.enum},message:"must be equal to one of the allowed values"};
+if(data.trackFrames !== undefined){
+if(typeof data.trackFrames !== "boolean"){
+const err14 = {instancePath:instancePath+"/trackFrames",schemaPath:"#/properties/trackFrames/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err14];
 }
@@ -39492,19 +39499,36 @@ vErrors.push(err14);
 errors++;
 }
 }
-let i6 = data8.length;
-let j2;
-if(i6 > 1){
-outer2:
-for(;i6--;){
-for(j2 = i6; j2--;){
-if(func0(data8[i6], data8[j2])){
-const err15 = {instancePath:instancePath+"/statuses",schemaPath:"#/properties/statuses/uniqueItems",keyword:"uniqueItems",params:{i: i6, j: j2},message:"must NOT have duplicate items (items ## "+j2+" and "+i6+" are identical)"};
+if(data.statuses !== undefined){
+let data9 = data.statuses;
+if(Array.isArray(data9)){
+const len3 = data9.length;
+for(let i5=0; i5<len3; i5++){
+let data10 = data9[i5];
+if(!(((((data10 === "draft") || (data10 === "submitted")) || (data10 === "accepted")) || (data10 === "rejected")) || (data10 === "proposal"))){
+const err15 = {instancePath:instancePath+"/statuses/" + i5,schemaPath:"#/properties/statuses/items/enum",keyword:"enum",params:{allowedValues: schema261.properties.statuses.items.enum},message:"must be equal to one of the allowed values"};
 if(vErrors === null){
 vErrors = [err15];
 }
 else {
 vErrors.push(err15);
+}
+errors++;
+}
+}
+let i6 = data9.length;
+let j2;
+if(i6 > 1){
+outer2:
+for(;i6--;){
+for(j2 = i6; j2--;){
+if(func0(data9[i6], data9[j2])){
+const err16 = {instancePath:instancePath+"/statuses",schemaPath:"#/properties/statuses/uniqueItems",keyword:"uniqueItems",params:{i: i6, j: j2},message:"must NOT have duplicate items (items ## "+j2+" and "+i6+" are identical)"};
+if(vErrors === null){
+vErrors = [err16];
+}
+else {
+vErrors.push(err16);
 }
 errors++;
 break outer2;
@@ -39514,21 +39538,7 @@ break outer2;
 }
 }
 else {
-const err16 = {instancePath:instancePath+"/statuses",schemaPath:"#/properties/statuses/type",keyword:"type",params:{type: "array"},message:"must be array"};
-if(vErrors === null){
-vErrors = [err16];
-}
-else {
-vErrors.push(err16);
-}
-errors++;
-}
-}
-if(data.licence !== undefined){
-let data10 = data.licence;
-if(data10 && typeof data10 == "object" && !Array.isArray(data10)){
-if(data10.name === undefined){
-const err17 = {instancePath:instancePath+"/licence",schemaPath:"#/properties/licence/required",keyword:"required",params:{missingProperty: "name"},message:"must have required property '"+"name"+"'"};
+const err17 = {instancePath:instancePath+"/statuses",schemaPath:"#/properties/statuses/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err17];
 }
@@ -39537,9 +39547,12 @@ vErrors.push(err17);
 }
 errors++;
 }
-for(const key2 in data10){
-if(!(((key2 === "name") || (key2 === "spdx")) || (key2 === "url"))){
-const err18 = {instancePath:instancePath+"/licence",schemaPath:"#/properties/licence/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"};
+}
+if(data.licence !== undefined){
+let data11 = data.licence;
+if(data11 && typeof data11 == "object" && !Array.isArray(data11)){
+if(data11.name === undefined){
+const err18 = {instancePath:instancePath+"/licence",schemaPath:"#/properties/licence/required",keyword:"required",params:{missingProperty: "name"},message:"must have required property '"+"name"+"'"};
 if(vErrors === null){
 vErrors = [err18];
 }
@@ -39548,12 +39561,9 @@ vErrors.push(err18);
 }
 errors++;
 }
-}
-if(data10.name !== undefined){
-let data11 = data10.name;
-if(typeof data11 === "string"){
-if(func4(data11) > 2000){
-const err19 = {instancePath:instancePath+"/licence/name",schemaPath:"#/properties/licence/properties/name/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"};
+for(const key2 in data11){
+if(!(((key2 === "name") || (key2 === "spdx")) || (key2 === "url"))){
+const err19 = {instancePath:instancePath+"/licence",schemaPath:"#/properties/licence/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key2},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err19];
 }
@@ -39562,8 +39572,12 @@ vErrors.push(err19);
 }
 errors++;
 }
-if(func4(data11) < 1){
-const err20 = {instancePath:instancePath+"/licence/name",schemaPath:"#/properties/licence/properties/name/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data11.name !== undefined){
+let data12 = data11.name;
+if(typeof data12 === "string"){
+if(func4(data12) > 2000){
+const err20 = {instancePath:instancePath+"/licence/name",schemaPath:"#/properties/licence/properties/name/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"};
 if(vErrors === null){
 vErrors = [err20];
 }
@@ -39572,9 +39586,8 @@ vErrors.push(err20);
 }
 errors++;
 }
-}
-else {
-const err21 = {instancePath:instancePath+"/licence/name",schemaPath:"#/properties/licence/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data12) < 1){
+const err21 = {instancePath:instancePath+"/licence/name",schemaPath:"#/properties/licence/properties/name/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err21];
 }
@@ -39584,11 +39597,8 @@ vErrors.push(err21);
 errors++;
 }
 }
-if(data10.spdx !== undefined){
-let data12 = data10.spdx;
-if(typeof data12 === "string"){
-if(func4(data12) > 2000){
-const err22 = {instancePath:instancePath+"/licence/spdx",schemaPath:"#/properties/licence/properties/spdx/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"};
+else {
+const err22 = {instancePath:instancePath+"/licence/name",schemaPath:"#/properties/licence/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err22];
 }
@@ -39597,8 +39607,12 @@ vErrors.push(err22);
 }
 errors++;
 }
-if(func4(data12) < 1){
-const err23 = {instancePath:instancePath+"/licence/spdx",schemaPath:"#/properties/licence/properties/spdx/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data11.spdx !== undefined){
+let data13 = data11.spdx;
+if(typeof data13 === "string"){
+if(func4(data13) > 2000){
+const err23 = {instancePath:instancePath+"/licence/spdx",schemaPath:"#/properties/licence/properties/spdx/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"};
 if(vErrors === null){
 vErrors = [err23];
 }
@@ -39607,9 +39621,8 @@ vErrors.push(err23);
 }
 errors++;
 }
-}
-else {
-const err24 = {instancePath:instancePath+"/licence/spdx",schemaPath:"#/properties/licence/properties/spdx/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data13) < 1){
+const err24 = {instancePath:instancePath+"/licence/spdx",schemaPath:"#/properties/licence/properties/spdx/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err24];
 }
@@ -39619,11 +39632,8 @@ vErrors.push(err24);
 errors++;
 }
 }
-if(data10.url !== undefined){
-let data13 = data10.url;
-if(typeof data13 === "string"){
-if(func4(data13) > 2000){
-const err25 = {instancePath:instancePath+"/licence/url",schemaPath:"#/properties/licence/properties/url/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"};
+else {
+const err25 = {instancePath:instancePath+"/licence/spdx",schemaPath:"#/properties/licence/properties/spdx/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err25];
 }
@@ -39632,8 +39642,12 @@ vErrors.push(err25);
 }
 errors++;
 }
-if(func4(data13) < 1){
-const err26 = {instancePath:instancePath+"/licence/url",schemaPath:"#/properties/licence/properties/url/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data11.url !== undefined){
+let data14 = data11.url;
+if(typeof data14 === "string"){
+if(func4(data14) > 2000){
+const err26 = {instancePath:instancePath+"/licence/url",schemaPath:"#/properties/licence/properties/url/maxLength",keyword:"maxLength",params:{limit: 2000},message:"must NOT have more than 2000 characters"};
 if(vErrors === null){
 vErrors = [err26];
 }
@@ -39642,9 +39656,8 @@ vErrors.push(err26);
 }
 errors++;
 }
-}
-else {
-const err27 = {instancePath:instancePath+"/licence/url",schemaPath:"#/properties/licence/properties/url/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data14) < 1){
+const err27 = {instancePath:instancePath+"/licence/url",schemaPath:"#/properties/licence/properties/url/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err27];
 }
@@ -39654,9 +39667,8 @@ vErrors.push(err27);
 errors++;
 }
 }
-}
 else {
-const err28 = {instancePath:instancePath+"/licence",schemaPath:"#/properties/licence/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err28 = {instancePath:instancePath+"/licence/url",schemaPath:"#/properties/licence/properties/url/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err28];
 }
@@ -39666,12 +39678,9 @@ vErrors.push(err28);
 errors++;
 }
 }
-if(data.card !== undefined){
-let data14 = data.card;
-if(data14 && typeof data14 == "object" && !Array.isArray(data14)){
-for(const key3 in data14){
-if(!((((key3 === "title") || (key3 === "summary")) || (key3 === "protocol")) || (key3 === "notes"))){
-const err29 = {instancePath:instancePath+"/card",schemaPath:"#/properties/card/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"};
+}
+else {
+const err29 = {instancePath:instancePath+"/licence",schemaPath:"#/properties/licence/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err29];
 }
@@ -39681,11 +39690,12 @@ vErrors.push(err29);
 errors++;
 }
 }
-if(data14.title !== undefined){
-let data15 = data14.title;
-if(typeof data15 === "string"){
-if(func4(data15) > 200){
-const err30 = {instancePath:instancePath+"/card/title",schemaPath:"#/properties/card/properties/title/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"};
+if(data.card !== undefined){
+let data15 = data.card;
+if(data15 && typeof data15 == "object" && !Array.isArray(data15)){
+for(const key3 in data15){
+if(!((((key3 === "title") || (key3 === "summary")) || (key3 === "protocol")) || (key3 === "notes"))){
+const err30 = {instancePath:instancePath+"/card",schemaPath:"#/properties/card/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key3},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err30];
 }
@@ -39694,8 +39704,12 @@ vErrors.push(err30);
 }
 errors++;
 }
-if(func4(data15) < 1){
-const err31 = {instancePath:instancePath+"/card/title",schemaPath:"#/properties/card/properties/title/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data15.title !== undefined){
+let data16 = data15.title;
+if(typeof data16 === "string"){
+if(func4(data16) > 200){
+const err31 = {instancePath:instancePath+"/card/title",schemaPath:"#/properties/card/properties/title/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"};
 if(vErrors === null){
 vErrors = [err31];
 }
@@ -39704,9 +39718,8 @@ vErrors.push(err31);
 }
 errors++;
 }
-}
-else {
-const err32 = {instancePath:instancePath+"/card/title",schemaPath:"#/properties/card/properties/title/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data16) < 1){
+const err32 = {instancePath:instancePath+"/card/title",schemaPath:"#/properties/card/properties/title/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err32];
 }
@@ -39716,11 +39729,8 @@ vErrors.push(err32);
 errors++;
 }
 }
-if(data14.summary !== undefined){
-let data16 = data14.summary;
-if(typeof data16 === "string"){
-if(func4(data16) > 10000){
-const err33 = {instancePath:instancePath+"/card/summary",schemaPath:"#/properties/card/properties/summary/maxLength",keyword:"maxLength",params:{limit: 10000},message:"must NOT have more than 10000 characters"};
+else {
+const err33 = {instancePath:instancePath+"/card/title",schemaPath:"#/properties/card/properties/title/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err33];
 }
@@ -39729,8 +39739,12 @@ vErrors.push(err33);
 }
 errors++;
 }
-if(func4(data16) < 1){
-const err34 = {instancePath:instancePath+"/card/summary",schemaPath:"#/properties/card/properties/summary/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data15.summary !== undefined){
+let data17 = data15.summary;
+if(typeof data17 === "string"){
+if(func4(data17) > 10000){
+const err34 = {instancePath:instancePath+"/card/summary",schemaPath:"#/properties/card/properties/summary/maxLength",keyword:"maxLength",params:{limit: 10000},message:"must NOT have more than 10000 characters"};
 if(vErrors === null){
 vErrors = [err34];
 }
@@ -39739,9 +39753,8 @@ vErrors.push(err34);
 }
 errors++;
 }
-}
-else {
-const err35 = {instancePath:instancePath+"/card/summary",schemaPath:"#/properties/card/properties/summary/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data17) < 1){
+const err35 = {instancePath:instancePath+"/card/summary",schemaPath:"#/properties/card/properties/summary/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err35];
 }
@@ -39751,11 +39764,8 @@ vErrors.push(err35);
 errors++;
 }
 }
-if(data14.protocol !== undefined){
-let data17 = data14.protocol;
-if(typeof data17 === "string"){
-if(func4(data17) > 200000){
-const err36 = {instancePath:instancePath+"/card/protocol",schemaPath:"#/properties/card/properties/protocol/maxLength",keyword:"maxLength",params:{limit: 200000},message:"must NOT have more than 200000 characters"};
+else {
+const err36 = {instancePath:instancePath+"/card/summary",schemaPath:"#/properties/card/properties/summary/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err36];
 }
@@ -39764,8 +39774,12 @@ vErrors.push(err36);
 }
 errors++;
 }
-if(func4(data17) < 1){
-const err37 = {instancePath:instancePath+"/card/protocol",schemaPath:"#/properties/card/properties/protocol/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data15.protocol !== undefined){
+let data18 = data15.protocol;
+if(typeof data18 === "string"){
+if(func4(data18) > 200000){
+const err37 = {instancePath:instancePath+"/card/protocol",schemaPath:"#/properties/card/properties/protocol/maxLength",keyword:"maxLength",params:{limit: 200000},message:"must NOT have more than 200000 characters"};
 if(vErrors === null){
 vErrors = [err37];
 }
@@ -39774,9 +39788,8 @@ vErrors.push(err37);
 }
 errors++;
 }
-}
-else {
-const err38 = {instancePath:instancePath+"/card/protocol",schemaPath:"#/properties/card/properties/protocol/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data18) < 1){
+const err38 = {instancePath:instancePath+"/card/protocol",schemaPath:"#/properties/card/properties/protocol/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err38];
 }
@@ -39786,11 +39799,8 @@ vErrors.push(err38);
 errors++;
 }
 }
-if(data14.notes !== undefined){
-let data18 = data14.notes;
-if(typeof data18 === "string"){
-if(func4(data18) > 200000){
-const err39 = {instancePath:instancePath+"/card/notes",schemaPath:"#/properties/card/properties/notes/maxLength",keyword:"maxLength",params:{limit: 200000},message:"must NOT have more than 200000 characters"};
+else {
+const err39 = {instancePath:instancePath+"/card/protocol",schemaPath:"#/properties/card/properties/protocol/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err39];
 }
@@ -39799,8 +39809,12 @@ vErrors.push(err39);
 }
 errors++;
 }
-if(func4(data18) < 1){
-const err40 = {instancePath:instancePath+"/card/notes",schemaPath:"#/properties/card/properties/notes/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data15.notes !== undefined){
+let data19 = data15.notes;
+if(typeof data19 === "string"){
+if(func4(data19) > 200000){
+const err40 = {instancePath:instancePath+"/card/notes",schemaPath:"#/properties/card/properties/notes/maxLength",keyword:"maxLength",params:{limit: 200000},message:"must NOT have more than 200000 characters"};
 if(vErrors === null){
 vErrors = [err40];
 }
@@ -39809,9 +39823,8 @@ vErrors.push(err40);
 }
 errors++;
 }
-}
-else {
-const err41 = {instancePath:instancePath+"/card/notes",schemaPath:"#/properties/card/properties/notes/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data19) < 1){
+const err41 = {instancePath:instancePath+"/card/notes",schemaPath:"#/properties/card/properties/notes/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err41];
 }
@@ -39821,9 +39834,8 @@ vErrors.push(err41);
 errors++;
 }
 }
-}
 else {
-const err42 = {instancePath:instancePath+"/card",schemaPath:"#/properties/card/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err42 = {instancePath:instancePath+"/card/notes",schemaPath:"#/properties/card/properties/notes/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err42];
 }
@@ -39833,11 +39845,9 @@ vErrors.push(err42);
 errors++;
 }
 }
-if(data.snapshot !== undefined){
-let data19 = data.snapshot;
-if(data19 && typeof data19 == "object" && !Array.isArray(data19)){
-if(data19.id === undefined){
-const err43 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "id"},message:"must have required property '"+"id"+"'"};
+}
+else {
+const err43 = {instancePath:instancePath+"/card",schemaPath:"#/properties/card/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err43];
 }
@@ -39846,8 +39856,12 @@ vErrors.push(err43);
 }
 errors++;
 }
-if(data19.name === undefined){
-const err44 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "name"},message:"must have required property '"+"name"+"'"};
+}
+if(data.snapshot !== undefined){
+let data20 = data.snapshot;
+if(data20 && typeof data20 == "object" && !Array.isArray(data20)){
+if(data20.id === undefined){
+const err44 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "id"},message:"must have required property '"+"id"+"'"};
 if(vErrors === null){
 vErrors = [err44];
 }
@@ -39856,8 +39870,8 @@ vErrors.push(err44);
 }
 errors++;
 }
-if(data19.created === undefined){
-const err45 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "created"},message:"must have required property '"+"created"+"'"};
+if(data20.name === undefined){
+const err45 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "name"},message:"must have required property '"+"name"+"'"};
 if(vErrors === null){
 vErrors = [err45];
 }
@@ -39866,8 +39880,8 @@ vErrors.push(err45);
 }
 errors++;
 }
-if(data19.signer === undefined){
-const err46 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "signer"},message:"must have required property '"+"signer"+"'"};
+if(data20.created === undefined){
+const err46 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "created"},message:"must have required property '"+"created"+"'"};
 if(vErrors === null){
 vErrors = [err46];
 }
@@ -39876,8 +39890,8 @@ vErrors.push(err46);
 }
 errors++;
 }
-if(data19.manifestVersion === undefined){
-const err47 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "manifestVersion"},message:"must have required property '"+"manifestVersion"+"'"};
+if(data20.signer === undefined){
+const err47 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "signer"},message:"must have required property '"+"signer"+"'"};
 if(vErrors === null){
 vErrors = [err47];
 }
@@ -39886,8 +39900,8 @@ vErrors.push(err47);
 }
 errors++;
 }
-if(data19.consensus === undefined){
-const err48 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "consensus"},message:"must have required property '"+"consensus"+"'"};
+if(data20.manifestVersion === undefined){
+const err48 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "manifestVersion"},message:"must have required property '"+"manifestVersion"+"'"};
 if(vErrors === null){
 vErrors = [err48];
 }
@@ -39896,8 +39910,8 @@ vErrors.push(err48);
 }
 errors++;
 }
-if(data19.statementSha256 === undefined){
-const err49 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "statementSha256"},message:"must have required property '"+"statementSha256"+"'"};
+if(data20.consensus === undefined){
+const err49 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "consensus"},message:"must have required property '"+"consensus"+"'"};
 if(vErrors === null){
 vErrors = [err49];
 }
@@ -39906,9 +39920,8 @@ vErrors.push(err49);
 }
 errors++;
 }
-for(const key4 in data19){
-if(!(((((((key4 === "id") || (key4 === "name")) || (key4 === "created")) || (key4 === "signer")) || (key4 === "manifestVersion")) || (key4 === "consensus")) || (key4 === "statementSha256"))){
-const err50 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"};
+if(data20.statementSha256 === undefined){
+const err50 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/required",keyword:"required",params:{missingProperty: "statementSha256"},message:"must have required property '"+"statementSha256"+"'"};
 if(vErrors === null){
 vErrors = [err50];
 }
@@ -39917,18 +39930,9 @@ vErrors.push(err50);
 }
 errors++;
 }
-}
-if(data19.id !== undefined){
-if(!(validate288(data19.id, {instancePath:instancePath+"/snapshot/id",parentData:data19,parentDataProperty:"id",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
-errors = vErrors.length;
-}
-}
-if(data19.name !== undefined){
-let data21 = data19.name;
-if(typeof data21 === "string"){
-if(func4(data21) > 200){
-const err51 = {instancePath:instancePath+"/snapshot/name",schemaPath:"#/properties/snapshot/properties/name/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"};
+for(const key4 in data20){
+if(!(((((((key4 === "id") || (key4 === "name")) || (key4 === "created")) || (key4 === "signer")) || (key4 === "manifestVersion")) || (key4 === "consensus")) || (key4 === "statementSha256"))){
+const err51 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err51];
 }
@@ -39937,8 +39941,18 @@ vErrors.push(err51);
 }
 errors++;
 }
-if(func4(data21) < 1){
-const err52 = {instancePath:instancePath+"/snapshot/name",schemaPath:"#/properties/snapshot/properties/name/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+if(data20.id !== undefined){
+if(!(validate288(data20.id, {instancePath:instancePath+"/snapshot/id",parentData:data20,parentDataProperty:"id",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
+errors = vErrors.length;
+}
+}
+if(data20.name !== undefined){
+let data22 = data20.name;
+if(typeof data22 === "string"){
+if(func4(data22) > 200){
+const err52 = {instancePath:instancePath+"/snapshot/name",schemaPath:"#/properties/snapshot/properties/name/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"};
 if(vErrors === null){
 vErrors = [err52];
 }
@@ -39947,9 +39961,8 @@ vErrors.push(err52);
 }
 errors++;
 }
-}
-else {
-const err53 = {instancePath:instancePath+"/snapshot/name",schemaPath:"#/properties/snapshot/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data22) < 1){
+const err53 = {instancePath:instancePath+"/snapshot/name",schemaPath:"#/properties/snapshot/properties/name/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err53];
 }
@@ -39959,22 +39972,8 @@ vErrors.push(err53);
 errors++;
 }
 }
-if(data19.created !== undefined){
-if(!(validate289(data19.created, {instancePath:instancePath+"/snapshot/created",parentData:data19,parentDataProperty:"created",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate289.errors : vErrors.concat(validate289.errors);
-errors = vErrors.length;
-}
-}
-if(data19.signer !== undefined){
-if(!(validate288(data19.signer, {instancePath:instancePath+"/snapshot/signer",parentData:data19,parentDataProperty:"signer",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
-errors = vErrors.length;
-}
-}
-if(data19.manifestVersion !== undefined){
-let data24 = data19.manifestVersion;
-if(!(((typeof data24 == "number") && (!(data24 % 1) && !isNaN(data24))) && (isFinite(data24)))){
-const err54 = {instancePath:instancePath+"/snapshot/manifestVersion",schemaPath:"#/properties/snapshot/properties/manifestVersion/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+else {
+const err54 = {instancePath:instancePath+"/snapshot/name",schemaPath:"#/properties/snapshot/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err54];
 }
@@ -39983,9 +39982,23 @@ vErrors.push(err54);
 }
 errors++;
 }
-if((typeof data24 == "number") && (isFinite(data24))){
-if(data24 < 1 || isNaN(data24)){
-const err55 = {instancePath:instancePath+"/snapshot/manifestVersion",schemaPath:"#/properties/snapshot/properties/manifestVersion/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"};
+}
+if(data20.created !== undefined){
+if(!(validate289(data20.created, {instancePath:instancePath+"/snapshot/created",parentData:data20,parentDataProperty:"created",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate289.errors : vErrors.concat(validate289.errors);
+errors = vErrors.length;
+}
+}
+if(data20.signer !== undefined){
+if(!(validate288(data20.signer, {instancePath:instancePath+"/snapshot/signer",parentData:data20,parentDataProperty:"signer",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
+errors = vErrors.length;
+}
+}
+if(data20.manifestVersion !== undefined){
+let data25 = data20.manifestVersion;
+if(!(((typeof data25 == "number") && (!(data25 % 1) && !isNaN(data25))) && (isFinite(data25)))){
+const err55 = {instancePath:instancePath+"/snapshot/manifestVersion",schemaPath:"#/properties/snapshot/properties/manifestVersion/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err55];
 }
@@ -39994,11 +40007,9 @@ vErrors.push(err55);
 }
 errors++;
 }
-}
-}
-if(data19.consensus !== undefined){
-if(typeof data19.consensus !== "boolean"){
-const err56 = {instancePath:instancePath+"/snapshot/consensus",schemaPath:"#/properties/snapshot/properties/consensus/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
+if((typeof data25 == "number") && (isFinite(data25))){
+if(data25 < 1 || isNaN(data25)){
+const err56 = {instancePath:instancePath+"/snapshot/manifestVersion",schemaPath:"#/properties/snapshot/properties/manifestVersion/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"};
 if(vErrors === null){
 vErrors = [err56];
 }
@@ -40008,11 +40019,10 @@ vErrors.push(err56);
 errors++;
 }
 }
-if(data19.statementSha256 !== undefined){
-let data26 = data19.statementSha256;
-if(typeof data26 === "string"){
-if(!pattern53.test(data26)){
-const err57 = {instancePath:instancePath+"/snapshot/statementSha256",schemaPath:"#/properties/snapshot/properties/statementSha256/pattern",keyword:"pattern",params:{pattern: "^[0-9a-f]{64}$"},message:"must match pattern \""+"^[0-9a-f]{64}$"+"\""};
+}
+if(data20.consensus !== undefined){
+if(typeof data20.consensus !== "boolean"){
+const err57 = {instancePath:instancePath+"/snapshot/consensus",schemaPath:"#/properties/snapshot/properties/consensus/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
 if(vErrors === null){
 vErrors = [err57];
 }
@@ -40022,8 +40032,11 @@ vErrors.push(err57);
 errors++;
 }
 }
-else {
-const err58 = {instancePath:instancePath+"/snapshot/statementSha256",schemaPath:"#/properties/snapshot/properties/statementSha256/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(data20.statementSha256 !== undefined){
+let data27 = data20.statementSha256;
+if(typeof data27 === "string"){
+if(!pattern53.test(data27)){
+const err58 = {instancePath:instancePath+"/snapshot/statementSha256",schemaPath:"#/properties/snapshot/properties/statementSha256/pattern",keyword:"pattern",params:{pattern: "^[0-9a-f]{64}$"},message:"must match pattern \""+"^[0-9a-f]{64}$"+"\""};
 if(vErrors === null){
 vErrors = [err58];
 }
@@ -40033,9 +40046,8 @@ vErrors.push(err58);
 errors++;
 }
 }
-}
 else {
-const err59 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err59 = {instancePath:instancePath+"/snapshot/statementSha256",schemaPath:"#/properties/snapshot/properties/statementSha256/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err59];
 }
@@ -40045,11 +40057,9 @@ vErrors.push(err59);
 errors++;
 }
 }
-if(data.texts !== undefined){
-let data27 = data.texts;
-if(data27 && typeof data27 == "object" && !Array.isArray(data27)){
-if(Object.keys(data27).length > 20000){
-const err60 = {instancePath:instancePath+"/texts",schemaPath:"#/properties/texts/maxProperties",keyword:"maxProperties",params:{limit: 20000},message:"must NOT have more than 20000 properties"};
+}
+else {
+const err60 = {instancePath:instancePath+"/snapshot",schemaPath:"#/properties/snapshot/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err60];
 }
@@ -40058,15 +40068,12 @@ vErrors.push(err60);
 }
 errors++;
 }
-for(const key5 in data27){
-const _errs54 = errors;
-if(!(validate288(key5, {instancePath:instancePath+"/texts",parentData:data27,parentDataProperty:"texts",rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
-errors = vErrors.length;
 }
-var valid16 = _errs54 === errors;
-if(!valid16){
-const err61 = {instancePath:instancePath+"/texts",schemaPath:"#/properties/texts/propertyNames",keyword:"propertyNames",params:{propertyName: key5},message:"property name must be valid"};
+if(data.texts !== undefined){
+let data28 = data.texts;
+if(data28 && typeof data28 == "object" && !Array.isArray(data28)){
+if(Object.keys(data28).length > 20000){
+const err61 = {instancePath:instancePath+"/texts",schemaPath:"#/properties/texts/maxProperties",keyword:"maxProperties",params:{limit: 20000},message:"must NOT have more than 20000 properties"};
 if(vErrors === null){
 vErrors = [err61];
 }
@@ -40075,12 +40082,15 @@ vErrors.push(err61);
 }
 errors++;
 }
+for(const key5 in data28){
+const _errs56 = errors;
+if(!(validate288(key5, {instancePath:instancePath+"/texts",parentData:data28,parentDataProperty:"texts",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate288.errors : vErrors.concat(validate288.errors);
+errors = vErrors.length;
 }
-for(const key6 in data27){
-let data28 = data27[key6];
-if(typeof data28 === "string"){
-if(func4(data28) > 20000){
-const err62 = {instancePath:instancePath+"/texts/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/texts/additionalProperties/maxLength",keyword:"maxLength",params:{limit: 20000},message:"must NOT have more than 20000 characters"};
+var valid16 = _errs56 === errors;
+if(!valid16){
+const err62 = {instancePath:instancePath+"/texts",schemaPath:"#/properties/texts/propertyNames",keyword:"propertyNames",params:{propertyName: key5},message:"property name must be valid"};
 if(vErrors === null){
 vErrors = [err62];
 }
@@ -40089,8 +40099,12 @@ vErrors.push(err62);
 }
 errors++;
 }
-if(func4(data28) < 1){
-const err63 = {instancePath:instancePath+"/texts/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/texts/additionalProperties/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
+}
+for(const key6 in data28){
+let data29 = data28[key6];
+if(typeof data29 === "string"){
+if(func4(data29) > 20000){
+const err63 = {instancePath:instancePath+"/texts/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/texts/additionalProperties/maxLength",keyword:"maxLength",params:{limit: 20000},message:"must NOT have more than 20000 characters"};
 if(vErrors === null){
 vErrors = [err63];
 }
@@ -40099,9 +40113,8 @@ vErrors.push(err63);
 }
 errors++;
 }
-}
-else {
-const err64 = {instancePath:instancePath+"/texts/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/texts/additionalProperties/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(func4(data29) < 1){
+const err64 = {instancePath:instancePath+"/texts/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/texts/additionalProperties/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"};
 if(vErrors === null){
 vErrors = [err64];
 }
@@ -40111,9 +40124,8 @@ vErrors.push(err64);
 errors++;
 }
 }
-}
 else {
-const err65 = {instancePath:instancePath+"/texts",schemaPath:"#/properties/texts/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err65 = {instancePath:instancePath+"/texts/" + key6.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/texts/additionalProperties/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err65];
 }
@@ -40125,12 +40137,24 @@ errors++;
 }
 }
 else {
-const err66 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err66 = {instancePath:instancePath+"/texts",schemaPath:"#/properties/texts/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err66];
 }
 else {
 vErrors.push(err66);
+}
+errors++;
+}
+}
+}
+else {
+const err67 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err67];
+}
+else {
+vErrors.push(err67);
 }
 errors++;
 }

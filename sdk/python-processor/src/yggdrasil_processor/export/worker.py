@@ -73,6 +73,7 @@ from ..labelmap import Geometry, LabelmapError
 from ..payloads import PayloadError, annotation_log_schema, validate_annotation_log
 from ..runner import Runner
 from ..telemetry import error_type, span
+from ..tracks import Keyframe, track_frames
 from ..trust import (
     TrustError,
     check_derivation,
@@ -98,6 +99,14 @@ from .tables import RECORDINGS_SEEN, Column, Spool, Table
 from .zipstream import ZipStream
 
 __all__ = ["DESCRIPTOR", "ExportFailure", "ExportWorker", "WorkerSettings"]
+
+
+def _video_frames(meta: dict[str, Any] | None) -> int | None:
+    """A video asset's frame count, from its metadata (`video.frames`); None for anything
+    else."""
+    video = meta.get("video") if meta else None
+    frames = video.get("frames") if isinstance(video, dict) else None
+    return frames if isinstance(frames, int) and frames > 0 else None
 
 
 def _pixel_grid(meta: dict[str, Any]) -> Geometry | None:
@@ -297,6 +306,9 @@ class _Plan:
     for a mask of a video frame, its `frame` and `reader`)."""
     pixel_grids: dict[str, Geometry] = field(default_factory=dict)
     """The pixel grids of the videos annotations target (their frames' masks lie on them)."""
+    video_frames: dict[str, int] = field(default_factory=dict)
+    """Frame counts of the exported videos, by asset and by series (one video per series): how
+    far tracked shapes are held after their last keyframe (``trackFrames``)."""
     slide_shapes: dict[tuple[str, str, str], Spool] = field(default_factory=dict)
     """Shapes on whole-slide images per task, target and reader, for their GeoJSON (§10)."""
     exporters: list[Exporter] = field(default_factory=list)
@@ -768,6 +780,10 @@ class _Export:
                 plan.asset_paths[asset_id] = self.asset_path(plan, obj, meta)
             if asset_id in plan.targeted_assets:
                 plan.asset_series[asset_id] = str(obj["parent"])
+            frames = _video_frames(meta)
+            if frames is not None:
+                plan.video_frames[asset_id] = frames
+                plan.video_frames.setdefault(str(obj["parent"]), frames)
             if asset_id in plan.targeted_assets and meta is not None:
                 grid = _pixel_grid(meta)
                 if grid is not None:
@@ -962,6 +978,8 @@ class _Export:
         }
         if payload.get("track") is not None:
             record["track"] = payload["track"]
+        if payload.get("outside") is True:
+            record["outside"] = True
         selector = payload.get("selector")
         slide = isinstance(selector, dict) and selector.get("space") == "slide"
         if family.startswith("ygg.geometry.") and slide:
@@ -1540,45 +1558,94 @@ class _Export:
             names = self.option_names(plan, task_id, fields)
         columns = common + answers
 
+        def row_of(record: dict[str, Any], interpolated: bool = False) -> dict[str, Any]:
+            target_kind, target_id = record["target"]
+            row: dict[str, Any] = {
+                "annotation": record["id"],
+                "task": task_id,
+                "manifest_version": int(str(record["task"]).partition("@")[2] or 0),
+                "type": record["type"],
+                "target_kind": target_kind,
+                "target": target_id,
+                **self.ancestry(plan, target_kind, target_id),
+                "reader_kind": record["actor"][0],
+                "reader": record["actor"][1],
+                "consensus": record.get("consensus"),
+                "reading": record.get("reading", 1),
+                "derived_from": record.get("derived_from"),
+                "status": record["status"],
+                "revision": record["revision"],
+                "created": record["created"],
+                "modified": record["modified"],
+                "archived": record.get("archived"),
+            }
+            if geometry:
+                series = row["series"] if target_kind == "series" else None
+                values = {
+                    **tables.geometry_values(
+                        record["body"],
+                        record["selector"],
+                        plan.geometries.get(series) if series else None,
+                        names,
+                        track=record.get("track") or record["id"],
+                        outside=record.get("outside") is True,
+                        interpolated=interpolated,
+                    ),
+                    **tables.measurement_values(record["body"], type_ref),
+                }
+            else:
+                values = tables.answer_values(
+                    None, type_ref, config, record["body"], names, plan.asset_paths
+                )
+            return {**row, **tables.finish_values(values, answers)}
+
         def rows() -> Iterator[dict[str, Any]]:
             for record in spool:
-                target_kind, target_id = record["target"]
-                row: dict[str, Any] = {
-                    "annotation": record["id"],
-                    "task": task_id,
-                    "manifest_version": int(str(record["task"]).partition("@")[2] or 0),
-                    "type": record["type"],
-                    "target_kind": target_kind,
-                    "target": target_id,
-                    **self.ancestry(plan, target_kind, target_id),
-                    "reader_kind": record["actor"][0],
-                    "reader": record["actor"][1],
-                    "consensus": record.get("consensus"),
-                    "reading": record.get("reading", 1),
-                    "derived_from": record.get("derived_from"),
-                    "status": record["status"],
-                    "revision": record["revision"],
-                    "created": record["created"],
-                    "modified": record["modified"],
-                    "archived": record.get("archived"),
-                }
-                if geometry:
-                    series = row["series"] if target_kind == "series" else None
-                    values = {
-                        **tables.geometry_values(
-                            record["body"],
-                            record["selector"],
-                            plan.geometries.get(series) if series else None,
-                            names,
-                            track=record.get("track") or record["id"],
-                        ),
-                        **tables.measurement_values(record["body"], type_ref),
-                    }
-                else:
-                    values = tables.answer_values(
-                        None, type_ref, config, record["body"], names, plan.asset_paths
+                yield row_of(record)
+            if geometry and plan.params.track_frames:
+                yield from interpolated()
+
+        def interpolated() -> Iterator[dict[str, Any]]:
+            # Tracked shapes on the frames between and after their keyframes (§7, volume-v1
+            # §8), track by track, each row the keyframe before it with that frame's shape.
+            groups: dict[tuple[Any, ...], list[Keyframe[dict[str, Any]]]] = {}
+            for record in spool:
+                selector = record.get("selector")
+                if not isinstance(selector, dict) or selector.get("space") != "pixel":
+                    continue
+                frame, shape = selector.get("frame"), selector.get("geometry")
+                if not isinstance(frame, int) or not isinstance(shape, dict):
+                    continue
+                author = (
+                    tuple(record["target"]),
+                    tuple(record["actor"]),
+                    record.get("consensus") is not None,
+                    record.get("reading", 1),
+                )
+                groups.setdefault(author, []).append(
+                    Keyframe(
+                        str(record.get("track") or record["id"]),
+                        frame,
+                        shape,
+                        record,
+                        record.get("outside") is True,
                     )
-                yield {**row, **tables.finish_values(values, answers)}
+                )
+            for (target, *_), keyframes in groups.items():
+                count = plan.video_frames.get(str(target[1]))
+                for shown in track_frames(keyframes, count - 1 if count else None):
+                    record = shown.origin
+                    body = {k: v for k, v in record["body"].items() if k != "measurements"}
+                    moved = {
+                        **record,
+                        "body": body,
+                        "selector": {
+                            **record["selector"],
+                            "frame": shown.frame,
+                            "geometry": shown.geometry,
+                        },
+                    }
+                    yield row_of(moved, interpolated=True)
 
         return Table(f"tables/tasks/{task_id}", columns, rows)
 

@@ -73,6 +73,10 @@ const keyframeMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.keyframe",
   defaultMessage: "Keyframe {label}",
 });
+const outOfViewMessage = defineMessage<{ label: string }>({
+  id: "shapes.undo.outOfView",
+  defaultMessage: "{label} out of view",
+});
 const copyMessage = defineMessage<{ count: number; frame: number }>({
   id: "shapes.undo.copy",
   defaultMessage: "Copy {count, plural, one {# shape} other {# shapes}} of frame {frame}",
@@ -87,7 +91,18 @@ export function trackOf(value: unknown, id: string): string {
   return typeof track === "string" ? track : id;
 }
 
-/** A tracked shape shown between two keyframes, and what a keyframe there takes from it. */
+/**
+ * Whether a shape's payload marks its track out of view from its frame (`outside`, volume-v1
+ * §8): such a keyframe is not drawn, and statistics do not count it.
+ */
+export function outOfView(value: unknown): boolean {
+  return (value as AnnotationPayload | undefined)?.outside === true;
+}
+
+/**
+ * A tracked shape shown between two keyframes or held after one, and what a keyframe there takes
+ * from it.
+ */
 interface ShownTween {
   readonly entry: ShapeTask;
   readonly target: Target;
@@ -205,6 +220,16 @@ export interface WorkspaceShapes {
    * its track, as one undo step; shapes whose track has a keyframe there already are left out.
    */
   copyToFrame(keys: readonly string[], frame: number): void;
+  /**
+   * The reader's tracked shapes shown interpolated or held on the frame on screen, by their
+   * key in the layer: their task and track.
+   */
+  readonly interpolated: ReadonlyMap<string, { readonly taskId: string; readonly track: string }>;
+  /**
+   * Marks the reader's interpolated or held shape `key` out of view from the frame on screen:
+   * a keyframe of its track there with `outside`, one undo step.
+   */
+  outOfView(key: string): void;
 }
 
 type RegionAnswers = ReturnType<AnnotationSession["regionsOf"]>;
@@ -373,6 +398,7 @@ export function useWorkspaceShapes({
         track: trackOf(value, id),
         group: `${entry.task.id}|${shape.target.kind}:${shape.target.id}|${by}`,
         selector,
+        ...(outOfView(value) && { outside: true }),
         item: { shape, entry, value: value as AnnotationPayload },
       });
     };
@@ -382,6 +408,8 @@ export function useWorkspaceShapes({
       const entry = tasks.get(row.task.split("@")[0] ?? "");
       const selector = selectorOf(payload);
       if (!entry || !selector) continue;
+      // A keyframe out of view is no shape on screen.
+      if (outOfView(payload)) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       const measurements = measurementsOf(entry, payload);
       list.push({
@@ -421,7 +449,7 @@ export function useWorkspaceShapes({
         ...(measurements && { measurements }),
         ...(drawing && pending.has(key) && { pending: true }),
       };
-      list.push(shape);
+      if (!outOfView(state.value)) list.push(shape);
       keyframe(shape, entry, state.value, state.id, "own");
     }
     // In opinions mode, a task's several readers' shapes show each in its reader's colour.
@@ -458,11 +486,12 @@ export function useWorkspaceShapes({
         own,
         ...(proposal && { proposal: true }),
       };
-      list.push(shape);
+      if (!outOfView(payload)) list.push(shape);
       keyframe(shape, entry, payload, row.id, isConsensus(row) ? "consensus" : readerKey(row));
     }
     // Between two keyframes of a track, on the frames its task annotates, the shape
-    // interpolated: the reader's own move or reshape it into a keyframe there.
+    // interpolated, or after its last keyframe held there: the reader's own move or reshape it
+    // into a keyframe there, or mark it out of view.
     const tweens = new Map<string, ShownTween>();
     if (keyframes.length > 0) {
       const frame = Number(frameText);
@@ -494,6 +523,14 @@ export function useWorkspaceShapes({
     seriesId,
     player,
   ]);
+
+  const interpolated = useMemo(
+    () =>
+      new Map(
+        [...tweens].map(([key, { entry, track }]) => [key, { taskId: entry.task.id, track }]),
+      ),
+    [tweens],
+  );
 
   // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
   // continued once their task's tool is armed again.
@@ -675,6 +712,7 @@ export function useWorkspaceShapes({
       entry.type.shape.measurements && label !== undefined
         ? bodyWith(entry, label, measurements)
         : value.body;
+    // (The keyframe before a shown tween is in view: no `outside` to carry.)
     addAll(
       [{ entry, target: tween.target, value: { body, selector, track: tween.track } }],
       intl.formatMessage(keyframeMessage, { label: labelInfo(entry, label).name }),
@@ -855,6 +893,29 @@ export function useWorkspaceShapes({
       return true;
     },
     frameOf: (taskId) => frameFor(tasks.get(taskId)),
+    interpolated,
+    outOfView: (key) => {
+      const tween = tweens.get(key);
+      const shown = shapes.find((shape) => shape.key === key);
+      if (!tween || !shown || !drawing) return;
+      const { entry, value } = tween;
+      const label = labelOf(entry, value);
+      addAll(
+        [
+          {
+            entry,
+            target: tween.target,
+            value: {
+              body: value.body,
+              selector: shown.selector,
+              track: tween.track,
+              outside: true,
+            },
+          },
+        ],
+        intl.formatMessage(outOfViewMessage, { label: labelInfo(entry, label).name }),
+      );
+    },
     copyToFrame: (keys, frame) => {
       if (!drawing) return;
       const own = [...slots].filter(([, state]) => state.info.shape !== undefined);
@@ -901,6 +962,7 @@ export function useWorkspaceShapes({
         selector: payload.selector,
         ...(framedSelector(payload.selector) && {
           track: trackOf(payload, proposal.row.id),
+          ...(outOfView(payload) && { outside: true }),
         }),
       };
       const derivedFrom = [proposal.row.id];

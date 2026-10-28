@@ -36,6 +36,7 @@ import { KEYED } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { registry } from "../plugins.ts";
 import {
   asText,
   openedQuery,
@@ -200,6 +201,15 @@ const messages = defineMessages({
       "1 to 30 days from when it is ready; then the link stops and the files are deleted.",
   },
   names: { id: "export.new.names", defaultMessage: "Folder names" },
+  trackFrames: {
+    id: "export.new.trackFrames",
+    defaultMessage: "Tables: tracked shapes on every frame between and after their keyframes",
+  },
+  trackFramesHelp: {
+    id: "export.new.trackFramesHelp",
+    defaultMessage:
+      "Adds a row per video frame a tracked shape is shown on without a keyframe, interpolated or held, marked as such.",
+  },
   namesIds: { id: "export.new.namesIds", defaultMessage: "IDs" },
   namesPseudonyms: { id: "export.new.namesPseudonyms", defaultMessage: "Pseudonym codes" },
   card: { id: "export.new.card", defaultMessage: "Dataset card" },
@@ -886,6 +896,19 @@ export function NewExport({
     : form.formats;
 
   const tasks = useMemo(() => taskInfoOf(manifest), [manifest]);
+  // Shape tasks on videos: their tracks can be written frame by frame.
+  const videoShapes = useMemo(
+    () =>
+      (manifest?.tasks ?? []).some((task) => {
+        const entry = manifest?.modalities.find(({ id }) => id === task.modality);
+        const plugin = entry && registry.modality(entry.plugin);
+        return (
+          task.type.startsWith("ygg.geometry.") &&
+          plugin?.descriptor.coordinateSpaces.includes("media-time") === true
+        );
+      }),
+    [manifest],
+  );
   const snapshots = useQuery(snapshotsQuery(project.id));
   const sealedSnapshots = (snapshots.data ?? []).filter((row) => row.sealed !== null);
   const snapshotRow = form.snapshot
@@ -1282,6 +1305,19 @@ export function NewExport({
               );
             })}
           </CheckboxGroup>
+        )}
+        {videoShapes && formats.some((format) => format.startsWith("tables-")) && (
+          <div className="flex flex-col gap-1" data-guide="export-track-frames">
+            <Checkbox
+              isSelected={form.trackFrames === true}
+              onChange={(trackFrames) => update({ trackFrames })}
+            >
+              {intl.formatMessage(messages.trackFrames)}
+            </Checkbox>
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.trackFramesHelp} />
+            </p>
+          </div>
         )}
         {destinations.length > 0 && (
           <RadioGroup

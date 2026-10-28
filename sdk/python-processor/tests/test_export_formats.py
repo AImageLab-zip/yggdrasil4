@@ -1477,3 +1477,97 @@ def test_asset_level_masks_are_checked_against_the_image_grid() -> None:
     assert _pixel_grid({"dicom": {"rows": 4, "columns": 6, "frames": 3}}) is None
     assert _pixel_grid({"image": {"width": "x", "height": 3}}) is None
     assert _pixel_grid({"kind": "asset"}) is None
+
+
+# --- Tracked shapes on video frames (§7, volume-v1 §8) -------------------------------------------
+
+TRACK_MANIFEST: dict[str, Any] = {
+    "manifestVersion": 3,
+    "tasks": [
+        {
+            "id": "boxes",
+            "name": "Instruments",
+            "type": "ygg.geometry.box@1",
+            "level": "asset",
+            "modality": "endoscopy",
+            "config": {"labels": [label("grasper", "Grasper")]},
+        }
+    ],
+}
+
+
+def test_track_frames_add_interpolated_and_held_rows(tmp_path: Path) -> None:
+    fake = FakeExportApi()
+    fake.current_manifest = TRACK_MANIFEST
+    patient = fake.entity("patient", None, {"pseudonym": "P-1"})
+    study = fake.entity("study", patient["id"], {"label": "baseline"})
+    series = fake.entity("series", study["id"], {"description": "Scope"}, modality="ygg.video@1")
+    video = fake.asset(
+        series["id"],
+        b"mp4 bytes",
+        {
+            "kind": "asset",
+            "format": "mp4",
+            "mediaType": "video/mp4",
+            "video": {"width": 64, "height": 48, "codec": "avc1.64001f", "frames": 10},
+        },
+    )
+    target = {"kind": "asset", "id": video["id"]}
+    objects = [patient, study, series, video]
+
+    def box(frame: int, x: float, track: str | None = None, *, outside: bool = False) -> str:
+        payload: dict[str, Any] = {
+            "body": {
+                "label": "grasper",
+                "measurements": {"scale": "pixels", "area": {"value": 100, "unit": "px2"}},
+            },
+            "selector": {
+                "space": "pixel",
+                "frame": frame,
+                "geometry": {"type": "Box", "min": [x, 0], "max": [x + 10, 10]},
+            },
+        }
+        if track:
+            payload["track"] = track
+        if outside:
+            payload["outside"] = True
+        annotation = fake.annotation("boxes@3", target, payload, type_="ygg.geometry.box@1")
+        objects.append(annotation)
+        return str(annotation["envelope"]["id"])
+
+    # One track from frame 0 to 4, held to 5, out of view from 6; another of one keyframe.
+    first = box(0, 0)
+    box(4, 8, first)
+    box(6, 8, first, outside=True)
+    single = box(2, 30)
+    parameters = {"formats": ["ygg-native", "tables-jsonl"], "trackFrames": True}
+    export = fake.add_export(objects, parameters)
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "ready", fake.exports[export]
+    (data,) = fake.parts[export].values()
+    rows = [json.loads(line) for line in files_of(data)["tables/tasks/boxes.jsonl"].splitlines()]
+    keyframes = [r for r in rows if not r["interpolated"]]
+    assert sorted((r["frame"], r["outside"]) for r in keyframes) == [
+        (0, False),
+        (2, False),
+        (4, False),
+        (6, True),
+    ]
+    added = [r for r in rows if r["interpolated"]]
+    assert [(r["frame"], r["track"], r["coordinates"]) for r in added] == [
+        (1, first, [[2, 0], [12, 10]]),
+        (2, first, [[4, 0], [14, 10]]),
+        (3, first, [[6, 0], [16, 10]]),
+        (5, first, [[8, 0], [18, 10]]),
+    ]
+    # Each added row is the keyframe before it, without its measurements; the single shape and
+    # the frames out of view add none.
+    assert added[0]["annotation"] == first and added[0]["area"] is None
+    assert all(r["track"] != single for r in added)
+
+    # Without the parameter: keyframes only.
+    again = fake.add_export(objects, {"formats": ["ygg-native", "tables-jsonl"]})
+    run_one(fake, tmp_path / "again")
+    (data,) = fake.parts[again].values()
+    rows = [json.loads(line) for line in files_of(data)["tables/tasks/boxes.jsonl"].splitlines()]
+    assert len(rows) == 4 and not any(r["interpolated"] for r in rows)

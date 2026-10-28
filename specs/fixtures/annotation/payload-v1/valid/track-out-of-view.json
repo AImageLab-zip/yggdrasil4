@@ -1,0 +1,10 @@
+{
+  "body": { "label": "instrument" },
+  "selector": {
+    "space": "pixel",
+    "frame": 120,
+    "geometry": { "type": "Box", "min": [10, 20], "max": [60, 80] }
+  },
+  "track": "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77",
+  "outside": true
+}

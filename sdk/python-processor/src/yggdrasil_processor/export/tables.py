@@ -386,6 +386,8 @@ GEOMETRY_COLUMNS = [
     Column("space", "string"),
     Column("frame", "integer"),
     Column("track", "string"),
+    Column("outside", "boolean"),
+    Column("interpolated", "boolean"),
     Column("shape", "string"),
     Column("coordinates", "json"),
     Column("lps", "json"),
@@ -395,7 +397,9 @@ canonical geometry, or pixels of a 2D asset), ``lps`` the same positions in pati
 when the series' geometry is known. A point is ``[x, y(, z)]``, a box ``[min, max]``, a polygon
 its rings, a line its positions, a set of lines its lines, an ellipse or oriented box its centre
 then the end of each axis. ``track`` (since 1.41.0) is the object a shape on a frame follows: its
-payload's ``track``, else its own annotation ID. On a surface mesh (``space`` ``mesh``), a
+payload's ``track``, else its own annotation ID; ``outside`` (since 1.47.0) is true on a keyframe
+marking its track out of view, ``interpolated`` on a row the export added for a frame between or
+after a track's keyframes (parameter ``trackFrames``). On a surface mesh (``space`` ``mesh``), a
 landmark is its ``[x, y, z]`` in the mesh's own coordinates and a region (``VertexSet``) the
 indices of its vertices."""
 
@@ -453,9 +457,12 @@ def geometry_values(
     names: Mapping[str, str],
     *,
     track: str | None = None,
+    outside: bool = False,
+    interpolated: bool = False,
 ) -> dict[str, Any]:
     """A geometry annotation's values: its label and its shape in volume coordinates (§7);
-    on a frame (a ``pixel`` selector naming one), ``track`` too: the object it follows."""
+    on a frame (a ``pixel`` selector naming one), ``track`` too: the object it follows, whether
+    the keyframe marks it out of view and whether the row is one the export interpolated."""
     label = body.get("label") if body else None
     out: dict[str, Any] = {
         "label": label,
@@ -466,7 +473,10 @@ def geometry_values(
     space = selector.get("space")
     shape = selector.get("geometry")
     out["frame"] = selector.get("frame") if space == "pixel" else None
-    out["track"] = track if out["frame"] is not None else None
+    framed = out["frame"] is not None
+    out["track"] = track if framed else None
+    out["outside"] = outside if framed else None
+    out["interpolated"] = interpolated if framed else None
     if not isinstance(shape, Mapping):
         out["space"] = space
         return out

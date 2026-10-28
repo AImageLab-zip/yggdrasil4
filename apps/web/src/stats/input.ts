@@ -141,7 +141,8 @@ export function statsOpinion(
   }
   const config = taskConfig(type, context.config);
   if (type?.shape) {
-    if (!payload?.selector) return undefined;
+    // A keyframe marking its track out of view (volume-v1 §8) is no shape.
+    if (!payload?.selector || payload.outside === true) return undefined;
     const label = type.shape.label(body as never);
     const extent = shapeExtent(type, body, config, payload.selector, () =>
       row.seriesId ? (context.geometryOf?.(row.seriesId) ?? null) : null,

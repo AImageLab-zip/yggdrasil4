@@ -1,0 +1,695 @@
+{
+  "description": "Tracked shapes on video frames (volume-v1.md §8): for each case, the keyframes of one task, target and author, and for each frame what is shown where no keyframe is: the tracks interpolated or held, `from` naming the keyframe before (its frame). Checked by @yggdrasil/viewer-shell and the Python SDK; coordinates to 1e-9.",
+  "cases": [
+    {
+      "name": "a box between two keyframes, held after the last",
+      "keyframes": [
+        {
+          "track": "a",
+          "frame": 10,
+          "geometry": {
+            "type": "Box",
+            "min": [
+              0,
+              0
+            ],
+            "max": [
+              10,
+              10
+            ]
+          }
+        },
+        {
+          "track": "a",
+          "frame": 20,
+          "geometry": {
+            "type": "Box",
+            "min": [
+              10,
+              20
+            ],
+            "max": [
+              30,
+              40
+            ]
+          }
+        }
+      ],
+      "frames": [
+        {
+          "frame": 5,
+          "shown": []
+        },
+        {
+          "frame": 10,
+          "shown": []
+        },
+        {
+          "frame": 12,
+          "shown": [
+            {
+              "track": "a",
+              "from": 10,
+              "geometry": {
+                "type": "Box",
+                "min": [
+                  2,
+                  4
+                ],
+                "max": [
+                  14,
+                  16
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "frame": 15,
+          "shown": [
+            {
+              "track": "a",
+              "from": 10,
+              "geometry": {
+                "type": "Box",
+                "min": [
+                  5,
+                  10
+                ],
+                "max": [
+                  20,
+                  25
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "frame": 20,
+          "shown": []
+        },
+        {
+          "frame": 21,
+          "shown": [
+            {
+              "track": "a",
+              "from": 20,
+              "geometry": {
+                "type": "Box",
+                "min": [
+                  10,
+                  20
+                ],
+                "max": [
+                  30,
+                  40
+                ]
+              },
+              "held": true
+            }
+          ]
+        },
+        {
+          "frame": 40,
+          "shown": [
+            {
+              "track": "a",
+              "from": 20,
+              "geometry": {
+                "type": "Box",
+                "min": [
+                  10,
+                  20
+                ],
+                "max": [
+                  30,
+                  40
+                ]
+              },
+              "held": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a single keyframe shows on its frame only",
+      "keyframes": [
+        {
+          "track": "a",
+          "frame": 10,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              3,
+              4
+            ]
+          }
+        }
+      ],
+      "frames": [
+        {
+          "frame": 9,
+          "shown": []
+        },
+        {
+          "frame": 10,
+          "shown": []
+        },
+        {
+          "frame": 11,
+          "shown": []
+        }
+      ]
+    },
+    {
+      "name": "out of view from a keyframe, back at a later one",
+      "keyframes": [
+        {
+          "track": "a",
+          "frame": 0,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "track": "a",
+          "frame": 4,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              8,
+              4
+            ]
+          }
+        },
+        {
+          "track": "a",
+          "frame": 8,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              8,
+              4
+            ]
+          },
+          "outside": true
+        },
+        {
+          "track": "a",
+          "frame": 12,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              1,
+              1
+            ]
+          }
+        }
+      ],
+      "frames": [
+        {
+          "frame": 2,
+          "shown": [
+            {
+              "track": "a",
+              "from": 0,
+              "geometry": {
+                "type": "Point",
+                "coordinates": [
+                  4,
+                  2
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "frame": 6,
+          "shown": [
+            {
+              "track": "a",
+              "from": 4,
+              "geometry": {
+                "type": "Point",
+                "coordinates": [
+                  8,
+                  4
+                ]
+              },
+              "held": true
+            }
+          ]
+        },
+        {
+          "frame": 8,
+          "shown": []
+        },
+        {
+          "frame": 10,
+          "shown": []
+        },
+        {
+          "frame": 12,
+          "shown": []
+        },
+        {
+          "frame": 30,
+          "shown": [
+            {
+              "track": "a",
+              "from": 12,
+              "geometry": {
+                "type": "Point",
+                "coordinates": [
+                  1,
+                  1
+                ]
+              },
+              "held": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "held up to a keyframe out of view",
+      "keyframes": [
+        {
+          "track": "a",
+          "frame": 0,
+          "geometry": {
+            "type": "Ellipse",
+            "center": [
+              0,
+              0
+            ],
+            "axes": [
+              [
+                4,
+                0
+              ],
+              [
+                0,
+                2
+              ]
+            ]
+          }
+        },
+        {
+          "track": "a",
+          "frame": 10,
+          "geometry": {
+            "type": "Ellipse",
+            "center": [
+              5,
+              5
+            ],
+            "axes": [
+              [
+                7,
+                5
+              ],
+              [
+                5,
+                6
+              ]
+            ]
+          },
+          "outside": true
+        }
+      ],
+      "frames": [
+        {
+          "frame": 5,
+          "shown": [
+            {
+              "track": "a",
+              "from": 0,
+              "geometry": {
+                "type": "Ellipse",
+                "center": [
+                  0,
+                  0
+                ],
+                "axes": [
+                  [
+                    4,
+                    0
+                  ],
+                  [
+                    0,
+                    2
+                  ]
+                ]
+              },
+              "held": true
+            }
+          ]
+        },
+        {
+          "frame": 10,
+          "shown": []
+        },
+        {
+          "frame": 11,
+          "shown": []
+        }
+      ]
+    },
+    {
+      "name": "a triangle into a square, resampled along the perimeter",
+      "keyframes": [
+        {
+          "track": "p",
+          "frame": 0,
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [
+              [
+                [
+                  0,
+                  0
+                ],
+                [
+                  6,
+                  0
+                ],
+                [
+                  0,
+                  6
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            ]
+          }
+        },
+        {
+          "track": "p",
+          "frame": 4,
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [
+              [
+                [
+                  10,
+                  0
+                ],
+                [
+                  14,
+                  0
+                ],
+                [
+                  14,
+                  4
+                ],
+                [
+                  10,
+                  4
+                ],
+                [
+                  10,
+                  0
+                ]
+              ]
+            ]
+          }
+        }
+      ],
+      "frames": [
+        {
+          "frame": 1,
+          "shown": [
+            {
+              "track": "p",
+              "from": 0,
+              "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                  [
+                    [
+                      2.5,
+                      0
+                    ],
+                    [
+                      7.340990257669732,
+                      0
+                    ],
+                    [
+                      5.75,
+                      3.25
+                    ],
+                    [
+                      2.5,
+                      4.8409902576697315
+                    ],
+                    [
+                      2.5,
+                      0
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "frame": 2,
+          "shown": [
+            {
+              "track": "p",
+              "from": 0,
+              "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                  [
+                    [
+                      5,
+                      0
+                    ],
+                    [
+                      9.560660171779823,
+                      0
+                    ],
+                    [
+                      8.5,
+                      3.5
+                    ],
+                    [
+                      5,
+                      4.560660171779821
+                    ],
+                    [
+                      5,
+                      0
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lines position by position; two tracks apart",
+      "keyframes": [
+        {
+          "track": "l",
+          "frame": 0,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [
+              [
+                0,
+                0
+              ],
+              [
+                2,
+                2
+              ],
+              [
+                4,
+                0
+              ]
+            ]
+          }
+        },
+        {
+          "track": "l",
+          "frame": 10,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [
+              [
+                10,
+                0
+              ],
+              [
+                12,
+                2
+              ],
+              [
+                14,
+                0
+              ]
+            ]
+          }
+        },
+        {
+          "track": "m",
+          "frame": 5,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "track": "m",
+          "frame": 6,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              1,
+              1
+            ]
+          }
+        }
+      ],
+      "frames": [
+        {
+          "frame": 3,
+          "shown": [
+            {
+              "track": "l",
+              "from": 0,
+              "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                  [
+                    3,
+                    0
+                  ],
+                  [
+                    5,
+                    2
+                  ],
+                  [
+                    7,
+                    0
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "frame": 8,
+          "shown": [
+            {
+              "track": "l",
+              "from": 0,
+              "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                  [
+                    8,
+                    0
+                  ],
+                  [
+                    10,
+                    2
+                  ],
+                  [
+                    12,
+                    0
+                  ]
+                ]
+              }
+            },
+            {
+              "track": "m",
+              "from": 6,
+              "geometry": {
+                "type": "Point",
+                "coordinates": [
+                  1,
+                  1
+                ]
+              },
+              "held": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "different shapes are not interpolated",
+      "keyframes": [
+        {
+          "track": "a",
+          "frame": 0,
+          "geometry": {
+            "type": "Point",
+            "coordinates": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "track": "a",
+          "frame": 10,
+          "geometry": {
+            "type": "Box",
+            "min": [
+              0,
+              0
+            ],
+            "max": [
+              10,
+              10
+            ]
+          }
+        }
+      ],
+      "frames": [
+        {
+          "frame": 5,
+          "shown": []
+        },
+        {
+          "frame": 11,
+          "shown": [
+            {
+              "track": "a",
+              "from": 10,
+              "geometry": {
+                "type": "Box",
+                "min": [
+                  0,
+                  0
+                ],
+                "max": [
+                  10,
+                  10
+                ]
+              },
+              "held": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

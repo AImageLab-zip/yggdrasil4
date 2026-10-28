@@ -114,10 +114,16 @@ A volume whose instances fail §3 is not a volume; the others still are.
 
 Added in contracts 1.41.0. A shape on a video frame (a `pixel` selector with `frame` and geometry) MAY name a `track` in its payload (`annotation/payload-v1`): the object it follows through the video. Shapes of one task, on one target, by one author (a reader, a processor or the consensus) that name the same track are that object's **keyframes**; a shape without `track` starts the track named by its own annotation ID, so a later keyframe of it names that ID.
 
-**Interpolation.** On a frame `f` strictly between two consecutive keyframes `a` (frame `fa`) and `b` (frame `fb`) of a track, with no keyframe on `f`, the object lies at `t = (f − fa) / (fb − fa)` between them (frame numbers, not times), shown with `a`'s label:
+**Where a track is shown.** Take a track's keyframes in frame order. A keyframe whose payload has `outside` (since 1.47.0) says the object is out of view from its frame on: it is never drawn, and its selector and body only keep where the object was last shown. On a frame `f` with no keyframe of the track, let `a` (frame `fa`) be the track's last keyframe before `f` and `b` (frame `fb`) its first after `f`:
+
+- no `a`, or `a` out of view: nothing is shown;
+- `b` exists and is not out of view: the object is **interpolated** between them (below), with `a`'s label;
+- otherwise (no `b`, or `b` out of view), when the track has at least two keyframes (since 1.47.0): the object is **held** where `a` shows it, with `a`'s label, until `b` or the end of the video. A track of a single keyframe (any shape drawn on one frame) shows on its frame only.
+
+**Interpolation.** At `t = (f − fa) / (fb − fa)` (frame numbers, not times):
 
 - a `Point`, a `Box` (`min` and `max`), an `Ellipse` or an `OrientedBox` (`center` and `axes`), and a `LineString` or `MultiLineString` with the same number of lines and positions: each position `p = pa + t · (pb − pa)`;
 - a `Polygon` without holes: vertex by vertex when both outer rings have as many positions; else each ring is resampled to `n = max(len(a), len(b)) − 1` points equally spaced along its perimeter starting at its first vertex, then interpolated point by point and closed;
 - anything else (different shape types, polygons with holes, lines of different lengths): nothing is shown.
 
-Nothing is stored for the frames between keyframes, and nothing is shown before a track's first keyframe or after its last. Clients show the interpolated shape only on frames the task annotates (its `frameRate`); a reader who moves or reshapes it there stores a new keyframe of the track.
+Nothing is stored for the frames between or after keyframes, and nothing is shown before a track's first keyframe. Clients show the interpolated or held shape only on frames the task annotates (its `frameRate`); a reader who moves or reshapes it there stores a new keyframe of the track, and one who marks it out of view there stores a keyframe with `outside`, on that frame's position of the object. Shared test cases: `vectors/tracks-v1.json` (keyframes, a frame, and what is shown there).
