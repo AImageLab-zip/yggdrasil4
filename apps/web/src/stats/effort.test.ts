@@ -90,12 +90,12 @@ describe("annotation effort", () => {
     const first = visits.find((v) => v.reader === "ann" && v.item.patient === P1);
     expect(first?.activeMs).toBe(60_000);
     expect(first?.tasks).toEqual({
-      mask: { edits: 0, strokes: 2, added: 150, removed: 20, assists: 1 },
-      grade: { edits: 1, strokes: 0, added: 0, removed: 0, assists: 0 },
+      mask: { edits: 0, strokes: 2, added: 150, removed: 20, assists: 1, targets: [] },
+      grade: { edits: 1, strokes: 0, added: 0, removed: 0, assists: 0, targets: [] },
     });
     const second = visits.find((v) => v.reader === "ann" && v.item.patient === P2);
     expect(second?.tasks).toEqual({
-      grade: { edits: 2, strokes: 0, added: 0, removed: 0, assists: 0 },
+      grade: { edits: 2, strokes: 0, added: 0, removed: 0, assists: 0, targets: [] },
     });
     expect(visits.find((v) => v.session === S2)?.tasks).toEqual({});
   });
@@ -129,5 +129,67 @@ describe("annotation effort", () => {
     const day = Date.UTC(2026, 9, 2);
     expect(effortStats(visits, { from: day }, context).visits).toBe(0);
     expect(effortStats(visits, { modality: "ct" }, context).visits).toBe(0);
+  });
+});
+
+describe("annotation effort of asset-level tasks with randomised AI help", () => {
+  const I1 = "01900000-0000-7000-8000-0000000000b1";
+  const I2 = "01900000-0000-7000-8000-0000000000b2";
+  const I3 = "01900000-0000-7000-8000-0000000000b3";
+  const edit = (minute: number, image: string) =>
+    ({
+      at: at(minute),
+      type: "edit",
+      item: { patient: P1, series: S1 },
+      task: "lesion",
+      target: { kind: "asset", id: image },
+      action: "add",
+    }) satisfies AnnotationLogEvent;
+  const summary = (minute: number, activeMs: number) =>
+    ({
+      at: at(minute),
+      type: "summary",
+      item: { patient: P1, series: S1 },
+      activeMs,
+      counts: {},
+    }) satisfies AnnotationLogEvent;
+  // Three visits of the series: images with help, without, and both.
+  const visits = visitsOf([
+    batch("ann", S1, 0, [
+      edit(1, I1),
+      edit(1, I1),
+      summary(2, 10_000),
+      edit(3, I2),
+      summary(4, 30_000),
+      edit(5, I1),
+      edit(5, I2),
+      summary(6, 50_000),
+    ]),
+  ]);
+  const context = {
+    siteOf: () => "mo",
+    modalityOf: () => undefined,
+    levels: new Map([["lesion", "asset" as const]]),
+    arms: [
+      {
+        task: "lesion",
+        targets: [
+          { target: I1, offered: true },
+          { target: I2, offered: false },
+          { target: I3, offered: true },
+        ],
+      },
+    ],
+  };
+
+  it("names the images each visit worked on", () => {
+    expect(visits.map((v) => v.tasks.lesion?.targets)).toEqual([[I1], [I2], [I1, I2]]);
+  });
+
+  it("counts a visit in the arm of its images, in neither across both", () => {
+    expect(effortStats(visits, {}, context).arms).toEqual([
+      { task: "lesion", offered: true, visits: 1, median: 10_000 },
+      { task: "lesion", offered: false, visits: 1, median: 30_000 },
+    ]);
   });
 });

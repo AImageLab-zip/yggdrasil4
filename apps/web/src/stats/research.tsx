@@ -19,6 +19,11 @@ import type { HumanAiTask } from "./humanAi.ts";
 
 const messages = defineMessages({
   effort: { id: "stats.effort", defaultMessage: "Annotation effort" },
+  effortOwn: { id: "stats.effort.own", defaultMessage: "Your annotation effort" },
+  effortOwnNote: {
+    id: "stats.effort.ownNote",
+    defaultMessage: "Yours only: no one else's effort is shown to you.",
+  },
   effortNote: {
     id: "stats.effort.note",
     defaultMessage:
@@ -152,7 +157,13 @@ export function EffortSection({
   log,
   taskName,
   readerName,
-}: Names & { readonly stats: EffortStats; readonly log: LogData }) {
+  own = false,
+}: Names & {
+  readonly stats: EffortStats;
+  readonly log: LogData;
+  /** The member's own effort only (they do not export). */
+  readonly own?: boolean;
+}) {
   const intl = useIntl();
   const n = (value: number) => intl.formatNumber(value);
   const helpName = (offered: boolean) =>
@@ -160,10 +171,15 @@ export function EffortSection({
   return (
     <section className="flex flex-col gap-4" data-guide="stats-effort">
       <h2 className="text-lg font-semibold">
-        <FormattedMessage {...messages.effort} />
+        <FormattedMessage {...(own ? messages.effortOwn : messages.effort)} />
       </h2>
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.effortNote} />{" "}
+        {own && (
+          <>
+            <FormattedMessage {...messages.effortOwnNote} />{" "}
+          </>
+        )}
         {intl.formatMessage(sessionsMessage, {
           sessions: stats.sessions,
           discarded: stats.discarded,

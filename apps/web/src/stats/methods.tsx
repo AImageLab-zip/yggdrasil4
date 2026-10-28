@@ -69,6 +69,16 @@ export interface MethodsFacts {
     readonly readers: number;
     /** Median active time per item visit, milliseconds. */
     readonly median: number;
+    /** Per task worked on (a full log): the dataset card's table. */
+    readonly tasks?: readonly {
+      readonly name: string;
+      readonly visits: number;
+      readonly readers: number;
+      /** Median active time per item visit, milliseconds. */
+      readonly median: number | null;
+      readonly edits: number;
+      readonly strokes: number;
+    }[];
   };
 }
 
@@ -128,6 +138,12 @@ const text = defineMessages({
   cardByModality: { id: "stats.card.byModality", defaultMessage: "Series by modality" },
   cardByScanner: { id: "stats.card.byScanner", defaultMessage: "Series by scanner" },
   cardNoFigure: { id: "stats.card.noFigure", defaultMessage: "Not measured" },
+  cardEffort: { id: "stats.card.effort", defaultMessage: "Annotation effort" },
+  cardVisits: { id: "stats.card.visits", defaultMessage: "Item visits" },
+  cardAnnotators: { id: "stats.card.annotators", defaultMessage: "Annotators" },
+  cardMedianVisit: { id: "stats.card.medianVisit", defaultMessage: "Median active time per visit" },
+  cardEdits: { id: "stats.card.edits", defaultMessage: "Edits" },
+  cardStrokes: { id: "stats.card.strokes", defaultMessage: "Mask strokes" },
 });
 
 const sourceCurrent = defineMessage<{ date: string }>({
@@ -435,6 +451,36 @@ export function datasetCard(intl: IntlShape, facts: MethodsFacts, now: number): 
             intl.formatNumber(figure.items),
           ]
         : [entry.name, intl.formatMessage(text.cardNoFigure), "", "", ""];
+      lines.push(`| ${cells.map(md).join(" | ")} |`);
+    }
+  }
+  const effortTasks = facts.effort?.tasks ?? [];
+  if (facts.effort && effortTasks.length > 0) {
+    lines.push(
+      "",
+      `## ${intl.formatMessage(text.cardEffort)}`,
+      "",
+      `| ${[
+        text.cardTask,
+        text.cardVisits,
+        text.cardAnnotators,
+        text.cardMedianVisit,
+        text.cardEdits,
+        text.cardStrokes,
+      ]
+        .map((m) => intl.formatMessage(m))
+        .join(" | ")} |`,
+      "| --- | ---: | ---: | ---: | ---: | ---: |",
+    );
+    for (const row of effortTasks) {
+      const cells = [
+        row.name,
+        intl.formatNumber(row.visits),
+        intl.formatNumber(row.readers),
+        row.median === null ? "" : durationText(intl, row.median),
+        intl.formatNumber(row.edits),
+        intl.formatNumber(row.strokes),
+      ];
       lines.push(`| ${cells.map(md).join(" | ")} |`);
     }
   }

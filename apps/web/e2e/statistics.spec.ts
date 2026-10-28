@@ -10,12 +10,20 @@
  * figures as they stand change while the snapshot's, chosen as the page's data, stay as frozen.
  * A third: with known answers and confidence ratings and a process log, the human–AI section
  * measures each reader against the known answers and by confidence, and the annotation effort
- * gives each annotator's visits and active time.
+ * gives each annotator's visits and active time. A fourth: an annotator's real annotation-mode
+ * session gives them their own effort, and only theirs, while the admin's page has everyone's.
  */
 import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
-import { signInWithOtp, uniqueEmail, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  signInWithOtp,
+  uniqueEmail,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -352,4 +360,83 @@ test("known answers, confidence and the process log give the research sections",
   await expect(row).toContainText("2 min");
   await expect(effort.getByRole("grid", { name: "Effort by task" })).toContainText("Grade");
   await expectNoViolations(page);
+});
+
+test("an annotator sees their own effort from a real session, and only theirs", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const { project, sites } = await FreshProject.createActive("stats-own", MANIFEST, ["Modena"]);
+  const site = sites.get("Modena") ?? "";
+  const reader = await Account.create(uniqueEmail("stats-own"));
+  await project.admit(reader, "annotator");
+  const { patient } = await project.createSeries(site, "OWN-001", "ct", "ygg.volume@1");
+  // The admin's own session, sealed as a client seals it: never shown to the annotator.
+  const at = new Date(Date.UTC(2026, 9, 1, 9, 0)).toISOString();
+  await project.logSession(project.admin, [
+    { at, type: "summary", item: { patient }, activeMs: 600_000, counts: { edit: 7 } },
+  ]);
+
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  await signInWithOtp(page, reader.email);
+  await unlockWithDeviceKey(page, reader.device);
+
+  await test.step("the annotator answers in annotation mode and leaves it", async () => {
+    await page.goto(annotating(`/projects/${project.id}/workspace?item=${patient}`));
+    await unlockHere(page);
+    const grade = page.locator('[data-guide="task-grade"]');
+    await expect(grade).toBeVisible({ timeout: 30_000 });
+    await grade.getByText("Low", { exact: true }).click();
+    await expectSynced(page);
+    await page.locator('[data-guide="exit-annotate"]').click();
+    await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
+    // The session's log reaches the server once it ends.
+    await expect
+      .poll(
+        async () => {
+          const { data } = await project.admin.session.api.GET(
+            "/v1/projects/{project_id}/annotation-log",
+            { params: { path: { project_id: project.id } } },
+          );
+          return (data?.batches ?? []).filter((batch) => batch.userId === reader.userId).length;
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+  });
+
+  await test.step("their statistics page shows their effort alone", async () => {
+    await page.goto(`/projects/${project.id}/statistics`);
+    const effort = page.locator('[data-guide="stats-effort"]');
+    await expect(effort).toBeVisible({ timeout: 60_000 });
+    await expect(effort.getByRole("heading", { name: "Your annotation effort" })).toBeVisible();
+    const rows = effort.getByRole("grid", { name: "Effort by annotator" }).getByRole("row");
+    // The header and the annotator's own row: the admin's ten minutes are not there.
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1)).toContainText("You");
+    await expect(effort).not.toContainText("10 min");
+    await expect(effort.getByRole("grid", { name: "Effort by task" })).toContainText("Grade");
+    // Their effort is no project's figure: the methods paragraph leaves it out.
+    await expect(page.locator('[data-guide="stats-methods-text"]')).not.toContainText(
+      "process log",
+    );
+    await expectNoViolations(page);
+  });
+
+  await test.step("the admin's page has everyone's effort", async () => {
+    const admin = await (await page.context().browser()?.newContext())?.newPage();
+    if (!admin) throw new Error("no browser");
+    await signInWithOtp(admin, project.admin.email);
+    await unlockWithDeviceKey(admin, project.admin.device);
+    await admin.goto(`/projects/${project.id}/statistics`);
+    const effort = admin.locator('[data-guide="stats-effort"]');
+    await expect(effort).toBeVisible({ timeout: 60_000 });
+    await expect(effort.getByRole("heading", { name: "Annotation effort" })).toBeVisible();
+    const byAnnotator = effort.getByRole("grid", { name: "Effort by annotator" });
+    await expect(byAnnotator.getByRole("row")).toHaveCount(3);
+    await expect(byAnnotator.getByRole("row", { name: new RegExp(reader.email) })).toBeVisible();
+    await admin.context().close();
+  });
 });

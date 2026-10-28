@@ -4,8 +4,10 @@
  * (`GET …/annotation-log/batches`), opened in the crypto worker and checked against the schema,
  * then reduced to one record per item visit (its `summary`: active time and counts by event; with a
  * `full` log, what was done to each task). The figures are computed from those records, on the
- * page, under its filters. Nothing leaves the browser; the decrypted log lives in page memory
- * (the query cache, cleared on Lock) like the annotations.
+ * page, under its filters. Members who annotate but do not export read the batches of their own
+ * sessions only (`GET …/annotation-log/mine`), for their own effort: the server never gives anyone
+ * else's. Nothing leaves the browser; the decrypted log lives in page memory (the query cache,
+ * cleared on Lock) like the annotations.
  */
 import { queryOptions } from "@tanstack/react-query";
 import { median } from "@yggdrasil/plugin-api";
@@ -40,6 +42,8 @@ export interface TaskWork {
   readonly removed: number;
   /** AI tool requests. */
   readonly assists: number;
+  /** The targets the edits and strokes were on (asset-level tasks: the images of the item). */
+  readonly targets: readonly string[];
 }
 
 /** One item visit of one member's session, from its summary. */
@@ -108,13 +112,25 @@ export function visitsOf(batches: readonly LogBatchRead[]): EffortVisit[] {
           tasks = new Map();
           open.set(key, tasks);
         }
-        const was = tasks.get(task) ?? { edits: 0, strokes: 0, added: 0, removed: 0, assists: 0 };
+        const was = tasks.get(task) ?? {
+          edits: 0,
+          strokes: 0,
+          added: 0,
+          removed: 0,
+          assists: 0,
+          targets: [],
+        };
+        const target = event.target?.id;
         tasks.set(task, {
           edits: was.edits + (event.type === "edit" ? (event.count ?? 1) : 0),
           strokes: was.strokes + (event.type === "stroke" ? 1 : 0),
           added: was.added + (event.added ?? 0),
           removed: was.removed + (event.removed ?? 0),
           assists: was.assists + (event.type === "assist" ? 1 : 0),
+          targets:
+            target === undefined || was.targets.includes(target)
+              ? was.targets
+              : [...was.targets, target],
         });
       }
     }
@@ -122,17 +138,21 @@ export function visitsOf(batches: readonly LogBatchRead[]): EffortVisit[] {
   return out;
 }
 
-/** Reads and opens every batch of the project's process log. */
-export async function loadLog(projectId: string): Promise<LogData> {
+/**
+ * Reads and opens every batch of the project's process log, or (`own`) of the caller's own
+ * sessions.
+ */
+export async function loadLog(projectId: string, own = false): Promise<LogData> {
   const read: LogBatchRead[] = [];
   let batches = 0;
   let failed = 0;
   let after: string | null = null;
   do {
+    const params = { path: { project_id: projectId }, query: { ...(after && { after }) } };
     const page: Schemas["LogBatchesSealedPage"] = unwrap(
-      await api.GET("/v1/projects/{project_id}/annotation-log/batches", {
-        params: { path: { project_id: projectId }, query: { ...(after && { after }) } },
-      }),
+      own
+        ? await api.GET("/v1/projects/{project_id}/annotation-log/mine", { params })
+        : await api.GET("/v1/projects/{project_id}/annotation-log/batches", { params }),
     );
     for (const batch of page.batches) {
       batches += 1;
@@ -174,6 +194,17 @@ export const projectLogQuery = (projectId: string) =>
     queryFn: async ({ client }): Promise<LogData> => {
       await client.ensureQueryData(projectKeysQuery(projectId));
       return loadLog(projectId);
+    },
+    staleTime: 60_000,
+  });
+
+/** The caller's own sessions' process log as item visits (members who annotate). */
+export const ownLogQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "annotation-log", "mine"],
+    queryFn: async ({ client }): Promise<LogData> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      return loadLog(projectId, true);
     },
     staleTime: 60_000,
   });
@@ -323,16 +354,25 @@ export function effortStats(
       [false, []],
     ]);
     for (const visit of shown) {
-      if (!(design.task in visit.tasks)) continue;
-      const target =
-        level === "patient"
-          ? visit.item.patient
-          : level === "study"
-            ? visit.item.study
-            : level === "series"
-              ? visit.item.series
-              : undefined;
-      const offered = target === undefined ? undefined : offeredOn.get(target);
+      const work = visit.tasks[design.task];
+      if (!work) continue;
+      let offered: boolean | undefined;
+      if (level === "asset") {
+        // The images the visit worked on (a full log names them), all in one arm; a visit across
+        // both arms counts in neither.
+        const arms = new Set(work.targets.map((target) => offeredOn.get(target)));
+        offered = arms.size === 1 ? [...arms][0] : undefined;
+      } else {
+        const target =
+          level === "patient"
+            ? visit.item.patient
+            : level === "study"
+              ? visit.item.study
+              : level === "series"
+                ? visit.item.series
+                : undefined;
+        offered = target === undefined ? undefined : offeredOn.get(target);
+      }
       if (offered !== undefined) times.get(offered)?.push(visit.activeMs);
     }
     for (const offered of [true, false]) {

@@ -11,7 +11,8 @@ refuses batches. Batches of a deleted session stay, as the session's row does (f
 Admins who export **list** the project's batches (`GET`) to grant their keys to an export worker,
 which writes them as `annotation_log.jsonl` (specs/export/native-v1.md §12), and **read** them
 with their ciphertext (`GET …/annotation-log/batches`) for the statistics page's annotation effort,
-which their browser computes after decrypting them.
+which their browser computes after decrypting them. Members who annotate read **their own**
+batches the same way (`GET …/annotation-log/mine`), for their own effort; never anyone else's.
 """
 
 import uuid
@@ -45,6 +46,7 @@ CIPHERTEXT_PAGE = 100
 MAX_SEQ = 2**32 - 1
 
 Exporter = Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT)]
+Annotator = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE)]
 
 
 class LogBatchIn(ApiModel):
@@ -149,14 +151,21 @@ async def store_log_batch(
 
 
 async def _page(
-    db: Session, access: ProjectAccess, after: uuid.UUID | None, limit: int
+    db: Session,
+    access: ProjectAccess,
+    after: uuid.UUID | None,
+    limit: int,
+    user_id: uuid.UUID | None = None,
 ) -> tuple[list[tuple[AnnotationLogBatch, AnnotationSession]], uuid.UUID | None]:
-    """A page of the project's batches with their sessions, in ID order, and the next cursor."""
+    """A page of the project's batches (with `user_id`, of that member's sessions only) with
+    their sessions, in ID order, and the next cursor."""
     query = (
         select(AnnotationLogBatch, AnnotationSession)
         .join(AnnotationSession, AnnotationSession.id == AnnotationLogBatch.session_id)
         .where(AnnotationLogBatch.project_id == access.project.id)
     )
+    if user_id is not None:
+        query = query.where(AnnotationSession.user_id == user_id)
     if after is not None:
         query = query.where(AnnotationLogBatch.id > after)
     found = (await db.execute(query.order_by(AnnotationLogBatch.id).limit(limit + 1))).all()
@@ -188,6 +197,27 @@ async def read_log_batches(
     an admin who exports to decrypt (the statistics page's annotation effort). The server never
     reads them."""
     rows, following = await _page(db, access, after, limit)
+    return _sealed(rows, following)
+
+
+@router.get("/annotation-log/mine")
+async def read_my_log_batches(
+    access: Annotator,
+    auth: CurrentAuth,
+    db: Session,
+    after: Annotated[uuid.UUID | None, Query(description="`next` of the previous page.")] = None,
+    limit: Annotated[int, Query(ge=1, le=CIPHERTEXT_PAGE)] = CIPHERTEXT_PAGE,
+) -> LogBatchesSealedPage:
+    """The batches of the caller's own annotation sessions in ID order with their ciphertext,
+    for their browser to decrypt (the statistics page's annotation effort, theirs alone); never
+    another member's."""
+    rows, following = await _page(db, access, after, limit, auth.user.id)
+    return _sealed(rows, following)
+
+
+def _sealed(
+    rows: list[tuple[AnnotationLogBatch, AnnotationSession]], following: uuid.UUID | None
+) -> LogBatchesSealedPage:
     return LogBatchesSealedPage(
         batches=[
             LogBatchSealed(**_out(batch, session).model_dump(), ciphertext=batch.ciphertext)

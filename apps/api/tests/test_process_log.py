@@ -91,6 +91,37 @@ async def test_members_store_their_sessions_batches(lab: Lab) -> None:  # noqa: 
     assert too_many.status_code == 422
 
 
+async def test_members_read_their_own_batches_only(lab: Lab) -> None:  # noqa: F811
+    mine = await _start(lab, lab.annotator.http)
+    theirs = await _start(lab, lab.other.http)
+    own = [_batch(), _batch()]
+    for seq, batch in enumerate(own):
+        stored = await lab.annotator.http.put(_log(lab, mine, seq), json=batch)
+        assert stored.status_code == 201, stored.text
+    other = _batch()
+    stored = await lab.other.http.put(_log(lab, theirs, 0), json=other)
+    assert stored.status_code == 201, stored.text
+
+    # Each member reads their own sessions' batches, with their ciphertext, and nobody else's.
+    page = await lab.annotator.http.get(f"{lab.url}/annotation-log/mine", params={"limit": 1})
+    assert page.status_code == 200, page.text
+    rest = await lab.annotator.http.get(
+        f"{lab.url}/annotation-log/mine", params={"after": page.json()["next"]}
+    )
+    assert rest.json()["next"] is None
+    read = page.json()["batches"] + rest.json()["batches"]
+    assert [(b["id"], b["ciphertext"]) for b in read] == [
+        (b["id"], b["ciphertext"]) for b in sorted(own, key=lambda b: b["id"])
+    ]
+    assert {b["userId"] for b in read} == {str(lab.annotator.id)}
+    others = await lab.other.http.get(f"{lab.url}/annotation-log/mine")
+    assert [b["id"] for b in others.json()["batches"]] == [other["id"]]
+    # An admin's own: none here (they read everyone's through the batches route).
+    admin = await lab.admin.get(f"{lab.url}/annotation-log/mine")
+    assert admin.status_code == 200, admin.text
+    assert admin.json()["batches"] == []
+
+
 async def test_a_project_without_a_log_refuses_batches(lab: Lab) -> None:  # noqa: F811
     document = json.loads(manifest_text(3, TASKS))
     document["settings"] = {"processLog": "off"}

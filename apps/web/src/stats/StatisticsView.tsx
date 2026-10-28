@@ -61,7 +61,7 @@ import type {
   TaskKind,
   TaskStats,
 } from "./compute.ts";
-import { effortStats, projectLogQuery } from "./effort.ts";
+import { effortStats, ownLogQuery, projectLogQuery } from "./effort.ts";
 import {
   correctionPlace,
   finalCorrections,
@@ -444,18 +444,26 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
         : undefined,
     [base, masks, maskExtents, arms],
   );
-  // The process log, for admins who export: the annotation effort.
-  const log = useQuery({ ...projectLogQuery(project.id), enabled: canSnapshot });
+  // The process log: the annotation effort, everyone's for admins who export, else a member's
+  // own (the server gives them their sessions' batches only; the page keeps their visits only).
+  const ownEffort = !canSnapshot && permissions.includes("annotations.write");
+  const projectLog = useQuery({ ...projectLogQuery(project.id), enabled: canSnapshot });
+  const ownLog = useQuery({ ...ownLogQuery(project.id), enabled: ownEffort });
+  const log = ownEffort ? ownLog : projectLog;
   const effort = useMemo(() => {
     if (!log.data || log.data.visits.length === 0) return undefined;
     const data = index.data;
-    return effortStats(log.data.visits, filters, {
+    const visits = ownEffort
+      ? log.data.visits.filter((visit) => visit.reader === userId)
+      : log.data.visits;
+    if (visits.length === 0) return undefined;
+    return effortStats(visits, filters, {
       siteOf: (patient) => data?.patients.get(patient)?.siteId,
       modalityOf: (series) => data?.series.get(series)?.modality,
       levels: new Map(manifest.tasks.map((task) => [task.id, task.level])),
       arms,
     });
-  }, [log.data, index.data, filters, manifest, arms]);
+  }, [log.data, ownEffort, userId, index.data, filters, manifest, arms]);
 
   // One worker for the page's life.
   const worker = useRef<StatsWorker | null>(null);
@@ -744,12 +752,22 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       categoryName,
       measureName: (measure) => intl.formatMessage(measureNames[measure]),
       figureText: (figure) => formatFigure(intl, figure),
+      // The project's effort: never a member's own alone.
       ...(effort &&
+        !ownEffort &&
         effort.median !== null && {
           effort: {
             visits: effort.visits,
             readers: effort.readers.length,
             median: effort.median,
+            tasks: effort.tasks.map((t) => ({
+              name: taskName(t.task),
+              visits: t.visits,
+              readers: t.readers,
+              median: t.median,
+              edits: t.edits,
+              strokes: t.strokes,
+            })),
           },
         }),
     };
@@ -1080,6 +1098,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
               log={log.data}
               taskName={taskName}
               readerName={readerName}
+              own={ownEffort}
             />
           )}
           <HumanAiSection

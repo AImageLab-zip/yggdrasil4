@@ -20993,6 +20993,91 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/annotation-log/mine": {
+      "get": {
+        "description": "The batches of the caller's own annotation sessions in ID order with their ciphertext,\nfor their browser to decrypt (the statistics page's annotation effort, theirs alone); never\nanother member's.",
+        "operationId": "annotations_read_my_log_batches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogBatchesSealedPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Read My Log Batches",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/annotation-sessions": {
       "get": {
         "description": "An item's history: the sessions whose revisions touched the annotations on it, or that\ndeleted one (of the patient, and of the study and series named; without one, none of that\nlevel), newest first, with what each changed. Members who annotate see their own sessions;\nadmins and viewers everyone's. Only the annotations the caller may see count (site,\nindependence).",
