@@ -23,6 +23,7 @@ import type {
   ManifestSettings,
 } from "@yggdrasil/specs";
 import { validate } from "@yggdrasil/specs";
+import { usePopOutWindow } from "@yggdrasil/viewer-shell";
 import { useEffect, useState } from "react";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import { errorCode } from "../crypto/data.ts";
@@ -716,14 +717,18 @@ export function useProcessLog({
         : undefined,
     );
   }, [log, patient, study, series, reading]);
+  // Work done in the pop-out window (the viewer's events bubble to its window) counts too, and
+  // the page counts as shown while the window, always on top, is open.
+  const away = usePopOutWindow();
   useEffect(() => {
     if (!annotating) return;
     const input = () => log.input();
     const down = () => log.input("pointerdown");
     const up = () => log.input("pointerup");
+    const shown = () => document.visibilityState === "visible" || away !== null;
     const visibility = () => {
-      log.tick(0, document.visibilityState === "visible");
-      if (document.visibilityState === "hidden") void log.flush();
+      log.tick(0, shown());
+      if (!shown()) void log.flush();
     };
     const camera = (event: Event) => {
       const detail = (event as CustomEvent<ViewerDetail>).detail;
@@ -734,30 +739,32 @@ export function useProcessLog({
       log.navigate("window", (event as CustomEvent<ViewerDetail>).detail?.viewportId);
     const image = (event: Event) =>
       log.navigate("slice", (event as CustomEvent<ViewerDetail>).detail?.viewportId);
-    for (const name of INPUT_EVENTS) window.addEventListener(name, input, { passive: true });
-    window.addEventListener("pointerdown", down, { passive: true, capture: true });
-    window.addEventListener("pointerup", up, { passive: true, capture: true });
-    window.addEventListener(CAMERA, camera, { capture: true });
-    window.addEventListener(VOI, voi, { capture: true });
-    window.addEventListener(STACK_IMAGE, image, { capture: true });
+    const windows = away ? [window, away] : [window];
+    for (const target of windows) {
+      for (const name of INPUT_EVENTS) target.addEventListener(name, input, { passive: true });
+      target.addEventListener("pointerdown", down, { passive: true, capture: true });
+      target.addEventListener("pointerup", up, { passive: true, capture: true });
+      target.addEventListener(CAMERA, camera, { capture: true });
+      target.addEventListener(VOI, voi, { capture: true });
+      target.addEventListener(STACK_IMAGE, image, { capture: true });
+    }
     document.addEventListener("visibilitychange", visibility);
-    const tick = setInterval(
-      () => log.tick(TICK_MS, document.visibilityState === "visible"),
-      TICK_MS,
-    );
+    const tick = setInterval(() => log.tick(TICK_MS, shown()), TICK_MS);
     const flush = setInterval(() => void log.flush(), FLUSH_MS);
     return () => {
-      for (const name of INPUT_EVENTS) window.removeEventListener(name, input);
-      window.removeEventListener("pointerdown", down, { capture: true });
-      window.removeEventListener("pointerup", up, { capture: true });
-      window.removeEventListener(CAMERA, camera, { capture: true });
-      window.removeEventListener(VOI, voi, { capture: true });
-      window.removeEventListener(STACK_IMAGE, image, { capture: true });
+      for (const target of windows) {
+        for (const name of INPUT_EVENTS) target.removeEventListener(name, input);
+        target.removeEventListener("pointerdown", down, { capture: true });
+        target.removeEventListener("pointerup", up, { capture: true });
+        target.removeEventListener(CAMERA, camera, { capture: true });
+        target.removeEventListener(VOI, voi, { capture: true });
+        target.removeEventListener(STACK_IMAGE, image, { capture: true });
+      }
       document.removeEventListener("visibilitychange", visibility);
       clearInterval(tick);
       clearInterval(flush);
     };
-  }, [log, annotating]);
+  }, [log, annotating, away]);
   return log;
 }
 

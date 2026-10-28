@@ -267,7 +267,8 @@ class MeshView {
 
   resize(width: number, height: number) {
     this.size = { width: Math.max(1, width), height: Math.max(1, height) };
-    const ratio = globalThis.devicePixelRatio || 1;
+    // The window that shows it: the page's, or the pop-out window's (another screen, maybe).
+    const ratio = this.glWindow.getCanvas()?.ownerDocument.defaultView?.devicePixelRatio || 1;
     this.glWindow.setSize(
       Math.max(1, Math.floor(this.size.width * ratio)),
       Math.max(1, Math.floor(this.size.height * ratio)),

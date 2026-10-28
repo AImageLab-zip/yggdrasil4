@@ -525,6 +525,7 @@ describe("pop-out window", () => {
   test("hidden where the browser has no Document Picture-in-Picture", () => {
     renderShell(<Shell />);
     expect(zone("pop-out")).toBeNull();
+    expect(zone("pop-out-viewer")).toBeNull();
   });
 
   test("moves the task panel and tools without remounting them, and comes back", async () => {
@@ -569,5 +570,50 @@ describe("pop-out window", () => {
     expect(screen.getByRole("button", { name: "Count 1" })).toBeDefined();
     expect(screen.getByRole("toolbar", { name: "Viewer tools" })).toBeDefined();
     style.remove();
+  });
+
+  test("moves the viewer and tools like a picture-in-picture, keeping its state", async () => {
+    const win = fakePictureInPicture();
+    renderShell(<Shell taskPanel={<p>No tasks.</p>} />);
+    await userEvent.click(screen.getByRole("button", { name: "Point" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pop out the viewer" }));
+    const pip = within(win.document.body);
+    // The viewer kept its state; the page keeps the task panel and says where the viewer is.
+    expect(pip.getByText("mpr viewer of s1: 1 points")).toBeDefined();
+    expect(pip.getByRole("toolbar", { name: "Viewer tools" })).toBeDefined();
+    expect(pip.getByRole("main", { name: "Viewer" })).toBeDefined();
+    expect(win.document.title).toBe("Viewer");
+    expect(screen.queryByText(/mpr viewer of s1/)).toBeNull();
+    expect(zone("workspace-task-panel")?.hidden).toBe(false);
+    expect(zone("viewer-away")?.textContent).toContain("The viewer is in the pop-out window.");
+    // One window at a time: the task panel's pop-out is not offered meanwhile.
+    expect(pip.queryByRole("button", { name: "Pop out the task panel and tools" })).toBeNull();
+    // React's handlers inside the viewer still work in the window (a portal zone).
+    await userEvent.click(pip.getByRole("button", { name: "Point" }));
+    expect(pip.getByText("mpr viewer of s1: 2 points")).toBeDefined();
+
+    // A drag the viewer's tools follow on the page's document: the window's events reach it.
+    const moves = vi.fn();
+    document.addEventListener("mousemove", moves);
+    win.document.body.dispatchEvent(
+      new (win as Window & typeof globalThis).MouseEvent("mousemove", {
+        bubbles: true,
+        clientX: 12,
+        clientY: 34,
+      }),
+    );
+    document.removeEventListener("mousemove", moves);
+    expect(moves).toHaveBeenCalledOnce();
+    expect(moves.mock.calls[0]?.[0]).toMatchObject({ clientX: 12, clientY: 34 });
+
+    // The page's button brings it back, with its state.
+    await userEvent.click(
+      within(zone("viewer-away") as HTMLElement).getByRole("button", {
+        name: "Put the viewer back",
+      }),
+    );
+    expect(screen.getByText("mpr viewer of s1: 2 points")).toBeDefined();
+    expect(win.document.body.textContent).toBe("");
+    expect(zone("viewer-away")).toBeNull();
   });
 });

@@ -88,6 +88,7 @@ const RESIZE_TRIES = 60;
 function stale(element: HTMLElement): boolean {
   const canvas = element.querySelector("canvas");
   if (!canvas || canvas.clientWidth === 0 || canvas.clientHeight === 0) return false;
+  // Cornerstone sizes its canvases with the page's ratio, even in the pop-out window.
   const ratio = window.devicePixelRatio || 1;
   return (
     canvas.width !== Math.round(canvas.clientWidth * ratio) ||

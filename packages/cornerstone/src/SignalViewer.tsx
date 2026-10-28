@@ -534,7 +534,8 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
   useEffect(() => {
     const element = canvas.current;
     if (!element || width === 0 || height === 0) return;
-    const ratio = window.devicePixelRatio || 1;
+    // The window that shows it: the page's, or the pop-out window's (another screen, maybe).
+    const ratio = element.ownerDocument.defaultView?.devicePixelRatio || 1;
     element.width = Math.round(width * ratio);
     element.height = Math.round(height * ratio);
     const context = element.getContext("2d");

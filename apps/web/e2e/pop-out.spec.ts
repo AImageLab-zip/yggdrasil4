@@ -9,6 +9,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   accountMenu,
   annotate,
+  clickClosing,
   signInWithOtp,
   unlockAgain,
   unlockHere,
@@ -86,9 +87,7 @@ test("the task panel and tools pop out, autosave there, and come back", async ({
   await page.keyboard.press("Escape");
 
   // The button travels with the tools: in the window, it puts them back.
-  const closed = pip.waitForEvent("close");
-  await popOutButton(pip).click();
-  await closed;
+  await clickClosing(pip, popOutButton(pip));
   await expect(field(page)).toHaveValue("typed in the pop-out");
   await expect(popOutButton(page)).toBeVisible();
 

@@ -314,6 +314,19 @@ export async function unlockWithDeviceKey(page: Page, key: DeviceKey): Promise<v
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 }
 
+/**
+ * Clicks `button` in a pop-out window that the press closes, and waits until it has closed. The
+ * window may close before the browser acknowledges the click: that error is the expected outcome,
+ * not a failure.
+ */
+export async function clickClosing(window: Page, button: Locator): Promise<void> {
+  const closed = window.waitForEvent("close");
+  await button.click().catch((error: unknown) => {
+    if (!window.isClosed()) throw error;
+  });
+  await closed;
+}
+
 /** After a manual lock, unlocks again with this browser's device key. */
 export async function unlockAgain(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Unlock with this device" }).click();

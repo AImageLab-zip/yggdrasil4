@@ -1,20 +1,35 @@
 /**
- * The viewer pop-out spike (docs/spikes/viewer-pop-out.md): can the viewer, with its Cornerstone
- * viewports, move into a Document Picture-in-Picture window as the task panel and the tools do
- * (`packages/viewer-shell/src/popout.tsx`)?
+ * The viewer pop-out (spec §12): Pop out the viewer moves the viewer and the tool palette to a
+ * Document Picture-in-Picture window, like a video's picture-in-picture, while the page keeps the
+ * worklist and the task panel. The page's one Cornerstone engine keeps drawing there, sizes
+ * follow the window, and drags work (the window's document-level events are forwarded to the
+ * page's). The slide, mesh, signal and video viewers work there too. The viewer comes back on the
+ * page's button, or when the window closes.
  *
- * The app has no such button: the test moves the viewer's DOM node into a window it opens itself
- * (a pressed button, for the user activation the API needs), the way the shell moves a zone, and
- * records what still works there. Each finding the spike document cites is one assertion here,
- * so a Cornerstone or Chromium upgrade that changes one fails this test.
+ * Every wait is on a condition (a size followed, a colour drawn, an attribute changed), never on a
+ * fixed delay: under load a render or a resize can take several frames.
  */
+
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { deidentifyMesh } from "../../../packages/deid/src/mesh/index.ts";
 import {
+  deidentifyEdf,
+  edfChannels,
+  readEdfHeader,
+} from "../../../packages/deid/src/signal/index.ts";
+import { deidentifySlide } from "../../../packages/deid/src/slide/index.ts";
+import { deidentifyMp4 } from "../../../packages/deid/src/video/index.ts";
+import {
+  eegEdf,
   ORIENTATION_PNG,
   orientationPhantom,
   orientationPng,
+  sphereMesh,
+  sphereStl,
 } from "../../../scripts/seed/synthetic.ts";
+import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
@@ -37,40 +52,131 @@ const MANIFEST = JSON.stringify({
       deid: { profile: "ps3.15-basic" },
       layout: "mpr",
     },
+    {
+      id: "he",
+      plugin: "ygg.slide@1",
+      name: "H&E",
+      formats: ["tiff"],
+      deid: { profile: "strip-metadata" },
+    },
+    {
+      id: "scan",
+      plugin: "ygg.mesh@1",
+      name: "Scan",
+      formats: ["stl"],
+      deid: { profile: "strip-metadata" },
+    },
+    {
+      id: "eeg",
+      plugin: "ygg.signal@1",
+      name: "EEG",
+      formats: ["edf"],
+      deid: { profile: "strip-metadata" },
+    },
+    {
+      id: "lap",
+      plugin: "ygg.video@1",
+      name: "Laparoscopy",
+      formats: ["mp4"],
+      deid: { profile: "strip-metadata" },
+    },
   ],
   structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
   tasks: [],
 });
 
+/** A repository file, in a buffer of its own (the readers view the whole of `buffer`). */
+const fixture = (path: string) =>
+  new Uint8Array(readFileSync(new URL(`../../../${path}`, import.meta.url)));
+
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS }, viewport: { width: 1440, height: 900 } });
 
 let project: FreshProject;
-let photo = "";
-let volume = "";
+const series = { photo: "", volume: "", slide: "", mesh: "", signal: "", video: "" };
 
 test.beforeAll(async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const created = await FreshProject.createActive("viewer-pop-out", MANIFEST, ["Modena"]);
   project = created.project;
   const site = created.sites.get("Modena") ?? "";
-  ({ series: photo } = await project.createSeries(site, "VPO-001", "photo", "ygg.image2d@1"));
+  const add = async (
+    pseudonym: string,
+    modality: string,
+    plugin: string,
+    bytes: Uint8Array,
+    meta: { kind: "asset"; format: string; mediaType: string; [structure: string]: unknown },
+  ) => {
+    const { series: id } = await project.createSeries(site, pseudonym, modality, plugin);
+    await project.uploadAsset(id, bytes, meta);
+    return id;
+  };
   const { width, height } = ORIENTATION_PNG;
-  await project.uploadAsset(photo, orientationPng(), {
+  series.photo = await add("VPO-001", "photo", "ygg.image2d@1", orientationPng(), {
     kind: "asset",
     format: "png",
     mediaType: "image/png",
     image: { width, height },
   });
-  ({ series: volume } = await project.createSeries(site, "VPO-002", "mr", "ygg.volume@1"));
-  await project.uploadAsset(volume, gzipSync(orientationPhantom("sform-las")), {
+  series.volume = await add(
+    "VPO-002",
+    "mr",
+    "ygg.volume@1",
+    gzipSync(orientationPhantom("sform-las")),
+    { kind: "asset", format: "nifti", mediaType: "application/gzip" },
+  );
+  // The other formats as the ingest stores them: de-identified, with the structure it reads.
+  const slide = await deidentifySlide(fixture("packages/deid/tests/slide/slide.svs"));
+  series.slide = await add("VPO-003", "he", "ygg.slide@1", slide.bytes, {
     kind: "asset",
-    format: "nifti",
-    mediaType: "application/gzip",
+    format: "tiff",
+    mediaType: "image/tiff",
+    slide: slide.slide,
+  });
+  const mesh = deidentifyMesh(sphereStl(), "stl");
+  series.mesh = await add("VPO-004", "scan", "ygg.mesh@1", mesh.bytes, {
+    kind: "asset",
+    format: "stl",
+    mediaType: "model/stl",
+    mesh: mesh.mesh,
+  });
+  const edf = deidentifyEdf(eegEdf("VPO-005"));
+  const header = readEdfHeader(edf.bytes);
+  series.signal = await add("VPO-005", "eeg", "ygg.signal@1", edf.bytes, {
+    kind: "asset",
+    format: "edf",
+    mediaType: "application/octet-stream",
+    signal: {
+      container: header.kind,
+      duration: header.records * header.recordDuration,
+      channels: edfChannels(header),
+    },
+  });
+  const video = await deidentifyMp4(fixture("packages/deid/tests/video/frames.mp4"));
+  const { codec, samples, duration } = video.track;
+  series.video = await add("VPO-006", "lap", "ygg.video@1", video.bytes, {
+    kind: "asset",
+    format: "mp4",
+    mediaType: "video/mp4",
+    video: {
+      width: video.track.width,
+      height: video.track.height,
+      codec,
+      frames: samples.length,
+      duration,
+      frameRate: samples.length / duration,
+    },
   });
 });
 
-async function open(page: Page, series: string, guide: string): Promise<void> {
-  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+async function signIn(page: Page): Promise<void> {
+  await page.addInitScript(enableViewerHooks);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+}
+
+/** Opens `item` in the workspace and waits until its viewer (`guide`) is ready. */
+async function open(page: Page, item: string, guide: string): Promise<void> {
+  await page.goto(`/projects/${project.id}/workspace?item=${item}`);
   await unlockHere(page);
   await expect(page.locator(`[data-guide="${guide}"]`).first()).toHaveAttribute(
     "data-state",
@@ -79,52 +185,48 @@ async function open(page: Page, series: string, guide: string): Promise<void> {
   );
 }
 
-/**
- * Adds a button that opens a Document Picture-in-Picture window, copies the page's stylesheets
- * into it and moves the viewer's node (the box the viewers fill) there; pressed again (in the
- * window), it puts the node back where it was. Returns the window's page.
- */
+/** Presses Pop out the viewer and returns the window it opened. */
 async function popOutViewer(page: Page): Promise<Page> {
-  await page.evaluate(() => {
-    const viewer = document.querySelector('[data-guide="workspace-viewer"]');
-    const node = viewer?.lastElementChild;
-    if (!(node instanceof HTMLElement)) throw new Error("no viewer node");
-    const home = { parent: node.parentElement as HTMLElement, next: node.nextSibling };
-    const button = document.createElement("button");
-    button.textContent = "Spike: pop out the viewer";
-    button.dataset.spike = "pop-out";
-    button.style.cssText = "position:fixed;inset-block-start:0;inset-inline-start:0;z-index:99";
-    document.body.append(button);
-    type Pip = { requestWindow(o: object): Promise<Window> };
-    button.addEventListener("click", async () => {
-      const pip = (window as unknown as { documentPictureInPicture: Pip }).documentPictureInPicture;
-      const opened = await pip.requestWindow({ width: 640, height: 480 });
-      for (const style of document.querySelectorAll('style, link[rel="stylesheet"]')) {
-        opened.document.head.append(opened.document.importNode(style, true));
-      }
-      opened.document.documentElement.className = document.documentElement.className;
-      opened.document.body.style.cssText = "margin:0;block-size:100dvh;display:flex";
-      node.style.flex = "1";
-      opened.document.body.append(node);
-      const back = opened.document.createElement("button");
-      back.textContent = "Spike: put the viewer back";
-      back.dataset.spike = "pop-in";
-      back.style.cssText = "position:fixed;inset-block-start:0;inset-inline-end:0;z-index:99";
-      back.addEventListener("click", () => opened.close());
-      opened.document.body.append(back);
-      opened.addEventListener("pagehide", () => {
-        node.style.flex = "";
-        home.parent.insertBefore(node, home.next);
-      });
-    });
-  });
   const opened = page.context().waitForEvent("page");
-  await page.locator('[data-spike="pop-out"]').click();
+  await page.locator('[data-guide="pop-out-viewer"]').click();
   const pip = await opened;
-  await expect(
-    pip.locator('[data-guide="workspace-viewer"], [data-state="ready"]').first(),
-  ).toBeAttached();
+  await expect(pip.locator('[data-guide="pop-out-window"][data-pop-out="viewer"]')).toBeVisible();
+  await expect(page.locator('[data-guide="viewer-away"]')).toBeVisible();
   return pip;
+}
+
+/** Brings the viewer back with the page's button (the page stays open while the window closes). */
+async function bringBack(page: Page, pip: Page): Promise<void> {
+  const closed = pip.waitForEvent("close");
+  await page.locator('[data-guide="viewer-away"]').getByRole("button").click();
+  await closed;
+  await expect(page.locator('[data-guide="viewer-away"]')).toHaveCount(0);
+}
+
+/** The size of `canvas`: drawn (pixels) and displayed (CSS). */
+const canvasSize = (canvas: Locator) =>
+  canvas.evaluate((element: HTMLCanvasElement) => ({
+    width: element.width,
+    height: element.height,
+    clientWidth: element.clientWidth,
+    clientHeight: element.clientHeight,
+  }));
+
+/**
+ * Waits until `canvas`'s drawn size is its displayed one (device pixel ratio 1 in the suite), as
+ * wide as `width`: the viewer followed the size of the window it is in, without stretching.
+ */
+async function expectFollows(canvas: Locator, width: number): Promise<void> {
+  await expect
+    .poll(async () => {
+      const size = await canvasSize(canvas);
+      return (
+        size.clientWidth === width &&
+        size.width === size.clientWidth &&
+        size.height === size.clientHeight
+      );
+    })
+    .toBe(true);
 }
 
 /** The largest difference of a colour channel between `actual` and `expected`. */
@@ -138,34 +240,26 @@ const farthest = (
     ),
   );
 
-/** The size of the first Cornerstone canvas in `target`: drawn (pixels) and displayed (CSS). */
-const canvasSize = (target: Page) =>
-  target
-    .locator("canvas.cornerstone-canvas")
-    .first()
-    .evaluate((canvas: HTMLCanvasElement) => ({
-      width: canvas.width,
-      height: canvas.height,
-      clientWidth: canvas.clientWidth,
-      clientHeight: canvas.clientHeight,
-    }));
+/** A drag with the left button from the centre of `target`, in its window. */
+async function dragAcross(window: Page, target: Locator, by: [number, number]): Promise<void> {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("nothing to drag on");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await window.mouse.move(x, y);
+  await window.mouse.down();
+  await window.mouse.move(x + by[0], y + by[1], { steps: 8 });
+  await window.mouse.up();
+}
 
-/** Whether a canvas's drawn size is its displayed one (device pixel ratio 1 in the suite). */
-const followsItsBox = async (target: Page) => {
-  const size = await canvasSize(target);
-  return size.width === size.clientWidth && size.height === size.clientHeight;
-};
-
-test("the picture's viewport renders in a Picture-in-Picture window and follows its size", async ({
+test("the picture pops out like a video's picture-in-picture, renders there and comes back", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.addInitScript(enableViewerHooks);
-  await signInWithOtp(page, project.admin.email);
-  await unlockWithDeviceKey(page, project.admin.device);
-  await open(page, photo, "stack-viewer");
-  const hook = viewerHook(page, photo);
-  const onPage = await canvasSize(page);
+  await signIn(page);
+  await open(page, series.photo, "stack-viewer");
+  const hook = viewerHook(page, series.photo);
+  const pageCanvas = page.locator("canvas.cornerstone-canvas").first();
+  const { clientWidth: onPage } = await canvasSize(pageCanvas);
   const { width, height } = ORIENTATION_PNG;
   // The red marker, the blue one, the background.
   const pixels: [number, number][] = [
@@ -173,103 +267,163 @@ test("the picture's viewport renders in a Picture-in-Picture window and follows 
     [width - 3, 2],
     [width / 2, height - 3],
   ];
+  const expected = [ORIENTATION_PNG.red, ORIENTATION_PNG.blue, ORIENTATION_PNG.background];
   const seen = async () => {
     const samples = [];
     for (const pixel of pixels) samples.push((await hook.sampleImage(pixel)).rgb);
-    return samples;
+    return farthest(samples, expected);
   };
-  const onPageColours = await seen();
-  const expected = [ORIENTATION_PNG.red, ORIENTATION_PNG.blue, ORIENTATION_PNG.background];
-  expect(farthest(onPageColours, expected)).toBeLessThan(8);
+  await expect.poll(seen).toBeLessThan(8);
 
   const pip = await popOutViewer(page);
+  // The viewer and the tools moved; the page keeps its task panel and worklist.
   await expect(page.locator("canvas.cornerstone-canvas")).toHaveCount(0);
-  // The page's ResizeObserver sees the node in the other document, and the engine resizes the
+  await expect(page.locator('[data-guide="workspace-task-panel"]')).toBeVisible();
+  await expect(page.locator('[data-guide="workspace-worklist"]')).toBeVisible();
+  await expect(pip.locator('[data-guide="viewer-toolbar"]')).toBeVisible();
+  await expectNoViolations(page);
+  // One window at a time: the task panel's pop-out is not offered while the viewer is out.
+  await expect(pip.locator('[data-guide="pop-out"]')).toHaveCount(0);
+  // The page's ResizeObserver sees the node in the window's document, and the engine resizes the
   // viewport to the window: the canvas is not stretched.
-  await expect.poll(() => followsItsBox(pip), { timeout: 5_000 }).toBe(true);
-  const inWindow = await canvasSize(pip);
-  expect(inWindow.clientWidth).toBe(await pip.evaluate(() => window.innerWidth));
+  const inWindow = pip.locator("canvas.cornerstone-canvas").first();
+  await expectFollows(inWindow, await pip.evaluate(() => window.innerWidth));
   // The page's one rendering engine still draws into the canvas, now in the window: the
   // picture's pixels are there, as on the page (the hook reads the canvas the window shows).
-  expect((await hook.sampleImage(pixels[0] ?? [0, 0])).size).toEqual([
-    inWindow.clientWidth,
-    inWindow.clientHeight,
-  ]);
-  expect(farthest(await seen(), expected)).toBeLessThan(8);
+  await expect.poll(seen).toBeLessThan(8);
 
-  // The window closes: the node comes back, and the canvas follows the page's box again.
-  const closed = pip.waitForEvent("close");
-  await pip.locator('[data-spike="pop-in"]').click();
-  await closed;
+  // The page's button brings it back, and the canvas follows the page's box again.
+  await bringBack(page, pip);
   await expect(page.locator("canvas.cornerstone-canvas")).toHaveCount(1);
-  await expect.poll(() => followsItsBox(page), { timeout: 5_000 }).toBe(true);
-  expect((await canvasSize(page)).width).toBe(onPage.width);
+  await expectFollows(pageCanvas, onPage);
+  await expect.poll(seen).toBeLessThan(8);
+
+  // Closing the window does too.
+  const again = await popOutViewer(page);
+  await again.close();
+  await expect(page.locator('[data-guide="viewer-away"]')).toHaveCount(0);
+  await expectFollows(pageCanvas, onPage);
 });
 
-test("in the window, the wheel moves through slices but Cornerstone's drags stop", async ({
+test("in the window, the wheel moves through slices and drags adjust the window", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await signInWithOtp(page, project.admin.email);
-  await unlockWithDeviceKey(page, project.admin.device);
-  await open(page, volume, "volume-viewer");
+  await signIn(page);
+  await open(page, series.volume, "volume-viewer");
   // The left button adjusts the window (MPR starts on the crosshairs).
   await page.locator('[data-guide="volume-tool-window-level"]').click();
   const pip = await popOutViewer(page);
-  await expect.poll(() => followsItsBox(pip), { timeout: 5_000 }).toBe(true);
+  const canvas = pip.locator("canvas.cornerstone-canvas").first();
+  await expect
+    .poll(async () => {
+      const size = await canvasSize(canvas);
+      return size.width > 0 && size.width === size.clientWidth;
+    })
+    .toBe(true);
   const position = pip.locator('[data-guide="volume-position"]').first();
   const voi = pip.locator('[data-guide="volume-voi"]').first();
-  const canvas = pip.locator("canvas.cornerstone-canvas").first();
+
+  // The wheel listens on the viewport's element, which travelled with the viewer.
+  const before = (await position.textContent()) ?? "";
   const box = await canvas.boundingBox();
   if (!box) throw new Error("no canvas in the window");
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-
-  // The wheel listens on the viewport's element: it works in the window.
-  const before = await position.textContent();
-  await pip.mouse.move(x, y);
+  await pip.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let i = 0; i < 3; i++) await pip.mouse.wheel(0, 100);
-  await expect(position).not.toHaveText(before ?? "");
+  await expect(position).not.toHaveText(before);
 
-  // A left drag (the window/level tool) starts on the element, but Cornerstone follows the drag
-  // with `mousemove` and `mouseup` listeners on the page's `document`: the window's events never
-  // reach them, so the window does not change.
-  const level = await voi.textContent();
-  await pip.mouse.move(x, y);
-  await pip.mouse.down();
-  await pip.mouse.move(x + 80, y + 60, { steps: 8 });
-  await pip.mouse.up();
-  await pip.waitForTimeout(500);
-  await expect(voi).toHaveText(level ?? "");
-
-  // Forwarding the window's `mousemove` and `mouseup` to the page's `document` is enough: the
-  // same drag now changes the window.
-  await page.evaluate(() => {
-    type Pip = { window: Window | null };
-    const pip = (window as unknown as { documentPictureInPicture: Pip }).documentPictureInPicture;
-    for (const type of ["mousemove", "mouseup"]) {
-      pip.window?.document.addEventListener(type, (event) => {
-        document.dispatchEvent(new MouseEvent(type, event as MouseEvent));
-      });
-    }
-  });
-  await pip.mouse.move(x, y);
-  await pip.mouse.down();
-  await pip.mouse.move(x + 80, y + 60, { steps: 8 });
-  await pip.mouse.up();
-  await expect(voi).not.toHaveText(level ?? "");
+  // Cornerstone follows a drag on the page's document: the window's events are forwarded there.
+  const level = (await voi.textContent()) ?? "";
+  await dragAcross(pip, canvas, [80, 60]);
+  await expect(voi).not.toHaveText(level);
 
   // Back on the page, the drag works as before.
-  const closed = pip.waitForEvent("close");
-  await pip.locator('[data-spike="pop-in"]').click();
-  await closed;
-  const home = await page.locator("canvas.cornerstone-canvas").first().boundingBox();
-  if (!home) throw new Error("no canvas on the page");
-  const [hx, hy] = [home.x + home.width / 2, home.y + home.height / 2];
+  await bringBack(page, pip);
   const onPage = page.locator('[data-guide="volume-voi"]').first();
-  const unchanged = await onPage.textContent();
-  await page.mouse.move(hx, hy);
-  await page.mouse.down();
-  await page.mouse.move(hx + 80, hy + 60, { steps: 8 });
-  await page.mouse.up();
-  await expect(onPage).not.toHaveText(unchanged ?? "");
+  const unchanged = (await onPage.textContent()) ?? "";
+  await dragAcross(page, page.locator("canvas.cornerstone-canvas").first(), [-80, -60]);
+  await expect(onPage).not.toHaveText(unchanged);
+});
+
+test("the slide, mesh, signal and video viewers work in the window", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+
+  await test.step("a slide pans with a drag", async () => {
+    await open(page, series.slide, "slide-viewer");
+    const pip = await popOutViewer(page);
+    const canvas = pip.locator('[data-guide="slide-canvas"]');
+    const surface = canvas.locator("canvas");
+    await expectFollows(surface, await pip.evaluate(() => window.innerWidth));
+    await expect
+      .poll(async () => Number(await canvas.getAttribute("data-drawn")))
+      .toBeGreaterThan(0);
+    const cx = await canvas.getAttribute("data-cx");
+    await dragAcross(pip, canvas, [60, 30]);
+    await expect(canvas).not.toHaveAttribute("data-cx", cx ?? "");
+    await bringBack(page, pip);
+  });
+
+  await test.step("a mesh zooms with the wheel and turns with a drag", async () => {
+    await open(page, series.mesh, "mesh-viewer");
+    const pip = await popOutViewer(page);
+    const canvas = pip.locator('[data-guide="mesh-canvas"]');
+    await expectFollows(canvas.locator("canvas"), await pip.evaluate(() => window.innerWidth));
+    const scale = await canvas.getAttribute("data-scale");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("no mesh canvas");
+    await pip.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await pip.mouse.wheel(0, -200);
+    await expect(canvas).not.toHaveAttribute("data-scale", scale ?? "");
+    // A vertex on screen moves as the drag turns the model.
+    const [vertex] = sphereMesh().positions;
+    const vertexOnScreen = () =>
+      page.evaluate(
+        ([id, vertex]) => {
+          const hooks = (globalThis as { __yggViewers?: Record<string, unknown> }).__yggViewers;
+          const hook = hooks?.[id] as
+            | { clientPoint(p: [number, number, number]): [number, number] }
+            | undefined;
+          return hook?.clientPoint(vertex).map(Math.round).join(",") ?? "";
+        },
+        [series.mesh, vertex as [number, number, number]] as const,
+      );
+    const at = await vertexOnScreen();
+    // The first vertex is a pole: a vertical drag moves it.
+    await dragAcross(pip, canvas, [0, 80]);
+    await expect.poll(vertexOnScreen).not.toBe(at);
+    await bringBack(page, pip);
+  });
+
+  await test.step("a signal speeds up with its key and pans with a drag", async () => {
+    await open(page, series.signal, "signal-viewer");
+    const pip = await popOutViewer(page);
+    const canvas = pip.locator('[data-guide="signal-canvas"]');
+    await expectFollows(canvas, await canvas.evaluate((element) => element.clientWidth));
+    // Keys typed in the window reach the viewer's shortcuts: faster, so less fits on screen.
+    await canvas.focus();
+    const speed = await canvas.getAttribute("data-speed");
+    await pip.keyboard.press("]");
+    await pip.keyboard.press("]");
+    await expect(canvas).not.toHaveAttribute("data-speed", speed ?? "");
+    const start = await canvas.getAttribute("data-start");
+    await dragAcross(pip, canvas, [-200, 0]);
+    await expect(canvas).not.toHaveAttribute("data-start", start ?? "");
+    await bringBack(page, pip);
+  });
+
+  await test.step("a video plays and pauses", async () => {
+    await open(page, series.video, "stack-viewer");
+    const pip = await popOutViewer(page);
+    const hook = viewerHook(page, series.video);
+    await expectFollows(
+      pip.locator("canvas.cornerstone-canvas").first(),
+      await pip.evaluate(() => window.innerWidth),
+    );
+    expect(await hook.index()).toBe(0);
+    await pip.locator('[data-guide="video-play"]').click();
+    await expect.poll(() => hook.index()).toBeGreaterThan(3);
+    await pip.locator('[data-guide="video-play"]').click();
+    await bringBack(page, pip);
+  });
 });

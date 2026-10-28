@@ -1121,6 +1121,8 @@ export class FreshProject {
       format: string;
       mediaType: string;
       image?: { width: number; height: number; orientation?: number };
+      /** Another format's structure, as the ingest writes it (`video`, `mesh`, `slide`, …). */
+      [structure: string]: unknown;
     } = {
       kind: "asset",
       format: "png",

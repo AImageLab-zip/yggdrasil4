@@ -214,7 +214,8 @@ class SlideView {
     const size = { width: Math.max(1, box.width), height: Math.max(1, box.height) };
     if (size.width === this.size.width && size.height === this.size.height) return;
     this.size = size;
-    const ratio = window.devicePixelRatio || 1;
+    // The window that shows it: the page's, or the pop-out window's (another screen, maybe).
+    const ratio = this.element.ownerDocument.defaultView?.devicePixelRatio || 1;
     this.canvas.width = Math.round(size.width * ratio);
     this.canvas.height = Math.round(size.height * ratio);
     // Fitted once the element has a size (a hidden zone has none yet).

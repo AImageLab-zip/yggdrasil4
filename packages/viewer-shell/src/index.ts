@@ -54,7 +54,7 @@ export {
 } from "./labelmaps.ts";
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
-export { canPopOut, closePopOut } from "./popout.tsx";
+export { canPopOut, closePopOut, usePopOutWindow } from "./popout.tsx";
 export {
   type DrawingTool,
   geometryOf,

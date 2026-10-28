@@ -363,6 +363,7 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...(annotating ? [] : step("history", [message("workspace.history")])),
     // Shown only where the browser has Document Picture-in-Picture.
     ...step("pop-out", [message("workspace.popOut")]),
+    ...step("pop-out-viewer", [message("workspace.popOutViewer")]),
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),
   ];

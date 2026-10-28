@@ -3,8 +3,9 @@
  * dark canvas and a collapsible task panel. `F` hides everything but the viewer and a floating tool
  * palette; on phones the viewer fills the screen and the panels open as bottom sheets. Annotation
  * mode (Annotate, `Shift+A`; Exit or `Esc` leaves) hides the worklist and the side panels. Pop out
- * moves the task panel and the tool palette to a window of their own (`popout.tsx`). The shell
- * never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
+ * moves the task panel and the tool palette, or the viewer and the tool palette, to a window of
+ * their own (`popout.tsx`). The shell never assumes a rendering library: viewers come from
+ * modality plugins (`ViewerSlot`).
  */
 import { Button, cn, Dialog, IconButton, Sheet } from "@yggdrasil/ui";
 import {
@@ -18,6 +19,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   PenLine,
+  PictureInPicture,
   PictureInPicture2,
   Redo2,
   SquareCheckBig,
@@ -30,7 +32,15 @@ import { CheatSheet } from "./CheatSheet.tsx";
 import { ShellContext, type ShellContextValue, useShell, useShortcut, useUndo } from "./context.ts";
 import { COMPACT_QUERY, matchesNow, NARROW_QUERY, useMediaQuery } from "./media.ts";
 import { PanelHandle, TASKS_WIDTH, usePanelWidth, WORKLIST_WIDTH } from "./panels.tsx";
-import { canPopOut, PopOutWindow, usePopOut, useZoneNode, Zone, ZoneSlot } from "./popout.tsx";
+import {
+  canPopOut,
+  forwardFollowedEvents,
+  PopOutWindow,
+  usePopOut,
+  useZoneNode,
+  Zone,
+  ZoneSlot,
+} from "./popout.tsx";
 import { ShortcutRegistry } from "./shortcuts.ts";
 import { UndoStack } from "./undo.ts";
 
@@ -65,6 +75,12 @@ const messages = defineMessages({
   popOut: { id: "viewerShell.popOut", defaultMessage: "Pop out the task panel and tools" },
   popIn: { id: "viewerShell.popIn", defaultMessage: "Put the task panel and tools back" },
   popOutTitle: { id: "viewerShell.popOutTitle", defaultMessage: "Tasks and tools" },
+  popOutViewer: { id: "viewerShell.popOutViewer", defaultMessage: "Pop out the viewer" },
+  popInViewer: { id: "viewerShell.popInViewer", defaultMessage: "Put the viewer back" },
+  viewerAway: {
+    id: "viewerShell.viewerAway",
+    defaultMessage: "The viewer is in the pop-out window.",
+  },
 });
 
 const undoThis = defineMessage<{ label: string }>({
@@ -224,6 +240,9 @@ function ShellShortcuts({
 
 type SheetId = "worklist" | "tasks";
 
+/** The viewer pop-out window's width in CSS pixels (the browser may cap it). */
+const VIEWER_POP_OUT_WIDTH = 640;
+
 export function WorkspaceShell({
   header,
   notice,
@@ -256,10 +275,20 @@ export function WorkspaceShell({
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [poppable] = useState(canPopOut);
   const popOut = usePopOut();
+  // What went to the pop-out window with the tools: the task panel, or the viewer.
+  const [poppedKind, setPoppedKind] = useState<"tasks" | "viewer">("tasks");
   const popped = popOut.window !== null;
+  const tasksAway = popped && poppedKind === "tasks";
+  const viewerAway = popped && poppedKind === "viewer";
   // The zones that can move to the pop-out window (`display: contents`: the layout is the page's).
   const toolbarNode = useZoneNode("contents");
   const tasksNode = useZoneNode("contents");
+  const viewerNode = useZoneNode("relative min-h-0 flex-1 overflow-hidden");
+  // The viewers' tools follow drags and keys on the page's document: the window's go there too.
+  useEffect(() => {
+    if (!viewerAway || !popOut.window) return;
+    return forwardFollowedEvents(popOut.window.document, document);
+  }, [viewerAway, popOut.window]);
 
   useEffect(() => {
     // Keys typed in the pop-out window reach the shortcuts too.
@@ -395,7 +424,7 @@ export function WorkspaceShell({
               </span>
             </Button>
           )}
-          {popped ? null : compact ? (
+          {tasksAway ? null : compact ? (
             <IconButton
               icon={SquareCheckBig}
               label={intl.formatMessage(messages.tasks)}
@@ -451,11 +480,26 @@ export function WorkspaceShell({
             data-guide="workspace-viewer"
           >
             {!popped && <ZoneSlot node={toolbarNode} className="contents" />}
-            <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
+            {viewerAway ? (
+              <div
+                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-fg-muted"
+                data-guide="viewer-away"
+              >
+                <p role="status">
+                  <FormattedMessage {...messages.viewerAway} />
+                </p>
+                <Button onPress={() => popOut.close()}>
+                  <PictureInPicture aria-hidden />
+                  <FormattedMessage {...messages.popInViewer} />
+                </Button>
+              </div>
+            ) : (
+              <ZoneSlot node={viewerNode} className="contents" />
+            )}
           </Main>
           {!compact && (
             <div
-              hidden={focusMode || !tasksOpen || popped}
+              hidden={focusMode || !tasksOpen || tasksAway}
               className="relative shrink-0"
               style={{ width: tasksWidth }}
               data-guide="task-panel-place"
@@ -463,13 +507,13 @@ export function WorkspaceShell({
               <Aside
                 id={tasksId}
                 aria-label={intl.formatMessage(messages.tasks)}
-                hidden={focusMode || !tasksOpen || popped}
+                hidden={focusMode || !tasksOpen || tasksAway}
                 className="flex h-full flex-col overflow-y-auto border-s border-line bg-surface"
                 data-guide="workspace-task-panel"
               >
-                {!popped && <ZoneSlot node={tasksNode} className="contents" />}
+                {!tasksAway && <ZoneSlot node={tasksNode} className="contents" />}
               </Aside>
-              {tasksOpen && !popped && (
+              {tasksOpen && !tasksAway && (
                 <PanelHandle
                   side="end"
                   label={intl.formatMessage(messages.resizeTasks)}
@@ -527,13 +571,14 @@ export function WorkspaceShell({
               data-guide="exit-focus-mode"
             />
           )}
-          {poppable && !compact && !embedded && (
+          {poppable && !compact && !embedded && !viewerAway && (
             <IconButton
               icon={PictureInPicture2}
               label={intl.formatMessage(popped ? messages.popIn : messages.popOut)}
               onPress={() => {
                 if (popped) popOut.close();
                 else {
+                  setPoppedKind("tasks");
                   void popOut.open(
                     { width: tasksWidth, height: Math.min(window.innerHeight, 900) },
                     intl.formatMessage(messages.popOutTitle),
@@ -543,19 +588,44 @@ export function WorkspaceShell({
               data-guide="pop-out"
             />
           )}
+          {poppable && !compact && !embedded && !tasksAway && (
+            <IconButton
+              icon={PictureInPicture}
+              label={intl.formatMessage(viewerAway ? messages.popInViewer : messages.popOutViewer)}
+              onPress={() => {
+                if (viewerAway) popOut.close();
+                else {
+                  // A small window, like a video's picture-in-picture, with the viewer's shape.
+                  const box = viewerNode.getBoundingClientRect();
+                  const width = VIEWER_POP_OUT_WIDTH;
+                  const ratio = box.width > 0 ? box.height / box.width : 0.75;
+                  setPoppedKind("viewer");
+                  void popOut.open(
+                    { width, height: Math.round(width * Math.min(1.5, Math.max(0.5, ratio))) + 44 },
+                    intl.formatMessage(messages.viewer),
+                  );
+                }
+              }}
+              data-guide="pop-out-viewer"
+            />
+          )}
         </Toolbar>
       </Zone>
       {!compact && (
-        <Zone node={tasksNode} popOut={popOut.window}>
+        <Zone node={tasksNode} popOut={tasksAway ? popOut.window : null}>
           {taskZone}
         </Zone>
       )}
+      <Zone node={viewerNode} popOut={viewerAway ? popOut.window : null}>
+        {children}
+      </Zone>
       {popOut.window && (
         <PopOutWindow
           popOut={popOut.window}
           toolbar={toolbarNode}
-          tasks={tasksNode}
-          label={intl.formatMessage(messages.tasks)}
+          content={viewerAway ? viewerNode : tasksNode}
+          kind={poppedKind}
+          label={intl.formatMessage(viewerAway ? messages.viewer : messages.tasks)}
         />
       )}
       <CheatSheet isOpen={cheatSheet} onOpenChange={setCheatSheet} />

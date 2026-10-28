@@ -325,7 +325,8 @@ function render(
   opacity: number,
 ) {
   const element = view.viewport.element;
-  const ratio = globalThis.devicePixelRatio > 0 ? globalThis.devicePixelRatio : 1;
+  // The window that shows it: the page's, or the pop-out window's (another screen, maybe).
+  const ratio = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
   const [w, h] = [
     Math.round(element.clientWidth * ratio),
     Math.round(element.clientHeight * ratio),

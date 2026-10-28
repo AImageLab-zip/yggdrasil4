@@ -11,6 +11,7 @@
  * and ends (`listen`), and keeps its batches for the sessions the server has (`known`).
  */
 import { uuidv7 } from "@yggdrasil/crypto";
+import { usePopOutWindow } from "@yggdrasil/viewer-shell";
 import { useEffect, useState } from "react";
 import { ApiError, api, unwrap } from "../api/client.ts";
 
@@ -236,6 +237,8 @@ export function useSessionRecorder(
 ): void {
   const [latest] = useState(() => ({ pending }));
   latest.pending = pending;
+  // Input in the pop-out window counts as on the page; the window, always on top, is shown.
+  const away = usePopOutWindow();
   useEffect(() => {
     if (!annotating) {
       // Left without the page's leave step (the address changed): end it all the same.
@@ -244,18 +247,23 @@ export function useSessionRecorder(
     }
     recorder.begin();
     const input = () => recorder.input();
-    for (const name of INPUT_EVENTS) window.addEventListener(name, input, { passive: true });
+    const windows = away ? [window, away] : [window];
+    for (const target of windows) {
+      for (const name of INPUT_EVENTS) target.addEventListener(name, input, { passive: true });
+    }
     const tick = setInterval(
-      () => recorder.tick(TICK_MS, document.visibilityState === "visible"),
+      () => recorder.tick(TICK_MS, document.visibilityState === "visible" || away !== null),
       TICK_MS,
     );
     const beat = setInterval(() => void recorder.beat(), HEARTBEAT_MS);
     return () => {
-      for (const name of INPUT_EVENTS) window.removeEventListener(name, input);
+      for (const target of windows) {
+        for (const name of INPUT_EVENTS) target.removeEventListener(name, input);
+      }
       clearInterval(tick);
       clearInterval(beat);
     };
-  }, [recorder, annotating, latest]);
+  }, [recorder, annotating, latest, away]);
   // Leaving the workspace (another page, a Lock).
   useEffect(() => () => void recorder.finish(latest.pending(), true), [recorder, latest]);
 }
