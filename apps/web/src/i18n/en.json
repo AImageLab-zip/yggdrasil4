@@ -499,6 +499,7 @@
   "admin.users.status.suspended": "Suspended",
   "admin.users.superadmin": "Superadmin",
   "admin.users.tableLabel": "Accounts of this instance",
+  "aiTools.visitors": "Visitors cannot use AI tools",
   "annotate.conflict.changed": "This answer was changed in another tab or on another device.",
   "annotate.conflict.deleted": "This answer was deleted in another tab or on another device.",
   "annotate.deviceDraftsOff": "This browser is not keeping drafts; changes are saved to the server only.",

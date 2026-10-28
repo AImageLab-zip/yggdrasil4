@@ -89,7 +89,7 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
   const intl = useIntl();
   const assist = useAssist();
   const processors = assist?.processorsFor(task.id) ?? [];
-  if (!assist || !canWrite || target.kind !== "series" || processors.length === 0) return null;
+  if (!assist || !canWrite || target.kind !== "series" || !assist.offers(task.id)) return null;
   const on = assist.on?.taskId === task.id ? assist.on : null;
   if (kind === "labelmap" && !on) return null;
   const { status, proposal, result } = assist;

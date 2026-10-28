@@ -22,10 +22,11 @@ import {
   type SessionMessage,
   type SessionStatus,
 } from "../processors/session.ts";
-import type { Project } from "../projects/data.ts";
+import { isVisitor, type Project } from "../projects/data.ts";
 import { type AssistProcessor, interactiveByTask, useVerifiedProcessors } from "./assist.ts";
 import { Microphone, MicrophoneError } from "./microphone.ts";
 import { MAX_UTTERANCE_SECONDS, pcmBytes, SAMPLE_RATE } from "./pcm.ts";
+import { interactiveTasks } from "./visitorTools.ts";
 
 /** What the workspace gives each free-text task's dictation. */
 export interface DictationHost {
@@ -34,6 +35,11 @@ export interface DictationHost {
   readonly seriesId: string | undefined;
   /** The transcription processors task `taskId` can use on the open series. */
   processorsFor(taskId: string): readonly AssistProcessor[];
+  /**
+   * Whether task `taskId` shows dictation without processors: a visitor of a demo project, whose
+   * manifest binds one to it (the tool is there, and using it says visitors cannot).
+   */
+  refuses(taskId: string): boolean;
   /** One dictation at a time: claiming ends the one that held it. Returns the release. */
   claim(stop: () => void): () => void;
 }
@@ -64,12 +70,18 @@ export function useDictationHost({
         : new Map<string, AssistProcessor[]>(),
     [canRun, processors, manifest, verifiedKey, series?.plugin],
   );
+  // A visitor of a demo project sees the tool, and gets no AI (`visitorTools.ts`).
+  const visitorTasks = useMemo(
+    () => (canWrite && isVisitor(project) ? interactiveTasks(manifest) : new Set<string>()),
+    [canWrite, project, manifest],
+  );
   const holder = useRef<(() => void) | null>(null);
   return useMemo(
     () => ({
       projectId: project.id,
       seriesId: series?.id,
       processorsFor: (taskId: string) => byTask.get(taskId) ?? [],
+      refuses: (taskId: string) => !byTask.has(taskId) && visitorTasks.has(taskId),
       claim: (stop: () => void) => {
         const previous = holder.current;
         holder.current = stop;
@@ -79,7 +91,7 @@ export function useDictationHost({
         };
       },
     }),
-    [project.id, series?.id, byTask],
+    [project.id, series?.id, byTask, visitorTasks],
   );
 }
 
@@ -97,6 +109,8 @@ export interface DictationProposal {
 export interface Dictation {
   /** The transcription processors bound to the task (none: no dictation). */
   readonly processors: readonly AssistProcessor[];
+  /** A visitor's dictation: shown, and refused when used (`visitorTools.ts`). */
+  readonly refused: boolean;
   /** The processor of the open session. */
   readonly processorId: string | null;
   readonly status: SessionStatus | null;
@@ -242,6 +256,7 @@ export function useDictation(taskId: string, keepAudio: boolean): Dictation {
 
   const ready = status?.kind === "ready";
   return {
+    refused: host?.refuses(taskId) ?? false,
     processors,
     processorId,
     status,

@@ -252,8 +252,7 @@ export function LabelmapTaskField({
   // Smart segment, when an interactive processor is bound to the task: a mode next to the
   // brush's, whose label the label buttons pick while it is armed.
   const assist = useAssist();
-  const smart =
-    assist !== null && target.kind === "series" && assist.processorsFor(task.id).length > 0;
+  const smart = assist !== null && target.kind === "series" && assist.offers(task.id);
   const smartOn = assist?.on?.taskId === task.id ? assist.on : null;
   const armed = smartOn
     ? smartOn.labelId

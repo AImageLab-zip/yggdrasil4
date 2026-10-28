@@ -269,6 +269,71 @@ test("a visitor sees what a demo project publishes, and its own work stays in th
   expect(writes).toEqual([]);
 });
 
+const WITH_TOOLS = JSON.stringify({
+  ...JSON.parse(MANIFEST),
+  tasks: [
+    {
+      id: "lesion-mask",
+      name: "Lesion mask",
+      type: "ygg.segmentation.labelmap@1",
+      level: "series",
+      modality: "ct",
+      config: { labels: [{ id: "lesion", name: "Lesion", color: "#12A594" }] },
+    },
+  ],
+  processors: [
+    {
+      id: "sam",
+      trigger: "interactive",
+      access: "per-job",
+      outputs: [{ output: "mask", task: "lesion-mask" }],
+    },
+  ],
+});
+
+test("a visitor sees the AI tools and cannot use them", async ({ page }) => {
+  const { project, sites } = await FreshProject.createActive("ai-tools", WITH_TOOLS, ["Modena"], {
+    open: true,
+  });
+  const made = await project.admin.session.api.PUT("/v1/projects/{project_id}/demo", {
+    params: { path: { project_id: project.id } },
+    body: { demo: true },
+  });
+  expect(made.response.status).toBe(200);
+  const { series } = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "DEMO-003",
+    "ct",
+    "ygg.volume@1",
+  );
+  const visitor = await Account.create(uniqueEmail("visitor"));
+  operatorSql("UPDATE users SET tier = 'demo' WHERE email = %s", [visitor.email]);
+  await signInWithOtp(page, visitor.email);
+  await unlockWithDeviceKey(page, visitor.device);
+  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await unlockHere(page);
+  await expect(page.locator('[data-guide="demo-banner"]')).toBeVisible({ timeout: 30_000 });
+  await annotate(page);
+
+  // Every write the page sends from here: none, a job or session above all.
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/v1/")) {
+      writes.push(`${request.method()} ${request.url()}`);
+    }
+  });
+  // Smart segment is there, enabled, as for members; using it says visitors cannot.
+  const smart = page.locator('[data-guide="palette-smart-segment"]');
+  await expect(smart).toBeVisible({ timeout: 30_000 });
+  await expect(smart).toBeEnabled();
+  await smart.click();
+  await expect(page.getByText("Visitors cannot use AI tools")).toBeVisible();
+  await expect(smart).not.toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("s");
+  await page.waitForTimeout(2000);
+  expect(writes).toEqual([]);
+});
+
 test("the seeded demo account visits the seeded open demo project", async ({ page }) => {
   await signInSeeded(page, VISITOR);
   await page.getByRole("link", { name: OPEN_SEED_TITLE }).click();

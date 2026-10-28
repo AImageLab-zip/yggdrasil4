@@ -499,6 +499,7 @@
   "admin.users.status.suspended": "Sospeso",
   "admin.users.superadmin": "Superamministratore",
   "admin.users.tableLabel": "Account di questa istanza",
+  "aiTools.visitors": "I visitatori non possono usare gli strumenti di IA",
   "annotate.conflict.changed": "Questa risposta è stata modificata in un’altra scheda o su un altro dispositivo.",
   "annotate.conflict.deleted": "Questa risposta è stata eliminata in un’altra scheda o su un altro dispositivo.",
   "annotate.deviceDraftsOff": "Questo browser non conserva bozze; le modifiche vengono salvate solo sul server.",

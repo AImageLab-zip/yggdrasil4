@@ -828,7 +828,7 @@ export function TaskPanel({
         ...shapeTargets.filter(
           ({ task }) => shapeTasks.get(task.id)?.type.shape.geometry === "Polygon",
         ),
-      ].filter(({ task, series }) => series && (assist?.processorsFor(task.id).length ?? 0) > 0)
+      ].filter(({ task, series }) => series && (assist?.offers(task.id) ?? false))
     : [];
   const smartTarget =
     smartTargets.find(({ task }) => task.id === smartTask) ??

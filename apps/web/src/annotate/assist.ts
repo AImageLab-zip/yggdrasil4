@@ -38,12 +38,13 @@ import {
   type SessionMessage,
   type SessionStatus,
 } from "../processors/session.ts";
-import type { Project } from "../projects/data.ts";
+import { isVisitor, type Project } from "../projects/data.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { maskOutline } from "./outline.ts";
 import { logProcess } from "./processLog.ts";
 import { assistOffered, randomisedTasks } from "./research.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
+import { interactiveTasks, refuseVisitor } from "./visitorTools.ts";
 
 const applyMessage = defineMessage<{ label: string }>({
   id: "smartSegment.undo",
@@ -89,6 +90,11 @@ export interface WorkspaceAssist {
   readonly layer: AssistLayer;
   /** The interactive processors task `taskId` can use on the open series (none: no tool). */
   processorsFor(taskId: string): readonly AssistProcessor[];
+  /**
+   * Whether task `taskId` shows the tool: it has processors, or, for a visitor of a demo project,
+   * the manifest binds one to it (the tool is there, and using it says visitors cannot).
+   */
+  offers(taskId: string): boolean;
   /** The task the tool is armed for. */
   readonly on: AssistTask | null;
   /** The session's state (opened with the item, before the tool is armed). */
@@ -306,6 +312,12 @@ export function useAiAssist({
     project.status === "active" &&
     !!project.membership?.permissions.includes("jobs.run");
   const { processors, verified, verifiedKey } = useVerifiedProcessors(project.id, canRun);
+  // A visitor of a demo project sees the tool, and gets no AI (`visitorTools.ts`).
+  const visitor = canWrite && isVisitor(project);
+  const visitorTasks = useMemo(
+    () => (visitor ? interactiveTasks(manifest) : new Set<string>()),
+    [visitor, manifest],
+  );
   // Tasks whose randomised AI help (manifest `randomAssist`) is withheld on the open item.
   const withheld = useQuery({
     queryKey: ["assist-arms", project.id, manifest?.manifestVersion, series?.id, assetId],
@@ -697,6 +709,7 @@ export function useAiAssist({
   return {
     layer,
     processorsFor: (taskId) => byTask.get(taskId) ?? [],
+    offers: (taskId) => byTask.has(taskId) || visitorTasks.has(taskId),
     on,
     status,
     latency,
@@ -706,6 +719,10 @@ export function useAiAssist({
     result: proposal === null ? null : empty ? "empty" : (held ?? "preview"),
     error,
     arm: (taskId, labelId, processorId) => {
+      if (visitorTasks.has(taskId)) {
+        refuseVisitor(intl);
+        return;
+      }
       const choices = byTask.get(taskId) ?? [];
       const current = session.current;
       const choice =

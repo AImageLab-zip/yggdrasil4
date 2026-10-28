@@ -21,6 +21,7 @@ import {
   storeRecording,
   type VoiceRecording,
 } from "./recordings.ts";
+import { refuseVisitor } from "./visitorTools.ts";
 
 const messages = defineMessages({
   toggle: { id: "dictation.toggle", defaultMessage: "Dictate" },
@@ -172,10 +173,10 @@ export function DictationPanel({
   const latest = useRef(value);
   latest.current = value;
 
-  const { processors, status, proposal } = dictation;
+  const { processors, status, proposal, refused } = dictation;
   const on = dictation.processorId !== null;
   const recordings = value?.recordings ?? [];
-  if ((processors.length === 0 || !canWrite) && recordings.length === 0) return null;
+  if (((processors.length === 0 && !refused) || !canWrite) && recordings.length === 0) return null;
   const first = processors[0];
 
   let line: string | null = null;
@@ -223,6 +224,17 @@ export function DictationPanel({
       className="flex flex-col gap-2 rounded-control border border-line p-2"
       data-guide="dictation"
     >
+      {canWrite && refused && (
+        <ToggleButton
+          isSelected={false}
+          onChange={() => refuseVisitor(intl)}
+          className="gap-1.5 self-start px-2 text-xs"
+          data-guide="dictation-toggle"
+        >
+          <Mic aria-hidden />
+          <FormattedMessage {...messages.toggle} />
+        </ToggleButton>
+      )}
       {canWrite && processors.length > 0 && first && (
         <>
           <div className="flex flex-wrap items-end gap-2">
