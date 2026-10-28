@@ -38,7 +38,7 @@ import {
   withdrawable,
 } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
-import { keyOf, type RegionParent, type RegionSection, type Section } from "./tasks.ts";
+import { keyOf, type RegionParent, type RegionSection, readingIn, type Section } from "./tasks.ts";
 
 const messages = defineMessages({
   recovered: {
@@ -255,13 +255,17 @@ export function AnnotateSection({
   // Masks not saved yet: their strokes are saved before the section is submitted.
   const { store } = labelmaps;
   useSyncExternalStore(store.subscribe, store.getVersion);
+  /** Whether a slot of a task here is of the reading on screen (a second, in a repeat). */
+  const inReading = (state: SlotState, task: Task) =>
+    (state.info.reading ?? 1) === readingIn(section, task);
   /** A video's frames' masks of a task here: one slot per frame. */
   const framesOf = (task: Task) =>
     [...slots].filter(
       ([, state]) =>
         state.info.frame !== undefined &&
         state.info.taskId === task.id &&
-        state.info.target.id === section.target.id,
+        state.info.target.id === section.target.id &&
+        inReading(state, task),
     );
   const isFramed = (task: Task) => section.frames?.has(task.id) === true;
   const maskKeys = section.tasks
@@ -287,6 +291,7 @@ export function AnnotateSection({
         state.info.shape !== undefined &&
         state.info.taskId === task.id &&
         state.info.target.id === section.target.id &&
+        inReading(state, task) &&
         state.value !== undefined,
     );
   const isShape = (task: Task) => shapes.tasks.has(task.id);

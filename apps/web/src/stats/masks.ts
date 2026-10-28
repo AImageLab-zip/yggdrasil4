@@ -9,7 +9,7 @@ import { Labelmap } from "@yggdrasil/viewer-shell";
 import type { OpenedAnnotation } from "../annotate/api.ts";
 import { readerKey } from "../annotate/consensus.ts";
 import type { LabelmapIo, LabelmapTask } from "../annotate/labelmaps.ts";
-import { CORRECTION, type MaskExtent, type MaskOverlap, REFERENCE } from "./compute.ts";
+import { againKey, CORRECTION, type MaskExtent, type MaskOverlap, REFERENCE } from "./compute.ts";
 import type { Overlap } from "./metrics.ts";
 
 type Voxels = Labelmap["voxels"];
@@ -17,7 +17,8 @@ type Voxels = Labelmap["voxels"];
 /**
  * The masks of one target (a video's: of one frame) to compare: the readers' (processors'
  * proposals included), the recorded consensus, the final correction (compared under the reader
- * key `CORRECTION`) and the known answer (under `REFERENCE`).
+ * key `CORRECTION`), the known answer (under `REFERENCE`) and the readers' second readings of
+ * hidden repeat items (under `againKey` of their reader's, compared with that reader's alone).
  */
 export interface MaskGroup {
   readonly target: OpenedAnnotation["row"]["target"];
@@ -27,6 +28,7 @@ export interface MaskGroup {
   readonly consensus?: OpenedAnnotation;
   readonly correction?: OpenedAnnotation;
   readonly reference?: OpenedAnnotation;
+  readonly repeats?: readonly OpenedAnnotation[];
 }
 
 export interface CompareMasks {
@@ -70,6 +72,10 @@ export async function compareMasks(
         ...(group.consensus ? [{ reader: "", opinion: group.consensus }] : []),
         ...(group.correction ? [{ reader: CORRECTION, opinion: group.correction }] : []),
         ...(group.reference ? [{ reader: REFERENCE, opinion: group.reference }] : []),
+        ...(group.repeats ?? []).map((opinion) => ({
+          reader: againKey(readerKey(opinion.row)),
+          opinion,
+        })),
       ];
       for (const { reader, opinion } of sources) {
         const body = opinion.body as never;
@@ -90,10 +96,16 @@ export async function compareMasks(
       }
     }
     const pairs: { a: string; b: string; indices: [number, number] }[] = [];
+    const seconds = new Set(
+      (group.repeats ?? []).map((opinion) => againKey(readerKey(opinion.row))),
+    );
     for (let i = 0; i < masks.length; i += 1) {
       for (let j = i + 1; j < masks.length; j += 1) {
         const x = masks[i] as (typeof masks)[number];
         const y = masks[j] as (typeof masks)[number];
+        // A second reading is compared with its reader's first reading alone.
+        const again = seconds.has(x.reader) ? x : seconds.has(y.reader) ? y : undefined;
+        if (again && againKey((again === x ? y : x).reader) !== again.reader) continue;
         // The consensus always on the `b` side.
         const [a, b] = x.reader === "" ? [y, x] : [x, y];
         pairs.push({ a: a.reader, b: b.reader, indices: x.reader === "" ? [j, i] : [i, j] });
@@ -109,6 +121,8 @@ export async function compareMasks(
         labels,
       );
       masks.forEach(({ reader }, n) => {
+        // Volumes are the readings': a second reading's are in no figure.
+        if (seconds.has(reader)) return;
         (counted.counts[n] ?? []).forEach((voxels, label) => {
           if (voxels === 0) return;
           extents.push({

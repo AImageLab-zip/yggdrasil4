@@ -41,6 +41,8 @@ export interface RegionParent {
   readonly targetId: string;
   /** The kind of target it lies on: on an image, its region answers' show-if reads that image. */
   readonly targetKind?: Target["kind"];
+  /** 2: a shape or mask of a second reading, whose region answers are second readings too. */
+  readonly reading?: 2;
 }
 
 /** The region-level tasks of one shape or mask, shown under it. */
@@ -154,8 +156,19 @@ export function sectionsOf(
     if (section.target.id !== repeat.target) return [];
     const tasks = section.tasks.filter((task) => again(task.id) || again(task.confidenceOf));
     if (tasks.length === 0) return [];
+    // The region answers of the second reading's own shapes and masks.
+    const regions = section.regions?.filter(
+      ({ parent }) => parent.reading === 2 && tasks.some((task) => task.id === parent.taskId),
+    );
     const { regions: _, ...rest } = section;
-    return [{ ...rest, tasks, repeat: new Set(tasks.map((task) => task.id)) }];
+    return [
+      {
+        ...rest,
+        tasks,
+        repeat: new Set(tasks.map((task) => task.id)),
+        ...(regions && regions.length > 0 && { regions }),
+      },
+    ];
   });
 }
 
@@ -177,6 +190,12 @@ export type IsShape = (task: Task) => boolean;
 
 /** The whole-target selector a task's payloads carry (labelmaps; of video frame `frame`), if any. */
 export type SelectorOf = (task: Task, frame?: number) => Selector | undefined;
+
+/** The reading a section's task is read in: 2 in a second reading (hidden repeat items). */
+export const readingIn = (section: Section, task: Task): 1 | 2 =>
+  section.repeat?.has(task.id) ? 2 : 1;
+/** `infoOf`'s reading argument. */
+const second = (reading: 1 | 2): 2 | undefined => (reading === 2 ? 2 : undefined);
 
 const infoOf = (
   manifest: Manifest,
@@ -208,8 +227,8 @@ export function slotsOf(
     section.tasks
       .filter((task) => !isShape(task))
       .flatMap((task) => {
+        const reading = second(readingIn(section, task));
         if (!section.frames?.has(task.id)) {
-          const reading = section.repeat?.has(task.id) ? 2 : undefined;
           return [
             infoOf(manifest, task, section.target, undefined, selectorOf(task), undefined, reading),
           ];
@@ -218,7 +237,17 @@ export function slotsOf(
         const frame = section.frames.get(task.id);
         return frame === null || frame === undefined
           ? []
-          : [infoOf(manifest, task, section.target, undefined, selectorOf(task, frame), frame)];
+          : [
+              infoOf(
+                manifest,
+                task,
+                section.target,
+                undefined,
+                selectorOf(task, frame),
+                frame,
+                reading,
+              ),
+            ];
       }),
   );
 }
@@ -228,6 +257,8 @@ export interface FrameRef {
   readonly taskId: string;
   readonly targetId: string;
   readonly frame: number;
+  /** The reader's first or second reading; absent: a processor's frame, either. */
+  readonly reading?: 1 | 2;
 }
 
 /**
@@ -245,13 +276,23 @@ export function frameSlotsOf(
   for (const section of sections) {
     for (const task of section.tasks) {
       if (!section.frames?.has(task.id)) continue;
+      const reading = readingIn(section, task);
       for (const ref of frames) {
         if (ref.taskId !== task.id || ref.targetId !== section.target.id) continue;
+        if ((ref.reading ?? reading) !== reading) continue;
         const key = frameKey(task.id, section.target.id, ref.frame);
         if (seen.has(key)) continue;
         seen.add(key);
         infos.push(
-          infoOf(manifest, task, section.target, undefined, selectorOf(task, ref.frame), ref.frame),
+          infoOf(
+            manifest,
+            task,
+            section.target,
+            undefined,
+            selectorOf(task, ref.frame),
+            ref.frame,
+            second(reading),
+          ),
         );
       }
     }
@@ -271,7 +312,17 @@ export function regionSlotsOf(
   return parents.flatMap((parent) =>
     regionTasksOf(manifest, parent.taskId)
       .filter(answerable)
-      .map((task) => infoOf(manifest, task, { kind: "annotation", id: parent.id })),
+      .map((task) =>
+        infoOf(
+          manifest,
+          task,
+          { kind: "annotation", id: parent.id },
+          undefined,
+          undefined,
+          undefined,
+          parent.reading,
+        ),
+      ),
   );
 }
 
@@ -280,6 +331,7 @@ export interface ShapeRef {
   readonly taskId: string;
   readonly targetId: string;
   readonly id: string;
+  readonly reading?: 1 | 2;
 }
 
 /**
@@ -297,30 +349,39 @@ export function shapeSlotsOf(
   const seen = new Set<string>();
   for (const section of sections) {
     for (const task of section.tasks.filter(isShape)) {
-      const on = (taskId: string, targetId: string) =>
-        taskId === task.id && targetId === section.target.id;
+      const reading = readingIn(section, task);
+      const on = (taskId: string, targetId: string, of: number | undefined) =>
+        taskId === task.id && targetId === section.target.id && (of ?? 1) === reading;
       const ids = [
-        ...mine.filter((ref) => on(ref.taskId, ref.targetId)).map((ref) => ref.id),
-        ...drafts.filter((draft) => on(draft.taskId, draft.target.id)).map((draft) => draft.id),
+        ...mine.filter((ref) => on(ref.taskId, ref.targetId, ref.reading)).map((ref) => ref.id),
+        ...drafts
+          .filter((draft) => on(draft.taskId, draft.target.id, draft.reading))
+          .map((draft) => draft.id),
       ];
       for (const id of ids) {
         const key = shapeKey(task.id, section.target.id, id);
         if (seen.has(key)) continue;
         seen.add(key);
-        infos.push(infoOf(manifest, task, section.target, id));
+        infos.push(
+          infoOf(manifest, task, section.target, id, undefined, undefined, second(reading)),
+        );
       }
     }
   }
   return infos;
 }
 
-/** The slot info of a new shape of `task` on `target`. */
+/** The slot info of a new shape of `task` on `target` (in a second reading: `reading` 2). */
 export const newShapeInfo = (
   manifest: Manifest,
   task: Task,
   target: Target,
   id: string,
-): SlotInfo & { readonly shape: string } => ({ ...infoOf(manifest, task, target), shape: id });
+  reading?: 2,
+): SlotInfo & { readonly shape: string } => ({
+  ...infoOf(manifest, task, target, undefined, undefined, undefined, reading),
+  shape: id,
+});
 
 /**
  * A task's slot key on a section's target; for a video's frames' masks, the key of the annotated
@@ -331,7 +392,7 @@ export function keyOf(section: Section, task: Task): string {
     const frame = section.frames.get(task.id);
     return frame === null || frame === undefined
       ? `${slotKey(task.id, section.target.id)}#none`
-      : frameKey(task.id, section.target.id, frame);
+      : readingKey(frameKey(task.id, section.target.id, frame), readingIn(section, task));
   }
-  return readingKey(slotKey(task.id, section.target.id), section.repeat?.has(task.id) ? 2 : 1);
+  return readingKey(slotKey(task.id, section.target.id), readingIn(section, task));
 }

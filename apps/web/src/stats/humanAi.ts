@@ -6,6 +6,7 @@
  * is there only when its data exists. Pure, like `compute.ts`.
  */
 import {
+  againKey,
   answerPair,
   consensusValue,
   distanceFigures,
@@ -220,24 +221,62 @@ export function knownFigures(
 
 /**
  * Each reader against themselves: their second readings of hidden repeat items against their
- * first readings of the same items (answer types only: repeats are not offered on others).
+ * first readings of the same items. Answers by agreement, shapes by their matching overlap,
+ * types compared from bodies by overlap or distance, masks by Dice once Compare masks has read
+ * them (the second reading under `againKey` of its reader's).
  */
 function repeatFigures(
   task: StatsTask,
   readings: readonly StatsOpinion[],
   repeats: readonly StatsOpinion[],
+  input: StatsInput,
 ): ReaderFigures[] {
-  if (repeats.length === 0 || !ANSWERS.has(task.kind)) return [];
-  const answers = (list: readonly StatsOpinion[], reader: string) =>
-    unitMap(
-      task,
-      list.flatMap((o) =>
-        o.reader === reader && o.value !== undefined ? [[o.target, o.value] as const] : [],
-      ),
-    );
-  return [...new Set(repeats.map((o) => o.reader))].sort().flatMap((reader) => {
-    const figures = answerPair(task, answers(readings, reader), answers(repeats, reader));
-    return (figures[0]?.items ?? 0) > 0 ? [{ reader, figures }] : [];
+  if (repeats.length === 0) return [];
+  const readers = [...new Set(repeats.map((o) => o.reader))].sort();
+  const kept = (figures: Figure[]) => (figures[0]?.items ?? 0) > 0;
+  if (ANSWERS.has(task.kind)) {
+    const answers = (list: readonly StatsOpinion[], reader: string) =>
+      unitMap(
+        task,
+        list.flatMap((o) =>
+          o.reader === reader && o.value !== undefined ? [[o.target, o.value] as const] : [],
+        ),
+      );
+    return readers.flatMap((reader) => {
+      const figures = answerPair(task, answers(readings, reader), answers(repeats, reader));
+      return kept(figures) ? [{ reader, figures }] : [];
+    });
+  }
+  // The first readings of the items each reader read again, and the second under `againKey`.
+  const again = new Set(repeats.map((o) => key(o.target, o.reader)));
+  const firsts = readings.filter((o) => again.has(key(o.target, o.reader)));
+  const seconds = repeats.map((o) => ({ ...o, reader: againKey(o.reader) }));
+  const live = new Set([...firsts, ...seconds].map((o) => key(o.target, o.reader)));
+  const own = (reader: string, a: string, b: string) =>
+    (a === reader && b === againKey(reader)) || (b === reader && a === againKey(reader));
+  return readers.flatMap((reader) => {
+    let figures: Figure[] = [];
+    if (task.kind === "shape") {
+      const units = [...shapeOverlaps([...firsts, ...seconds]).values()]
+        .filter(({ a, b }) => own(reader, a, b))
+        .flatMap(({ units: found }) => found);
+      figures = units.length > 0 ? overlapFigures(units) : [];
+    } else if (task.kind === "overlap" || task.kind === "distance") {
+      const list = livePairs(task, input.pairs, live).filter((p) => own(reader, p.a, p.b));
+      figures = list.length > 0 ? comparedFigures(task, list) : [];
+    } else if (task.kind === "mask") {
+      const units = input.masks
+        .filter(
+          (m) =>
+            m.task === task.id &&
+            own(reader, m.a, m.b) &&
+            live.has(key(m.target, m.a)) &&
+            live.has(key(m.target, m.b)),
+        )
+        .map((m) => m.overlap);
+      figures = units.length > 0 ? overlapFigures(units) : [];
+    }
+    return kept(figures) ? [{ reader, figures }] : [];
   });
 }
 
@@ -493,7 +532,7 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
     const repeats = (research.repeats ?? []).filter(
       (o) => o.task === task.id && kept(o) && inRange(o, filters) && visible(o.reader),
     );
-    const repeat = repeatFigures(task, readings, repeats);
+    const repeat = repeatFigures(task, readings, repeats, input);
     const repeatTargets = new Set(repeats.map((o) => o.target)).size;
     if (
       adoption ||

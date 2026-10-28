@@ -83,7 +83,7 @@ A task can carry research options, chosen when the project is set up:
 - **Confidence**: a scale next to the task (for shapes, under each shape) asks how sure you are of your answer, from 1 to 5.
 - **Known answers**: what a project admin answers on such a task is a known answer, which annotators never see and against which the readers are measured. The task panel tells admins when their answers are known answers.
 - **Randomised AI help**: smart segment and processors' proposals are offered on some items only, chosen at random but fixed for every reader, so that readings with and without them can be compared. On the other items you see processors' answers once you have submitted your own.
-- **Hidden repeat items**: some items, chosen at random but the same for every reader, come back later in your queue for a second, independent reading, without being marked as such, so that each reader's answers can be compared with their own earlier ones. Only the task read again is shown, empty, with its confidence question if it has one; your second answer is kept beside the first, and only you and the project's admins see it.
+- **Hidden repeat items**: some items, chosen at random but the same for every reader, come back later in your queue for a second, independent reading, without being marked as such, so that each reader's answers can be compared with their own earlier ones. Only the task read again is shown, empty (no shapes or mask of yours either), with its confidence question if it has one; your second answer is kept beside the first, and only you and the project's admins see it.
 
 ## Further reading
 

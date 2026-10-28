@@ -934,6 +934,8 @@ class _Export:
                     "target": dict(envelope["target"]),
                     "segments": segments,
                 }
+                if envelope.get("reading") == 2:
+                    use["reading"] = 2
                 frame = self.video_frame(envelope, payload)
                 if frame is not None:
                     use["frame"] = frame
@@ -1212,12 +1214,15 @@ class _Export:
 
     @staticmethod
     def reader(envelope: dict[str, Any]) -> str:
-        """A folder name for whose masks a sequence holds (§9)."""
+        """A folder name for whose masks a sequence holds (§9): a reader's second reading of a
+        hidden repeat item is apart from their first (``user-<id>-reading-2``)."""
         if envelope.get("consensus"):
             return "consensus"
         actor = envelope["provenance"]["actor"]
         if actor.get("kind") == "processor":
             return native.safe_segment(f"processor-{actor['id']}") or "processor"
+        if envelope.get("reading") == 2:
+            return f"user-{actor['id']}-reading-2"
         return f"user-{actor['id']}"
 
     def selected_segments(
@@ -1337,6 +1342,7 @@ class _Export:
                     "annotation": use["annotation"],
                     "task": task_ref,
                     "target": {"kind": target["kind"], "id": target["id"]},
+                    **({"reading": 2} if use.get("reading") == 2 else {}),
                 }
                 source = self.target_path(plan, {"target": target})
                 if source is not None:
@@ -1406,6 +1412,7 @@ class _Export:
             "task": task_ref,
             "target": {"kind": target["kind"], "id": target["id"]},
             "frame": frame,
+            **({"reading": 2} if use.get("reading") == 2 else {}),
         }
         source = self.target_path(plan, {"target": target})
         if source is not None:

@@ -352,13 +352,13 @@ export function dropRefs(draft: Draft, kind: "modality" | "timepoint" | "task", 
   }
 }
 
-/** Type families whose readers keep several annotations per target, or a mask: never repeated. */
-const UNREPEATED = /^ygg\.(geometry|segmentation|temporal|signal)\./;
+/** Type families never repeated: phases, intervals and signal events. */
+const UNREPEATED = /^ygg\.(temporal|signal)\./;
 
 /**
  * Whether a task may have hidden repeat items (manifest `repeat`): a required task without a
- * show-if condition, at the patient, study, series or asset level, of a type with one answer per
- * reader and target, and no confidence task.
+ * show-if condition, at the patient, study, series or asset level, not of a temporal or signal
+ * type, and no confidence task.
  */
 export function repeatable(
   task: Pick<DraftTask, "required" | "showIf" | "level" | "type" | "confidenceOf">,

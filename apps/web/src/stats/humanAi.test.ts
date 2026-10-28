@@ -1,6 +1,7 @@
 import type { Selector } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import {
+  againKey,
   type DatasetRows,
   REFERENCE,
   type ResearchInput,
@@ -124,6 +125,48 @@ describe("human–AI figures", () => {
     expect(percent("bob")).toBe(0.5);
     // Second readings are no one else's: the readers' agreement leaves them out.
     expect(task?.known).toEqual([]);
+  });
+
+  it("measure shapes and masks read twice against the reader's first reading", () => {
+    const box = (max: number): Selector => ({
+      space: "pixel",
+      geometry: { type: "Box", min: [0, 0], max: [max, 10] },
+    });
+    const shape: StatsTask = { ...grade, id: "box", kind: "shape", categories: ["t"] };
+    const drawn = (reader: string, max: number) =>
+      opinion("box", "p1", reader, { shape: { label: "t", selector: box(max) } });
+    const [boxes] = humanAiStats(
+      input([shape], [drawn("ann", 10), drawn("bob", 10)], { repeats: [drawn("ann", 5)] }),
+      {},
+    );
+    // Dice of a 10×10 box and the 5×10 box inside it: 2·50 / 150.
+    expect(boxes?.repeat.map((r) => r.reader)).toEqual(["ann"]);
+    expect(boxes?.repeat[0]?.figures.find((f) => f.measure === "dice")?.value).toBeCloseTo(
+      2 / 3,
+      3,
+    );
+
+    const seg: StatsTask = { ...grade, id: "seg", level: "asset", kind: "mask", categories: ["l"] };
+    const first = [opinion("seg", "v1", "ann", { labels: ["l"] })];
+    const again = [opinion("seg", "v1", "ann", { labels: ["l"] })];
+    const unread = humanAiStats(input([seg], first, { repeats: again }), {});
+    expect(unread[0]?.repeat ?? []).toEqual([]);
+    const overlap = (a: string, b: string, both: number) => ({
+      task: "seg",
+      target: "v1",
+      a,
+      b,
+      label: "l",
+      overlap: { a: 4, b: 4, both },
+    });
+    const [masks] = humanAiStats(
+      {
+        ...input([seg], first, { repeats: again }),
+        masks: [overlap("ann", againKey("ann"), 3), overlap("ann", REFERENCE, 1)],
+      },
+      {},
+    );
+    expect(masks?.repeat[0]?.figures.find((f) => f.measure === "dice")?.value).toBe(0.75);
   });
 
   it("compare processors with the human readers' consensus", () => {

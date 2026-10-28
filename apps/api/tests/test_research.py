@@ -6,6 +6,7 @@ import os
 import uuid
 from typing import Any
 
+import httpx2
 from sqlalchemy import literal, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.types import Uuid
@@ -340,3 +341,52 @@ async def test_a_confidence_task_is_asked_again_with_the_task_it_rates(
     assert published.status_code == 201, published.text
     refused = await lab.create(http, "finding-confidence", "series", series, version=4, reading=2)
     assert (refused.status_code, problem_type(refused)) == (422, "not-repeated"), refused.text
+
+
+async def test_shapes_and_masks_are_read_a_second_time(lab: Lab) -> None:  # noqa: F811
+    again = {"required": True, "repeat": {"percent": 100}}
+    changed = [
+        {**task, **again}
+        if task["id"] in ("lesion", "mask")
+        else {**task, "required": task["id"] == "lesion-type"}
+        for task in tasks_v3()
+    ]
+    published = await lab.publish(3, changed)
+    assert published.status_code == 201, published.text
+    series = (await lab.tree()).series[0]
+    http = lab.annotator.http
+
+    async def shape(**extra: Any) -> httpx2.Response:
+        return await lab.create(http, "lesion", "series", series, version=3, **extra)
+
+    early = await shape(reading=2)
+    assert (early.status_code, problem_type(early)) == (409, "first-reading-open"), early.text
+    box = await lab.annotate(http, "lesion", "series", series, version=3, status="submitted")
+    # Several shapes in the second reading, as in the first.
+    boxes = [(await shape(reading=2)).json() for _ in range(2)]
+    assert [b["reading"] for b in boxes] == [2, 2]
+
+    # Region answers have their shape's reading.
+    def region(parent: dict[str, Any], **extra: Any) -> Any:
+        return lab.create(http, "lesion-type", "annotation", parent["id"], version=3, **extra)
+
+    answer = await region(boxes[0], reading=2)
+    assert answer.status_code == 201 and answer.json()["reading"] == 2, answer.text
+    for parent, reading in ((boxes[1], 1), (box, 2)):
+        refused = await region(parent, reading=reading)
+        assert (refused.status_code, problem_type(refused)) == (422, "not-repeated"), refused.text
+    theirs = await lab.create(
+        lab.other.http, "lesion-type", "annotation", boxes[1]["id"], version=3, reading=2
+    )
+    assert theirs.status_code in (404, 422), theirs.text
+    # Region work and progress count first readings' shapes only.
+    progress = (await lab.admin.get(f"{lab.url}/annotations/progress")).json()
+    types = {entry["task"]: entry for entry in progress["tasks"]}["lesion-type"]
+    assert types["targets"] == 1, types
+
+    # One mask per reader and reading.
+    await lab.annotate(http, "mask", "series", series, version=3, status="submitted")
+    mask = await lab.create(http, "mask", "series", series, version=3, reading=2)
+    assert mask.status_code == 201 and mask.json()["reading"] == 2, mask.text
+    twice = await lab.create(http, "mask", "series", series, version=3, reading=2)
+    assert (twice.status_code, problem_type(twice)) == (409, "annotation-exists"), twice.text

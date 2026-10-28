@@ -162,7 +162,8 @@ export interface StatsInput {
   readonly maskExtents: readonly MaskExtent[];
   /**
    * Pairwise comparisons of tasks compared by overlap or distance (`TaskKind`); a known answer
-   * is compared under the reader key `reference` (`REFERENCE`).
+   * is compared under the reader key `reference` (`REFERENCE`), a second reading under
+   * `againKey` of its reader's.
    */
   readonly pairs: readonly PairComparison[];
   /** What the human–AI figures read (known answers, confidence, AI help); absent: none. */
@@ -179,6 +180,12 @@ export const REFERENCE = "reference";
 
 /** The reader key an item's correction is compared under (masks, pairs). */
 export const CORRECTION = "correction";
+
+/**
+ * The reader key a reader's second reading of a hidden repeat item is compared under (masks,
+ * pairs, shapes), against that reader's first reading only.
+ */
+export const againKey = (reader: string) => `${reader}#2`;
 
 /** A reader's self-rated confidence in one of their readings. */
 export interface ConfidenceRating {

@@ -1065,6 +1065,22 @@ def test_video_frames_masks_are_image_sequences(tmp_path: Path) -> None:
         annotation["envelope"]["frame"] = frame
         masks.append(annotation)
         objects += [mask, annotation]
+    # A second reading of frame 0 (hidden repeat items): a sequence of its own.
+    again = fake.asset(series["id"], write_labelmap(grid, pixels))
+    repeat = fake.annotation(
+        "tools@3",
+        target,
+        {
+            "body": {
+                "mask": {"asset": again["id"], "encoding": "nifti+gzip"},
+                "segments": segments,
+            },
+            "selector": {"space": "pixel", "frame": 0},
+        },
+    )
+    repeat["envelope"]["frame"] = 0
+    repeat["envelope"]["reading"] = 2
+    objects += [again, repeat]
     export = fake.add_export(
         objects,
         {
@@ -1091,6 +1107,10 @@ def test_video_frames_masks_are_image_sequences(tmp_path: Path) -> None:
     assert sidecar["target"]["source"].endswith(".mp4")
     other_reader = f"user-{masks[1]['envelope']['provenance']['actor']['id']}"
     assert f"frames/tools/{video['id']}/{other_reader}/000003.png" in files
+    second = f"user-{repeat['envelope']['provenance']['actor']['id']}-reading-2"
+    assert f"frames/tools/{video['id']}/{second}/000000.png" in files
+    sidecar = json.loads(files[f"frames/tools/{video['id']}/{second}/000000.json"])
+    assert sidecar["reading"] == 2
     manifest = json.loads(files["manifest.json"])
     roles = {entry["path"]: entry["role"] for entry in manifest["files"]}
     assert roles[f"{base}.png"] == roles[f"{base}.json"] == "labelmap"

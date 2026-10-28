@@ -71,7 +71,7 @@ import { OpinionsSection } from "./OpinionsSection.tsx";
 import { annotatedFrame } from "./player.ts";
 import { attachFile, downloadFile } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
-import { inReading } from "./research.ts";
+import { inReading, slotInReading } from "./research.ts";
 import { smartSegmentMessages } from "./SmartSegment.tsx";
 import type { UnsavedBoard } from "./SyncIndicator.tsx";
 import {
@@ -393,7 +393,18 @@ export function TaskPanel({
     [manifest, registry, item],
   );
   const parentList = regionParents(slots, (taskId) => maskTasks.has(taskId)).filter(
-    (parent) => targetIds.has(parent.targetId) && regionTasks.has(parent.taskId),
+    (parent) =>
+      targetIds.has(parent.targetId) &&
+      regionTasks.has(parent.taskId) &&
+      // The shapes and masks of the reading on screen (a page keeps every reading's slots).
+      slotInReading(
+        {
+          taskId: parent.taskId,
+          target: { kind: parent.targetKind ?? "series", id: parent.targetId },
+          ...(parent.reading && { reading: parent.reading }),
+        },
+        item.repeat,
+      ),
   );
   const parentsKey = parentList.map((p) => `${p.key}>${p.id}`).join(",");
   const parents = useMemo((): RegionParent[] => parentList, [parentsKey]);
@@ -468,18 +479,19 @@ export function TaskPanel({
       if (actor.kind !== "user" || actor.id !== userId || opened.row.consensus) continue;
       const taskId = opened.row.task.split("@")[0] ?? "";
       const targetId = opened.row.target.id;
+      // Second readings' slots have keys of their own (`keyOfSlot`).
+      const reading = opened.row.reading === 2 ? 2 : 1;
+      const own = (key: string) =>
+        opened.row.target.kind === "annotation" ? key : readingKey(key, reading);
       if (shapeTasks.has(taskId)) {
-        bySlot.set(shapeKey(taskId, targetId, opened.row.id), serverAnnotation(opened, true));
-        shapeRefs.push({ taskId, targetId, id: opened.row.id });
+        bySlot.set(own(shapeKey(taskId, targetId, opened.row.id)), serverAnnotation(opened, true));
+        shapeRefs.push({ taskId, targetId, id: opened.row.id, reading });
       } else if (typeof opened.row.frame === "number") {
         const frame = opened.row.frame;
-        bySlot.set(frameKey(taskId, targetId, frame), serverAnnotation(opened));
-        frameRefs.push({ taskId, targetId, frame });
+        bySlot.set(own(frameKey(taskId, targetId, frame)), serverAnnotation(opened));
+        frameRefs.push({ taskId, targetId, frame, reading });
       } else {
-        bySlot.set(
-          readingKey(slotKey(taskId, targetId), opened.row.reading),
-          serverAnnotation(opened),
-        );
+        bySlot.set(own(slotKey(taskId, targetId)), serverAnnotation(opened));
       }
       byId.set(opened.row.id, opened);
     }
@@ -491,7 +503,14 @@ export function TaskPanel({
     const answers = (drafts.data?.answers ?? []).flatMap((draft) =>
       draft.frame === undefined
         ? []
-        : [{ taskId: draft.taskId, targetId: draft.target.id, frame: draft.frame }],
+        : [
+            {
+              taskId: draft.taskId,
+              targetId: draft.target.id,
+              frame: draft.frame,
+              reading: draft.reading ?? (1 as const),
+            },
+          ],
     );
     return [...answers, ...labelmaps.store.keptFrames()];
   }, [drafts.data, labelmaps.store, maskVersion]);

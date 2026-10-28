@@ -215,9 +215,9 @@ def targets_of(level: str, modality: str | None, scope: Scope) -> Select[Any] | 
 
 
 def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
-    """The live annotations a region-level ``task`` annotates (of its `regionOf` task, written by
-    members) in the scope: `target` (the annotation's ID), its own target and the queue-order
-    columns of that target."""
+    """The live annotations a region-level ``task`` annotates (of its `regionOf` task, first
+    readings written by members) in the scope: `target` (the annotation's ID), its own target and
+    the queue-order columns of that target."""
     parent = aliased(Annotation)
     return in_scope(
         select(
@@ -238,6 +238,9 @@ def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
             parent.task_id == task["regionOf"],
             parent.author_user_id.is_not(None),
             parent.consensus.is_(None),
+            # A second reading's region answers are given in the second reading, and counted
+            # nowhere.
+            parent.reading == FIRST_READING,
         ),
         parent,
         scope,

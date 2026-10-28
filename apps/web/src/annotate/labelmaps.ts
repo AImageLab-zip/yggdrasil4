@@ -73,7 +73,9 @@ import {
 } from "./labelmapDraft.ts";
 import { annotatedFrame } from "./player.ts";
 import { logProcess, strokeExtent, strokeMs } from "./processLog.ts";
+import { slotInReading } from "./research.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
+import type { RepeatReading } from "./tasks.ts";
 
 const messages = defineMessages({
   erase: { id: "labelmaps.undo.erase", defaultMessage: "Erase" },
@@ -452,9 +454,9 @@ export class LabelmapStore {
   private draftFor(state: SlotState): Draft | null | undefined {
     if (!this.drafts) return null;
     for (const draft of this.drafts.values()) {
-      const { task, target, frame } = draft.header;
+      const { task, target, frame, reading } = draft.header;
       if (task === state.info.taskId && target.id === state.info.target.id) {
-        if (frame === state.info.frame) return draft;
+        if (frame === state.info.frame && reading === state.info.reading) return draft;
       }
     }
     return undefined;
@@ -470,11 +472,23 @@ export class LabelmapStore {
    * The video frames whose masks are kept on this device and not restored yet, so the
    * panel gives them their slots.
    */
-  keptFrames(): { readonly taskId: string; readonly targetId: string; readonly frame: number }[] {
+  keptFrames(): {
+    readonly taskId: string;
+    readonly targetId: string;
+    readonly frame: number;
+    readonly reading: 1 | 2;
+  }[] {
     return [...(this.drafts?.values() ?? [])].flatMap(({ header }) =>
       header.frame === undefined
         ? []
-        : [{ taskId: header.task, targetId: header.target.id, frame: header.frame }],
+        : [
+            {
+              taskId: header.task,
+              targetId: header.target.id,
+              frame: header.frame,
+              reading: header.reading ?? 1,
+            },
+          ],
     );
   }
 
@@ -761,6 +775,7 @@ export class LabelmapStore {
         savedAt: new Date().toISOString(),
         ...(held.derivedFrom && { derivedFrom: held.derivedFrom }),
         ...(state.info.frame !== undefined && { frame: state.info.frame }),
+        ...(state.info.reading === 2 && { reading: 2 as const }),
       };
       try {
         const bytes = await written;
@@ -1093,6 +1108,8 @@ export interface LabelmapsOptions {
   readonly preview?: readonly OpenedAnnotation[] | undefined;
   /** Where masks are read and written: the API and the worker unless given (a visitor's memory). */
   readonly io?: LabelmapIo;
+  /** The second reading on screen (hidden repeat items): its masks alone are the reader's. */
+  readonly repeat?: RepeatReading;
 }
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
@@ -1189,6 +1206,7 @@ export function useWorkspaceLabelmaps({
   colours,
   preview,
   io,
+  repeat,
 }: LabelmapsOptions): WorkspaceLabelmaps {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -1272,10 +1290,13 @@ export function useWorkspaceLabelmaps({
       const { target } = state.info;
       const onSeries = target.kind === "series" && target.id === seriesId;
       const onImage = target.kind === "asset" && grids.has(target.id);
-      if (entry && (onSeries || onImage)) own.set(key, { state, entry });
+      // The page keeps every reading's slots: the one on screen alone shows.
+      if (entry && (onSeries || onImage) && slotInReading(state.info, repeat)) {
+        own.set(key, { state, entry });
+      }
     }
     return own;
-  }, [slots, tasks, seriesId, grids]);
+  }, [slots, tasks, seriesId, grids, repeat]);
 
   const segmentsOf = (entry: LabelmapTask): LabelmapSegment[] =>
     entry.labels.map((label, index) => ({

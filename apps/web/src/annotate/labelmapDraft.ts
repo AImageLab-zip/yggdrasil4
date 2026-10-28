@@ -17,6 +17,8 @@ export interface LabelmapDraftHeader {
   readonly derivedFrom?: readonly string[];
   /** The video frame of a frame's mask. */
   readonly frame?: number;
+  /** 2: a mask of a second reading of a hidden repeat item. */
+  readonly reading?: 2;
 }
 
 const VERSION = 1;
@@ -65,6 +67,7 @@ export function decodeLabelmapDraft(
         savedAt: value.savedAt,
         ...(Number.isSafeInteger(value.frame) &&
           (value.frame as number) >= 0 && { frame: value.frame as number }),
+        ...(value.reading === 2 && { reading: 2 as const }),
         ...(Array.isArray(derivedFrom) &&
           derivedFrom.every((item) => typeof item === "string") && {
             derivedFrom: derivedFrom as string[],

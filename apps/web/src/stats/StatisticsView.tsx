@@ -66,6 +66,7 @@ import {
   correctionPlace,
   finalCorrections,
   knownAnswerOf,
+  repeatsOf,
   snapshotRows,
   statsInput,
 } from "./input.ts";
@@ -642,6 +643,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       const consensus = consensusOf(all, taskId, target.id, frame);
       const correction = corrections.get(correctionPlace(taskId, target.id, frame));
       const reference = knownAnswerOf(all, taskId, target.id, frame);
+      const repeats = repeatsOf(all, taskId, target.id, frame);
       if (opinions.length + (consensus ? 1 : 0) === 0) continue;
       groups.push({
         target,
@@ -650,6 +652,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
         ...(consensus && { consensus }),
         ...(correction && { correction }),
         ...(reference && { reference }),
+        ...(repeats.length > 0 && { repeats }),
       });
     }
     setMaskError(null);

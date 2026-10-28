@@ -333,18 +333,23 @@ export const frameKey = (taskId: string, targetId: string, frame: number) =>
 /** A shape's slot key: its task, target and first annotation ID. */
 export const shapeKey = (taskId: string, targetId: string, id: string) =>
   `${taskId}|${targetId}|${id}`;
-/** The key of a second reading's slot (`reading` 2): its first reading's key with `~2`. */
+/**
+ * The key of a second reading's slot (`reading` 2): its first reading's key with `~2`. A region
+ * answer's needs none: its target, the second reading's shape or mask, is its own.
+ */
 export const readingKey = (key: string, reading: number | undefined) =>
   reading === 2 ? `${key}~2` : key;
 export const keyOfSlot = (info: SlotInfo) =>
-  readingKey(
-    info.shape !== undefined
-      ? shapeKey(info.taskId, info.target.id, info.shape)
-      : info.frame !== undefined
-        ? frameKey(info.taskId, info.target.id, info.frame)
-        : slotKey(info.taskId, info.target.id),
-    info.reading,
-  );
+  info.target.kind === "annotation"
+    ? slotKey(info.taskId, info.target.id)
+    : readingKey(
+        info.shape !== undefined
+          ? shapeKey(info.taskId, info.target.id, info.shape)
+          : info.frame !== undefined
+            ? frameKey(info.taskId, info.target.id, info.frame)
+            : slotKey(info.taskId, info.target.id),
+        info.reading,
+      );
 
 export interface SessionTiming {
   /** Delay before a change is kept on the device. */

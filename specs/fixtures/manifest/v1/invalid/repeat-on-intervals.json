@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "laparoscopy",
+      "plugin": "ygg.video@1",
+      "name": "Laparoscopy",
+      "formats": ["mp4", "webm"],
+      "deid": {
+        "profile": "strip-metadata"
+      },
+      "layout": "player"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "phases",
+      "name": "Surgical phases",
+      "type": "ygg.temporal.interval@1",
+      "level": "series",
+      "modality": "laparoscopy",
+      "config": {
+        "labels": [
+          {
+            "id": "dissection",
+            "name": "Dissection",
+            "color": "#E5484D"
+          }
+        ]
+      },
+      "required": true,
+      "repeat": {
+        "percent": 20
+      }
+    }
+  ]
+}

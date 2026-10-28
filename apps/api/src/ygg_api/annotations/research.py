@@ -32,7 +32,7 @@ from sqlalchemy import ColumnElement, String, cast, func, literal, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.annotations import assignments, correction, tasks
-from ygg_api.annotations.models import Annotation, AnnotationStatus
+from ygg_api.annotations.models import SECOND_READING, Annotation, AnnotationStatus
 from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import ProjectAccess, Role
 
@@ -147,6 +147,31 @@ async def check_second_reading(
     if first is None:
         raise ProblemError(
             409, "first-reading-open", "The first reading of this item is not submitted yet."
+        )
+
+
+async def check_region_reading(
+    db: AsyncSession, project_id: uuid.UUID, parent_id: uuid.UUID, user_id: uuid.UUID, reading: int
+) -> None:
+    """Checks that a region answer has its shape's or mask's reading (422 `not-repeated`): on a
+    second reading's, a second reading of the same reader; elsewhere a first reading."""
+    parent = await db.scalar(
+        select(Annotation).where(
+            Annotation.project_id == project_id,
+            Annotation.id == parent_id,
+            Annotation.deleted_at.is_(None),
+        )
+    )
+    if parent is None:
+        return  # The target check reports it.
+    again = parent.reading == SECOND_READING
+    if reading == SECOND_READING and not (again and parent.author_user_id == user_id):
+        raise ProblemError(
+            422, "not-repeated", "Only the region answers of one's own second reading are one."
+        )
+    if reading != SECOND_READING and again:
+        raise ProblemError(
+            422, "not-repeated", "A second reading's shapes and masks take second readings only."
         )
 
 

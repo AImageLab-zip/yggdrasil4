@@ -244,12 +244,14 @@ describe("repeatable", () => {
     required: true,
   };
 
-  it("takes required answer tasks without a show-if condition", () => {
+  it("takes required tasks without a show-if condition, shapes and masks too", () => {
     expect(repeatable(grade)).toBe(true);
     expect(repeatable({ ...grade, required: false })).toBe(false);
     expect(repeatable({ ...grade, showIf: { op: "eq", ref: "x", value: true } })).toBe(false);
-    expect(repeatable({ ...grade, type: "ygg.segmentation.labelmap@1" })).toBe(false);
-    expect(repeatable({ ...grade, type: "ygg.geometry.box@1" })).toBe(false);
+    expect(repeatable({ ...grade, type: "ygg.segmentation.labelmap@1" })).toBe(true);
+    expect(repeatable({ ...grade, type: "ygg.geometry.box@1" })).toBe(true);
+    expect(repeatable({ ...grade, type: "ygg.temporal.interval@1" })).toBe(false);
+    expect(repeatable({ ...grade, type: "ygg.signal.event@1" })).toBe(false);
     expect(repeatable({ ...grade, level: "region" })).toBe(false);
     expect(repeatable({ ...grade, confidenceOf: "other" })).toBe(false);
   });

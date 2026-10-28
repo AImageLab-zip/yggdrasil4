@@ -7,9 +7,11 @@ import {
   frameSlotsOf,
   hasAssetTasks,
   keyOf,
+  newShapeInfo,
   pathOf,
   regionSlotsOf,
   sectionsOf,
+  shapeSlotsOf,
   slotsOf,
 } from "./tasks.ts";
 
@@ -214,4 +216,63 @@ it("shows a second reading's repeated tasks of its target alone, in slots of the
   // Elsewhere, the first reading's slot.
   const [, , series] = sectionsOf(repeated, registry, { patient, study, series: ct });
   expect(series && keyOf(series, finding)).toBe("finding|c");
+});
+
+it("keeps a second reading's shapes, frames' masks and region answers apart", () => {
+  const mask = { ...task("tools", "asset", "scope"), type: "ygg.segmentation.labelmap@1" };
+  const video = { manifestVersion: 3, modalities: [], tasks: [mask] } as unknown as Manifest;
+  const section = (repeat: boolean) => ({
+    level: "asset" as const,
+    target: { kind: "asset" as const, id: "v" },
+    tasks: [mask],
+    frames: new Map([["tools", 4]]),
+    ...(repeat && { repeat: new Set(["tools"]) }),
+  });
+  const selectorOf = (_: Task, frame?: number) =>
+    frame === undefined ? undefined : { space: "pixel" as const, frame };
+  expect(keyOf(section(true), mask)).toBe("tools|v#4~2");
+  expect(slotsOf(video, [section(true)], () => false, selectorOf)[0]?.reading).toBe(2);
+  // A processor's frame (no reading) has a slot in either reading; the reader's in their own.
+  const refs = [
+    { taskId: "tools", targetId: "v", frame: 0, reading: 1 as const },
+    { taskId: "tools", targetId: "v", frame: 1, reading: 2 as const },
+    { taskId: "tools", targetId: "v", frame: 2 },
+  ];
+  const frames = (repeat: boolean) =>
+    frameSlotsOf(video, [section(repeat)], refs, selectorOf).map((info) => [
+      info.frame,
+      info.reading,
+    ]);
+  expect(frames(false)).toEqual([
+    [0, undefined],
+    [2, undefined],
+  ]);
+  expect(frames(true)).toEqual([
+    [1, 2],
+    [2, 2],
+  ]);
+
+  const boxes = manifest.tasks.find((t) => t.id === "extent") as Task;
+  const series = (repeat: boolean) => ({
+    level: "series" as const,
+    target: { kind: "series" as const, id: "c" },
+    tasks: [boxes],
+    ...(repeat && { repeat: new Set(["extent"]) }),
+  });
+  const isShape = (t: Task) => t.id === "extent";
+  const mine = [
+    { taskId: "extent", targetId: "c", id: "b1", reading: 1 as const },
+    { taskId: "extent", targetId: "c", id: "b2", reading: 2 as const },
+  ];
+  const shapes = (repeat: boolean) =>
+    shapeSlotsOf(manifest, [series(repeat)], isShape, mine, []).map((info) => [
+      info.shape,
+      info.reading,
+    ]);
+  expect(shapes(false)).toEqual([["b1", undefined]]);
+  expect(shapes(true)).toEqual([["b2", 2]]);
+  expect(newShapeInfo(manifest, boxes, { kind: "series", id: "c" }, "b3", 2).reading).toBe(2);
+  // Region answers of a second reading's shape are second readings too.
+  const parent = { key: "k", taskId: "extent", id: "b2", targetId: "c", reading: 2 as const };
+  expect(regionSlotsOf(manifest, [parent]).every((info) => info.reading === 2)).toBe(true);
 });

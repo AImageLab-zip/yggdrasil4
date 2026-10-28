@@ -30,6 +30,7 @@ import { isConfidenceTask, isSecondReading } from "../annotate/research.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import {
   type Adoption,
+  againKey,
   CORRECTION,
   type ConfidenceRating,
   type DatasetRows,
@@ -383,8 +384,10 @@ export function statsInput(
   const counted: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
   // Known answers, read as opinions under the reader key `REFERENCE`.
   const references: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
-  // Second readings of hidden repeat items, under their readers' keys.
+  // Second readings of hidden repeat items, under their readers' keys (compared from bodies
+  // under `againKey`).
   const repeats: StatsOpinion[] = [];
+  const again: { opened: OpenedAnnotation; opinion: StatsOpinion }[] = [];
   for (const opened of annotations) {
     const id = taskIdOf(opened.row.task);
     const context = { config: configs.get(id), geometryOf };
@@ -401,13 +404,16 @@ export function statsInput(
       continue;
     }
     if (isSecondReading(opened.row)) {
-      const again = statsOpinion(
+      const second = statsOpinion(
         { ...opened, row: { ...opened.row, reading: 1 } },
         byId.get(id),
         registry,
         context,
       );
-      if (again && !again.consensus) repeats.push(again);
+      if (second && !second.consensus) {
+        repeats.push(second);
+        again.push({ opened, opinion: { ...second, reader: againKey(second.reader) } });
+      }
       continue;
     }
     const opinion = statsOpinion(opened, byId.get(id), registry, context);
@@ -435,7 +441,7 @@ export function statsInput(
     maskExtents: [],
     pairs: pairComparisons(
       tasks,
-      [...counted, ...references, ...corrections],
+      [...counted, ...references, ...corrections, ...again],
       registry,
       configs,
       geometryOf,
@@ -449,6 +455,26 @@ export function statsInput(
       adoptions: adoptions(tasks, counted, registry, configs),
     },
   };
+}
+
+/**
+ * The second readings of hidden repeat items of task `task` on `target` (a video's masks: on
+ * `frame`) that count: live, opened, signed, not drafts.
+ */
+export function repeatsOf(
+  annotations: readonly OpenedAnnotation[],
+  task: string,
+  target: string,
+  frame?: number,
+): OpenedAnnotation[] {
+  return annotations.filter(
+    (opened) =>
+      isSecondReading(opened.row) &&
+      opened.row.target.id === target &&
+      taskIdOf(opened.row.task) === task &&
+      (opened.row.frame ?? undefined) === frame &&
+      OPINION_ROW({ ...opened, row: { ...opened.row, reading: 1 } }),
+  );
 }
 
 /** The opinion of a member annotation that does not open or counts as no one's. */

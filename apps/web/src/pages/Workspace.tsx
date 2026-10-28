@@ -680,6 +680,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     onImage,
     preview: previewed,
     player,
+    ...(open.repeat && { repeat: open.repeat }),
     undo,
     path: openPath,
     calibration: (assetId, frame) => calibrationOf(series?.meta, assetId, frame),
@@ -744,6 +745,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     media,
     preview: previewed,
     ...(masks && { io: masks }),
+    ...(open.repeat && { repeat: open.repeat }),
   });
   // Smart segment: an interactive processor as a segmentation tool on the open series' tasks.
   const assist = useAiAssist({

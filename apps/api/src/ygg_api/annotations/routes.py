@@ -62,6 +62,7 @@ from ygg_api.annotations.models import (
     ConsensusRule,
     Method,
     RevisionStatus,
+    TargetKind,
 )
 from ygg_api.annotations.service import (
     Author,
@@ -599,11 +600,16 @@ async def create_annotation(
     # A known answer is no reading: the split and the assignment do not apply to it.
     reference = await research.gives_known_answer(db, access, task, auth.user.id)
     second = body.reading == SECOND_READING
-    if second:
-        if body.consensus is not None or reference:
-            raise ProblemError(
-                422, "not-repeated", "A consensus or a known answer is not read a second time."
-            )
+    if second and (body.consensus is not None or reference):
+        raise ProblemError(
+            422, "not-repeated", "A consensus or a known answer is not read a second time."
+        )
+    if body.target.kind == TargetKind.ANNOTATION:
+        # A region answer: its shape's or mask's reading.
+        await research.check_region_reading(
+            db, access.project.id, body.target.id, auth.user.id, body.reading
+        )
+    elif second:
         await research.check_second_reading(
             db, access.project.id, await _read_again(db, access, task), body.target.id, auth.user.id
         )

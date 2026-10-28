@@ -83,6 +83,8 @@ export function opinionsOf(
       !isConsensus(row) &&
       !row.correction &&
       !row.reference &&
+      // A second reading of a hidden repeat item is no opinion.
+      row.reading !== 2 &&
       row.target.id === targetId &&
       taskIdOf(row.task) === taskId &&
       OPINION.has(row.status) &&

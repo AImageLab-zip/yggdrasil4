@@ -86,7 +86,12 @@
           }
         ]
       },
-      "knownAnswers": true
+      "knownAnswers": true,
+      "required": true,
+      "repeat": {
+        "percent": 20,
+        "seed": 3
+      }
     },
     {
       "id": "nodules-confidence",

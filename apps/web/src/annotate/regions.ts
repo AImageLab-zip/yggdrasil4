@@ -32,6 +32,7 @@ export function regionParents(
         id: state.id,
         targetId: info.target.id,
         targetKind: info.target.kind,
+        ...(info.reading === 2 && { reading: 2 as const }),
       });
     }
   }

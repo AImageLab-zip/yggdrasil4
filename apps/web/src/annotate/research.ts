@@ -16,7 +16,7 @@
  *   readings stay off screen, and statistics compare them with the readers' first readings.
  */
 import type { Manifest, Task } from "@yggdrasil/specs";
-import type { OpenedAnnotation } from "./api.ts";
+import type { OpenedAnnotation, Target } from "./api.ts";
 import type { RepeatReading } from "./tasks.ts";
 
 const SPAN = 1n << 64n;
@@ -74,6 +74,24 @@ export function withRatings(
 }
 
 /**
+ * Whether the session slot `info` belongs on screen: outside a second reading, the first
+ * readings' slots; in one (`repeat`), its own slots alone, those of its tasks and target and the
+ * region answers on its shapes and masks. A page keeps the slots of every item it opened, so
+ * the viewers' shapes and masks are filtered as the task panel's sections are.
+ */
+export function slotInReading(
+  info: { readonly taskId: string; readonly target: Target; readonly reading?: 2 },
+  repeat: RepeatReading | undefined,
+): boolean {
+  if (!repeat) return info.reading !== 2;
+  return (
+    info.reading === 2 &&
+    (info.target.kind === "annotation" ||
+      (info.target.id === repeat.target && repeat.tasks.includes(info.taskId)))
+  );
+}
+
+/**
  * The annotations the workspace shows: outside a second reading, every one but the second
  * readings; in one (`repeat`), the reader's own second readings of its tasks and target, and
  * processors' annotations, so that neither their first reading nor the others' show.
@@ -90,8 +108,9 @@ export function inReading(
     return (
       isSecondReading(row) &&
       actor.id === userId &&
-      row.target.id === repeat.target &&
-      repeat.tasks.includes(row.task.split("@")[0] ?? "")
+      // Region answers on its shapes and masks are second readings too.
+      (row.target.kind === "annotation" ||
+        (row.target.id === repeat.target && repeat.tasks.includes(row.task.split("@")[0] ?? "")))
     );
   });
 }

@@ -41,8 +41,9 @@ import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { type LabelColours, withColours } from "./labelColours.ts";
 import { annotatedFrame, type PlayerPosition } from "./player.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
+import { slotInReading } from "./research.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
-import { newShapeInfo, regionTasksOf } from "./tasks.ts";
+import { newShapeInfo, type RepeatReading, regionTasksOf } from "./tasks.ts";
 
 const addMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.add",
@@ -243,6 +244,8 @@ export interface ShapesOptions {
   readonly preview?: readonly OpenedAnnotation[] | undefined;
   /** The open series' video player: tracked shapes show interpolated on its frame. */
   readonly player?: PlayerPosition;
+  /** The second reading on screen (hidden repeat items): its shapes alone are the reader's. */
+  readonly repeat?: RepeatReading;
 }
 
 export function useWorkspaceShapes({
@@ -265,6 +268,7 @@ export function useWorkspaceShapes({
   colours,
   preview,
   player,
+  repeat,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -273,10 +277,25 @@ export function useWorkspaceShapes({
   const [handles] = useState(() => new Map<string, { key: string }>());
   const [placers] = useState(() => new ShapePlacers());
   const [revealers] = useState(() => new ShapeRevealers());
-  const slots = useSyncExternalStore(
+  const allSlots = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.getSnapshot(),
   );
+  // The page keeps every reading's slots: the reading on screen alone is the reader's here.
+  const slots = useMemo(
+    (): ReadonlyMap<string, SlotState> =>
+      new Map([...allSlots].filter(([, state]) => slotInReading(state.info, repeat))),
+    [allSlots, repeat],
+  );
+  /** A new shape's slot: in a second reading, of `reading` 2. */
+  const shapeInfo = (of: Manifest, task: Task, target: Target, id: string) =>
+    newShapeInfo(
+      of,
+      task,
+      target,
+      id,
+      repeat && target.id === repeat.target && repeat.tasks.includes(task.id) ? 2 : undefined,
+    );
   const kept = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.getSketches(),
@@ -528,7 +547,7 @@ export function useWorkspaceShapes({
     if (!entry) return;
     const id = uuidv7();
     const key = session.add(
-      newShapeInfo(manifest, entry.task, info.target as Target, id),
+      shapeInfo(manifest, entry.task, info.target as Target, id),
       value as object,
       derivedFrom,
     );
@@ -621,7 +640,7 @@ export function useWorkspaceShapes({
   ) => {
     if (!manifest || values.length === 0) return;
     const added = values.map(({ entry, target, value }) => {
-      const key = session.add(newShapeInfo(manifest, entry.task, target, uuidv7()), value);
+      const key = session.add(shapeInfo(manifest, entry.task, target, uuidv7()), value);
       return { entry, target, value, handle: handleOf(key), regions: [] as RegionAnswers };
     });
     setSelected(added.at(-1)?.handle.key ?? null);
@@ -639,7 +658,7 @@ export function useWorkspaceShapes({
         for (const item of added) {
           redraw(
             item.handle,
-            newShapeInfo(manifest, item.entry.task, item.target, item.handle.key),
+            shapeInfo(manifest, item.entry.task, item.target, item.handle.key),
             item.value,
             item.regions,
           );
@@ -697,7 +716,7 @@ export function useWorkspaceShapes({
       const current = sketchOf(tool.taskId);
       const id = current && current.target.id === target.id ? current.id : uuidv7();
       if (current && current.id !== id) session.dropSketch(current.id);
-      const key = session.add(newShapeInfo(manifest, entry.task, target, id), payload);
+      const key = session.add(shapeInfo(manifest, entry.task, target, id), payload);
       const handle = handleOf(key);
       setSelected(key);
       // Region answers given meanwhile go and come back with the shape.
@@ -710,8 +729,7 @@ export function useWorkspaceShapes({
           regions = session.regionsOf(now.id);
           session.change(handle.key, undefined);
         },
-        redo: () =>
-          redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload, regions),
+        redo: () => redraw(handle, shapeInfo(manifest, entry.task, target, key), payload, regions),
       });
     },
     change: (key, selector, measurements, how) => {
@@ -820,7 +838,7 @@ export function useWorkspaceShapes({
       if (!manifest || !entry || !drawing) return false;
       if (!entry.labels.some(({ id }) => id === labelId)) return false;
       const value = { body: bodyWith(entry, labelId, undefined), selector };
-      const key = session.add(newShapeInfo(manifest, entry.task, target, uuidv7()), value);
+      const key = session.add(shapeInfo(manifest, entry.task, target, uuidv7()), value);
       const handle = handleOf(key);
       setSelected(key);
       let regions: ReturnType<AnnotationSession["regionsOf"]> = [];
@@ -832,7 +850,7 @@ export function useWorkspaceShapes({
           regions = session.regionsOf(now.id);
           session.change(handle.key, undefined);
         },
-        redo: () => redraw(handle, newShapeInfo(manifest, entry.task, target, key), value, regions),
+        redo: () => redraw(handle, shapeInfo(manifest, entry.task, target, key), value, regions),
       });
       return true;
     },
@@ -887,7 +905,7 @@ export function useWorkspaceShapes({
       };
       const derivedFrom = [proposal.row.id];
       const key = session.add(
-        newShapeInfo(manifest, entry.task, target, uuidv7()),
+        shapeInfo(manifest, entry.task, target, uuidv7()),
         value,
         derivedFrom,
       );
@@ -904,13 +922,7 @@ export function useWorkspaceShapes({
           session.change(handle.key, undefined);
         },
         redo: () =>
-          redraw(
-            handle,
-            newShapeInfo(manifest, entry.task, target, key),
-            value,
-            regions,
-            derivedFrom,
-          ),
+          redraw(handle, shapeInfo(manifest, entry.task, target, key), value, regions, derivedFrom),
       });
     },
   };
