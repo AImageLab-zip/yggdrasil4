@@ -37,6 +37,7 @@ export {
   fillShape,
   GROW_LIMIT,
   type IndexBox,
+  interpolateMasks,
   interpolateSlices,
   isFillMode,
   Labelmap,

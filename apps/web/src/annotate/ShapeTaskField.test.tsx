@@ -92,6 +92,8 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   unreadable: () => undefined,
   paint: () => "locked",
   copyFrame: async () => "locked",
+  interpolateFrames: async () => "locked",
+  startFrames: async () => {},
 });
 
 function backend() {

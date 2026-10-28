@@ -40,9 +40,11 @@ import { transfer } from "@yggdrasil/plugin-api/rpc";
 import type { Manifest, Name, Selector, Task, VolumeGeometry } from "@yggdrasil/specs";
 import { isTransient } from "@yggdrasil/upload/retry";
 import {
+  annotationFrames,
   applyDiff,
   type BrushMode,
   FILL_MODES,
+  interpolateMasks,
   interpolateSlices,
   isFillMode,
   Labelmap,
@@ -74,7 +76,13 @@ import {
 import { annotatedFrame } from "./player.ts";
 import { logProcess, strokeExtent, strokeMs } from "./processLog.ts";
 import { slotInReading } from "./research.ts";
-import { type AnnotationSession, editable, type SlotState } from "./session.ts";
+import {
+  type AnnotationSession,
+  editable,
+  frameKey,
+  readingKey,
+  type SlotState,
+} from "./session.ts";
 import type { RepeatReading } from "./tasks.ts";
 
 const messages = defineMessages({
@@ -96,6 +104,21 @@ const interpolateMessage = defineMessage<{ label: string }>({
   id: "labelmaps.undo.interpolate",
   defaultMessage: "Interpolate {label}",
 });
+const startFramesMessage = defineMessage<{ count: number }>({
+  id: "labelmaps.undo.startFrames",
+  defaultMessage: "Start {count, plural, one {# frame} other {# frames}} from proposals",
+});
+
+/** How long an interpolation waits for the slots and masks of the frames it fills. */
+const WAIT_MS = 10_000;
+
+/** A video frame a slot is wanted for (`LabelmapStore.want`). */
+interface WantedFrame {
+  readonly taskId: string;
+  readonly targetId: string;
+  readonly frame: number;
+  readonly reading: 1 | 2;
+}
 
 /** The selector of a labelmap of a whole volume (`selectors-v1`). */
 export const VOXEL_SELECTOR: Selector = { space: "voxel", frameOfReference: "series" };
@@ -339,6 +362,8 @@ export class LabelmapStore {
   private generation = 0;
   /** The keys locked: nothing is scheduled any more. */
   private closed = false;
+  /** Video frames given slots before they have a mask (`want`), by key. */
+  private readonly wanted = new Map<string, WantedFrame>();
   version = 0;
   /** The labelmap tasks of the manifest on screen; the page keeps it current. */
   tasks: ReadonlyMap<string, LabelmapTask> = new Map();
@@ -472,24 +497,37 @@ export class LabelmapStore {
    * The video frames whose masks are kept on this device and not restored yet, so the
    * panel gives them their slots.
    */
-  keptFrames(): {
-    readonly taskId: string;
-    readonly targetId: string;
-    readonly frame: number;
-    readonly reading: 1 | 2;
-  }[] {
-    return [...(this.drafts?.values() ?? [])].flatMap(({ header }) =>
-      header.frame === undefined
-        ? []
-        : [
-            {
-              taskId: header.task,
-              targetId: header.target.id,
-              frame: header.frame,
-              reading: header.reading ?? 1,
-            },
-          ],
-    );
+  keptFrames(): WantedFrame[] {
+    return [
+      ...[...(this.drafts?.values() ?? [])].flatMap(({ header }) =>
+        header.frame === undefined
+          ? []
+          : [
+              {
+                taskId: header.task,
+                targetId: header.target.id,
+                frame: header.frame,
+                reading: header.reading ?? (1 as const),
+              },
+            ],
+      ),
+      ...this.wanted.values(),
+    ];
+  }
+
+  /**
+   * Gives video frames slots before they have a mask (an interpolation fills them): `keptFrames`
+   * lists them while the page is open.
+   */
+  want(frames: readonly WantedFrame[]): void {
+    let added = false;
+    for (const frame of frames) {
+      const key = `${frame.taskId}|${frame.targetId}|${frame.frame}|${frame.reading}`;
+      if (this.wanted.has(key)) continue;
+      this.wanted.set(key, frame);
+      added = true;
+    }
+    if (added) this.notify();
   }
 
   /**
@@ -1073,6 +1111,20 @@ export interface WorkspaceLabelmaps {
    */
   copyFrame(key: string, from: string, label: string): Promise<PaintResult>;
   /**
+   * Interpolates the armed label on a video's annotated frames between the reader's mask of an
+   * earlier frame's slot `from` and of the frame on screen (slot `key`): each frame between gets
+   * the shape blended from both (filling only its background, starting its mask where it has
+   * none), all as one undoable change named `label`. `unchanged` when the label is not on both.
+   */
+  interpolateFrames(key: string, from: string, label: string): Promise<PaintResult>;
+  /**
+   * Starts the reader's masks of video frame slots from proposals (a propagation), one after the
+   * other, as one undoable change: undone, those masks are empty again.
+   */
+  startFrames(
+    items: readonly { readonly key: string; readonly proposal: OpenedAnnotation }[],
+  ): Promise<void>;
+  /**
    * Whether the brush's size on masks of `target` is in millimetres: volumes and images with a
    * pixel spacing; on other images (pictures) it is in pixels.
    */
@@ -1524,6 +1576,86 @@ export function useWorkspaceLabelmaps({
     });
   };
 
+  /** Records changes of several slots' masks as one step on the undo stack, and saves them. */
+  const recordAll = (
+    changes: readonly { readonly key: string; readonly diff: LabelmapDiff }[],
+    label: string,
+    mode: string,
+  ) => {
+    for (const { key, diff } of changes) {
+      store.edited(key);
+      const state = session.get(key);
+      const labelmap = store.labelmap(key);
+      if (state && labelmap) {
+        logProcess({
+          type: "stroke",
+          task: state.info.taskId,
+          annotation: state.id,
+          target: state.info.target,
+          ...(tool && tool.taskId === state.info.taskId && { label: tool.labelId }),
+          mode,
+          ...strokeExtent(diff, labelmap.geometry.dimensions),
+        });
+      }
+    }
+    const apply = (side: "before" | "after") => {
+      for (const { key, diff } of changes) {
+        const labelmap = store.labelmap(key);
+        if (!labelmap) continue;
+        applyDiff(labelmap, diff, side);
+        store.edited(key);
+      }
+    };
+    undo.push({ label, undo: () => apply("before"), redo: () => apply("after") });
+  };
+
+  /** Resolves once every slot of `keys` is in the session (false after `WAIT_MS`). */
+  const slotsFor = (keys: readonly string[]) =>
+    new Promise<boolean>((resolve) => {
+      const check = () => keys.every((key) => session.get(key) !== undefined);
+      if (check()) {
+        resolve(true);
+        return;
+      }
+      const timer = setTimeout(() => {
+        unsubscribe();
+        resolve(false);
+      }, WAIT_MS);
+      const unsubscribe = session.subscribe(() => {
+        if (!check()) return;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(true);
+      });
+    });
+
+  /**
+   * Slot `key`'s working copy: the one held, its saved mask once loaded, or an empty one to
+   * start. Null when it cannot be had (unreadable, still loading after `WAIT_MS`).
+   */
+  const workingOf = (key: string, entry: LabelmapTask, on: VolumeGeometry, series: string) =>
+    new Promise<Labelmap | null>((resolve) => {
+      const check = () => {
+        const state = session.get(key);
+        if (!state) return false;
+        if (!store.labelmap(key) && state.value === undefined) store.create(key, series, entry, on);
+        const now = store.labelmap(key) ?? store.workingFor(key, state, entry, on, series);
+        if (now === null) return false;
+        resolve(now instanceof Labelmap ? now : null);
+        return true;
+      };
+      if (check()) return;
+      const timer = setTimeout(() => {
+        unsubscribe();
+        resolve(null);
+      }, WAIT_MS);
+      const unsubscribe = store.subscribe(() => {
+        if (!check()) return;
+        clearTimeout(timer);
+        unsubscribe();
+      });
+    });
+
   const layer: LabelmapLayer = {
     labelmaps,
     opacity,
@@ -1652,6 +1784,95 @@ export function useWorkspaceLabelmaps({
       await store.start(key, seriesId, entry, from, on);
     },
     millimetres: (target) => target.kind !== "asset" || spacings.get(target.id) === true,
+    interpolateFrames: async (key, from, label) => {
+      const now = segmentationTool;
+      const state = session.get(key);
+      const source = session.get(from);
+      const entry = state && tasks.get(state.info.taskId);
+      const on = state && geometryOf(state.info.target);
+      const position = media?.position();
+      if (!now || now.mode === "eraser" || now.key !== key || !painting || !seriesId) {
+        return "locked";
+      }
+      if (!state || !source || !entry?.framed || !on || !position) return "locked";
+      if (!editable(state) || !paintedOn(state.info.target)) return "locked";
+      const start = source.info.frame;
+      const end = state.info.frame;
+      if (start === undefined || end === undefined || start >= end) return "unchanged";
+      const between = annotationFrames(position.times, entry.task.frameRate).filter(
+        (frame) => frame > start && frame < end,
+      );
+      if (between.length === 0) return "unchanged";
+      // The frames between have slots (empty ones for those without a mask), then copies.
+      const reading = state.info.reading ?? 1;
+      const targetId = state.info.target.id;
+      const keyOf = (frame: number) =>
+        readingKey(frameKey(entry.task.id, targetId, frame), reading);
+      store.want(between.map((frame) => ({ taskId: entry.task.id, targetId, frame, reading })));
+      const keys = between.map(keyOf);
+      if (!(await slotsFor(keys))) return "loading";
+      const a = await workingOf(from, entry, on, seriesId);
+      const b = await workingOf(key, entry, on, seriesId);
+      if (!a || !b) return "locked";
+      const fills: { key: string; labelmap: Labelmap; weight: number }[] = [];
+      for (const [n, frame] of between.entries()) {
+        const slot = keys[n] ?? "";
+        const there = session.get(slot);
+        if (!there || !editable(there)) continue;
+        const labelmap = await workingOf(slot, entry, on, seriesId);
+        if (labelmap) fills.push({ key: slot, labelmap, weight: (frame - start) / (end - start) });
+      }
+      const diffs = interpolateMasks(a, b, now.value, fills);
+      if (!diffs) return "unchanged";
+      const changes = fills.flatMap(({ key: slot }, n) => {
+        const diff = diffs[n];
+        return diff ? [{ key: slot, diff }] : [];
+      });
+      if (changes.length === 0) return "unchanged";
+      recordAll(changes, label, "interpolate");
+      for (const { key: slot } of changes) setVisible(slot, true);
+      return "painted";
+    },
+    startFrames: async (items) => {
+      const changes: { key: string; diff: LabelmapDiff }[] = [];
+      try {
+        for (const { key, proposal } of items) {
+          const state = session.get(key);
+          const entry = state && tasks.get(state.info.taskId);
+          const on = state && geometryOf(state.info.target);
+          if (!state || !entry || !on || !seriesId || !paintedOn(state.info.target)) continue;
+          await store.start(key, seriesId, entry, proposal, on);
+          // The change from an empty mask to the started one, for the undo stack.
+          const labelmap = store.labelmap(key);
+          if (!labelmap) continue;
+          const edit = new LabelmapEdit(labelmap);
+          labelmap.voxels.forEach((value, index) => {
+            if (value !== 0) edit.set(index, 0);
+          });
+          const cleared = edit.finish();
+          if (!cleared) continue;
+          applyDiff(labelmap, cleared, "before");
+          // Its "before" is the started mask: swap sides, so undo clears it.
+          changes.push({
+            key,
+            diff: { indices: cleared.indices, before: cleared.after, after: cleared.before },
+          });
+        }
+      } finally {
+        if (changes.length > 0) {
+          const label = intl.formatMessage(startFramesMessage, { count: changes.length });
+          const apply = (side: "before" | "after") => {
+            for (const { key, diff } of changes) {
+              const labelmap = store.labelmap(key);
+              if (!labelmap) continue;
+              applyDiff(labelmap, diff, side);
+              store.edited(key);
+            }
+          };
+          undo.push({ label, undo: () => apply("before"), redo: () => apply("after") });
+        }
+      }
+    },
     copyFrame: async (key, from, label) => {
       const state = session.get(key);
       const source = session.get(from);

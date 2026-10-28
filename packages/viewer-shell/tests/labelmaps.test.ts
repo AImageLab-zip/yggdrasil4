@@ -4,6 +4,7 @@ import {
   applyDiff,
   fillShape,
   GROW_LIMIT,
+  interpolateMasks,
   interpolateSlices,
   isFillMode,
   Labelmap,
@@ -113,6 +114,35 @@ describe("interpolateSlices", () => {
     expect(map.voxels[index([4, 4, 4], [I, J])]).toBe(1);
     expect(map.voxels[index([4, 1, 1], [I, J])]).toBe(0);
     expect(interpolateSlices(map, 3, 0)).toBeNull();
+  });
+});
+
+describe("interpolateMasks", () => {
+  it("blends two frames' masks into the frames between, filling only background", () => {
+    const grid = geometry([64, 64, 1], [0.5, 0.5, 1]);
+    const a = Labelmap.empty(grid);
+    const b = Labelmap.empty(grid);
+    disc(a, 0, 16, 16, 5, 1);
+    disc(b, 0, 16, 16, 10, 1);
+    const middle = Labelmap.empty(grid);
+    const other = Labelmap.empty(grid);
+    // Another label in the way stays.
+    other.voxels[index([32, 32, 0], [64, 64])] = 2;
+    const diffs = interpolateMasks(a, b, 1, [
+      { labelmap: middle, weight: 0.5 },
+      { labelmap: other, weight: 0.5 },
+    ]);
+    expect(diffs?.every((diff) => diff !== null)).toBe(true);
+    expect(area(middle, 0, 1) / (Math.PI * 7.5 ** 2)).toBeCloseTo(1, 1);
+    expect(other.voxels[index([32, 32, 0], [64, 64])]).toBe(2);
+    const [first] = diffs ?? [];
+    if (!first) throw new Error("no diff");
+    applyDiff(middle, first, "before");
+    expect(area(middle, 0, 1)).toBe(0);
+    // A label on one frame only, or another grid: nothing.
+    expect(interpolateMasks(a, b, 2, [{ labelmap: middle, weight: 0.5 }])).toBeNull();
+    const elsewhere = Labelmap.empty(geometry([32, 32, 1], [1, 1, 1]));
+    expect(interpolateMasks(a, b, 1, [{ labelmap: elsewhere, weight: 0.5 }])).toBeNull();
   });
 });
 

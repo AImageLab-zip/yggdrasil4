@@ -23,7 +23,8 @@
  *   last keyframe until marked out of view there; a frame's mask is copied from the previous
  *   one, and undone;
  * - a processor's propagation (a mask per annotated frame, one job, through the SDK) starts the
- *   reader's masks on every frame at once, but on a frame they already painted.
+ *   reader's masks on every frame at once, but on a frame they already painted, as one undo step;
+ * - a mask interpolated from an earlier frame's onto the frames between, as one undo step.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -119,6 +120,14 @@ const MANIFEST = JSON.stringify({
       modality: "lap",
       frameRate: 1,
       config: { labels: [{ id: "gallbladder", name: "Gallbladder", color: "#30A46C" }] },
+    },
+    {
+      id: "vessels",
+      name: "Vessels",
+      type: "ygg.segmentation.labelmap@1",
+      level: "asset",
+      modality: "lap",
+      config: { labels: [{ id: "artery", name: "Artery", color: "#E5484D" }] },
     },
   ],
   processors: [
@@ -905,6 +914,42 @@ test("a box followed through the video, and a mask copied from the previous fram
     await expectSynced(page);
   });
 
+  await test.step("a mask interpolated from frame 23 to frame 29, then undone", async () => {
+    // Every frame annotated: two dabs a little apart, on frames 23 and 29, past the box
+    // marked out of view (its shape would take the pointer).
+    const vessels = page.locator('[data-guide="task-vessels"]');
+    const artery = vessels.locator('[data-guide="labelmap-label-artery"]');
+    await viewerHook(page, series).setIndex(22);
+    await expectFrame(page, 22);
+    await artery.click();
+    await dab(page, [20, 20]);
+    await expect.poll(() => maskAlpha(page, [20, 20])).toBeGreaterThan(50);
+    await viewerHook(page, series).setIndex(28);
+    await expectFrame(page, 28);
+    await dab(page, [26, 20]);
+    await expect.poll(() => maskAlpha(page, [26, 20])).toBeGreaterThan(50);
+    const interpolate = vessels.locator('[data-guide="labelmap-interpolate-frames"]');
+    await expect(interpolate).toHaveText("Interpolate from frame 23");
+    await interpolate.click();
+    await expect(vessels.locator('[data-guide="labelmap-note"]')).toHaveText(
+      "Frames interpolated.",
+    );
+    await expect(vessels.locator('[data-guide="labelmap-frame-seek"]')).toHaveText(
+      [23, 24, 25, 26, 27, 28, 29].map((frame) => `Frame ${frame}`),
+    );
+    await viewerHook(page, series).setIndex(25);
+    await expectFrame(page, 25);
+    await expect.poll(() => maskAlpha(page, [23, 20])).toBeGreaterThan(50);
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => maskAlpha(page, [23, 20])).toBe(0);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(() => maskAlpha(page, [23, 20])).toBeGreaterThan(50);
+    // The brush down.
+    await artery.click();
+    await expectSynced(page);
+  });
+
   expect(errors).toEqual([]);
 });
 
@@ -964,6 +1009,12 @@ test("a propagation's masks start the reader's on every frame at once", async ({
       "Frame 11",
       "Frame 21",
     ]);
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBeGreaterThan(50);
+    // One undo step clears every frame started, and redo starts them again.
+    await page.locator('[data-guide="workspace-viewer"]').hover();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => maskAlpha(page, [32, 8])).toBe(0);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await expect.poll(() => maskAlpha(page, [32, 8])).toBeGreaterThan(50);
     await expectSynced(page);
     // On the server: frames 1 and 11 made from the job's masks of those frames; frame 21 the

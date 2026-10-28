@@ -363,6 +363,54 @@ export function interpolateSlices(
   return diff;
 }
 
+/**
+ * Interpolation between two masks of one pixel grid (spec §12: a video's frames, each its own 2D
+ * mask): fills each mask of `between` with the shape blended from where `a` (weight 0) and `b`
+ * (weight 1) hold `value`, by the same signed distance maps as slice interpolation. Only
+ * background pixels are filled; other labels are left alone. Returns each mask's change, applied,
+ * or null; null for all when `a` or `b` does not hold `value` or a mask lies on another grid.
+ */
+export function interpolateMasks(
+  a: Labelmap,
+  b: Labelmap,
+  value: number,
+  between: readonly { readonly labelmap: Labelmap; readonly weight: number }[],
+): (LabelmapDiff | null)[] | null {
+  const [w, h, d] = a.geometry.dimensions;
+  const n = w * h * d;
+  const same = (labelmap: Labelmap) =>
+    labelmap.voxels.length === n &&
+    labelmap.geometry.dimensions.every((size, axis) => size === a.geometry.dimensions[axis]);
+  if (d !== 1 || !same(b) || !between.every(({ labelmap }) => same(labelmap))) return null;
+  const inside = (labelmap: Labelmap) => {
+    const out = new Uint8Array(n);
+    let any = false;
+    for (let index = 0; index < n; index++) {
+      if (labelmap.voxels[index] === value) {
+        out[index] = 1;
+        any = true;
+      }
+    }
+    return any ? out : null;
+  };
+  const insideA = inside(a);
+  const insideB = inside(b);
+  if (!insideA || !insideB) return null;
+  const steps: [number, number] = [a.geometry.spacing[0], a.geometry.spacing[1]];
+  const distanceA = signedDistance(insideA, w, h, steps);
+  const distanceB = signedDistance(insideB, w, h, steps);
+  return between.map(({ labelmap, weight }) => {
+    const edit = new LabelmapEdit(labelmap);
+    for (let index = 0; index < n; index++) {
+      const blended = (1 - weight) * (distanceA[index] ?? 0) + weight * (distanceB[index] ?? 0);
+      if (blended > 0 && labelmap.voxels[index] === 0) edit.set(index, value);
+    }
+    const diff = edit.finish();
+    if (diff) labelmap.changed();
+    return diff;
+  });
+}
+
 // --- The workspace seam -------------------------------------------------------------------------
 
 // --- Fill shapes --------------------------------------------------------------------------------

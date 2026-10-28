@@ -553,6 +553,17 @@ describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
 });
 
 describe("LabelmapStore, masks of video frames", () => {
+  it("gives wanted frames slots until the page closes, once each", async () => {
+    const { store } = await setUp(new Map(), { image: true, frame: 3 });
+    let notified = 0;
+    store.subscribe(() => notified++);
+    const wanted = { taskId: "tumour", targetId: imageId, frame: 5, reading: 1 as const };
+    store.want([wanted, { ...wanted, frame: 6 }]);
+    store.want([wanted]);
+    expect(notified).toBe(1);
+    expect(store.keptFrames().map(({ frame }) => frame)).toEqual([5, 6]);
+  });
+
   it("keeps one mask per annotated frame, each with its own slot, draft and upload", async () => {
     const drafts: Drafts = new Map();
     const first = await setUp(drafts, { image: true, frame: 3, saveMs: 60_000 });

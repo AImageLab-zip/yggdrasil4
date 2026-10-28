@@ -86,6 +86,12 @@ const messages = defineMessages({
     defaultMessage: "Paint the label on two slices with a gap between them first.",
   },
   interpolated: { id: "labelmap.interpolated", defaultMessage: "Slices interpolated." },
+  framesInterpolated: { id: "labelmap.framesInterpolated", defaultMessage: "Frames interpolated." },
+  nothingToInterpolateFrames: {
+    id: "labelmap.nothingToInterpolateFrames",
+    defaultMessage:
+      "Paint the label on this frame and on the earlier one, with annotated frames between them, first.",
+  },
   openVolume: {
     id: "labelmap.openVolume",
     defaultMessage: "Open this series in a volume layout to paint its mask.",
@@ -163,6 +169,14 @@ const copyFrame = defineMessage<{ frame: number }>({
 const copiedFrame = defineMessage<{ frame: number }>({
   id: "labelmap.undo.copyFrame",
   defaultMessage: "Copy the mask of frame {frame}",
+});
+const interpolateFrames = defineMessage<{ frame: number }>({
+  id: "labelmap.interpolateFrames",
+  defaultMessage: "Interpolate from frame {frame}",
+});
+const interpolatedFrames = defineMessage<{ label: string; frame: number }>({
+  id: "labelmap.undo.interpolateFrames",
+  defaultMessage: "Interpolate {label} from frame {frame}",
 });
 const startFramesMessage = defineMessage<{ count: number }>({
   id: "labelmap.startFrames",
@@ -259,6 +273,8 @@ export function LabelmapTaskField({
     : labelmaps.tool?.taskId === task.id
       ? labelmaps.tool.labelId
       : null;
+  const armedLabel = entry.labels.find(({ id }) => id === armed);
+  const armedName = armedLabel ? text(armedLabel.name) : "";
   const { brush, geometry, store } = labelmaps;
   const working = store.state(slotKey);
   const loadError = store.loadError(slotKey);
@@ -292,7 +308,7 @@ export function LabelmapTaskField({
     setStartError(null);
     setStartingFrames(true);
     try {
-      for (const item of items) await labelmaps.start(item.key, item.proposal);
+      await labelmaps.startFrames(items);
     } catch (error: unknown) {
       setStartError(errorMessage(intl, error));
     } finally {
@@ -582,6 +598,35 @@ export function LabelmapTaskField({
               >
                 {intl.formatMessage(messages.follow)}
               </Checkbox>
+            </div>
+          )}
+          {framed && previous && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                isDisabled={!armed || smartOn !== null || brush.mode === "eraser" || copying}
+                onPress={() => {
+                  const label = intl.formatMessage(interpolatedFrames, {
+                    label: armedName,
+                    frame: previous.frame + 1,
+                  });
+                  setCopying(true);
+                  void labelmaps
+                    .interpolateFrames(slotKey, previous.key, label)
+                    .then((result) =>
+                      setNote(
+                        intl.formatMessage(
+                          result === "painted"
+                            ? messages.framesInterpolated
+                            : messages.nothingToInterpolateFrames,
+                        ),
+                      ),
+                    )
+                    .finally(() => setCopying(false));
+                }}
+                data-guide="labelmap-interpolate-frames"
+              >
+                {intl.formatMessage(interpolateFrames, { frame: previous.frame + 1 })}
+              </Button>
             </div>
           )}
           {onSeries && (
