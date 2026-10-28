@@ -13854,7 +13854,20 @@
       "Usage": {
         "additionalProperties": false,
         "properties": {
+          "cacheReadTokens": {
+            "default": 0,
+            "description": "Of `inputTokens`, those read from the provider's prompt cache (Anthropic only).",
+            "title": "Cachereadtokens",
+            "type": "integer"
+          },
+          "cacheWriteTokens": {
+            "default": 0,
+            "description": "Of `inputTokens`, those written to the provider's prompt cache (Anthropic only).",
+            "title": "Cachewritetokens",
+            "type": "integer"
+          },
           "inputTokens": {
+            "description": "Every input token of the turn, cached ones included.",
             "title": "Inputtokens",
             "type": "integer"
           },

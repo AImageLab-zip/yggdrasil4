@@ -80,11 +80,17 @@ def _kind_of_status(status: int) -> str:
 
 
 async def complete(
-    settings: Settings, system: str, tools: list[Tool], messages: list[ConversationMessage]
+    settings: Settings,
+    system: str,
+    tools: list[Tool],
+    messages: list[ConversationMessage],
+    *,
+    retries: int = 1,
 ) -> AssistantTurn:
-    """One turn with the configured provider."""
+    """One turn with the configured provider. `retries`: how often the Anthropic SDK retries a
+    timeout, a 429 or a 5xx (the describe benchmark passes 0: a retry may be billed twice)."""
     if settings.llm_provider == "anthropic":
-        return await _anthropic(settings, system, tools, messages)
+        return await _anthropic(settings, system, tools, messages, retries)
     return await _openai(settings, system, tools, messages)
 
 
@@ -131,7 +137,11 @@ ANTHROPIC_STOPS: dict[str | None, Stop] = {
 
 
 async def _anthropic(
-    settings: Settings, system: str, tools: list[Tool], messages: list[ConversationMessage]
+    settings: Settings,
+    system: str,
+    tools: list[Tool],
+    messages: list[ConversationMessage],
+    retries: int,
 ) -> AssistantTurn:
     if settings.llm_api_key is None or settings.llm_model is None:  # the settings check both
         raise _failed("misconfigured")
@@ -139,7 +149,7 @@ async def _anthropic(
         api_key=settings.llm_api_key.get_secret_value(),
         base_url=base_url(settings),
         timeout=float(settings.llm_timeout_seconds),
-        max_retries=1,
+        max_retries=retries,
         open_telemetry=False,
     )
     try:
@@ -194,15 +204,17 @@ def _anthropic_turn(response: anthropic.types.Message) -> AssistantTurn:
             content.append(
                 ToolUseBlock(type="tool-use", id=block.id, name=block.name, input=arguments)
             )
+    cache_read = response.usage.cache_read_input_tokens or 0
+    cache_write = response.usage.cache_creation_input_tokens or 0
     return AssistantTurn(
         content=content,
         stop=ANTHROPIC_STOPS.get(response.stop_reason, "end"),
         provider_state=state,
         usage=Usage(
-            input_tokens=response.usage.input_tokens
-            + (response.usage.cache_read_input_tokens or 0)
-            + (response.usage.cache_creation_input_tokens or 0),
+            input_tokens=response.usage.input_tokens + cache_read + cache_write,
             output_tokens=response.usage.output_tokens,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
         ),
     )
 

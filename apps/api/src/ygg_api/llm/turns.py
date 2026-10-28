@@ -57,7 +57,12 @@ Stop = Literal["end", "tool-use", "max-tokens", "refusal"]
 
 class Usage(ApiModel):
     input_tokens: int
+    """Every input token of the turn, cached ones included."""
     output_tokens: int
+    cache_read_tokens: int = 0
+    """Of `inputTokens`, those read from the provider's prompt cache (Anthropic only)."""
+    cache_write_tokens: int = 0
+    """Of `inputTokens`, those written to the provider's prompt cache (Anthropic only)."""
 
 
 class AssistantTurn(ApiModel):

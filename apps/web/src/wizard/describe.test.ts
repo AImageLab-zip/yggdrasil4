@@ -102,7 +102,7 @@ group("the messages", () => {
 const turn = (content: Turn["content"], stop: Turn["stop"] = "end"): Turn => ({
   content,
   stop,
-  usage: { inputTokens: 10, outputTokens: 2 },
+  usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
 });
 
 group("the loop", () => {

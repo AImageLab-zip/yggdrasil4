@@ -10739,7 +10739,22 @@ export interface components {
         };
         /** Usage */
         Usage: {
-            /** Inputtokens */
+            /**
+             * Cachereadtokens
+             * @description Of `inputTokens`, those read from the provider's prompt cache (Anthropic only).
+             * @default 0
+             */
+            cacheReadTokens: number;
+            /**
+             * Cachewritetokens
+             * @description Of `inputTokens`, those written to the provider's prompt cache (Anthropic only).
+             * @default 0
+             */
+            cacheWriteTokens: number;
+            /**
+             * Inputtokens
+             * @description Every input token of the turn, cached ones included.
+             */
             inputTokens: number;
             /** Outputtokens */
             outputTokens: number;

@@ -1,0 +1,47 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "cxr",
+      "plugin": "ygg.image2d@1",
+      "name": "Chest radiograph",
+      "formats": ["dicom", "png"],
+      "deid": { "profile": "ps3.15-basic" },
+      "layout": "single"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "findings",
+      "name": "Findings",
+      "type": "ygg.classification.multi@1",
+      "level": "asset",
+      "modality": "cxr",
+      "config": {
+        "options": [
+          { "id": "pneumothorax", "name": "Pneumothorax" },
+          { "id": "effusion", "name": "Pleural effusion" },
+          { "id": "consolidation", "name": "Consolidation" },
+          { "id": "cardiomegaly", "name": "Cardiomegaly" },
+          { "id": "none", "name": "No finding" }
+        ]
+      },
+      "readers": 3
+    },
+    {
+      "id": "boxes",
+      "name": "Finding boxes",
+      "type": "ygg.geometry.box@1",
+      "level": "asset",
+      "modality": "cxr",
+      "config": {
+        "labels": [
+          { "id": "pneumothorax", "name": "Pneumothorax", "color": "#E5484D" },
+          { "id": "effusion", "name": "Pleural effusion", "color": "#0091FF" },
+          { "id": "consolidation", "name": "Consolidation", "color": "#FFB224" }
+        ]
+      },
+      "readers": 3
+    }
+  ]
+}

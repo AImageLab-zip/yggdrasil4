@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { converse, type Message, type Turn } from "./assistant.tsx";
 
-const usage = { inputTokens: 10, outputTokens: 1 };
+const usage = { inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
 describe("the tool loop", () => {
   it("answers each call, then returns the model's text", async () => {

@@ -1,0 +1,73 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "colonoscopy",
+      "plugin": "ygg.video@1",
+      "name": "Colonoscopy video",
+      "formats": ["mp4"],
+      "deid": { "profile": "strip-metadata" },
+      "layout": "player"
+    }
+  ],
+  "structure": {
+    "clinicalForm": [
+      {
+        "id": "age",
+        "name": "Age",
+        "type": "ygg.value.number@1",
+        "config": { "unit": "a", "minimum": 0, "maximum": 120, "integer": true }
+      },
+      {
+        "id": "sex",
+        "name": "Sex",
+        "type": "ygg.classification.single@1",
+        "config": {
+          "options": [{ "id": "female", "name": "Female" }, { "id": "male", "name": "Male" }]
+        }
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "phases",
+      "name": "Phases",
+      "type": "ygg.temporal.phases@1",
+      "level": "series",
+      "modality": "colonoscopy",
+      "config": {
+        "labels": [
+          { "id": "insertion", "name": "Insertion", "color": "#0091FF" },
+          { "id": "caecal", "name": "Caecal inspection", "color": "#30A46C" },
+          { "id": "withdrawal", "name": "Withdrawal", "color": "#FFB224" }
+        ]
+      }
+    },
+    {
+      "id": "events",
+      "name": "Events",
+      "type": "ygg.temporal.frame-tag@1",
+      "level": "series",
+      "modality": "colonoscopy",
+      "config": {
+        "labels": [
+          { "id": "polyp", "name": "Polyp", "color": "#8E4EC6" },
+          { "id": "bleeding", "name": "Bleeding", "color": "#E5484D" }
+        ]
+      }
+    },
+    {
+      "id": "prep",
+      "name": "Bowel preparation",
+      "type": "ygg.classification.single@1",
+      "level": "series",
+      "modality": "colonoscopy",
+      "config": {
+        "options": [
+          { "id": "adequate", "name": "Adequate" },
+          { "id": "inadequate", "name": "Inadequate" }
+        ]
+      }
+    }
+  ]
+}

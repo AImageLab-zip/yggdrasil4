@@ -20,7 +20,9 @@ from test_settings import REQUIRED
 
 from ygg_api.auth.models import AccountTier
 from ygg_api.auth.sessions import get_app_settings
+from ygg_api.errors import ProblemError
 from ygg_api.instance.models import EthicsStatus, ProjectRequest, Support
+from ygg_api.llm import bench, describe
 from ygg_api.settings import Settings
 
 DESCRIPTION = "Glioma MRI study: segment necrotic core, edema and enhancing tumour."
@@ -102,7 +104,9 @@ def openai_settings(stub: Stub) -> dict[str, Any]:
     }
 
 
-def anthropic_message(content: list[dict[str, Any]], stop: str) -> dict[str, Any]:
+def anthropic_message(
+    content: list[dict[str, Any]], stop: str, usage: dict[str, int] | None = None
+) -> dict[str, Any]:
     return {
         "id": "msg_01",
         "type": "message",
@@ -111,7 +115,7 @@ def anthropic_message(content: list[dict[str, Any]], stop: str) -> dict[str, Any
         "content": content,
         "stop_reason": stop,
         "stop_sequence": None,
-        "usage": {"input_tokens": 120, "output_tokens": 30},
+        "usage": usage or {"input_tokens": 120, "output_tokens": 30},
     }
 
 
@@ -140,8 +144,19 @@ async def test_an_anthropic_turn_and_its_tool_loop(
     }
     thinking = {"type": "thinking", "thinking": "", "signature": "sig-1"}
     call = {"type": "tool_use", "id": "toolu_1", "name": "list_modalities", "input": {}}
+    cached = {
+        "input_tokens": 120,
+        "output_tokens": 30,
+        "cache_read_input_tokens": 1000,
+        "cache_creation_input_tokens": 200,
+    }
     stub.replies.append(
-        (200, anthropic_message([thinking, {"type": "text", "text": "Looking."}, call], "tool_use"))
+        (
+            200,
+            anthropic_message(
+                [thinking, {"type": "text", "text": "Looking."}, call], "tool_use", cached
+            ),
+        )
     )
     turn = await project.admin.post(
         f"{project.url}/llm/describe", json={"messages": [FIRST], "locale": "it"}
@@ -154,7 +169,13 @@ async def test_an_anthropic_turn_and_its_tool_loop(
         {"type": "tool-use", "id": "toolu_1", "name": "list_modalities", "input": {}},
     ]
     assert [block["type"] for block in answer["providerState"]] == ["thinking", "text", "tool_use"]
-    assert answer["usage"] == {"inputTokens": 120, "outputTokens": 30}
+    # Input tokens count the cached ones too, which the usage also names (for cost estimates).
+    assert answer["usage"] == {
+        "inputTokens": 1320,
+        "outputTokens": 30,
+        "cacheReadTokens": 1000,
+        "cacheWriteTokens": 200,
+    }
 
     path, headers, body = stub.requests[0]
     assert path == "/v1/messages"
@@ -501,7 +522,7 @@ async def test_a_request_summary_leaves_the_requester_out(
     assert summary.json() == {
         "text": "A liver CT study. Check: ethics pending.",
         "stop": "end",
-        "usage": {"inputTokens": 0, "outputTokens": 0},
+        "usage": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0},
     }
     body = stub.requests[0][2]
     assert "tools" not in body
@@ -518,3 +539,27 @@ async def test_a_request_summary_leaves_the_requester_out(
     refused = await member.post(url)
     assert refused.status_code == 403
     assert len(stub.requests) == 1
+
+
+async def test_the_benchmark_turn_calls_once_without_retries(
+    stub: Stub, settings: Settings
+) -> None:
+    """The describe benchmark's command-line turn (`ygg_api.llm.bench`): the server's prompt and
+    tools, and no SDK retry, since a retried call may be billed twice."""
+    configured = settings.model_copy(update=anthropic_settings(stub))
+    request = bench.BenchRequest.model_validate({"messages": [FIRST]})
+    stub.replies.append((200, anthropic_message([{"type": "text", "text": "Done."}], "end_turn")))
+    turn = await bench.run_turn(configured, request)
+    assert turn.stop == "end" and turn.usage.input_tokens == 120
+    body = stub.requests[0][2]
+    assert body["system"] == describe.system_prompt("en")
+    assert [tool["name"] for tool in body["tools"]] == [tool.name for tool in describe.TOOLS]
+
+    stub.replies.append((529, {"type": "error", "error": {"type": "overloaded_error"}}))
+    with pytest.raises(ProblemError) as busy:
+        await bench.run_turn(configured, request)
+    assert busy.value.slug == "llm-busy"
+    assert len(stub.requests) == 2  # one call, not retried
+    with pytest.raises(ProblemError) as off:
+        await bench.run_turn(settings, request)
+    assert off.value.slug == "assistant-off"

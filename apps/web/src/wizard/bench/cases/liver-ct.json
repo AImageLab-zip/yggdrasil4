@@ -1,0 +1,55 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "ct",
+      "plugin": "ygg.volume@1",
+      "name": "Abdominal CT",
+      "formats": ["dicom"],
+      "deid": { "profile": "ps3.15-basic" },
+      "layout": "mpr"
+    }
+  ],
+  "structure": {
+    "clinicalForm": [
+      {
+        "id": "age",
+        "name": "Age",
+        "type": "ygg.value.number@1",
+        "config": { "unit": "a", "minimum": 0, "maximum": 120, "integer": true }
+      },
+      { "id": "cirrhosis", "name": "Cirrhosis", "type": "ygg.classification.boolean@1" }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "liver-seg",
+      "name": "Liver and lesion segmentation",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "labels": [
+          { "id": "liver", "name": "Liver", "color": "#30A46C" },
+          { "id": "lesion", "name": "Lesion", "color": "#E5484D" }
+        ]
+      },
+      "readers": 2,
+      "correction": true
+    },
+    {
+      "id": "lirads",
+      "name": "LI-RADS category",
+      "type": "ygg.classification.single@1",
+      "level": "patient",
+      "config": {
+        "options": [
+          { "id": "lr-3", "name": "LR-3" },
+          { "id": "lr-4", "name": "LR-4" },
+          { "id": "lr-5", "name": "LR-5" },
+          { "id": "lr-m", "name": "LR-M" }
+        ]
+      }
+    }
+  ]
+}
