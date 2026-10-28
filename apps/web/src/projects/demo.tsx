@@ -4,12 +4,14 @@
  * this tab's memory only, and may ask to join; the project's admins then invite it as usual.
  */
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, Checkbox } from "@yggdrasil/ui";
+import { Badge, Button, Checkbox, CheckboxGroup } from "@yggdrasil/ui";
 import { Presentation, UserPlus } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { nameOf } from "../upload/StudyAssignment.tsx";
 import { isVisitor, type Project, projectQuery, projectsQuery } from "./data.ts";
+import { usePublishedManifest } from "./manifest.ts";
 
 const messages = defineMessages({
   badge: { id: "demo.badge", defaultMessage: "Demo" },
@@ -23,10 +25,17 @@ const messages = defineMessages({
     defaultMessage:
       "Demo project. What you annotate stays in this tab and is lost when you leave or reload it; nothing is sent to the server.",
   },
+  publicTasks: { id: "demo.publicTasks", defaultMessage: "Tasks shown to visitors" },
+  publicTasksHelp: {
+    id: "demo.publicTasksHelp",
+    defaultMessage:
+      "Visitors see every annotation of these tasks except drafts, without their authors' names. Processors' outputs are always shown.",
+  },
+  encryptedName: { id: "demo.encryptedName", defaultMessage: "Encrypted name" },
   choice: {
     id: "demo.choice",
     defaultMessage:
-      "Demo project: anyone with a demo account can view its images and try the tasks, without being a member. Their annotations are never stored. Members and their annotations stay hidden.",
+      "Demo project: anyone with a demo account can view its images and try the tasks, without being a member. Their annotations are never stored. Members stay hidden; visitors see processors' outputs and the annotations you publish.",
   },
 });
 
@@ -128,6 +137,54 @@ export function DemoChoice({ project }: { project: Project }) {
       >
         <FormattedMessage {...messages.choice} />
       </Checkbox>
+      {change.error && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, change.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The tasks whose annotations a demo project shows its visitors (`PUT …/public-tasks`), all of
+ * them but drafts; it applies as it is ticked. Annotations of other tasks are shown one by one,
+ * as an admin publishes them in the task panel.
+ */
+export function PublicTasksChoice({ project }: { project: Project }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const manifest = usePublishedManifest(project);
+  const change = useMutation({
+    mutationFn: async (tasks: string[]) =>
+      unwrap(
+        await api.PUT("/v1/projects/{project_id}/public-tasks", {
+          ...path(project.id),
+          body: { tasks },
+        }),
+      ),
+    onSuccess: (updated: Schemas["ProjectOut"]) => {
+      queryClient.setQueryData(projectQuery(project.id).queryKey, updated);
+    },
+  });
+  if (!project.open || !project.demo || !manifest || manifest.tasks.length === 0) return null;
+  const placeholder = intl.formatMessage(messages.encryptedName);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <CheckboxGroup
+        label={intl.formatMessage(messages.publicTasks)}
+        description={intl.formatMessage(messages.publicTasksHelp)}
+        value={change.isPending ? change.variables : project.publicTasks}
+        isDisabled={change.isPending}
+        onChange={(tasks) => change.mutate(tasks)}
+        data-guide="project-public-tasks"
+      >
+        {manifest.tasks.map((task) => (
+          <Checkbox key={task.id} value={task.id}>
+            {nameOf(task.name, placeholder)}
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
       {change.error && (
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, change.error)}

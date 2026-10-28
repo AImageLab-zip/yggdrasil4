@@ -24,8 +24,9 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
@@ -92,6 +93,11 @@ class Project(IdMixin, TimestampMixin, Base):
     demo: Mapped[bool] = mapped_column(server_default=false(), default=False)
     """A demo project (spec §9): open, and readable by every demo account without membership,
     which annotates in its browser's memory only. Its admins turn it on and off."""
+    public_tasks: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), default=list, server_default=text("'{}'")
+    )
+    """The manifest task IDs whose annotations a demo project shows its visitors (spec §9), all
+    of them but drafts and second readings; set by its admins."""
     banner_asset_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("assets.id", ondelete="SET NULL", use_alter=True)
     )

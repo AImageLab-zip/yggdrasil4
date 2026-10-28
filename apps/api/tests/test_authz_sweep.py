@@ -253,6 +253,7 @@ GATES: dict[str, GateSpec] = {
     "keys_make_open": P.MEMBERS_MANAGE,
     # Demo projects (spec §9): the flag, a visitor's key, requests to join.
     "projects_set_demo": P.MEMBERS_MANAGE,
+    "projects_set_public_tasks": P.MEMBERS_MANAGE,
     "projects_visit": P.DATA_READ,
     "projects_request_to_join": P.PROJECT_READ,
     "projects_list_join_requests": P.MEMBERS_MANAGE,
@@ -285,6 +286,7 @@ GATES: dict[str, GateSpec] = {
     "data_delete_asset": ASSET_WRITERS,
     "annotations_list_annotations": P.DATA_READ,
     "annotations_get_annotation": P.DATA_READ,
+    "annotations_publish": P.MEMBERS_MANAGE,
     "annotations_list_revisions": P.DATA_READ,
     "annotations_get_progress": P.DATA_READ,
     "annotations_get_next": P.ANNOTATIONS_WRITE,
@@ -367,11 +369,14 @@ VISITOR_OPS = frozenset(
         "data_list_assets",
         "data_get_asset",
         "data_download_assets",
+        "annotations_list_annotations",
+        "annotations_get_annotation",
     }
 )
 """The project operations a demo account visiting a demo project gets past (spec §9): reads of
-the project and its images, its key and asking to join. Every other one answers it 404, the log
-(invitees' emails) and annotations included. The swept project is a demo project."""
+the project and its images, what it publishes of its annotations, its key and asking to join.
+Every other one answers it 404, the log (invitees' emails) included. The swept project is a demo
+project."""
 
 # Bodies for operations whose handler picks the permission from the body: without one, every
 # caller would fail validation before the gate.

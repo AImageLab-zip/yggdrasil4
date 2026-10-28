@@ -262,6 +262,9 @@ class Annotation(ScopedRow, Base):
     reference: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     """A known answer (spec §6, manifest `knownAnswers`): an admin's annotation of a gold item,
     fixed when it is created."""
+    published: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    """Published to a demo project's visitors by an admin (spec §9): a known answer or a
+    reference reading they see, unless it is a draft."""
     reading: Mapped[int] = mapped_column(SmallInteger, default=1, server_default=text("1"))
     """2 on a reader's second reading of a hidden repeat item (spec §6, manifest `repeat`), 1
     otherwise; fixed when it is created."""

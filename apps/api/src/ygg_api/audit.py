@@ -69,6 +69,8 @@ class AuditAction(StrEnum):
     PROJECT_OPEN = "project.open"
     PROJECT_DEMO = "project.demo"
     """A project was made a demo project, or stopped being one (spec §9)."""
+    PROJECT_PUBLIC_TASKS = "project.public-tasks"
+    """The tasks whose annotations a demo project shows its visitors changed (spec §9)."""
     JOIN_REQUEST = "join.request"
     """A demo account asked to join a demo project."""
     JOIN_DISMISS = "join.dismiss"
@@ -128,6 +130,8 @@ class AuditAction(StrEnum):
     ANNOTATION_UNDELETE = "annotation.undelete"
     """An annotation deleted in an annotation session came back with a new revision (deleting
     that session, or restoring an earlier one)."""
+    ANNOTATION_PUBLISH = "annotation.publish"
+    """An admin published an annotation to a demo project's visitors, or withdrew it (spec §9)."""
     ANNOTATION_ARCHIVE = "annotation.archive"
     """A manifest version's publication archived the annotation."""
     ANNOTATION_MIGRATE = "annotation.migrate"

@@ -37,6 +37,11 @@ export interface OpenedAnnotation {
    * it (YGG1 1.7 §6.5); a revision that is not is shown as "author not verified".
    */
   readonly authorship?: Authorship;
+  /**
+   * Shown to a visitor of a demo project as the project publishes it (spec §9): taken on the
+   * server's word, not verified against the log, its author a pseudonym.
+   */
+  readonly published?: true;
 }
 
 /** Whether a member's annotation's author is not verified (YGG1 1.7 §6.5). */
@@ -138,11 +143,15 @@ export const patientAnnotationsQuery = (projectId: string, patientId: string) =>
   queryOptions({
     queryKey: [...KEYED, projectId, "annotations", "patient", patientId],
     queryFn: async ({ client }): Promise<OpenedAnnotation[]> => {
-      // A visitor of a demo project reads no annotations (spec §9): its own stay in its tab.
+      // A visitor of a demo project reads what it publishes (spec §9); its own work stays in its
+      // tab.
       const project = await client.ensureQueryData(projectQuery(projectId));
-      if (isVisitor(project)) return [];
       await client.ensureQueryData(projectKeysQuery(projectId));
-      return openAnnotations(projectId, await listAnnotations(projectId, { patientId }));
+      const opened = await openAnnotations(
+        projectId,
+        await listAnnotations(projectId, { patientId }),
+      );
+      return isVisitor(project) ? opened.map((item) => ({ ...item, published: true })) : opened;
     },
     staleTime: 30_000,
   });

@@ -22,6 +22,7 @@ from typing import Annotated
 
 import procrastinate
 from fastapi import APIRouter, Response
+from pydantic import Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -86,6 +87,43 @@ async def set_demo(
         await audit.append(
             db,
             audit.AuditAction.PROJECT_DEMO,
+            actor_id=auth.user.id,
+            object_id=project.id,
+            project_id=project.id,
+        )
+        await db.commit()
+        await db.refresh(project)
+    return ProjectOut.of(project, access.membership)
+
+
+TaskId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
+
+
+class PublicTasks(ApiModel):
+    tasks: Annotated[list[TaskId], Field(max_length=500)]
+    """Manifest task IDs; a task a later manifest drops simply has no annotations to show."""
+
+
+@router.put("/public-tasks")
+async def set_public_tasks(
+    body: PublicTasks,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> ProjectOut:
+    """The tasks whose annotations a demo project shows its visitors (spec §9), every one of them
+    but drafts and second readings; 409 `project-not-open` for an end-to-end encrypted project."""
+    project = access.project
+    if body.tasks and not project.open:
+        raise ProblemError(
+            409, "project-not-open", "Only an open project, with public data, publishes."
+        )
+    tasks = sorted(set(body.tasks))
+    if sorted(project.public_tasks) != tasks:
+        project.public_tasks = tasks
+        await audit.append(
+            db,
+            audit.AuditAction.PROJECT_PUBLIC_TASKS,
             actor_id=auth.user.id,
             object_id=project.id,
             project_id=project.id,

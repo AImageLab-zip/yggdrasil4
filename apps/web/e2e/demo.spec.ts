@@ -107,6 +107,168 @@ test("a demo account visits a demo project, annotates in memory and asks to join
   await expect(field(page)).toHaveValue("");
 });
 
+const CLASSIFICATION = "ygg.classification.single@1";
+
+const PUBLISHING = JSON.stringify({
+  ...JSON.parse(MANIFEST),
+  tasks: [
+    ...JSON.parse(MANIFEST).tasks,
+    {
+      id: "grade",
+      name: "Grade",
+      type: CLASSIFICATION,
+      level: "patient",
+      config: {
+        options: [
+          { id: "low", name: "Low" },
+          { id: "high", name: "High" },
+        ],
+      },
+    },
+    {
+      id: "finding",
+      name: "Finding",
+      type: CLASSIFICATION,
+      level: "series",
+      modality: "ct",
+      config: {
+        options: [
+          { id: "normal", name: "Normal" },
+          { id: "lesion", name: "Lesion" },
+        ],
+      },
+    },
+  ],
+  processors: [
+    {
+      id: "classifier",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "finding", task: "finding" }],
+    },
+  ],
+});
+
+const CLASSIFIER = {
+  id: "ygg.classifier",
+  version: "1.0.0",
+  name: "Classifier",
+  inputs: { level: "series", modalities: ["ygg.volume@1"] },
+  outputs: [{ id: "finding", type: CLASSIFICATION }],
+  triggers: ["manual"],
+  access: "per-job",
+};
+
+test("a visitor sees what a demo project publishes, and its own work stays in the tab", async ({
+  page,
+}, testInfo) => {
+  const { project, sites } = await FreshProject.createActive("published", PUBLISHING, ["Modena"], {
+    open: true,
+  });
+  const params = { path: { project_id: project.id } };
+  const { api } = project.admin.session;
+  expect(
+    (await api.PUT("/v1/projects/{project_id}/demo", { params, body: { demo: true } })).response
+      .status,
+  ).toBe(200);
+  const { patient, series } = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "DEMO-002",
+    "ct",
+    "ygg.volume@1",
+  );
+  // A reference note the admin publishes, the public task's grade, and a processor's proposal.
+  const note = await project.annotate(
+    "note@1",
+    "ygg.value.text@1",
+    { kind: "patient", id: patient },
+    { body: { text: "the reference reading" } },
+  );
+  const published = await api.PUT(
+    "/v1/projects/{project_id}/annotations/{annotation_id}/published",
+    {
+      params: { path: { project_id: project.id, annotation_id: note } },
+      body: { published: true },
+    },
+  );
+  expect(published.response.status).toBe(200);
+  await project.annotate(
+    "grade@1",
+    CLASSIFICATION,
+    { kind: "patient", id: patient },
+    {
+      body: { choice: "high" },
+    },
+  );
+  expect(
+    (
+      await api.PUT("/v1/projects/{project_id}/public-tasks", {
+        params,
+        body: { tasks: ["grade"] },
+      })
+    ).response.status,
+  ).toBe(200);
+  await project.registerProcessor("classifier", CLASSIFIER);
+  await project.proposeAnswer(
+    testInfo.outputPath("proposal.json"),
+    "finding@1",
+    CLASSIFICATION,
+    { kind: "series", id: series },
+    { body: { choice: "lesion" } },
+  );
+
+  const visitor = await Account.create(uniqueEmail("visitor"));
+  operatorSql("UPDATE users SET tier = 'demo' WHERE email = %s", [visitor.email]);
+  // Every write the visitor's page sends to the project's annotations.
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() !== "GET" &&
+      request.url().includes(`/projects/${project.id}/annotation`)
+    ) {
+      writes.push(`${request.method()} ${request.url()}`);
+    }
+  });
+  await signInWithOtp(page, visitor.email);
+  await unlockWithDeviceKey(page, visitor.device);
+  await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
+  await unlockHere(page);
+  await expect(page.locator('[data-guide="demo-banner"]')).toBeVisible({ timeout: 30_000 });
+
+  // The published note and the public task's grade, published by the project and not verified
+  // against the log, their author not named.
+  await page.locator('[data-guide="task-mode-review"]').click();
+  const items = page.locator('[data-guide="review-item"]');
+  await expect(items).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.locator('[data-guide="review-unverifiable"]')).toHaveCount(0);
+  await expect(items.locator('[data-guide="annotation-published"]')).toHaveCount(2);
+  await expect(page.locator('[data-guide="annotation-author-unverified"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="annotation-publish"]')).toHaveCount(0);
+  const authors = await page.locator('[data-guide="review-author"]').allTextContents();
+  expect(authors.join(" ")).not.toContain(project.admin.email);
+  await expect(
+    items.filter({ has: page.getByRole("textbox", { name: "Note" }) }).getByRole("textbox"),
+  ).toHaveValue("the reference reading");
+  await expectNoViolations(page);
+
+  // The visitor's own answer stays in the tab: nothing is written to the server.
+  await annotate(page);
+  await field(page).fill("my own reading");
+  await expect(field(page)).toHaveValue("my own reading");
+  await page.waitForTimeout(5000);
+  const notes = await project.annotationsOf({ task: "note" });
+  expect(notes.map(({ payload }) => payload.body)).toEqual([{ text: "the reference reading" }]);
+
+  // The processor's proposal on the series, readable, published by the project.
+  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await unlockHere(page);
+  const proposal = page.locator('[data-guide="proposal"]');
+  await expect(proposal).toBeVisible({ timeout: 30_000 });
+  await expect(proposal.locator('[data-guide="annotation-published"]')).toBeVisible();
+  await expect(proposal.locator('[data-guide="proposal-unverifiable"]')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
 test("the seeded demo account visits the seeded open demo project", async ({ page }) => {
   await signInSeeded(page, VISITOR);
   await page.getByRole("link", { name: OPEN_SEED_TITLE }).click();
@@ -121,4 +283,16 @@ test("the seeded demo account visits the seeded open demo project", async ({ pag
   await expect(tree.getByRole("row", { name: /OPEN-002/ })).toBeVisible();
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="demo-banner"]')).toBeVisible();
+
+  // What the seed publishes: a reference reading, a public task's landmark and a processor's
+  // proposal, each author a pseudonym.
+  const projectId = new URL(page.url()).pathname.split("/")[2];
+  const shown = (await (
+    await page.request.get(`/v1/projects/${projectId}/annotations`)
+  ).json()) as {
+    items: { task: string; provenance: { actor: { kind: string } }; published?: boolean }[];
+  };
+  const tasks = shown.items.map((item) => item.task.split("@")[0]).sort();
+  expect(tasks).toEqual(["finding", "landmarks", "threshold-mask"]);
+  expect(shown.items.find((item) => item.task.startsWith("finding@"))?.published).toBe(true);
 });

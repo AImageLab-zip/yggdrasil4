@@ -13,10 +13,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
+from conftest import SignIn
 from signing import b64
 from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import TASKS, Lab, lab, manifest_text  # noqa: F401
 from test_data import asset_body, container_length, data  # noqa: F401
+from test_demo_projects import visitor
 from test_manifests import publication
 from test_processor_outputs import Run, claimed, put
 from test_processors import (  # noqa: F401
@@ -32,6 +35,7 @@ from test_projects import problem_type
 
 from ygg_api.data.models import Series
 from ygg_api.instance.purge import tombstone_stale_series
+from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     HEADER_BYTES,
     BoundContext,
@@ -276,6 +280,28 @@ async def test_a_derived_series_is_written_hidden_then_listed(bench: Bench) -> N
     assert page[0]["encMeta"]["keyMode"] == "sealed"
     actions = await bench.actions()
     assert "series.create" in actions
+
+
+async def test_visitors_of_a_demo_project_see_derived_series(
+    bench: Bench,  # noqa: F811
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """Processors' outputs are what a demo project shows its visitors (spec §9)."""
+    _, _, source, derived = await derive(bench)
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Project).where(Project.id == bench.ring.setup.id).values(open=True, demo=True)
+        )
+        await db.commit()
+    http, _, _ = await visitor(sign_in, sessionmaker)
+    listed = (await http.get(f"{bench.url}/series")).json()["items"]
+    assert {source, derived} <= {row["id"] for row in listed}
+    assert (await http.get(f"{bench.url}/series/{derived}")).json()["processor"]
+    page = (await http.get(f"{bench.url}/assets", params={"seriesId": derived})).json()["items"]
+    assert len(page) == 1
+    got = await http.post(f"{bench.url}/assets/downloads", json={"ids": [page[0]["id"]]})
+    assert got.status_code == 200, got.text
 
 
 async def test_series_outputs_are_checked(bench: Bench) -> None:  # noqa: F811

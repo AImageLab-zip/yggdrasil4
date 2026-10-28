@@ -1,7 +1,8 @@
 /**
  * Annotation signatures on screen (YGG1 1.7 §6.5): a member's annotation whose current
  * revision is not signed by who the server says wrote it shows "Author not verified", with why.
- * Consensus, corrections and exports leave it out.
+ * Consensus, corrections and exports leave it out. A visitor of a demo project, which reads no
+ * log, sees what the project publishes as such: "Published by the project", not verified.
  */
 import { Badge } from "@yggdrasil/ui";
 import { defineMessages, useIntl } from "react-intl";
@@ -24,6 +25,12 @@ const messages = defineMessages({
   excluded: {
     id: "authorship.excluded",
     defaultMessage: "Consensus, corrections and exports leave it out.",
+  },
+  published: { id: "authorship.published", defaultMessage: "Published by the project" },
+  publishedText: {
+    id: "authorship.publishedText",
+    defaultMessage:
+      "The project published this to its visitors. It is shown as the server sends it, not verified against the project's key log, and its author is not named.",
   },
   earlierKey: { id: "authorship.earlierKey", defaultMessage: "Signed with an earlier key" },
   earlierKeyText: {
@@ -73,5 +80,21 @@ export function AuthorProblem({ item }: { item: OpenedAnnotation }) {
       {intl.formatMessage(why)}
       {` ${intl.formatMessage(messages.excluded)}`}
     </p>
+  );
+}
+
+/**
+ * "Published by the project" on what a demo project shows a visitor (spec §9): the server's word,
+ * not verified against the log; nothing otherwise.
+ */
+export function PublishedBadge({ item }: { item: Pick<OpenedAnnotation, "published"> }) {
+  const intl = useIntl();
+  if (!item.published) return null;
+  const text = intl.formatMessage(messages.publishedText);
+  return (
+    <Badge tone="neutral" data-guide="annotation-published">
+      <span title={text}>{intl.formatMessage(messages.published)}</span>
+      <span className="sr-only">{text}</span>
+    </Badge>
   );
 }

@@ -489,7 +489,12 @@ function TopBar({
         </span>
       )}
       {index && located.series?.meta.derivedFrom && (
-        <DerivedFrom projectId={project.id} index={index} entry={located.series} />
+        <DerivedFrom
+          projectId={project.id}
+          index={index}
+          entry={located.series}
+          visitor={isVisitor(project)}
+        />
       )}
       <span className="contents max-lg:hidden">
         <EncryptionBadge project={project} />
@@ -564,7 +569,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     [manifest],
   );
   const [view, setView] = useState<WorklistView | null>(null);
-  // A visitor sees no processors (spec §9), nor the derived series they made.
+  // A visitor lists no processors (spec §9); the derived series they made are the project's.
   const processorName = useDerivedNames(project.id, !isVisitor(project));
   const formControls = useMemo(() => formFilterControls(manifest, registry), [manifest]);
   const formTypes = useMemo(() => fieldTypes(manifest, registry), [manifest]);

@@ -2223,6 +2223,10 @@ export interface paths {
          *     order, optionally of one target, patient, series or task. An annotator sees the others'
          *     annotations of an independent task on a target once they have submitted their own there.
          *     With `archived`, the annotations manifest edits archived, which stay readable.
+         *
+         *     A visitor of a demo project gets what it publishes (spec §9: published annotations, those
+         *     of public tasks and processors' outputs, never drafts), each member named by a pseudonym and
+         *     without their signature.
          */
         get: operations["annotations_list_annotations"];
         put?: never;
@@ -2309,7 +2313,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Annotation */
+        /**
+         * Get Annotation
+         * @description An annotation at its current revision; for a visitor, as lists show it.
+         */
         get: operations["annotations_get_annotation"];
         put?: never;
         post?: never;
@@ -2321,6 +2328,28 @@ export interface paths {
          *     (`…/undelete`).
          */
         delete: operations["annotations_delete_annotation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/{annotation_id}/published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Publish
+         * @description Publish a live annotation to the visitors of a demo project (spec §9), a known answer or a
+         *     reference reading, or withdraw it; they see it unless it is a draft or a second reading.
+         *     Only an open project publishes (409 `project-not-open`): its server holds the key anyway.
+         */
+        put: operations["annotations_publish"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3439,6 +3468,27 @@ export interface paths {
          * @description Share the current epoch key with a processor that has full-project access.
          */
         post: operations["processors_wrap_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/public-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Public Tasks
+         * @description The tasks whose annotations a demo project shows its visitors (spec §9), every one of them
+         *     but drafts and second readings; 409 `project-not-open` for an end-to-end encrypted project.
+         */
+        put: operations["projects_set_public_tasks"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4766,6 +4816,13 @@ export interface components {
             payload: components["schemas"]["Payload"];
             provenance: components["schemas"]["Provenance"];
             /**
+             * Published
+             * @description Present (true) on an annotation an admin published to a demo project's visitors
+             *     (spec §9).
+             * @default false
+             */
+            published: boolean;
+            /**
              * Reading
              * @description Present (2) on a reader's second reading of a hidden repeat item (spec §6), which only its
              *     author, admins and members who do not annotate see.
@@ -5178,7 +5235,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.demo" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -8667,6 +8724,11 @@ export interface components {
              */
             open: boolean;
             protocol: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Publictasks
+             * @description The manifest task IDs whose annotations a demo project shows its visitors (spec §9).
+             */
+            publicTasks: string[];
             quotas: components["schemas"]["Quotas"];
             /** Slug */
             slug: string;
@@ -8967,6 +9029,19 @@ export interface components {
             userId: string;
             /** X25519 */
             x25519: string;
+        };
+        /** PublicTasks */
+        PublicTasks: {
+            /**
+             * Tasks
+             * @description Manifest task IDs; a task a later manifest drops simply has no annotations to show.
+             */
+            tasks: string[];
+        };
+        /** Publication */
+        Publication: {
+            /** Published */
+            published: boolean;
         };
         /** PublishManifest */
         PublishManifest: {
@@ -16051,6 +16126,51 @@ export interface operations {
             };
         };
     };
+    annotations_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Publication"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     annotations_list_revisions: {
         parameters: {
             query?: {
@@ -18845,6 +18965,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectProcessor"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_set_public_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicTasks"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
                 };
             };
             /** @description Client error */

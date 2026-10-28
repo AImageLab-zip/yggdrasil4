@@ -1709,6 +1709,12 @@
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
           },
+          "published": {
+            "default": false,
+            "description": "Present (true) on an annotation an admin published to a demo project's visitors\n(spec \u00a79).",
+            "title": "Published",
+            "type": "boolean"
+          },
           "reading": {
             "default": 1,
             "description": "Present (2) on a reader's second reading of a hidden repeat item (spec \u00a76), which only its\nauthor, admins and members who do not annotate see.",
@@ -2622,6 +2628,7 @@
           "project.epoch",
           "project.open",
           "project.demo",
+          "project.public-tasks",
           "join.request",
           "join.dismiss",
           "project.declare",
@@ -2665,6 +2672,7 @@
           "annotation.reject",
           "annotation.delete",
           "annotation.undelete",
+          "annotation.publish",
           "annotation.archive",
           "annotation.migrate",
           "annotation-session.start",
@@ -9655,6 +9663,14 @@
               }
             ]
           },
+          "publicTasks": {
+            "description": "The manifest task IDs whose annotations a demo project shows its visitors (spec \u00a79).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Publictasks",
+            "type": "array"
+          },
           "quotas": {
             "$ref": "#/components/schemas/Quotas"
           },
@@ -9690,6 +9706,7 @@
           "epoch",
           "open",
           "demo",
+          "publicTasks",
           "bannerAssetId",
           "protocol",
           "notes",
@@ -10294,6 +10311,40 @@
           "keyGeneration"
         ],
         "title": "PublicKeys",
+        "type": "object"
+      },
+      "PublicTasks": {
+        "additionalProperties": false,
+        "properties": {
+          "tasks": {
+            "description": "Manifest task IDs; a task a later manifest drops simply has no annotations to show.",
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "PublicTasks",
+        "type": "object"
+      },
+      "Publication": {
+        "additionalProperties": false,
+        "properties": {
+          "published": {
+            "title": "Published",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "published"
+        ],
+        "title": "Publication",
         "type": "object"
       },
       "PublishManifest": {
@@ -21411,7 +21462,7 @@
     },
     "/v1/projects/{project_id}/annotations": {
       "get": {
-        "description": "The annotations the caller may see at their current revision, in `(updatedAt, id)`\norder, optionally of one target, patient, series or task. An annotator sees the others'\nannotations of an independent task on a target once they have submitted their own there.\nWith `archived`, the annotations manifest edits archived, which stay readable.",
+        "description": "The annotations the caller may see at their current revision, in `(updatedAt, id)`\norder, optionally of one target, patient, series or task. An annotator sees the others'\nannotations of an independent task on a target once they have submitted their own there.\nWith `archived`, the annotations manifest edits archived, which stay readable.\n\nA visitor of a demo project gets what it publishes (spec \u00a79: published annotations, those\nof public tasks and processors' outputs, never drafts), each member named by a pseudonym and\nwithout their signature.",
         "operationId": "annotations_list_annotations",
         "parameters": [
           {
@@ -21932,6 +21983,7 @@
         ]
       },
       "get": {
+        "description": "An annotation at its current revision; for a visitor, as lists show it.",
         "operationId": "annotations_get_annotation",
         "parameters": [
           {
@@ -22000,6 +22052,80 @@
           }
         },
         "summary": "Get Annotation",
+        "tags": [
+          "annotations"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/annotations/{annotation_id}/published": {
+      "put": {
+        "description": "Publish a live annotation to the visitors of a demo project (spec \u00a79), a known answer or a\nreference reading, or withdraw it; they see it unless it is a draft or a second reading.\nOnly an open project publishes (409 `project-not-open`): its server holds the key anyway.",
+        "operationId": "annotations_publish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "annotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Annotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Publication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Publish",
         "tags": [
           "annotations"
         ]
@@ -26647,6 +26773,70 @@
         "summary": "Wrap Key",
         "tags": [
           "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/public-tasks": {
+      "put": {
+        "description": "The tasks whose annotations a demo project shows its visitors (spec \u00a79), every one of them\nbut drafts and second readings; 409 `project-not-open` for an end-to-end encrypted project.",
+        "operationId": "projects_set_public_tasks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicTasks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Set Public Tasks",
+        "tags": [
+          "projects"
         ]
       }
     },

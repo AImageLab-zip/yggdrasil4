@@ -91,6 +91,7 @@ function reading(id: string, user: string, extra: Partial<Annotation> = {}): Ope
     consensus: null,
     correction: false,
     reference: false,
+    published: false,
     provenance: { actor: { kind: "user", id: user }, method: "manual" },
     ...extra,
   } as unknown as Annotation;

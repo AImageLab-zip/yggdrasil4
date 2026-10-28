@@ -29,16 +29,19 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   type BoundContext,
   createProjectEpoch,
   deriveObjectKey,
   encryptAsset,
   epochSecret,
+  generateIdentity,
+  type Identity,
   ready,
   sealBoundObject,
   sealKey,
+  signAnnotation,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
@@ -51,6 +54,7 @@ import {
   validate,
 } from "@yggdrasil/specs";
 import { fromBase64, ok, type Schemas, toBase64 } from "./seed/client.ts";
+import { createJob, registerProcessor } from "./seed/processors.ts";
 import {
   ADA,
   type Person,
@@ -814,6 +818,228 @@ async function seedOpenData(project: Project, ada: Person, siteId: string): Prom
 }
 
 /**
+ * A member's annotation of `task` (`id@version`) on `target`, submitted, sealed and signed by
+ * `by` as their client does (YGG1 1.1, 1.7 §6.5). Returns its ID.
+ */
+async function annotate(
+  project: Project,
+  by: Person,
+  task: string,
+  type: string,
+  target: { kind: "series"; id: string },
+  payload: unknown,
+): Promise<string> {
+  const id = uuidv7();
+  const key = await project.epochKey();
+  const context = {
+    type: "annotation-payload",
+    projectId: project.id,
+    targetKind: target.kind,
+    targetId: target.id,
+    task,
+  } as const;
+  const enc = sealBoundObject(
+    deriveObjectKey(await epochSecret(project.id, key), id),
+    new TextEncoder().encode(JSON.stringify(payload)),
+    { context, objectId: id, revision: 1 },
+  );
+  const signature = signAnnotation(by.identity.ed25519.privateKey, {
+    root: project.log.root,
+    signer: by.userId,
+    author: by.userId,
+    annotationId: id,
+    revision: 1,
+    epoch: key.epoch,
+    context: { projectId: project.id, targetKind: target.kind, targetId: target.id, task },
+    consensus: null,
+    derivedFrom: [],
+    payload: enc,
+  });
+  ok(
+    await by.session.api.POST("/v1/projects/{project_id}/annotations", {
+      params: { path: { project_id: project.id } },
+      body: {
+        id,
+        task,
+        type,
+        target,
+        status: "submitted",
+        provenance: { method: "manual", derivedFrom: [] },
+        payload: {
+          enc: toBase64(enc),
+          epoch: key.epoch,
+          keyMode: "derived",
+          signedBy: { user: by.userId, signature: toBase64(signature) },
+        },
+        assets: [],
+        reading: 1,
+      },
+    }),
+    `annotating ${task}`,
+  );
+  return id;
+}
+
+/** The open demo's CT series (`seedOpenData`'s). */
+async function openCtSeries(project: Project): Promise<string> {
+  const page = ok(
+    await project.admin.session.api.GET("/v1/projects/{project_id}/series", {
+      params: { path: { project_id: project.id }, query: { limit: 100 } },
+    }),
+    "listing series",
+  );
+  const found = page.items.find((row) => row.modality === "ct" && !row.derivedFrom);
+  if (!found) throw new Error(`${OPEN_SLUG} has no CT series`);
+  return found.id;
+}
+
+/**
+ * What the open demo publishes to its visitors (spec §9), once: Ada's reading of the CT's finding,
+ * published as the reference, and Bruno's landmark of the lesion, under the public task
+ * `landmarks`.
+ */
+async function seedOpenAnnotations(project: Project, bruno: Person, ct: string): Promise<void> {
+  const ada = project.admin;
+  const { api } = ada.session;
+  const params = { path: { project_id: project.id } };
+  const existing = ok(
+    await api.GET("/v1/projects/{project_id}/annotations", {
+      params: { ...params, query: { targetId: ct } },
+    }),
+    "listing annotations",
+  );
+  const version = (await project.get()).manifestVersion;
+  const target = { kind: "series" as const, id: ct };
+  if (!existing.items.some((row) => row.task.startsWith("finding@"))) {
+    const finding = await annotate(
+      project,
+      ada,
+      `finding@${version}`,
+      "ygg.classification.single@1",
+      target,
+      { body: { choice: "lesion" } },
+    );
+    ok(
+      await api.PUT("/v1/projects/{project_id}/annotations/{annotation_id}/published", {
+        params: { path: { project_id: project.id, annotation_id: finding } },
+        body: { published: true },
+      }),
+      "publishing the reference reading",
+    );
+    log(`${OPEN_SLUG}: a published reference reading of the CT`);
+  }
+  if (!existing.items.some((row) => row.task.startsWith("landmarks@"))) {
+    // The phantom's lesion: centred at (0.6, 0.42) of the 64-pixel slice, on slice 8 of 16.
+    await annotate(project, bruno, `landmarks@${version}`, "ygg.geometry.point@1", target, {
+      body: { label: "lesion-centre" },
+      selector: { space: "pixel", frame: 8, geometry: { type: "Point", coordinates: [38, 27] } },
+    });
+    log(`${OPEN_SLUG}: a landmark of the CT's lesion`);
+  }
+  if (!(await project.get()).publicTasks.includes("landmarks")) {
+    ok(
+      await api.PUT("/v1/projects/{project_id}/public-tasks", {
+        params,
+        body: { tasks: ["landmarks"] },
+      }),
+      "making the landmarks public",
+    );
+  }
+}
+
+/** The SDK's threshold example processor (`sdk/python-processor/examples/threshold`). */
+const THRESHOLD_DIR = new URL("../sdk/python-processor/examples/threshold/", import.meta.url)
+  .pathname;
+
+/** The open demo's processor: its keys (SDK keys file format) and token, kept in `.seed/`. */
+interface KeptProcessor {
+  readonly processor: string;
+  readonly token: string;
+  readonly keys: ReturnType<typeof processorKeys>;
+}
+
+/** `identity` as an SDK keys file (`ygg-processor keygen`'s format). */
+function processorKeys(identity: Identity) {
+  return {
+    format: "yggdrasil-processor-keys",
+    version: 1,
+    x25519: {
+      private: toBase64(identity.x25519.privateKey),
+      public: toBase64(identity.x25519.publicKey),
+    },
+    ed25519: {
+      seed: toBase64(identity.ed25519.privateKey),
+      public: toBase64(identity.ed25519.publicKey),
+    },
+  };
+}
+
+/**
+ * A processor output the open demo shows its visitors (spec §9): the SDK's threshold processor,
+ * registered once (its keys and token in `.seed/open-demo-processor.json`), run on the CT with
+ * `ygg-processor run --once` until it has written a proposal. Left out, with a line saying so,
+ * when the run fails (no `uv`, another stack).
+ */
+async function seedOpenProcessor(apiUrl: string, project: Project, ct: string): Promise<void> {
+  const { api } = project.admin.session;
+  const file = `${SEED_DIR}/open-demo-processor.json`;
+  const existing = ok(
+    await api.GET("/v1/projects/{project_id}/annotations", {
+      params: { path: { project_id: project.id }, query: { targetId: ct } },
+    }),
+    "listing annotations",
+  );
+  if (existing.items.some((row) => row.provenance.actor.kind === "processor")) return;
+  let kept: KeptProcessor | undefined = existsSync(file)
+    ? (JSON.parse(readFileSync(file, "utf8")) as KeptProcessor)
+    : undefined;
+  await project.replay();
+  if (!kept || !project.log.processors.get(kept.processor)?.active) {
+    const keys = processorKeys(generateIdentity());
+    const registered = await registerProcessor(project, {
+      bytes: readFileSync(`${THRESHOLD_DIR}descriptor.json`),
+      keys: { x25519: keys.x25519.public, ed25519: keys.ed25519.public },
+      // `open-manifest.json` has its entry, so seeding again publishes nothing new.
+      existingEntry: true,
+    });
+    kept = { processor: registered.processor, token: registered.token, keys };
+    writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`, { mode: 0o600 });
+    log(`${OPEN_SLUG}: the threshold processor registered`);
+  }
+  await createJob(project, kept.processor, [ct], JSON.stringify({ threshold: 100 }));
+  const keysFile = `${SEED_DIR}/open-demo-processor.keys.json`;
+  writeFileSync(keysFile, JSON.stringify(kept.keys), { mode: 0o600 });
+  const work = `${SEED_DIR}/open-demo-processor.work`;
+  mkdirSync(work, { recursive: true });
+  try {
+    execFileSync(
+      "uv",
+      ["run", "ygg-processor", "run", "threshold:process", "--once", "--wait", "5"],
+      {
+        cwd: THRESHOLD_DIR,
+        env: {
+          ...process.env,
+          YGG_PROCESSOR_URL: apiUrl,
+          YGG_PROCESSOR_ID: kept.processor,
+          YGG_PROCESSOR_TOKEN: kept.token,
+          YGG_PROCESSOR_KEYS: keysFile,
+          YGG_PROCESSOR_DESCRIPTOR: `${THRESHOLD_DIR}descriptor.json`,
+          YGG_PROCESSOR_ROOT: Buffer.from(project.log.root).toString("hex"),
+          // One per registration: a database seeded again starts a new trust state.
+          YGG_PROCESSOR_STATE: `${SEED_DIR}/open-demo-processor.${kept.processor}.state.json`,
+          YGG_PROCESSOR_WORK_DIR: work,
+        },
+        stdio: ["ignore", "ignore", "inherit"],
+        timeout: 180_000,
+      },
+    );
+    log(`${OPEN_SLUG}: a threshold proposal on the CT`);
+  } catch (error) {
+    log(`${OPEN_SLUG}: no processor output (${error instanceof Error ? error.message : error})`);
+  }
+}
+
+/**
  * `seed-open-demo`, an open demo project, and the demo account that visits it; nothing when the
  * server takes no open projects. A project created before the server had an escrow key stays as
  * it is (keyed, end-to-end encrypted: nothing makes it open later).
@@ -852,6 +1078,10 @@ async function seedOpenDemo(apiUrl: string, ada: Person, bruno: Person): Promise
   await publishManifest(project, "open-manifest.json");
   await seedSecret(project);
   await seedOpenData(project, ada, siteIds.get("Modena") ?? "");
+  const ct = await openCtSeries(project);
+  await project.replay();
+  await seedOpenAnnotations(project, bruno, ct);
+  await seedOpenProcessor(apiUrl, project, ct);
   if (!(await project.get()).demo) {
     ok(
       await ada.session.api.PUT("/v1/projects/{project_id}/demo", {

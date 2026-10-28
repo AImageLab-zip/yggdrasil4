@@ -45,6 +45,7 @@ from ygg_api.annotations import (
     assignments,
     correction,
     independence,
+    published,
     research,
     service,
     sessions,
@@ -71,7 +72,7 @@ from ygg_api.annotations.service import (
     Target,
     TaskRef,
 )
-from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import KeyMode
 from ygg_api.data.routes import PluginRef
 from ygg_api.data.rows import Cursor, Limit, UpdatedSince, page, scoped
@@ -80,8 +81,13 @@ from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.epochs import check_current
 from ygg_api.schema import UUID7, ApiModel
+from ygg_api.settings import Settings
 
 Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ)]
+Viewer = Annotated[ProjectAccess, allowed(Permission.DATA_READ, visitors=True)]
+"""Members who read data, and visitors of a demo project (spec §9), who see what it publishes
+(`published`) under pseudonyms."""
+Publisher = Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)]
 Annotator = Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE, lock=True)]
 
 REVISABLE = frozenset({AnnotationStatus.DRAFT, AnnotationStatus.SUBMITTED})
@@ -245,6 +251,9 @@ class AnnotationOut(_Revision):
     reference: Annotated[bool, Field(exclude_if=_is_false)] = False
     """Present (true) on a known answer: an admin's annotation of a task with known answers
     (spec §6), which annotators never see."""
+    published: Annotated[bool, Field(exclude_if=_is_false)] = False
+    """Present (true) on an annotation an admin published to a demo project's visitors
+    (spec §9)."""
     reading: Annotated[Literal[1, 2], Field(exclude_if=lambda value: value == 1)] = 1
     """Present (2) on a reader's second reading of a hidden repeat item (spec §6), which only its
     author, admins and members who do not annotate see."""
@@ -327,6 +336,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "archived": archive_of(row),
             "correction": row.correction,
             "reference": row.reference,
+            "published": row.published,
             "reading": row.reading,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
@@ -346,6 +356,25 @@ async def current_revisions(
         )
     )
     return {revision.annotation_id: revision for revision in found}
+
+
+def _shown(access: ProjectAccess, settings: Settings, item: AnnotationOut) -> AnnotationOut:
+    """``item`` as the caller may read it: for a visitor of a demo project, its author is a
+    pseudonym (`published.pseudonym`), without the member's signature, the annotation session or
+    who migrated it."""
+    if not access.visitor:
+        return item
+    actor = item.provenance.actor
+    if isinstance(actor, UserActor):
+        actor = UserActor(id=published.pseudonym(settings, access.project.id, actor.id))
+    return item.model_copy(
+        update={
+            "provenance": item.provenance.model_copy(update={"actor": actor, "migrated_by": None}),
+            "payload": item.payload.model_copy(update={"signed_by": None}),
+            "session": None,
+            "reverts": None,
+        }
+    )
 
 
 async def _out(db: AsyncSession, row: Annotation) -> AnnotationOut:
@@ -772,13 +801,43 @@ async def undelete_annotation(
     return await _out(db, row)
 
 
+class Publication(ApiModel):
+    published: bool
+
+
+@router.put("/{annotation_id}/published")
+async def publish(
+    annotation_id: uuid.UUID,
+    body: Publication,
+    access: Publisher,
+    auth: CurrentAuth,
+    db: Session,
+) -> AnnotationOut:
+    """Publish a live annotation to the visitors of a demo project (spec §9), a known answer or a
+    reference reading, or withdraw it; they see it unless it is a draft or a second reading.
+    Only an open project publishes (409 `project-not-open`): its server holds the key anyway."""
+    if not access.project.open:
+        raise ProblemError(
+            409, "project-not-open", "Only an open project, with public data, publishes."
+        )
+    row = await _visible(db, access, auth, annotation_id)
+    if row.published != body.published:
+        row.published = body.published
+        row.updated_at = await locked_now(db)
+        await _record(db, audit.AuditAction.ANNOTATION_PUBLISH, auth, row)
+        await db.commit()
+        await db.refresh(row)
+    return await _out(db, row)
+
+
 # --- Reads ------------------------------------------------------------------------------------
 
 
 @router.get("")
 async def list_annotations(
-    access: Reader,
+    access: Viewer,
     auth: CurrentAuth,
+    settings: AppSettings,
     db: Session,
     updated_since: UpdatedSince,
     target_id: Annotated[uuid.UUID | None, Query(alias="targetId")] = None,
@@ -794,7 +853,11 @@ async def list_annotations(
     """The annotations the caller may see at their current revision, in `(updatedAt, id)`
     order, optionally of one target, patient, series or task. An annotator sees the others'
     annotations of an independent task on a target once they have submitted their own there.
-    With `archived`, the annotations manifest edits archived, which stay readable."""
+    With `archived`, the annotations manifest edits archived, which stay readable.
+
+    A visitor of a demo project gets what it publishes (spec §9: published annotations, those
+    of public tasks and processors' outputs, never drafts), each member named by a pseudonym and
+    without their signature."""
     query = scoped(Annotation, access)
     if archived:
         query = query.where(Annotation.archived_at.is_not(None))
@@ -812,7 +875,8 @@ async def list_annotations(
         query = query.where(Annotation.task_id == task)
     rows, next_ = await page(db, query, Annotation, updated_since, cursor, limit)
     current = await current_revisions(db, rows)
-    return AnnotationPage(items=[annotation_out(row, current[row.id]) for row in rows], next=next_)
+    items = [annotation_out(row, current[row.id]) for row in rows]
+    return AnnotationPage(items=[_shown(access, settings, item) for item in items], next=next_)
 
 
 Tombstones = Annotated[
@@ -828,12 +892,15 @@ Tombstones = Annotated[
 @router.get("/{annotation_id}")
 async def get_annotation(
     annotation_id: uuid.UUID,
-    access: Reader,
+    access: Viewer,
     auth: CurrentAuth,
+    settings: AppSettings,
     db: Session,
     tombstones: Tombstones = False,
 ) -> AnnotationOut:
-    return await _out(db, await _visible(db, access, auth, annotation_id, tombstones=tombstones))
+    """An annotation at its current revision; for a visitor, as lists show it."""
+    row = await _visible(db, access, auth, annotation_id, tombstones=tombstones)
+    return _shown(access, settings, await _out(db, row))
 
 
 @router.get("/{annotation_id}/revisions")

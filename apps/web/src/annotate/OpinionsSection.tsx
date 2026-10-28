@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
-import { AuthorBadge, AuthorProblem } from "./Authorship.tsx";
+import { AuthorBadge, AuthorProblem, PublishedBadge } from "./Authorship.tsx";
 import { type OpenedAnnotation, taskIdOf } from "./api.ts";
 import { ConsensusCard, OpinionPick } from "./ConsensusCard.tsx";
 import {
@@ -26,6 +26,7 @@ import {
   ruleOf,
 } from "./consensus.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
+import { PublishToggle } from "./Publish.tsx";
 import { statusMessages, statusTones } from "./status.ts";
 import type { Section } from "./tasks.ts";
 
@@ -69,6 +70,8 @@ export interface OpinionsSectionProps {
   readers: ReadonlyMap<string, number>;
   /** The member records a consensus (`annotations.consensus`: admins). */
   canDecide: boolean;
+  /** The member publishes annotations to a demo project's visitors (an open project's admins). */
+  canPublish?: boolean;
   taskName: (task: Task) => string;
   /** Labelmap tasks, whose masks the member shows in the viewer. */
   labelmaps?: WorkspaceLabelmaps;
@@ -115,6 +118,7 @@ export function OpinionsSection({
   emails,
   readers,
   canDecide,
+  canPublish = false,
   taskName,
   labelmaps,
   regionTasks = () => [],
@@ -202,6 +206,8 @@ export function OpinionsSection({
             </Badge>
           )}
           <AuthorBadge item={item} />
+          <PublishedBadge item={item} />
+          {canPublish && <PublishToggle projectId={projectId} item={item} />}
         </div>
         <AuthorProblem item={item} />
         {item.body === undefined ? (

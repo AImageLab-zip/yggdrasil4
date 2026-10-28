@@ -448,7 +448,7 @@ def readable(access: ProjectAccess) -> Select[Asset]:
     if access.site_scope is not None:
         query = query.where(or_(Asset.site_id == access.site_scope, Asset.role.in_(PROJECT_ROLES)))
     if access.visitor:
-        query = query.where(visitor_assets())
+        query = query.where(visitor_assets(access.project))
     return query
 
 

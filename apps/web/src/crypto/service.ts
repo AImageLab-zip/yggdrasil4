@@ -124,6 +124,7 @@ import {
   type RowKind,
   type SealedAsset,
   sealAsset,
+  type VerifyOutput,
   verifyAsset,
 } from "./data.ts";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
@@ -595,7 +596,16 @@ function checkGrantable(project: VerifiedProject, objects: readonly ObjectKeyRef
 }
 
 /** Checks processors' outputs against the project's verified log (specs/ygg1 §6.2). */
-function verifierOf(project: VerifiedProject) {
+/**
+ * The signer a visitor's worker records for a processor's output of a demo project: it holds no
+ * log, so no registrations to verify one against, and takes the outputs the project publishes on
+ * the server's word (spec §9), as it takes the key. The page shows them as published by the
+ * project, not verified against the log.
+ */
+const PUBLISHED_SIGNER = "published";
+
+function verifierOf(project: VerifiedProject): VerifyOutput {
+  if (project.visitor) return () => PUBLISHED_SIGNER;
   const { root, processors } = project.trust.state;
   return outputVerifier(root, processors);
 }
@@ -1892,10 +1902,14 @@ export function createKeyService() {
         (ref) => objectKey(projectId, project, ref),
         verifierOf(project),
         project.annotationFloors,
-        (claim, signature) => ({
-          ...verifyAnnotation(project.trust.state, claim, signature),
-          admin: project.trust.state.members.get(claim.signer)?.role === "admin",
-        }),
+        // A visitor has no log to check members' signatures against: what a demo project
+        // publishes is the server's word (spec §9), and the server leaves the signatures out.
+        project.visitor
+          ? undefined
+          : (claim, signature) => ({
+              ...verifyAnnotation(project.trust.state, claim, signature),
+              admin: project.trust.state.members.get(claim.signer)?.role === "admin",
+            }),
       );
       // A processor's payload that opened had its signature verified: its key may be granted.
       items.forEach((item, i) => {

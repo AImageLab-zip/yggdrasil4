@@ -22,6 +22,7 @@ from typing import Annotated, Any, Self
 from fastapi import Depends, Query, Request
 from pydantic import Field, model_validator
 from sqlalchemy import Select, exists, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -144,24 +145,30 @@ def scoped[R: ScopedRow](model: type[R], access: ProjectAccess) -> Select[R]:
         query = query.where(model.site_id == access.site_scope)
     if model is Series:
         query = query.where(Series.pending.is_(False))
-        if access.visitor:
-            query = query.where(Series.derived_from_series_id.is_(None))
     elif model is Asset:
         query = query.where(not_in_pending_series())
         if access.visitor:
-            query = query.where(visitor_assets())
+            query = query.where(visitor_assets(access.project))
     return query
 
 
-def visitor_assets() -> Any:
+def visitor_assets(project: Project) -> Any:
     """What a visitor of a demo project may read of its assets (spec §9): the images members
-    uploaded, never a member's mask (a `derived` asset) or a processor's output (in a derived
-    series)."""
-    held = aliased(Series)
-    return (Asset.role != AssetRole.DERIVED) & or_(
-        Asset.series_id.is_(None),
-        ~exists().where(held.id == Asset.series_id, held.derived_from_series_id.is_not(None)),
+    uploaded and processors' derived series hold, and the `derived` assets (masks) that the
+    current revision of an annotation it is shown names (`annotations.published`), no other."""
+    # Imported here: the annotation tables build on this module's.
+    from ygg_api.annotations import published
+    from ygg_api.annotations.models import Annotation, AnnotationRevision
+
+    shown = exists().where(
+        Annotation.project_id == project.id,
+        Annotation.deleted_at.is_(None),
+        AnnotationRevision.annotation_id == Annotation.id,
+        AnnotationRevision.revision == Annotation.revision,
+        AnnotationRevision.assets.contains(array([Asset.id])),
+        published.shown(project),
     )
+    return (Asset.role != AssetRole.DERIVED) | shown
 
 
 def not_in_pending_series() -> Any:

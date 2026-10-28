@@ -16,6 +16,7 @@ from test_data import _bucket_configured, data  # noqa: F401 (fixtures)
 from test_members import MAILPIT, Keyring, audit_actions, new_email
 from test_open_projects import escrowed, make_open
 from test_projects import problem_type
+from test_research import propose
 
 from ygg_api import jobs
 from ygg_api.auth.models import AccountTier
@@ -106,15 +107,16 @@ async def test_a_demo_account_visits_without_seeing_members(
     member = await ring.admin.get(f"{ring.url}/visit")
     assert member.status_code == 409 and problem_type(member) == "not-a-visitor"
 
-    # Nothing of the members: not the log (it names invitees' emails), nor annotations, members,
-    # audit, jobs, processors; no wrap is stored, and no writes.
+    # Nothing of the members: not the log (it names invitees' emails), nor members, audit,
+    # sessions, jobs, processors; no wrap is stored, and no writes. Annotations: only what the
+    # project publishes, nothing yet.
+    assert (await http.get(f"{ring.url}/annotations")).json()["items"] == []
     for path in (
         "/log",
         "/wrap",
         "/members",
         "/admins",
         "/audit",
-        "/annotations",
         "/annotation-sessions",
         "/assignments",
         "/jobs",
@@ -170,7 +172,7 @@ async def test_visitors_read_images_only_within_their_limit(
     assert [a["id"] for a in assets["items"]] == [source]
     sites = (await http.get(f"{lab.url}/sites")).json()
     assert sites and all(site["contact"] is None for site in sites)
-    # A member's mask is not the visitor's to read, nor are the annotations naming it.
+    # A member's mask is not the visitor's to read until the annotation naming it is published.
     hidden = await http.post(f"{lab.url}/assets/downloads", json={"ids": [mask]})
     assert hidden.status_code == 422
     assert (await http.get(f"{lab.url}/assets/{mask}")).status_code == 404
@@ -260,3 +262,86 @@ async def test_a_visitor_asks_to_join_and_an_invitation_answers(
     invited, _ = await ring.invite(email, "annotator")
     assert invited.status_code == 201, invited.text
     assert (await ring.admin.get(f"{ring.url}/join-requests")).json() == []
+
+
+async def test_visitors_see_what_a_demo_project_publishes(
+    lab: Lab,  # noqa: F811
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    tree = await lab.tree()
+    series = tree.series[0]
+    mask = await lab.asset(series, role="derived", http=lab.annotator.http)
+    reference = await lab.annotate(
+        lab.annotator.http, "mask", "series", series, assets=[mask], status="submitted"
+    )
+    finding = await lab.annotate(
+        lab.annotator.http, "finding", "series", series, status="submitted"
+    )
+    draft = await lab.annotate(lab.other.http, "finding", "series", series)
+    proposal = await propose(lab, sessionmaker, series, version=2)
+
+    # Only an open project publishes.
+    url = f"{lab.url}/annotations/{reference['id']}/published"
+    refused = await lab.admin.put(url, json={"published": True})
+    assert refused.status_code == 409 and problem_type(refused) == "project-not-open"
+    refused = await lab.admin.put(f"{lab.url}/public-tasks", json={"tasks": ["finding"]})
+    assert refused.status_code == 409 and problem_type(refused) == "project-not-open"
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Project).where(Project.id == lab.data.ring.setup.id).values(open=True, demo=True)
+        )
+        await db.commit()
+    http, _, _ = await visitor(sign_in, sessionmaker)
+
+    async def shown() -> dict[str, dict[str, Any]]:
+        items = (await http.get(f"{lab.url}/annotations")).json()["items"]
+        return {item["id"]: item for item in items}
+
+    # Processors' outputs, from the start.
+    assert set(await shown()) == {proposal}
+    assert (await http.get(f"{lab.url}/assets/{mask}")).status_code == 404
+
+    # Annotators cannot publish; an admin publishes the reference reading, and its mask with it.
+    denied = await lab.annotator.http.put(url, json={"published": True})
+    assert denied.status_code == 403
+    done = await lab.admin.put(url, json={"published": True})
+    assert done.status_code == 200 and done.json()["published"] is True
+    assert "annotation.publish" in await audit_actions(lab.admin, lab.url)
+    seen = await shown()
+    assert set(seen) == {proposal, reference["id"]}
+    item = seen[reference["id"]]
+    # The author is a pseudonym, stable in the project; no signature, session or migration.
+    annotator_id = reference["provenance"]["actor"]["id"]
+    assert item["provenance"]["actor"]["kind"] == "user"
+    assert item["provenance"]["actor"]["id"] != annotator_id
+    assert item["payload"].get("signedBy") is None and "session" not in item
+    assert reference["payload"]["signedBy"]
+    assert item["payload"]["enc"] == reference["payload"]["enc"]
+    one = (await http.get(f"{lab.url}/annotations/{reference['id']}")).json()
+    assert one["provenance"]["actor"] == item["provenance"]["actor"]
+    got = await http.post(f"{lab.url}/assets/downloads", json={"ids": [mask]})
+    assert got.status_code == 200, got.text
+    # Never the history.
+    hidden = await http.get(f"{lab.url}/annotations/{reference['id']}/revisions")
+    assert hidden.status_code == 404
+
+    # A public task: every annotation of it but drafts.
+    made = await lab.admin.put(f"{lab.url}/public-tasks", json={"tasks": ["finding", "finding"]})
+    assert made.status_code == 200 and made.json()["publicTasks"] == ["finding"]
+    assert (await http.get(lab.url)).json()["publicTasks"] == ["finding"]
+    seen = await shown()
+    assert set(seen) == {proposal, reference["id"], finding["id"]}
+    assert draft["id"] not in seen
+    same = seen[finding["id"]]["provenance"]["actor"]["id"]
+    assert same == item["provenance"]["actor"]["id"]
+    assert (await http.get(f"{lab.url}/annotations/{draft['id']}")).status_code == 404
+    # Members see it all, unchanged.
+    mine = (await lab.annotator.http.get(f"{lab.url}/annotations/{reference['id']}")).json()
+    assert mine["provenance"]["actor"]["id"] == annotator_id and mine["published"] is True
+
+    # Withdrawn: gone again, with its mask.
+    await lab.admin.put(url, json={"published": False})
+    await lab.admin.put(f"{lab.url}/public-tasks", json={"tasks": []})
+    assert set(await shown()) == {proposal}
+    assert (await http.get(f"{lab.url}/assets/{mask}")).status_code == 404

@@ -108,6 +108,8 @@ class ProjectOut(ApiModel):
     it from the log they verify, not from here, before wrapping any key to the server."""
     demo: bool
     """A demo project (spec §9): every demo account may view it without being a member."""
+    public_tasks: list[str]
+    """The manifest task IDs whose annotations a demo project shows its visitors (spec §9)."""
     banner_asset_id: uuid.UUID | None
     """The project's banner image (spec §4): an encrypted asset of role `banner`, the project's;
     null for none, when clients draw a generated one."""
@@ -140,6 +142,7 @@ class ProjectOut(ApiModel):
             epoch=project.epoch,
             open=project.open,
             demo=project.demo,
+            public_tasks=list(project.public_tasks),
             banner_asset_id=project.banner_asset_id,
             protocol=_text(project.protocol),
             # Internal notes are members' only.

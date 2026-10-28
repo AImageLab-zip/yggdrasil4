@@ -23,7 +23,7 @@ from sqlalchemy import ColumnElement, and_, exists, not_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from ygg_api.annotations import correction, research, split, tasks
+from ygg_api.annotations import correction, published, research, split, tasks
 from ygg_api.annotations.models import FIRST_READING, Annotation, AnnotationStatus
 from ygg_api.projects.authz import Permission, ProjectAccess
 
@@ -78,7 +78,11 @@ async def visible_to(
 
     Besides independence: annotators never see known answers nor the others' second readings
     (`research`), and on an item where a task's AI help is withheld (`randomAssist`) they see
-    no processor's annotation of the task until they have submitted their own (`research`)."""
+    no processor's annotation of the task until they have submitted their own (`research`).
+
+    A visitor of a demo project sees only what it publishes (`published`)."""
+    if access.visitor:
+        return published.shown(access.project)
     if sees_everything(access):
         return None
     project = access.project

@@ -21,7 +21,7 @@ import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
-import { AuthorBadge } from "./Authorship.tsx";
+import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
 import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
 
 const messages = defineMessages({
@@ -201,6 +201,7 @@ export function Proposals({
                   {correcting ? intl.formatMessage(readerLabel, { n: index + 1 }) : proposer(item)}
                 </span>
                 {correcting && <AuthorBadge item={item} />}
+                <PublishedBadge item={item} />
               </div>
               {item.body === undefined || (correcting && authorUnverified(item)) ? (
                 <p className="text-sm text-error-fg" data-guide="proposal-unverifiable">

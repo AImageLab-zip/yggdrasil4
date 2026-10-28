@@ -16,6 +16,7 @@ const messages = defineMessages({
   badge: { id: "derived.badge", defaultMessage: "Derived" },
   unavailable: { id: "derived.unavailable", defaultMessage: "a series that is not available" },
   removed: { id: "derived.removed", defaultMessage: "a removed processor" },
+  published: { id: "derived.published", defaultMessage: "a processor of the project" },
   open: { id: "derived.open", defaultMessage: "Open the source" },
 });
 const derivedMessage = defineMessage<{ source: string; processor: string }>({
@@ -34,6 +35,8 @@ export function useDerivedNames(projectId: string, enabled = true): (id: string)
   const processors = useQuery({ ...processorsQuery(projectId), enabled });
   const named = useRegisteredNames(projectId, enabled);
   return (id) => {
+    // A visitor of a demo project lists no processors (spec §9): the project published it.
+    if (!enabled) return intl.formatMessage(messages.published);
     const processor = processors.data?.find((p) => p.id === id);
     return processor ? named(processor) : intl.formatMessage(messages.removed);
   };
@@ -77,12 +80,15 @@ export function DerivedFrom({
   projectId,
   index,
   entry,
+  visitor = false,
 }: {
   projectId: string;
   index: ProjectIndex;
   entry: SeriesEntry;
+  /** A visitor of a demo project, which lists no processors. */
+  visitor?: boolean;
 }) {
-  const processorName = useDerivedNames(projectId);
+  const processorName = useDerivedNames(projectId, !visitor);
   const intl = useIntl();
   const from = entry.meta.derivedFrom;
   if (!from) return null;

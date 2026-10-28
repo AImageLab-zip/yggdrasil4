@@ -3,7 +3,8 @@
  * acknowledgement that data is unrecoverable if every admin loses access, recorded in the audit
  * chain; then the project key pair, created in the crypto worker. Before the key exists, an admin
  * may make the project open (not end-to-end encrypted, spec §8): for good, and off by default. An
- * open project's admin may then make it a demo project (spec §9), and stop it being one.
+ * open project's admin may then make it a demo project (spec §9), and stop it being one, and choose
+ * the tasks whose annotations its visitors see.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox } from "@yggdrasil/ui";
@@ -11,7 +12,7 @@ import { KeyRound, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
-import { DemoChoice } from "../projects/demo.tsx";
+import { DemoChoice, PublicTasksChoice } from "../projects/demo.tsx";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
 import { declarationsQuery, declare, escrowKeyQuery, keyProject } from "./setup.ts";
 
@@ -156,6 +157,7 @@ function ProjectKey({ wizard }: { wizard: WizardState }) {
             </Notice>
           )}
           <DemoChoice project={project} />
+          <PublicTasksChoice project={project} />
         </>
       ) : (
         <div className="flex flex-col items-start gap-2">

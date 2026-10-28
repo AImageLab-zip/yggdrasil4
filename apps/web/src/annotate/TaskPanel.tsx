@@ -345,9 +345,12 @@ export function TaskPanel({
   );
   // The readers' opinions of a task with several readers or a correction stage: an annotator
   // sees those of the items they submitted or correct, a viewer all (the server decides).
+  // A visitor of a demo project sees what it publishes there (spec §9).
   const seesOpinions =
-    !visitor &&
+    visitor ||
     (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1 || task.correction === true);
+  // An open project's admins publish annotations to its visitors (spec §9).
+  const canPublish = project.open && permissions.includes("members.manage");
   // How answers become submitted (spec §6): automatically unless the manifest asks for Submit.
   const submission = manifest?.settings?.submission === "explicit" ? "explicit" : "auto";
   useEffect(() => session.setSubmission(submission), [session, submission]);
@@ -1096,6 +1099,7 @@ export function TaskPanel({
         emails={emails}
         readers={readers}
         canDecide={canDecide}
+        canPublish={canPublish}
         taskName={(task) => nameOf(task.name, placeholder)}
         labelmaps={labelmaps}
         regionTasks={regionTasksFor}

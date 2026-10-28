@@ -72,6 +72,22 @@
           { "id": "skin", "name": "Healthy skin", "color": "#8E4EC6" }
         ]
       }
+    },
+    {
+      "id": "threshold-mask",
+      "name": "Threshold segmentation",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "ct",
+      "config": { "labels": [{ "id": "foreground", "name": "Above 100 HU", "color": "#FFB224" }] }
+    }
+  ],
+  "processors": [
+    {
+      "id": "threshold",
+      "trigger": "manual",
+      "access": "per-job",
+      "outputs": [{ "output": "mask", "task": "threshold-mask" }]
     }
   ],
   "guides": {
