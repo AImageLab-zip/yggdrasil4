@@ -1,6 +1,7 @@
 """Item split across annotators: the computation, then the queue, the write check and progress
 on a project."""
 
+import hashlib
 import uuid
 from collections import Counter
 from typing import Any
@@ -127,6 +128,23 @@ def test_correctors_are_assigned_among_the_items_non_readers() -> None:
     assert outsider not in again[item]
     kept = compute_correctors(plan, found, pool, again, {}, started)
     assert outsider in kept[item]
+
+
+def test_corrector_loads_are_even_when_only_a_chain_of_moves_evens_them() -> None:
+    # Each item's correctors come from its two non-readers, so evening the loads can take
+    # passing items along several annotators. Fixed draws, among them ones (6, 40, 64, 76, 94)
+    # that single moves left at [2, 3, 3, 4].
+    plan = design("balanced", readers=2, correctors=1)
+    for seed in range(100):
+        ids = [
+            uuid.UUID(bytes=hashlib.sha256(f"{seed}|{n}".encode()).digest()[:16]) for n in range(16)
+        ]
+        found = dict.fromkeys(ids[:12])
+        pool = dict.fromkeys(ids[12:])
+        readers = compute(plan, found, pool, {}, set())
+        correctors = compute_correctors(plan, found, pool, readers, {}, set())
+        assert all(not users & readers[item] for item, users in correctors.items())
+        assert sorted(loads(correctors).values()) == [3, 3, 3, 3], seed
 
 
 # --- On a project ------------------------------------------------------------------------------

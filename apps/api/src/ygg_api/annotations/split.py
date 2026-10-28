@@ -246,7 +246,74 @@ def _assign(
                     load[other] += 1
                     moved = True
                     break
+
+    # Chains: when no single move helps (each item only some annotators may take, as correctors
+    # among an item's non-readers), pass items along a path of annotators, each giving one
+    # unstarted item to the next, from a loaded one to one with two or more fewer. The loads
+    # in between stay the same; repeated until no path is left, the loads are as even as the
+    # eligibility allows.
+    while _shift_along_a_path(order, eligible, chosen_by, load, started):
+        pass
     return chosen_by
+
+
+def _shift_along_a_path(
+    order: list[uuid.UUID],
+    eligible: Callable[[uuid.UUID], list[uuid.UUID]],
+    chosen_by: dict[uuid.UUID, set[uuid.UUID]],
+    load: dict[uuid.UUID, int],
+    started: set[tuple[uuid.UUID, uuid.UUID]],
+) -> bool:
+    """Move items along one path (breadth first, in a deterministic order) from the most loaded
+    annotator that has one to an annotator with at least two fewer; False when there is none."""
+    if not load:
+        return False
+    # Only an annotator with two or more than the least loaded can start a path.
+    lowest = min(load.values())
+    sources = sorted((u for u in load if load[u] >= lowest + 2), key=lambda u: (-load[u], u))
+    if not sources:
+        return False
+    held: dict[uuid.UUID, list[uuid.UUID]] = {user: [] for user in load}
+    for item in order:
+        for user in sorted(chosen_by[item]):
+            if user in held and (item, user) not in started:
+                held[user].append(item)
+    for source in sources:
+        came_from: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID]] = {}
+        frontier = [source]
+        seen = {source}
+        target = None
+        while frontier and target is None:
+            following: list[uuid.UUID] = []
+            for user in frontier:
+                for item in held[user]:
+                    for other in eligible(item):
+                        if other in seen or other not in load or other in chosen_by[item]:
+                            continue
+                        seen.add(other)
+                        came_from[other] = (user, item)
+                        if load[other] + 1 < load[source]:
+                            target = other
+                            break
+                        following.append(other)
+                    if target is not None:
+                        break
+                if target is not None:
+                    break
+            frontier = following
+        if target is None:
+            continue
+        # Walk back: each annotator on the path takes the item of the one before.
+        user = target
+        while user != source:
+            giver, item = came_from[user]
+            chosen_by[item].discard(giver)
+            chosen_by[item].add(user)
+            user = giver
+        load[source] -= 1
+        load[target] += 1
+        return True
+    return False
 
 
 def compute(
