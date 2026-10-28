@@ -14,6 +14,8 @@ import {
   confidenceRatings,
   correctionPlace,
   finalCorrections,
+  knownAnswerOf,
+  maskExtent,
   pairComparisons,
   snapshotRows,
   statsInput,
@@ -180,6 +182,73 @@ describe("the statistics' input", () => {
       registry,
     );
     expect(mask?.labels).toEqual(["liver"]);
+    expect(mask?.extent).toBeUndefined();
+  });
+
+  it("reads a mask's volumes from its body's voxel counts", () => {
+    const seg = tasks[4];
+    const body = {
+      mask: { asset: "0192f0f0-0000-7000-8000-000000000001", encoding: "nifti+gzip" },
+      segments: [{ value: 1, label: "liver", voxels: 40 }],
+    };
+    const geometry = { dimensions: [4, 4, 4], spacing: [0.5, 0.5, 2] } as never;
+    const onSeries = statsOpinion(
+      opened("seg", "ygg.segmentation.labelmap@1", body, {
+        target: { kind: "series", id: "s1" },
+        seriesId: "s1",
+      } as Partial<Annotation>),
+      seg,
+      registry,
+      { geometryOf: () => geometry },
+    );
+    expect(onSeries?.extent).toEqual([{ label: "liver", value: 20, unit: "mm3" }]);
+    // A video frame's mask: pixels, and its frame.
+    const onFrame = statsOpinion(
+      opened("seg", "ygg.segmentation.labelmap@1", body, {
+        target: { kind: "asset", id: "v1" },
+        seriesId: "s1",
+        frame: 7,
+      } as Partial<Annotation>),
+      seg,
+      registry,
+    );
+    expect(onFrame).toMatchObject({
+      extent: [{ label: "liver", value: 40, unit: "px2" }],
+      frame: 7,
+    });
+    // Without the volume's geometry, the mask has to be read.
+    expect(
+      maskExtent([{ value: 1, label: "liver", voxels: 4 }], "series", () => null),
+    ).toBeUndefined();
+    expect(maskExtent([{ value: 1, label: "liver" }], "asset", () => null)).toBeUndefined();
+    expect(maskExtent([], "asset", () => null)).toEqual([]);
+  });
+
+  it("finds the known answer a mask is measured against", () => {
+    const type = "ygg.segmentation.labelmap@1";
+    const body = {
+      mask: { asset: "0192f0f0-0000-7000-8000-000000000001", encoding: "nifti+gzip" },
+      segments: [],
+    };
+    const rows = [
+      opened("seg", type, body, { id: "k1", reference: true, frame: 2 } as Partial<Annotation>),
+      opened("seg", type, body, {
+        id: "k2",
+        reference: true,
+        frame: 2,
+        modified: "2026-10-12T10:00:00Z",
+      } as Partial<Annotation>),
+      opened("seg", type, body, {
+        id: "k3",
+        reference: true,
+        frame: 2,
+        status: "draft",
+        modified: "2026-10-13T10:00:00Z",
+      } as Partial<Annotation>),
+      opened("seg", type, body, { id: "r1", frame: 2 }),
+    ];
+    expect(knownAnswerOf(rows, "seg", "p1", 2)?.row.id).toBe("k2");
+    expect(knownAnswerOf(rows, "seg", "p1")).toBeUndefined();
   });
 });
 

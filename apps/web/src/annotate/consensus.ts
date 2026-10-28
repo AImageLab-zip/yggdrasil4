@@ -13,6 +13,7 @@ import {
   type AnnotationTypePlugin,
   type ConsensusRule,
   isConsensusRule,
+  type LabelmapSegmentRef,
   majorityMask,
   stapleMask,
 } from "@yggdrasil/plugin-api";
@@ -155,7 +156,7 @@ export async function maskConsensus(
   geometry: VolumeGeometry,
   rule: ConsensusRule,
   opinions: readonly OpenedAnnotation[],
-): Promise<{ plaintext: Uint8Array<ArrayBuffer>; segments: { value: number; label: string }[] }> {
+): Promise<{ plaintext: Uint8Array<ArrayBuffer>; segments: LabelmapSegmentRef[] }> {
   const tool = entry.type.labelmap;
   const masks: Labelmap["voxels"][] = [];
   for (const opinion of opinions) {
@@ -173,9 +174,9 @@ export async function maskConsensus(
   const voxels =
     entry.labels.length <= 0xff ? Uint8Array.from(combined) : new Uint16Array(combined);
   const labelmap = new Labelmap(geometry, voxels);
-  const segments = labelmap.values().flatMap((value) => {
+  const segments = [...labelmap.counts()].flatMap(([value, voxels]) => {
     const label = entry.labels[value - 1];
-    return label ? [{ value, label: label.id }] : [];
+    return label ? [{ value, label: label.id, voxels }] : [];
   });
   return { plaintext: await writeLabelmap(labelmap), segments };
 }

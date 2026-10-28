@@ -858,9 +858,9 @@ export class LabelmapStore {
     this.notify();
     try {
       const { labelmap } = held;
-      const segments: LabelmapSegmentRef[] = labelmap.values().flatMap((value) => {
+      const segments: LabelmapSegmentRef[] = [...labelmap.counts()].flatMap(([value, voxels]) => {
         const label = entry.labels[value - 1];
-        return label ? [{ value, label: label.id }] : [];
+        return label ? [{ value, label: label.id, voxels }] : [];
       });
       // The device draft's file when it holds every edit, else the copy written now.
       const kept = held.draftFile;

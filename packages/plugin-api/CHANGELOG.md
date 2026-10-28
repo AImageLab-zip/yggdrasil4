@@ -1,5 +1,9 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.9.0 (28 October 2026)
+
+- **`LabelmapSegmentRef.voxels`** (optional): how many voxels of the mask hold the segment's value, as the host counted them when it saved the mask (contracts 1.44.0). The host passes it to `LabelmapTool.body` and reads it back through `segments`; a type keeps it in its body so statistics read each label's volume without reading the mask. Types that leave it out still work: their masks are read.
+
 ## 1.8.0 (27 October 2026)
 
 - **`AnnotationTypePlugin.display`** (optional, `DisplayProps`): a type's answer as text, read only. The task panel shows it outside annotation mode, and to members who cannot answer, under the field's name ("No answer" when there is none), in place of the disabled `input`; types without one are still shown with their `input`, disabled. The built-in single and multiple choice, yes/no, ordinal scale, number, free text, ontology term and attachment types declare theirs (attachments keep their download buttons).

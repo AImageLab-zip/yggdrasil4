@@ -173,7 +173,8 @@ describe("LabelmapStore", () => {
     expect([...saved.voxels]).toEqual([...labelmap.voxels]);
     const body = session.get(key)?.value as { mask: { asset: string }; segments: unknown };
     expect(assets.has(body.mask.asset)).toBe(true);
-    expect(body.segments).toEqual([{ value: 2, label: "edema" }]);
+    // With each label's voxel count, for the statistics' volumes.
+    expect(body.segments).toEqual([{ value: 2, label: "edema", voxels: 2 }]);
     await session.flush();
     expect(backend.create).toHaveBeenCalledTimes(1);
     expect(backend.create.mock.calls[0]?.[4]).toBeUndefined();
@@ -207,8 +208,8 @@ describe("LabelmapStore", () => {
     await session.flush();
     expect(backend.create.mock.calls[0]?.[4]).toEqual([proposal]);
     expect((session.get(key)?.value as { segments: unknown } | undefined)?.segments).toEqual([
-      { value: 1, label: "core" },
-      { value: 2, label: "edema" },
+      { value: 1, label: "core", voxels: 1 },
+      { value: 2, label: "edema", voxels: 1 },
     ]);
   });
 
@@ -512,7 +513,7 @@ describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
     expect(saved.voxels[6 + 7 * 4]).toBe(1);
     await vi.waitFor(() =>
       expect((second.session.get(imageKey)?.value as { segments: unknown })?.segments).toEqual([
-        { value: 1, label: "core" },
+        { value: 1, label: "core", voxels: 1 },
       ]),
     );
     await second.session.flush();

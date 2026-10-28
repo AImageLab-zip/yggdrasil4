@@ -58,13 +58,18 @@ export class Labelmap {
 
   /** The non-zero values present, ascending. */
   values(): number[] {
-    const seen = new Set<number>();
+    return [...this.counts().keys()];
+  }
+
+  /** How many voxels hold each non-zero value present, by value ascending. */
+  counts(): Map<number, number> {
+    const seen = new Map<number, number>();
     const { voxels } = this;
     for (let n = 0; n < voxels.length; n++) {
       const value = voxels[n] ?? 0;
-      if (value !== 0) seen.add(value);
+      if (value !== 0) seen.set(value, (seen.get(value) ?? 0) + 1);
     }
-    return [...seen].sort((a, b) => a - b);
+    return new Map([...seen].sort(([a], [b]) => a - b));
   }
 
   /** A copy whose values go through `map` (values it leaves out become background). */

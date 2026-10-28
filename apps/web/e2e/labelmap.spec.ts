@@ -249,11 +249,12 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     expect(mine.row.status).toBe("draft");
     const body = mine.payload.body as { mask: { asset: string }; segments: unknown };
     expect(mine.row.assets).toEqual([body.mask.asset]);
-    expect(body.segments).toEqual([{ value: 1, label: "core" }]);
     const { geometry, voxels } = await maskVoxels(await project.readAsset(body.mask.asset));
     expect(geometry.dimensions).toEqual([64, 64, 32]);
     // The marker is a 16 mm cube: 4 × 4 pixels of 4 mm on the slice through its centre.
     expect(voxels.length).toBe(16);
+    // The body counts the mask's voxels, which the statistics read as its volume.
+    expect(body.segments).toEqual([{ value: 1, label: "core", voxels: 16 }]);
     for (const { value, world } of voxels) {
       expect(value).toBe(1);
       expect(world[2]).toBeCloseTo(0, 3);
@@ -324,9 +325,9 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     if (!copy) throw new Error("no copy of the proposal");
     expect(copy.row.provenance.derivedFrom).toEqual([proposal]);
     const body = copy.payload.body as { mask: { asset: string }; segments: unknown };
-    expect(body.segments).toEqual([{ value: 1, label: "lung" }]);
     const { voxels: copied } = await maskVoxels(await project.readAsset(body.mask.asset));
     expect(copied.length).toBeGreaterThan(0);
+    expect(body.segments).toEqual([{ value: 1, label: "lung", voxels: copied.length }]);
     for (const { value, world } of copied) {
       expect(value).toBe(1);
       expect(orientationPhantomValue(world)).toBe(ORIENTATION_PHANTOM.anterior);

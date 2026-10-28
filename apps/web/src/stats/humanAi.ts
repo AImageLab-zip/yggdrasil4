@@ -12,6 +12,7 @@ import {
   type Figure,
   type Filters,
   inRange,
+  type MaskOverlap,
   overlapFigures,
   type PairComparison,
   REFERENCE,
@@ -23,7 +24,7 @@ import {
   taskStats,
   unitsOf,
 } from "./compute.ts";
-import type { Overlap, Rating } from "./metrics.ts";
+import { dice, type Overlap, type Rating } from "./metrics.ts";
 
 /** Readings made from a processor's proposal, and how much they changed it. */
 export interface AdoptionStats {
@@ -311,10 +312,44 @@ function processorFigures(
   return out;
 }
 
+/**
+ * A mask reading's Dice with the proposal it was made from, once "Compare masks" read both: their
+ * overlaps over every label pooled.
+ */
+function maskDice(
+  adoption: ResearchInput["adoptions"][number],
+  masks: readonly MaskOverlap[],
+): number | undefined {
+  const sum = { a: 0, b: 0, both: 0 };
+  let found = false;
+  for (const m of masks) {
+    if (m.task !== adoption.task || m.target !== adoption.target || m.frame !== adoption.frame) {
+      continue;
+    }
+    const forward = m.a === adoption.reader && m.b === adoption.processor;
+    const backward = m.a === adoption.processor && m.b === adoption.reader;
+    if (!forward && !backward) continue;
+    found = true;
+    sum.a += forward ? m.overlap.a : m.overlap.b;
+    sum.b += forward ? m.overlap.b : m.overlap.a;
+    sum.both += m.overlap.both;
+  }
+  return found ? (dice(sum) ?? undefined) : undefined;
+}
+
 function adoptionStats(
-  adoptions: readonly ResearchInput["adoptions"][number][],
+  task: StatsTask,
+  found: readonly ResearchInput["adoptions"][number][],
+  masks: readonly MaskOverlap[],
 ): AdoptionStats | undefined {
-  if (adoptions.length === 0) return undefined;
+  if (found.length === 0) return undefined;
+  const adoptions =
+    task.kind === "mask"
+      ? found.map((a) => {
+          const measured = a.dice ?? maskDice(a, masks);
+          return measured === undefined ? a : { ...a, dice: measured };
+        })
+      : found;
   const measured = adoptions.filter((a) => a.same !== undefined || a.dice !== undefined);
   const dices = adoptions.flatMap((a) => (a.dice === undefined ? [] : [a.dice]));
   return {
@@ -412,6 +447,7 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
 
     const read = new Set(readings.map((o) => key(o.target, o.reader)));
     const adoption = adoptionStats(
+      task,
       research.adoptions.filter(
         (a) =>
           a.task === task.id &&
@@ -420,6 +456,7 @@ export function humanAiStats(input: StatsInput, filters: Filters): HumanAiTask[]
           (filters.from === undefined || a.date >= filters.from) &&
           (filters.to === undefined || a.date < filters.to + 86_400_000),
       ),
+      input.masks,
     );
     const processors = processorFigures(task, readings, consensus, input).filter(
       ({ reader }) => visible(reader) || (filters.reader !== undefined && isHuman(filters.reader)),

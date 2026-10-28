@@ -64,7 +64,11 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
       labels: (config) => config.labels.map(({ id, name, color }) => ({ id, name, color })),
       body: (asset, segments) => ({
         mask: { asset, encoding: "nifti+gzip" },
-        segments: segments.map(({ value, label }) => ({ value, label })),
+        segments: segments.map(({ value, label, voxels }) => ({
+          value,
+          label,
+          ...(voxels !== undefined && { voxels }),
+        })),
       }),
       mask: (body) => body.mask.asset,
       segments: (body) => body.segments,

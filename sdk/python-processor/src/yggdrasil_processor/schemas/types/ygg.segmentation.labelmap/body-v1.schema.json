@@ -28,7 +28,12 @@
         "required": ["value", "label"],
         "properties": {
           "value": { "type": "integer", "minimum": 1, "maximum": 65535 },
-          "label": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+          "label": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+          "voxels": {
+            "description": "Since 1.44.0, optional: how many voxels (pixels, on a 2D mask) of the mask hold this value, as its writer counted them when it saved the mask. Statistics read a label's volume from it without reading the mask; absent, the mask has to be read.",
+            "type": "integer",
+            "minimum": 0
+          }
         },
         "additionalProperties": false
       }

@@ -9,20 +9,24 @@ import { Labelmap } from "@yggdrasil/viewer-shell";
 import type { OpenedAnnotation } from "../annotate/api.ts";
 import { readerKey } from "../annotate/consensus.ts";
 import type { LabelmapIo, LabelmapTask } from "../annotate/labelmaps.ts";
-import { CORRECTION, type MaskExtent, type MaskOverlap } from "./compute.ts";
+import { CORRECTION, type MaskExtent, type MaskOverlap, REFERENCE } from "./compute.ts";
 import type { Overlap } from "./metrics.ts";
 
 type Voxels = Labelmap["voxels"];
 
 /**
- * The masks of one target to compare: the readers', the recorded consensus and the final
- * correction (compared under the reader key `CORRECTION`).
+ * The masks of one target (a video's: of one frame) to compare: the readers' (processors'
+ * proposals included), the recorded consensus, the final correction (compared under the reader
+ * key `CORRECTION`) and the known answer (under `REFERENCE`).
  */
 export interface MaskGroup {
   readonly target: OpenedAnnotation["row"]["target"];
+  /** A video frame (from 0), for masks of video frames. */
+  readonly frame?: number;
   readonly opinions: readonly OpenedAnnotation[];
   readonly consensus?: OpenedAnnotation;
   readonly correction?: OpenedAnnotation;
+  readonly reference?: OpenedAnnotation;
 }
 
 export interface CompareMasks {
@@ -44,7 +48,8 @@ export interface CompareMasks {
 /**
  * Reads every group's masks, measures each label's volume (millimetres cubed on a series' volume,
  * pixels on an image) and compares each pair of readers, and each reader with the consensus
- * (`b` empty) and the correction, label by label; a label neither drew is left out.
+ * (`b` empty), the correction and the known answer, label by label; a label neither drew is left
+ * out.
  */
 export async function compareMasks(
   input: CompareMasks,
@@ -64,6 +69,7 @@ export async function compareMasks(
         ...group.opinions.map((opinion) => ({ reader: readerKey(opinion.row), opinion })),
         ...(group.consensus ? [{ reader: "", opinion: group.consensus }] : []),
         ...(group.correction ? [{ reader: CORRECTION, opinion: group.correction }] : []),
+        ...(group.reference ? [{ reader: REFERENCE, opinion: group.reference }] : []),
       ];
       for (const { reader, opinion } of sources) {
         const body = opinion.body as never;
@@ -108,6 +114,7 @@ export async function compareMasks(
           extents.push({
             task: entry.task.id,
             target: group.target.id,
+            ...(group.frame !== undefined && { frame: group.frame }),
             reader,
             label: entry.labels[label]?.id ?? String(label + 1),
             value: voxels * voxel,
@@ -121,6 +128,7 @@ export async function compareMasks(
           out.push({
             task: entry.task.id,
             target: group.target.id,
+            ...(group.frame !== undefined && { frame: group.frame }),
             a,
             b,
             label: entry.labels[label]?.id ?? String(label + 1),

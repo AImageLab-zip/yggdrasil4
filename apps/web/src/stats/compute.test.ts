@@ -375,6 +375,41 @@ describe("masks", () => {
       items: 1,
     });
   });
+
+  it("lists a video's masks as hard examples frame by frame", () => {
+    const seg: StatsTask = {
+      ...grade,
+      id: "seg",
+      level: "asset",
+      kind: "mask",
+      categories: ["l"],
+    };
+    const opinions = [
+      opinion("seg", "v1", "ann", { labels: ["l"], frame: 3 }),
+      opinion("seg", "v1", "bob", { labels: ["l"], frame: 3 }),
+      opinion("seg", "v1", "ann", { labels: ["l"], frame: 9 }),
+      opinion("seg", "v1", "bob", { labels: ["l"], frame: 9 }),
+      opinion("seg", "v1", "cid", { labels: ["l"], frame: 9 }),
+    ];
+    const pair = (frame: number, a: string, b: string, both: number) => ({
+      task: "seg",
+      target: "v1",
+      frame,
+      a,
+      b,
+      label: "l",
+      overlap: { a: 4, b: 4, both },
+    });
+    const masks = [pair(3, "ann", "bob", 1), pair(9, "ann", "bob", 4), pair(9, "ann", "cid", 2)];
+    const { tasks } = computeStats(
+      { tasks: [seg], opinions, dataset, masks, maskExtents: [], pairs: [] },
+      {},
+    );
+    expect(tasks[0]?.hard).toEqual([
+      { target: "v1", frame: 3, readers: 2, basis: "overlap", score: 0.75 },
+      { target: "v1", frame: 9, readers: 3, basis: "overlap", score: 0.25 },
+    ]);
+  });
 });
 
 describe("measurement shapes in the overlap", () => {
@@ -523,6 +558,42 @@ describe("the dataset for deep learning", () => {
       { label: "spleen", unit: "mm3", n: 1, median: 200, min: 200, max: 200 },
     ]);
     expect(tasks[0]?.maskCount).toBe(2);
+  });
+
+  it("reads masks' volumes from their bodies' voxel counts, not again once read", () => {
+    const seg: StatsTask = {
+      id: "seg",
+      level: "series",
+      readers: 1,
+      kind: "mask",
+      categories: ["liver"],
+      rule: "staple",
+      extent: "volume",
+    };
+    const masks = [
+      // Counted when saved.
+      opinion("seg", "x1", "ann", {
+        labels: ["liver"],
+        extent: [{ label: "liver", value: 1000, unit: "mm3" }],
+      }),
+      // Saved without counts: its volume once read.
+      opinion("seg", "x2", "ann", { labels: ["liver"] }),
+    ];
+    const extents = [
+      { task: "seg", target: "x1", reader: "ann", label: "liver", value: 1000, unit: "mm3" },
+      { task: "seg", target: "x2", reader: "ann", label: "liver", value: 3000, unit: "mm3" },
+    ];
+    const before = computeStats({ tasks: [seg], opinions: masks, dataset, ...empty }, {});
+    expect(before.tasks[0]?.extents).toEqual([
+      { label: "liver", unit: "mm3", n: 1, median: 1000, min: 1000, max: 1000 },
+    ]);
+    const { tasks } = computeStats(
+      { tasks: [seg], opinions: masks, dataset, ...empty, maskExtents: extents },
+      {},
+    );
+    expect(tasks[0]?.extents).toEqual([
+      { label: "liver", unit: "mm3", n: 2, median: 2000, min: 1000, max: 3000 },
+    ]);
   });
 });
 

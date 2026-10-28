@@ -84,8 +84,13 @@ export interface StatsOpinion {
   readonly shape?: { readonly label: string; readonly selector: Selector };
   /** The labels it holds (masks, shapes, types compared from their bodies). */
   readonly labels?: readonly string[];
-  /** Its extent, per label where its type has labels (masks: read on request). */
+  /**
+   * Its extent, per label where its type has labels (masks: from the voxel counts their bodies
+   * hold, else read on request).
+   */
   readonly extent?: readonly ExtentPart[];
+  /** A mask of a video frame: the frame (from 0). */
+  readonly frame?: number;
 }
 
 export interface DatasetRows {
@@ -116,6 +121,8 @@ export interface DatasetRows {
 export interface MaskOverlap {
   readonly task: string;
   readonly target: string;
+  /** Masks of a video frame: the frame (from 0). */
+  readonly frame?: number;
   readonly a: string;
   readonly b: string;
   readonly label: string;
@@ -126,6 +133,8 @@ export interface MaskOverlap {
 export interface MaskExtent {
   readonly task: string;
   readonly target: string;
+  /** A mask of a video frame: the frame (from 0). */
+  readonly frame?: number;
   /** The reader; empty for the recorded consensus. */
   readonly reader: string;
   readonly label: string;
@@ -194,8 +203,10 @@ export interface Adoption {
   readonly date: number;
   /** Answers: whether the reading gives the proposal's answer. */
   readonly same?: boolean;
-  /** Shapes and types compared by overlap: their Dice. */
+  /** Shapes and types compared by overlap: their Dice (masks: once their masks are read). */
   readonly dice?: number;
+  /** A mask of a video frame: the frame (from 0). */
+  readonly frame?: number;
 }
 
 /** What the human–AI figures read besides the opinions. */
@@ -300,6 +311,8 @@ export interface LabelExtent {
 /** An item readers disagree on, with how much. */
 export interface HardExample {
   readonly target: string;
+  /** Masks of a video frame: the frame (from 0) the readers disagree on. */
+  readonly frame?: number;
   /** Readers who gave an opinion on it. */
   readonly readers: number;
   /**
@@ -813,13 +826,18 @@ export function taskStats(
   let pairs: PairStats[] = [];
   const withConsensus = new Map<string, Figure[]>();
   const medians = new Map<string, number | undefined>();
-  // Per target, the overlap units or distances its pairs of readers give (hard examples).
-  const targetOverlaps = new Map<string, Overlap[]>();
+  // Per target (a video's masks: per frame), the overlap units or distances its pairs of readers
+  // give (hard examples).
+  const targetOverlaps = new Map<
+    string,
+    { target: string; frame: number | undefined; units: Overlap[] }
+  >();
   const targetDistances = new Map<string, { sum: number; n: number; unit: string }>();
-  const addOverlap = (target: string, overlap: Overlap) => {
-    const list = targetOverlaps.get(target);
-    if (list) list.push(overlap);
-    else targetOverlaps.set(target, [overlap]);
+  const addOverlap = (target: string, overlap: Overlap, frame?: number) => {
+    const place = `${target}\u0000${frame ?? ""}`;
+    const entry = targetOverlaps.get(place);
+    if (entry) entry.units.push(overlap);
+    else targetOverlaps.set(place, { target, frame, units: [overlap] });
   };
   let hard: HardExample[] = [];
 
@@ -975,7 +993,7 @@ export function taskStats(
         between.set(key, pair);
       }
       pair.units.push(m.overlap);
-      addOverlap(m.target, m.overlap);
+      addOverlap(m.target, m.overlap, m.frame);
     }
     pairs = [...between.values()].map(({ a, b, units }) => ({
       a,
@@ -1023,9 +1041,20 @@ export function taskStats(
 
   // Hard examples of tasks compared by overlap or distance.
   if (task.kind === "shape" || task.kind === "mask" || task.kind === "overlap") {
-    hard = [...targetOverlaps].map(([target, units]) => ({
+    // Readers of a video frame's masks: those who drew a mask of that frame.
+    const frameReaders = new Map<string, Set<string>>();
+    for (const o of readings) {
+      if (o.frame === undefined) continue;
+      const place = `${o.target}\u0000${o.frame}`;
+      frameReaders.set(place, new Set([...(frameReaders.get(place) ?? []), o.reader]));
+    }
+    hard = [...targetOverlaps].map(([place, { target, frame, units }]) => ({
       target,
-      readers: byTarget.get(target)?.size ?? 0,
+      ...(frame !== undefined && { frame }),
+      readers:
+        frame === undefined
+          ? (byTarget.get(target)?.size ?? 0)
+          : (frameReaders.get(place)?.size ?? 0),
       basis: "overlap" as const,
       score: 1 - (meanOf(units.map(dice)) ?? 1),
     }));
@@ -1040,7 +1069,11 @@ export function taskStats(
   }
   hard = hard
     .filter((example) => example.score > 0)
-    .sort((x, y) => y.score - x.score || (x.target < y.target ? -1 : 1))
+    .sort(
+      (x, y) =>
+        y.score - x.score ||
+        (x.target < y.target ? -1 : x.target > y.target ? 1 : (x.frame ?? 0) - (y.frame ?? 0)),
+    )
     .slice(0, HARD_EXAMPLES);
 
   // Prevalence: targets any reader gave each label.
@@ -1072,8 +1105,18 @@ export function taskStats(
     for (const part of o.extent ?? []) sample(part.label ?? "", part.unit, part.value);
   if (task.kind === "mask") {
     const live = new Set(readings.map((o) => `${o.target}\u0000${o.reader}`));
+    // Masks whose bodies gave their volumes are not counted again once read.
+    const measured = new Set(
+      readings
+        .filter((o) => o.extent !== undefined)
+        .map((o) => `${o.target}\u0000${o.reader}\u0000${o.frame ?? ""}`),
+    );
     for (const m of input.maskExtents) {
-      if (m.task === task.id && live.has(`${m.target}\u0000${m.reader}`)) {
+      if (
+        m.task === task.id &&
+        live.has(`${m.target}\u0000${m.reader}`) &&
+        !measured.has(`${m.target}\u0000${m.reader}\u0000${m.frame ?? ""}`)
+      ) {
         sample(m.label, m.unit, m.value);
       }
     }

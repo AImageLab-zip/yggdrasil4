@@ -235,9 +235,10 @@ describe("mask consensus", () => {
       );
       const read = await readLabelmap(plaintext, geometry);
       expect(Array.from(read.voxels)).toEqual([1, 1, 0, 2, 2, 0]);
+      // Each label's voxel count, for the statistics' volumes.
       expect(found).toEqual([
-        { value: 1, label: "core" },
-        { value: 2, label: "edema" },
+        { value: 1, label: "core", voxels: 2 },
+        { value: 2, label: "edema", voxels: 2 },
       ]);
     });
   }

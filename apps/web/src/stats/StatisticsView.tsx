@@ -62,7 +62,13 @@ import type {
   TaskStats,
 } from "./compute.ts";
 import { effortStats, projectLogQuery } from "./effort.ts";
-import { correctionPlace, finalCorrections, snapshotRows, statsInput } from "./input.ts";
+import {
+  correctionPlace,
+  finalCorrections,
+  knownAnswerOf,
+  snapshotRows,
+  statsInput,
+} from "./input.ts";
 import { onLoadProgress, projectAnnotationsQuery, snapshotStatsQuery } from "./load.ts";
 import { compareMasks, type MaskGroup } from "./masks.ts";
 import { type MethodsFacts, MethodsSection, type MethodsTask } from "./methods.tsx";
@@ -175,7 +181,7 @@ const messages = defineMessages({
   masksNote: {
     id: "stats.masksNote",
     defaultMessage:
-      "Mask volumes and agreement need the masks themselves: comparing downloads and decrypts every mask of the task.",
+      "Mask agreement, and the volumes of masks saved without their voxel counts, need the masks themselves: comparing downloads and decrypts every mask of the task.",
   },
   partial: {
     id: "stats.partial",
@@ -627,12 +633,15 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       const opinions = opinionsOf(all, taskId, target.id, frame);
       const consensus = consensusOf(all, taskId, target.id, frame);
       const correction = corrections.get(correctionPlace(taskId, target.id, frame));
+      const reference = knownAnswerOf(all, taskId, target.id, frame);
       if (opinions.length + (consensus ? 1 : 0) === 0) continue;
       groups.push({
         target,
+        ...(frame !== undefined && { frame }),
         opinions,
         ...(consensus && { consensus }),
         ...(correction && { correction }),
+        ...(reference && { reference }),
       });
     }
     setMaskError(null);

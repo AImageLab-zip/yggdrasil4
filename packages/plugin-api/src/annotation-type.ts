@@ -403,6 +403,8 @@ export interface LabelmapTool<Body, Config> {
 export interface LabelmapSegmentRef {
   readonly value: number;
   readonly label: string;
+  /** How many voxels hold `value` (1.9.0), as counted when the mask was saved; absent: unknown. */
+  readonly voxels?: number;
 }
 
 /** How a shape type's annotations are drawn and labelled. */

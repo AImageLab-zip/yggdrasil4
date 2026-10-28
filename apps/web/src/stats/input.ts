@@ -12,6 +12,7 @@ import { measureSelector } from "@yggdrasil/cornerstone/measure";
 import {
   type AnnotationTypePlugin,
   type ExtentPart,
+  type LabelmapSegmentRef,
   type LabelOverlap,
   type PluginRegistry,
   shapeKind,
@@ -125,8 +126,17 @@ export function statsOpinion(
     date: Date.parse(row.modified),
   };
   if (type?.labelmap) {
-    // A mask's volume needs its voxels: read on request (`masks.ts`).
-    return { ...base, labels: type.labelmap.segments(body as never).map(({ label }) => label) };
+    const segments = type.labelmap.segments(body as never);
+    const frame = row.frame ?? undefined;
+    const extent = maskExtent(segments, row.target.kind, () =>
+      row.seriesId ? (context.geometryOf?.(row.seriesId) ?? null) : null,
+    );
+    return {
+      ...base,
+      labels: segments.map(({ label }) => label),
+      ...(extent && { extent }),
+      ...(frame !== undefined && { frame }),
+    };
   }
   const config = taskConfig(type, context.config);
   if (type?.shape) {
@@ -150,6 +160,31 @@ export function statsOpinion(
   // Labels of a type compared from its bodies are those its extent names.
   const labels = [...new Set(extent.flatMap(({ label }) => (label === undefined ? [] : [label])))];
   return { ...withExtent, ...(labels.length > 0 && { labels }) };
+}
+
+/**
+ * A mask's volume per label from the voxel counts its body holds (contracts 1.44.0), as reading
+ * the mask gives it (`masks.ts`): millimetres cubed on a series' volume, pixels on an image.
+ * Undefined when a segment has no count (an older mask, a processor's) or the volume's geometry
+ * is unknown: the mask's voxels are then read on request.
+ */
+export function maskExtent(
+  segments: readonly LabelmapSegmentRef[],
+  target: string,
+  geometry: () => VolumeGeometry | null,
+): ExtentPart[] | undefined {
+  if (segments.some(({ voxels }) => voxels === undefined)) return undefined;
+  let voxel = 1;
+  if (target === "series") {
+    const found = geometry();
+    if (!found) return undefined;
+    const [sx, sy, sz] = found.spacing;
+    voxel = sx * sy * sz;
+  }
+  const unit = target === "series" ? "mm3" : "px2";
+  return segments.flatMap(({ label, voxels }) =>
+    voxels ? [{ label, value: voxels * voxel, unit }] : [],
+  );
 }
 
 type Plugin = AnnotationTypePlugin<unknown, unknown>;
@@ -300,6 +335,34 @@ export function finalCorrections(
     if (!held || held.row.modified < row.modified) latest.set(place, opened);
   }
   return latest;
+}
+
+/**
+ * The known answer of task `task` on `target` (a video's masks: on `frame`) that readers are
+ * measured against: the latest that counts as an opinion would (live, opened, signed).
+ */
+export function knownAnswerOf(
+  annotations: readonly OpenedAnnotation[],
+  task: string,
+  target: string,
+  frame?: number,
+): OpenedAnnotation | undefined {
+  let found: OpenedAnnotation | undefined;
+  for (const opened of annotations) {
+    const { row } = opened;
+    if (
+      !row.reference ||
+      row.target.id !== target ||
+      taskIdOf(row.task) !== task ||
+      (row.frame ?? undefined) !== frame ||
+      isConsensus(row) ||
+      !OPINION_ROW({ ...opened, row: { ...row, reference: false } })
+    ) {
+      continue;
+    }
+    if (!found || found.row.modified < row.modified) found = opened;
+  }
+  return found;
 }
 
 /** The key of a task's place in `finalCorrections`. */
@@ -462,7 +525,7 @@ const sortedValue = (value: StatsOpinion["value"]) =>
 /**
  * Members' readings made from a processor's proposal (`provenance.derivedFrom` naming it), each
  * with how much it changed: the same answer or not, the Dice of shapes and of types compared by
- * overlap. Masks are counted, not measured (their voxels are read on request).
+ * overlap. Masks are measured once "Compare masks" has read them (`humanAi.ts`).
  */
 export function adoptions(
   tasks: readonly StatsTask[],
@@ -486,6 +549,7 @@ export function adoptions(
         reader: opinion.reader,
         processor: source.opinion.reader,
         date: opinion.date,
+        ...(opinion.frame !== undefined && { frame: opinion.frame }),
       };
       if (
         (kind === "nominal" || kind === "ordinal" || kind === "set" || kind === "interval") &&

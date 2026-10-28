@@ -47,7 +47,7 @@ const messages = defineMessages({
   humanAiNote: {
     id: "stats.humanAi.note",
     defaultMessage:
-      "How annotators changed the AI proposals they took, how processors agree with the annotators, readers against known answers and against themselves on hidden repeat items, with and without AI help and by self-rated confidence. Masks are not compared here.",
+      "How annotators changed the AI proposals they took, how processors agree with the annotators, readers against known answers and against themselves on hidden repeat items, with and without AI help and by self-rated confidence. Masks are compared once Compare masks has read them.",
   },
   adoption: { id: "stats.humanAi.adoption", defaultMessage: "AI proposals taken" },
   readings: { id: "stats.humanAi.readings", defaultMessage: "Readings" },

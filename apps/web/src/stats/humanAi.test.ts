@@ -222,4 +222,50 @@ describe("human–AI figures", () => {
     expect(task?.adoption).toEqual({ readings: 2, unchanged: 1, measured: 2, dice: 0.75 });
     expect(task?.known[0]?.figures.find((f) => f.measure === "dice")?.value).toBeCloseTo(1, 2);
   });
+
+  it("measure masks against their proposals and the known answers once read", () => {
+    const seg: StatsTask = { ...grade, id: "seg", level: "asset", kind: "mask", categories: ["l"] };
+    const opinions = [
+      opinion("seg", "v1", "ann", { labels: ["l"], frame: 2 }),
+      opinion("seg", "v1", "processor:ai", { labels: ["l"], frame: 2 }),
+    ];
+    const references = [opinion("seg", "v1", REFERENCE, { labels: ["l"], frame: 2 })];
+    const adoptions: ResearchInput["adoptions"] = [
+      { task: "seg", target: "v1", frame: 2, reader: "ann", processor: "processor:ai", date: 0 },
+    ];
+    const unread = humanAiStats(input([seg], opinions, { adoptions, references }), {});
+    expect(unread[0]?.adoption).toEqual({ readings: 1, unchanged: 0, measured: 0, dice: null });
+    expect(unread[0]?.known).toEqual([]);
+    const overlap = (a: string, b: string, both: number, frame = 2) => ({
+      task: "seg",
+      target: "v1",
+      frame,
+      a,
+      b,
+      label: "l",
+      overlap: { a: 4, b: 4, both },
+    });
+    const masks = [
+      // The reader's mask against the proposal: Dice 0.5.
+      overlap("processor:ai", "ann", 2),
+      // Another frame's masks are another reading.
+      overlap("processor:ai", "ann", 4, 5),
+      overlap("ann", REFERENCE, 3),
+      overlap("processor:ai", REFERENCE, 4),
+    ];
+    const [task] = humanAiStats(
+      { ...input([seg], opinions, { adoptions, references }), masks },
+      {},
+    );
+    expect(task?.adoption).toEqual({ readings: 1, unchanged: 0, measured: 1, dice: 0.5 });
+    expect(
+      task?.known.map(({ reader, figures }) => [
+        reader,
+        figures.find((f) => f.measure === "dice")?.value,
+      ]),
+    ).toEqual([
+      ["ann", 0.75],
+      ["processor:ai", 1],
+    ]);
+  });
 });

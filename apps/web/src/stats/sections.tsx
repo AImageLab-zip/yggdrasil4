@@ -62,7 +62,7 @@ const messages = defineMessages({
   hardNote: {
     id: "stats.hardNote",
     defaultMessage:
-      "Items with two or more annotators, most disagreement first: for answers 1 minus the share of the most given answer, for areas and masks 1 minus Dice, for numbers the spread, for positions the mean distance. Soft labels give the share of annotators per answer.",
+      "Items with two or more annotators, most disagreement first: for answers 1 minus the share of the most given answer, for areas and masks 1 minus Dice, for numbers the spread, for positions the mean distance; a video's masks frame by frame. Soft labels give the share of annotators per answer.",
   },
   readers: { id: "stats.hard.readers", defaultMessage: "Annotators" },
   disagreement: { id: "stats.disagreement", defaultMessage: "Disagreement" },
@@ -81,6 +81,10 @@ const extentTitle = defineMessage<{ task: string }>({
 const hardTitle = defineMessage<{ task: string }>({
   id: "stats.hardTitle",
   defaultMessage: "Hard examples: {task}",
+});
+const atFrame = defineMessage<{ item: string; frame: number }>({
+  id: "stats.hard.atFrame",
+  defaultMessage: "{item}, frame {frame, number}",
 });
 const rangeValue = defineMessage<{ min: string; max: string }>({
   id: "stats.rangeValue",
@@ -459,11 +463,19 @@ export function HardExamples({
               </Column>
               {soft ? <Column id="soft">{intl.formatMessage(messages.soft)}</Column> : null}
             </TableHeader>
-            <TableBody items={t.hard.map((h) => ({ id: h.target, h }))}>
-              {({ h }) => {
-                const item = itemOf(h.target);
+            <TableBody items={t.hard.map((h) => ({ id: `${h.target}#${h.frame ?? ""}`, h }))}>
+              {({ id, h }) => {
+                const found = itemOf(h.target);
+                // A video's masks are compared frame by frame (frames shown from 1).
+                const item =
+                  h.frame === undefined
+                    ? found
+                    : {
+                        ...found,
+                        name: intl.formatMessage(atFrame, { item: found.name, frame: h.frame + 1 }),
+                      };
                 return (
-                  <Row id={h.target}>
+                  <Row id={id}>
                     <Cell>
                       {item.search ? (
                         <Link

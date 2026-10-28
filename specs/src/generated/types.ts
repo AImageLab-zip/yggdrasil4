@@ -4012,6 +4012,10 @@ export interface LabelmapMask {
 export interface LabelmapSegment {
   value: number;
   label: LocalId;
+  /**
+   * Since 1.44.0, optional: how many voxels (pixels, on a 2D mask) of the mask hold this value, as its writer counted them when it saved the mask. Statistics read a label's volume from it without reading the mask; absent, the mask has to be read.
+   */
+  voxels?: number;
 }
 /**
  * Task configuration of `ygg.segmentation.labelmap@1`. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).
