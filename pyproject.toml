@@ -26,6 +26,11 @@ files = ["apps/api/src", "apps/api/tests", "apps/web/e2e/processor", "sdk/python
 module = ["totalsegmentator", "totalsegmentator.*"]
 ignore_missing_imports = true
 
+# The SAM 2 video example's image installs PyTorch, SAM 2 and PyAV; the SDK does not.
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*", "sam2", "sam2.*", "av", "av.*"]
+ignore_missing_imports = true
+
 # The standard export formats' tests read back with each tool's loader: nnU-Net and MONAI
 # need PyTorch and run only where installed; highdicom, pycocotools, datasets and pybids are
 # installed but partly untyped.

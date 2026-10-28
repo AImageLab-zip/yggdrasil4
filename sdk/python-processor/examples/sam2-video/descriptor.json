@@ -1,0 +1,47 @@
+{
+  "id": "ygg.sam2-video",
+  "version": "1.0.0",
+  "name": "SAM 2 video propagation",
+  "description": "Carries a reader's masks of video frames through the video with SAM 2.1 (Meta): a mask proposal on each annotated frame before and after them, with the same labels.",
+  "homepage": "https://github.com/facebookresearch/sam2",
+  "inputs": {
+    "level": "series",
+    "modalities": ["ygg.video@1"],
+    "annotations": [
+      {
+        "id": "prompt",
+        "type": "ygg.segmentation.labelmap@1",
+        "status": ["draft", "submitted"],
+        "description": "Masks of video frames to start from"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "id": "masks",
+      "type": "ygg.segmentation.labelmap@1",
+      "description": "A mask per annotated frame, with the prompts' labels"
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "frames": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "default": 300,
+        "description": "How many frames to follow the objects before the first prompt and after the last"
+      },
+      "device": {
+        "enum": ["gpu", "cpu"],
+        "default": "gpu",
+        "description": "gpu falls back to the CPU when there is none"
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["manual"],
+  "access": "per-job"
+}

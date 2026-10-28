@@ -248,6 +248,7 @@ docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --ca
 - `examples/region-grow`: an interactive processor (`serve`) that grows a region from the clicked points on one slice; the CPU stand-in that `apps/api/tests/test_processor_sdk.py` and `apps/web/e2e/interactive.spec.ts` drive.
 - `examples/projection`: projects a volume to one picture (maximum intensity, mean, or a dental panoramic-style curved projection) and writes it as a **derived series** of `ygg.image2d@1`; `apps/api/tests/test_processor_sdk.py` and `apps/web/e2e/derived-series.spec.ts` drive it.
 - `examples/totalsegmentator`: the reference processor (descriptors for `total` and `craniofacial_structures`). Its README has the manual test and the check on a real CT.
+- `examples/sam2-video`: a propagation. SAM 2.1 carries a reader's masks of video frames through the video, a mask proposal per annotated frame (`job.inputs`, `job.read_labelmap` on a video frame's mask, `job.add_frame_mask`). Its image holds the model's weights; its README has the opt-in check on a real video.
 
 ## Development
 

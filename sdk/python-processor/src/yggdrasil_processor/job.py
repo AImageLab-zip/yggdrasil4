@@ -71,6 +71,18 @@ def input_suffix(meta: Mapping[str, Any] | None) -> str:
     return _SUFFIXES.get((fmt, media), _FORMAT_SUFFIXES.get(fmt, ".bin"))
 
 
+def pixel_grid(meta: Mapping[str, Any] | None) -> Geometry | None:
+    """The pixel grid an asset-level mask lies on (volume-v1 §6): a video's frame size, or a
+    picture's stored size, from the asset's metadata; None for anything else."""
+    for key in ("video", "image"):
+        size = meta.get(key) if meta else None
+        if isinstance(size, Mapping):
+            width, height = size.get("width"), size.get("height")
+            if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
+                return Geometry.pixel(width, height)
+    return None
+
+
 class JobCancelled(Exception):
     """The job was cancelled, or its lease lost, while the function ran."""
 
@@ -367,17 +379,26 @@ class Job:
 
     def read_labelmap(self, annotation: Annotation) -> InputLabelmap:
         """An input ``ygg.segmentation.labelmap@1`` annotation's mask, read from its asset (one
-        of the job's inputs) on the geometry of the series it targets, with its segments."""
+        of the job's inputs) on the geometry of the series it targets, or on the pixel grid of
+        the image or video asset it targets (a mask of one video frame, ``annotation.frame``),
+        with its segments."""
         if annotation.type != "ygg.segmentation.labelmap@1":
             raise ValueError(f"annotation {annotation.id} is not a labelmap")
         body = annotation.body
         asset = self.assets.get(str(body["mask"]["asset"]))
         if asset is None:
             raise ValueError(f"the mask of annotation {annotation.id} is not among the inputs")
-        series = self.entities.get(annotation.target["id"])
-        geometry = series.geometry if series is not None else None
-        if geometry is None:
-            raise ValueError(f"annotation {annotation.id} does not target a volume series")
+        target = annotation.target
+        if target.get("kind") == "asset":
+            image = self.assets.get(target["id"])
+            geometry = pixel_grid(image.meta) if image is not None else None
+            if geometry is None:
+                raise ValueError(f"annotation {annotation.id} targets an asset of unknown size")
+        else:
+            series = self.entities.get(target["id"])
+            geometry = series.geometry if series is not None else None
+            if geometry is None:
+                raise ValueError(f"annotation {annotation.id} does not target a volume series")
         labels = {int(s["value"]): str(s["label"]) for s in body.get("segments", [])}
         return InputLabelmap(read_labelmap(asset.read_bytes(), geometry), labels)
 

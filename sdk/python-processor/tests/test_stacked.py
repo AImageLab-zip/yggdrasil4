@@ -151,3 +151,55 @@ def test_classify_example(
         {"body": {"choice": choice}},
     )
     assert output.derived_from == ["a1"]
+
+
+def test_a_video_frames_mask_opens_on_the_videos_pixel_grid(tmp_path: Path) -> None:
+    """A mask of one video frame (an asset-level labelmap) opens on the video's pixel grid,
+    from the video asset's metadata: how a propagation reads the frame it starts from."""
+    grid = Geometry.pixel(4, 3)
+    voxels = bytes([0, 1, 1, 0] * 3)
+    video_meta = {"kind": "asset", "format": "mp4", "video": {"width": 4, "height": 3}}
+    assets = {
+        "v": Asset("v", "s", tmp_path / "v.mp4", video_meta, data=b"mp4"),
+        "m": Asset("m", "s", tmp_path / "m.nii.gz", None, data=write_labelmap(grid, voxels)),
+    }
+    framed = Annotation(
+        {
+            "id": "a",
+            "task": "organs@1",
+            "type": "ygg.segmentation.labelmap@1",
+            "target": {"kind": "asset", "id": "v"},
+            "status": "draft",
+            "frame": 5,
+        },
+        {
+            "body": {
+                "mask": {"asset": "m", "encoding": "nifti+gzip"},
+                "segments": [{"value": 1, "label": "gallbladder"}],
+            },
+            "selector": {"space": "pixel", "frame": 5},
+        },
+    )
+    current = Job(
+        id="j",
+        project="p",
+        targets=[{"kind": "series", "id": "s"}],
+        parameters={},
+        parameters_hash="",
+        outputs={},
+        descriptor=DESCRIPTOR,
+        manifest={"tasks": []},
+        entities={"s": Entity("series", "s", "st", {"kind": "series"})},
+        assets=assets,
+        annotations=[framed],
+        work_dir=tmp_path,
+        cancelled=threading.Event(),
+        logger=lambda entry: None,
+    )
+    opened = current.read_labelmap(framed)
+    assert framed.frame == 5
+    assert opened.labelmap.geometry.dimensions == (4, 3, 1)
+    assert opened.counts() == {"gallbladder": 6}
+    assets["v"].meta = {"kind": "asset", "format": "mp4"}
+    with pytest.raises(ValueError, match="unknown size"):
+        current.read_labelmap(framed)
