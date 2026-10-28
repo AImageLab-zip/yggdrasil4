@@ -11,7 +11,8 @@
  * - **Hidden repeat items** (`repeat`): the server's queue brings a seeded share of a task's items
  *   back to each reader who submitted their reading of it, as a second, independent reading
  *   (`row.reading` 2, `ygg_api.annotations.research`). The workspace then shows that target's
- *   repeated tasks alone and none of the first readings (`inReading`); everywhere else second
+ *   repeated tasks alone, with the confidence tasks rating them (`withRatings`), and none of the
+ *   first readings (`inReading`); everywhere else second
  *   readings stay off screen, and statistics compare them with the readers' first readings.
  */
 import type { Manifest, Task } from "@yggdrasil/specs";
@@ -52,6 +53,25 @@ export const isConfidenceTask = (task: Pick<Task, "confidenceOf">): boolean =>
 
 /** Whether `row` is a reader's second reading of a hidden repeat item. */
 export const isSecondReading = (row: { readonly reading?: number }): boolean => row.reading === 2;
+
+/**
+ * A second reading with the confidence tasks rating its tasks (`confidenceOf`): the rating is
+ * asked again with the answer, as a second reading of its own.
+ */
+export function withRatings(
+  manifest: Pick<Manifest, "tasks"> | undefined,
+  repeat: RepeatReading,
+): RepeatReading {
+  const ratings = (manifest?.tasks ?? []).filter(
+    (task) =>
+      task.confidenceOf !== undefined &&
+      repeat.tasks.includes(task.confidenceOf) &&
+      !repeat.tasks.includes(task.id),
+  );
+  return ratings.length === 0
+    ? repeat
+    : { ...repeat, tasks: [...repeat.tasks, ...ratings.map((task) => task.id)] };
+}
 
 /**
  * The annotations the workspace shows: outside a second reading, every one but the second

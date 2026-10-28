@@ -2,6 +2,7 @@ import type { Manifest, Task } from "@yggdrasil/specs";
 import { expect, it } from "vitest";
 import type { PatientEntry, SeriesEntry, StudyEntry } from "../data/projectIndex.ts";
 import { registry } from "../plugins.ts";
+import { withRatings } from "./research.ts";
 import {
   frameSlotsOf,
   hasAssetTasks,
@@ -178,20 +179,29 @@ it("gives a video's frames' masks one slot per frame, the one on screen first", 
 it("shows a second reading's repeated tasks of its target alone, in slots of their own", () => {
   const repeated = {
     ...manifest,
-    tasks: manifest.tasks.map((each) =>
-      each.id === "finding" ? { ...each, required: true, repeat: { percent: 10 } } : each,
-    ),
+    tasks: [
+      ...manifest.tasks.map((each) =>
+        each.id === "finding" ? { ...each, required: true, repeat: { percent: 10 } } : each,
+      ),
+      { ...task("finding-confidence", "series", "ct"), confidenceOf: "finding" },
+      { ...task("extent-confidence", "series", "ct"), confidenceOf: "extent" },
+    ],
   } as Manifest;
   const item = {
     patient,
     study,
     series: ct,
     // A task without `repeat` named in the address is not read again.
-    repeat: { target: "c", tasks: ["finding", "extent"] },
+    repeat: { target: "c", tasks: ["finding", "extent", "extent-confidence"] },
   };
   const sections = sectionsOf(repeated, registry, item);
+  // The confidence task rating a repeated task is asked again with it.
   expect(sections.map((s) => [s.target.id, s.tasks.map((t) => t.id)])).toEqual([
-    ["c", ["finding"]],
+    ["c", ["finding", "finding-confidence"]],
+  ]);
+  expect(withRatings(repeated, { target: "c", tasks: ["finding"] }).tasks).toEqual([
+    "finding",
+    "finding-confidence",
   ]);
   const [section] = sections;
   const finding = section?.tasks[0];
@@ -199,6 +209,7 @@ it("shows a second reading's repeated tasks of its target alone, in slots of the
   expect(keyOf(section, finding)).toBe("finding|c~2");
   expect(slotsOf(repeated, sections)).toEqual([
     expect.objectContaining({ taskId: "finding", target: { kind: "series", id: "c" }, reading: 2 }),
+    expect.objectContaining({ taskId: "finding-confidence", reading: 2 }),
   ]);
   // Elsewhere, the first reading's slot.
   const [, , series] = sectionsOf(repeated, registry, { patient, study, series: ct });

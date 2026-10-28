@@ -11,7 +11,8 @@
  * and from drafts kept on the device; other tasks have one slot per target.
  *
  * A second reading of a hidden repeat item (`OpenItem.repeat`, manifest `repeat`) shows its
- * target's repeated tasks alone, whose slots are `reading` 2 under keys of their own.
+ * target's repeated tasks alone, with the confidence tasks rating them, whose slots are `reading`
+ * 2 under keys of their own.
  */
 import type { PluginRegistry, TargetPath } from "@yggdrasil/plugin-api";
 import type { Manifest, Selector, Task } from "@yggdrasil/specs";
@@ -143,12 +144,15 @@ export function sectionsOf(
   if (item.series) add("asset", item.assetId);
   const { repeat } = item;
   if (!repeat) return sections;
-  // A second reading: the repeated tasks of its target, alone.
+  // A second reading: the repeated tasks of its target, alone, with the confidence tasks that
+  // rate them (the rating is asked again).
+  const again = (id: string | undefined) =>
+    id !== undefined &&
+    repeat.tasks.includes(id) &&
+    manifest.tasks.some((task) => task.id === id && task.repeat !== undefined);
   return sections.flatMap((section) => {
     if (section.target.id !== repeat.target) return [];
-    const tasks = section.tasks.filter(
-      (task) => task.repeat !== undefined && repeat.tasks.includes(task.id),
-    );
+    const tasks = section.tasks.filter((task) => again(task.id) || again(task.confidenceOf));
     if (tasks.length === 0) return [];
     const { regions: _, ...rest } = section;
     return [{ ...rest, tasks, repeat: new Set(tasks.map((task) => task.id)) }];

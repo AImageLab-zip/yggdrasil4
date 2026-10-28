@@ -4687,7 +4687,8 @@ export interface components {
             /**
              * Reading
              * @description 2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their
-             *     first reading of it is submitted.
+             *     first reading of it is submitted; also the confidence rating (`confidenceOf`) asked again
+             *     with it.
              * @default 1
              * @enum {integer}
              */

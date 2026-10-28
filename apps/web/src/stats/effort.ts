@@ -69,7 +69,7 @@ export interface LogData {
 }
 
 const itemKey = (item: AnnotationLogItem | undefined) =>
-  item ? `${item.patient}|${item.study ?? ""}|${item.series ?? ""}` : "";
+  item ? `${item.patient}|${item.study ?? ""}|${item.series ?? ""}|${item.reading ?? 1}` : "";
 
 /** The item visits of `batches`, each session's in the order its batches were cut. */
 export function visitsOf(batches: readonly LogBatchRead[]): EffortVisit[] {
@@ -254,7 +254,16 @@ export interface ArmEffort {
   readonly median: number | null;
 }
 
+/** Item visits of second readings of hidden repeat items (logs since contracts 1.45.0). */
+export interface SecondReadingEffort {
+  readonly visits: number;
+  readonly readers: number;
+  readonly activeMs: number;
+  readonly median: number | null;
+}
+
 export interface EffortStats {
+  /** Item visits of first readings: every figure but `second` and the sessions counts them. */
   readonly visits: number;
   readonly sessions: number;
   /** Sessions the member deleted (their work reverted; their log kept). */
@@ -264,6 +273,8 @@ export interface EffortStats {
   readonly readers: readonly ReaderEffort[];
   readonly tasks: readonly TaskEffort[];
   readonly arms: readonly ArmEffort[];
+  /** Second readings, kept apart from the first readings' figures. */
+  readonly second: SecondReadingEffort;
 }
 
 export interface EffortContext {
@@ -282,7 +293,7 @@ export function effortStats(
   filters: EffortFilters,
   context: EffortContext,
 ): EffortStats {
-  const shown = visits.filter((visit) => {
+  const kept = visits.filter((visit) => {
     if (filters.reader && visit.reader !== filters.reader) return false;
     if (filters.from !== undefined && visit.at < filters.from) return false;
     if (filters.to !== undefined && visit.at >= filters.to + DAY) return false;
@@ -294,6 +305,9 @@ export function effortStats(
     if (filters.task && !(filters.task in visit.tasks)) return false;
     return true;
   });
+  // Second readings of hidden repeat items: apart, so they do not mix with first readings.
+  const shown = kept.filter((visit) => visit.item.reading !== 2);
+  const again = kept.filter((visit) => visit.item.reading === 2);
   const byReader = new Map<string, EffortVisit[]>();
   for (const visit of shown) {
     const list = byReader.get(visit.reader) ?? [];
@@ -383,7 +397,7 @@ export function effortStats(
     }
   }
 
-  const sessions = new Map(shown.map((visit) => [visit.session, visit.discarded]));
+  const sessions = new Map(kept.map((visit) => [visit.session, visit.discarded]));
   return {
     visits: shown.length,
     sessions: sessions.size,
@@ -393,5 +407,11 @@ export function effortStats(
     readers,
     tasks,
     arms,
+    second: {
+      visits: again.length,
+      readers: new Set(again.map((visit) => visit.reader)).size,
+      activeMs: sum(again, (visit) => visit.activeMs),
+      median: middle(again.map((visit) => visit.activeMs)),
+    },
   };
 }

@@ -48,6 +48,11 @@ export interface MethodsTask {
   readonly processors: readonly string[];
   /** A task on which readers rate their confidence in this one's answers, by name. */
   readonly confidence?: string;
+  /**
+   * Hidden repeat items: each reader's main figure of their second readings against their first,
+   * and the items read twice.
+   */
+  readonly repeat?: { readonly figures: readonly Figure[]; readonly items: number };
 }
 
 export interface MethodsFacts {
@@ -205,6 +210,22 @@ const confidenceSentence = defineMessage<{ name: string }>({
   id: "stats.methods.confidence",
   defaultMessage: "Readers rated their confidence in each answer ({name}).",
 });
+const repeatSentence = defineMessage<{ percent: number; seed: number; after: number }>({
+  id: "stats.methods.repeat",
+  defaultMessage:
+    "On a random {percent}% of the items (seed {seed}), each reader was shown an item they had read again, without being told, after {after, plural, one {# other item} other {# other items}} or once nothing else was left, as a second, independent reading for their agreement with themselves; second readings count in no other figure.",
+});
+const selfAgreementSentence = defineMessage<{
+  measure: string;
+  low: string;
+  high: string;
+  readers: number;
+  items: number;
+}>({
+  id: "stats.methods.selfAgreement",
+  defaultMessage:
+    "Agreement of readers with themselves: {readers, plural, one {{measure} {low} (# reader} other {{measure} from {low} to {high} (# readers}}, {items, plural, one {# item read twice} other {# items read twice}}).",
+});
 const agreementSentence = defineMessage<{
   measure: string;
   value: string;
@@ -295,6 +316,29 @@ export function taskSentences(intl: IntlShape, facts: MethodsFacts, entry: Metho
   if (task.knownAnswers) out.push(intl.formatMessage(text.known));
   if (entry.confidence)
     out.push(intl.formatMessage(confidenceSentence, { name: entry.confidence }));
+  if (task.repeat) {
+    out.push(
+      intl.formatMessage(repeatSentence, {
+        percent: task.repeat.percent,
+        seed: task.repeat.seed ?? 0,
+        after: task.repeat.after ?? 10,
+      }),
+    );
+    const figures = (entry.repeat?.figures ?? []).filter((figure) => figure.value !== null);
+    const [first] = figures;
+    if (first && entry.repeat) {
+      const values = figures.map((figure) => figure.value as number);
+      out.push(
+        intl.formatMessage(selfAgreementSentence, {
+          measure: facts.measureName(first.measure),
+          low: facts.figureText({ ...first, value: Math.min(...values) }),
+          high: facts.figureText({ ...first, value: Math.max(...values) }),
+          readers: figures.length,
+          items: entry.repeat.items,
+        }),
+      );
+    }
+  }
   const figure = mainFigure(stats);
   if (figure) {
     const interval = figure.low !== undefined && figure.high !== undefined;

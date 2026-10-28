@@ -552,3 +552,58 @@ describe("the final corrections", () => {
     expect(input.opinions.map((o) => o.id)).toEqual(["r1"]);
   });
 });
+
+describe("second readings of hidden repeat items", () => {
+  it("are read under their readers' keys apart, and count in no other figure", () => {
+    const type = "ygg.classification.ordinal@1";
+    const rated = {
+      ...manifest,
+      tasks: [
+        ...manifest.tasks,
+        {
+          id: "sure",
+          name: "Sure",
+          type,
+          level: "patient",
+          confidenceOf: "grade",
+          config: {
+            scale: [
+              { id: "c1", name: "1" },
+              { id: "c2", name: "2" },
+            ],
+          },
+        },
+      ],
+    } as unknown as Manifest;
+    const rows = [
+      opened("grade", type, { level: "g1" }, { id: "r1" }),
+      opened("grade", type, { level: "g2" }, { id: "s1", reading: 2 }),
+      // A draft and a deleted second reading are no second reading here.
+      opened("grade", type, { level: "g2" }, { id: "s2", reading: 2, status: "draft" }),
+      opened(
+        "grade",
+        type,
+        { level: "g1" },
+        {
+          id: "s3",
+          reading: 2,
+          deletedAt: "2026-10-13T10:00:00Z",
+          provenance: { actor: { kind: "user", id: "u2" }, method: "manual" },
+        },
+      ),
+      // The rating asked again with the second reading rates no first reading.
+      opened("sure", type, { level: "c1" }, { id: "k1" }),
+      opened("sure", type, { level: "c1" }, { id: "k2", reading: 2 }),
+    ];
+    const input = statsInput(rated, registry, rows, {
+      patients: new Map(),
+      studies: new Map(),
+      series: new Map(),
+    } as never);
+    expect(input.opinions.map((o) => o.id)).toEqual(["r1"]);
+    expect(input.research?.repeats?.map((o) => [o.id, o.reader, o.value])).toEqual([
+      ["s1", "u1", "g2"],
+    ]);
+    expect(input.research?.confidence?.map((c) => [c.reading, c.level])).toEqual([["r1", "c1"]]);
+  });
+});

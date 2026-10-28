@@ -128,7 +128,8 @@ class AnnotationIn(ApiModel):
     """The caller's annotation session it is written in (`annotation-sessions`)."""
     reading: Literal[1, 2] = 1
     """2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their
-    first reading of it is submitted."""
+    first reading of it is submitted; also the confidence rating (`confidenceOf`) asked again
+    with it."""
 
 
 class RevisionIn(ApiModel):
@@ -426,6 +427,15 @@ async def _current_task(db: AsyncSession, access: ProjectAccess, task_id: str) -
     return tasks.tasks_of(document).get(task_id)
 
 
+async def _read_again(
+    db: AsyncSession, access: ProjectAccess, task: tasks.Json | None
+) -> tasks.Json | None:
+    """The task whose hidden repeat items a second reading of ``task`` reads again: the task
+    itself, or the task a confidence task rates (the rating is asked again with it)."""
+    rated = task.get("confidenceOf") if task is not None else None
+    return task if not isinstance(rated, str) else await _current_task(db, access, rated)
+
+
 async def _check_assigned(
     db: AsyncSession,
     access: ProjectAccess,
@@ -595,7 +605,7 @@ async def create_annotation(
                 422, "not-repeated", "A consensus or a known answer is not read a second time."
             )
         await research.check_second_reading(
-            db, access.project.id, task, body.target.id, auth.user.id
+            db, access.project.id, await _read_again(db, access, task), body.target.id, auth.user.id
         )
     corrects = (
         body.consensus is None

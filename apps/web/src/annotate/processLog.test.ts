@@ -116,6 +116,20 @@ describe("ProcessLog", () => {
     expect(stored).toHaveLength(1);
   });
 
+  it("marks a second reading's visit apart from the first reading's of the same item", async () => {
+    const { io, stored } = fakeIo();
+    const log = new ProcessLog(io, () => true);
+    log.setLevel("aggregate");
+    log.setItem({ patient: PATIENT });
+    log.begin(SESSION);
+    log.setItem({ patient: PATIENT, reading: 2 });
+    log.end(SESSION);
+    await log.flush();
+    const items = stored[0]?.document.events.map((event) => event.item);
+    expect(items).toEqual([{ patient: PATIENT }, { patient: PATIENT, reading: 2 }]);
+    expect(validate("urn:ygg:schema:annotation-log:1", stored[0]?.document).ok).toBe(true);
+  });
+
   it("cuts batches as events pile up, and stores them once the server has the session", async () => {
     const { io, stored, state } = fakeIo("retry");
     const known = new Set<string>();

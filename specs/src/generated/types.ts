@@ -239,12 +239,13 @@ export interface AnnotationLogEvent {
   };
 }
 /**
- * The item open: its patient, and its study and series when it is one.
+ * The item open: its patient, and its study and series when it is one; `reading` 2 when the queue brought it back for the reader's second reading of a hidden repeat item (since 1.45.0), so effort figures keep second readings apart.
  */
 export interface AnnotationLogItem {
   patient: Uuid;
   study?: Uuid;
   series?: Uuid;
+  reading?: 2;
 }
 /**
  * A size in CSS pixels.

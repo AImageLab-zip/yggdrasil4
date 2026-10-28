@@ -716,6 +716,7 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
       if (!task) return [];
       const confidence = manifest.tasks.find((t) => t.confidenceOf === task.id);
       const keys = stats.readers.map(({ reader }) => reader);
+      const humanAi = computed.humanAi?.find((entry) => entry.task === task.id);
       return [
         {
           task,
@@ -730,6 +731,13 @@ export function StatisticsView({ project, manifest, userId }: ViewProps) {
               return nameOf(manifest.processors?.find((p) => p.id === id)?.name, id);
             }),
           ...(confidence && { confidence: taskName(confidence.id) }),
+          ...(humanAi &&
+            humanAi.repeat.length > 0 && {
+              repeat: {
+                figures: humanAi.repeat.flatMap(({ figures }) => figures.slice(0, 1)),
+                items: humanAi.repeatTargets,
+              },
+            }),
         },
       ];
     });

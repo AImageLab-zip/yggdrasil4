@@ -297,3 +297,46 @@ async def test_hidden_repeat_items_come_back_as_second_readings(lab: Lab) -> Non
     await publish_repeats(lab, 4)
     plain = await lab.create(http, "finding", "series", second, version=4, reading=2)
     assert (plain.status_code, problem_type(plain)) == (422, "not-repeated"), plain.text
+
+
+async def test_a_confidence_task_is_asked_again_with_the_task_it_rates(
+    lab: Lab,  # noqa: F811
+) -> None:
+    scale = [{"id": str(n), "name": str(n)} for n in range(1, 6)]
+    confidence = {
+        "id": "finding-confidence",
+        "name": "Confidence",
+        "type": "ygg.classification.ordinal@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {"scale": scale},
+        "confidenceOf": "finding",
+    }
+    TYPES["finding-confidence"] = confidence["type"]
+    changed = [
+        task if task["id"] == "finding" else {**task, "required": False}
+        for task in tasks_v3(repeat={"percent": 100})
+    ]
+    published = await lab.publish(3, [*changed, confidence])
+    assert published.status_code == 201, published.text
+    series = (await lab.tree()).series[0]
+    http = lab.annotator.http
+
+    async def rate() -> Any:
+        return await lab.create(http, "finding-confidence", "series", series, version=3, reading=2)
+
+    # Its second reading follows the rated task's first.
+    early = await rate()
+    assert (early.status_code, problem_type(early)) == (409, "first-reading-open"), early.text
+    await lab.annotate(http, "finding", "series", series, version=3, status="submitted")
+    again = await rate()
+    assert again.status_code == 201 and again.json()["reading"] == 2, again.text
+    # Other annotators never see it.
+    hidden = await lab.other.http.get(f"{lab.url}/annotations/{again.json()['id']}")
+    assert hidden.status_code == 404
+
+    # Rating a task without repeat items, it reads nothing a second time.
+    published = await lab.publish(4, [*tasks_v3(), confidence])
+    assert published.status_code == 201, published.text
+    refused = await lab.create(http, "finding-confidence", "series", series, version=4, reading=2)
+    assert (refused.status_code, problem_type(refused)) == (422, "not-repeated"), refused.text

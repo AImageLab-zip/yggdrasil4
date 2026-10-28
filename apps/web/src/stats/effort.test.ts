@@ -120,6 +120,24 @@ describe("annotation effort", () => {
     expect(stats.arms).toEqual([{ task: "mask", offered: true, visits: 1, median: 60_000 }]);
   });
 
+  it("keeps second readings of hidden repeat items apart", () => {
+    const again = { patient: P1, reading: 2 as const };
+    const repeat = visitsOf([
+      ...batches,
+      batch("ann", S1, 2, [
+        { at: at(6), type: "edit", item: again, task: "grade", action: "add" },
+        { at: at(7), type: "summary", item: again, activeMs: 30_000, counts: { edit: 1 } },
+      ]),
+    ]);
+    expect(repeat).toHaveLength(5);
+    const stats = effortStats(repeat, {}, context);
+    // The first readings' figures are as before.
+    expect(stats).toMatchObject({ visits: 4, sessions: 3, activeMs: 220_000, median: 50_000 });
+    expect(stats.tasks.find((t) => t.task === "grade")?.visits).toBe(2);
+    expect(stats.second).toEqual({ visits: 1, readers: 1, activeMs: 30_000, median: 30_000 });
+    expect(effortStats(visits, {}, context).second.visits).toBe(0);
+  });
+
   it("follows the filters", () => {
     expect(effortStats(visits, { reader: "bob" }, context).visits).toBe(2);
     expect(effortStats(visits, { site: "bo" }, context).visits).toBe(2);

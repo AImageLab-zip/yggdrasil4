@@ -166,7 +166,8 @@ export class ProcessLog {
       item !== undefined &&
       this.visit.item.patient === item.patient &&
       this.visit.item.study === item.study &&
-      this.visit.item.series === item.series;
+      this.visit.item.series === item.series &&
+      this.visit.item.reading === item.reading;
     if (same) return;
     this.closeVisit();
     this.visit = item ? { item, activeMs: 0, counts: new Map() } : null;
@@ -702,11 +703,19 @@ export function useProcessLog({
   const patient = item?.patient;
   const study = item?.study;
   const series = item?.series;
+  const reading = item?.reading;
   useEffect(() => {
     log.setItem(
-      patient ? { patient, ...(study && { study }), ...(series && { series }) } : undefined,
+      patient
+        ? {
+            patient,
+            ...(study && { study }),
+            ...(series && { series }),
+            ...(reading && { reading }),
+          }
+        : undefined,
     );
-  }, [log, patient, study, series]);
+  }, [log, patient, study, series, reading]);
   useEffect(() => {
     if (!annotating) return;
     const input = () => log.input();

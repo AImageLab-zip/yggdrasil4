@@ -133,13 +133,14 @@
     },
     "item": {
       "title": "AnnotationLogItem",
-      "description": "The item open: its patient, and its study and series when it is one.",
+      "description": "The item open: its patient, and its study and series when it is one; `reading` 2 when the queue brought it back for the reader's second reading of a hidden repeat item (since 1.45.0), so effort figures keep second readings apart.",
       "type": "object",
       "required": ["patient"],
       "properties": {
         "patient": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
         "study": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
-        "series": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" }
+        "series": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "reading": { "const": 2 }
       },
       "additionalProperties": false
     },

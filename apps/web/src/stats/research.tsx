@@ -82,6 +82,11 @@ const sessionsMessage = defineMessage<{ sessions: number; discarded: number }>({
   defaultMessage:
     "{sessions, plural, one {# session} other {# sessions}}, {discarded, plural, =0 {none deleted} one {# deleted (its work reverted, its log kept)} other {# deleted (their work reverted, their log kept)}}.",
 });
+const secondMessage = defineMessage<{ visits: number; readers: number; median: string }>({
+  id: "stats.effort.second",
+  defaultMessage:
+    "Second readings of hidden repeat items, left out of the figures above: {visits, plural, one {# item visit} other {# item visits}} by {readers, plural, one {# annotator} other {# annotators}}, median {median} per visit.",
+});
 const knownTitle = defineMessage<{ items: number }>({
   id: "stats.humanAi.knownTitle",
   defaultMessage: "Readers against known answers ({items, plural, one {# item} other {# items}})",
@@ -202,6 +207,15 @@ export function EffortSection({
         />
         <StatTile label={intl.formatMessage(messages.sessions)} value={n(stats.sessions)} />
       </div>
+      {stats.second.visits > 0 && (
+        <p className="text-sm text-fg-muted">
+          {intl.formatMessage(secondMessage, {
+            visits: stats.second.visits,
+            readers: stats.second.readers,
+            median: durationText(intl, stats.second.median),
+          })}
+        </p>
+      )}
       {stats.readers.length > 0 && (
         <Table
           aria-label={intl.formatMessage(messages.byAnnotator)}

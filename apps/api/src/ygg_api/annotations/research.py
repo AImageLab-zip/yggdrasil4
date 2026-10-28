@@ -15,7 +15,8 @@
 - **Hidden repeat items** (`repeat`): a seeded random share of the task's items (`repeated`, the
   same hash with `repeat`) comes back to each reader who submitted their reading of it, later in
   their queue (`progress`), as a second, independent reading (`Annotation.reading` 2,
-  `check_second_reading`). It is no reader's, and only its author, admins and members who do not
+  `check_second_reading`); a confidence task rating the task is asked again with it, as a second
+  reading of its own. It is no reader's, and only its author, admins and members who do not
   annotate see it (`independence.visible_to`); the web app keeps the first reading off screen
   while the reader reads the item again.
 

@@ -1439,7 +1439,7 @@
           },
           "reading": {
             "default": 1,
-            "description": "2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their\nfirst reading of it is submitted.",
+            "description": "2: the caller's second reading of a hidden repeat item (manifest `repeat`), once their\nfirst reading of it is submitted; also the confidence rating (`confidenceOf`) asked again\nwith it.",
             "enum": [
               1,
               2

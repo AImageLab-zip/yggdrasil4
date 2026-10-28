@@ -134,6 +134,38 @@ describe("the methods paragraph", () => {
     expect(text).not.toContain("seed");
     expect(text).not.toContain("bootstrap");
   });
+
+  it("states the hidden repeat items and the readers' agreement with themselves", () => {
+    const [entry] = facts.tasks;
+    if (!entry) throw new Error("no task");
+    const repeated = { ...grade, repeat: { percent: 20, seed: 5, after: 3 } } as Task;
+    const text = methodsParagraph(intl, {
+      ...facts,
+      tasks: [
+        {
+          ...entry,
+          task: repeated,
+          repeat: {
+            figures: [
+              { measure: "fleiss", value: 0.9, items: 6 },
+              { measure: "fleiss", value: 0.62, items: 5 },
+            ],
+            items: 8,
+          },
+        },
+      ],
+    });
+    expect(text).toContain(
+      "On a random 20% of the items (seed 5), each reader was shown an item they had read again, without being told, after 3 other items",
+    );
+    expect(text).toContain(
+      "Agreement of readers with themselves: Fleiss' kappa from 0.62 to 0.90 (2 readers, 8 items read twice).",
+    );
+    // Without second readings yet, the design alone.
+    const plain = methodsParagraph(intl, { ...facts, tasks: [{ ...entry, task: repeated }] });
+    expect(plain).toContain("each reader was shown an item they had read again");
+    expect(plain).not.toContain("with themselves:");
+  });
 });
 
 describe("the dataset card", () => {

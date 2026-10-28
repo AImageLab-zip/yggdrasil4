@@ -55,7 +55,7 @@ import {
 } from "../annotate/practice.ts";
 import { logFrame, logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
-import { inReading } from "../annotate/research.ts";
+import { inReading, withRatings } from "../annotate/research.ts";
 import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
@@ -578,9 +578,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     const assetId = located.series ? asset : undefined;
     // A second reading the queue brought back, while its target is on screen.
     const path = [located.patient?.id, located.study?.id, located.series?.id, assetId];
-    const reading = repeat && path.includes(repeat.target) ? repeat : undefined;
+    const reading =
+      repeat && path.includes(repeat.target) ? withRatings(manifest, repeat) : undefined;
     return { ...located, assetId, ...(reading && { repeat: reading }) };
-  }, [located, asset, repeat]);
+  }, [located, asset, repeat, manifest]);
   const visitor = isVisitor(project);
   const { session, sync, recorder, masks } = useAnnotationSession(project.id, userId, visitor);
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
@@ -883,6 +884,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       patient: located.patient.id,
       ...(located.study && { study: located.study.id }),
       ...(located.series && { series: located.series.id }),
+      // The queue's second reading of a hidden repeat item: its effort is kept apart.
+      ...(open.repeat && { reading: 2 as const }),
     },
   });
   useSessionRecorder(recorder, annotating, flushAll);

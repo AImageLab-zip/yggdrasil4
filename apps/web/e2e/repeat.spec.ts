@@ -2,7 +2,8 @@
  * Hidden repeat items (spec §6, manifest `repeat`): a patient-level single choice repeats every
  * item, one other item later. The reader answers the first patient and, from "Next item", the
  * second; "Next item" then brings the first back for a second reading: its answer is not shown,
- * the reader answers again, and the server keeps both readings. Reloading keeps the second
+ * the reader answers again, and the server keeps both readings. The confidence task rating the
+ * grade is asked again with it, as a second reading of its own. Reloading keeps the second
  * reading on screen; opening the item from the worklist shows the first again.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -45,6 +46,19 @@ const MANIFEST = JSON.stringify({
         ],
       },
     },
+    {
+      id: "grade-confidence",
+      name: "Confidence: Grade",
+      type: "ygg.classification.ordinal@1",
+      level: "patient",
+      confidenceOf: "grade",
+      config: {
+        scale: [
+          { id: "unsure", name: "Unsure" },
+          { id: "sure", name: "Sure" },
+        ],
+      },
+    },
   ],
 });
 
@@ -69,6 +83,7 @@ test.beforeAll(async () => {
 
 const grade = (page: Page) => page.locator('[data-guide="task-grade"]');
 const option = (page: Page, name: string) => grade(page).getByRole("radio", { name });
+const confidence = (page: Page) => page.locator('[data-guide="task-grade-confidence"]');
 
 async function openItem(browser: Browser, patient: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
@@ -95,6 +110,7 @@ test("an item comes back for a second reading that does not show the first", asy
   const [first = "", second = ""] = patients;
   const page = await openItem(browser, first);
   await grade(page).getByText("Low", { exact: true }).click();
+  await confidence(page).getByText("Unsure", { exact: true }).click();
   await next(page);
   await expect(page).toHaveURL(new RegExp(`item=${second}`));
   await expect(option(page, "High")).not.toBeChecked();
@@ -106,8 +122,11 @@ test("an item comes back for a second reading that does not show the first", asy
   await expect(grade(page)).toBeVisible({ timeout: 30_000 });
   await expect(option(page, "Low")).not.toBeChecked();
   await expect(option(page, "High")).not.toBeChecked();
+  // The confidence question is asked again, unanswered.
+  await expect(confidence(page).getByRole("radio", { name: "Unsure" })).not.toBeChecked();
   await expectNoViolations(page);
   await grade(page).getByText("High", { exact: true }).click();
+  await confidence(page).getByText("Sure", { exact: true }).click();
   await expectSynced(page);
 
   const rows = await project.annotationsOf({ task: "grade" });
@@ -119,6 +138,11 @@ test("an item comes back for a second reading that does not show the first", asy
     [1, { choice: "low" }],
     [2, { choice: "high" }],
   ]);
+  const rated = (await project.annotationsOf({ task: "grade-confidence" }))
+    .filter(({ row }) => row.target.id === first)
+    .map(({ row }) => row.reading ?? 1)
+    .sort();
+  expect(rated).toEqual([1, 2]);
 
   // A reload keeps the second reading on screen.
   await page.reload();
