@@ -122,9 +122,11 @@ cleanup() {
   if [[ "${YGG_SMOKE_KEEP:-0}" == "1" ]]; then
     echo "smoke: stack left running: ${compose[*]}"
   else
+    # The outer proxy first: while it is attached to the stack's `client` network, `down`
+    # cannot remove that network.
+    if [[ "$behind_proxy" == "1" ]]; then docker rm -f "$edge_proxy" >/dev/null 2>&1 || true; fi
     "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
     if [[ "$behind_proxy" == "1" ]]; then
-      docker rm -f "$edge_proxy" >/dev/null 2>&1 || true
       docker network rm "$edge_network" >/dev/null 2>&1 || true
     fi
     rm -rf "$work"
