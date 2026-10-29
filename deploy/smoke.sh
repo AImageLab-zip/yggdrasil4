@@ -14,6 +14,8 @@
 #   YGG_SMOKE_S3=garage deploy/smoke.sh      # on Garage through compose.garage.yml
 #   YGG_SMOKE_S3=seaweedfs deploy/smoke.sh   # on SeaweedFS through compose.external-s3.yml
 #                                            # (default: rustfs, the bundled store)
+#   YGG_SMOKE_BEHIND_PROXY=1 deploy/smoke.sh # behind a stock Caddy that owns the ports and
+#                                            # terminates TLS, through compose.behind-proxy.yml
 #
 # Ports (127.0.0.1 only): HTTPS 8443, HTTP 8080, Mailpit 18025; override with YGG_SMOKE_*.
 set -euo pipefail
@@ -23,6 +25,16 @@ https_port="${YGG_SMOKE_HTTPS_PORT:-8443}"
 http_port="${YGG_SMOKE_HTTP_PORT:-8080}"
 mailpit_port="${YGG_SMOKE_MAILPIT_PORT:-18025}"
 work="$(mktemp -d)"
+behind_proxy="${YGG_SMOKE_BEHIND_PROXY:-0}"
+# Behind a proxy: the outer Caddy (a container of its own, as on a host where another project
+# runs it) and its network, which the stack joins as an external network.
+edge_network=ygg-smoke-edge
+edge_proxy=ygg-smoke-edge-proxy
+edge_proxy_ip="${YGG_SMOKE_EDGE_PROXY_IP:-172.30.39.10}"
+# Where the client probe reaches the outer proxy, on the smoke network `client`.
+edge_proxy_client_ip="${YGG_SMOKE_EDGE_PROXY_CLIENT_IP:-172.30.38.20}"
+# The stock image, the same Caddy release as the web image's (deploy/docker/web.Dockerfile).
+edge_image="caddy:2.11-alpine@sha256:1a81ac3d1a49b2b385a5bfafb8bd39fb40fa1d717461d825ee0d65df91a6e97b"
 env_file="$work/smoke.env"
 secrets_dir="$work/secrets"
 
@@ -44,9 +56,17 @@ set_env YGG_SMTP_HOST mailpit
 set_env YGG_SMTP_PORT 1025
 set_env YGG_SMTP_SECURITY none
 set_env YGG_SMTP_FROM '"Yggdrasil smoke test <no-reply@ygg.localhost>"'
-set_env YGG_HTTP_PORT "$http_port"
-set_env YGG_HTTPS_PORT "$https_port"
-set_env YGG_BIND_ADDRESS 127.0.0.1
+if [[ "$behind_proxy" == "1" ]]; then
+  # The outer proxy publishes the ports; Yggdrasil's Caddy listens on port 80 of the edge network
+  # only, and takes X-Forwarded-For from the outer proxy's address alone.
+  set_env YGG_EDGE_NETWORK "$edge_network"
+  set_env YGG_TRUSTED_PROXIES "$edge_proxy_ip"
+  set_env YGG_SMOKE_PROBE_TARGET_IP "$edge_proxy_client_ip"
+else
+  set_env YGG_HTTP_PORT "$http_port"
+  set_env YGG_HTTPS_PORT "$https_port"
+  set_env YGG_BIND_ADDRESS 127.0.0.1
+fi
 set_env YGG_PROXY_SUBNET "${YGG_SMOKE_SUBNET:-172.30.37.0/24}"
 set_env YGG_SMOKE_MAILPIT_PORT "$mailpit_port"
 set_env YGG_VERSION 0.0.0-smoke
@@ -60,6 +80,9 @@ compose=(docker compose -p ygg-smoke --env-file "$env_file" -f "$root/deploy/com
 if [[ "${YGG_SMOKE_IPV6:-0}" == "1" ]]; then
   set_env YGG_PROXY_SUBNET6 "${YGG_SMOKE_SUBNET6:-fd59:6767:3037::/64}"
   compose+=(-f "$root/deploy/compose.ipv6.yml")
+fi
+if [[ "$behind_proxy" == "1" ]]; then
+  compose+=(-f "$root/deploy/compose.behind-proxy.yml")
 fi
 compose+=(-f "$root/deploy/compose.smoke.yml")
 # The bundled RustFS; Garage through compose.garage.yml; or an external S3 service
@@ -92,21 +115,84 @@ fi
 
 cleanup() {
   status=$?
-  if [[ $status -ne 0 ]]; then "${compose[@]}" logs --no-color --tail 80 >&2 || true; fi
+  if [[ $status -ne 0 ]]; then
+    "${compose[@]}" logs --no-color --tail 80 >&2 || true
+    if [[ "$behind_proxy" == "1" ]]; then docker logs --tail 40 "$edge_proxy" >&2 || true; fi
+  fi
   if [[ "${YGG_SMOKE_KEEP:-0}" == "1" ]]; then
     echo "smoke: stack left running: ${compose[*]}"
   else
     "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+    if [[ "$behind_proxy" == "1" ]]; then
+      docker rm -f "$edge_proxy" >/dev/null 2>&1 || true
+      docker network rm "$edge_network" >/dev/null 2>&1 || true
+    fi
     rm -rf "$work"
   fi
   exit $status
 }
 trap cleanup EXIT
 
+# The outer proxy: a stock Caddy with the install guide's site blocks ("Behind an existing reverse
+# proxy"), on a network the stack does not create, publishing the ports and terminating TLS
+# (certificates from its own local CA for the .localhost names). Its Caddyfile is one
+# bind-mounted file, as the guide describes.
+start_edge_proxy() {
+  docker rm -f "$edge_proxy" >/dev/null 2>&1 || true
+  docker network rm "$edge_network" >/dev/null 2>&1 || true
+  docker network create --subnet "${YGG_SMOKE_EDGE_SUBNET:-172.30.39.0/24}" "$edge_network" >/dev/null
+  mkdir -p "$work/edge"
+  cat > "$work/edge/Caddyfile" <<CADDY
+{
+	http_port $http_port
+	https_port $https_port
+}
+
+(yggdrasil) {
+	header {
+		-Server
+		-Via
+	}
+	reverse_proxy yggdrasil:80
+}
+
+app.ygg.localhost {
+	import yggdrasil
+}
+
+ygg-data.localhost {
+	import yggdrasil
+}
+
+www.ygg.localhost {
+	import yggdrasil
+}
+CADDY
+  chmod 644 "$work/edge/Caddyfile"
+  docker run -d --name "$edge_proxy" --network "$edge_network" --ip "$edge_proxy_ip" \
+    -p "127.0.0.1:$http_port:$http_port" -p "127.0.0.1:$https_port:$https_port" \
+    -v "$work/edge/Caddyfile:/etc/caddy/Caddyfile:ro" "$edge_image" >/dev/null
+}
+if [[ "$behind_proxy" == "1" ]]; then start_edge_proxy; fi
+
 if [[ "${YGG_SMOKE_BUILD:-1}" == "1" ]]; then
   "${compose[@]}" build
 fi
 "${compose[@]}" up -d --wait --wait-timeout 300
+
+# Behind the outer proxy: Yggdrasil's Caddy publishes nothing, the outer proxy reloads its
+# configuration in place (as the guide tells operators to), and it joins the client network,
+# where the client probe below reaches it.
+if [[ "$behind_proxy" == "1" ]]; then
+  if [[ -n "$(docker port "$("${compose[@]}" ps --quiet caddy)")" ]]; then
+    echo "smoke: behind a proxy, Caddy publishes ports: $(docker port "$("${compose[@]}" ps --quiet caddy)")" >&2
+    exit 1
+  fi
+  docker exec "$edge_proxy" caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 \
+    || { echo "smoke: the outer proxy did not reload its Caddyfile" >&2; exit 1; }
+  docker network connect --ip "$edge_proxy_client_ip" ygg-smoke_client "$edge_proxy"
+  echo "smoke: behind a stock Caddy on $edge_network: no published port, the outer proxy reloaded"
+fi
 
 # Review finding L17, unconfirmed item 11: every service runs with the least it needs.
 # No secret in what `docker inspect` shows (environment, command), read-only root filesystems,
@@ -213,13 +299,24 @@ check_hardening
 "${compose[@]}" run --rm --no-deps migrate >/dev/null
 echo "smoke: migrate ran again (storage bootstrap is idempotent)"
 
-# Caddy's local CA, so Node's requests verify the stack's certificates.
-"${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt"
+# Caddy's local CA, so Node's requests verify the stack's certificates (behind a proxy, the
+# outer proxy's, which issues them).
+if [[ "$behind_proxy" == "1" ]]; then
+  for tries in $(seq 1 30); do
+    docker cp "$edge_proxy:/data/caddy/pki/authorities/local/root.crt" "$work/root.crt" \
+      >/dev/null 2>&1 && break
+    sleep 1
+  done
+  [[ -s "$work/root.crt" ]] || { echo "smoke: the outer proxy has no local CA" >&2; exit 1; }
+else
+  "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt"
+fi
 chmod 644 "$work/root.crt"
 
 # Review finding L14: a client that reaches Caddy with its own address, on the smoke
 # network `client`, signs in; the API must record that address's network, not Caddy's (the
-# proxy network) nor the X-Forwarded-For the client sent itself.
+# proxy network) nor the X-Forwarded-For the client sent itself. Behind a proxy, the client
+# reaches the outer proxy, and the API must not record the outer proxy's network either.
 probe_email="client-probe@ygg.localhost"
 "${compose[@]}" exec -T api ygg-admin create-user "$probe_email" >/dev/null
 seen="$(YGG_SMOKE_PROBE_CA="$work/root.crt" YGG_SMOKE_PROBE_EMAIL="$probe_email" \

@@ -11,7 +11,7 @@
 # WebAuthn RP ID's domain (the API refuses to start otherwise). Cross-Origin-Resource-Policy only
 # binds no-cors loads; the app's fetches use CORS. The headers are deferred so they replace the
 # ones storage sends.
-{$YGG_S3_URL} {
+{$YGG_CADDY_S3_ADDRESS} {
 	header {
 		defer
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"

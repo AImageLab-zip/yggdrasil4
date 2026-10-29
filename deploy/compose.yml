@@ -9,7 +9,9 @@
 #
 # Settings come from deploy/.env (see .env.example), secrets from files in deploy/secrets/
 # (YGG_SECRETS_DIR), which init-env.sh writes. Only Caddy publishes ports. Add
-# `-f deploy/compose.ipv6.yml` for IPv6 clients (install guide, "Client addresses"), and
+# `-f deploy/compose.ipv6.yml` for IPv6 clients (install guide, "Client addresses"),
+# `-f deploy/compose.behind-proxy.yml` behind a reverse proxy that already owns ports 80 and 443,
+# and
 # `-f deploy/compose.garage.yml` to keep Garage instead of RustFS (an instance that ran on Garage
 # before RustFS became the bundled store keeps it: install guide, "Upgrades").
 #
@@ -142,10 +144,14 @@ services:
       YGG_ACME_EMAIL: ${YGG_ACME_EMAIL:-}
       YGG_HTTP_PORT: ${YGG_HTTP_PORT:-80}
       YGG_HTTPS_PORT: ${YGG_HTTPS_PORT:-443}
+      # Proxies in front of Caddy whose X-Forwarded-For it takes; empty: none.
+      YGG_TRUSTED_PROXIES: ${YGG_TRUSTED_PROXIES:-}
     # Rate limits and sign-in records use the address Caddy receives. Docker forwards IPv4
     # clients of other hosts with theirs; IPv6 clients only with deploy/compose.ipv6.yml (else
     # its userland proxy relays them as the network's gateway); see the install guide's
-    # "Client addresses". Caddy trusts no X-Forwarded-For it receives.
+    # "Client addresses". Caddy trusts no X-Forwarded-For it receives, but from
+    # YGG_TRUSTED_PROXIES. Behind an existing reverse proxy, deploy/compose.behind-proxy.yml
+    # publishes no port.
     ports:
       - "${YGG_BIND_ADDRESS:-0.0.0.0}:${YGG_HTTP_PORT:-80}:${YGG_HTTP_PORT:-80}"
       - "${YGG_BIND_ADDRESS:-0.0.0.0}:${YGG_HTTPS_PORT:-443}:${YGG_HTTPS_PORT:-443}"

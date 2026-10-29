@@ -137,7 +137,7 @@ COPY --from=build /src/apps/web/csp-script-hashes /etc/caddy/app-script-hashes
 COPY --from=build /src/apps/web/SHA256SUMS /etc/caddy/app-SHA256SUMS
 COPY --from=build /src/apps/landing/dist /srv/site
 COPY --from=build /src/apps/landing/csp-script-hashes /etc/caddy/site-script-hashes
-COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy deploy/caddy/s3.caddy /etc/caddy/
+COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy deploy/caddy/s3.caddy deploy/caddy/trusted-proxies.caddy /etc/caddy/
 COPY --chmod=0755 deploy/caddy/entrypoint.sh /usr/local/bin/ygg-caddy
 COPY --from=accounts /out/ /
 USER 10002:10002

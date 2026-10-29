@@ -12,7 +12,7 @@ Yggdrasil runs on one machine with Docker Compose. Each installation belongs to 
 
 - **A machine** (x86-64 or 64-bit ARM: the images are built for `linux/amd64` and `linux/arm64`) with Docker Engine and the Compose plugin. Indicative minimum: 4 vCPU, 8 GB RAM, plus disk for the encrypted data.
 - **Two host names** pointing at it, three with the landing site: the web app (for example `ygg.example.org`), the storage endpoint browsers upload to, on a domain of its own (`ygg-data.example.net`), and optionally the landing site and docs. Passkeys need HTTPS on a real host name.
-- **Ports 80 and 443** reachable from the internet, so Caddy can obtain certificates from Let's Encrypt.
+- **Ports 80 and 443** reachable from the internet, so Caddy can obtain certificates from Let's Encrypt. If another reverse proxy on the machine already owns them, Yggdrasil can sit [behind it](#behind-an-existing-reverse-proxy).
 - **An SMTP server** that sends from your domain. Sign-in codes, invitations and replies to project requests go by email.
 
 The `example.org` names on this page are placeholders: use your own.
@@ -46,7 +46,7 @@ Sign-in limits count requests per client: an IPv4 address, or an IPv6 client's w
 
   Or turn the userland proxy off (`"userland-proxy": false` in `/etc/docker/daemon.json`, then restart Docker). IPv6 clients then cannot reach an IPv4-only network at all, so publish an `AAAA` record only with the overlay.
 - **Connections from the host itself**, or from containers through the host's address, always arrive as the gateway.
-- **Behind a load balancer or another proxy**, Caddy sees only the balancer. Caddy trusts no `X-Forwarded-For` it receives; add the balancer's addresses to the global `servers { trusted_proxies static … }` option of `deploy/caddy/Caddyfile`, and make sure the balancer replaces the header rather than passing on a client's own.
+- **Behind a load balancer or another proxy**, Caddy sees only the balancer. Caddy trusts no `X-Forwarded-For` it receives unless it comes from `YGG_TRUSTED_PROXIES` in `deploy/.env`: set it to the balancer's addresses (or ranges, separated by spaces or commas), and make sure the balancer adds the address it received to the header rather than passing on a client's own. A reverse proxy on the same machine is described in [Behind an existing reverse proxy](#behind-an-existing-reverse-proxy).
 
 To check, sign in and open **Devices**: your session's network should be yours, not the proxy network (`172.30.36.0/24` unless `YGG_PROXY_SUBNET` says otherwise). Clients behind one NAT share an address whatever you do; requests for email codes are therefore also limited per address and network, under a higher ceiling per address, so one network cannot use up another's.
 
@@ -180,6 +180,61 @@ docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --w
 ```
 
 Use the same two `-f` options for every later `docker compose` command. Differences found between services: SeaweedFS and RustFS verify each upload's checksum but leave it out of their listings of a multipart upload's parts, so the API relies on that verification there; SeaweedFS lists a part uploaded twice twice, and the API keeps the later one.
+
+## Behind an existing reverse proxy
+
+If the machine already runs a reverse proxy that owns ports 80 and 443 for other sites, such as a Caddy container, that proxy can terminate TLS for Yggdrasil's host names too and pass their requests on to Yggdrasil's own Caddy. With `deploy/compose.behind-proxy.yml`, Yggdrasil's Caddy publishes no port: it joins the outer proxy's Docker network under a fixed name and serves the web app and the API, the storage host and the landing site there over plain HTTP, for the same host names. The security headers and the Content Security Policy stay as they are, HSTS included, since browsers get them over the outer proxy's HTTPS. The outer proxy's other sites are not touched.
+
+1. **The network.** The outer proxy must run in a container on a user-defined Docker network (here `edge`; `docker network create edge` and attach the proxy to it if it has none). Find its address there with `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <proxy container>`. Yggdrasil's Caddy takes `X-Forwarded-For` from that address only, so give the proxy a fixed one (`ipv4_address` in its compose file), or trust the network's subnet instead if no other container on it is less trusted than the proxy: any container you trust can tell Yggdrasil which client a request came from.
+2. **`deploy/.env`.** Keep the `https://` URLs as they are, and add:
+
+   ```bash
+   YGG_EDGE_NETWORK=edge               # the outer proxy's network (default edge)
+   YGG_EDGE_ALIAS=yggdrasil            # Yggdrasil's Caddy's name on it (default yggdrasil)
+   YGG_TRUSTED_PROXIES=172.18.0.2      # the outer proxy's address on it, or the subnet
+   ```
+
+   Caddy listens on port `YGG_HTTP_PORT` (80) of that network; `YGG_HTTPS_PORT`, `YGG_BIND_ADDRESS` and `YGG_ACME_EMAIL` no longer apply, since the outer proxy obtains the certificates.
+3. **The outer proxy.** Add one site block per host name, each passing everything to Yggdrasil. For a Caddy proxy:
+
+   ```caddy
+   (yggdrasil) {
+   	header {
+   		-Server
+   		-Via
+   	}
+   	reverse_proxy yggdrasil:80
+   }
+
+   ygg.example.org {
+   	import yggdrasil
+   }
+
+   ygg-data.example.net {
+   	import yggdrasil
+   }
+
+   www.ygg.example.org {
+   	import yggdrasil
+   }
+   ```
+
+   The third block is the landing site (`YGG_SITE_URL`); leave it out if you serve none. Caddy's `reverse_proxy` passes the `Host` header through unchanged, which the storage host needs (presigned URLs are signed for it), and sets `X-Forwarded-For` itself: from a client it does not trust, which is every client unless its own configuration has `trusted_proxies`, it replaces whatever the client sent with the address it received. Yggdrasil's Caddy reads the header from the right and stops at the first address that is not a trusted proxy, so a proxy that appends the address it received (nginx's `$proxy_add_x_forwarded_for`, HAProxy's `option forwardfor`) is fine too; one that passes a client's header on unchanged is not. If the outer proxy itself sits behind a CDN or load balancer it trusts, add those addresses to `YGG_TRUSTED_PROXIES` as well, or every client counts as the CDN. The `header` lines remove the `Via` header the outer proxy adds and any `Server` header, as Yggdrasil's Caddy does. Uploads to the storage host carry up to 64 MiB per request: a proxy with a body size limit (nginx's `client_max_body_size`) must allow that; Caddy has none.
+4. **Start Yggdrasil**, with the override file on every `docker compose` command (and `-f deploy/compose.external-s3.yml` or the others as your storage needs):
+
+   ```bash
+   docker compose -f deploy/compose.yml -f deploy/compose.behind-proxy.yml up -d --wait
+   ```
+
+5. **Reload the outer proxy** without interrupting its other sites:
+
+   ```bash
+   docker exec <proxy container> caddy reload --config /etc/caddy/Caddyfile
+   ```
+
+   Caddy applies the new configuration without dropping connections, and keeps the old one if the new one has an error. It then obtains certificates for the new names, so they must already point at the machine (see [DNS](#2-dns)). If the Caddyfile is bind-mounted into the container as a single file, edit it in place: an editor that saves by writing a new file and renaming it over the old one (as `sed -i` and many editors do) leaves the container reading the old file, because the mount follows the original file. Write it with `cat new-Caddyfile > Caddyfile`, or mount the directory instead of the file.
+
+To check, sign in and open **Devices**: your session's network should be yours, not the outer proxy's network.
 
 ## Backups
 

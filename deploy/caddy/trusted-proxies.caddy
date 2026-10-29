@@ -1,0 +1,10 @@
+# The proxies in front of Caddy whose X-Forwarded-For it takes, imported into the global options
+# by the Caddyfile when YGG_TRUSTED_PROXIES is set: the outer reverse proxy of
+# compose.behind-proxy.yml, or a load balancer. From any other address the header is ignored and
+# replaced. Strict: Caddy reads the header from the right and takes the first address that is not
+# a trusted proxy, so a client cannot put an address of its choice in front of the proxy's entry.
+servers {
+	trusted_proxies static {$YGG_TRUSTED_PROXIES}
+	trusted_proxies_strict
+	client_ip_headers X-Forwarded-For
+}
