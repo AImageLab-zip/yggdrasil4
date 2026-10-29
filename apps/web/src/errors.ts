@@ -124,10 +124,6 @@ const messages = defineMessages({
     id: "errors.termsOutdated",
     defaultMessage: "The research-use terms changed meanwhile. Reload the page to read them.",
   },
-  adminIsSuperadmin: {
-    id: "errors.adminIsSuperadmin",
-    defaultMessage: "A superadmin cannot be a project's admin. Ask for another address.",
-  },
   requesterSuspended: {
     id: "errors.requesterSuspended",
     defaultMessage: "The requester's account is suspended. Reinstate it first.",
@@ -244,8 +240,6 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.termsOutdated);
       case "keys-changed":
         return intl.formatMessage(messages.keysChanged);
-      case "admin-is-superadmin":
-        return intl.formatMessage(messages.adminIsSuperadmin);
       case "requester-suspended":
         return intl.formatMessage(messages.requesterSuspended);
       case "request-closed":

@@ -837,7 +837,6 @@
   "download.tooMany": "Troppi link sconosciuti o codici errati da questa rete, o per questo link. Attendi un minuto e riprova.",
   "download.unknown": "Questo link non è noto. Verifica che sia stato copiato per intero.",
   "errors.accountSuspended": "Questo account è sospeso.",
-  "errors.adminIsSuperadmin": "Un superamministratore non può essere amministratore di un progetto. Chiedi un altro indirizzo.",
   "errors.catalogDuplicate": "Il catalogo offre già questo file descrittore.",
   "errors.catalogWithdrawn": "Questa voce è ritirata e non può più cambiare.",
   "errors.confirmationMismatch": "Lo slug digitato non corrisponde a quello del progetto.",

@@ -408,13 +408,13 @@ async def test_the_approved_title_and_an_existing_account(
 
     me = (await superadmin.get("/v1/me")).json()
     by_superadmin = await submit(client, queued_code, me["email"])
-    refused = await superadmin.post(
+    own = await superadmin.post(
         f"/v1/admin/project-requests/{by_superadmin['id']}/approve",
         json={"slug": f"s-{uuid.uuid4().hex[:6]}"},
     )
-    assert (refused.status_code, problem_type(refused)) == (422, "admin-is-superadmin")
-    still = await superadmin.get(f"/v1/admin/project-requests/{by_superadmin['id']}")
-    assert still.json()["status"] == "pending"
+    assert own.status_code == 200, own.text
+    mine = (await superadmin.get(f"/v1/projects/{own.json()['projectId']}")).json()
+    assert mine["membership"]["role"] == "admin"
 
 
 async def test_asking_for_details_and_declining_email_the_requester(

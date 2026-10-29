@@ -51,7 +51,7 @@ async def test_superadmin_creates_a_shell_for_its_first_admin(
     listed = (await setup.admin.get("/v1/projects")).json()
     assert [p["id"] for p in listed] == [str(setup.id)]
 
-    # A slug is unique; only superadmins create; a superadmin is never the first admin.
+    # A slug is unique; only superadmins create; a superadmin may be the first admin.
     again = await superadmin.post(
         "/v1/admin/projects",
         json={"slug": body["slug"], "title": "Other", "adminEmail": "x@example.org"},
@@ -63,10 +63,13 @@ async def test_superadmin_creates_a_shell_for_its_first_admin(
     )
     assert refused.status_code == 403
     me = (await superadmin.get("/v1/me")).json()
+    slug = f"own-{uuid.uuid4().hex[:6]}"
     itself = await superadmin.post(
-        "/v1/admin/projects", json={"slug": "a-b", "title": "T", "adminEmail": me["email"]}
+        "/v1/admin/projects", json={"slug": slug, "title": "T", "adminEmail": me["email"]}
     )
-    assert itself.status_code == 422 and problem_type(itself) == "admin-is-superadmin"
+    assert itself.status_code == 201, itself.text
+    own = (await superadmin.get(f"/v1/projects/{itself.json()['id']}")).json()
+    assert own["membership"]["role"] == "admin"
     bad_slug = await superadmin.post(
         "/v1/admin/projects", json={"slug": "-ab", "title": "T", "adminEmail": "x@example.org"}
     )

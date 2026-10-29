@@ -58,7 +58,7 @@ This is a from-scratch rewrite of the current platform (Yggdrasil 3.3 at yggdras
 
 ## 2. Roles, permissions and glossary
 
-There are four human roles plus one machine role. **Superadmins run the instance but cannot read project data** unless a project admin adds them as a member. Roles are implemented as bundles of permissions, so custom roles such as "Uploader" can be added later without schema changes.
+There are four human roles plus one machine role. **Superadmins run the instance but cannot read project data** unless they are its members: a project admin adds them, or (owner decision, 29 October 2026) a superadmin names an account of their own as a new project's first admin, as anyone may, since a new project holds no data yet. Roles are implemented as bundles of permissions, so custom roles such as "Uploader" can be added later without schema changes.
 
 | Permission | Superadmin | Project admin | Annotator | Viewer | Processor |
 | --- | --- | --- | --- | --- | --- |

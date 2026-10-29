@@ -837,7 +837,6 @@
   "download.tooMany": "Too many unknown links or wrong codes from this network, or for this link. Wait a minute and try again.",
   "download.unknown": "This link is not known. Check that it was copied whole.",
   "errors.accountSuspended": "This account is suspended.",
-  "errors.adminIsSuperadmin": "A superadmin cannot be a project's admin. Ask for another address.",
   "errors.catalogDuplicate": "The catalog already offers this descriptor file.",
   "errors.catalogWithdrawn": "This entry is withdrawn and can no longer change.",
   "errors.confirmationMismatch": "The typed slug does not match the project's.",

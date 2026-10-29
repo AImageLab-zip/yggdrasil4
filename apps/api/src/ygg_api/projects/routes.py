@@ -188,12 +188,6 @@ async def create_shell(
     """Create a project shell with `adminEmail` as its first admin and queue their email; the
     caller commits. ``actor_id`` is the superadmin, or None for an operator's command."""
     admin = await get_or_create_user(db, body.admin_email)
-    if admin.is_superadmin:
-        raise ProblemError(
-            422,
-            "admin-is-superadmin",
-            "Superadmins are not project members; name another account as the first admin.",
-        )
     project = Project(
         id=uuid.uuid7(),
         slug=body.slug,
