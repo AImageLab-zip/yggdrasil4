@@ -59,9 +59,13 @@ http://127.0.0.1:2080 {
 # (trusted-proxies.caddy), whose own X-Forwarded-For then names the client. The API trusts the
 # header only from the proxy network (YGG_FORWARDED_ALLOW_IPS), so it must hold one address:
 # Caddy's default would append the trusted proxy's to the list, and the API would take that one.
+# While the API container is being replaced (an upgrade), requests wait for it, up to 30 seconds,
+# instead of failing: Caddy retries only when it could not connect, so no request is sent twice.
 (api) {
 	reverse_proxy api:8000 {
 		header_up X-Forwarded-For {client_ip}
+		lb_try_duration 30s
+		lb_try_interval 250ms
 	}
 }
 
