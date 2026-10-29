@@ -241,8 +241,7 @@ const en = {
   cite: {
     title: "How to cite",
     noPaper: "No paper describes Yggdrasil 4 yet. Until one does, cite the software.",
-    metadataStart: "The citation metadata is in",
-    metadataEnd: '; GitHub offers it in APA and BibTeX under "Cite this repository".',
+    repository: "Source code:",
   },
   team: {
     title: "Team, partners and sponsors",
@@ -492,8 +491,7 @@ const it: Dictionary = {
     title: "Come citare",
     noPaper:
       "Nessun articolo descrive ancora Yggdrasil 4. Finché non ce n'è uno, cita il software.",
-    metadataStart: "I metadati di citazione sono in",
-    metadataEnd: '; GitHub li offre in formato APA e BibTeX sotto "Cite this repository".',
+    repository: "Codice sorgente:",
   },
   team: {
     title: "Team, partner e sponsor",

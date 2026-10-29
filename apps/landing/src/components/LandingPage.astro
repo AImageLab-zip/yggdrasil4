@@ -6,7 +6,6 @@
  * (`apps/web/e2e/landing-screenshots.spec.ts`). Rendered once per language (`src/pages/index.astro`,
  * `src/pages/it/index.astro`), with the strings of `src/i18n.ts`.
  */
-import citation from "../../../../CITATION.cff?raw";
 import heroMp4 from "../assets/screenshots/hero.mp4?url";
 import heroWebm from "../assets/screenshots/hero.webm?url";
 import heroPoster from "../assets/screenshots/hero.webp";
@@ -32,6 +31,14 @@ interface Props {
 
 const { lang } = Astro.props;
 const m = t(lang);
+// The software's citation until a paper describes it (the same as CITATION.cff).
+const bibtex = `@misc{yggdrasil4,
+  author       = {{AImageLab, University of Modena and Reggio Emilia}},
+  title        = {Yggdrasil by AImageLab},
+  year         = {2026},
+  howpublished = {\\url{${sourceUrl}}},
+  note         = {Open-source software, AGPL-3.0}
+}`;
 const path = (p: string) => localePath(lang, p);
 
 const steps = [
@@ -284,14 +291,13 @@ const card = "flex flex-col gap-1 rounded-panel border border-line bg-surface p-
       <div class="flex flex-col gap-3 text-fg-muted">
         <p>{m.cite.noPaper}</p>
         <p>
-          {m.cite.metadataStart}{" "}
-          <a href={sourceFile("CITATION.cff")} class={linkClass}>CITATION.cff</a>{m.cite.metadataEnd}
+          {m.cite.repository} <a href={sourceUrl} class={linkClass}>{sourceUrl}</a>
         </p>
       </div>
       <pre
         class="overflow-x-auto rounded-panel border border-line bg-surface p-4 font-mono text-xs"
         tabindex="0"
-        aria-label="CITATION.cff"><code>{citation}</code></pre>
+        aria-label="BibTeX"><code>{bibtex}</code></pre>
     </div>
   </Section>
 
