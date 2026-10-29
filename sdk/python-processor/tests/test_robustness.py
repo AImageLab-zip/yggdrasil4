@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import pytest
 from fake_api import FakeApi
-from test_runner import _no_backoff, copy, run, runner  # noqa: F401 (the fixture)
+from test_runner import _no_backoff, copy, run, runner, stand_in  # noqa: F401 (the fixture)
 
 from yggdrasil_processor import Job, PayloadError
 from yggdrasil_processor.trust import TrustError
@@ -86,7 +86,7 @@ def test_a_download_cut_mid_chunk_resumes(tmp_path: Path, ignore_ranges: bool) -
     else:
         assert fake.ranges == [None, "bytes=100000-", "bytes=150000-"]
     (asset_id,) = fake.results[0]["assets"]
-    assert fake.asset_plaintext(asset_id) == CONTENT
+    assert fake.asset_plaintext(asset_id) == stand_in(CONTENT)
 
 
 def test_resumes_are_bounded(tmp_path: Path) -> None:
@@ -177,7 +177,7 @@ def test_parallel_multipart_uploads(tmp_path: Path) -> None:
     run(runner(fake, copy, tmp_path, transfers=8).run(max_jobs=1))
     assert fake.status[job] == "succeeded"
     (asset_id,) = fake.results[0]["assets"]
-    assert fake.asset_plaintext(asset_id) == CONTENT[:5000] * 2
+    assert fake.asset_plaintext(asset_id) == stand_in(CONTENT[:5000] * 2)
 
 
 def test_settings_are_bounded(tmp_path: Path) -> None:

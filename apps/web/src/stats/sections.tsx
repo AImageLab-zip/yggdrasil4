@@ -128,7 +128,7 @@ export function formatValue(intl: IntlShape, value: number): string {
 /** Where an item is and how it is named: a link to it in the workspace where it has one. */
 export interface ItemRef {
   readonly name: string;
-  readonly search?: { readonly item: string; readonly asset?: string };
+  readonly search?: { readonly item: string; readonly asset?: string; readonly frame?: number };
 }
 
 interface TaskTablesProps {
@@ -466,13 +466,14 @@ export function HardExamples({
             <TableBody items={t.hard.map((h) => ({ id: `${h.target}#${h.frame ?? ""}`, h }))}>
               {({ id, h }) => {
                 const found = itemOf(h.target);
-                // A video's masks are compared frame by frame (frames shown from 1).
+                // A video's masks are compared frame by frame (frames shown from 1), each linked
+                // to its frame.
                 const item =
                   h.frame === undefined
                     ? found
                     : {
-                        ...found,
                         name: intl.formatMessage(atFrame, { item: found.name, frame: h.frame + 1 }),
+                        ...(found.search && { search: { ...found.search, frame: h.frame } }),
                       };
                 return (
                   <Row id={id}>

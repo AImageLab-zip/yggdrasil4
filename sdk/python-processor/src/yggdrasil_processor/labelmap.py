@@ -12,7 +12,10 @@ from __future__ import annotations
 import gzip
 import math
 import struct
+import sys
 import zlib
+from array import array
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -272,6 +275,24 @@ class Labelmap:
             return set(self.voxels) - {0}
         count = len(self.voxels) // 2
         return set(struct.unpack(f"<{count}H", self.voxels)) - {0}
+
+    def counts(self) -> dict[int, int]:
+        """Voxels per non-zero value present (with numpy installed, counted by it)."""
+        try:
+            import numpy
+        except ImportError:
+            words: bytes | array[int] = self.voxels
+            if self.datatype == "uint16":
+                words = array("H", self.voxels)
+                if sys.byteorder == "big":
+                    words.byteswap()
+            found = Counter(words)
+        else:
+            dtype = numpy.uint8 if self.datatype == "uint8" else numpy.dtype("<u2")
+            bins = numpy.bincount(numpy.frombuffer(self.voxels, dtype=dtype))
+            found = Counter({int(v): int(n) for v, n in enumerate(bins.tolist()) if n})
+        found.pop(0, None)
+        return dict(sorted(found.items()))
 
 
 def _gunzip(data: bytes, limit: Callable[[bytes], int], head: int) -> bytes:

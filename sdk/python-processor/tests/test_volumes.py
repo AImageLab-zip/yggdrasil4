@@ -158,7 +158,9 @@ def test_threshold_example(tmp_path: Path) -> None:
     module.process(job)
     (asset,) = job.output_assets
     (annotation,) = job.output_annotations
-    assert annotation.payload["body"]["segments"] == [{"value": 1, "label": "foreground"}]
+    assert annotation.payload["body"]["segments"] == [
+        {"value": 1, "label": "foreground", "voxels": 6}
+    ]
     assert isinstance(asset.source, bytes)
     mask = read_labelmap(asset.source, target.geometry)
     assert mask.voxels.count(1) == 6

@@ -538,11 +538,12 @@ type WorkspaceSearch = {
   form?: UrlFormFilters;
   mode?: "annotate";
   repeat?: RepeatReading;
+  frame?: number;
 };
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset, volume, form, mode: urlMode, repeat } = route.useSearch();
+  const { item, asset, volume, form, mode: urlMode, repeat, frame } = route.useSearch();
   const routeNavigate = route.useNavigate();
   // The pop-out window shows decrypted work: a Lock or sign-out closes it with the keys (after
   // `beforeLock`, so its answers have reached their device drafts).
@@ -721,6 +722,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     player.set(null);
     setSeek(undefined);
   }, [player, seriesId]);
+  // A frame in the address (a hard example of a video's frame): the player goes there once the
+  // video is ready. Any other move drops it from the address.
+  useEffect(() => {
+    if (seriesId && frame !== undefined) setSeek({ seriesId, frame, nonce: ++seeks.current });
+  }, [seriesId, frame]);
   const media = useMemo(
     () =>
       player.services(seriesId, (frame) => {

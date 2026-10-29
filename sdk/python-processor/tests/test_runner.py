@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import hashlib
 import json
 import random
@@ -36,7 +37,7 @@ from yggdrasil_processor.crypto import (
     uuid7,
     verify_output,
 )
-from yggdrasil_processor.labelmap import Geometry, read_labelmap, write_labelmap
+from yggdrasil_processor.labelmap import Geometry, nifti_header, read_labelmap, write_labelmap
 from yggdrasil_processor.trust import TrustError, sync_log
 
 
@@ -69,8 +70,16 @@ def run(coroutine: Any) -> Any:
     return asyncio.run(coroutine)
 
 
+def stand_in(data: bytes) -> bytes:
+    """A labelmap holding ``data`` in rows of 1024 voxels (the last padded with 0), stored rather
+    than deflated so its size follows the data's."""
+    rows = -(-len(data) // 1024)
+    voxels = data.ljust(rows * 1024, b"\0")
+    return gzip.compress(nifti_header(Geometry.pixel(1024, rows)) + voxels, 0, mtime=0)
+
+
 def copy(job: Job) -> None:
-    """Writes the input back doubled as a labelmap stand-in, and a text note."""
+    """Writes the input back multiplied as the voxels of a labelmap, and a text note."""
     (series,) = job.targets_as("series")
     (asset,) = series.assets
     assert series.meta == {"kind": "series", "sequence": "T1"}
@@ -78,7 +87,7 @@ def copy(job: Job) -> None:
     assert asset.path.name.endswith(".nii.gz")
     data = asset.read_bytes() * int(job.parameters["gain"])
     job.log("copied", progress=0.5)
-    job.add_labelmap("mask", series, data, {1: "foreground"})
+    job.add_labelmap("mask", series, stand_in(data), {1: "foreground"})
     job.add_annotation("note", series, {"text": f"{len(data)} bytes"})
 
 
@@ -104,11 +113,12 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
     assert payload == {
         "body": {
             "mask": {"asset": asset_id, "encoding": "nifti+gzip"},
-            "segments": [{"value": 1, "label": "foreground"}],
+            # Counted from the mask written (contracts 1.44.0): value 1 is in content 300 times.
+            "segments": [{"value": 1, "label": "foreground", "voxels": 900}],
         },
         "selector": {"space": "voxel", "frameOfReference": "series"},
     }
-    assert fake.asset_plaintext(asset_id) == content * 3
+    assert fake.asset_plaintext(asset_id) == stand_in(content * 3)
     assert fake.uploaded[asset_id]["target"] == mask["target"]
     assert fake.uploaded[asset_id]["chunkSize"] == 65536
     assert fake.opened(note["id"], note["payload"], "annotation-payload", revision=1) == {
@@ -153,6 +163,7 @@ def test_masks_of_video_frames_name_their_frame(tmp_path: Path) -> None:
     for result, frame in zip(fake.results, (0, 7), strict=True):
         payload = fake.opened(result["id"], result["payload"], "annotation-payload", revision=1)
         assert payload["selector"] == {"space": "pixel", "frame": frame}
+        assert payload["body"]["segments"] == [{"value": 1, "label": "foreground", "voxels": 3}]
         assert result["target"]["kind"] == "asset"
         (asset_id,) = result["assets"]
         assert read_labelmap(fake.asset_plaintext(asset_id), grid).geometry.dimensions == (4, 3, 1)
@@ -261,7 +272,12 @@ def test_parameter_defaults_and_multipart_uploads(tmp_path: Path) -> None:
     assert fake.status[job] == "succeeded"
     assert seen == {"gain": 2, "hash": hashlib.sha256(b"").hexdigest()}
     (asset_id,) = fake.results[0]["assets"]
-    assert fake.asset_plaintext(asset_id) == b"x" * 2000
+    assert fake.asset_plaintext(asset_id) == stand_in(b"x" * 2000)
+    payload = fake.opened(
+        fake.results[0]["id"], fake.results[0]["payload"], "annotation-payload", revision=1
+    )
+    # A value the mask does not hold counts 0.
+    assert payload["body"]["segments"] == [{"value": 1, "label": "foreground", "voxels": 0}]
 
 
 def test_async_functions_are_awaited(tmp_path: Path) -> None:

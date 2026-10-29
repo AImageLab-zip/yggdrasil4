@@ -167,8 +167,8 @@ export function statsOpinion(
 /**
  * A mask's volume per label from the voxel counts its body holds (contracts 1.44.0), as reading
  * the mask gives it (`masks.ts`): millimetres cubed on a series' volume, pixels on an image.
- * Undefined when a segment has no count (an older mask, a processor's) or the volume's geometry
- * is unknown: the mask's voxels are then read on request.
+ * Undefined when a segment has no count (an older mask, a processor's on an older SDK) or the
+ * volume's geometry is unknown: the mask's voxels are then read on request.
  */
 export function maskExtent(
   segments: readonly LabelmapSegmentRef[],

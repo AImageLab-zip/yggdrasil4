@@ -11,7 +11,9 @@ key, signed by the registered processor, uploaded and posted as results. The pla
                   "asset": "<base64 bytes>"}]}
 
 The asset, when an output has one, is uploaded for the output's target; ``"$asset"`` anywhere in
-the payload stands for its ID. An output naming ``"frame"`` is a mask of that video frame.
+the payload stands for its ID. An output naming ``"frame"`` is a mask of that video frame. An
+output with ``"segments"`` (``[[value, label], …]``) and no payload is a mask of its series written
+with ``job.add_labelmap``, which counts each segment's voxels into the body.
 """
 
 from __future__ import annotations
@@ -42,6 +44,15 @@ def _substitute(value: Any, asset: str | None) -> Any:
 def propose(job: Job) -> None:
     plan = json.loads(Path(os.environ["YGG_E2E_PLAN"]).read_text(encoding="utf-8"))
     for planned in plan["outputs"]:
+        if "segments" in planned:
+            (series,) = (s for s in job.targets_as("series") if s.id == planned["target"]["id"])
+            job.add_labelmap(
+                planned["output"],
+                series,
+                base64.b64decode(planned["asset"]),
+                [(int(value), str(label)) for value, label in planned["segments"]],
+            )
+            continue
         asset: str | None = None
         if "asset" in planned:
             asset = job.add_asset(planned["target"], base64.b64decode(planned["asset"]))

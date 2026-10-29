@@ -572,7 +572,8 @@ async def test_threshold_processor_end_to_end(setup: Setup) -> None:
     assert payload == {
         "body": {
             "mask": {"asset": mask_id, "encoding": "nifti+gzip"},
-            "segments": [{"value": 1, "label": "foreground"}],
+            # Counted from the mask written (contracts 1.44.0): the block above 300 HU.
+            "segments": [{"value": 1, "label": "foreground", "voxels": 8 * 6 * 5}],
         },
         "selector": {"space": "voxel", "frameOfReference": "series"},
     }

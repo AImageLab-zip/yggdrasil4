@@ -12,8 +12,12 @@
  * measures each reader against the known answers and by confidence, and the annotation effort
  * gives each annotator's visits and active time. A fourth: an annotator's real annotation-mode
  * session gives them their own effort, and only theirs, while the admin's page has everyone's.
+ * A fifth, with real masks: the readers' bodies and the processor's (counted by the SDK) carry
+ * voxel counts, so every volume shows before Compare masks; Compare masks then gives each
+ * reader's Dice against the known answer and the Dice of a reading with the proposal it took.
  */
 import { expect, test } from "@playwright/test";
+import { writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
@@ -438,5 +442,150 @@ test("an annotator sees their own effort from a real session, and only theirs", 
     await expect(byAnnotator.getByRole("row")).toHaveCount(3);
     await expect(byAnnotator.getByRole("row", { name: new RegExp(reader.email) })).toBeVisible();
     await admin.context().close();
+  });
+});
+
+const LABELMAP = "ygg.segmentation.labelmap@1";
+
+const MASKS = JSON.stringify({
+  ...JSON.parse(MANIFEST),
+  tasks: [
+    {
+      id: "organ",
+      name: "Organ",
+      type: LABELMAP,
+      level: "series",
+      modality: "ct",
+      required: true,
+      readers: 2,
+      knownAnswers: true,
+      config: { labels: [{ id: "liver", name: "Liver", color: "#30A46C" }] },
+    },
+  ],
+  processors: [
+    {
+      id: "segmenter",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "organ", task: "organ" }],
+    },
+  ],
+});
+
+const SEGMENTER = {
+  id: "ygg.segmenter",
+  version: "1.0.0",
+  name: "Segmenter",
+  inputs: { level: "series", modalities: ["ygg.volume@1"] },
+  outputs: [{ id: "organ", type: LABELMAP, labels: ["liver"] }],
+  triggers: ["manual"],
+  access: "per-job",
+};
+
+/** A 4 × 4 × 2 volume of 1 × 1 × 2 mm voxels: 2 mm³ each. */
+const GEOMETRY = {
+  dimensions: [4, 4, 2] as [number, number, number],
+  spacing: [1, 1, 2] as [number, number, number],
+  origin: [0, 0, 0] as [number, number, number],
+  direction: [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ] as [[number, number, number], [number, number, number], [number, number, number]],
+};
+
+/** A liver mask (value 1) on voxels `from` to `to` (exclusive), in file order. */
+const liver = (from: number, to: number) => {
+  const voxels = new Uint8Array(32);
+  voxels.fill(1, from, to);
+  return writeLabelmap({ geometry: GEOMETRY, voxels });
+};
+
+test("mask volumes from voxel counts, and Dice once Compare masks has read the masks", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { project, sites } = await FreshProject.createActive("stats-masks", MASKS, ["Modena"]);
+  await project.registerProcessor("segmenter", SEGMENTER);
+  const site = sites.get("Modena") ?? "";
+  const first = await Account.create(uniqueEmail("stats-masks-1"));
+  const second = await Account.create(uniqueEmail("stats-masks-2"));
+  await project.admit(first, "annotator");
+  await project.admit(second, "annotator");
+  const { series } = await project.createSeries(site, "MASK-001", "ct", "ygg.volume@1", undefined, {
+    series: { geometry: GEOMETRY },
+  });
+  const target = { kind: "series", id: series } as const;
+  // The processor's proposal, voxels 0–9: the SDK counts its 10 voxels into the body.
+  const proposal = await project.proposeMask(
+    test.info().outputPath("proposal.json"),
+    "organ@1",
+    series,
+    await liver(0, 10),
+    [[1, "liver"]],
+  );
+  const mask = async (from: number, to: number, by: Account, derivedFrom: string[] = []) => {
+    const asset = await project.uploadAsset(
+      series,
+      await liver(from, to),
+      { kind: "asset", format: "nifti", mediaType: "application/gzip" },
+      "derived",
+    );
+    const payload = {
+      body: {
+        mask: { asset, encoding: "nifti+gzip" },
+        segments: [{ value: 1, label: "liver", voxels: to - from }],
+      },
+      selector: { space: "voxel", frameOfReference: "series" },
+    };
+    await project.annotate("organ@1", LABELMAP, target, payload, [asset], by, "submitted", [
+      ...derivedFrom,
+    ]);
+  };
+  // The first reader took the proposal and kept voxels 0–7 (Dice 16/18 with it); the second
+  // painted 8–15; the known answer is 2–9: Dice 12/16 and 4/16.
+  await mask(0, 8, first, [proposal.annotationId]);
+  await mask(8, 16, second);
+  await mask(2, 10, project.admin);
+
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.goto(`/projects/${project.id}/statistics`);
+
+  await test.step("every volume shows from the counts, before Compare masks", async () => {
+    const extents = page.getByRole("grid", { name: "Extent per label: Organ" });
+    await expect(extents).toBeVisible({ timeout: 60_000 });
+    // The two readers' 16 mm³ and the processor's 20 mm³.
+    const row = extents.getByRole("row", { name: /Liver/ });
+    await expect(row).toContainText("3");
+    await expect(row).toContainText("16");
+    await expect(row).toContainText("20");
+    await expect(row).toContainText("mm³");
+    const known = page.getByRole("grid", { name: /Readers against known answers/ });
+    await expect(known).toHaveCount(0);
+  });
+
+  await test.step("Compare masks gives the Dice against the known answer and the proposal", async () => {
+    await page
+      .locator('[data-guide="stats-masks"]')
+      .getByRole("button", { name: "Compare masks" })
+      .click();
+    const humanAi = page.locator('[data-guide="stats-human-ai"]');
+    const known = humanAi.getByRole("grid", { name: /Readers against known answers \(1 item\)/ });
+    await expect(known.getByRole("row", { name: new RegExp(first.email) })).toContainText("0.75", {
+      timeout: 60_000,
+    });
+    await expect(known.getByRole("row", { name: new RegExp(second.email) })).toContainText("0.25");
+    const adoption = humanAi.getByRole("grid", { name: "AI proposals taken: Organ" });
+    await expect(adoption.getByRole("row").nth(1)).toContainText("0.89");
+    // The volumes are as they were: masks with counts are not measured twice.
+    const row = page.getByRole("grid", { name: "Extent per label: Organ" }).getByRole("row", {
+      name: /Liver/,
+    });
+    await expect(row).toContainText("3");
+    await expectNoViolations(page);
   });
 });

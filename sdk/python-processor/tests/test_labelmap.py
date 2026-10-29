@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import math
 import struct
+import sys
 
 import pytest
 
@@ -69,6 +70,21 @@ def test_uint16_and_big_endian() -> None:
         struct.pack_into(">4f", swapped, at, *struct.unpack_from("<4f", raw, at))
     struct.pack_into(f">{len(values)}H", swapped, 352, *values)
     assert read_labelmap(bytes(swapped), AXIAL).voxels == voxels
+
+
+@pytest.mark.parametrize("numpy", [True, False])
+def test_counts(numpy: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Voxels per non-zero value, with numpy or without it (it is an optional extra)."""
+    if not numpy:
+        monkeypatch.setitem(sys.modules, "numpy", None)
+    values = [0, 1, 300, 65535, 1] * 12
+    wide = read_labelmap(
+        write_labelmap(AXIAL, struct.pack(f"<{len(values)}H", *values), "uint16"), AXIAL
+    )
+    assert wide.counts() == {1: 24, 300: 12, 65535: 12}
+    narrow = read_labelmap(write_labelmap(AXIAL, bytes([0, 2, 2, 7] * 15)), AXIAL)
+    assert narrow.counts() == {2: 30, 7: 15}
+    assert read_labelmap(write_labelmap(AXIAL, bytes(60)), AXIAL).counts() == {}
 
 
 def test_readers_refuse_files_off_the_geometry() -> None:

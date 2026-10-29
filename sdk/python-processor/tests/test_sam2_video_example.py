@@ -178,7 +178,7 @@ def test_prompts_go_through_the_tracker_and_out_as_frame_masks(tmp_path: Path) -
     first = written[0]
     assert first.target == {"kind": "asset", "id": "v"}
     assert first.derived_from == ["a2", "a3"]
-    assert first.payload["body"]["segments"] == [{"value": 2, "label": "liver"}]
+    assert first.payload["body"]["segments"] == [{"value": 2, "label": "liver", "voxels": 3}]
     (asset,) = (a for a in current.output_assets if a.id == first.assets[0])
     data = asset.source if isinstance(asset.source, bytes) else asset.source.read_bytes()
     assert read_labelmap(data, GRID).voxels == column(1, 2)

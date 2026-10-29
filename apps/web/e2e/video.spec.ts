@@ -23,7 +23,8 @@
  *   last keyframe until marked out of view there; a frame's mask is copied from the previous
  *   one, and undone;
  * - a processor's propagation (a mask per annotated frame, one job, through the SDK) starts the
- *   reader's masks on every frame at once, but on a frame they already painted, as one undo step;
+ *   reader's masks on every frame at once, but on a frame they already painted, as one undo step,
+ *   and an address naming a frame (a statistics hard example's link) opens the video on it;
  * - a mask interpolated from an earlier frame's onto the frames between, as one undo step.
  */
 import { execFileSync } from "node:child_process";
@@ -1052,6 +1053,14 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await expectFrame(page, 20);
     await expect.poll(() => maskAlpha(page, [50, 20])).toBeGreaterThan(50);
     await expect.poll(() => maskAlpha(page, [32, 8])).toBe(0);
+  });
+
+  await test.step("an address with a frame opens the video on it", async () => {
+    // As a hard example of a video's frame links it from the statistics page.
+    await page.goto(`/projects/${project.id}/workspace?item=${series}&asset=${video.id}&frame=10`);
+    await unlockHere(page);
+    await viewerReady(page);
+    await expectFrame(page, 10);
   });
 
   expect(errors).toEqual([]);

@@ -82,7 +82,9 @@ interface PlannedOutput {
   readonly output: string;
   readonly target: { readonly kind: string; readonly id: string };
   /** `{ body, selector? }`; `"$asset"` stands for the output's asset ID. */
-  readonly payload: unknown;
+  readonly payload?: unknown;
+  /** A mask of the target series written with `add_labelmap`: its values and labels. */
+  readonly segments?: readonly (readonly [number, string])[];
   /** The asset's plaintext, base64, uploaded for `target`. */
   readonly asset?: string;
   /** The video frame of a mask of one. */
@@ -483,6 +485,7 @@ export class FreshProject {
     target: { kind: "patient" | "study" | "series" | "asset"; id: string },
     payload: unknown,
     revision: number,
+    derivedFrom: readonly string[] = [],
   ) {
     const enc = await this.seal(
       {
@@ -506,7 +509,7 @@ export class FreshProject {
       epoch: 1,
       context: { projectId: this.id, targetKind: target.kind, targetId: target.id, task },
       consensus: null,
-      derivedFrom: [],
+      derivedFrom: [...derivedFrom],
       payload: fromBase64(enc),
     });
     return {
@@ -633,7 +636,8 @@ export class FreshProject {
 
   /**
    * An annotation of `task` (`id@version`) with `payload` on `target`, submitted unless `status`
-   * says otherwise, by the admin or by member `by` (admitted first).
+   * says otherwise, by the admin or by member `by` (admitted first), made from the annotations
+   * `derivedFrom` names (a processor's proposal it started from).
    */
   async annotate(
     task: string,
@@ -643,6 +647,7 @@ export class FreshProject {
     assets: readonly string[] = [],
     by: Account = this.admin,
     status: "draft" | "submitted" = "submitted",
+    derivedFrom: readonly string[] = [],
   ): Promise<string> {
     const id = uuidv7();
     ok(
@@ -654,8 +659,8 @@ export class FreshProject {
           type,
           target,
           status,
-          provenance: { method: "manual", derivedFrom: [] },
-          payload: await this.signedPayload(by, id, task, target, payload, 1),
+          provenance: { method: "manual", derivedFrom: [...derivedFrom] },
+          payload: await this.signedPayload(by, id, task, target, payload, 1, derivedFrom),
           assets: [...assets],
           reading: 1,
         },
@@ -747,6 +752,30 @@ export class FreshProject {
         target,
         payload: payload("$asset"),
         // Filed for the result's target, as the results route requires.
+        asset: Buffer.from(plaintext).toString("base64"),
+      },
+    ]);
+    if (!written?.assetId) throw new Error("the processor wrote no asset");
+    return { annotationId: written.annotationId, assetId: written.assetId };
+  }
+
+  /**
+   * A processor's mask of `task` on series `seriesId`, `plaintext` (a gzipped NIfTI on its
+   * geometry), written with the SDK's `add_labelmap`, which counts each of `segments`' voxels into
+   * the body. Returns the annotation's and the asset's IDs.
+   */
+  async proposeMask(
+    file: string,
+    task: string,
+    seriesId: string,
+    plaintext: Uint8Array,
+    segments: readonly (readonly [number, string])[],
+  ): Promise<{ annotationId: string; assetId: string }> {
+    const [written] = await this.runPlan(file, seriesId, [
+      {
+        output: this.outputFor(task, "ygg.segmentation.labelmap@1"),
+        target: { kind: "series", id: seriesId },
+        segments,
         asset: Buffer.from(plaintext).toString("base64"),
       },
     ]);

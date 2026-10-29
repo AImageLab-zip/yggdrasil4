@@ -189,18 +189,9 @@ class InputLabelmap:
 
     def counts(self) -> dict[str, int]:
         """Voxels per label ID (labels without a voxel are left out)."""
-        voxels = self.labelmap.voxels
-        if self.labelmap.datatype == "uint8":
-            values: Iterable[int] = voxels
-        else:
-            values = memoryview(voxels).cast("H")
-        found: dict[int, int] = {}
-        for value in values:
-            if value:
-                found[value] = found.get(value, 0) + 1
         return {
             self.labels[value]: count
-            for value, count in sorted(found.items())
+            for value, count in self.labelmap.counts().items()
             if value in self.labels
         }
 
@@ -554,7 +545,9 @@ class Job:
     ) -> str:
         """A ``ygg.segmentation.labelmap@1`` result on ``series``: ``labelmap`` is the gzipped
         NIfTI on the series' geometry (:func:`~yggdrasil_processor.labelmap.write_labelmap`) and
-        ``segments`` maps its voxel values to label IDs of the bound task."""
+        ``segments`` maps its voxel values to label IDs of the bound task. Each segment carries
+        how many voxels of ``labelmap`` hold its value (contracts 1.44.0 ``voxels``), so
+        statistics read its volume without reading the mask."""
         if series.kind != "series":
             raise ValueError("a labelmap targets a series")
         pairs = sorted(dict(segments).items())
@@ -565,11 +558,9 @@ class Job:
             raise ValueError(f"task {task['id']!r} has no labels {unknown}")
         if self.output_type(output) != "ygg.segmentation.labelmap@1":
             raise ValueError(f"output {output!r} is not a labelmap")
+        counts = _voxel_counts(labelmap)
         asset = self.add_asset(series, labelmap if isinstance(labelmap, Path) else bytes(labelmap))
-        body = {
-            "mask": {"asset": asset, "encoding": "nifti+gzip"},
-            "segments": [{"value": value, "label": label} for value, label in pairs],
-        }
+        body = _mask_body(asset, counts, pairs)
         selector = {"space": "voxel", "frameOfReference": "series"}
         return self.add_annotation(output, series, body, selector=selector, assets=[asset])
 
@@ -588,7 +579,8 @@ class Job:
         (:meth:`~yggdrasil_processor.labelmap.Geometry.pixel` of its width and height, then
         :func:`~yggdrasil_processor.labelmap.write_labelmap`) and ``segments`` maps its values to
         label IDs of the bound task, an asset-level task on videos. A propagation writes one per
-        frame; ``derived_from`` names the masks it started from."""
+        frame; ``derived_from`` names the masks it started from. Each segment carries how many
+        pixels of ``labelmap`` hold its value, as :meth:`add_labelmap`'s do."""
         target = _target(video)
         if target["kind"] != "asset":
             raise ValueError("a mask of a video frame targets the video asset")
@@ -600,11 +592,9 @@ class Job:
             raise ValueError(f"task {task['id']!r} has no labels {unknown}")
         if self.output_type(output) != "ygg.segmentation.labelmap@1":
             raise ValueError(f"output {output!r} is not a labelmap")
+        counts = _voxel_counts(labelmap)
         asset = self.add_asset(target, labelmap if isinstance(labelmap, Path) else bytes(labelmap))
-        body = {
-            "mask": {"asset": asset, "encoding": "nifti+gzip"},
-            "segments": [{"value": value, "label": label} for value, label in pairs],
-        }
+        body = _mask_body(asset, counts, pairs)
         return self.add_annotation(
             output,
             target,
@@ -614,3 +604,21 @@ class Job:
             derived_from=derived_from,
             frame=frame,
         )
+
+
+def _voxel_counts(labelmap: Path | bytes) -> dict[int, int]:
+    """Voxels per non-zero value of the mask a processor writes."""
+    return read_labelmap(labelmap.read_bytes() if isinstance(labelmap, Path) else labelmap).counts()
+
+
+def _mask_body(
+    asset: str, counts: Mapping[int, int], pairs: Sequence[tuple[int, str]]
+) -> dict[str, Any]:
+    """A labelmap body whose segments carry their voxel counts (contracts 1.44.0)."""
+    return {
+        "mask": {"asset": asset, "encoding": "nifti+gzip"},
+        "segments": [
+            {"value": value, "label": label, "voxels": counts.get(value, 0)}
+            for value, label in pairs
+        ],
+    }

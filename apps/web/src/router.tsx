@@ -204,8 +204,9 @@ const archiveRoute = createRoute({
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
  * (`volume`, from 0; volume-v1.md §7), the worklist's clinical-form filters (`form`: choices and
- * number ranges), annotation mode (`mode=annotate`, spec §12), and a second reading the queue
- * brought back (`repeat`: its target and tasks, manifest `repeat`).
+ * number ranges), annotation mode (`mode=annotate`, spec §12), a second reading the queue
+ * brought back (`repeat`: its target and tasks, manifest `repeat`), and the video frame to show
+ * on opening (`frame`, from 0: the statistics' hard examples link a video's frame).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -220,8 +221,10 @@ const workspaceRoute = createRoute({
     form?: UrlFormFilters;
     mode?: "annotate";
     repeat?: RepeatReading;
+    frame?: number;
   } => {
     const volume = Number(search.volume);
+    const frame = Number(search.frame);
     const form = parseUrlFormFilters(search.form);
     const repeat = parseRepeat(search.repeat);
     return {
@@ -230,6 +233,7 @@ const workspaceRoute = createRoute({
       ...(typeof search.item === "string" && { item: search.item }),
       ...(typeof search.asset === "string" && { asset: search.asset }),
       ...(search.volume !== undefined && Number.isSafeInteger(volume) && volume > 0 && { volume }),
+      ...(search.frame !== undefined && Number.isSafeInteger(frame) && frame >= 0 && { frame }),
       ...(form && { form }),
     };
   },
