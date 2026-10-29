@@ -249,14 +249,65 @@ export function admit(
   });
 }
 
+/**
+ * The server's keys for open projects, or null when it takes none (404 `open-projects-off`):
+ * its X25519 escrow key and the Ed25519 key it admits invitees with (YGG1 1.11). Only an admin
+ * of the project reads them.
+ */
+export const escrowKeyQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "escrow-key"],
+    queryFn: async (): Promise<{ x25519: Uint8Array; signer: Uint8Array } | null> => {
+      try {
+        const { publicKey, signer } = unwrap(
+          await api.GET("/v1/projects/{project_id}/escrow-key", { params: path(projectId) }),
+        );
+        return { x25519: fromBase64(publicKey), signer: fromBase64(signer) };
+      } catch (error) {
+        if (error instanceof ApiError && error.slug === "open-projects-off") return null;
+        throw error;
+      }
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * Lets the server admit the invitees of an open project (YGG1 1.11): when the verified log is
+ * open and names no escrow signer yet, the admin's worker signs an `escrow-signer` record naming
+ * the server's signing key. Nothing in an end-to-end encrypted project, whatever the server says.
+ */
+export async function ensureEscrowSigner(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<void> {
+  const { log } = await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+  if (!log || log.alert || !log.open || log.serverAdmits) return;
+  const keys = await queryClient.fetchQuery(escrowKeyQuery(projectId));
+  if (!keys) return;
+  await onLatestLog(queryClient, projectId, async () => {
+    const record = await keyWorker().signEscrowSigner(projectId, keys.signer);
+    unwrap(
+      await api.POST("/v1/projects/{project_id}/escrow-signer", {
+        params: path(projectId),
+        body: signed(record),
+      }),
+    );
+  });
+  await refreshMembers(queryClient, projectId);
+}
+
 /** Why the worker declines an automatic admission: a key to confirm, or nothing to wrap. */
 const NOT_AUTOMATIC = new Set(["confirmation-required", "record-refused"]);
 
 /**
  * Shares the project key with every waiting member the worker admits without asking: invitees
- * whose keys this client has never seen. Returns their addresses.
+ * whose keys this client has never seen. Returns their addresses. In an open project it first
+ * names the server's escrow signer if the verified log has none, so the server admits invitees
+ * itself from then on (it admits those who wait at once).
  */
 async function autoAdmit(queryClient: QueryClient, projectId: string): Promise<string[]> {
+  // An open project made before YGG1 1.11: let the server admit its invitees from now on.
+  await ensureEscrowSigner(queryClient, projectId);
   const waiting = (await listMembers(projectId, "awaiting_key")).flatMap(
     (member) => candidateOf(member) ?? [],
   );

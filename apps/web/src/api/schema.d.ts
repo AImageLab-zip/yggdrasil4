@@ -2716,6 +2716,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/escrow-signer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Name Escrow Signer
+         * @description Let the server admit the open project's invitees (specs/ygg1 1.11) with a signed
+         *     `escrow-signer` record naming its Ed25519 key, once. Invitees who already wait with keys are
+         *     admitted at once.
+         */
+        post: operations["keys_name_escrow_signer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/export-workers": {
         parameters: {
             query?: never;
@@ -2962,7 +2984,8 @@ export interface paths {
         put?: never;
         /**
          * Invite
-         * @description Invite someone by email with a signed `invitation` record, and email them.
+         * @description Invite someone by email with a signed `invitation` record, and email them. In an open
+         *     project the server admits an invitee who already has keys at once (specs/ygg1 1.11).
          */
         post: operations["members_invite"];
         delete?: never;
@@ -3533,7 +3556,8 @@ export interface paths {
          *
          *     Removing a member who held keys, or a processor with full-project access, needs the rotation
          *     in the same request: the removal record first, then the `epoch` record signed on top of it,
-         *     with wraps for the remaining recipients. A removed processor is revoked as well.
+         *     with wraps for the remaining recipients. A removed processor is revoked as well. In an open
+         *     project (the log's `escrow` record, specs/ygg1 1.11) a member's removal may come without one.
          */
         post: operations["members_remove"];
         delete?: never;
@@ -5258,7 +5282,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -6168,6 +6192,11 @@ export interface components {
              * @description The server's X25519 escrow key, which an `escrow` record names.
              */
             publicKey: string;
+            /**
+             * Signer
+             * @description The server's Ed25519 key, which an `escrow-signer` record names (specs/ygg1 1.11).
+             */
+            signer: string;
         };
         /**
          * EthicsStatus
@@ -7730,7 +7759,8 @@ export interface components {
             /**
              * Signer
              * Format: uuid
-             * @description User ID of the signing admin; equals the record's signer.
+             * @description User ID of the signing admin; equals the record's signer. The project ID for a record
+             *     the server signs (`escrow-admission`, specs/ygg1 1.11).
              */
             signer: string;
             /** Type */
@@ -10012,7 +10042,8 @@ export interface components {
             /**
              * Signer
              * Format: uuid
-             * @description User ID of the signing admin; equals the record's signer.
+             * @description User ID of the signing admin; equals the record's signer. The project ID for a record
+             *     the server signs (`escrow-admission`, specs/ygg1 1.11).
              */
             signer: string;
         };
@@ -17007,6 +17038,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EscrowKey"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keys_name_escrow_signer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

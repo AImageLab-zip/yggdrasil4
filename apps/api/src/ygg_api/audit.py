@@ -67,6 +67,8 @@ class AuditAction(StrEnum):
     PROJECT_GENESIS = "project.genesis"
     PROJECT_EPOCH = "project.epoch"
     PROJECT_OPEN = "project.open"
+    PROJECT_ESCROW_SIGNER = "project.escrow-signer"
+    """An open project named the server's key that admits its members (specs/ygg1 1.11)."""
     PROJECT_DEMO = "project.demo"
     """A project was made a demo project, or stopped being one (spec §9)."""
     PROJECT_PUBLIC_TASKS = "project.public-tasks"

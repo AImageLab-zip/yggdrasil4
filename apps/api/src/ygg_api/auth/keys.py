@@ -31,7 +31,8 @@ from ygg_api.auth.models import DeviceApproval, KeyBundleVersion, KeySlot, SlotK
 from ygg_api.auth.sessions import CurrentAuth, now, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.projects.models import Membership, MembershipState
+from ygg_api.projects import escrow
+from ygg_api.projects.models import Membership, MembershipState, Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 from yggdrasil_processor import crypto as ygg1
 
@@ -347,12 +348,23 @@ async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
 async def _set_first_keys(db: AsyncSession, user: User, body: Keys) -> StoredKeys:
     """Sets an identity on an account that has none (first setup, or after a reset)."""
     user.key_generation += 1
-    # Invitations now wait for an admin to wrap the project key to these keys.
-    await db.execute(
-        update(Membership)
-        .where(Membership.user_id == user.id, Membership.state == MembershipState.INVITED)
-        .values(state=MembershipState.AWAITING_KEY)
+    # Invitations now wait for an admin to wrap the project key to these keys; in an open
+    # project, the server admits the invitee itself (specs/ygg1 1.11) once these keys are stored.
+    waiting = list(
+        await db.scalars(
+            update(Membership)
+            .where(Membership.user_id == user.id, Membership.state == MembershipState.INVITED)
+            .values(state=MembershipState.AWAITING_KEY)
+            .returning(Membership.project_id)
+        )
     )
+    if waiting:
+        for project_id in await db.scalars(
+            select(Project.id).where(Project.id.in_(waiting), Project.open).order_by(Project.id)
+        ):
+            await jobs.defer(
+                db, escrow.admit_invitee, project_id=str(project_id), user_id=str(user.id)
+            )
     return await _store(db, user, body)
 
 

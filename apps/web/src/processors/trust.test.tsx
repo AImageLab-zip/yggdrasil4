@@ -163,6 +163,7 @@ describe("members' check of the served descriptor (limit 11)", () => {
         processors: [signed],
         manifestVersion: 0,
         open: false,
+        serverAdmits: false,
       },
       epochs: [1],
     });

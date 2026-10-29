@@ -12,8 +12,11 @@ The lifecycle of a membership:
 2. The invitee signs in and sets identity keys (``PUT /v1/me/keys``): `awaiting_key`.
 3. An admin's client signs a `member-key` record binding those keys and wraps the current epoch
    key to them, in one request: `active`. The same request with a `member-key` record without
-   an invitation records a confirmed key change (specs/ygg1 §14.3).
-4. A removal is signed and, for a member who held keys, submitted with the rotation it requires.
+   an invitation records a confirmed key change (specs/ygg1 §14.3). In an open project whose
+   log names the server's escrow signer, the server admits an invitee (not one as admin) itself
+   with an `escrow-admission` record (``escrow.admit_waiting``, specs/ygg1 1.11).
+4. A removal is signed and, for a member who held keys, submitted with the rotation it requires,
+   except in an open project (specs/ygg1 1.11), where the rotation is optional.
 """
 
 import uuid
@@ -269,12 +272,14 @@ async def invite(
     body: Invite,
     access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
     auth: CurrentAuth,
+    settings: AppSettings,
     db: Session,
 ) -> MemberOut:
-    """Invite someone by email with a signed `invitation` record, and email them."""
+    """Invite someone by email with a signed `invitation` record, and email them. In an open
+    project the server admits an invitee who already has keys at once (specs/ygg1 1.11)."""
     project = access.project
     record = _record(body.record, project, auth.user, "invitation")
-    await log.append(db, project, body.record, record)
+    state = await log.append(db, project, body.record, record)
     role = _role(record)
     email = record.str_field("email")
     if normalize_email(email) != email:
@@ -322,6 +327,9 @@ async def invite(
         object_id=user.id,
         project_id=project.id,
     )
+    if project.open and membership.state is MembershipState.AWAITING_KEY:
+        await db.flush()
+        await escrow.admit_waiting(db, settings, project, state, user.id)
     await db.commit()
     return await _out(db, membership, user)
 
@@ -458,7 +466,8 @@ async def remove(
 
     Removing a member who held keys, or a processor with full-project access, needs the rotation
     in the same request: the removal record first, then the `epoch` record signed on top of it,
-    with wraps for the remaining recipients. A removed processor is revoked as well.
+    with wraps for the remaining recipients. A removed processor is revoked as well. In an open
+    project (the log's `escrow` record, specs/ygg1 1.11) a member's removal may come without one.
     """
     project = access.project
     record = _record(body.record, project, auth.user, "removal")
@@ -481,9 +490,9 @@ async def remove(
     )
     if membership is None:
         raise ProblemError(422, "record-rejected", "No member or pending invitation has this ID.")
-    await log.append(db, project, body.record, record)
+    state = await log.append(db, project, body.record, record)
     held_keys = membership.user_id == subject
-    if held_keys and body.rotation is None:
+    if held_keys and body.rotation is None and state.escrow is None:
         raise ProblemError(
             422, "rotation-required", "Removing a member rotates the epoch in the same request."
         )

@@ -87,6 +87,38 @@ test("an invitee gets the key from the admin's app on its next load", async ({ b
   await expectSecret(invitee, project);
 });
 
+test("an open project's invitee gets the key from the server, no admin's app needed", async ({
+  browser,
+}) => {
+  // An open project keyed without the server's signing key, as before YGG1 1.11: the admin's
+  // app names it once it opens (an `escrow-signer` record), and never again.
+  const project = await FreshProject.create("open-invite", { open: true });
+  const types = async () =>
+    (
+      ok(
+        await project.admin.session.api.GET("/v1/projects/{project_id}/log", {
+          params: { path: { project_id: project.id } },
+        }),
+        "reading the log",
+      ) as { type: string }[]
+    ).map((entry) => entry.type);
+  expect(await types()).not.toContain("escrow-signer");
+  const admin = await adminPage(browser, project);
+  await openMembers(admin, project);
+  await expect.poll(types).toContain("escrow-signer");
+  await admin.context().close();
+
+  // With no admin's app open, the invitee sets up keys and the server admits them.
+  const email = uniqueEmail("open-invitee");
+  await project.invite(email, "annotator");
+  const invitee = await newPage(browser);
+  await signInWithOtp(invitee, email);
+  await setUpKeys(invitee);
+  await expect.poll(types).toContain("escrow-admission");
+  await invitee.reload();
+  await expectSecret(invitee, project);
+});
+
 test("a changed key waits for the admin to confirm the safety code", async ({ browser }) => {
   const project = await FreshProject.create("reset");
   const email = uniqueEmail("member");

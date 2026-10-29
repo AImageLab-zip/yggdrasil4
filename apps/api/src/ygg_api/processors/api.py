@@ -442,7 +442,7 @@ class FailRequest(ApiModel):
 
 async def _signed(db: AsyncSession, project_id: uuid.UUID, seq: int) -> SignedRecord:
     row = await db.get_one(LogRecord, (project_id, seq))
-    return SignedRecord(record=row.record, signature=row.signature, signer=row.signer_id)
+    return SignedRecord(record=row.record, signature=row.signature, signer=row.signer)
 
 
 router = APIRouter(prefix="/processors/{processor_id}", tags=["processor"])
@@ -494,9 +494,7 @@ async def get_log(
             SignedLogEntry(
                 seq=row.seq,
                 type=row.type,
-                signed=SignedRecord(
-                    record=row.record, signature=row.signature, signer=row.signer_id
-                ),
+                signed=SignedRecord(record=row.record, signature=row.signature, signer=row.signer),
                 created=utc(row.created_at),
             )
             for row in rows

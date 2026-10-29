@@ -179,11 +179,12 @@ test("a project made open before its key is open for good, and says so", async (
     "Not end-to-end encrypted — public data",
   );
   await expectNoViolations(page);
-  // The choice is the signed log's: an escrow record before epoch 1.
+  // The choice is the signed log's: an escrow record before epoch 1, and the server's signing
+  // key, with which it admits invitees itself (YGG1 1.11).
   const log = (await (await page.request.get(`/v1/projects/${project.id}/log`)).json()) as {
     type: string;
   }[];
-  expect(log.map((entry) => entry.type)).toEqual(["genesis", "escrow", "epoch"]);
+  expect(log.map((entry) => entry.type)).toEqual(["genesis", "escrow", "escrow-signer", "epoch"]);
   const read = (await (await page.request.get(`/v1/projects/${project.id}`)).json()) as {
     open: boolean;
     demo: boolean;

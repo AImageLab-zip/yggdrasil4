@@ -183,6 +183,13 @@ class LogRecord(Base):
     """One record of a project's signed log (specs/ygg1 §13 and §14), stored exactly as received."""
 
     __tablename__ = "signed_log"
+    __table_args__ = (
+        # Only the server signs an `escrow-admission` (specs/ygg1 1.11); every other record is an
+        # account's.
+        CheckConstraint(
+            "(signer_id IS NULL) = (type = 'escrow-admission')", name="signer_unless_server"
+        ),
+    )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
@@ -191,8 +198,15 @@ class LogRecord(Base):
     type: Mapped[str] = mapped_column(String(32))
     record: Mapped[bytes] = mapped_column(LargeBinary)
     signature: Mapped[bytes] = mapped_column(LargeBinary)
-    signer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    signer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    """The signing account; empty for a record the server signs (`escrow-admission`)."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    @property
+    def signer(self) -> uuid.UUID:
+        """The record's signer field: the account, or the project ID for the server's records
+        (specs/ygg1 §13.1, 1.11)."""
+        return self.signer_id or self.project_id
 
 
 class ManifestVersion(Base):

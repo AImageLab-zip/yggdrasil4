@@ -251,6 +251,7 @@ GATES: dict[str, GateSpec] = {
     "keys_post_epoch": P.MEMBERS_MANAGE,
     "keys_get_escrow_key": P.MEMBERS_MANAGE,
     "keys_make_open": P.MEMBERS_MANAGE,
+    "keys_name_escrow_signer": P.MEMBERS_MANAGE,
     # Demo projects (spec §9): the flag, a visitor's key, requests to join.
     "projects_set_demo": P.MEMBERS_MANAGE,
     "projects_set_public_tasks": P.MEMBERS_MANAGE,

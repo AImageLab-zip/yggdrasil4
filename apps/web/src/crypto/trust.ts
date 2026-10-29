@@ -53,7 +53,9 @@ export type PinAlert = Exclude<LogAlert, "unreadable">;
  * - `epoch`: a new key epoch (a rotation from epoch 2 on);
  * - `processor-registered`, `processor-removed`;
  * - `opened`: the project was made open, not end-to-end encrypted, with the server's escrow key
- *   (YGG1 1.10).
+ *   (YGG1 1.10);
+ * - `server-signer`: an admin let the server admit the open project's invitees, with its key
+ *   (YGG1 1.11).
  */
 export interface KeyChange {
   readonly seq: number;
@@ -67,7 +69,8 @@ export interface KeyChange {
     | "epoch"
     | "processor-registered"
     | "processor-removed"
-    | "opened";
+    | "opened"
+    | "server-signer";
   /** The user, processor or invitation the change is about; null for an epoch. */
   readonly subjectId: string | null;
   readonly role?: string;
@@ -79,8 +82,10 @@ export interface KeyChange {
    * R1-L5); absent on entries replayed before it was kept, which are replayed again.
    */
   readonly email?: string;
-  /** User ID of the admin who signed the record. */
+  /** User ID of the admin who signed the record; the project ID for `byServer`. */
   readonly signer: string;
+  /** The server signed it: an admission in an open project (YGG1 1.11). */
+  readonly byServer?: true;
   /** When the server says it logged the record; the record does not sign it. */
   readonly loggedAt?: string;
 }

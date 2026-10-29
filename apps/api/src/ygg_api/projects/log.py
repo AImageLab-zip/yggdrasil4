@@ -53,7 +53,8 @@ class SignedRecord(ApiModel):
     signature: Annotated[Base64Bytes, byte_length(64, 64)]
     """Ed25519 signature over `record`."""
     signer: UUID7
-    """User ID of the signing admin; equals the record's signer."""
+    """User ID of the signing admin; equals the record's signer. The project ID for a record
+    the server signs (`escrow-admission`, specs/ygg1 1.11)."""
 
 
 class LogEntry(SignedRecord):
@@ -149,7 +150,8 @@ async def append(
             type=record.type,
             record=signed.record,
             signature=signed.signature,
-            signer_id=signed.signer,
+            # The server's own records have no signing account (specs/ygg1 1.11).
+            signer_id=None if record.type == "escrow-admission" else signed.signer,
         )
     )
     await db.flush()
@@ -186,7 +188,7 @@ async def entries(
             type=row.type,
             record=row.record,
             signature=row.signature,
-            signer=row.signer_id,
+            signer=row.signer,
             logged_at=row.created_at,
         )
         for row in rows

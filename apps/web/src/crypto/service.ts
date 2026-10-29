@@ -258,6 +258,11 @@ export type LogStatus =
       readonly manifestVersion: number;
       /** Whether the log makes the project open, not end-to-end encrypted (YGG1 1.10). */
       readonly open: boolean;
+      /**
+       * Whether the log names the server's escrow signer (YGG1 1.11): in an open project, the
+       * server admits invitees itself.
+       */
+      readonly serverAdmits: boolean;
     };
 
 /** A processor registration of the verified log: what an admin signed for it. */
@@ -661,6 +666,7 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
     })),
     manifestVersion: state.manifest?.version ?? 0,
     open: !!state.escrow,
+    serverAdmits: !!state.escrowSigner,
   };
 }
 
@@ -2444,6 +2450,18 @@ export function createKeyService() {
       return (await signOnHead(projectId, state, { type: "escrow", x25519 })).signed;
     },
 
+    /**
+     * Lets the server admit an open project's invitees (YGG1 1.11): an `escrow-signer` record
+     * naming the server's Ed25519 key `ed25519`, on the verified head. Only when the verified log
+     * has an `escrow` record, never on the server's word, and once.
+     */
+    async signEscrowSigner(projectId: string, ed25519: Uint8Array): Promise<SignedByMe> {
+      const { state } = requireProject(projectId).trust;
+      if (!state.escrow) throw keyError("record-refused", "the project is end-to-end encrypted");
+      if (state.escrowSigner) throw keyError("record-refused", "the server signs already");
+      return (await signOnHead(projectId, state, { type: "escrow-signer", ed25519 })).signed;
+    },
+
     /** Whether the project key may be wrapped to `candidate` without asking (see `KeyReview`). */
     async reviewKey(projectId: string, candidate: KeyCandidate): Promise<KeyReview> {
       return review(requireProject(projectId), candidate);
@@ -2482,7 +2500,9 @@ export function createKeyService() {
     /**
      * Removes someone, as the verified log knows them. A member: a `removal` record, then the
      * next epoch (§12.5) signed on top of it, with the chain entry and wraps to the recipients
-     * that remain. Someone only invited: the removal of the pending invitation, no rotation.
+     * that remain; in an open project (the verified log's `escrow` record, YGG1 1.11), whose key
+     * the server holds anyway, the removal alone. Someone only invited: the removal of the
+     * pending invitation, no rotation.
      */
     async removeMember(
       projectId: string,
@@ -2498,6 +2518,7 @@ export function createKeyService() {
       }
       const key = currentKey(project);
       const removal = await signOnHead(projectId, state, { type: "removal", subjectId: userId });
+      if (state.escrow) return { removal: removal.signed, rotation: null };
       const { next, chainEntry } = await rotateEpoch(projectId, key);
       try {
         const epoch = await signOnHead(projectId, removal.state, {

@@ -3,12 +3,18 @@
  * signed log and epoch 1 (specs/ygg1 §12.1, §13.3), and the first manifest version. Records are
  * signed by the crypto worker on the log it verified.
  */
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
-import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import type { QueryClient } from "@tanstack/react-query";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
 import { ensureDeidSecret } from "../projects/deidSecret.ts";
-import { onLatestLog, refreshMembers, signed } from "../projects/members.ts";
+import {
+  ensureEscrowSigner,
+  escrowKeyQuery,
+  onLatestLog,
+  refreshMembers,
+  signed,
+} from "../projects/members.ts";
 import { deleteDraft } from "./draft.ts";
 import { sealManifestText } from "./text.ts";
 
@@ -32,31 +38,11 @@ export async function declare(queryClient: QueryClient, projectId: string): Prom
 }
 
 /**
- * The server's escrow key for open projects, or null when it takes none (404
- * `open-projects-off`). Only an admin of the project reads it.
- */
-export const escrowKeyQuery = (projectId: string) =>
-  queryOptions({
-    queryKey: ["projects", projectId, "escrow-key"],
-    queryFn: async (): Promise<Uint8Array | null> => {
-      try {
-        const { publicKey } = unwrap(
-          await api.GET("/v1/projects/{project_id}/escrow-key", path(projectId)),
-        );
-        return fromBase64(publicKey);
-      } catch (error) {
-        if (error instanceof ApiError && error.slug === "open-projects-off") return null;
-        throw error;
-      }
-    },
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-
-/**
  * Keys the project as its creator: the genesis record if the log has not started, then, for an
  * open project (`open`, not end-to-end encrypted), the `escrow` record naming the server's
- * escrow key, then epoch 1 wrapped to the log's members (the creator, and anyone admitted
- * before) and, in an open project, to that key.
+ * escrow key and the `escrow-signer` record naming the key it admits invitees with, then epoch 1
+ * wrapped to the log's members (the creator, and anyone admitted before) and, in an open
+ * project, to that key.
  */
 export async function keyProject(
   queryClient: QueryClient,
@@ -80,7 +66,7 @@ export async function keyProject(
     const escrow = await queryClient.fetchQuery(escrowKeyQuery(projectId));
     if (!escrow) throw new Error("This server takes no open projects.");
     await onLatestLog(queryClient, projectId, async () => {
-      const record = await worker.signEscrow(projectId, escrow);
+      const record = await worker.signEscrow(projectId, escrow.x25519);
       unwrap(
         await api.POST("/v1/projects/{project_id}/escrow", {
           ...path(projectId),
@@ -89,6 +75,7 @@ export async function keyProject(
       );
     });
   }
+  if (open) await ensureEscrowSigner(queryClient, projectId);
   await onLatestLog(queryClient, projectId, async () => {
     const first = await worker.createFirstEpoch(projectId);
     return unwrap(
@@ -154,4 +141,5 @@ export async function publish(
   ]);
 }
 
+export { escrowKeyQuery } from "../projects/members.ts";
 export { manifestQuery } from "../projects/published.ts";

@@ -187,6 +187,7 @@ const messages = defineMessages({
   promote: { id: "members.promote", defaultMessage: "Make admin" },
   demote: { id: "members.demote", defaultMessage: "Remove admin role" },
   removed: { id: "members.removed", defaultMessage: "Removed; the project key was rotated" },
+  removedOpen: { id: "members.removedOpen", defaultMessage: "Removed" },
   revoked: { id: "members.revoked", defaultMessage: "Invitation revoked" },
   keyShared: { id: "members.keyShared", defaultMessage: "Project key shared" },
   rotateTitle: { id: "members.rotateTitle", defaultMessage: "Rotate the project key" },
@@ -260,6 +261,12 @@ const removeMessage = defineMessage<{ email: string }>({
   id: "members.removeText",
   defaultMessage:
     "{email} loses access. Your app rotates the project key: the remaining members get the new key, {email} does not. Data they already decrypted stays with them.",
+});
+
+const removeOpenMessage = defineMessage<{ email: string }>({
+  id: "members.removeOpenText",
+  defaultMessage:
+    "{email} loses access. The project key is not rotated: this project is open, so the server holds the key anyway. Data they already decrypted stays with them.",
 });
 
 const revokeMessage = defineMessage<{ email: string }>({
@@ -671,12 +678,15 @@ function RemoveDialog({
   projectId,
   member,
   holdsKey,
+  open,
   close,
 }: {
   projectId: string;
   member: Member;
-  /** A member of the signed log: removing them rotates the project key. */
+  /** A member of the signed log: removing them rotates the project key, unless `open`. */
   holdsKey: boolean;
+  /** The verified log makes the project open (YGG1 1.11: a removal does not rotate). */
+  open: boolean;
   close: () => void;
 }) {
   const intl = useIntl();
@@ -687,7 +697,9 @@ function RemoveDialog({
       done(
         queryClient,
         projectId,
-        intl.formatMessage(holdsKey ? messages.removed : messages.revoked),
+        intl.formatMessage(
+          holdsKey ? (open ? messages.removedOpen : messages.removed) : messages.revoked,
+        ),
         close,
       ),
   });
@@ -701,7 +713,7 @@ function RemoveDialog({
     >
       <p className="text-sm">
         <FormattedMessage
-          {...(holdsKey ? removeMessage : revokeMessage)}
+          {...(holdsKey ? (open ? removeOpenMessage : removeMessage) : revokeMessage)}
           values={{ email: member.email }}
         />
       </p>
@@ -1139,6 +1151,7 @@ function MembersTable({
           projectId={project.id}
           member={dialog.member}
           holdsKey={inLog(dialog.member)}
+          open={log?.alert === null && log.open}
           close={close}
         />
       )}

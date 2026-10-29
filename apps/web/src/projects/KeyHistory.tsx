@@ -59,6 +59,10 @@ const kindMessages: Record<KeyChange["kind"], MessageDescriptor> = {
     defaultMessage:
       "The project was made open (not end-to-end encrypted): the server holds its key, escrow key {keys}",
   }),
+  "server-signer": defineMessage<{ keys: string }>({
+    id: "keyHistory.serverSigner",
+    defaultMessage: "The server may now admit invitees of this open project, signing key {keys}",
+  }),
 };
 
 const messages = defineMessages({
@@ -69,6 +73,11 @@ const messages = defineMessages({
 const signedMessage = defineMessage<{ seq: number; signer: string }>({
   id: "keyHistory.signed",
   defaultMessage: "Record {seq}, signed by {signer}",
+});
+
+const serverSignedMessage = defineMessage<{ seq: number }>({
+  id: "keyHistory.serverSigned",
+  defaultMessage: "Record {seq}, signed by the server (open project)",
 });
 
 const loggedMessage = defineMessage<{ date: string }>({
@@ -164,10 +173,14 @@ export function KeyHistory({
                 />
               </span>
               <span className="text-xs text-fg-muted" data-guide="key-change-signer">
-                <FormattedMessage
-                  {...signedMessage}
-                  values={{ seq: change.seq, signer: name(change.signer) }}
-                />
+                {change.byServer ? (
+                  <FormattedMessage {...serverSignedMessage} values={{ seq: change.seq }} />
+                ) : (
+                  <FormattedMessage
+                    {...signedMessage}
+                    values={{ seq: change.seq, signer: name(change.signer) }}
+                  />
+                )}
                 {change.loggedAt && (
                   <>
                     {", "}

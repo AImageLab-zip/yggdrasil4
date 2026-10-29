@@ -88,6 +88,86 @@ describe("project setup", () => {
     );
   });
 
+  it("lets the server admit invitees only where the verified log is open (YGG1 1.11)", async () => {
+    const { keys, log } = await creator();
+    await sync(keys, log);
+    const server = { userId: log.projectId, identity: generateIdentity() };
+    const signer = server.identity.ed25519.publicKey;
+    // End-to-end encrypted: no escrow signer, whatever the server asks.
+    expect((await rejection(keys.signEscrowSigner(log.projectId, signer))).code).toBe(
+      "record-refused",
+    );
+    await log.push(await keys.signEscrow(log.projectId, generateIdentity().x25519.publicKey));
+    await sync(keys, log);
+    await log.push(await keys.signEscrowSigner(log.projectId, signer));
+    const named = await sync(keys, log);
+    expect(named.alert === null && named.serverAdmits).toBe(true);
+    expect((await rejection(keys.signEscrowSigner(log.projectId, signer))).code).toBe(
+      "record-refused",
+    );
+    const first = await keys.createFirstEpoch(log.projectId);
+    await log.push(first.record);
+    await sync(keys, log);
+    const own = first.wraps[0];
+    if (!own) throw new Error("no wrap");
+    await keys.openWrap(log.projectId, { epoch: 1, key: own.key, chain: [] });
+
+    // The server admits an invitee; the admin's worker lists it as the server's.
+    const invitee = person();
+    const invitationId = uuidv7();
+    const invitation = { type: "invitation", invitationId, email: "i@example.org", role: "viewer" };
+    await log.push(await keys.signLogRecord(log.projectId, invitation as never));
+    await log.append(
+      {
+        type: "escrow-admission",
+        userId: invitee.userId,
+        invitationId,
+        x25519: invitee.identity.x25519.publicKey,
+        ed25519: invitee.identity.ed25519.publicKey,
+      },
+      server,
+    );
+    const admitted = await sync(keys, log);
+    expect(admitted.alert === null && admitted.members).toContain(invitee.userId);
+    const history = await keys.keyHistory(log.projectId);
+    const change = history.changes.find((c) => c.subjectId === invitee.userId);
+    expect(change).toMatchObject({ kind: "admitted", byServer: true, email: "i@example.org" });
+    expect(history.changes.some((c) => c.kind === "server-signer")).toBe(true);
+
+    // Removing a member of an open project does not rotate, and nothing waits for a rotation.
+    const removal = await keys.removeMember(log.projectId, {
+      userId: invitee.userId,
+      invitationId,
+    });
+    expect(removal.rotation).toBeNull();
+    await log.push(removal.removal);
+    await sync(keys, log);
+    const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;
+    expect((await keys.sealSmall(log.projectId, object, new Uint8Array([1]))).epoch).toBe(1);
+  });
+
+  it("refuses a server-signed admission in an end-to-end encrypted log", async () => {
+    const { keys, log } = await creator();
+    await sync(keys, log);
+    await log.push((await keys.createFirstEpoch(log.projectId)).record);
+    await sync(keys, log);
+    const invitee = person();
+    const invitationId = uuidv7();
+    const invitation = { type: "invitation", invitationId, email: "i@example.org", role: "viewer" };
+    await log.push(await keys.signLogRecord(log.projectId, invitation as never));
+    await log.append(
+      {
+        type: "escrow-admission",
+        userId: invitee.userId,
+        invitationId,
+        x25519: invitee.identity.x25519.publicKey,
+        ed25519: invitee.identity.ed25519.publicKey,
+      },
+      { userId: log.projectId, identity: generateIdentity() },
+    );
+    expect((await sync(keys, log)).alert).toBe("invalid");
+  });
+
   it("signs a manifest record on the head", async () => {
     const { keys, log } = await creator();
     await sync(keys, log);

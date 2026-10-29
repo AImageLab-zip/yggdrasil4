@@ -53,6 +53,28 @@ export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState)
           keys: keysOf(record.x25519, record.ed25519),
         });
         break;
+      case "escrow-admission": {
+        // The server admitted an invitee of an open project (YGG1 1.11).
+        const invitation = invitations.get(record.invitationId);
+        members.add(record.userId);
+        changes.push({
+          ...base,
+          kind: "admitted",
+          byServer: true,
+          subjectId: record.userId,
+          ...(invitation ? { role: invitation.role, email: invitation.email } : {}),
+          keys: keysOf(record.x25519, record.ed25519),
+        });
+        break;
+      }
+      case "escrow-signer":
+        changes.push({
+          ...base,
+          kind: "server-signer",
+          subjectId: null,
+          keys: hex(record.ed25519),
+        });
+        break;
       case "member-key": {
         const invitation = record.invitationId ? invitations.get(record.invitationId) : undefined;
         members.add(record.userId);
@@ -113,7 +135,8 @@ export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState)
 /**
  * The `removal` that still waits for its rotation (specs/ygg1 §12.5, YGG1 1.2; review finding
  * G2-I2), or null: the last removal of a member, or of a processor with full-project access,
- * made while an epoch existed and not followed by an `epoch` record. The server requires the
+ * made while an epoch existed and not followed by an `epoch` record. In an open project (the
+ * log's `escrow` record, YGG1 1.11) a member's removal needs no rotation. The server requires the
  * rotation in the same request, so only a server that dropped the `epoch` record shows one: the
  * removed member or processor still holds the current epoch's key.
  */
@@ -124,7 +147,7 @@ export function pendingRotation(history: readonly KeyChange[], state: LogState):
     if (change.kind === "epoch") {
       epochs += 1;
       pending = null;
-    } else if (epochs > 0 && change.kind === "removed") {
+    } else if (epochs > 0 && change.kind === "removed" && !state.escrow) {
       pending = change;
     } else if (epochs > 0 && change.kind === "processor-removed") {
       const access = change.subjectId ? state.processors.get(change.subjectId)?.access : undefined;

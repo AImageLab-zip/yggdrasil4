@@ -1,5 +1,7 @@
 """Open projects, not end-to-end encrypted (spec §8, specs/ygg1 1.10): the `escrow` record, the
-escrow wrap of every epoch, and wraps the server makes from it."""
+escrow wrap of every epoch, and wraps the server makes from it; since 1.11 the server admits
+their invitees itself, and a member's removal needs no rotation. End-to-end encrypted projects
+keep every guarantee: no escrow signer, no server admission, a rotation on every removal."""
 
 import base64
 import uuid
@@ -13,7 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_members import Keyring, Member, audit_actions, new_email, open_wrap, replay, set_keys
 from test_projects import problem_type
 
-from ygg_api.projects.models import KeyEpoch, KeyWrap
+from ygg_api import jobs
+from ygg_api.projects import escrow as server_escrow
+from ygg_api.projects import log as server_log
+from ygg_api.projects.models import KeyEpoch, KeyWrap, Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import open_key, public_key_of, seal_key
 
@@ -174,11 +179,7 @@ async def test_the_server_wraps_the_key_to_members_of_an_open_project(
     response = await ring.admin.post(f"{ring.url}/epochs", json=partial)
     assert response.status_code == 422 and problem_type(response) == "wrap-recipients"
 
-    # Removing a member still rotates, with the new key escrowed too: without its rotation the
-    # removed member's key would keep verifying signatures of the current epoch (YGG1 §6.5).
-    removal = ring.sign("removal", advance=False, subjectId=str(member.id))
-    response = await ring.admin.post(f"{ring.url}/removals", json={"record": removal})
-    assert response.status_code == 422 and problem_type(response) == "rotation-required"
+    # A removal may still rotate, with the new key escrowed too.
     removal = ring.sign("removal", subjectId=str(member.id))
     del ring.recipients[member.id]
     rotation = await escrowed(ring, key)
@@ -212,3 +213,141 @@ async def test_an_end_to_end_project_needs_the_admins_wrap(
         await db.commit()
     response = await member.http.get(f"{ring.url}/wrap")
     assert response.status_code == 404 and problem_type(response) == "no-wrap"
+
+
+async def run_jobs() -> None:
+    await jobs.app.run_worker_async(wait=False, install_signal_handlers=False, listen_notify=False)
+
+
+async def state_of(ring: Keyring, user_id: uuid.UUID) -> str:
+    members = (await ring.admin.get(f"{ring.url}/members")).json()
+    return str(next(m["state"] for m in members if m["userId"] == str(user_id)))
+
+
+async def name_signer(ring: Keyring) -> bytes:
+    response = await ring.admin.get(f"{ring.url}/escrow-key")
+    signer = base64.b64decode(response.json()["signer"])
+    record = ring.sign("escrow-signer", ed25519=signer)
+    response = await ring.admin.post(f"{ring.url}/escrow-signer", json=record)
+    assert response.status_code == 204, response.text
+    return signer
+
+
+async def test_the_server_admits_invitees_of_an_open_project(
+    new_project: NewProject, sign_in: SignIn, settings: Settings
+) -> None:
+    ring = Keyring(await new_project())
+    key = await make_open(ring)
+    response = await ring.admin.post(f"{ring.url}/epochs", json=await escrowed(ring, key))
+    assert response.status_code == 201, response.text
+
+    # Before the log names the server's signing key, invitees wait for an admin as before.
+    early = await invited(ring, sign_in)
+    await run_jobs()
+    assert await state_of(ring, early.id) == "awaiting_key"
+
+    # Only this server's key may be named, and once.
+    other = ring.sign("escrow-signer", advance=False, ed25519=bytes(32))
+    response = await ring.admin.post(f"{ring.url}/escrow-signer", json=other)
+    assert response.status_code == 422 and problem_type(response) == "escrow-rejected"
+    signer = await name_signer(ring)
+    assert signer == server_escrow.signer_public_key(settings)
+    assert "project.escrow-signer" in await audit_actions(ring.admin, ring.url)
+
+    # Naming it admitted the waiting invitee: a server-signed record, a wrap from the escrow.
+    assert await state_of(ring, early.id) == "active"
+    entries = (await ring.admin.get(f"{ring.url}/log")).json()
+    admission = entries[-1]
+    assert admission["type"] == "escrow-admission"
+    assert admission["signer"] == str(ring.setup.id)
+    state = await replay(early.http, ring.url)
+    assert state.escrow_signer == signer
+    assert state.members[str(early.id)].x25519 == early.identity.x25519
+    wrap = (await early.http.get(f"{ring.url}/wrap")).json()
+    assert open_wrap(ring.setup.id, early.identity, wrap, state)[1].private_key == bytes(
+        ring.epochs[1]
+    )
+    await ring.resync()
+    ring.recipients[early.id] = early.identity.x25519
+    assert "member.key" in await audit_actions(ring.admin, ring.url)
+
+    # An invitee who sets up keys later is admitted by a job; one who has keys, at once.
+    later = await invited(ring, sign_in, role="annotator")
+    assert await state_of(ring, later.id) == "awaiting_key"
+    await run_jobs()
+    assert await state_of(ring, later.id) == "active"
+    await ring.resync()
+    email = new_email()
+    http, _ = await sign_in(email)
+    identity = Identity()
+    await set_keys(http, identity)
+    response, _ = await ring.invite(email, "annotator")
+    assert response.status_code == 201, response.text
+    assert response.json()["state"] == "active"
+    await ring.resync()
+
+    # Never an invitee as admin: an admin's client binds admins.
+    admin = await invited(ring, sign_in, role="admin")
+    await run_jobs()
+    assert await state_of(ring, admin.id) == "awaiting_key"
+
+    # Never a key change: a member who starts over waits for an admin and a safety code.
+    keys = (await later.http.get("/v1/me/keys")).json()
+    fresh = Identity()
+    response = await later.http.post(
+        "/v1/me/keys/start-over",
+        json={
+            "x25519": b64(fresh.x25519),
+            "ed25519": b64(fresh.ed25519),
+            "bundle": b64(b"bundle"),
+            "slots": [{"id": str(uuid.uuid7()), "kind": "device", "wrapped": b64(b"wrapped")}],
+            "previous": keys["updatedAt"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    await run_jobs()
+    assert await state_of(ring, later.id) == "awaiting_key"
+    state = await ring.state()
+    assert state.members[str(later.id)].x25519 == later.identity.x25519
+
+    # In an open project a member's removal needs no rotation (YGG1 1.11).
+    await ring.resync()
+    removal = ring.sign("removal", subjectId=str(early.id))
+    response = await ring.admin.post(f"{ring.url}/removals", json={"record": removal})
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == "removed"
+    assert (await early.http.get(f"{ring.url}/wrap")).status_code == 404
+
+
+async def test_an_end_to_end_project_gets_no_server_admission(
+    new_project: NewProject,
+    sign_in: SignIn,
+    settings: Settings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    ring = Keyring(await new_project())
+    await ring.rotate()
+    signer = server_escrow.signer_public_key(settings)
+    assert signer is not None
+    # No escrow signer without an escrow record: refused by the route and by replay.
+    record = ring.sign("escrow-signer", advance=False, ed25519=signer)
+    response = await ring.admin.post(f"{ring.url}/escrow-signer", json=record)
+    assert response.status_code == 409 and problem_type(response) == "project-not-open"
+    member = await invited(ring, sign_in)
+    await run_jobs()
+    assert await state_of(ring, member.id) == "awaiting_key"
+    async with sessionmaker() as db:
+        project = await db.get_one(Project, ring.setup.id, with_for_update=True)
+        state = await server_log.log_state(db, project.id)
+        assert state is not None and state.escrow is None
+        project.open = True  # Even with the column set, the log has no escrow signer.
+        after = await server_escrow.admit_waiting(db, settings, project, state)
+        assert after is state
+        await db.rollback()
+    assert await state_of(ring, member.id) == "awaiting_key"
+    # A member's removal still rotates.
+    admitted = await ring.admit(member)
+    assert admitted.status_code == 200, admitted.text
+    removal = ring.sign("removal", advance=False, subjectId=str(member.id))
+    response = await ring.admin.post(f"{ring.url}/removals", json={"record": removal})
+    assert response.status_code == 422 and problem_type(response) == "rotation-required"
