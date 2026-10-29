@@ -131,6 +131,8 @@ services:
         YGG_PUBLIC_SIGN_UP: ${YGG_PUBLIC_SIGN_UP:-}
         # The privacy notice's line on idle demo accounts, as the API's setting.
         YGG_DEMO_ACCOUNT_RETENTION_DAYS: ${YGG_DEMO_ACCOUNT_RETENTION_DAYS:-}
+        # The AI model provider the privacy notice names (the LLM assistant's, below).
+        YGG_LLM_PROVIDER_NAME: ${YGG_LLM_PROVIDER_NAME:-}
     environment:
       YGG_APP_URL: ${YGG_APP_URL}
       YGG_S3_URL: ${YGG_S3_URL}

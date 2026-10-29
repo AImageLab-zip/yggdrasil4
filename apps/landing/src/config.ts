@@ -20,6 +20,8 @@
  * - `YGG_DEMO_ACCOUNT_RETENTION_DAYS`: the API's setting of the same name, for the privacy notice.
  *   A number of days (at least 30), idle demo accounts are deleted after it; unset, 0 or empty,
  *   they are kept as other accounts are.
+ * - `YGG_LLM_PROVIDER_NAME`: the AI model provider the API's LLM assistant uses, as the privacy
+ *   notice names it ("Anthropic"). Unset, the notice says AI models may be used without naming one.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
  *   with a "DRAFT, pending review" banner; set, every operator setting is required.
  * - `YGG_PRIVACY_*` (`privacySettings` below): the privacy notice's details from the operator's
@@ -83,6 +85,9 @@ const text = (name: string): string | undefined => process.env[name]?.trim() || 
 
 /** The institution that runs this installation, unset in a build that names none. */
 export const institutionName = text("YGG_INSTITUTION_NAME");
+
+/** The AI model provider the privacy notice names, unset in a build that names none. */
+export const llmProviderName = text("YGG_LLM_PROVIDER_NAME");
 
 /** The operator's name, unset in a build that names no operator. */
 export const operatorName = text("YGG_OPERATOR");

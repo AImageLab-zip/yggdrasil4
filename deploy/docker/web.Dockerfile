@@ -82,6 +82,8 @@ ARG YGG_INSTITUTION_NAME=
 ARG YGG_PUBLIC_SIGN_UP=
 # The privacy notice's line on idle demo accounts (kept in released images, as for the API).
 ARG YGG_DEMO_ACCOUNT_RETENTION_DAYS=
+# The AI model provider the privacy notice names (unset in released images: none named).
+ARG YGG_LLM_PROVIDER_NAME=
 RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="${YGG_SOURCE_URL}" \
     YGG_STATUS_URL="${YGG_STATUS_URL}" YGG_SECURITY_CONTACT="${YGG_SECURITY_CONTACT}" \
     YGG_OPERATOR="${YGG_OPERATOR}" YGG_OPERATOR_ADDRESS="${YGG_OPERATOR_ADDRESS}" \
@@ -89,6 +91,7 @@ RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="
     YGG_TERMS_DATE="${YGG_TERMS_DATE}" YGG_INSTITUTION_NAME="${YGG_INSTITUTION_NAME}" \
     YGG_PUBLIC_SIGN_UP="${YGG_PUBLIC_SIGN_UP}" \
     YGG_DEMO_ACCOUNT_RETENTION_DAYS="${YGG_DEMO_ACCOUNT_RETENTION_DAYS}" \
+    YGG_LLM_PROVIDER_NAME="${YGG_LLM_PROVIDER_NAME}" \
     SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
     pnpm --filter @yggdrasil/landing build \
     && node apps/landing/scripts/csp-hashes.ts apps/landing/dist > apps/landing/csp-script-hashes

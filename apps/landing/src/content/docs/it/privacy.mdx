@@ -7,6 +7,7 @@ import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../../components/OperatorEmail.astro";
 import {
   demoAccountRetentionIt as demoAccountRetention,
+  llmProviderName,
   operatorIt as operator,
   privacyIt as privacy,
   privacyInForceIt as privacyInForce,
@@ -83,6 +84,7 @@ Nessuna decisione che ti riguarda è presa con mezzi automatizzati. Il gestore n
 
 - **Hosting:** il servizio è ospitato su {privacy.hosting}, nell'Unione europea.
 - **Email:** i codici di accesso, gli inviti e le risposte alle richieste sono inviati tramite {privacy.emailProvider}, che vede l'indirizzo del destinatario e il messaggio.
+- **Modelli di IA:** il servizio può usare modelli di intelligenza artificiale per aiutare in alcune attività, come configurare un progetto o tradurne i testi. Ciò che scrivi al suo assistente e il testo su cui lavora vanno al fornitore del modello{llmProviderName ? ` (${llmProviderName})` : ""}, mai immagini, annotazioni o chiavi.
 - **Processori scelti da un progetto:** gli amministratori di un progetto possono registrare servizi di elaborazione, che ricevono le chiavi dei soli dati necessari a ciascuna attività. Agiscono per conto del gestore.
 - **Chiunque possieda un link di esportazione:** gli amministratori di un progetto decidono a chi dare il link di un'esportazione (e il suo codice, se lo proteggono con uno); chiunque lo possieda può scaricare l'archivio fino alla sua scadenza.
 - **Autorità**, quando la legge lo richiede.

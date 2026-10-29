@@ -5,7 +5,13 @@ description: Privacy notice of this Yggdrasil service and of this website.
 
 import { Aside } from "@astrojs/starlight/components";
 import OperatorEmail from "../../components/OperatorEmail.astro";
-import { demoAccountRetention, operator, privacy, privacyInForce } from "../../config.ts";
+import {
+  demoAccountRetention,
+  llmProviderName,
+  operator,
+  privacy,
+  privacyInForce,
+} from "../../config.ts";
 
 {!privacyInForce && (
   <Aside type="caution" title="DRAFT, pending review">
@@ -73,6 +79,7 @@ No decision about you is made by automated means. The operator does not sell dat
 
 - **Hosting:** the service runs on {privacy.hosting}, in the European Union.
 - **Email:** sign-in codes, invitations and replies to requests are sent through {privacy.emailProvider}, which sees the recipient's address and the message.
+- **AI models:** the service may use AI models to help with some tasks, such as setting up a project or translating its texts. What you type to its assistant and the text it works on go to the model's provider{llmProviderName ? ` (${llmProviderName})` : ""}, never images, annotations or keys.
 - **Processors a project chooses:** a project's admins may register processing services, which receive the keys of only the data each job needs. They act for the operator.
 - **Whoever holds an export link:** a project's admins decide whom they give an export's link (and its code, if they protect it with one); anyone holding it can download the archive until it expires.
 - **Authorities**, when the law requires it.
