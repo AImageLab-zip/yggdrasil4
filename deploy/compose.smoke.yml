@@ -35,8 +35,9 @@ services:
     environment:
       PROBE_APP_URL: ${YGG_APP_URL}
       PROBE_EMAIL: ${YGG_SMOKE_PROBE_EMAIL:-client-probe@ygg.localhost}
+    # Caddy, or the outer proxy in front of it (YGG_SMOKE_BEHIND_PROXY=1).
     extra_hosts:
-      - "app.ygg.localhost:${YGG_SMOKE_CADDY_CLIENT_IP:-172.30.38.10}"
+      - "app.ygg.localhost:${YGG_SMOKE_PROBE_TARGET_IP:-${YGG_SMOKE_CADDY_CLIENT_IP:-172.30.38.10}}"
     volumes:
       - ./smoke-client-address.py:/probe/smoke-client-address.py:ro
       - ${YGG_SMOKE_PROBE_CA:-/dev/null}:/probe/root.crt:ro

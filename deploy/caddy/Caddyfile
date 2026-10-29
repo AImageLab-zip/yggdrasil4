@@ -10,8 +10,14 @@
 #   YGG_SITE_URL    optional: the landing site and docs (site.caddy)
 #   YGG_ACME_EMAIL  optional: contact address for the certificate authority
 #   YGG_HTTP_PORT, YGG_HTTPS_PORT  the ports Caddy listens on (80 and 443)
-# The entrypoint (entrypoint.sh) derives YGG_CADDY_ACME, YGG_CADDY_S3, YGG_CADDY_SITE and
-# YGG_CSP_SCRIPT_HASHES from them and from the build.
+#   YGG_TRUSTED_PROXIES  optional: the proxies whose X-Forwarded-For Caddy takes
+#                   (trusted-proxies.caddy)
+#   YGG_BEHIND_PROXY  1 behind another reverse proxy that terminates TLS
+#                   (compose.behind-proxy.yml): every site is plain HTTP on YGG_HTTP_PORT, for
+#                   the same host names
+# The entrypoint (entrypoint.sh) derives YGG_CADDY_ACME, YGG_CADDY_PROXIES, YGG_CADDY_S3,
+# YGG_CADDY_SITE, the site addresses YGG_CADDY_*_ADDRESS and YGG_CSP_SCRIPT_HASHES from them and
+# from the build.
 
 {
 	# No admin API (review unconfirmed item 11): it would let any process in the container
@@ -24,6 +30,7 @@
 	http_port {$YGG_HTTP_PORT:80}
 	https_port {$YGG_HTTPS_PORT:443}
 	{$YGG_CADDY_ACME}
+	{$YGG_CADDY_PROXIES}
 }
 
 # The container's health check (deploy/compose.yml), on the loopback interface only.
@@ -32,6 +39,7 @@ http://127.0.0.1:2080 {
 	respond "ok" 200
 }
 
+# Behind another reverse proxy too: that proxy serves these answers over HTTPS, so HSTS stays.
 (security_headers) {
 	header {
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
@@ -46,12 +54,19 @@ http://127.0.0.1:2080 {
 	}
 }
 
-# The web app and the API. Caddy trusts no proxy in front of it (no `trusted_proxies`): it sets
-# X-Forwarded-For to the address it received, replacing any the client sent, and the API trusts
-# that header only from the proxy network (YGG_FORWARDED_ALLOW_IPS). Behind a load balancer, add
-# its addresses with the global `servers { trusted_proxies static … }` option, or every client
-# counts as the balancer in the rate limits.
-{$YGG_APP_URL} {
+# The API, with X-Forwarded-For set to one address: the client's ({client_ip}). That is the address
+# Caddy received, replacing any the client sent, unless it came from one of YGG_TRUSTED_PROXIES
+# (trusted-proxies.caddy), whose own X-Forwarded-For then names the client. The API trusts the
+# header only from the proxy network (YGG_FORWARDED_ALLOW_IPS), so it must hold one address:
+# Caddy's default would append the trusted proxy's to the list, and the API would take that one.
+(api) {
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+# The web app and the API.
+{$YGG_CADDY_APP_ADDRESS} {
 	import security_headers
 	# The app's scripts carry Subresource Integrity hashes; the one inline script is the import
 	# map that lists them (apps/web/scripts/sri.ts), allowed by its hash. Workers and codecs
@@ -62,7 +77,7 @@ http://127.0.0.1:2080 {
 	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' {$YGG_CSP_SCRIPT_HASHES}; worker-src 'self'; connect-src 'self' {$YGG_S3_URL}; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 	handle /v1/* {
-		reverse_proxy api:8000
+		import api
 	}
 
 	# Export links: the API checks the token, the expiry and revocation, then redirects
@@ -70,7 +85,7 @@ http://127.0.0.1:2080 {
 	# (no `log` directive) and the API's access log redacts it. An operator who adds a `log`
 	# here should filter the URI, e.g. `format filter { request>uri regexp ^/x/[^/]+ /x/redacted }`.
 	handle /x/* {
-		reverse_proxy api:8000
+		import api
 	}
 
 	# The landing build's security.txt (spec §16), here too.

@@ -12,7 +12,7 @@ Yggdrasil gira su una macchina con Docker Compose. Ogni installazione appartiene
 
 - **Una macchina** (x86-64 o ARM a 64 bit: le immagini sono compilate per `linux/amd64` e `linux/arm64`) con Docker Engine e il plugin Compose. Minimo indicativo: 4 vCPU, 8 GB di RAM, più il disco per i dati cifrati.
 - **Due nomi host** che puntano a essa, tre con il sito di presentazione: l'app web (per esempio `ygg.example.org`), l'endpoint di storage verso cui caricano i browser, su un dominio a sé (`ygg-data.example.net`), e facoltativamente il sito di presentazione e la documentazione. Le passkey richiedono HTTPS su un nome host reale.
-- **Le porte 80 e 443** raggiungibili da internet, così Caddy può ottenere i certificati da Let's Encrypt.
+- **Le porte 80 e 443** raggiungibili da internet, così Caddy può ottenere i certificati da Let's Encrypt. Se sulla macchina un altro reverse proxy le occupa già, Yggdrasil può stare [dietro di esso](#dietro-un-reverse-proxy-esistente).
 - **Un server SMTP** che invii dal tuo dominio. I codici di accesso, gli inviti e le risposte alle richieste di progetto viaggiano per email.
 
 I nomi `example.org` in questa pagina sono segnaposto: usa i tuoi.
@@ -46,7 +46,7 @@ I limiti di accesso contano le richieste per client: un indirizzo IPv4, o l'inte
 
   Oppure disattiva il proxy userland (`"userland-proxy": false` in `/etc/docker/daemon.json`, poi riavvia Docker). I client IPv6 allora non possono raggiungere affatto una rete solo IPv4, quindi pubblica un record `AAAA` solo con l'overlay.
 - **Le connessioni dall'host stesso**, o da container attraverso l'indirizzo dell'host, arrivano sempre come il gateway.
-- **Dietro un load balancer o un altro proxy**, Caddy vede solo il balancer. Caddy non si fida di alcun `X-Forwarded-For` che riceve; aggiungi gli indirizzi del balancer all'opzione globale `servers { trusted_proxies static … }` di `deploy/caddy/Caddyfile`, e assicurati che il balancer sostituisca l'header invece di inoltrare quello del client.
+- **Dietro un load balancer o un altro proxy**, Caddy vede solo il balancer. Caddy non si fida di alcun `X-Forwarded-For` che riceve, se non arriva da `YGG_TRUSTED_PROXIES` in `deploy/.env`: impostalo agli indirizzi del balancer (o a intervalli, separati da spazi o virgole), e assicurati che il balancer aggiunga all'header l'indirizzo che ha ricevuto invece di inoltrare quello del client. Un reverse proxy sulla stessa macchina è descritto in [Dietro un reverse proxy esistente](#dietro-un-reverse-proxy-esistente).
 
 Per verificare, accedi e apri **Dispositivi**: la rete della tua sessione dovrebbe essere la tua, non la rete del proxy (`172.30.36.0/24` a meno che `YGG_PROXY_SUBNET` non dica altro). I client dietro uno stesso NAT condividono un indirizzo qualunque cosa tu faccia; per questo le richieste di codici via email sono limitate anche per indirizzo e per rete, con un tetto più alto per indirizzo, così una rete non può esaurire il limite di un'altra.
 
@@ -180,6 +180,61 @@ docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --w
 ```
 
 Usa le stesse due opzioni `-f` per ogni comando `docker compose` successivo. Differenze riscontrate tra i servizi: SeaweedFS e RustFS verificano il checksum di ogni caricamento ma lo omettono dagli elenchi delle parti di un caricamento multipart, quindi lì l'API si affida a quella verifica; SeaweedFS elenca due volte una parte caricata due volte, e l'API tiene la più recente.
+
+## Dietro un reverse proxy esistente
+
+Se sulla macchina gira già un reverse proxy che occupa le porte 80 e 443 per altri siti, per esempio un container Caddy, quel proxy può terminare TLS anche per i nomi host di Yggdrasil e passarne le richieste al Caddy di Yggdrasil. Con `deploy/compose.behind-proxy.yml` il Caddy di Yggdrasil non pubblica porte: entra nella rete Docker del proxy esterno con un nome fisso e lì serve l'app web e l'API, l'host di storage e il sito di presentazione in HTTP semplice, per gli stessi nomi host. Gli header di sicurezza e la Content Security Policy restano come sono, HSTS incluso, perché i browser li ricevono attraverso l'HTTPS del proxy esterno. Gli altri siti del proxy esterno non vengono toccati.
+
+1. **La rete.** Il proxy esterno deve girare in un container su una rete Docker definita dall'utente (qui `edge`; `docker network create edge` e collega il proxy, se non ne ha una). Trova il suo indirizzo su quella rete con `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <container del proxy>`. Il Caddy di Yggdrasil accetta `X-Forwarded-For` solo da quell'indirizzo, quindi dai al proxy un indirizzo fisso (`ipv4_address` nel suo file compose), oppure fidati della subnet della rete se nessun altro container su di essa è meno affidabile del proxy: ogni container di cui ti fidi può dire a Yggdrasil da quale client arriva una richiesta.
+2. **`deploy/.env`.** Lascia gli URL `https://` come sono, e aggiungi:
+
+   ```bash
+   YGG_EDGE_NETWORK=edge               # la rete del proxy esterno (predefinita edge)
+   YGG_EDGE_ALIAS=yggdrasil            # il nome del Caddy di Yggdrasil su di essa (predefinito yggdrasil)
+   YGG_TRUSTED_PROXIES=172.18.0.2      # l'indirizzo del proxy esterno su di essa, o la subnet
+   ```
+
+   Caddy ascolta sulla porta `YGG_HTTP_PORT` (80) di quella rete; `YGG_HTTPS_PORT`, `YGG_BIND_ADDRESS` e `YGG_ACME_EMAIL` non servono più, perché i certificati li ottiene il proxy esterno.
+3. **Il proxy esterno.** Aggiungi un blocco per ogni nome host, ciascuno dei quali passa tutto a Yggdrasil. Per un proxy Caddy:
+
+   ```caddy
+   (yggdrasil) {
+   	header {
+   		-Server
+   		-Via
+   	}
+   	reverse_proxy yggdrasil:80
+   }
+
+   ygg.example.org {
+   	import yggdrasil
+   }
+
+   ygg-data.example.net {
+   	import yggdrasil
+   }
+
+   www.ygg.example.org {
+   	import yggdrasil
+   }
+   ```
+
+   Il terzo blocco è il sito di presentazione (`YGG_SITE_URL`); omettilo se non ne servi uno. Il `reverse_proxy` di Caddy inoltra l'header `Host` invariato, che serve all'host di storage (gli URL prefirmati sono firmati per esso), e imposta da sé `X-Forwarded-For`: da un client di cui non si fida, cioè ogni client a meno che la sua configurazione non abbia `trusted_proxies`, sostituisce ciò che il client ha inviato con l'indirizzo che ha ricevuto. Il Caddy di Yggdrasil legge l'header da destra e si ferma al primo indirizzo che non è un proxy fidato, quindi va bene anche un proxy che aggiunge l'indirizzo ricevuto (`$proxy_add_x_forwarded_for` di nginx, `option forwardfor` di HAProxy); non va bene uno che inoltra invariato l'header del client. Se il proxy esterno sta a sua volta dietro una CDN o un load balancer di cui si fida, aggiungi anche quegli indirizzi a `YGG_TRUSTED_PROXIES`, altrimenti ogni client risulta essere la CDN. Le righe `header` tolgono l'header `Via` che aggiunge il proxy esterno ed eventuali header `Server`, come fa il Caddy di Yggdrasil. I caricamenti verso l'host di storage arrivano a 64 MiB per richiesta: un proxy con un limite sul corpo delle richieste (`client_max_body_size` di nginx) deve consentirli; Caddy non ne ha.
+4. **Avvia Yggdrasil**, con il file di override in ogni comando `docker compose` (e `-f deploy/compose.external-s3.yml` o gli altri, secondo lo storage):
+
+   ```bash
+   docker compose -f deploy/compose.yml -f deploy/compose.behind-proxy.yml up -d --wait
+   ```
+
+5. **Ricarica il proxy esterno** senza interrompere gli altri siti:
+
+   ```bash
+   docker exec <container del proxy> caddy reload --config /etc/caddy/Caddyfile
+   ```
+
+   Caddy applica la nuova configurazione senza chiudere le connessioni, e tiene la vecchia se la nuova contiene un errore. Poi ottiene i certificati per i nuovi nomi, che devono quindi puntare già alla macchina (vedi [DNS](#2-dns)). Se il Caddyfile è montato nel container come singolo file (bind mount), modificalo sul posto: un editor che salva scrivendo un nuovo file e rinominandolo sopra il vecchio (come fanno `sed -i` e molti editor) lascia il container a leggere il vecchio file, perché il mount segue il file originale. Scrivilo con `cat nuovo-Caddyfile > Caddyfile`, oppure monta la directory invece del file.
+
+Per verificare, accedi e apri **Dispositivi**: la rete della tua sessione deve essere la tua, non quella del proxy esterno.
 
 ## Backup
 
