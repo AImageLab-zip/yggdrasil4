@@ -279,9 +279,13 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     await expectFrame(page, series.cine, 6);
     await page.keyboard.press("ArrowLeft");
     await expectFrame(page, series.cine, 5);
-    await page.locator('[data-guide="video-play"]').click();
+    const play = page.locator('[data-guide="video-play"]');
+    await play.click();
     await expect.poll(() => viewerHook(page, series.cine).index()).toBeGreaterThan(8);
-    await page.locator('[data-guide="video-play"]').click();
+    // The loop stops on its last frame. Pausing with the button would race with that end: once
+    // the loop has stopped, the button starts it over, and it moves on from the frame set below.
+    await expect(play).toHaveAccessibleName("Play");
+    await expectFrame(page, series.cine, 19);
     await viewerHook(page, series.cine).setIndex(5);
     await expectFrame(page, series.cine, 5);
     await expectNoViolations(page);

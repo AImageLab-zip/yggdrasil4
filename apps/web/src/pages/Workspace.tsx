@@ -478,7 +478,7 @@ function TopBar({
       <Link
         to="/projects/$projectId"
         params={{ projectId: project.id }}
-        className="min-w-0 shrink truncate rounded-control text-sm font-semibold outline-none hover:underline focus-visible:focus-ring"
+        className="min-w-6 shrink truncate rounded-control text-sm leading-6 font-semibold outline-none hover:underline focus-visible:focus-ring"
         data-guide="workspace-project"
       >
         {project.title}
@@ -515,7 +515,7 @@ function TopBar({
           data-guide="workspace-progress"
         />
       )}
-      <GuideOffer />
+      <GuideOffer compact />
       <HelpButton me={me.data} compact guide="workspace-help" />
       <AccountMenu compact />
     </>

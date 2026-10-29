@@ -255,21 +255,31 @@ export function GuideButton() {
 
 /**
  * The offer of the page's first-run tour, or of the "what's new" tour after an upgrade: shown
- * once, in the header, until it is taken or declined.
+ * once, in the header, until it is taken or declined. `compact` (the workspace's top bar, which
+ * has no pixel to spare) shows the buttons only: "New here?" for assistive technology, "What's new"
+ * on the button.
  */
-export function GuideOffer() {
+export function GuideOffer({ compact = false }: { compact?: boolean }) {
   const intl = useIntl();
   const { offer, takeOffer, dismissOffer } = useGuideApi();
   if (!offer) return null;
   const whatsNew = offer === "whats-new";
   return (
     <div className="flex shrink-0 items-center gap-1 text-sm" data-guide="guide-offer">
-      <span className="text-fg-muted max-md:sr-only">
-        <FormattedMessage {...(whatsNew ? guideMessages.whatsNew : guideMessages.firstRun)} />
-      </span>
+      {!(compact && whatsNew) && (
+        <span className={compact ? "sr-only" : "text-fg-muted max-md:sr-only"}>
+          <FormattedMessage {...(whatsNew ? guideMessages.whatsNew : guideMessages.firstRun)} />
+        </span>
+      )}
       <Button variant="secondary" onPress={takeOffer} data-guide="guide-offer-take">
         <Sparkles aria-hidden />
-        <FormattedMessage {...(whatsNew ? guideMessages.show : guideMessages.take)} />
+        <FormattedMessage
+          {...(whatsNew
+            ? compact
+              ? guideMessages.whatsNew
+              : guideMessages.show
+            : guideMessages.take)}
+        />
       </Button>
       <IconButton
         icon={X}

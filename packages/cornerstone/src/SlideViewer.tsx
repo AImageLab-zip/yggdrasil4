@@ -790,7 +790,10 @@ const noReadout = () => NO_READOUT;
 function Note({ children, alert = false }: { children: string; alert?: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
-      <p role={alert ? "alert" : "status"} className="max-w-sm text-sm text-fg-muted">
+      <p
+        role={alert ? "alert" : "status"}
+        className="max-w-sm rounded-control bg-surface px-3 py-2 text-sm text-fg-muted"
+      >
         {children}
       </p>
     </div>
