@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
 import { Button, GuideHighlight, type GuideStep, IconButton } from "@yggdrasil/ui";
+import { CROWDED_QUERY, useMediaQuery } from "@yggdrasil/viewer-shell";
 import { CircleHelp, Sparkles, X } from "lucide-react";
 import {
   createContext,
@@ -257,13 +258,19 @@ export function GuideButton() {
  * The offer of the page's first-run tour, or of the "what's new" tour after an upgrade: shown
  * once, in the header, until it is taken or declined. `compact` (the workspace's top bar, which
  * has no pixel to spare) shows the buttons only: "New here?" for assistive technology, "What's new"
- * on the button.
+ * on the button; below 1440px the button is an icon, named (and its tooltip) by its words.
  */
 export function GuideOffer({ compact = false }: { compact?: boolean }) {
   const intl = useIntl();
   const { offer, takeOffer, dismissOffer } = useGuideApi();
+  const crowded = useMediaQuery(CROWDED_QUERY);
   if (!offer) return null;
   const whatsNew = offer === "whats-new";
+  const take = whatsNew
+    ? compact
+      ? guideMessages.whatsNew
+      : guideMessages.show
+    : guideMessages.take;
   return (
     <div className="flex shrink-0 items-center gap-1 text-sm" data-guide="guide-offer">
       {!(compact && whatsNew) && (
@@ -271,16 +278,20 @@ export function GuideOffer({ compact = false }: { compact?: boolean }) {
           <FormattedMessage {...(whatsNew ? guideMessages.whatsNew : guideMessages.firstRun)} />
         </span>
       )}
-      <Button variant="secondary" onPress={takeOffer} data-guide="guide-offer-take">
-        <Sparkles aria-hidden />
-        <FormattedMessage
-          {...(whatsNew
-            ? compact
-              ? guideMessages.whatsNew
-              : guideMessages.show
-            : guideMessages.take)}
+      {compact && crowded ? (
+        <IconButton
+          icon={Sparkles}
+          variant="secondary"
+          label={intl.formatMessage(take)}
+          onPress={takeOffer}
+          data-guide="guide-offer-take"
         />
-      </Button>
+      ) : (
+        <Button variant="secondary" onPress={takeOffer} data-guide="guide-offer-take">
+          <Sparkles aria-hidden />
+          <FormattedMessage {...take} />
+        </Button>
+      )}
       <IconButton
         icon={X}
         label={intl.formatMessage(guideMessages.dismiss)}

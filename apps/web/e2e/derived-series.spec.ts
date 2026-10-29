@@ -6,7 +6,8 @@
  *   picture modality entry;
  * - uploading a CT starts its job; the processor writes a new picture series next to the CT;
  * - the workspace lists it with its "Derived" mark, opens it in the picture viewer, and names its
- *   source and processor (from the signed metadata) with a link to the CT;
+ *   source and processor (from the signed metadata) with a link to the CT: in the top bar from
+ *   1440px, in a popover below (the pseudonym keeps its room);
  * - the workspace's chain pass marks it chained (no on-upload processor reads pictures here).
  */
 import { spawnSync } from "node:child_process";
@@ -79,6 +80,45 @@ async function expandAll(page: Page) {
   for (const kind of ["patient", "study"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
     while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
+  }
+}
+
+/**
+ * The top bar's pseudonym and provenance are whole and inside the bar (not truncated, not pushed
+ * out of its middle), and the project link keeps its 24px. On a phone the middle scrolls: the
+ * provenance's button comes into view with focus.
+ */
+async function expectRoomInTopBar(page: Page, phone = false) {
+  const patient = page.locator('[data-guide="workspace-patient"]');
+  await expect(patient).toHaveText("DER-001");
+  const room = await patient.evaluate((element) => {
+    const bar = (element.parentElement as HTMLElement).getBoundingClientRect();
+    const inside = (selector: string) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return box !== undefined && box.left >= bar.left - 0.5 && box.right <= bar.right + 0.5;
+    };
+    return {
+      truncated: element.scrollWidth > element.clientWidth,
+      patient: inside('[data-guide="workspace-patient"]'),
+      derived: inside('[data-guide="workspace-derived"]'),
+      project:
+        document.querySelector('[data-guide="workspace-project"]')?.getBoundingClientRect().width ??
+        0,
+    };
+  });
+  expect(room).toEqual({
+    truncated: false,
+    patient: true,
+    derived: !phone,
+    project: expect.any(Number),
+  });
+  expect(room.project).toBeGreaterThanOrEqual(24);
+  if (phone) {
+    const trigger = page.locator('[data-guide="workspace-derived"] button');
+    await page.locator('[data-guide="workspace-project"]').focus();
+    await page.keyboard.press("Tab");
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport({ ratio: 1 });
   }
 }
 
@@ -194,15 +234,28 @@ test("derived series: a processor writes a picture series next to a CT", async (
       "Derived from PHANTOM by Volume projection",
     );
     await derived.click();
-    await expect(page.locator('[data-guide="workspace-derived"]')).toContainText(
-      "Derived from PHANTOM by Volume projection",
-    );
     await expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute(
       "data-state",
       "ready",
       { timeout: 30_000 },
     );
-    await expectNoViolations(page);
+    // From 1440px the top bar has room for the provenance in words, next to the pseudonym.
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await expect(page.locator('[data-guide="workspace-derived"]')).toHaveText(
+      "Derived from PHANTOM by Volume projectionOpen the source",
+    );
+    await expectRoomInTopBar(page);
+    // Below, the provenance yields first: a "Derived" button, named by it, opens it in a popover.
+    for (const [width, height] of [
+      [1280, 720],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('[data-guide="workspace-derived"]')).toHaveText("Derived");
+      await expectRoomInTopBar(page, width < 768);
+      await expectNoViolations(page);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     // The chain pass of this workspace marks it chained: nothing here runs on pictures.
     const { api } = project.admin.session;
@@ -218,6 +271,11 @@ test("derived series: a processor writes a picture series next to a CT", async (
       )
       .toBe(0);
 
+    await page.getByRole("button", { name: "Derived from PHANTOM by Volume projection" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Derived from PHANTOM by Volume projection" }),
+    ).toBeVisible();
+    await expectNoViolations(page);
     await page.locator('[data-guide="workspace-derived-source"]').click();
     await expect(page.locator('[data-guide="workspace-derived"]')).toHaveCount(0);
   });

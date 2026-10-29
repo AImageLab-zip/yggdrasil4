@@ -243,6 +243,21 @@ type SheetId = "worklist" | "tasks";
 /** The viewer pop-out window's width in CSS pixels (the browser may cap it). */
 const VIEWER_POP_OUT_WIDTH = 640;
 
+/**
+ * Scrolls a control that takes focus wholly into view in a scrolling bar: browsers leave a partly
+ * shown one where it is. A ref callback (with its cleanup).
+ */
+function revealFocused(element: HTMLElement | null) {
+  if (!element) return;
+  const reveal = (event: FocusEvent) => {
+    if (event.target instanceof Element) {
+      event.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  };
+  element.addEventListener("focusin", reveal);
+  return () => element.removeEventListener("focusin", reveal);
+}
+
 export function WorkspaceShell({
   header,
   notice,
@@ -374,7 +389,11 @@ export function WorkspaceShell({
               data-guide="toggle-worklist"
             />
           )}
-          <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden px-1">
+          {/* What does not fit scrolls (a phone): a swipe brings a control into view, focus too. */}
+          <div
+            ref={revealFocused}
+            className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:thin] max-md:[scrollbar-width:none]"
+          >
             {header}
           </div>
           {annotate &&

@@ -6,6 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Button, Popover, PopoverTrigger } from "@yggdrasil/ui";
 import { GitBranch } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { ProjectIndex, SeriesEntry } from "../data/projectIndex.ts";
@@ -75,48 +76,69 @@ export function DerivedBadge({
   );
 }
 
-/** The open series' provenance in the workspace, linking to its source when the index has it. */
+/**
+ * The open series' provenance in the workspace, linking to its source when the index has it.
+ * `collapsed` (a crowded top bar) shows a "Derived" button, named by the provenance, that opens
+ * it in a popover.
+ */
 export function DerivedFrom({
   projectId,
   index,
   entry,
   visitor = false,
+  collapsed = false,
 }: {
   projectId: string;
   index: ProjectIndex;
   entry: SeriesEntry;
   /** A visitor of a demo project, which lists no processors. */
   visitor?: boolean;
+  collapsed?: boolean;
 }) {
   const processorName = useDerivedNames(projectId, !visitor);
   const intl = useIntl();
   const from = entry.meta.derivedFrom;
   if (!from) return null;
   const source = index.series.get(from.series);
-  const processor = processorName(from.processor);
+  const text = intl.formatMessage(derivedMessage, {
+    source: source ? seriesName(source) : intl.formatMessage(messages.unavailable),
+    processor: processorName(from.processor),
+  });
+  const link = source && (
+    <Link
+      to="/projects/$projectId/workspace"
+      params={{ projectId }}
+      search={{ item: source.id }}
+      className="shrink-0 rounded-control leading-6 underline outline-none focus-visible:focus-ring"
+      data-guide="workspace-derived-source"
+    >
+      <FormattedMessage {...messages.open} />
+    </Link>
+  );
+  if (collapsed) {
+    return (
+      <span className="flex shrink-0" data-guide="workspace-derived">
+        <PopoverTrigger>
+          <Button variant="ghost" aria-label={text}>
+            <GitBranch aria-hidden />
+            <FormattedMessage {...messages.badge} />
+          </Button>
+          <Popover aria-label={text} placement="bottom start">
+            <p className="text-sm">{text}</p>
+            {link && <span className="text-sm">{link}</span>}
+          </Popover>
+        </PopoverTrigger>
+      </span>
+    );
+  }
   return (
     <span
       className="flex min-w-0 items-center gap-1 truncate text-xs text-fg-muted"
       data-guide="workspace-derived"
     >
       <GitBranch aria-hidden className="size-3 shrink-0" />
-      <span className="truncate">
-        {intl.formatMessage(derivedMessage, {
-          source: source ? seriesName(source) : intl.formatMessage(messages.unavailable),
-          processor,
-        })}
-      </span>
-      {source && (
-        <Link
-          to="/projects/$projectId/workspace"
-          params={{ projectId }}
-          search={{ item: source.id }}
-          className="shrink-0 rounded-control underline outline-none focus-visible:focus-ring"
-          data-guide="workspace-derived-source"
-        >
-          <FormattedMessage {...messages.open} />
-        </Link>
-      )}
+      <span className="truncate">{text}</span>
+      {link}
     </span>
   );
 }

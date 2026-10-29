@@ -53,7 +53,7 @@ export {
   useLabelmapLayer,
 } from "./labelmaps.ts";
 export { measurementText, quantityText } from "./measurements.ts";
-export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
+export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";
 export { canPopOut, closePopOut, usePopOutWindow } from "./popout.tsx";
 export {
   type DrawingTool,

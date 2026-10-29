@@ -13,6 +13,7 @@ import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { EmptyState, ProgressBar } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
+  CROWDED_QUERY,
   closePopOut,
   type HangingSeries,
   HangingView,
@@ -22,6 +23,7 @@ import {
   SignalLayerContext,
   TimelineLayerContext,
   UndoStack,
+  useMediaQuery,
   type VideoLayer,
   VideoLayerContext,
   ViewerSlot,
@@ -473,6 +475,9 @@ function TopBar({
   const intl = useIntl();
   const me = useQuery(meQuery);
   const { done, total } = index ? progress(index) : { done: 0, total: 0 };
+  // Below 1440px the provenance of a derived series yields its words first (to a popover), so the
+  // project, the pseudonym and every control keep their room.
+  const crowded = useMediaQuery(CROWDED_QUERY);
   return (
     <>
       <Link
@@ -484,7 +489,11 @@ function TopBar({
         {project.title}
       </Link>
       {located.patient && (
-        <span className="min-w-0 truncate font-mono text-sm" data-guide="workspace-patient">
+        <span
+          className="max-w-48 shrink-0 truncate font-mono text-sm"
+          title={located.patient.meta.pseudonym}
+          data-guide="workspace-patient"
+        >
           {located.patient.meta.pseudonym}
         </span>
       )}
@@ -494,6 +503,7 @@ function TopBar({
           index={index}
           entry={located.series}
           visitor={isVisitor(project)}
+          collapsed={crowded}
         />
       )}
       <span className="contents max-lg:hidden">
@@ -511,7 +521,7 @@ function TopBar({
           value={done}
           maxValue={Math.max(total, 1)}
           valueLabel={intl.formatMessage(progressValue, { done, total })}
-          className="w-48 shrink-0 whitespace-nowrap max-md:hidden"
+          className="w-48 shrink-0 whitespace-nowrap max-[90rem]:w-32 max-md:hidden"
           data-guide="workspace-progress"
         />
       )}

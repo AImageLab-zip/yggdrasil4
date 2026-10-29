@@ -330,9 +330,16 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   await test.step("play from the start, then pause", async () => {
     // The previous step ended on the first frame.
     await expectFrame(page, 0);
-    await page.locator('[data-guide="video-play"]').click();
-    await expect.poll(async () => (await frameShown(page)).index).toBeGreaterThan(5);
-    await page.locator('[data-guide="video-play"]').click();
+    const play = page.locator('[data-guide="video-play"]');
+    await play.click();
+    await expect(play).toHaveAccessibleName("Pause");
+    // Pause well before the 3 s video ends: once it has stopped on its last frame, the press would
+    // start it over. Polling at its default backoff (up to 1 s apart) could be that late.
+    await expect
+      .poll(async () => (await frameShown(page)).index, { intervals: [50] })
+      .toBeGreaterThan(5);
+    await play.click();
+    await expect(play).toHaveAccessibleName("Play");
     const paused = (await frameShown(page)).index;
     await page.waitForTimeout(500);
     expect((await frameShown(page)).index).toBe(paused);

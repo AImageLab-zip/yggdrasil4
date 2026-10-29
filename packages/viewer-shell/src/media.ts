@@ -9,6 +9,12 @@ export const COMPACT_QUERY = "(max-width: 47.99rem)";
  */
 export const NARROW_QUERY = "(max-width: 63.99rem)";
 
+/**
+ * Below 1440px: the workspace's top bar has no room for words that a control can do without,
+ * so the guide offer shows icons and a derived series' provenance opens from a button.
+ */
+export const CROWDED_QUERY = "(max-width: 89.99rem)";
+
 /** Whether a media query matches now (false where `matchMedia` does not exist). */
 export function matchesNow(query: string): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
