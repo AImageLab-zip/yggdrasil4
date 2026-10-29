@@ -13399,7 +13399,7 @@ return errors === 0;
 validate390.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v75 = validate395;
-const schema148 = {"title":"SignedRecord","description":"Exact bytes of a signed record (encoding in specs/ygg1) with the signer's Ed25519 signature over them.","type":"object","required":["record","signature","signer"],"properties":{"record":{"$ref":"#/$defs/base64"},"signature":{"$ref":"#/$defs/base64"},"signer":{"description":"User ID of the signing admin.","$ref":"#/$defs/uuid"}},"additionalProperties":false};
+const schema148 = {"title":"SignedRecord","description":"Exact bytes of a signed record (encoding in specs/ygg1) with the signer's Ed25519 signature over them.","type":"object","required":["record","signature","signer"],"properties":{"record":{"$ref":"#/$defs/base64"},"signature":{"$ref":"#/$defs/base64"},"signer":{"description":"User ID of the signing admin; since 1.48.0, the project ID for a record the server signs (`escrow-admission`, specs/ygg1 1.11).","$ref":"#/$defs/uuid"}},"additionalProperties":false};
 
 function validate395(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;

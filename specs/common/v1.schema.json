@@ -387,7 +387,10 @@
       "properties": {
         "record": { "$ref": "#/$defs/base64" },
         "signature": { "$ref": "#/$defs/base64" },
-        "signer": { "description": "User ID of the signing admin.", "$ref": "#/$defs/uuid" }
+        "signer": {
+          "description": "User ID of the signing admin; since 1.48.0, the project ID for a record the server signs (`escrow-admission`, specs/ygg1 1.11).",
+          "$ref": "#/$defs/uuid"
+        }
       },
       "additionalProperties": false
     }

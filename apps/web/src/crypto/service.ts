@@ -628,11 +628,15 @@ function cursorOf(trust: ProjectTrust | undefined): number {
 
 /**
  * Whether a stored state has what replay keeps since YGG1 1.3 (former members for the ID
- * namespace, removal epochs for outputs, §14.1): a state kept before is replayed again from
- * `seq` 1.
+ * namespace, removal epochs for outputs, §14.1) and since 1.11 (the escrow signer): a state kept
+ * before is replayed again from `seq` 1.
  */
 function current(state: LogState): boolean {
-  return state.formerMembers instanceof Map && state.retiredKeys instanceof Map;
+  return (
+    state.formerMembers instanceof Map &&
+    state.retiredKeys instanceof Map &&
+    state.escrowSigner !== undefined
+  );
 }
 
 function statusOf({ state, alert }: ProjectTrust): LogStatus {
@@ -1741,6 +1745,7 @@ export function createKeyService() {
         epoch: visit.epoch,
         manifest: visit.manifest,
         escrow: visit.escrow,
+        escrowSigner: null,
       };
       const previous = projects.get(projectId);
       if (previous) wipeProject(previous);

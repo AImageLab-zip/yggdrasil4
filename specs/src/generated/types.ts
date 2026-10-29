@@ -758,7 +758,7 @@ export interface SignedRecord {
   record: Base64;
   signature: Base64;
   /**
-   * User ID of the signing admin.
+   * User ID of the signing admin; since 1.48.0, the project ID for a record the server signs (`escrow-admission`, specs/ygg1 1.11).
    */
   signer: Uuid;
 }

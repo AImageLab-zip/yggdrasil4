@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 import pytest
+from nacl.signing import SigningKey
 from ygg1_vectors import load
 
 from yggdrasil_processor import crypto
@@ -191,6 +192,7 @@ def _summary(state: crypto.LogState) -> dict[str, Any]:
             else None
         ),
         "escrow": state.escrow.hex() if state.escrow else None,
+        "escrowSigner": state.escrow_signer.hex() if state.escrow_signer else None,
     }
 
 
@@ -237,6 +239,11 @@ def test_open_project_log_replays_to_state() -> None:
     state = crypto.replay_log(project, entries)
     assert _summary(state) == ESCROW["state"]
     assert state.escrow == bytes.fromhex(ESCROW["escrowKey"])
+    # YGG1 1.11: the server's escrow signer admitted bob; carol's invitation still waits.
+    assert state.escrow_signer == bytes.fromhex(ESCROW["escrowSigner"])
+    admitted = [e for e in ESCROW["entries"] if e["fields"]["type"] == "escrow-admission"]
+    assert [e["fields"]["signer"] for e in admitted] == [project]
+    assert admitted[0]["fields"]["userId"] in state.members
     stepped = crypto.replay_log(project, entries[:1])
     for entry in entries[1:]:
         stepped = crypto.replay_log(project, [entry], state=stepped)
@@ -251,6 +258,17 @@ def test_open_project_log_negative(n: dict[str, Any]) -> None:
     extra = [(bytes.fromhex(e["record"]), bytes.fromhex(e["signature"])) for e in n["extra"]]
     run = lambda: crypto.replay_log(ESCROW["projectId"], entries[: n["prefix"]] + extra)  # noqa: E731
     assert error_code(run) == n["error"]
+
+
+def test_sign_record_round_trips() -> None:
+    """``sign_record`` signs a record's canonical bytes, as the server signs an admission."""
+    seed = bytes(range(32))
+    entry = ESCROW["entries"][-1]
+    record = crypto.decode_record(bytes.fromhex(entry["record"]))
+    data, signature = crypto.sign_record(seed, record)
+    assert data.hex() == entry["record"]
+    public = bytes(SigningKey(seed).verify_key)
+    assert crypto.verify_record(data, signature, public) == record
 
 
 def test_log_needs_a_genesis_of_this_project() -> None:

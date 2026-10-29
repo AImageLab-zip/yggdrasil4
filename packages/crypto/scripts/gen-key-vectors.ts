@@ -309,14 +309,20 @@ const log: Entry[] = [];
 async function record(
   signer: Person,
   body: RecordBody,
-  options: { seq?: number; previous?: Uint8Array; key?: Uint8Array; projectId?: string } = {},
+  options: {
+    seq?: number;
+    previous?: Uint8Array;
+    key?: Uint8Array;
+    projectId?: string;
+    signerId?: string;
+  } = {},
 ): Promise<Entry> {
   const last = log.at(-1);
   const fields = {
     projectId: options.projectId ?? logProject,
     seq: options.seq ?? log.length + 1,
     previous: options.previous ?? last?.hash ?? new Uint8Array(32),
-    signer: people[signer].id,
+    signer: options.signerId ?? people[signer].id,
     ...body,
   } as LogRecord;
   const signed = signRecord(options.key ?? people[signer].keys.ed25519.privateKey, fields);
@@ -768,6 +774,7 @@ function summary(s: LogState) {
     epoch: s.epoch,
     manifest: s.manifest,
     escrow: s.escrow,
+    escrowSigner: s.escrowSigner,
   });
 }
 
@@ -801,24 +808,54 @@ write("keys-log.json", {
 const escrowProject = "0190f8a5-3000-7000-8000-000000000002";
 const escrowKey = publicKeyOf(seeded("escrow key", 32));
 const escrowLog: Entry[] = [];
-async function escrowRecord(signer: Person, body: RecordBody, after = escrowLog.length) {
-  return record(signer, body, {
+// The server's Ed25519 key of YGG1 1.11, which signs `escrow-admission` records.
+const escrowSigner = identity("escrow signer").ed25519;
+async function escrowRecord(
+  signer: Person | "server",
+  body: RecordBody,
+  after = escrowLog.length,
+  key?: Uint8Array,
+) {
+  return record(signer === "server" ? "alice" : signer, body, {
     projectId: escrowProject,
     seq: after + 1,
     previous: escrowLog[after - 1]?.hash ?? new Uint8Array(32),
+    ...(signer === "server"
+      ? { signerId: escrowProject, key: key ?? escrowSigner.privateKey }
+      : key
+        ? { key }
+        : {}),
   });
 }
-for (const body of [
-  { type: "genesis", ...keysOf(people.alice.keys) },
-  { type: "escrow", x25519: escrowKey },
-  { type: "epoch", epoch: 1, publicKey: epochPk(1) },
-  { type: "invitation", invitationId: invitations.bob, email: "bob@example.org", role: "viewer" },
-  { type: "epoch", epoch: 2, publicKey: epochPk(2) },
-] as RecordBody[]) {
-  escrowLog.push(await escrowRecord("alice", body));
+type Invitee = "bob" | "carol" | "dave";
+const escrowAdmission = (who: Invitee): RecordBody => ({
+  type: "escrow-admission",
+  userId: people[who].id,
+  invitationId: invitations[who],
+  ...keysOf(people[who].keys),
+});
+const invitationOf = (who: Invitee, role: string): RecordBody => ({
+  type: "invitation",
+  invitationId: invitations[who],
+  email: `${who}@example.org`,
+  role,
+});
+for (const [signer, body] of [
+  ["alice", { type: "genesis", ...keysOf(people.alice.keys) }],
+  ["alice", { type: "escrow", x25519: escrowKey }],
+  ["alice", { type: "epoch", epoch: 1, publicKey: epochPk(1) }],
+  ["alice", invitationOf("bob", "viewer")],
+  ["alice", { type: "epoch", epoch: 2, publicKey: epochPk(2) }],
+  // YGG1 1.11: an admin names the server's signing key, then the server admits bob.
+  ["alice", { type: "escrow-signer", ed25519: escrowSigner.publicKey }],
+  ["server", escrowAdmission("bob")],
+  ["alice", invitationOf("carol", "annotator")],
+  ["alice", invitationOf("dave", "admin")],
+] as [Person | "server", RecordBody][]) {
+  escrowLog.push(await escrowRecord(signer, body));
 }
 const escrowState = await replayLog(escrowProject, escrowLog);
-const escrowNegatives = [
+const escrowNegatives: { name: string; prefix: number; extra: Entry[]; error: string }[] = [
   {
     name: "escrow-after-first-epoch",
     prefix: 3,
@@ -834,19 +871,83 @@ const escrowNegatives = [
     prefix: 1,
     extra: [await escrowRecord("bob", { type: "escrow", x25519: escrowKey }, 1)],
   },
-];
+  {
+    name: "escrow-signer-in-end-to-end-log",
+    prefix: 1,
+    extra: [
+      await escrowRecord("alice", { type: "escrow-signer", ed25519: escrowSigner.publicKey }, 1),
+    ],
+  },
+  {
+    name: "second-escrow-signer",
+    prefix: 6,
+    extra: [
+      await escrowRecord(
+        "alice",
+        { type: "escrow-signer", ed25519: people.bob.keys.ed25519.publicKey },
+        6,
+      ),
+    ],
+  },
+  {
+    name: "escrow-signer-by-non-admin",
+    prefix: 5,
+    extra: [
+      await escrowRecord("bob", { type: "escrow-signer", ed25519: escrowSigner.publicKey }, 5),
+    ],
+  },
+  {
+    name: "escrow-admission-without-signer",
+    prefix: 5,
+    extra: [await escrowRecord("server", escrowAdmission("bob"), 5)],
+  },
+  {
+    name: "escrow-admission-signed-by-an-admin",
+    prefix: 8,
+    extra: [await escrowRecord("alice", escrowAdmission("carol"), 8)],
+  },
+  {
+    name: "escrow-admission-bad-signature",
+    prefix: 8,
+    extra: [
+      await escrowRecord(
+        "server",
+        escrowAdmission("carol"),
+        8,
+        people.alice.keys.ed25519.privateKey,
+      ),
+    ],
+    error: "authentication-failed",
+  },
+  {
+    name: "escrow-admission-of-a-member",
+    prefix: 8,
+    extra: [await escrowRecord("server", escrowAdmission("bob"), 8)],
+  },
+  {
+    name: "escrow-admission-of-an-admin",
+    prefix: 9,
+    extra: [await escrowRecord("server", escrowAdmission("dave"), 9)],
+  },
+  {
+    name: "escrow-admission-without-invitation",
+    prefix: 6,
+    extra: [await escrowRecord("server", escrowAdmission("carol"), 6)],
+  },
+].map((n) => ({ error: "rejected", ...n }));
 for (const n of escrowNegatives) {
   const code = await replayLog(escrowProject, [...escrowLog.slice(0, n.prefix), ...n.extra]).then(
     () => "no error",
     (e: { code?: string }) => e.code,
   );
-  if (code !== "rejected") throw new Error(`${n.name}: ${code}`);
+  if (code !== n.error) throw new Error(`${n.name}: ${code}`);
 }
 write("keys-log-escrow.json", {
   description:
-    "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`.",
+    "YGG1 log of an open project (specs/ygg1 §13.3 `escrow`, §14.1, §16; version 1.10; since 1.11 `escrow-signer` and a server-signed `escrow-admission`). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` and expects `error`.",
   projectId: escrowProject,
   escrowKey: toHex(escrowKey),
+  escrowSigner: toHex(escrowSigner.publicKey),
   entries: escrowLog.map((e) => ({
     ...hex(e),
     hash: toHex(e.hash),
@@ -857,7 +958,7 @@ write("keys-log-escrow.json", {
     name: n.name,
     prefix: n.prefix,
     extra: n.extra.map(hex),
-    error: "rejected",
+    error: n.error,
   })),
 });
 

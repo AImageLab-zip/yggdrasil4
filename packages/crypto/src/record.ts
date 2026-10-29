@@ -31,6 +31,22 @@ export type RecordBody =
   | { readonly type: "manifest"; readonly version: number; readonly sha256: Uint8Array }
   /** YGG1 1.10: the project is open (not end-to-end encrypted); the server's escrow key. */
   | { readonly type: "escrow"; readonly x25519: Uint8Array }
+  /**
+   * YGG1 1.11: in an open project, the server's Ed25519 key that may sign `escrow-admission`
+   * records. An admin signs it.
+   */
+  | { readonly type: "escrow-signer"; readonly ed25519: Uint8Array }
+  /**
+   * YGG1 1.11: in an open project, the server admits an invitee: the record's signer is the
+   * project ID and its signing key the log's escrow signer.
+   */
+  | {
+      readonly type: "escrow-admission";
+      readonly userId: string;
+      readonly invitationId: string;
+      readonly x25519: Uint8Array;
+      readonly ed25519: Uint8Array;
+    }
   | {
       readonly type: "processor";
       readonly processorId: string;
@@ -48,7 +64,7 @@ export interface RecordHeader {
   readonly seq: number;
   /** Hash of the record at `seq - 1`; 32 zero bytes for `seq` 1. */
   readonly previous: Uint8Array;
-  /** User ID of the signer. */
+  /** User ID of the signer; the project ID for an `escrow-admission` (YGG1 1.11). */
   readonly signer: string;
 }
 
@@ -92,6 +108,13 @@ const FIELDS: { readonly [T in RecordType]: readonly (readonly [string, Kind])[]
     ["sha256", "hash"],
   ],
   escrow: [["x25519", "key"]],
+  "escrow-signer": [["ed25519", "key"]],
+  "escrow-admission": [
+    ["userId", "id"],
+    ["invitationId", "id"],
+    ["x25519", "key"],
+    ["ed25519", "key"],
+  ],
   processor: [
     ["processorId", "id"],
     ["entryId", "local-id"],

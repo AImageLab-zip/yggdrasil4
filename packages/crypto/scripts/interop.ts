@@ -124,6 +124,7 @@ function stateFor(
     epoch: 0,
     manifest: null,
     escrow: null,
+    escrowSigner: null,
   };
 }
 

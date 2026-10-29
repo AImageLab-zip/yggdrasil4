@@ -85,6 +85,13 @@ export interface LogState {
    * encrypted project; absent from states kept before 1.10, which a client replays again.
    */
   readonly escrow: Uint8Array | null;
+  /**
+   * The Ed25519 key of the log's `escrow-signer` record (YGG1 1.11): in an open project, the
+   * server's key, which signs `escrow-admission` records. Null when the log has none, always in
+   * an end-to-end encrypted project; absent from states kept before 1.11, which a client replays
+   * again.
+   */
+  readonly escrowSigner: Uint8Array | null;
 }
 
 export interface ReplayOptions {
@@ -135,6 +142,7 @@ export async function replayLog(
   let epoch = base?.epoch ?? 0;
   let manifest = base?.manifest ?? null;
   let escrow = base?.escrow ?? null;
+  let escrowSigner = base?.escrowSigner ?? null;
   const { anchorSigner } = options;
   if (anchorSigner && base) throw invalidArgument("an anchor applies to a replay from seq 1");
   if (anchorSigner) requireLength(anchorSigner, 32, "anchor key");
@@ -162,19 +170,48 @@ export async function replayLog(
       throw rejected(`record ${r.seq} does not continue the log at ${head.seq}`);
     }
     if ((r.seq === 1) !== (r.type === "genesis")) throw rejected("genesis must be record 1");
+    // An `escrow-admission` (1.11) is the server's, under the log's escrow signer; every other
+    // record but the genesis is an admin's.
+    const byServer = r.type === "escrow-admission";
+    if (byServer && r.signer !== projectId) {
+      throw rejected(`record ${r.seq}: an escrow admission names the project as its signer`);
+    }
     const signingKey =
       r.type === "genesis"
         ? r.ed25519
-        : isAdmin(r.signer)
-          ? members.get(r.signer)?.ed25519
-          : undefined;
-    if (!signingKey) throw rejected(`record ${r.seq}: signer is not an admin`);
+        : byServer
+          ? (escrowSigner ?? undefined)
+          : isAdmin(r.signer)
+            ? members.get(r.signer)?.ed25519
+            : undefined;
+    if (!signingKey) {
+      throw rejected(
+        byServer
+          ? `record ${r.seq}: the log has no escrow signer`
+          : `record ${r.seq}: signer is not an admin`,
+      );
+    }
     if (!verifySignature(signingKey, bytes, signature)) {
       throw authenticationFailed(`record ${r.seq}: bad signature`);
     }
-    if (anchorSigner && equalBytes(signingKey, anchorSigner)) anchored = true;
+    if (anchorSigner && !byServer && equalBytes(signingKey, anchorSigner)) anchored = true;
     const hash = await recordHash(bytes);
     const fail = (why: string) => rejected(`record ${r.seq} (${r.type}): ${why}`);
+    /** Admits the invitee of a pending invitation with these keys. */
+    const admit = (
+      userId: string,
+      invitationId: string,
+      keys: { x25519: Uint8Array; ed25519: Uint8Array },
+    ) => {
+      const invitation = invitations.get(invitationId);
+      if (invitation?.status !== "pending") throw fail("no pending invitation");
+      if (members.has(userId)) throw fail("already a member");
+      if (invitations.has(userId) || processors.has(userId)) {
+        throw fail("the user ID is an invitation or processor ID of the log");
+      }
+      invitations.set(invitationId, { ...invitation, status: "accepted" });
+      members.set(userId, { role: invitation.role, ...keys });
+    };
 
     switch (r.type) {
       case "genesis":
@@ -195,18 +232,16 @@ export async function replayLog(
           if (!current) throw fail("key change for a non-member");
           retire(r.userId, current.ed25519);
           members.set(r.userId, { ...current, ...keys });
-        } else {
-          const invitation = invitations.get(r.invitationId);
-          if (invitation?.status !== "pending") throw fail("no pending invitation");
-          if (current) throw fail("already a member");
-          if (invitations.has(r.userId) || processors.has(r.userId)) {
-            throw fail("the user ID is an invitation or processor ID of the log");
-          }
-          invitations.set(r.invitationId, { ...invitation, status: "accepted" });
-          members.set(r.userId, { role: invitation.role, ...keys });
-        }
+        } else admit(r.userId, r.invitationId, keys);
         break;
       }
+      case "escrow-admission":
+        // The server admits an invitee, never an admin, and never changes a member's keys (1.11):
+        // the admin set stays bound by admins alone.
+        if (invitations.get(r.invitationId)?.role === ADMIN)
+          throw fail("the server admits no admin");
+        admit(r.userId, r.invitationId, { x25519: r.x25519, ed25519: r.ed25519 });
+        break;
       case "role-change": {
         const current = members.get(r.userId);
         if (!current || current.role === r.role) throw fail("not a member, or the same role");
@@ -246,6 +281,12 @@ export async function replayLog(
         if (escrow) throw fail("the project is open already");
         escrow = r.x25519;
         break;
+      case "escrow-signer":
+        // Only in an open project, and once (1.11).
+        if (!escrow) throw fail("the project is end-to-end encrypted");
+        if (escrowSigner) throw fail("the project has an escrow signer already");
+        escrowSigner = r.ed25519;
+        break;
       case "processor": {
         const used = usedAs(r.processorId);
         if (used) throw fail(`processor ID reused (already ${used})`);
@@ -279,6 +320,7 @@ export async function replayLog(
     epoch,
     manifest,
     escrow,
+    escrowSigner,
   };
 }
 

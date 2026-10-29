@@ -123,6 +123,7 @@ __all__ = [
     "sign_export_statement",
     "sign_job_statement",
     "sign_output",
+    "sign_record",
     "sign_snapshot_statement",
     "statement_hash",
     "statement_parameters",
@@ -1141,6 +1142,13 @@ _RECORD_FIELDS: dict[str, tuple[tuple[str, str], ...]] = {
     "epoch": (("epoch", "u32"), ("publicKey", "key")),
     "manifest": (("version", "u32"), ("sha256", "hash")),
     "escrow": (("x25519", "key"),),
+    "escrow-signer": (("ed25519", "key"),),
+    "escrow-admission": (
+        ("userId", "id"),
+        ("invitationId", "id"),
+        ("x25519", "key"),
+        ("ed25519", "key"),
+    ),
     "processor": (
         ("processorId", "id"),
         ("entryId", "local-id"),
@@ -1327,6 +1335,14 @@ def verify_record(record: BytesLike, signature: BytesLike, signer_public_key: by
     if not _signature_ok(signer_public_key, bytes(record), bytes(signature)):
         raise Ygg1Error("authentication-failed", "bad record signature")
     return decoded
+
+
+def sign_record(seed: bytes, record: Record) -> tuple[bytes, bytes]:
+    """Encodes ``record`` and signs it with an Ed25519 seed: its bytes and the signature. The
+    server signs its ``escrow-admission`` records with it (YGG1 1.11)."""
+    data = encode_record(record)
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return data, bytes(signing_key.sign(data).signature)
 
 
 # Bundle updates (§11.5).
@@ -1521,6 +1537,10 @@ class LogState:
     """The escrow key of the log's ``escrow`` record (YGG1 1.10): the project is open, not
     end-to-end encrypted, and every epoch key is also wrapped to this key (§12.3). None for an
     end-to-end encrypted project."""
+    escrow_signer: bytes | None = None
+    """The Ed25519 key of the log's ``escrow-signer`` record (YGG1 1.11): in an open project, the
+    server's key, which signs ``escrow-admission`` records. None when the log has none, always in
+    an end-to-end encrypted project."""
 
     def admins(self) -> dict[str, bytes]:
         """The admin set: user ID → Ed25519 public key."""
@@ -1564,6 +1584,7 @@ def replay_log(
     manifest = state.manifest if state else None
     manifests = dict(state.manifests) if state else {}
     escrow = state.escrow if state else None
+    escrow_signer = state.escrow_signer if state else None
 
     def retire(user_id: str, ed25519: bytes) -> None:
         retired_keys[user_id] = (*retired_keys.get(user_id, ()), RetiredKey(ed25519, epoch))
@@ -1591,21 +1612,44 @@ def replay_log(
             raise _rejected(f"record {r.seq} does not continue the log at {head_seq}")
         if (r.seq == 1) != (r.type == "genesis"):
             raise _rejected("genesis must be record 1")
+        # An `escrow-admission` (1.11) is the server's, under the log's escrow signer; every
+        # other record but the genesis is an admin's.
+        by_server = r.type == "escrow-admission"
+        if by_server and r.signer != project:
+            raise _rejected(f"record {r.seq}: an escrow admission names the project as its signer")
         signer = members.get(r.signer)
         if r.type == "genesis":
             signing_key: bytes | None = r.bytes_field("ed25519")
+        elif by_server:
+            signing_key = escrow_signer
         else:
             signing_key = signer.ed25519 if signer and signer.role == _ADMIN else None
         if signing_key is None:
-            raise _rejected(f"record {r.seq}: signer is not an admin")
+            raise _rejected(
+                f"record {r.seq}: the log has no escrow signer"
+                if by_server
+                else f"record {r.seq}: signer is not an admin"
+            )
         if not _signature_ok(signing_key, data, bytes(raw_signature)):
             raise Ygg1Error("authentication-failed", f"record {r.seq}: bad signature")
-        if anchor_signer is not None and signing_key == anchor_signer:
+        if anchor_signer is not None and not by_server and signing_key == anchor_signer:
             anchored = True
         digest = record_hash(data)
 
         def fail(why: str, r: Record = r) -> Ygg1Error:
             return _rejected(f"record {r.seq} ({r.type}): {why}")
+
+        def admit(user_id: str, invitation_id: str, x25519: bytes, ed25519: bytes) -> None:
+            """Admits the invitee of a pending invitation with these keys."""
+            invitation = invitations.get(invitation_id)
+            if invitation is None or invitation.status != "pending":
+                raise fail("no pending invitation")
+            if user_id in members:
+                raise fail("already a member")
+            if user_id in invitations or user_id in processors:
+                raise fail("the user ID is an invitation or processor ID of the log")
+            invitations[invitation_id] = Invitation(invitation.email, invitation.role, "accepted")
+            members[user_id] = Member(invitation.role, x25519, ed25519)
 
         if r.type == "genesis":
             if root is not None and root != digest:
@@ -1631,15 +1675,19 @@ def replay_log(
                 retire(user_id, current.ed25519)
                 members[user_id] = Member(current.role, x25519, ed25519)
             else:
-                invitation = invitations.get(accepted)
-                if invitation is None or invitation.status != "pending":
-                    raise fail("no pending invitation")
-                if current is not None:
-                    raise fail("already a member")
-                if user_id in invitations or user_id in processors:
-                    raise fail("the user ID is an invitation or processor ID of the log")
-                invitations[accepted] = Invitation(invitation.email, invitation.role, "accepted")
-                members[user_id] = Member(invitation.role, x25519, ed25519)
+                admit(user_id, accepted, x25519, ed25519)
+        elif r.type == "escrow-admission":
+            # The server admits an invitee, never an admin, and never changes a member's keys
+            # (1.11): the admin set stays bound by admins alone.
+            invited = invitations.get(r.str_field("invitationId"))
+            if invited is not None and invited.role == _ADMIN:
+                raise fail("the server admits no admin")
+            admit(
+                r.str_field("userId"),
+                r.str_field("invitationId"),
+                r.bytes_field("x25519"),
+                r.bytes_field("ed25519"),
+            )
         elif r.type == "role-change":
             user_id, role = r.str_field("userId"), r.str_field("role")
             current = members.get(user_id)
@@ -1688,6 +1736,13 @@ def replay_log(
             if escrow is not None:
                 raise fail("the project is open already")
             escrow = r.bytes_field("x25519")
+        elif r.type == "escrow-signer":
+            # Only in an open project, and once (1.11).
+            if escrow is None:
+                raise fail("the project is end-to-end encrypted")
+            if escrow_signer is not None:
+                raise fail("the project has an escrow signer already")
+            escrow_signer = r.bytes_field("ed25519")
         elif r.type == "processor":
             processor_id = r.str_field("processorId")
             used = used_as(processor_id)
@@ -1722,6 +1777,7 @@ def replay_log(
         former_members,
         retired_keys,
         escrow,
+        escrow_signer,
     )
 
 

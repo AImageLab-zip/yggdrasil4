@@ -516,6 +516,7 @@ describe("open project log vectors (YGG1 1.10)", () => {
   const v = load<{
     projectId: string;
     escrowKey: string;
+    escrowSigner: string;
     entries: (HexEntry & { hash: string; fields: Record<string, unknown> })[];
     state: Record<string, unknown>;
     negative: { name: string; prefix: number; extra: HexEntry[]; error: string }[];
@@ -538,6 +539,11 @@ describe("open project log vectors (YGG1 1.10)", () => {
     );
     expect(rest).toEqual(v.state);
     expect(toHex(state.escrow ?? new Uint8Array())).toBe(v.escrowKey);
+    // YGG1 1.11: the server's escrow signer admitted bob, under the project ID as signer.
+    expect(toHex(state.escrowSigner ?? new Uint8Array())).toBe(v.escrowSigner);
+    const admissions = v.entries.filter((e) => e.fields.type === "escrow-admission");
+    expect(admissions.map((e) => e.fields.signer)).toEqual([v.projectId]);
+    expect(state.members.has(admissions[0]?.fields.userId as string)).toBe(true);
   });
 
   test.each(v.negative)("$name", async (n) => {
