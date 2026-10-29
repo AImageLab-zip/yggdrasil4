@@ -3,21 +3,17 @@
  * `TERMS_VERSION` (`ygg_api.auth.users.TERMS_VERSION`, which must match: a test compares them)
  * and refuses an acceptance of any other.
  *
- * The wording below is a draft, pending legal review, and says so on screen: it states the points
- * the platform's owner decided (a research platform, not for commercial use; sponsorship welcome;
- * annotation activity recorded for research; not a medical device), not reviewed legal terms. A
- * new wording takes a new version, which asks every account to accept again.
+ * The wording below states the points the platform's owner decided and confirmed in force (a
+ * research platform, not for commercial use; sponsorship welcome; annotation activity recorded for
+ * research; not a medical device). A new wording takes a new version, which asks every account to
+ * accept again.
  */
 import { defineMessages } from "react-intl";
 
-export const TERMS_VERSION = "2026-10-draft";
+export const TERMS_VERSION = "2026-10";
 
 export const termsMessages = defineMessages({
   title: { id: "terms.title", defaultMessage: "Research-use terms" },
-  draft: {
-    id: "terms.draft",
-    defaultMessage: "Draft wording, pending legal review.",
-  },
   research: {
     id: "terms.research",
     defaultMessage: "This is a research platform. It is not for commercial use.",

@@ -4,7 +4,6 @@
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { Radio, RadioGroup, TextField } from "@yggdrasil/ui";
-import { CircleAlert } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
@@ -165,10 +164,6 @@ export function TermsText({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       <Heading id="terms-title" className="text-base font-semibold">
         <FormattedMessage {...termsMessages.title} />
       </Heading>
-      <p className="flex items-center gap-1.5 text-sm font-medium text-warn-fg">
-        <CircleAlert aria-hidden className="size-4 shrink-0" />
-        <FormattedMessage {...termsMessages.draft} />
-      </p>
       <ul className="list-disc ps-5 text-sm">
         {TERMS_POINTS.map((point) => (
           <li key={point.id}>

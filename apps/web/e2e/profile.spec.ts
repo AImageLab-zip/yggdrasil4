@@ -28,7 +28,7 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   await expect(form.getByRole("heading", { name: "About you" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Devices" })).toHaveCount(0);
   const terms = form.locator('[data-guide="terms-text"]');
-  await expect(terms).toContainText("Draft wording, pending legal review.");
+  await expect(terms).not.toContainText("Draft");
   await expect(terms).toContainText("It is not for commercial use.");
   await expect(terms).toContainText("Your activity while you annotate is recorded for research.");
   await expect(terms).toContainText("The platform is not a medical device.");

@@ -7891,7 +7891,7 @@ export interface components {
             /**
              * Termsversion
              * @description The research-use terms in force.
-             * @default 2026-10-draft
+             * @default 2026-10
              */
             termsVersion: string;
             /**

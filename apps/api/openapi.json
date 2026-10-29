@@ -7887,7 +7887,7 @@
             "title": "Termsacceptedat"
           },
           "termsVersion": {
-            "default": "2026-10-draft",
+            "default": "2026-10",
             "description": "The research-use terms in force.",
             "title": "Termsversion",
             "type": "string"

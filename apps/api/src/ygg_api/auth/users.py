@@ -79,10 +79,10 @@ async def get_or_create_user(db: AsyncSession, email: str) -> User:
     return user
 
 
-TERMS_VERSION = "2026-10-draft"
+TERMS_VERSION = "2026-10"
 """The research-use terms in force: the web app shows their text (``TERMS_VERSION`` in
 ``apps/web/src/account/terms.ts``, which must match) and sends this version back on acceptance.
-The wording is a draft pending legal review; the version changes with it."""
+A new wording takes a new version."""
 
 
 class Affiliation(StrEnum):
