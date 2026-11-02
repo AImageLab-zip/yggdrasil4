@@ -3469,6 +3469,7 @@
   "wizard.processors.add": "Aggiungi da un file descrittore",
   "wizard.processors.added": "Aggiunto {name}.{tasks, plural, =0 {} one { È stata aggiunta un’attività per i suoi input e output (passaggio Attività di annotazione).} other { Sono state aggiunte # attività per i suoi input e output (passaggio Attività di annotazione).}}",
   "wizard.processors.catalogAdd": "Aggiungi al manifest",
+  "wizard.processors.catalogAdded": "Nel manifest",
   "wizard.processors.catalogNone": "Questa installazione non offre ancora processori.",
   "wizard.processors.catalogText": "Aggiungerne uno crea una voce dal suo descrittore, come farebbe un file descrittore. Per registrarlo, il suo gestore deve comunque darti le proprie chiavi pubbliche.",
   "wizard.processors.catalogTitle": "Processori offerti da questa installazione",
