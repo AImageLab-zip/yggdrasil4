@@ -129,7 +129,6 @@ group("the loop", () => {
       [firstMessage("Forms only.", emptyManifest(1))],
     );
     expect(outcome.failure).toBeUndefined();
-    expect(outcome.summary).toBe("A forms-only project.");
     expect(parseManifest(outcome.manifest ?? "")?.tasks).toEqual(manifest.tasks);
     expect(outcome.usage).toEqual({ inputTokens: 30, outputTokens: 6 });
     expect(tools).toEqual([["list_modalities"], ["validate_manifest"]]);

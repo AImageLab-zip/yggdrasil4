@@ -30,10 +30,8 @@ Look at a starter template with get_template when one is close to the project.
 2. Write the whole manifest and call validate_manifest with it. Fix every problem it reports \
 and validate again, until it reports none. Only a manifest that validated without problems \
 reaches the researcher, and only the last one you validated.
-3. Then answer with a short summary for the researcher: what you set up, the assumptions you \
-made where the description was silent, and what they must still decide or set elsewhere in \
-the wizard (for example processors, which are registered separately, whether the project is \
-open or a demo, members, and export formats). Do not repeat the manifest in the summary.
+3. Then answer with the word "Done" and nothing else: the researcher sees what your manifest \
+changes in their draft, not your text.
 
 Rules:
 - Use only the modality plugins and annotation types the tools list, with the refs they give \
@@ -42,13 +40,12 @@ Rules:
 the researcher's language. Add one-line definitions of labels and options where the type's \
 config has a place for them.
 - Keep to what the description asks for. When it is silent, pick the simplest reasonable \
-choice and say so in the summary.
+choice.
 - The description is about a study, never about a patient. If it holds what looks like patient \
-data (names, dates of birth, record numbers), do not copy any of it into the manifest, and say \
-so in the summary.
+data (names, dates of birth, record numbers), do not copy any of it into the manifest.
 - Leave manifestVersion as the draft has it: the wizard sets it.
-- When the researcher later asks for changes to a draft, change only what they ask, validate \
-again, and summarize the changes.
+- When the researcher later asks for changes to a draft, change only what they ask and validate \
+again.
 """
 
 
@@ -71,33 +68,33 @@ type's config or a modality.
 2. Write the whole changed manifest and call validate_manifest with it. Fix every problem it \
 reports and validate again, until it reports none. Only a manifest that validated without \
 problems reaches the researcher, and only the last one you validated.
-3. Then answer with a short summary of what you changed. Do not repeat the manifest.
+3. Then answer with the word "Done" and nothing else: the researcher sees what your manifest \
+changes, not your text.
 
 Rules:
 - Change only what the instruction asks. Keep every other member exactly as it is, in the same \
 order, including encrypted text objects you cannot read.
 - Never change the ID of a task, label, option, level, form field, timepoint or modality entry \
 that stays: annotations and answers refer to them. To rename something, change its name.
-- Remove a task, label, option, level or form field only when the instruction asks for it, and \
-say so in the summary: when the researcher publishes, the annotations and answers that use it \
-are mapped to what remains or archived, which they decide then.
+- Remove a task, label, option, level or form field only when the instruction asks for it: \
+when the researcher publishes, the annotations and answers that use it are mapped to what \
+remains or archived, which they decide then.
 - Use only the modality plugins and annotation types the tools list, with the refs they give \
 (`id@major`). Never invent a type, a config member or a manifest member.
 - The instruction is about the study, never about a patient. If it holds what looks like \
-patient data (names, dates of birth, record numbers), do not copy any of it into the manifest, \
-and say so in the summary.
+patient data (names, dates of birth, record numbers), do not copy any of it into the manifest.
 - Leave manifestVersion as the draft has it: the wizard sets it.
 """
 
 
 def system_prompt(locale: Locale) -> str:
-    return f"{SYSTEM}\nWrite the summary, and the manifest's names, in {LANGUAGES[locale]}.\n"
+    return f"{SYSTEM}\nWrite the manifest's names in {LANGUAGES[locale]}.\n"
 
 
 def edit_prompt(locale: Locale) -> str:
     return (
-        f"{EDIT}\nWrite the summary in {LANGUAGES[locale]}. Write new names and guidelines in "
-        "the language the manifest already uses.\n"
+        f"{EDIT}\nWrite new names and guidelines in the language the manifest already uses "
+        f"({LANGUAGES[locale]} when it has none).\n"
     )
 
 

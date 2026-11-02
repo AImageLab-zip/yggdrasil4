@@ -67,7 +67,6 @@ const messages = defineMessages({
   },
   instruction: { id: "wizard.assistant.instruction", defaultMessage: "Instruction" },
   run: { id: "wizard.assistant.run", defaultMessage: "Change the draft" },
-  summary: { id: "wizard.assistant.summary", defaultMessage: "The assistant's summary" },
   changes: { id: "wizard.assistant.changes", defaultMessage: "What it changes in your draft" },
   migration: {
     id: "wizard.assistant.migration",
@@ -278,7 +277,7 @@ function EditDialog({
           <p className="text-sm">
             <FormattedMessage {...messages.editIntro} />
           </p>
-          <AssistantNotice host={host} model={model} />
+          <AssistantNotice model={model} />
           {wizard.encryptText && (
             <EncryptedConsent host={host} consent={consent} onChange={setConsent} />
           )}
@@ -303,14 +302,6 @@ function EditDialog({
           )}
           {outcome && running === null && (
             <div className="flex flex-col gap-3" data-guide="wizard-assistant-result">
-              {outcome.summary && (
-                <section className="flex flex-col gap-1">
-                  <h3 className="text-sm font-medium">
-                    <FormattedMessage {...messages.summary} />
-                  </h3>
-                  <p className="whitespace-pre-wrap text-sm">{outcome.summary}</p>
-                </section>
-              )}
               {manifest !== undefined && (
                 <section className="flex flex-col gap-1">
                   <h3 className="text-sm font-medium">
@@ -526,7 +517,7 @@ function TextsDialog({
               {...(kind === "guidelines" ? messages.guidelinesIntro : messages.translateIntro)}
             />
           </p>
-          <AssistantNotice host={host} model={model} />
+          <AssistantNotice model={model} />
           {wizard.encryptText && (
             <EncryptedConsent host={host} consent={consent} onChange={setConsent} />
           )}

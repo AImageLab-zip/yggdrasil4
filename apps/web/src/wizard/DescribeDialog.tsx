@@ -1,16 +1,17 @@
 /**
  * "Describe your project" (spec §11): the admin describes the study in their own words, the
  * instance's LLM assistant drafts a manifest through the tools in `describe.ts`, and the admin
- * sees what it would change in the draft before using it. Shown only when the operator turned
- * the assistant on (`GET /v1/llm`). The dialog names where the text goes, warns against patient
- * data, and asks first when the project encrypts its manifest's text.
+ * sees what it would change in the draft before using it (the changes only, not the model's
+ * prose). Shown only when the operator turned the assistant on (`GET /v1/llm`). The dialog marks
+ * the AI, reminds of the terms (no patient data), and asks first when the project encrypts its
+ * manifest's text.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Button, Checkbox, Dialog, Modal, TextArea } from "@yggdrasil/ui";
 import { useEffect, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError, api, unwrap } from "../api/client.ts";
-import { assistantQuery } from "../assistant/assistant.tsx";
+import { AssistantNotice, assistantQuery } from "../assistant/assistant.tsx";
 import { errorMessage } from "../errors.ts";
 import { useLocale } from "../i18n/index.ts";
 import { registry } from "../plugins.ts";
@@ -71,7 +72,6 @@ Export formats:`,
   used: { id: "wizard.describe.used", defaultMessage: "Draft replaced; review it in the steps" },
   instruction: { id: "wizard.describe.instruction", defaultMessage: "Ask for changes" },
   change: { id: "wizard.describe.change", defaultMessage: "Change the draft" },
-  summary: { id: "wizard.describe.summary", defaultMessage: "The assistant's summary" },
   changes: { id: "wizard.describe.changes", defaultMessage: "What it changes in your draft" },
   encryptedTitle: {
     id: "wizard.describe.encryptedTitle",
@@ -107,12 +107,6 @@ Export formats:`,
     defaultMessage: "The language model call failed. If it keeps failing, tell the operator.",
   },
   working: { id: "wizard.describe.working", defaultMessage: "Working…" },
-});
-
-const noticeMessage = defineMessage<{ host: string; model: string }>({
-  id: "wizard.describe.notice",
-  defaultMessage:
-    "Your text and the current draft go to {host} (model {model}). Never include patient data: no names, dates of birth or record numbers.",
 });
 
 const encryptedBodyMessage = defineMessage<{ host: string }>({
@@ -302,9 +296,7 @@ function DescribeDialog({
           <p className="text-sm">
             <FormattedMessage {...messages.intro} />
           </p>
-          <p className="text-sm text-warn-fg" data-guide="wizard-describe-notice">
-            {intl.formatMessage(noticeMessage, { host, model })}
-          </p>
+          <AssistantNotice model={model} guide="wizard-describe-notice" />
           {wizard.encryptText && (
             <div className="flex flex-col gap-1 rounded-control border border-border p-2 text-sm">
               <p className="font-medium">
@@ -350,14 +342,6 @@ function DescribeDialog({
           )}
           {outcome && running === null && (
             <div className="flex flex-col gap-3" data-guide="wizard-describe-result">
-              {outcome.summary && (
-                <section className="flex flex-col gap-1">
-                  <h3 className="text-sm font-medium">
-                    <FormattedMessage {...messages.summary} />
-                  </h3>
-                  <p className="whitespace-pre-wrap text-sm">{outcome.summary}</p>
-                </section>
-              )}
               {manifest !== undefined && (
                 <section className="flex flex-col gap-1">
                   <h3 className="text-sm font-medium">

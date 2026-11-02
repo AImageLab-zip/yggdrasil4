@@ -161,10 +161,10 @@ test("an admin describes the project, then changes and translates the draft", as
 
   const dialog = page.locator('[data-guide="wizard-describe-dialog"]');
   const description = dialog.getByRole("textbox", { name: "Description" });
-  await test.step("the dialog names the provider and starts from the questions", async () => {
+  await test.step("the dialog marks the AI and starts from the questions", async () => {
     await page.locator('[data-guide="wizard-describe"]').click();
     await expect(dialog.locator('[data-guide="wizard-describe-notice"]')).toContainText(
-      `127.0.0.1:${LLM_STUB_PORT}`,
+      "AI assistant (e2e-stub). No patient data",
     );
     await expect(description).toHaveValue(/^Research question or goal:/);
     await expectNoViolations(page);
@@ -183,7 +183,9 @@ test("an admin describes the project, then changes and translates the draft", as
   await test.step("the assistant drafts a manifest the wizard's checks pass", async () => {
     await dialog.getByRole("button", { name: "Draft the manifest" }).click();
     const result = dialog.locator('[data-guide="wizard-describe-result"]');
-    await expect(result).toContainText(SUMMARY, { timeout: 60_000 });
+    // What the draft changes, not the model's text.
+    await expect(result).toContainText("Quality of life", { timeout: 60_000 });
+    await expect(result).not.toContainText(SUMMARY);
     await expect(result).toContainText("Tokens used: 3,000 in, 300 out.");
     await expectNoViolations(page);
     await dialog.getByRole("button", { name: "Use this draft" }).click();
@@ -205,8 +207,8 @@ test("an admin describes the project, then changes and translates the draft", as
     await page.waitForTimeout(600);
     await edit.getByRole("button", { name: "Change the draft" }).click();
     const result = edit.locator('[data-guide="wizard-assistant-result"]');
-    await expect(result).toContainText(EDITED, { timeout: 60_000 });
-    await expect(result).toContainText("Wellbeing");
+    await expect(result).toContainText("Wellbeing", { timeout: 60_000 });
+    await expect(result).not.toContainText(EDITED);
     await expectNoViolations(page);
     await edit.getByRole("button", { name: "Use this draft" }).click();
     await expect(edit).toBeHidden();
@@ -381,11 +383,11 @@ test("an admin polishes the methods paragraph, then asks for help from the works
   const copy = result.getByRole("button", { name: "Copy polished paragraph" });
   let paragraph = "";
 
-  await test.step("the dialog names the provider before anything goes out", async () => {
+  await test.step("the dialog marks the AI before anything goes out", async () => {
     await expect(methods).toContainText("2 annotators took part.", { timeout: 60_000 });
     paragraph = (await methods.textContent()) ?? "";
     await polish.getByRole("button", { name: "Polish with the assistant" }).click();
-    await expect(polish).toContainText(`127.0.0.1:${LLM_STUB_PORT}`);
+    await expect(polish).toContainText("AI assistant (e2e-stub)");
     expect(chatsOf("polish")).toHaveLength(0);
   });
 

@@ -1,21 +1,24 @@
 /**
  * The LLM assistant's shared parts (architecture §40): whether the instance has one, the notice
- * that names where the text goes, the confirmation a project that encrypts its manifest's text
- * asks for, the failures the gateway answers, and a tool loop for the purposes whose tools run
+ * that an AI model answers (with the terms' reminder against patient data), the confirmation a
+ * project that encrypts its manifest's text asks for, the failures the gateway answers, and a tool loop for the purposes whose tools run
  * in this browser. Each purpose's server route holds its own system prompt and tools; nothing of
  * a conversation is stored, and no patient data, image, annotation or key is ever sent.
  */
 import { queryOptions } from "@tanstack/react-query";
 import { Checkbox } from "@yggdrasil/ui";
+import { Sparkles } from "lucide-react";
 import {
   defineMessage,
   defineMessages,
   FormattedMessage,
   type IntlShape,
+  type MessageTag,
   useIntl,
 } from "react-intl";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { LegalLink, useLegalLinks } from "../shell/LegalLinks.tsx";
 
 export type Message = Schemas["ConversationMessage"];
 export type Turn = Schemas["AssistantTurn"];
@@ -64,11 +67,18 @@ const messages = defineMessages({
   working: { id: "assistant.working", defaultMessage: "Working…" },
 });
 
-const noticeMessage = defineMessage<{ host: string; model: string }>({
+const noticeMessage = defineMessage<{ model: string; terms: MessageTag }>({
   id: "assistant.notice",
-  defaultMessage:
-    "This goes to {host} (model {model}). Never include patient data: no names, dates of birth or record numbers.",
+  defaultMessage: "AI assistant ({model}). No patient data: see the <terms>terms of use</terms>.",
 });
+
+const noticeNoTermsMessage = defineMessage<{ model: string }>({
+  id: "assistant.noticeNoTerms",
+  defaultMessage: "AI assistant ({model}). No patient data.",
+});
+
+/** The terms' section on what may be typed to the assistant (apps/landing terms.mdx §5). */
+const TERMS_SECTION = "#5-acceptable-use";
 
 const encryptedBodyMessage = defineMessage<{ host: string }>({
   id: "assistant.encryptedBody",
@@ -88,20 +98,26 @@ const usageMessage = defineMessage<{ input: number; output: number }>({
 
 export const assistantMessages = messages;
 
-/** Where the text goes, and the warning against patient data. */
-export function AssistantNotice({
-  host,
-  model,
-  guide,
-}: {
-  host: string;
-  model: string;
-  guide?: string;
-}) {
+/** That an AI model answers, and a reminder of the terms: no patient data. The terms and the
+ * privacy notice say where the text goes. */
+export function AssistantNotice({ model, guide }: { model: string; guide?: string }) {
   const intl = useIntl();
+  const legal = useLegalLinks();
   return (
-    <p className="text-sm text-warn-fg" data-guide={guide}>
-      {intl.formatMessage(noticeMessage, { host, model })}
+    <p className="flex items-center gap-1.5 text-xs text-fg-muted" data-guide={guide}>
+      <Sparkles aria-hidden className="size-3.5 shrink-0" />
+      <span>
+        {legal
+          ? intl.formatMessage(noticeMessage, {
+              model,
+              terms: (chunks) => (
+                <LegalLink href={`${legal.termsUrl}${TERMS_SECTION}`} guide="legal-terms">
+                  {chunks}
+                </LegalLink>
+              ),
+            })
+          : intl.formatMessage(noticeNoTermsMessage, { model })}
+      </span>
     </p>
   );
 }

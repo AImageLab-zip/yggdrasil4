@@ -120,7 +120,6 @@ export function HelpButton({
       {open && (
         <HelpDialog
           userId={me.id}
-          host={assistant.data.host ?? ""}
           model={assistant.data.model ?? ""}
           onClose={() => setOpen(false)}
         />
@@ -131,12 +130,10 @@ export function HelpButton({
 
 function HelpDialog({
   userId,
-  host,
   model,
   onClose,
 }: {
   userId: string;
-  host: string;
   model: string;
   onClose: () => void;
 }) {
@@ -232,7 +229,7 @@ function HelpDialog({
           <p className="text-sm">
             <FormattedMessage {...messages.intro} />
           </p>
-          <AssistantNotice host={host} model={model} />
+          <AssistantNotice model={model} />
           {exchanges.length > 0 && (
             <ol className="flex flex-col gap-3" data-guide="help-answers">
               {exchanges.map((exchange, index) => (
