@@ -575,7 +575,17 @@ const recoveryMessage = defineMessage<{ count: number }>({
     "Re-share: {count, plural, =0 {no admin holds the key} one {# admin holds the key} other {# admins hold the key}}",
 });
 
-/** Re-share needs an admin who holds the key; fewer than two leaves no spare. */
+const openRecoveryMessage = defineMessage<{ count: number }>({
+  id: "admin.projects.openRecoveryState",
+  defaultMessage:
+    "Re-share: the server holds the key; {count, plural, =0 {no admin} one {# admin} other {# admins}}",
+});
+
+/**
+ * Re-share needs an admin who holds the key; fewer than two leaves no spare. An open project's
+ * key is also held by the server, which re-shares it to members but never admits an admin, so
+ * only a project with no admin left is a warning there.
+ */
 function RecoveryCell({ project }: { project: AdminProject }) {
   const count = project.recovery.adminsWithKey;
   if (project.epoch === 0) {
@@ -585,10 +595,14 @@ function RecoveryCell({ project }: { project: AdminProject }) {
       </Badge>
     );
   }
+  const warn = project.open ? count === 0 : count < 2;
   return (
-    <Badge tone={count < 2 ? "warn" : "neutral"} data-guide="recovery-state">
-      {count < 2 && <TriangleAlert aria-hidden />}
-      <FormattedMessage {...recoveryMessage} values={{ count }} />
+    <Badge tone={warn ? "warn" : "neutral"} data-guide="recovery-state">
+      {warn && <TriangleAlert aria-hidden />}
+      <FormattedMessage
+        {...(project.open ? openRecoveryMessage : recoveryMessage)}
+        values={{ count }}
+      />
     </Badge>
   );
 }

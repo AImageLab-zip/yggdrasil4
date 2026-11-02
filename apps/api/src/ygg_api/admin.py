@@ -223,11 +223,12 @@ async def create_project(settings: Settings, body: CreateProject) -> str:
 
 
 async def reset_account_identity(
-    settings: Settings, email: str, *, remove_passkeys: bool = False
+    settings: Settings, email: str, *, remove_passkeys: bool = False, force: bool = False
 ) -> None:
     """Clear an account's identity keys (``reset_identity``), as a superadmin does after
     verifying the person out of band; with ``remove_passkeys``, its passkeys too (a lost
-    authenticator), as the console's reset offers."""
+    authenticator), as the console's reset offers; with ``force``, even from the only admin of
+    a project, which is then left without one."""
 
     async def run(session: AsyncSession) -> str:
         user = await session.scalar(select(User).where(User.email == normalize_email(email)))
@@ -235,7 +236,7 @@ async def reset_account_identity(
             raise ProblemError(404, "not-found", f"No account {email}.")
         if remove_passkeys:
             await users.remove_passkeys(session, user, None)
-        await reset_identity(session, user, actor_id=None)
+        await reset_identity(session, user, actor_id=None, force=force)
         await session.commit()
         return str(user.id)
 
@@ -285,7 +286,9 @@ def _create_project(settings: Settings, args: argparse.Namespace) -> None:
 def _reset_identity(settings: Settings, args: argparse.Namespace) -> None:
     try:
         asyncio.run(
-            reset_account_identity(settings, args.email, remove_passkeys=args.remove_passkeys)
+            reset_account_identity(
+                settings, args.email, remove_passkeys=args.remove_passkeys, force=args.force
+            )
         )
     except ProblemError as exc:
         sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
@@ -413,6 +416,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Also delete the account's passkeys (a lost or stolen authenticator), ending the "
         "sessions they opened; a superadmin then registers a new one after an email code.",
+    )
+    reset.add_argument(
+        "--force",
+        action="store_true",
+        help="Reset even the only admin of a project, whose keys are truly lost: the project is "
+        "then left without an admin for good (refused otherwise).",
     )
     reset.set_defaults(run=_reset_identity)
 

@@ -17,7 +17,7 @@ from test_auth_keys import identity_keys, keys, problem_type
 from ygg_api.audit import AuditEvent
 from ygg_api.auth.approvals import normalize_code
 from ygg_api.auth.models import DeviceApproval, User
-from ygg_api.projects.models import Membership
+from ygg_api.projects.models import Membership, MembershipState
 from yggdrasil_processor.crypto import open_key, public_key_of, seal_key
 
 
@@ -60,6 +60,18 @@ async def test_start_over_replaces_the_identity_and_tells_the_other_sessions(
             .where(User.id == setup.admin_id)
             .values(keys_updated_at=func.now())
             .returning(User.keys_updated_at)
+        )
+        # A second admin, without whom the only admin could not start over.
+        co_admin = User(email=f"co-admin-{uuid.uuid4().hex[:8]}@example.org")
+        db.add(co_admin)
+        await db.flush()
+        db.add(
+            Membership(
+                project_id=setup.id,
+                user_id=co_admin.id,
+                role="admin",
+                state=MembershipState.ACTIVE,
+            )
         )
         await db.commit()
     assert updated is not None

@@ -830,3 +830,48 @@ async def test_an_identity_reset_and_an_admission_do_not_interleave(
             select(func.count()).select_from(KeyWrap).where(KeyWrap.recipient_id == member.id)
         )
     assert wraps == 0
+
+
+async def test_the_only_admin_cannot_reset_their_identity(
+    keyed: Keyring,
+    sign_in: SignIn,
+    settings: Settings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """Nobody could confirm the new keys of a project's only admin (the server never admits an
+    admin, even in an open project), so the project would be left without one."""
+    ring = keyed
+    email = (await ring.admin.get("/v1/me")).json()["email"]
+    title = (await ring.project())["title"]
+    async with sessionmaker() as db:
+        # The fixture's identity has no time of change; give it one.
+        updated = await db.scalar(
+            update(User)
+            .where(User.id == ring.setup.admin_id)
+            .values(keys_updated_at=func.now())
+            .returning(User.keys_updated_at)
+        )
+        await db.commit()
+    assert updated is not None
+    fresh = Identity()
+    body = {
+        "x25519": b64(fresh.x25519),
+        "ed25519": b64(fresh.ed25519),
+        "bundle": b64(b"bundle"),
+        "slots": [{"id": str(uuid.uuid7()), "kind": "device", "wrapped": b64(b"wrapped")}],
+        "previous": updated.isoformat(),
+    }
+    refused = await ring.admin.post("/v1/me/keys/start-over", json=body)
+    assert (refused.status_code, problem_type(refused)) == (409, "last-admin")
+    assert title in refused.json()["detail"]
+    with pytest.raises(ProblemError) as operator:
+        await reset_account_identity(settings, email)
+    assert operator.value.slug == "last-admin"
+    async with sessionmaker() as db:
+        user = await db.get_one(User, ring.setup.admin_id)
+        assert user.x25519_public == ring.setup.identity.x25519
+
+    # With a second admin, either may start over; the other confirms the new keys.
+    await ring.join(sign_in, "admin")
+    started = await ring.admin.post("/v1/me/keys/start-over", json=body)
+    assert started.status_code == 200, started.text

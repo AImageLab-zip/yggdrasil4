@@ -136,6 +136,11 @@ const messages = defineMessages({
     id: "errors.ownAccount",
     defaultMessage: "You cannot change the status of your own account.",
   },
+  lastAdmin: {
+    id: "errors.lastAdmin",
+    defaultMessage:
+      "This account is the only admin of a project. Add another admin to it first: nobody else could confirm the new keys.",
+  },
   keysChanged: {
     id: "errors.keysChanged",
     defaultMessage: "Your keys changed in another tab or device meanwhile. Try again.",
@@ -240,6 +245,8 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.termsOutdated);
       case "keys-changed":
         return intl.formatMessage(messages.keysChanged);
+      case "last-admin":
+        return intl.formatMessage(messages.lastAdmin);
       case "requester-suspended":
         return intl.formatMessage(messages.requesterSuspended);
       case "request-closed":

@@ -50,7 +50,7 @@ make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
 uv run ygg-admin create-user [--demo] <email>   # an ordinary account for development (invitations create them in normal use); --demo: a demo account, as the public sign-up makes
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
-uv run ygg-admin reset-identity <email> [--remove-passkeys]   # clear an account's keys and end its sessions (and its passkeys: a lost authenticator); admins then re-share after comparing safety codes (people can also start over themselves on the unlock screen)
+uv run ygg-admin reset-identity <email> [--remove-passkeys] [--force]   # clear an account's keys and end its sessions (and its passkeys: a lost authenticator); refused for a project's only admin unless --force; admins then re-share after comparing safety codes (people can also start over themselves on the unlock screen)
 uv run ygg-admin restore-keys <email>        # put back the bundle and slots the account's last change replaced (again: undo)
 YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT; test_export_worker.py: a 4 GiB export's peak RSS)
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py sdk/python-processor/tests/test_labelmap_interop.py   # the live TypeScript/Python check, failing without Node (as CI)

@@ -32,6 +32,7 @@ from ygg_api.auth.sessions import CurrentAuth, now, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.projects import escrow
+from ygg_api.projects.authz import Role
 from ygg_api.projects.models import Membership, MembershipState, Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 from yggdrasil_processor import crypto as ygg1
@@ -202,12 +203,43 @@ async def _keep_version(
     )
 
 
+async def _sole_admin_of(db: AsyncSession, user_id: uuid.UUID) -> list[str]:
+    """The titles of the projects ``user_id`` is the only active admin of. Locks those projects'
+    rows (by ID, as the chains are locked), so two admins cannot both reset at once."""
+    projects = list(
+        await db.scalars(
+            select(Project)
+            .join(Membership, Membership.project_id == Project.id)
+            .where(
+                Membership.user_id == user_id,
+                Membership.role == Role.ADMIN,
+                Membership.state == MembershipState.ACTIVE,
+            )
+            .order_by(Project.id)
+            .with_for_update(of=Project)
+        )
+    )
+    other = aliased(Membership)
+    shared = set(
+        await db.scalars(
+            select(other.project_id).where(
+                other.project_id.in_([p.id for p in projects]),
+                other.user_id != user_id,
+                other.role == Role.ADMIN,
+                other.state == MembershipState.ACTIVE,
+            )
+        )
+    )
+    return [p.title for p in projects if p.id not in shared]
+
+
 async def reset_identity(
     db: AsyncSession,
     user: User,
     *,
     actor_id: uuid.UUID | None,
     started_over_in: uuid.UUID | None = None,
+    force: bool = False,
 ) -> None:
     """Clear the account's identity and key bundle, for a person who lost every way to unlock.
 
@@ -218,7 +250,19 @@ async def reset_identity(
     The earlier keys kept for ``restore-keys`` and pending device approvals are deleted, and the
     account's address is told. The reset is audited in the instance chain and in the chain of
     every project whose membership now waits, so its admins see why. The caller commits.
+
+    Refused (409 `last-admin`) while the account is the only active admin of a project, unless
+    ``force``: nobody could confirm its new keys, and the server never admits an admin, even
+    in an open project, so the project would be left without one for good.
     """
+    if not force and (sole := await _sole_admin_of(db, user.id)):
+        raise ProblemError(
+            409,
+            "last-admin",
+            "This account is the only admin of "
+            + ", ".join(sole)
+            + ": add another admin first, or the project is left without one.",
+        )
     had_identity = _identity(user) is not None
     user.x25519_public = None
     user.ed25519_public = None

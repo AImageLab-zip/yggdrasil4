@@ -608,6 +608,23 @@ async def test_an_identity_reset_ends_sessions_and_waits_for_a_key(
         }
     ]
 
+    # The project's only admin: nobody could confirm the new keys.
+    refused = await superadmin.post(f"{url}/reset-identity")
+    assert (refused.status_code, problem_type(refused)) == (409, "last-admin")
+    async with sessionmaker() as db:
+        other = User(email=f"co-admin-{uuid.uuid4().hex[:8]}@example.org")
+        db.add(other)
+        await db.flush()
+        db.add(
+            Membership(
+                project_id=setup.id,
+                user_id=other.id,
+                role="admin",
+                state=MembershipState.ACTIVE,
+            )
+        )
+        await db.commit()
+
     reset = await superadmin.post(f"{url}/reset-identity")
     assert reset.status_code == 200, reset.text
     after = reset.json()

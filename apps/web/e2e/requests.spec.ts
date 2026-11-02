@@ -1,6 +1,6 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
-import { FreshProject } from "./fresh.ts";
+import { Account, FreshProject } from "./fresh.ts";
 import {
   expectLegalLinks,
   letters,
@@ -225,6 +225,14 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
     "Their membership of 1 project then waits for the key",
   );
   await expectNoViolations(page);
+  // The project's only admin: nobody could confirm the new keys, so the reset is refused.
+  await reset.getByRole("button", { name: "Reset identity" }).click();
+  await expect(reset.getByRole("alert")).toContainText(
+    "This account is the only admin of a project",
+  );
+  // The suspension ended the admin's session: sign in again to admit a second admin.
+  await session.signIn(email);
+  await project.admit(await Account.create(uniqueEmail("users-admin2")), "admin");
   await reset.getByRole("button", { name: "Reset identity" }).click();
   await expect(reset).toBeHidden();
   await expect(page.locator('[data-guide="console-user-keys"]')).toHaveText("Not set");
