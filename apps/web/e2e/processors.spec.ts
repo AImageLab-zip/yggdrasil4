@@ -17,7 +17,8 @@
  *   geometry and its proposal lies on it;
  * - a superadmin offers the threshold descriptor in the installation's catalog; a project
  *   admin adds it from the catalog in the wizard, publishes, registers it with keys and runs a
- *   job, under the badge "Offered by {institution}"; a withdrawn entry is no longer offered and
+ *   job (the console's entry has the badge "Offered by {institution}"; the project's lists, one
+ *   line each, say it in their title); a withdrawn entry is no longer offered and
  *   the project keeps its processor.
  */
 import { spawnSync } from "node:child_process";
@@ -669,9 +670,6 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await page.locator('[data-guide="wizard-step-processors"]').click();
   await page.locator('[data-guide="manifest-start-edit"]').click();
   const offered = page.locator('[data-guide="wizard-catalog-entry"]', { hasText: unique });
-  await expect(offered.locator('[data-guide="catalog-offered"]')).toHaveText(
-    `Offered by ${INSTITUTION}`,
-  );
   await offered.locator('[data-guide="catalog-details-toggle"] summary').click();
   await expect(offered.locator('[data-guide="catalog-image"]')).toContainText("@sha256:0a0a");
   await expectNoViolations(page);
@@ -679,6 +677,11 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await expect(page.locator('[data-guide="wizard-processor-notice"]')).toHaveText(
     "Added Threshold segmentation. One task was added for its inputs and outputs (step Annotation tasks).",
   );
+  // Added once: the catalog says so instead of offering it again.
+  await expect(offered.locator('[data-guide="wizard-catalog-added"]')).toHaveText(
+    "In the manifest",
+  );
+  await expect(offered.locator('[data-guide="wizard-catalog-add"]')).toHaveCount(0);
   const card = page.locator('[data-guide="wizard-processor"]');
   await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
   await expect(card.getByRole("radio", { name: /On upload/ })).toBeChecked();
@@ -694,10 +697,6 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   yggProcessor(["keygen", "--keys", keysFile]);
   const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
   await openProcessors(page, project);
-  const listed = page.locator('[data-guide="processors-catalog-entry"]', { hasText: unique });
-  await expect(listed.locator('[data-guide="catalog-offered"]')).toHaveText(
-    `Offered by ${INSTITUTION}`,
-  );
   const entry = page.locator('[data-guide="processor-entry"]');
   await entry.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');

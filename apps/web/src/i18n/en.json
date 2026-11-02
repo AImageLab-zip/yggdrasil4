@@ -3468,6 +3468,7 @@
   "wizard.processors.add": "Add from a descriptor file",
   "wizard.processors.added": "Added {name}.{tasks, plural, =0 {} one { One task was added for its inputs and outputs (step Annotation tasks).} other { # tasks were added for its inputs and outputs (step Annotation tasks).}}",
   "wizard.processors.catalogAdd": "Add to the manifest",
+  "wizard.processors.catalogAdded": "In the manifest",
   "wizard.processors.catalogNone": "This installation offers no processors yet.",
   "wizard.processors.catalogText": "Adding one makes an entry from its descriptor, as a descriptor file would. Its operator still gives you their public keys to register it.",
   "wizard.processors.catalogTitle": "Processors this installation offers",
