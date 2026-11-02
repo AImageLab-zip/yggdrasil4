@@ -1,6 +1,7 @@
 /**
  * One account (spec §13 users): status, keys, memberships, passkeys and sign-in history, with
- * suspension, reinstatement and the identity reset for key recovery (spec §8).
+ * suspension, reinstatement, the identity reset for key recovery (spec §8), and making it a
+ * superadmin or not.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -19,7 +20,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Ban, KeyRound, LogOut, Play, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, KeyRound, LogOut, Play, ShieldCheck, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -42,6 +43,7 @@ import {
   removePasskey,
   resetIdentity,
   revokeSessions,
+  setSuperadmin,
   setUserStatus,
   type UserStatus,
 } from "./data.ts";
@@ -132,6 +134,31 @@ const messages = defineMessages({
   },
   reinstateConfirm: { id: "admin.user.reinstateConfirm", defaultMessage: "Reinstate account" },
   reinstated: { id: "admin.user.reinstated", defaultMessage: "Account reinstated." },
+  grant: { id: "admin.user.grant", defaultMessage: "Make superadmin" },
+  grantTitle: { id: "admin.user.grantTitle", defaultMessage: "Make this account a superadmin?" },
+  grantText: {
+    id: "admin.user.grantText",
+    defaultMessage:
+      "They can then do everything you can in this console: create and delete projects, approve requests, manage accounts and superadmins, and offer processors. They never see a project's data unless a project admin invites them. To reach the console they sign in with a passkey, which they register at their next sign-in if they have none.",
+  },
+  grantConfirm: { id: "admin.user.grantConfirm", defaultMessage: "Make superadmin" },
+  granted: { id: "admin.user.granted", defaultMessage: "The account is a superadmin." },
+  revoke: { id: "admin.user.revoke", defaultMessage: "Remove superadmin" },
+  revokeTitle: {
+    id: "admin.user.revokeTitle",
+    defaultMessage: "Stop this account being a superadmin?",
+  },
+  revokeText: {
+    id: "admin.user.revokeText",
+    defaultMessage:
+      "They lose the console at once. Their projects and memberships stay as they are.",
+  },
+  revokeConfirm: { id: "admin.user.revokeConfirm", defaultMessage: "Remove superadmin" },
+  revoked: { id: "admin.user.revoked", defaultMessage: "The account is no longer a superadmin." },
+  noDemoSuperadmin: {
+    id: "admin.user.noDemoSuperadmin",
+    defaultMessage: "A demo account cannot be a superadmin.",
+  },
   reset: { id: "admin.user.reset", defaultMessage: "Reset identity" },
   resetTitle: { id: "admin.user.resetTitle", defaultMessage: "Reset this account's identity?" },
   resetWhen: {
@@ -267,6 +294,42 @@ function StatusDialog({
           isPending={change.isPending}
         >
           <FormattedMessage {...(suspend ? messages.suspendConfirm : messages.reinstateConfirm)} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
+function SuperadminDialog({ user, close }: { user: AdminUserDetail; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const grant = !user.isSuperadmin;
+  const change = useMutation({
+    mutationFn: () => setSuperadmin(queryClient, user.id, grant),
+    onSuccess: () => {
+      toasts.add(
+        { title: intl.formatMessage(grant ? messages.granted : messages.revoked), tone: "ok" },
+        { timeout: 5000 },
+      );
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(grant ? messages.grantTitle : messages.revokeTitle)}
+      isOpen
+      close={close}
+      guide="console-superadmin-dialog"
+      alert
+    >
+      <p className="text-sm">
+        <FormattedMessage {...(grant ? messages.grantText : messages.revokeText)} />
+      </p>
+      <Failure error={change.error} />
+      <Footer close={close}>
+        <Button variant="danger" onPress={() => change.mutate()} isPending={change.isPending}>
+          <ShieldCheck aria-hidden />
+          <FormattedMessage {...(grant ? messages.grantConfirm : messages.revokeConfirm)} />
         </Button>
       </Footer>
     </ActionDialog>
@@ -410,7 +473,7 @@ function RemovePasskeyDialog({
 }
 
 function UserActions({ user }: { user: AdminUserDetail }) {
-  const [open, setOpen] = useState<"status" | "reset" | "sign-out" | null>(null);
+  const [open, setOpen] = useState<"status" | "reset" | "sign-out" | "superadmin" | null>(null);
   const close = () => setOpen(null);
   const active = user.status === "active";
   return (
@@ -440,7 +503,20 @@ function UserActions({ user }: { user: AdminUserDetail }) {
           <LogOut aria-hidden />
           <FormattedMessage {...messages.signOut} />
         </Button>
+        <Button
+          onPress={() => setOpen("superadmin")}
+          isDisabled={!user.isSuperadmin && (user.tier === "demo" || !active)}
+          data-guide="console-user-superadmin"
+        >
+          <ShieldCheck aria-hidden />
+          <FormattedMessage {...(user.isSuperadmin ? messages.revoke : messages.grant)} />
+        </Button>
       </div>
+      {!user.isSuperadmin && user.tier === "demo" && (
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.noDemoSuperadmin} />
+        </p>
+      )}
       {!user.hasKeys && (
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.noKeysToReset} />
@@ -451,6 +527,7 @@ function UserActions({ user }: { user: AdminUserDetail }) {
       )}
       {open === "reset" && <ResetDialog user={user} close={close} />}
       {open === "sign-out" && <SignOutDialog user={user} close={close} />}
+      {open === "superadmin" && <SuperadminDialog user={user} close={close} />}
     </div>
   );
 }

@@ -207,8 +207,6 @@ export interface DescribeOutcome {
   readonly messages: readonly Message[];
   /** The last manifest the model validated, when it passed the checks. */
   readonly manifest?: string;
-  /** The model's last text: its summary. */
-  readonly summary: string;
   readonly failure?: DescribeFailure;
   readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
 }
@@ -234,16 +232,15 @@ export async function describe(
   const maxTurns = loop.maxTurns ?? 14;
   let last: Validated | undefined;
   let nudged = false;
-  const outcome = (summary: string, failure?: DescribeFailure): DescribeOutcome => ({
+  const outcome = (failure?: DescribeFailure): DescribeOutcome => ({
     messages,
-    summary,
     usage,
     ...(last?.valid && !failure && { manifest: last.text }),
     ...(failure && { failure }),
   });
   for (let turns = 0; ; turns++) {
-    if (loop.signal?.aborted) return outcome("", "aborted");
-    if (turns >= maxTurns) return outcome("", "too-many-turns");
+    if (loop.signal?.aborted) return outcome("aborted");
+    if (turns >= maxTurns) return outcome("too-many-turns");
     const turn = await loop.send(messages);
     usage.inputTokens += turn.usage.inputTokens;
     usage.outputTokens += turn.usage.outputTokens;
@@ -252,10 +249,6 @@ export async function describe(
       content: turn.content,
       ...(turn.providerState && { providerState: turn.providerState }),
     });
-    const summary = turn.content
-      .flatMap((block) => (block.type === "text" ? [block.text] : []))
-      .join("\n\n")
-      .trim();
     const calls = turn.content.filter((block): block is ToolUse => block.type === "tool-use");
     if (calls.length > 0) {
       loop.onTools?.(calls.map((call) => call.name));
@@ -272,10 +265,10 @@ export async function describe(
       messages.push({ role: "user", content: results });
       continue;
     }
-    if (turn.stop === "max-tokens") return outcome(summary, "max-tokens");
-    if (turn.stop === "refusal") return outcome(summary, "refusal");
-    if (last?.valid) return outcome(summary);
-    if (nudged) return outcome(summary, "no-manifest");
+    if (turn.stop === "max-tokens") return outcome("max-tokens");
+    if (turn.stop === "refusal") return outcome("refusal");
+    if (last?.valid) return outcome();
+    if (nudged) return outcome("no-manifest");
     nudged = true;
     messages.push({ role: "user", content: [{ type: "text", text: NUDGE }] });
   }

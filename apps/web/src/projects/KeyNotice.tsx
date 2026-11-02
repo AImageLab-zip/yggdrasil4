@@ -20,7 +20,7 @@ const messages = defineMessages({
   awaitingWrap: {
     id: "project.awaitingWrap",
     defaultMessage:
-      "Your key for this project has not been shared yet. A project admin's app shares it the next time an admin opens the project.",
+      "Your key for this project has not been shared yet. Only a project admin's app can share it: it does as soon as an admin opens Yggdrasil, and the admins have been emailed that you are waiting.",
   },
   alertAdvice: {
     id: "project.alertAdvice",

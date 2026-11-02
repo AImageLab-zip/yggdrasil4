@@ -33,7 +33,7 @@ import {
   rotateToken,
   shareKey,
 } from "./api.ts";
-import { DescriptorDetails, DetailsDisclosure, OfferedBadge } from "./CatalogDetails.tsx";
+import { DescriptorDetails, DetailsDisclosure } from "./CatalogDetails.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
 import { requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
@@ -160,7 +160,6 @@ function CatalogList({ project, canManage }: { project: Project; canManage: bool
                   version: descriptor.version,
                 })}
               </span>
-              <OfferedBadge />
               <AccessBadge access={descriptor.access} />
               {canManage && (
                 <Link

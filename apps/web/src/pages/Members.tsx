@@ -134,6 +134,15 @@ const messages = defineMessages({
     defaultMessage: "Not in the signed history: nothing can be shared.",
   },
   confirmKey: { id: "members.confirmKey", defaultMessage: "Confirm key" },
+  openMember: {
+    id: "members.openMember",
+    defaultMessage: "This project is open: they get in as soon as they have set up their keys.",
+  },
+  openAdmin: {
+    id: "members.openAdmin",
+    defaultMessage:
+      "An admin waits until an admin's app shares the key, even in an open project. Invite them as annotator and make them admin later to let them in at once.",
+  },
   showSafetyCode: { id: "members.showSafetyCode", defaultMessage: "Safety code" },
   showHistory: { id: "members.showHistory", defaultMessage: "Key history" },
   codeTitle: { id: "members.codeTitle", defaultMessage: "Safety code" },
@@ -204,6 +213,12 @@ const flagMessages = defineMessages({
 const FLAGS = Object.keys(flagMessages) as (keyof MemberFlags)[];
 
 type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
+
+const waitingMessage = defineMessage<{ count: number; emails: string }>({
+  id: "members.waiting",
+  defaultMessage:
+    "{count, plural, one {{emails} is} other {{emails} are}} waiting for the project key, which only an admin's app can share. Your app shares it by itself when the keys are new to it; changed keys show Confirm key below: compare the safety code with them first.",
+});
 
 const codeTextMessage = defineMessage<{ email: string }>({
   id: "members.codeText",
@@ -403,11 +418,20 @@ function SiteField({
   );
 }
 
-function RoleField({ value, onChange }: { value: string; onChange: (role: string) => void }) {
+function RoleField({
+  value,
+  onChange,
+  description,
+}: {
+  value: string;
+  onChange: (role: string) => void;
+  description?: string;
+}) {
   const intl = useIntl();
   return (
     <Select
       label={intl.formatMessage(messages.role)}
+      description={description}
       value={value}
       onChange={(key) => key !== null && onChange(String(key))}
       isRequired
@@ -426,8 +450,11 @@ export function InviteDialog({
   initialEmail = "",
   guide = "members-invite",
   variant = "primary",
+  open: projectOpen = false,
 }: {
   projectId: string;
+  /** An open project: the server admits annotators and viewers itself, never admins. */
+  open?: boolean;
   /** The address to invite, when the dialog answers a request to join. */
   initialEmail?: string;
   guide?: string;
@@ -488,7 +515,15 @@ export function InviteDialog({
             isRequired
             autoFocus
           />
-          <RoleField value={role} onChange={setRole} />
+          <RoleField
+            value={role}
+            onChange={setRole}
+            description={
+              projectOpen
+                ? intl.formatMessage(role === "admin" ? messages.openAdmin : messages.openMember)
+                : undefined
+            }
+          />
           <FlagsField value={flags} onChange={setFlags} />
           <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
           <Failure error={send.error} />
@@ -1065,8 +1100,25 @@ function MembersTable({
       setDialog({ kind: key, member });
     }
   };
+  const waiting = members.filter((member) => member.state === "awaiting_key" && member.keys);
   return (
     <>
+      {waiting.length > 0 && (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-control border border-warn/40 bg-warn/10 p-2 text-sm text-warn-fg"
+          data-guide="members-waiting"
+        >
+          <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {intl.formatMessage(waitingMessage, {
+            count: waiting.length,
+            emails: intl.formatList(
+              waiting.map((member) => member.email),
+              { type: "conjunction" },
+            ),
+          })}
+        </p>
+      )}
       <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="members-table">
         <TableHeader>
           <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
@@ -1345,7 +1397,7 @@ export function MembersPage() {
             <FormattedMessage {...messages.intro} />
           </p>
         </div>
-        {manages && <InviteDialog projectId={projectId} guide="members-invite" />}
+        {manages && <InviteDialog projectId={projectId} guide="members-invite" open={data.open} />}
       </header>
       {manages ? (
         <MembersPanel project={data} />

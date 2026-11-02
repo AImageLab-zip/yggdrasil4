@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Badge, buttonClasses, EmptyState } from "@yggdrasil/ui";
 import { FolderOpen, Hourglass, Settings2 } from "lucide-react";
@@ -43,7 +43,7 @@ const messages = defineMessages({
   awaitingKeyText: {
     id: "projects.awaitingKeyText",
     defaultMessage:
-      "Your keys are ready. A project admin's app shares the project key with you the next time an admin opens the project; until then the project stays closed.",
+      "Your keys are ready. Only a project admin's app can share the project key with you: it does as soon as one of the admins below opens Yggdrasil, and they have been emailed that you are waiting. The project opens here by itself once it is shared.",
   },
   safetyCodes: {
     id: "projects.safetyCodes",
@@ -98,9 +98,25 @@ function canSetUp(project: Project): boolean {
   );
 }
 
+/** While a key is awaited, how often the invitations are read again (the admins' app shares it). */
+const WAITING_POLL_MS = 15_000;
+
 function Invitations() {
   const intl = useIntl();
-  const invitations = useQuery(invitationsQuery);
+  const queryClient = useQueryClient();
+  const invitations = useQuery({
+    ...invitationsQuery,
+    refetchInterval: (query) =>
+      query.state.data?.some((invitation) => invitation.state === "awaiting_key")
+        ? WAITING_POLL_MS
+        : false,
+  });
+  // A key shared meanwhile: the invitation leaves the list and the project joins the user's.
+  const pending = invitations.data?.map((invitation) => invitation.projectId).join(",");
+  useEffect(() => {
+    if (pending !== undefined)
+      void queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
+  }, [pending, queryClient]);
   if (invitations.isError) {
     return (
       <p role="alert" className="text-sm text-error-fg">

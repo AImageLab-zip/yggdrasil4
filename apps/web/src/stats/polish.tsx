@@ -124,7 +124,7 @@ export function PolishParagraph({
         </div>
       ) : (
         <>
-          <AssistantNotice host={host} model={model} />
+          <AssistantNotice model={model} />
           {encrypted && <EncryptedConsent host={host} consent={consent} onChange={setConsent} />}
           <div className="flex flex-wrap items-center gap-2">
             <Button

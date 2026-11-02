@@ -2713,6 +2713,8 @@
           "user.keys-restore",
           "user.suspend",
           "user.reinstate",
+          "user.superadmin-grant",
+          "user.superadmin-revoke",
           "user.sessions-revoke",
           "user.passkey-remove",
           "user.purge",
@@ -13253,6 +13255,21 @@
         "title": "StudyUpdate",
         "type": "object"
       },
+      "SuperadminChange": {
+        "additionalProperties": false,
+        "properties": {
+          "superadmin": {
+            "description": "`true` makes the account a superadmin; `false` stops it being one.",
+            "title": "Superadmin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "superadmin"
+        ],
+        "title": "SuperadminChange",
+        "type": "object"
+      },
       "Support": {
         "enum": [
           "hosted",
@@ -16664,6 +16681,70 @@
           }
         },
         "summary": "Change User Status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}/superadmin": {
+      "post": {
+        "description": "Make an account a superadmin, or stop it being one. Never the caller's own account (the\ninstallation keeps at least one superadmin) and never a demo account. Setting the current\nrole changes nothing.",
+        "operationId": "admin_change_superadmin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuperadminChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Change Superadmin",
         "tags": [
           "admin"
         ]

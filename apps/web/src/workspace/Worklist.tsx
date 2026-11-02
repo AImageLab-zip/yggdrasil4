@@ -357,7 +357,9 @@ export function Worklist({
           index.patients.size === 0 ? (
             <EmptyState
               size="compact"
-              className="p-3"
+              // The empty tree centres what it shows; this block is the list's place instead:
+              // at its top, aligned to the start like the patients it stands for.
+              className="w-full self-start p-3"
               title={intl.formatMessage(messages.empty)}
               description={intl.formatMessage(messages.emptyNext)}
               data-guide="worklist-empty"

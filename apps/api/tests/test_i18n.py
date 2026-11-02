@@ -25,11 +25,25 @@ EMAIL_MODULES = (
     "ygg_api.projects.demo",
 )
 
+CATALOG_NAMES = {
+    "otp",
+    "keys-notice",
+    "request-notices",
+    "legal-notices",
+    "project-request",
+    "export-ready",
+    "invitation",
+    "key-waiting",
+    "join-request",
+}
+"""Every email the API sends: a new one is listed here (and its module above), so its catalog is
+checked."""
+
 
 def test_every_email_catalog_has_every_key_in_every_language() -> None:
     for module in EMAIL_MODULES:
         importlib.import_module(module)
-    assert len(CATALOGS) == len(EMAIL_MODULES)
+    assert set(CATALOGS) == CATALOG_NAMES
     problems = []
     for name, catalog in CATALOGS.items():
         assert set(catalog) == set(LOCALES), name

@@ -10,14 +10,16 @@ from typing import Any
 from conftest import NewProject, SignIn
 from nacl.public import PrivateKey
 from signing import Identity, b64, register
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_members import Keyring, Member, audit_actions, new_email, open_wrap, replay, set_keys
 from test_projects import problem_type
+from test_requests_users import mail_to
 
 from ygg_api import jobs
 from ygg_api.projects import escrow as server_escrow
 from ygg_api.projects import log as server_log
+from ygg_api.projects import notify
 from ygg_api.projects.models import KeyEpoch, KeyWrap, Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import open_key, public_key_of, seal_key
@@ -351,3 +353,72 @@ async def test_an_end_to_end_project_gets_no_server_admission(
     removal = ring.sign("removal", advance=False, subjectId=str(member.id))
     response = await ring.admin.post(f"{ring.url}/removals", json={"record": removal})
     assert response.status_code == 422 and problem_type(response) == "rotation-required"
+
+
+async def due_key_waiting_emails(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """Send the admins' key-waiting emails now rather than a minute later, with the other jobs."""
+    async with sessionmaker() as db:
+        await db.execute(
+            text("UPDATE procrastinate_jobs SET scheduled_at = now() WHERE task_name = :task"),
+            {"task": notify.KEY_WAITING_TASK},
+        )
+        await db.commit()
+    await run_jobs()
+
+
+async def test_the_admins_hear_of_a_key_only_they_can_share(
+    new_project: NewProject,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    # An open project: the server admits an annotator itself, so the admins are not emailed;
+    # an invitee as admin waits for an admin's app, and they are.
+    ring = Keyring(await new_project())
+    admin_email = (await ring.admin.get("/v1/me")).json()["email"]
+    key = await make_open(ring)
+    response = await ring.admin.post(f"{ring.url}/epochs", json=await escrowed(ring, key))
+    assert response.status_code == 201, response.text
+    await name_signer(ring)
+    await run_jobs()  # the creation's own emails first
+    await mail_to(admin_email)
+    annotator = await invited(ring, sign_in)
+    await due_key_waiting_emails(sessionmaker)
+    assert await state_of(ring, annotator.id) == "active"
+    assert await mail_to(admin_email) == []
+    await ring.resync()
+    admin = await invited(ring, sign_in, role="admin")
+    await due_key_waiting_emails(sessionmaker)
+    [sent] = await mail_to(admin_email)
+    assert sent["Subject"].startswith(f"{admin.email} is waiting for the key of ")
+    assert (
+        "unlock your keys" in sent["Text"] and f"/projects/{ring.setup.id}/members" in sent["Text"]
+    )
+
+    # End-to-end encrypted: every invitee waits for an admin; starting over asks for a safety code.
+    e2e = Keyring(await new_project())
+    await e2e.rotate()
+    await run_jobs()
+    e2e_admin = (await e2e.admin.get("/v1/me")).json()["email"]
+    await mail_to(e2e_admin)
+    member = await invited(e2e, sign_in)
+    await due_key_waiting_emails(sessionmaker)
+    [sent] = await mail_to(e2e_admin)
+    assert sent["Subject"].startswith(f"{member.email} is waiting for the key of ")
+    admitted = await e2e.admit(member)
+    assert admitted.status_code == 200, admitted.text
+    keys = (await member.http.get("/v1/me/keys")).json()
+    fresh = Identity()
+    response = await member.http.post(
+        "/v1/me/keys/start-over",
+        json={
+            "x25519": b64(fresh.x25519),
+            "ed25519": b64(fresh.ed25519),
+            "bundle": b64(b"bundle"),
+            "slots": [{"id": str(uuid.uuid7()), "kind": "device", "wrapped": b64(b"wrapped")}],
+            "previous": keys["updatedAt"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    await due_key_waiting_emails(sessionmaker)
+    [sent] = await mail_to(e2e_admin)
+    assert "has new keys" in sent["Text"] and "safety code" in sent["Text"]

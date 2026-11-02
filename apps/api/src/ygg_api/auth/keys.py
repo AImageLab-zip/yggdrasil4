@@ -31,7 +31,7 @@ from ygg_api.auth.models import DeviceApproval, KeyBundleVersion, KeySlot, SlotK
 from ygg_api.auth.sessions import CurrentAuth, now, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.projects import escrow
+from ygg_api.projects import escrow, notify
 from ygg_api.projects.authz import Role
 from ygg_api.projects.models import Membership, MembershipState, Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
@@ -409,6 +409,25 @@ async def _set_first_keys(db: AsyncSession, user: User, body: Keys) -> StoredKey
             await jobs.defer(
                 db, escrow.admit_invitee, project_id=str(project_id), user_id=str(user.id)
             )
+    # The admins hear of every project still waiting a minute later (the server admits open
+    # projects' annotators and viewers first): new invitees, and after an identity reset the
+    # memberships that wait for a safety code to be compared.
+    reset = await db.scalars(
+        select(Membership.project_id).where(
+            Membership.user_id == user.id,
+            Membership.state == MembershipState.AWAITING_KEY,
+            Membership.project_id.not_in(waiting),
+        )
+    )
+    for project_id, changed in [*((p, False) for p in waiting), *((p, True) for p in reset)]:
+        await jobs.defer(
+            db,
+            notify.send_key_waiting_email,
+            delay_seconds=notify.KEY_WAITING_DELAY,
+            project_id=str(project_id),
+            user_id=str(user.id),
+            changed=changed,
+        )
     return await _store(db, user, body)
 
 

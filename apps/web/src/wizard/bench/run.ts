@@ -93,9 +93,8 @@ export interface CaseResult {
   readonly usage: Usage;
   readonly costUsd: number;
   readonly score?: Score;
-  /** The manifest the model validated, and its summary. */
+  /** The manifest the model validated. */
   readonly manifest?: string;
-  readonly summary?: string;
 }
 
 export interface ModelResult {
@@ -215,7 +214,6 @@ export async function runBenchmark(options: RunOptions, turn: TurnFn): Promise<B
           score: result,
           ...(outcome.failure && { failure: outcome.failure }),
           ...(outcome.manifest !== undefined && { manifest: outcome.manifest }),
-          summary: outcome.summary,
         });
       } catch (error) {
         if (error instanceof BudgetStop) {

@@ -65,6 +65,7 @@ import {
   TOOL_KEYS,
   TOOL_KINDS,
 } from "./keys.ts";
+import { quickLabels } from "./LabelChooser.tsx";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { LeaveHooks } from "./leave.ts";
 import { OpinionsSection } from "./OpinionsSection.tsx";
@@ -647,10 +648,11 @@ export function TaskPanel({
         maskTargets.find(({ task }) => task.id === smartTask) ??
         maskTargets.find(({ key }) => key === focused))
       : undefined;
+  // The labels the number keys pick: a long list's recent ones only (LabelChooser).
   const activeLabels = activeShape
-    ? (shapeTasks.get(activeShape.task.id)?.labels ?? [])
+    ? quickLabels(activeShape.task.id, shapeTasks.get(activeShape.task.id)?.labels ?? [])
     : activeMask
-      ? (maskTasks.get(activeMask.task.id)?.labels ?? [])
+      ? quickLabels(activeMask.task.id, maskTasks.get(activeMask.task.id)?.labels ?? [])
       : [];
   const activeCount =
     activeShape || activeMask

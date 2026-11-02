@@ -7,9 +7,9 @@
  * descriptor, keys and token) needs the entry in the published manifest; the registrations of
  * a published manifest are managed below the entries.
  *
- * The installation's catalog lists the processors it offers, with the badge "Offered by
- * {institution}": adding one makes the entry from the catalog's descriptor bytes exactly as a
- * descriptor file would, and keeps them on the device for the register dialog.
+ * The installation's catalog lists the processors it offers, one line each (the section's title
+ * says who offers them): adding one makes the entry from the catalog's descriptor bytes exactly
+ * as a descriptor file would, and keeps them on the device for the register dialog.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
@@ -23,17 +23,13 @@ import {
   SelectItem,
   TextField,
 } from "@yggdrasil/ui";
-import { FileUp, Plus } from "lucide-react";
+import { Check, FileUp, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { registry } from "../plugins.ts";
 import { processorsQuery } from "../processors/api.ts";
-import {
-  DescriptorDetails,
-  DetailsDisclosure,
-  OfferedBadge,
-} from "../processors/CatalogDetails.tsx";
+import { DescriptorDetails, DetailsDisclosure } from "../processors/CatalogDetails.tsx";
 import { type OfferedProcessor, offeredProcessorsQuery } from "../processors/catalog.ts";
 import {
   bindable,
@@ -122,6 +118,7 @@ const messages = defineMessages({
     defaultMessage: "This installation offers no processors yet.",
   },
   catalogAdd: { id: "wizard.processors.catalogAdd", defaultMessage: "Add to the manifest" },
+  catalogAdded: { id: "wizard.processors.catalogAdded", defaultMessage: "In the manifest" },
   unpublished: {
     id: "wizard.processors.unpublished",
     defaultMessage: "Processors are registered once the manifest that enables them is published.",
@@ -363,12 +360,27 @@ function EntryCard({
   );
 }
 
-/** The processors the installation offers, each added to the manifest in one step. */
+/** Whether the draft has an entry made from `descriptor` (its ID, as `entryIdOf` makes it). */
+function inManifest(descriptor: ProcessorDescriptor, entries: readonly DraftProcessor[]): boolean {
+  const base = entryIdOf(descriptor, []);
+  return entries.some(
+    ({ id }) =>
+      id === base || (id.startsWith(`${base}-`) && /^\d+$/.test(id.slice(base.length + 1))),
+  );
+}
+
+/**
+ * The processors the installation offers, one line each: the name, the access and Add; the
+ * description and the rest behind Details. One already in the draft says so instead of Add: a
+ * second entry of it is for binding it to other tasks, which a descriptor file still allows.
+ */
 function CatalogSection({
   readOnly,
+  entries: inDraft,
   onAdd,
 }: {
   readOnly: boolean;
+  entries: readonly DraftProcessor[];
   onAdd: (offered: OfferedProcessor) => void;
 }) {
   const intl = useIntl();
@@ -388,33 +400,41 @@ function CatalogSection({
         <ul className="flex flex-col gap-2">
           {entries.map((entry) => {
             const { descriptor } = entry.parsed;
+            const added = inManifest(descriptor, inDraft);
             return (
               <li
                 key={entry.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line px-3 py-2"
                 data-guide="wizard-catalog-entry"
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-medium">
-                    {intl.formatMessage(describedMessage, {
-                      name: descriptor.name,
-                      version: descriptor.version,
-                    })}
-                  </span>
-                  {descriptor.description && (
-                    <span className="text-sm text-fg-muted">{descriptor.description}</span>
-                  )}
-                </div>
-                <OfferedBadge />
-                <AccessBadge access={descriptor.access} />
-                <Button
-                  isDisabled={readOnly}
-                  onPress={() => onAdd(entry)}
-                  data-guide="wizard-catalog-add"
+                <span
+                  className="min-w-0 flex-1 truncate font-medium"
+                  title={descriptor.description}
                 >
-                  <Plus aria-hidden />
-                  <FormattedMessage {...messages.catalogAdd} />
-                </Button>
+                  {intl.formatMessage(describedMessage, {
+                    name: descriptor.name,
+                    version: descriptor.version,
+                  })}
+                </span>
+                <AccessBadge access={descriptor.access} />
+                {added ? (
+                  <span
+                    className="flex items-center gap-1 text-sm text-fg-muted"
+                    data-guide="wizard-catalog-added"
+                  >
+                    <Check aria-hidden className="size-4" />
+                    <FormattedMessage {...messages.catalogAdded} />
+                  </span>
+                ) : (
+                  <Button
+                    isDisabled={readOnly}
+                    onPress={() => onAdd(entry)}
+                    data-guide="wizard-catalog-add"
+                  >
+                    <Plus aria-hidden />
+                    <FormattedMessage {...messages.catalogAdd} />
+                  </Button>
+                )}
                 <DetailsDisclosure>
                   <DescriptorDetails
                     descriptor={descriptor}
@@ -570,7 +590,11 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
             </Button>
           </FileTrigger>
         </Section>
-        <CatalogSection readOnly={wizard.readOnly} onAdd={(offered) => addParsed(offered.parsed)} />
+        <CatalogSection
+          readOnly={wizard.readOnly}
+          entries={entries}
+          onAdd={(offered) => addParsed(offered.parsed)}
+        />
       </ReadOnly>
       {wizard.published ? (
         <ProcessorsPanel project={wizard.project} manifest={published} catalog={false} />

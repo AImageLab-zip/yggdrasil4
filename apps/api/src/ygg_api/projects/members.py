@@ -47,7 +47,7 @@ from ygg_api.projects.models import (
     ProjectStatus,
     Site,
 )
-from ygg_api.projects.notify import send_invitation_email
+from ygg_api.projects.notify import KEY_WAITING_DELAY, send_invitation_email, send_key_waiting_email
 from ygg_api.projects.routes import MemberFlags
 from ygg_api.schema import ApiModel
 from yggdrasil_processor.crypto import Record
@@ -330,6 +330,15 @@ async def invite(
     if project.open and membership.state is MembershipState.AWAITING_KEY:
         await db.flush()
         await escrow.admit_waiting(db, settings, project, state, user.id)
+    if membership.state is MembershipState.AWAITING_KEY:
+        # Invited with keys already set, and not admitted by the server: the admins hear of it.
+        await jobs.defer(
+            db,
+            send_key_waiting_email,
+            delay_seconds=KEY_WAITING_DELAY,
+            project_id=str(project.id),
+            user_id=str(user.id),
+        )
     await db.commit()
     return await _out(db, membership, user)
 
