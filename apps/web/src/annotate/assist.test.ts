@@ -1,6 +1,15 @@
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, test } from "vitest";
-import { planeAxes, proposalSelector, proposalVoxels, voxelOf } from "./assist.ts";
+import {
+  objectVoxels,
+  planeAxes,
+  proposalSelector,
+  proposalVoxels,
+  rasterStroke,
+  sliceOf,
+  voxelOf,
+  writeRegion,
+} from "./assist.ts";
 
 const geometry: VolumeGeometry = {
   dimensions: [4, 3, 2],
@@ -50,5 +59,76 @@ describe("AI assist proposals on the series' geometry", () => {
       new Set(["10.5,21,33", "12.5,21,33", "12.5,23,33", "10.5,23,33"]),
     );
     expect(proposalSelector({ ...proposal, mask: new Uint8Array(12) }, geometry)).toBeNull();
+  });
+});
+
+/** The crop's rows, top to bottom, as strings of 0 and 1. */
+function rows(raster: { min: readonly number[]; max: readonly number[]; mask: Uint8Array }) {
+  const width = (raster.max[0] ?? 0) - (raster.min[0] ?? 0) + 1;
+  const out: string[] = [];
+  for (let at = 0; at < raster.mask.length; at += width) {
+    out.push([...raster.mask.subarray(at, at + width)].join(""));
+  }
+  return out;
+}
+
+describe("strokes of volume results", () => {
+  test("a scribble marks the pixels it passes over", () => {
+    const raster = rasterStroke("scribble", [
+      [2, 1],
+      [5, 1],
+      [5, 3],
+    ]);
+    expect(raster?.min).toEqual([2, 1]);
+    expect(raster?.max).toEqual([5, 3]);
+    expect(raster && rows(raster)).toEqual(["1111", "0001", "0001"]);
+    expect(rasterStroke("scribble", [[4, 4]])?.mask).toEqual(new Uint8Array([1]));
+    expect(rasterStroke("lasso", [])).toBeNull();
+  });
+
+  test("a lasso marks what it encloses, its outline included", () => {
+    const raster = rasterStroke("lasso", [
+      [0, 0],
+      [4, 0],
+      [4, 4],
+      [0, 4],
+    ]);
+    expect(raster && rows(raster)).toEqual(["11111", "11111", "11111", "11111", "11111"]);
+    const triangle = rasterStroke("lasso", [
+      [0, 0],
+      [6, 0],
+      [0, 6],
+    ]);
+    expect(triangle && rows(triangle)[3]).toBe("1111000");
+  });
+});
+
+describe("the reader's copy of a 3D object", () => {
+  const dimensions = [4, 3, 2];
+
+  test("a region rewrites its voxels and nothing else", () => {
+    const object = new Uint8Array(24).fill(1);
+    // i 1..2, j 0..1, k 1: four voxels, i fastest.
+    writeRegion(object, dimensions, [1, 0, 1], [2, 1, 1], new Uint8Array([0, 1, 0, 0]));
+    expect([...objectVoxels(object)].length).toBe(24 - 3);
+    expect(object[1 + 4 * (0 + 3 * 1)]).toBe(0);
+    expect(object[2 + 4 * (0 + 3 * 1)]).toBe(1);
+    expect(object[1 + 4 * (1 + 3 * 1)]).toBe(0);
+    expect(() =>
+      writeRegion(object, dimensions, [3, 0, 0], [4, 0, 0], new Uint8Array(2)),
+    ).toThrow();
+    expect(() =>
+      writeRegion(object, dimensions, [0, 0, 0], [1, 0, 0], new Uint8Array(3)),
+    ).toThrow();
+  });
+
+  test("a slice of it is a proposal's mask", () => {
+    const object = new Uint8Array(24);
+    object[2 + 4 * (1 + 3 * 1)] = 1; // voxel [2, 1, 1]
+    const across = sliceOf(object, dimensions, 1, 1); // x = i, y = k
+    expect([across.width, across.height]).toEqual([4, 2]);
+    expect([...across.mask]).toEqual([0, 0, 0, 0, 0, 0, 1, 0]);
+    expect([...sliceOf(object, dimensions, 2, 0).mask].some(Boolean)).toBe(false);
+    expect([...objectVoxels(object)]).toEqual([2 + 4 * (1 + 3 * 1)]);
   });
 });

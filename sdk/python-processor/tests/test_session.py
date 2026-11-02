@@ -21,7 +21,9 @@ from yggdrasil_processor.crypto import open_session_message, seal_session_messag
 from yggdrasil_processor.session import (
     MAX_CHUNK_BYTES,
     MAX_UTTERANCE_SECONDS,
+    REGION_BYTES,
     SAMPLE_RATE,
+    Interaction,
     MessageError,
     decode_mask,
     encode_mask,
@@ -29,6 +31,8 @@ from yggdrasil_processor.session import (
     final_message,
     mask_message,
     partial_message,
+    request_of,
+    volume_messages,
 )
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -75,6 +79,74 @@ def test_prompts_are_checked() -> None:
             Prompt.of(Message({**header, **change}))
     with pytest.raises(MessageError):
         Prompt.of(Message.of("ready"))
+
+
+def test_adds_are_checked() -> None:
+    base = {"type": "add", "id": 5, "axis": 0, "slice": 3, "positive": False}
+    point = Interaction.of(Message({**base, "point": {"x": 1, "y": 2}}))
+    assert (point.kind, point.point, point.positive) == ("point", (1, 2), False)
+    assert point.plane_axes == (1, 2)
+    assert point.voxel(1, 2) == (3, 1, 2)
+    box = Interaction.of(Message({**base, "box": {"min": [1, 2], "max": [4, 2]}}))
+    assert (box.kind, box.corners, box.crop_size) == ("box", ((1, 2), (4, 2)), (4, 1))
+    crop = bytes([0, 1, 1, 0, 0, 1])
+    stroke = Interaction.of(
+        Message(
+            {**base, "positive": True, "stroke": {"kind": "lasso", "min": [2, 3], "max": [4, 4]}},
+            encode_mask(crop, 3, 2),
+        )
+    )
+    assert (stroke.kind, stroke.crop_size, stroke.stroke) == ("lasso", (3, 2), crop)
+    for change in (
+        {"point": {"x": 1, "y": 2}, "box": {"min": [0, 0], "max": [1, 1]}},
+        {},
+        {"point": {"x": -1, "y": 0}},
+        {"box": {"min": [3, 0], "max": [1, 1]}},
+        {"stroke": {"kind": "spray", "min": [0, 0], "max": [1, 1]}},
+        {"point": {"x": 1, "y": 1}, "axis": 3},
+        {"point": {"x": 1, "y": 1}, "positive": 1},
+    ):
+        with pytest.raises(MessageError):
+            Interaction.of(Message({**base, **change}))
+    with pytest.raises(MessageError):  # the runs do not cover the crop
+        stroke_header = {"kind": "scribble", "min": [0, 0], "max": [1, 1]}
+        Interaction.of(Message({**base, "stroke": stroke_header}, b""))
+    assert request_of(Message.of("undo", id=9)) == 9
+
+
+def test_volume_answers_carry_the_region_that_changed() -> None:
+    (unchanged,) = volume_messages(3)
+    assert unchanged.header == {"type": "volume", "id": 3, "last": True} and unchanged.body == b""
+    region = bytes([0, 1, 1, 0, 0, 0, 1, 1])  # 2 by 2 by 2, i fastest
+    (one,) = volume_messages(4, region, (2, 3, 4), (3, 4, 5))
+    assert one.header == {
+        "type": "volume",
+        "id": 4,
+        "min": [2, 3, 4],
+        "max": [3, 4, 5],
+        "last": True,
+    }
+    assert bytes(decode_mask(one.body, 8, 1)) == region
+    with pytest.raises(ValueError):
+        volume_messages(4, region, (0, 0, 0), (2, 2, 2))
+
+
+def test_a_large_region_comes_in_slabs_of_k() -> None:
+    width, height, depth = 64, 64, 128
+    region = bytes([0, 1]) * (width * height * depth // 2)  # the most runs a region can have
+    messages = volume_messages(7, region, (1, 2, 3), (64, 65, 130))
+    assert len(messages) > 1
+    assert all(len(m.body) <= REGION_BYTES for m in messages)
+    assert [m.header.get("last") for m in messages] == [None] * (len(messages) - 1) + [True]
+    rebuilt = bytearray()
+    expected_k = 3
+    for message in messages:
+        low, high = message.header["min"], message.header["max"]
+        assert (low[:2], high[:2], low[2]) == ([1, 2], [64, 65], expected_k)
+        slab = (high[2] - low[2] + 1) * width * height
+        rebuilt += decode_mask(message.body, slab, 1)
+        expected_k = high[2] + 1
+    assert expected_k == 131 and bytes(rebuilt) == region
 
 
 def test_masks_are_run_lengths() -> None:
@@ -426,7 +498,69 @@ def test_a_transcription_session_reads_nothing_and_streams_text(tmp_path: Path) 
 
 
 def test_the_example_descriptors_are_interactive() -> None:
-    for name, mode in (("region-grow", "segment"), ("scripted-captions", "transcribe")):
-        descriptor = json.loads((EXAMPLES / name / "descriptor.json").read_text("utf-8"))
+    for name, file, mode in (
+        ("region-grow", "descriptor.json", "segment"),
+        ("region-grow", "descriptor-volume.json", "segment"),
+        ("scripted-captions", "descriptor.json", "transcribe"),
+    ):
+        descriptor = json.loads((EXAMPLES / name / file).read_text("utf-8"))
         assert descriptor["triggers"] == ["interactive"]
         assert descriptor["interaction"]["mode"] == mode
+
+
+def test_region_grow_answers_in_3d() -> None:
+    """The 3D test processor holds one object: adds grow it on any slice, undo and reset change
+    it back, and each answer is the region that changed."""
+    np = pytest.importorskip("numpy")
+    sys.path.insert(0, str(EXAMPLES / "region-grow"))
+    try:
+        region_grow = importlib.import_module("region_grow")
+    finally:
+        sys.path.pop(0)
+    volume = np.zeros((8, 9, 10))
+    volume[2:5, 3:7, 1:9] = 500  # a block, 3 by 4 by 8
+    job = cast(Any, type("FakeJob", (), {"parameters": {"tolerance": 100}})())
+    session = Session(job=job, state={"volume": volume})
+    mirror = np.zeros(volume.shape, dtype=np.uint8)
+
+    def send(message: Message) -> list[Message]:
+        answers: list[Message] = region_grow.handle_volume(session, message)
+        assert answers and answers[-1].header.get("last") is True
+        for answer in answers:
+            assert answer.type == "volume"
+            if "min" in answer.header:
+                low, high = answer.header["min"], answer.header["max"]
+                shape = tuple(h - lo + 1 for lo, h in zip(low, high, strict=True))
+                region = decode_mask(answer.body, int(np.prod(shape)), 1)
+                mirror[low[0] : high[0] + 1, low[1] : high[1] + 1, low[2] : high[2] + 1] = (
+                    np.frombuffer(bytes(region), dtype=np.uint8).reshape(shape, order="F")
+                )
+        return answers
+
+    send(Message.of("add", id=1, axis=2, slice=4, positive=True, point={"x": 3, "y": 4}))
+    assert mirror.sum() == 3 * 4 * 8  # grown through every slice of the block
+    crop = bytes([1, 1, 1])  # a background scribble on slice j = 0, from (0, 0) to (2, 0)
+    send(
+        Message.of(
+            "add",
+            encode_mask(crop, 3, 1),
+            id=2,
+            axis=1,
+            slice=0,
+            positive=False,
+            stroke={"kind": "scribble", "min": [0, 0], "max": [2, 0]},
+        )
+    )
+    assert mirror.sum() == 3 * 4 * 8  # outside the block: nothing changed
+    send(Message.of("add", id=3, axis=0, slice=3, positive=False, point={"x": 4, "y": 2}))
+    assert mirror.sum() == 0
+    send(Message.of("undo", id=4))
+    assert mirror.sum() == 3 * 4 * 8
+    (nothing,) = send(Message.of("undo", id=5))  # one level only
+    assert "min" not in nothing.header
+    send(Message.of("reset", id=6))
+    assert mirror.sum() == 0
+    outside = region_grow.handle_volume(
+        session, Message.of("add", id=7, axis=2, slice=10, positive=True, point={"x": 0, "y": 0})
+    )
+    assert outside[0].type == "error"

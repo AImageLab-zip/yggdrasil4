@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { decodeMask, decodeMessage, encodeMessage } from "./session.ts";
+import { decodeMask, decodeMessage, decodeRuns, encodeMessage, encodeRuns } from "./session.ts";
 
 const runs = (...counts: number[]) => {
   const out = new Uint8Array(4 * counts.length);
@@ -44,5 +44,13 @@ describe("session messages (specs/processor/api-v1.md §6.3)", () => {
     expect(() => decodeMask(runs(5), 2, 2)).toThrow();
     expect(() => decodeMask(runs(3), 2, 2)).toThrow();
     expect(() => decodeMask(Uint8Array.of(1, 2), 2, 2)).toThrow();
+  });
+
+  test("run lengths encode what they decode, from background", () => {
+    expect(encodeRuns(Uint8Array.of(0, 0, 5, 5, 0))).toEqual(runs(2, 2, 1));
+    expect(encodeRuns(Uint8Array.of(1, 0))).toEqual(runs(0, 1, 1));
+    expect(encodeRuns(new Uint8Array(3))).toEqual(runs(3));
+    const mask = Uint8Array.of(0, 1, 1, 0, 1, 1, 1, 0, 0);
+    expect(decodeRuns(encodeRuns(mask), mask.length)).toEqual(mask);
   });
 });

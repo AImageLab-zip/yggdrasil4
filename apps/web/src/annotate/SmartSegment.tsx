@@ -2,12 +2,13 @@
  * Smart segment on a labelmap or polygon task (spec §12): the tool's toggle on polygon tasks
  * (labelmap tasks list it with the brush modes) and, while it is armed on the task, where the
  * session stands, the result shown with Accept (Enter) and Discard (Escape), and how long the last
- * result took.
+ * result took. A processor that answers in 3D also offers its strokes (scribble, lasso) instead of
+ * a box, and takes the last prompt back (Backspace).
  */
 import type { Name, Target, Task } from "@yggdrasil/specs";
-import { Button, Kbd, Select, SelectItem, ToggleButton } from "@yggdrasil/ui";
+import { Button, Kbd, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { keyLabels } from "@yggdrasil/viewer-shell";
-import { Check, Sparkles, X } from "lucide-react";
+import { Check, Lasso, MousePointerClick, PenLine, Sparkles, Undo2, X } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { selectKey } from "../i18n/index.ts";
 import { useAssist } from "./assist.ts";
@@ -41,6 +42,21 @@ const messages = defineMessages({
     defaultMessage:
       "Click inside the object on a slice, right-click outside it, or drag a box around it.",
   },
+  readyVolume: {
+    id: "smartSegment.status.readyVolume",
+    defaultMessage:
+      "Click inside the object on any slice, right-click outside it, or drag a box around it: each prompt refines it in 3D.",
+  },
+  readyStroke: {
+    id: "smartSegment.status.readyStroke",
+    defaultMessage:
+      "Draw over the object, or around it with the lasso, on any slice; with the right button, over or around what is not the object.",
+  },
+  prompts: { id: "smartSegment.prompts", defaultMessage: "Prompts" },
+  clicks: { id: "smartSegment.prompts.clicks", defaultMessage: "Clicks and box" },
+  scribble: { id: "smartSegment.prompts.scribble", defaultMessage: "Scribble" },
+  lasso: { id: "smartSegment.prompts.lasso", defaultMessage: "Lasso" },
+  undo: { id: "smartSegment.undoPrompt", defaultMessage: "Take back the last prompt" },
   pending: { id: "smartSegment.pending", defaultMessage: "Asking the processor…" },
   empty: { id: "smartSegment.empty", defaultMessage: "The processor found nothing there." },
   accept: { id: "smartSegment.accept", defaultMessage: "Accept" },
@@ -68,6 +84,11 @@ const previewMessage = defineMessage<{ slice: number; label: string }>({
   id: "smartSegment.preview",
   defaultMessage:
     "Result on slice {slice, number}: Enter accepts it as {label}, Escape discards it. Click again to refine it.",
+});
+const volumePreviewMessage = defineMessage<{ voxels: number; label: string }>({
+  id: "smartSegment.previewVolume",
+  defaultMessage:
+    "Result in 3D, {voxels, number} voxels on every slice: Enter accepts it as {label}, Escape discards it. Prompt again on any slice to refine it.",
 });
 const errorMessage = defineMessage<{ message: string }>({
   id: "smartSegment.error",
@@ -108,6 +129,8 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
         reason: status.reason,
       });
     else if (assist.pending) line = intl.formatMessage(messages.pending);
+    else if (assist.volume)
+      line = intl.formatMessage(assist.stroke ? messages.readyStroke : messages.readyVolume);
     else line = intl.formatMessage(boxes ? messages.readyBox : messages.ready);
   }
 
@@ -164,6 +187,36 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
               )}
             </div>
           )}
+          {assist.volume && assist.strokes.length > 0 && (
+            <ToggleButtonGroup
+              label={intl.formatMessage(messages.prompts)}
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[assist.stroke ?? "clicks"]}
+              onSelectionChange={(keys) => {
+                const [key] = [...keys];
+                assist.setStroke(key === "scribble" || key === "lasso" ? key : null);
+              }}
+              data-guide="smart-segment-prompts"
+            >
+              <ToggleButton id="clicks" className="gap-1.5 px-2 text-xs">
+                <MousePointerClick aria-hidden />
+                <FormattedMessage {...messages.clicks} />
+              </ToggleButton>
+              {assist.strokes.includes("scribble") && (
+                <ToggleButton id="scribble" className="gap-1.5 px-2 text-xs">
+                  <PenLine aria-hidden />
+                  <FormattedMessage {...messages.scribble} />
+                </ToggleButton>
+              )}
+              {assist.strokes.includes("lasso") && (
+                <ToggleButton id="lasso" className="gap-1.5 px-2 text-xs">
+                  <Lasso aria-hidden />
+                  <FormattedMessage {...messages.lasso} />
+                </ToggleButton>
+              )}
+            </ToggleButtonGroup>
+          )}
           {line && (
             <p
               role="status"
@@ -195,10 +248,15 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
                     ? intl.formatMessage(messages.opening)
                     : result === "locked"
                       ? intl.formatMessage(messages.locked)
-                      : intl.formatMessage(previewMessage, {
-                          slice: proposal.slice,
-                          label: label ? text(label.name) : "",
-                        })}
+                      : proposal.voxels !== undefined
+                        ? intl.formatMessage(volumePreviewMessage, {
+                            voxels: proposal.voxels,
+                            label: label ? text(label.name) : "",
+                          })
+                        : intl.formatMessage(previewMessage, {
+                            slice: proposal.slice,
+                            label: label ? text(label.name) : "",
+                          })}
               </span>
               {result === "preview" && (
                 <Button
@@ -213,17 +271,27 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
               )}
             </div>
           )}
-          {assist.prompting && (
-            <Button
-              variant="ghost"
-              onPress={assist.discard}
-              className="self-start"
-              data-guide="smart-segment-discard"
-            >
-              <X aria-hidden />
-              <FormattedMessage {...messages.discard} />
-              <Kbd aria-hidden>{keyLabels(intl, "escape", false).join("")}</Kbd>
-            </Button>
+          {(assist.prompting || assist.canUndo) && (
+            <div className="flex flex-wrap gap-2">
+              {assist.canUndo && (
+                <Button
+                  variant="ghost"
+                  onPress={() => assist.undo()}
+                  data-guide="smart-segment-undo"
+                >
+                  <Undo2 aria-hidden />
+                  <FormattedMessage {...messages.undo} />
+                  <Kbd aria-hidden>{keyLabels(intl, "backspace", false).join("")}</Kbd>
+                </Button>
+              )}
+              {assist.prompting && (
+                <Button variant="ghost" onPress={assist.discard} data-guide="smart-segment-discard">
+                  <X aria-hidden />
+                  <FormattedMessage {...messages.discard} />
+                  <Kbd aria-hidden>{keyLabels(intl, "escape", false).join("")}</Kbd>
+                </Button>
+              )}
+            </div>
           )}
           {assist.latency !== null && (
             <p className="text-xs text-fg-muted" data-guide="smart-segment-latency">

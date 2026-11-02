@@ -1,9 +1,10 @@
 /**
  * Smart segment in viewers (spec §12): while the reader segments with an interactive processor
  * (SAM, for example), a click on the open series is a prompt rather than a brush stroke or a
- * vertex, and a drag a box around the object. The host (the workspace) owns the session, the
- * prompts and the proposals; a viewer converts the pointer into voxels of the series' canonical
- * geometry and draws the points and the box placed on the slice on screen.
+ * vertex, and a drag a box around the object, or, when the reader picked a stroke, a scribble over
+ * it or a lasso around it. The host (the workspace) owns the session, the prompts and the
+ * proposals; a viewer converts the pointer into voxels of the series' canonical geometry and draws
+ * the points and the box placed on the slice on screen, and the stroke while it is drawn.
  */
 import { createContext, useContext } from "react";
 
@@ -25,13 +26,15 @@ export interface AssistBox {
 
 export interface AssistLayer {
   /**
-   * The series prompts go to, the colour of the label they segment, and whether the processor
-   * takes a box (a drag); null when the tool is down.
+   * The series prompts go to, the colour of the label they segment, whether the processor takes
+   * a box (a drag), and the stroke a drag draws instead (`scribble`: over what it marks;
+   * `lasso`: around it), null for clicks and boxes; null when the tool is down.
    */
   readonly active: {
     readonly seriesId: string;
     readonly color: string;
     readonly box: boolean;
+    readonly stroke: "scribble" | "lasso" | null;
   } | null;
   /** The points of the current prompt, drawn on their slice. */
   readonly points: readonly AssistPoint[];
@@ -53,6 +56,16 @@ export interface AssistLayer {
     from: readonly [number, number, number],
     to: readonly [number, number, number],
     axis: 0 | 1 | 2,
+  ): void;
+  /**
+   * The reader drew the active stroke through voxels `path` (in order, on one slice across
+   * `axis`); `negative`: over or around the background (right button, or Alt).
+   */
+  stroke(
+    seriesId: string,
+    path: readonly (readonly [number, number, number])[],
+    axis: 0 | 1 | 2,
+    negative: boolean,
   ): void;
 }
 

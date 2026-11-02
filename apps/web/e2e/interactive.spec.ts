@@ -9,9 +9,16 @@
  * that Escape discards and Enter accepts into the label: one undoable change, autosaved. On a
  * polygon task the accepted outline is a polygon of the reader's. Leaving annotation mode ends the
  * session, which completes the job.
+ *
+ * Its 3D variant (`region_grow:handle_volume`, `descriptor-volume.json`) answers with volume
+ * results: a click on the marker grows the whole marker, shown on the slices next to the one
+ * clicked too; Backspace takes the click back, a lasso adds what it encloses, Escape starts over,
+ * and Enter keeps the object on every slice of the reader's mask.
  */
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
+import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
@@ -23,6 +30,7 @@ import { enableViewerHooks, LOCAL_SERVICES_ARGS, volumeHook } from "./viewer.ts"
 const root = new URL("../../..", import.meta.url).pathname;
 const EXAMPLE = `${root}sdk/python-processor/examples/region-grow`;
 const DESCRIPTOR_FILE = `${EXAMPLE}/descriptor.json`;
+const VOLUME_DESCRIPTOR_FILE = `${EXAMPLE}/descriptor-volume.json`;
 const REGION = { id: "region", name: "Region", color: "#3E63DD" };
 
 const MANIFEST = JSON.stringify({
@@ -74,10 +82,12 @@ const RIGHT: Point3 = [-35, 0, 0];
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
-test("smart segment: a preview from a box or clicks, Escape discards, Enter accepts", async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(300_000);
+/**
+ * A fresh project with the phantom, the region-grow processor serving `handler` with `descriptor`
+ * (registered as the manifest's `grow`), and the series open in annotation mode, its axial plane
+ * through the centre. `stop` ends the processor and attaches its log.
+ */
+async function setUp(page: Page, testInfo: TestInfo, descriptor: string, handler: string) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -87,7 +97,7 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
   await page.addInitScript(enableViewerHooks);
 
   const { project } = await FreshProject.createActive("assist", MANIFEST, ["Modena"]);
-  const bytes = readFileSync(DESCRIPTOR_FILE);
+  const bytes = readFileSync(descriptor);
   await project.registerProcessor(
     "grow",
     JSON.parse(bytes.toString("utf8")) as E2eDescriptor,
@@ -108,34 +118,36 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
   const saved = async (seriesId: string, task: string) =>
     (await project.annotations(seriesId)).filter(({ row }) => row.task.startsWith(`${task}@`));
 
-  let processor: ChildProcess | undefined;
   let log = "";
-  try {
-    processor = spawn(
-      "uv",
-      ["run", "ygg-processor", "serve", "region_grow:handle", "--wait", "5"],
-      {
-        cwd: EXAMPLE,
-        env: {
-          ...process.env,
-          YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
-          YGG_PROCESSOR_ID: settings.id,
-          YGG_PROCESSOR_TOKEN: settings.token,
-          YGG_PROCESSOR_KEYS: keys,
-          YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR_FILE,
-          YGG_PROCESSOR_ROOT: settings.root,
-          YGG_PROCESSOR_STATE: testInfo.outputPath("processor-state.json"),
-          YGG_PROCESSOR_WORK_DIR: work,
-        },
+  const processor: ChildProcess = spawn(
+    "uv",
+    ["run", "ygg-processor", "serve", handler, "--wait", "5"],
+    {
+      cwd: EXAMPLE,
+      env: {
+        ...process.env,
+        YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
+        YGG_PROCESSOR_ID: settings.id,
+        YGG_PROCESSOR_TOKEN: settings.token,
+        YGG_PROCESSOR_KEYS: keys,
+        YGG_PROCESSOR_DESCRIPTOR: descriptor,
+        YGG_PROCESSOR_ROOT: settings.root,
+        YGG_PROCESSOR_STATE: testInfo.outputPath("processor-state.json"),
+        YGG_PROCESSOR_WORK_DIR: work,
       },
-    );
-    processor.stdout?.on("data", (data: Buffer) => {
-      log += data.toString();
-    });
-    processor.stderr?.on("data", (data: Buffer) => {
-      log += data.toString();
-    });
-
+    },
+  );
+  processor.stdout?.on("data", (data: Buffer) => {
+    log += data.toString();
+  });
+  processor.stderr?.on("data", (data: Buffer) => {
+    log += data.toString();
+  });
+  const stop = async () => {
+    processor.kill("SIGINT");
+    await testInfo.attach("processor.log", { body: log, contentType: "text/plain" });
+  };
+  try {
     await signInWithOtp(page, project.admin.email);
     await unlockWithDeviceKey(page, project.admin.device);
     await uploadPhantom(page, project, testInfo, "AI-001");
@@ -143,6 +155,24 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
     await unlockWithDeviceKey(page, project.admin.device);
     const seriesId = await openSeries(page, project, true);
     await axialThroughCentre(page, seriesId);
+    return { errors, project, seriesId, jobs, saved, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+test("smart segment: a preview from a box or clicks, Escape discards, Enter accepts", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const { errors, seriesId, jobs, saved, stop } = await setUp(
+    page,
+    testInfo,
+    DESCRIPTOR_FILE,
+    "region_grow:handle",
+  );
+  try {
     const organ = page.locator('[data-guide="task-organ"]');
     const panel = organ.locator('[data-guide="smart-segment-panel"]');
     const status = panel.locator('[data-guide="smart-segment-status"]');
@@ -255,8 +285,125 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
         .toEqual(["true:succeeded"]);
     });
   } finally {
-    processor?.kill("SIGINT");
-    await testInfo.attach("processor.log", { body: log, contentType: "text/plain" });
+    await stop();
+  }
+  expect(errors).toEqual([]);
+});
+
+test("smart segment in 3D: one object across slices, undo, a lasso, Enter keeps it all", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const { errors, seriesId, jobs, saved, stop } = await setUp(
+    page,
+    testInfo,
+    VOLUME_DESCRIPTOR_FILE,
+    "region_grow:handle_volume",
+  );
+  try {
+    const organ = page.locator('[data-guide="task-organ"]');
+    const panel = organ.locator('[data-guide="smart-segment-panel"]');
+    const status = panel.locator('[data-guide="smart-segment-status"]');
+    const result = panel.locator('[data-guide="smart-segment-result"]');
+    const hook = volumeHook(page, seriesId);
+    const click = async (world: Point3, button: "left" | "right" = "left") => {
+      const [x, y] = await hook.clientPoint("axial", world);
+      await page.mouse.click(x, y, { button });
+    };
+
+    await test.step("S arms the tool; the processor answers in 3D", async () => {
+      await expect
+        .poll(async () => (await jobs()).map((job) => job.session), { timeout: 30_000 })
+        .toEqual([true]);
+      await page.keyboard.press("s");
+      await expect(status).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
+      await expect(status).toHaveText(/each prompt refines it in 3D/);
+      await expect(panel.locator('[data-guide="smart-segment-prompts"]')).toBeVisible();
+      await expectNoViolations(page);
+    });
+
+    let z = 0;
+    await test.step("a click grows the whole marker, shown on the next slice too", async () => {
+      await click(RIGHT);
+      await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
+      await expect(result).toHaveText(/^Result in 3D, [\d,]+ voxels on every slice/);
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      // One slice up or down: the marker is 16 mm deep, the slices 5 mm apart.
+      const [x, y] = await hook.clientPoint("axial", RIGHT);
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, 100);
+      await expect.poll(async () => (await hook.focalPoint("axial"))[2]).not.toBeCloseTo(0, 1);
+      z = (await hook.focalPoint("axial"))[2];
+      expect(Math.abs(z)).toBeLessThanOrEqual(8);
+      await expect
+        .poll(async () => (await maskAt(page, seriesId, [RIGHT[0], RIGHT[1], z]))[3])
+        .toBeGreaterThan(50);
+      expect(await saved(seriesId, "organ")).toEqual([]);
+    });
+
+    const here: Point3 = [RIGHT[0], RIGHT[1], 0];
+    await test.step("Backspace takes the click back; a lasso adds what it encloses", async () => {
+      here[2] = z;
+      await expect(panel.locator('[data-guide="smart-segment-undo"]')).toBeVisible();
+      await page.keyboard.press("Backspace");
+      await expect(panel.locator('[data-guide="smart-segment-undo"]')).toHaveCount(0);
+      await expect.poll(async () => (await maskAt(page, seriesId, here))[3]).toBe(0);
+      await panel.locator('[data-guide="smart-segment-prompts"]').getByText("Lasso").click();
+      await expect(status).toHaveText(/around it with the lasso/);
+      // A square around a point of the body, away from the markers.
+      const corners: Point3[] = [
+        [-10, -30, z],
+        [10, -30, z],
+        [10, -10, z],
+        [-10, -10, z],
+      ];
+      const [first, ...rest] = await Promise.all(corners.map((c) => hook.clientPoint("axial", c)));
+      if (!first) throw new Error("no corner");
+      await page.mouse.move(first[0], first[1]);
+      await page.mouse.down();
+      for (const [x, y] of [...rest, first]) await page.mouse.move(x, y, { steps: 4 });
+      await page.mouse.up();
+      await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
+      await expect
+        .poll(async () => (await maskAt(page, seriesId, [0, -20, z]))[3])
+        .toBeGreaterThan(50);
+      // Escape starts over: nothing shown, nothing kept.
+      await page.keyboard.press("Escape");
+      await expect(result).toHaveCount(0);
+      await expect.poll(async () => (await maskAt(page, seriesId, [0, -20, z]))[3]).toBe(0);
+      await panel
+        .locator('[data-guide="smart-segment-prompts"]')
+        .getByText("Clicks and box")
+        .click();
+    });
+
+    await test.step("Enter keeps the object on every slice of the reader's mask", async () => {
+      await click(here);
+      await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
+      await page.keyboard.press("Enter");
+      await expect(result).toHaveCount(0);
+      await expectSynced(page);
+      await expect.poll(async () => (await saved(seriesId, "organ")).length).toBe(1);
+      // Kept on the slice clicked and on the centre slice, where nothing was clicked.
+      await expect.poll(async () => (await maskAt(page, seriesId, here))[3]).toBeGreaterThan(50);
+      const [x, y] = await hook.clientPoint("axial", here);
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, -100);
+      await expect.poll(async () => (await hook.focalPoint("axial"))[2]).toBeCloseTo(0, 1);
+      await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
+      await expectNoViolations(page);
+    });
+
+    await test.step("leaving annotation mode ends the session", async () => {
+      await page.locator('[data-guide="exit-annotate"]').click();
+      await expect
+        .poll(async () => (await jobs()).map((job) => `${job.session}:${job.status}`), {
+          timeout: 30_000,
+        })
+        .toEqual(["true:succeeded"]);
+    });
+  } finally {
+    await stop();
   }
   expect(errors).toEqual([]);
 });

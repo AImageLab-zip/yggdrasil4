@@ -1573,10 +1573,13 @@ export function ShapeKeys({
   const editing = useShapeEditing(drafts);
   const on = enabled && layer !== null && layer.series === seriesId;
   const group = intl.formatMessage(messages.group);
-  const removeSelected = () => {
-    if (drafts.picker()?.removePicked()) return;
+  /** Removes the picked vertex or the selected shape; false when there is neither. */
+  const removeSelected = (): boolean => {
+    if (drafts.picker()?.removePicked()) return true;
     const selected = layer?.shapes.find(({ key }) => key === layer.selected);
-    if (selected?.editable) layer?.remove(selected.key);
+    if (!selected?.editable || !layer) return false;
+    layer.remove(selected.key);
+    return true;
   };
   const shortcut = (id: string, keys: string, label: string, run: () => unknown) =>
     on ? { id: `shapes.${id}`, keys, label, group, run } : null;
@@ -1605,7 +1608,8 @@ export function ShapeKeys({
     shortcut("back", "backspace", intl.formatMessage(messages.back), () => {
       const active = drafts.active();
       if (active) active.back();
-      else removeSelected();
+      // Nothing to take back or remove: Backspace goes on (it undoes a smart segment prompt).
+      else return removeSelected();
     }),
   );
   const move = (id: string, keys: string, label: keyof typeof messages, dx: number, dy: number) =>

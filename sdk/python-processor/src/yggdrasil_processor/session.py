@@ -53,6 +53,7 @@ __all__ = [
     "MAX_UTTERANCE_SECONDS",
     "SAMPLE_RATE",
     "AudioChunk",
+    "Interaction",
     "Message",
     "Prompt",
     "PromptPoint",
@@ -65,7 +66,9 @@ __all__ = [
     "final_message",
     "mask_message",
     "partial_message",
+    "request_of",
     "transcription_handler",
+    "volume_messages",
 ]
 
 MAX_MESSAGE_BYTES = 1 << 20
@@ -219,33 +222,47 @@ def encode_mask(mask: bytes | bytearray | memoryview, width: int, height: int) -
     ``[x, y]``."""
     if width <= 0 or height <= 0 or len(mask) != width * height:
         raise ValueError("the mask holds width * height bytes")
-    runs: list[int] = []
-    current, run = False, 0
-    for value in bytes(mask):
-        inside = value != 0
-        if inside == current:
-            run += 1
-        else:
-            runs.append(run)
-            current, run = inside, 1
-    runs.append(run)
-    return b"".join(count.to_bytes(4, "big") for count in runs)
+    return _runs(mask)
+
+
+_BINARY = bytes([0] + [1] * 255)
+"""Maps every non-zero byte to 1, so runs can be found with ``bytes.find``."""
+
+
+def _runs(mask: bytes | bytearray | memoryview) -> bytes:
+    """``u32be`` run lengths of ``mask``, alternating background and object from background."""
+    flat = bytes(mask).translate(_BINARY)
+    runs = bytearray()
+    at, inside, total = 0, False, len(flat)
+    while at < total:
+        end = flat.find(b"\x00" if inside else b"\x01", at)
+        if end < 0:
+            end = total
+        runs += (end - at).to_bytes(4, "big")
+        at, inside = end, not inside
+    if not runs:
+        runs += bytes(4)
+    return bytes(runs)
 
 
 def decode_mask(body: bytes, width: int, height: int) -> bytearray:
     """The inverse of :func:`encode_mask`: one byte per pixel, 1 inside."""
+    return _from_runs(body, width * height, "slice")
+
+
+def _from_runs(body: bytes, total: int, what: str) -> bytearray:
     if len(body) % 4:
         raise MessageError("run lengths are 4 bytes each")
     out = bytearray()
     inside = False
     for offset in range(0, len(body), 4):
         count = int.from_bytes(body[offset : offset + 4], "big")
+        if len(out) + count > total:
+            raise MessageError(f"the runs cover more than the {what}")
         out.extend(b"\x01" * count if inside else bytes(count))
-        if len(out) > width * height:
-            raise MessageError("the runs cover more than the slice")
         inside = not inside
-    if len(out) != width * height:
-        raise MessageError("the runs do not cover the slice")
+    if len(out) != total:
+        raise MessageError(f"the runs do not cover the {what}")
     return out
 
 
@@ -281,6 +298,150 @@ def error_message(
     if utterance is not None:
         fields["utterance"] = utterance
     return Message.of("error", **fields)
+
+
+# --- The `segment` mode with volume results (descriptor `interaction.result` `volume`) ----------
+
+Corner = tuple[int, int, int]
+
+REGION_BYTES = 768 * 1024
+"""The most run-length bytes one ``volume`` message carries: under the relay's limit, with room
+for its header and the seal."""
+
+
+@dataclass(frozen=True)
+class Interaction:
+    """An ``add`` of the ``segment`` mode with volume results: one point, box or stroke on a slice.
+
+    Positions are as for :class:`Prompt`. ``kind`` is ``point`` (:attr:`point`), ``box``
+    (:attr:`corners`, included) or ``scribble`` or ``lasso`` (:attr:`corners`: the crop the
+    stroke lies in, and :attr:`stroke`: one byte per pixel ``(x - x0) + w·(y - y0)`` of the crop,
+    1 on the stroke). ``positive`` false: the interaction marks the background."""
+
+    id: int
+    axis: int
+    slice: int
+    positive: bool
+    kind: str
+    point: tuple[int, int] | None = None
+    corners: tuple[tuple[int, int], tuple[int, int]] | None = None
+    stroke: bytes | None = None
+
+    @property
+    def plane_axes(self) -> tuple[int, int]:
+        """The index axes of ``x`` and ``y``."""
+        first, second = (a for a in (0, 1, 2) if a != self.axis)
+        return first, second
+
+    @property
+    def crop_size(self) -> tuple[int, int]:
+        """The extents of :attr:`corners` along ``x`` and ``y`` (a box or a stroke)."""
+        if self.corners is None:
+            raise ValueError(f"a {self.kind} has no corners")
+        (x0, y0), (x1, y1) = self.corners
+        return x1 - x0 + 1, y1 - y0 + 1
+
+    def voxel(self, x: int, y: int) -> Corner:
+        """The voxel index ``(i, j, k)`` of pixel ``(x, y)`` of the slice."""
+        index = [0, 0, 0]
+        index[self.axis] = self.slice
+        first, second = self.plane_axes
+        index[first], index[second] = x, y
+        return index[0], index[1], index[2]
+
+    @classmethod
+    def of(cls, message: Message) -> Interaction:
+        header = message.header
+        if message.type != "add":
+            raise MessageError(f"a {message.type} message is not an add")
+        positive = header.get("positive", True)
+        if not isinstance(positive, bool):
+            raise MessageError("positive is a boolean")
+        request = _positive(header.get("id"), "id", 1)
+        axis = _positive(header.get("axis"), "axis", 0)
+        slice_ = _positive(header.get("slice"), "slice", 0)
+        if axis > 2:
+            raise MessageError("axis is 0, 1 or 2")
+        given = [key for key in ("point", "box", "stroke") if key in header]
+        if len(given) != 1:
+            raise MessageError("an add holds exactly one of point, box and stroke")
+        if given == ["point"]:
+            point = header["point"]
+            if not isinstance(point, dict):
+                raise MessageError("point is {x, y}")
+            xy = (_positive(point.get("x"), "x", 0), _positive(point.get("y"), "y", 0))
+            return cls(request, axis, slice_, positive, "point", point=xy)
+        value = header[given[0]]
+        if not isinstance(value, dict):
+            raise MessageError(f"{given[0]} is an object with min and max")
+        try:
+            (x0, y0), (x1, y1) = value["min"], value["max"]
+        except (KeyError, TypeError, ValueError):
+            raise MessageError(f"{given[0]} has min: [x, y] and max: [x, y]") from None
+        corners = (
+            (_positive(x0, "min x", 0), _positive(y0, "min y", 0)),
+            (_positive(x1, "max x", 0), _positive(y1, "max y", 0)),
+        )
+        if corners[1][0] < corners[0][0] or corners[1][1] < corners[0][1]:
+            raise MessageError("max is at least min")
+        if given == ["box"]:
+            return cls(request, axis, slice_, positive, "box", corners=corners)
+        kind = value.get("kind")
+        if kind not in ("scribble", "lasso"):
+            raise MessageError("a stroke's kind is scribble or lasso")
+        width = corners[1][0] - corners[0][0] + 1
+        height = corners[1][1] - corners[0][1] + 1
+        stroke = bytes(_from_runs(message.body, width * height, "stroke's crop"))
+        return cls(request, axis, slice_, positive, str(kind), corners=corners, stroke=stroke)
+
+
+def request_of(message: Message) -> int:
+    """The ``id`` of an ``undo`` or ``reset`` (or any member message), for its answer."""
+    return _positive(message.header.get("id"), "id", 1)
+
+
+def volume_messages(
+    request: int,
+    region: bytes | bytearray | memoryview | None = None,
+    low: Corner | None = None,
+    high: Corner | None = None,
+) -> list[Message]:
+    """The ``volume`` messages answering ``request``: the object's new mask over the region from
+    voxel ``low`` to ``high`` (corners included), or, without a region, that nothing changed.
+
+    ``region`` holds one byte per voxel of the region, non-zero inside, ``i`` fastest:
+    ``array[i0:i1 + 1, j0:j1 + 1, k0:k1 + 1].tobytes(order="F")`` of an array indexed
+    ``[i, j, k]``. A region whose run lengths would not fit in one message is sent as slabs of
+    consecutive ``k``; the last message says ``last``."""
+    if region is None or low is None or high is None:
+        return [Message.of("volume", id=request, last=True)]
+    width, height, depth = (high[a] - low[a] + 1 for a in range(3))
+    if min(width, height, depth) <= 0 or len(region) != width * height * depth:
+        raise ValueError("the region holds one byte per voxel from low to high")
+    plane = width * height
+    slabs: list[tuple[int, int, bytes]] = []
+    pending = [(0, depth)]
+    while pending:
+        start, stop = pending.pop()
+        runs = _runs(memoryview(region)[start * plane : stop * plane])
+        if len(runs) > REGION_BYTES and stop - start > 1:
+            middle = (start + stop) // 2
+            pending += [(middle, stop), (start, middle)]
+            continue
+        if len(runs) > REGION_BYTES:
+            raise ValueError("one slice of the region does not fit in a message")
+        slabs.append((start, stop, runs))
+    messages = []
+    for number, (start, stop, runs) in enumerate(slabs):
+        fields: dict[str, Any] = {
+            "id": request,
+            "min": [low[0], low[1], low[2] + start],
+            "max": [high[0], high[1], low[2] + stop - 1],
+        }
+        if number == len(slabs) - 1:
+            fields["last"] = True
+        messages.append(Message.of("volume", runs, **fields))
+    return messages
 
 
 # --- The `transcribe` mode ---------------------------------------------------------------------

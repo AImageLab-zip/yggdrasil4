@@ -171,6 +171,20 @@ where `header` is `h` bytes of UTF-8 JSON, an object with a string `type`, and `
 
 The member's client shows a mask as a proposal, which the member keeps (on a labelmap task, painted on that slice of the mask with the chosen label; on a polygon task, its outline as a new polygon), edits or discards. A processor's results are not signed (specs/ygg1 §4.4): once kept, they are the member's own work.
 
+**`segment` mode with volume results** (since 1.49.0; descriptor `interaction.result` `volume`). The processor holds **one object** in the series, in 3D, which every prompt changes: the member adds interactions on any slice of any axis, one per message, takes the last one back, or starts over. The member's client keeps its own copy of the object's mask, a byte per voxel of the series, and the processor answers each message with the part of the mask that changed. Members send `add`, `undo` and `reset` instead of `prompt`; positions on a slice are as above.
+
+| Type | From | Header | Body |
+| --- | --- | --- | --- |
+| `add` | member | `id` (a positive integer, increasing, shared with `undo` and `reset`), `axis`, `slice`, `positive` (false: the interaction marks the background, outside the object), and exactly one of `point` (`{"x", "y"}`), `box` (`{"min": [x, y], "max": [x, y]}`, corners included; only when the descriptor's `prompts` has `box`) and `stroke` (`{"kind": "scribble" or "lasso", "min": [x, y], "max": [x, y]}`: the crop of the slice the stroke lies in, corners included; only when `prompts` has that kind) | a stroke's crop as run lengths over the pixels `(x − min.x) + w·(y − min.y)`, `w` and `h` the crop's extents, `u32be` counts as for `mask`: for a scribble the pixels it passes over, for a lasso the pixels it encloses; none for a point or a box |
+| `undo` | member | `id`: take back the last `add` (one level; a second `undo` in a row has nothing to take back) | none |
+| `reset` | member | `id`: forget every interaction; the object becomes empty and the next `add` starts a new one | none |
+| `volume` | processor | `id` (the message's), `last` (`true` on the final `volume` of an answer, absent otherwise), and, when the object changed, `min` and `max` (`[i, j, k]`, corners included): a region of the series' voxels | the region's new mask as run lengths over the voxels `(i − min_i) + W·((j − min_j) + H·(k − min_k))`, `W` and `H` its extents along i and j, starting with background as for `mask`; none without a region |
+| `error` | processor | `id` (the message's, if any) and `message`: nothing changed | none |
+
+- **Every member message gets one answer**: one or more `volume` messages, the last with `last`, or one `error`. A region replaces those voxels of the member's copy; voxels outside every region of an answer are unchanged. A processor whose region's body would not fit in a message (1 MiB sealed) splits it into regions of consecutive `k` ranges, each a `volume` message of its own; one with no region at all (nothing changed, or nothing to take back after `undo`) is a single `volume` with `last` and no `min`.
+- **The member answers in order.** A member's client sends the next message only once the last one's answer is complete (`last`, or `error`), so each answer is about the object as the member's copy holds it.
+- The client shows the object on every slice as a proposal, which the member keeps (on a labelmap task, painted on the whole mask with the chosen label; on a polygon task, its outline on the slice of the last `add`) or discards; it sends `reset` after either.
+
 **`transcribe` mode** (since 1.18.0). The member dictates while holding push-to-talk; each press is an **utterance**, numbered from 1. Audio is 16-bit signed little-endian PCM, mono, at 16,000 samples a second, sent as it is captured (about every quarter of a second).
 
 | Type | From | Header | Body |

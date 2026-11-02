@@ -143,6 +143,7 @@ const messages = defineMessages({
   drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
   segmentationGroup: { id: "tasks.segmentationGroup", defaultMessage: "Segmentation" },
   smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept the smart segment result" },
+  smartUndo: { id: "tasks.smartUndo", defaultMessage: "Take back the last smart segment prompt" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
   smaller: { id: "tasks.brushSmaller", defaultMessage: "Smaller brush" },
   larger: { id: "tasks.brushLarger", defaultMessage: "Larger brush" },
@@ -884,6 +885,19 @@ export function TaskPanel({
           label: intl.formatMessage(messages.smartAccept),
           group: intl.formatMessage(messages.segmentationGroup),
           run: () => assist.accept(),
+          fallback: true,
+        }
+      : null,
+  );
+  // Backspace takes back the last prompt of a processor that answers in 3D.
+  useShortcut(
+    assist?.canUndo
+      ? {
+          id: "tasks.smart-segment-undo",
+          keys: "backspace",
+          label: intl.formatMessage(messages.smartUndo),
+          group: intl.formatMessage(messages.segmentationGroup),
+          run: () => assist.undo(),
           fallback: true,
         }
       : null,

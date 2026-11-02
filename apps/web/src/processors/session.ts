@@ -57,20 +57,48 @@ export function decodeMessage(data: Uint8Array): SessionMessage {
 
 /** A slice's mask from its run lengths (the `mask` body): one byte per pixel, 1 inside. */
 export function decodeMask(body: Uint8Array, width: number, height: number): Uint8Array {
+  return decodeRuns(body, width * height);
+}
+
+/**
+ * `total` bytes from `u32be` run lengths alternating background and object, from background
+ * (the bodies of `mask`, `volume` and a stroke's `add`): 1 inside.
+ */
+export function decodeRuns(body: Uint8Array, total: number): Uint8Array<ArrayBuffer> {
   if (body.length % 4 !== 0) throw new Error("run lengths are 4 bytes each");
-  const total = width * height;
   const out = new Uint8Array(total);
   const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
   let at = 0;
   let inside = false;
   for (let offset = 0; offset < body.length; offset += 4) {
     const count = view.getUint32(offset);
-    if (at + count > total) throw new Error("the runs cover more than the slice");
+    if (at + count > total) throw new Error("the runs cover more than the mask");
     if (inside) out.fill(1, at, at + count);
     at += count;
     inside = !inside;
   }
-  if (at !== total) throw new Error("the runs do not cover the slice");
+  if (at !== total) throw new Error("the runs do not cover the mask");
+  return out;
+}
+
+/** The inverse of `decodeRuns`: non-zero bytes are inside. */
+export function encodeRuns(mask: Uint8Array): Uint8Array<ArrayBuffer> {
+  const runs: number[] = [];
+  let inside = false;
+  let run = 0;
+  for (const value of mask) {
+    if ((value !== 0) === inside) {
+      run++;
+    } else {
+      runs.push(run);
+      inside = !inside;
+      run = 1;
+    }
+  }
+  runs.push(run);
+  const out = new Uint8Array(runs.length * 4);
+  const view = new DataView(out.buffer);
+  for (const [n, count] of runs.entries()) view.setUint32(n * 4, count);
   return out;
 }
 

@@ -3374,11 +3374,18 @@ export interface ProcessorInteraction {
    */
   mode: "segment" | "transcribe";
   /**
-   * The prompts the processor takes; `point` alone when omitted.
+   * The prompts the processor takes; `point` alone when omitted. `scribble` and `lasso` (since 1.49.0): strokes drawn on a slice, over the object (or, outside it, over the background) and around it; only with `result` `volume`.
    *
    * @minItems 1
    */
-  prompts?: ["point" | "negative-point" | "box", ...("point" | "negative-point" | "box")[]];
+  prompts?: [
+    "point" | "negative-point" | "box" | "scribble" | "lasso",
+    ...("point" | "negative-point" | "box" | "scribble" | "lasso")[]
+  ];
+  /**
+   * `segment` mode (since 1.49.0): what the processor answers. `slice` (the default): each prompt holds every point and the box placed on its slice, and the answer is a mask of that slice. `volume`: the processor holds one object across the series; each prompt adds one interaction on any slice (or takes back the last one, or starts over) and the answer is the part of the object's 3D mask that changed (`specs/processor/api-v1.md` §6.3).
+   */
+  result?: "slice" | "volume";
   /**
    * `transcribe` mode: the processor's statement that it keeps none of the audio it receives (no file, no log, no training set) beyond what transcribing the session needs. Required, and false: whatever a task keeps, only the member's client stores a recording (`ygg.value.text@1` `voice`). The platform cannot check it; members are told what the processor receives.
    */

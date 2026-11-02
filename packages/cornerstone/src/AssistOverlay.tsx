@@ -2,9 +2,11 @@
  * Smart segment over a volume view (spec §12): while the workspace's smart segment tool is armed
  * for this series, the pointer places prompts instead of reaching Cornerstone's tools, the brush or
  * the shape tools: a click is a point inside the object, a right click (or Alt-click) a point
- * outside it, and a drag a box around it when the processor takes boxes. The overlay converts the
- * pointer into voxels of the series' canonical geometry (the index axis across the view gives the
- * slice) and draws the points and the box placed on the slice on screen.
+ * outside it, and a drag a box around it when the processor takes boxes, or the stroke the reader
+ * picked (a scribble over the object, a lasso around it; with the right button or Alt, over or
+ * around the background). The overlay converts the pointer into voxels of the series' canonical
+ * geometry (the index axis across the view gives the slice) and draws the points and the box
+ * placed on the slice on screen, and a stroke while it is drawn.
  */
 import { Enums, type Types } from "@cornerstonejs/core";
 import { type AssistLayer, useAssistLayer } from "@yggdrasil/viewer-shell";
@@ -43,6 +45,8 @@ interface Press {
   readonly index: [number, number, number];
   readonly axis: 0 | 1 | 2;
   readonly negative: boolean;
+  /** The stroke this press draws, if the reader picked one. */
+  readonly stroke: "scribble" | "lasso" | null;
 }
 
 function Assist({
@@ -66,6 +70,12 @@ function Assist({
     x1: number;
     y1: number;
   } | null>(null);
+  /** The stroke being drawn, in the viewport's CSS pixels. */
+  const [stroking, setStroking] = useState<{
+    kind: "scribble" | "lasso";
+    negative: boolean;
+    points: string;
+  } | null>(null);
   useTouchGuard(element, on);
   useEffect(() => {
     element.addEventListener(Enums.Events.IMAGE_RENDERED, redraw);
@@ -78,6 +88,9 @@ function Assist({
   useEffect(() => {
     let press: Press | null = null;
     let dragged = false;
+    /** The voxels the stroke passed through, and its points on screen. */
+    let path: [number, number, number][] = [];
+    let drawn: string[] = [];
     /** The voxel under the pointer, clamped into the volume, on the pressed slice. */
     const voxelAt = (event: PointerEvent, clamp: Press | null) => {
       const geometry = view.volume?.() ?? null;
@@ -116,8 +129,14 @@ function Assist({
         index,
         axis: axisAcross(geometry.direction, vec(normal)),
         negative: event.button === 2 || event.altKey || event.shiftKey,
+        stroke: current.current.active?.stroke ?? null,
       };
       dragged = false;
+      path = [index];
+      drawn = [`${press.x},${press.y}`];
+      if (press.stroke) {
+        setStroking({ kind: press.stroke, negative: press.negative, points: drawn.join(" ") });
+      }
       try {
         element.setPointerCapture(event.pointerId);
       } catch {
@@ -127,10 +146,18 @@ function Assist({
     const move = (event: PointerEvent) => {
       if (!press || event.pointerId !== press.pointerId) return;
       event.stopImmediatePropagation();
-      if (press.negative || !current.current.active?.box) return;
       const box = element.getBoundingClientRect();
       const x = event.clientX - box.left;
       const y = event.clientY - box.top;
+      if (press.stroke) {
+        const index = voxelAt(event, press);
+        const last = path[path.length - 1];
+        if (index && (!last || index.some((n, axis) => n !== last[axis]))) path.push(index);
+        drawn.push(`${x},${y}`);
+        setStroking({ kind: press.stroke, negative: press.negative, points: drawn.join(" ") });
+        return;
+      }
+      if (press.negative || !current.current.active?.box) return;
       if (!dragged && Math.hypot(x - press.x, y - press.y) < DRAG_PIXELS) return;
       dragged = true;
       setDragging({ x0: press.x, y0: press.y, x1: x, y1: y });
@@ -144,8 +171,11 @@ function Assist({
       const started = press;
       press = null;
       setDragging(null);
+      setStroking(null);
       if (!on()) return;
-      if (dragged) {
+      if (started.stroke) {
+        current.current.stroke(seriesId, path, started.axis, started.negative);
+      } else if (dragged) {
         const end = voxelAt(event, started);
         if (end) current.current.drag(seriesId, started.index, end, started.axis);
       } else {
@@ -156,6 +186,7 @@ function Assist({
       if (press && event.pointerId === press.pointerId) {
         press = null;
         setDragging(null);
+        setStroking(null);
       }
     };
     // The right button prompts: no context menu over the view while the tool is armed.
@@ -242,6 +273,19 @@ function Assist({
           stroke={active?.color ?? "#ffffff"}
           strokeWidth={1.5}
           data-guide="assist-dragging"
+        />
+      )}
+      {stroking && (
+        <polyline
+          points={stroking.points}
+          fill={stroking.kind === "lasso" ? (active?.color ?? "#ffffff") : "none"}
+          fillOpacity={stroking.kind === "lasso" ? 0.15 : undefined}
+          stroke={stroking.negative ? "#000000" : (active?.color ?? "#ffffff")}
+          strokeWidth={stroking.kind === "scribble" ? 3 : 1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          data-guide="assist-stroke"
+          data-kind={stroking.kind}
         />
       )}
       {marks.map((mark) => (

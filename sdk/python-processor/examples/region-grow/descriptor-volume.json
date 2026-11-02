@@ -1,0 +1,24 @@
+{
+  "id": "ygg.region-grow-3d",
+  "version": "1.0.0",
+  "name": "Region grow in 3D (interactive)",
+  "description": "Grows one object in 3D from what a member adds on any slice (points, boxes and scribbles grow over the connected voxels whose value lies within a tolerance of theirs; lassos add what they enclose), with undo and reset. The interactive test processor of volume results in the end-to-end tests.",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    { "id": "mask", "type": "ygg.segmentation.labelmap@1", "labels": ["region"] },
+    { "id": "outline", "type": "ygg.geometry.polygon@1", "labels": ["region"] }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": { "tolerance": { "type": "number", "minimum": 0, "default": 100 } },
+    "additionalProperties": false
+  },
+  "triggers": ["interactive"],
+  "interaction": {
+    "mode": "segment",
+    "prompts": ["point", "negative-point", "box", "scribble", "lasso"],
+    "result": "volume"
+  },
+  "access": "per-job"
+}
