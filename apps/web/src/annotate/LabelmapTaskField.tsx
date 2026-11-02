@@ -31,6 +31,7 @@ import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { MODE_KEYS, SMART_SEGMENT_KEY } from "./keys.ts";
+import { LabelChooser } from "./LabelChooser.tsx";
 import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { LabelDisplayButton } from "./LabelDisplay.tsx";
 import {
@@ -186,9 +187,6 @@ const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
   defaultMessage: "Show the proposal of {name}",
 });
-
-/** Number keys reach ten labels: 1–9, then 0. */
-const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? "0" : undefined);
 
 export interface LabelmapTaskFieldProps {
   /** For the label colours chosen on this device. */
@@ -378,9 +376,20 @@ export function LabelmapTaskField({
       data-mask={working ? "ready" : loadError ? "error" : "loading"}
     >
       <div className="flex items-start gap-1">
-        <ToggleButtonGroup
-          className="min-w-0 flex-1"
+        <LabelChooser
+          taskId={task.id}
           label={text(task.name)}
+          labels={entry.labels}
+          name={(label) => text(label.name)}
+          armed={armed}
+          onArm={(id) => {
+            if (smartOn) {
+              if (id === null) assist?.disarm();
+              else assist?.setLabel(id);
+            } else if (id === null) labelmaps.disarm();
+            else labelmaps.arm(task.id, id);
+          }}
+          isDisabled={!writable}
           isRequired={required}
           description={
             writable
@@ -390,40 +399,9 @@ export function LabelmapTaskField({
               : undefined
           }
           errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
-          selectionMode="single"
-          selectedKeys={armed ? [armed] : []}
-          isDisabled={!writable}
-          onSelectionChange={(keys) => {
-            const [key] = [...keys];
-            if (smartOn) {
-              if (key === undefined) assist?.disarm();
-              else assist?.setLabel(String(key));
-            } else if (key === undefined) labelmaps.disarm();
-            else labelmaps.arm(task.id, String(key));
-          }}
-          data-guide="labelmap-labels"
-        >
-          {entry.labels.map((label, index) => (
-            <ToggleButton
-              key={label.id}
-              id={label.id}
-              className="gap-1.5 px-2 text-xs"
-              data-guide={`labelmap-label-${label.id}`}
-            >
-              <span
-                aria-hidden
-                className="inline-block size-2.5 rounded-full"
-                style={{ backgroundColor: label.color }}
-              />
-              {text(label.name)}
-              {active && digit(index) && (
-                <Kbd aria-hidden className="ms-1">
-                  {digit(index)}
-                </Kbd>
-              )}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+          active={active}
+          guide="labelmap"
+        />
         <LabelDisplayButton
           taskId={task.id}
           labels={entry.labels}
