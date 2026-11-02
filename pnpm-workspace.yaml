@@ -24,6 +24,7 @@ overrides:
   zod@>=4.0.0 <4.6.6: 4.6.6
   undici@>=8.0.0 <8.12.2: 8.12.2
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
+  seroval@<1.6.11: 1.7.7
 
 auditConfig:
   ignoreGhsas:
@@ -31,6 +32,10 @@ auditConfig:
     # It runs only when the landing site is built, on the site's own stylesheets; the fix is a
     # major release that expressive-code does not accept yet.
     - GHSA-rj75-hqrm-r3gf
+    # minimatch 3 (via vtk.js's shelljs and glob 7): exponential glob patterns. shelljs serves only
+    # vtk.js's Utilities/DataGenerator/convert-cli.js, a command line the app never imports, and
+    # the fix is minimatch 11, whose API glob 7 cannot use.
+    - GHSA-g3hv-75wg-m249
 
 # Shared versions: packages reference these as "catalog:" so every workspace
 # package moves together.
@@ -108,3 +113,6 @@ catalog:
 # jpegBaseline.test.ts fails if the Blob path comes back).
 patchedDependencies:
   '@cornerstonejs/dicom-image-loader@5.11.4': patches/@cornerstonejs__dicom-image-loader@5.11.4.patch
+
+minimumReleaseAgeExclude:
+  - seroval@1.7.7
