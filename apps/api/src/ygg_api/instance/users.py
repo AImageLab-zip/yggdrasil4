@@ -1,5 +1,5 @@
-"""User administration for superadmins (spec §8, §13): search, suspension, sign-in history and
-identity reset.
+"""User administration for superadmins (spec §8, §13): search, suspension, sign-in history,
+identity reset, and who else is a superadmin.
 
 Everything returned is the plaintext account data of spec §4 (email, profile, accepted
 research-use terms, status, sign-in times, sessions' user agent and coarse network, passkeys' PRF
@@ -15,6 +15,11 @@ cleared, their active memberships wait for a key again and their sessions end (a
 their passkeys go). The person sets up a new identity, and a project admin re-shares each
 project key after comparing safety codes with them (spec §8 option D; architecture §15,
 deviation 2).
+
+**Superadmins** make another account a superadmin, or stop it being one (never their own, so
+an installation keeps at least one). A demo account is never made one. From then on the person
+signs in with a passkey to reach the console (an email-code session may only register one), as
+`ygg-admin create-superadmin` makes them; both changes are audited in the instance chain.
 
 **Revocation** cuts off a lost device without suspending its owner: ending every
 session of the account, or removing one passkey (with the sessions it opened). Both are
@@ -299,6 +304,40 @@ async def change_user_status(
             audit.AuditAction.USER_SUSPEND
             if to is UserStatus.SUSPENDED
             else audit.AuditAction.USER_REINSTATE,
+            actor_id=auth.user.id,
+            object_id=user.id,
+            instance=True,
+        )
+        await db.commit()
+    return await _detail(db, user_id)
+
+
+class SuperadminChange(ApiModel):
+    superadmin: bool
+    """`true` makes the account a superadmin; `false` stops it being one."""
+
+
+@router.post("/{user_id}/superadmin")
+async def change_superadmin(
+    user_id: uuid.UUID, body: SuperadminChange, auth: Superadmin, db: Session
+) -> AdminUserDetail:
+    """Make an account a superadmin, or stop it being one. Never the caller's own account (the
+    installation keeps at least one superadmin) and never a demo account. Setting the current
+    role changes nothing."""
+    if user_id == auth.user.id:
+        raise ProblemError(409, "own-account", "Superadmins cannot change their own role.")
+    user = await _locked(db, user_id)
+    if body.superadmin and user.tier is AccountTier.DEMO:
+        raise ProblemError(409, "demo-account", "A demo account cannot be a superadmin.")
+    if body.superadmin and user.status is not UserStatus.ACTIVE:
+        raise ProblemError(409, "suspended", "Reinstate the account first.")
+    if user.is_superadmin is not body.superadmin:
+        user.is_superadmin = body.superadmin
+        await audit.append(
+            db,
+            audit.AuditAction.USER_SUPERADMIN_GRANT
+            if body.superadmin
+            else audit.AuditAction.USER_SUPERADMIN_REVOKE,
             actor_id=auth.user.id,
             object_id=user.id,
             instance=True,

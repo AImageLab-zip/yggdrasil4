@@ -218,6 +218,24 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
     .click();
   await expect(status).toHaveText("Active");
 
+  // Another superadmin, then not: the account's email-code session may only register a passkey
+  // meanwhile, and the console names both changes.
+  await session.signIn(email); // the suspension ended its session
+  const role = page.locator('[data-guide="console-user-superadmin"]');
+  await role.click();
+  const grant = page.getByRole("alertdialog", { name: "Make this account a superadmin?" });
+  await expectNoViolations(page);
+  await grant.getByRole("button", { name: "Make superadmin" }).click();
+  await expect(grant).toBeHidden();
+  await expect(role).toHaveText("Remove superadmin");
+  expect((await session.api.GET("/v1/me")).data?.passkeyRequired).toBe(true);
+  await role.click();
+  await page
+    .getByRole("alertdialog", { name: "Stop this account being a superadmin?" })
+    .getByRole("button", { name: "Remove superadmin" })
+    .click();
+  await expect(role).toHaveText("Make superadmin");
+
   // The identity reset explains the re-share, then the membership waits for the key.
   await page.getByRole("button", { name: "Reset identity" }).click();
   const reset = page.getByRole("alertdialog", { name: "Reset this account's identity?" });
@@ -230,8 +248,6 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await expect(reset.getByRole("alert")).toContainText(
     "This account is the only admin of a project",
   );
-  // The suspension ended the admin's session: sign in again to admit a second admin.
-  await session.signIn(email);
   await project.admit(await Account.create(uniqueEmail("users-admin2")), "admin");
   await reset.getByRole("button", { name: "Reset identity" }).click();
   await expect(reset).toBeHidden();

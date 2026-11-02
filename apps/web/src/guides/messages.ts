@@ -646,7 +646,7 @@ const pageTours = defineMessages({
   "guide.console.user.actions": {
     id: "guide.console.user.actions",
     defaultMessage:
-      "Suspend or reinstate the account, reset its identity, or sign out all its sessions without suspending it. After a reset, admins share each project key again.",
+      "Suspend or reinstate the account, reset its identity, sign out all its sessions without suspending it, or make it a superadmin (or stop it being one). After a reset, admins share each project key again.",
   },
   "guide.console.health.status": {
     id: "guide.console.health.status",
