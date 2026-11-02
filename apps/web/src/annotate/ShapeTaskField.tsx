@@ -16,12 +16,12 @@ import {
   Select,
   SelectItem,
   ToggleButton,
-  ToggleButtonGroup,
 } from "@yggdrasil/ui";
 import { framedSelector, measurementText } from "@yggdrasil/viewer-shell";
 import { Copy, Crosshair, EyeOff, Scissors, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { LabelChooser } from "./LabelChooser.tsx";
 import { LabelColoursButton } from "./LabelColourPicker.tsx";
 import type { SlotState } from "./session.ts";
 import { editable } from "./session.ts";
@@ -115,9 +115,6 @@ export function shapeNames(
   );
 }
 
-/** Number keys reach ten labels: 1–9, then 0. */
-const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? "0" : undefined);
-
 export interface ShapeTaskFieldProps {
   /** For the label colours chosen on this device. */
   projectId: string;
@@ -195,45 +192,22 @@ export function ShapeTaskField({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-1">
-        <ToggleButtonGroup
-          className="min-w-0 flex-1"
+        <LabelChooser
+          taskId={task.id}
           label={text(task.name)}
+          labels={entry.labels}
+          name={(label) => text(label.name)}
+          armed={armed}
+          onArm={(id) => (id === null ? shapes.disarm() : shapes.arm(task.id, id))}
+          isDisabled={!canWrite}
           isRequired={required}
           description={
             canWrite ? intl.formatMessage(painted ? messages.regionHint : messages.hint) : undefined
           }
           errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
-          selectionMode="single"
-          selectedKeys={armed ? [armed] : []}
-          isDisabled={!canWrite}
-          onSelectionChange={(keys) => {
-            const [key] = [...keys];
-            if (key === undefined) shapes.disarm();
-            else shapes.arm(task.id, String(key));
-          }}
-          data-guide="shape-labels"
-        >
-          {entry.labels.map((label, index) => (
-            <ToggleButton
-              key={label.id}
-              id={label.id}
-              className="gap-1.5 px-2 text-xs"
-              data-guide={`shape-label-${label.id}`}
-            >
-              <span
-                aria-hidden
-                className="inline-block size-2.5 rounded-full"
-                style={{ backgroundColor: label.color }}
-              />
-              {text(label.name)}
-              {active && digit(index) && (
-                <Kbd aria-hidden className="ms-1">
-                  {digit(index)}
-                </Kbd>
-              )}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+          active={active}
+          guide="shape"
+        />
         <LabelColoursButton
           projectId={projectId}
           taskId={task.id}
