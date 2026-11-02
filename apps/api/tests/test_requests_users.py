@@ -574,6 +574,55 @@ async def test_suspension_stops_sessions_and_reinstating_needs_a_new_sign_in(
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
 
 
+async def test_a_superadmin_makes_another_one_and_stops_it(
+    superadmin: httpx2.AsyncClient,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    http, signed_in = await sign_in()
+    user_id = signed_in["user"]["id"]
+    url = f"/v1/admin/users/{user_id}"
+    assert (await http.get("/v1/admin/users")).status_code == 403
+
+    granted = await superadmin.post(f"{url}/superadmin", json={"superadmin": True})
+    assert granted.status_code == 200, granted.text
+    assert granted.json()["isSuperadmin"] is True
+    # Superadmin at once; an email-code session may only register a passkey.
+    refused = await http.get("/v1/admin/users")
+    assert (refused.status_code, problem_type(refused)) == (403, "passkey-required")
+    assert (await http.get("/v1/me")).json()["passkeyRequired"] is True
+
+    # Granting twice changes nothing and audits nothing.
+    assert (await superadmin.post(f"{url}/superadmin", json={"superadmin": True})).is_success
+    revoked = await superadmin.post(f"{url}/superadmin", json={"superadmin": False})
+    assert revoked.json()["isSuperadmin"] is False
+    assert (await http.get("/v1/me")).json()["passkeyRequired"] is False
+    events = await instance_actions(superadmin)
+    mine = [action for action, object_id in events if object_id == user_id]
+    assert mine == ["user.superadmin-grant", "user.superadmin-revoke"]
+
+    me = (await superadmin.get("/v1/me")).json()
+    own = await superadmin.post(f"/v1/admin/users/{me['id']}/superadmin", json={"superadmin": False})
+    assert (own.status_code, problem_type(own)) == (409, "own-account")
+    missing = await superadmin.post(
+        f"/v1/admin/users/{uuid.uuid7()}/superadmin", json={"superadmin": True}
+    )
+    assert (missing.status_code, problem_type(missing)) == (404, "not-found")
+
+    # Never a demo account, nor a suspended one.
+    async with sessionmaker() as db:
+        await db.execute(update(User).where(User.id == uuid.UUID(user_id)).values(tier="demo"))
+        await db.commit()
+    demo = await superadmin.post(f"{url}/superadmin", json={"superadmin": True})
+    assert (demo.status_code, problem_type(demo)) == (409, "demo-account")
+    async with sessionmaker() as db:
+        await db.execute(update(User).where(User.id == uuid.UUID(user_id)).values(tier="standard"))
+        await db.commit()
+    await superadmin.post(f"{url}/status", json={"status": "suspended"})
+    suspended = await superadmin.post(f"{url}/superadmin", json={"superadmin": True})
+    assert (suspended.status_code, problem_type(suspended)) == (409, "suspended")
+
+
 async def test_an_identity_reset_ends_sessions_and_waits_for_a_key(
     superadmin: httpx2.AsyncClient,
     new_project: NewProject,

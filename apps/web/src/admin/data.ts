@@ -445,6 +445,21 @@ export async function setUserStatus(
   await refresh(queryClient);
 }
 
+/** Makes the account a superadmin (`superadmin`), or stops it being one. */
+export async function setSuperadmin(
+  queryClient: QueryClient,
+  userId: string,
+  superadmin: boolean,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/users/{user_id}/superadmin", {
+      params: { path: { user_id: userId } },
+      body: { superadmin },
+    }),
+  );
+  await refresh(queryClient);
+}
+
 /**
  * Clears the account's identity keys. Its active memberships wait for an admin of each project
  * to re-share the key once the person has set up new keys. With `removePasskeys`, its passkeys
