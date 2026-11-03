@@ -14,7 +14,7 @@
     "./heic-decode": "./src/heic-decode.ts"
   },
   "scripts": {
-    "gen": "node scripts/gen-rules.ts",
+    "gen": "node scripts/gen-rules.ts && node scripts/gen-mesh-vectors.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
