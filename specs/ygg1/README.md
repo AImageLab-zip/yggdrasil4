@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.11 (the server admits members of open projects), on version 1.10 (open projects), version 1.9 (process log, contracts release 1.37.0), version 1.8 (derived series, contracts release 1.28.0), version 1.7 (contracts release 1.24.0), version 1.6 (contracts release 1.22.0), version 1.5 (contracts release 1.10.0), version 1.4 (contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (`specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.12 (processor claims), on version 1.11 (the server admits members of open projects), version 1.10 (open projects), version 1.9 (process log, contracts release 1.37.0), version 1.8 (derived series, contracts release 1.28.0), version 1.7 (contracts release 1.24.0), version 1.6 (contracts release 1.22.0), version 1.5 (contracts release 1.10.0), version 1.4 (contracts release 1.5.0), version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (`specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
@@ -55,9 +55,11 @@ Jobs and exports get client-chosen IDs (§7) for this. The 1.1 types and purpose
 
 In an open project a member's removal no longer needs a rotation (§12.5): the server holds the epoch key anyway. A log without an `escrow` record can hold neither type, so a client accepts a server-signed admission only when the log it verified says the project is open, never on the server's word, and an end-to-end encrypted project keeps every guarantee of 1.10.
 
+**Version 1.12** (owner decision of 4 November 2026: processors an installation runs are registered from the manifest and collect their own tokens, spec §10) adds, without changing any layout of 1.0 to 1.11, **processor claims** (§6.6): a processor signs, with its Ed25519 key, the server's origin, both its public keys and the time, with the new domain string `"YGG1-CLAIM"`, and the server hands it the tokens of the registrations that name those keys. The claim proves only that the caller holds the processor's keys; it adds no trust in the log, which the processor still anchors as §14.2 says.
+
 What was written before 1.4 stays readable, except bundles with recovery slots. What was written before 1.3 stays readable too: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
 
-Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1 (version 1.1 included), and from part 2 the signed log (§13–§14) with its trust anchors, epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server, and signs records (`sign_record`) for the server's `escrow-admission` (1.11). Test vectors: [`vectors/`](vectors), described in §9, §9.1 and §16.
+Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1 (version 1.1 included), and from part 2 the signed log (§13–§14) with its trust anchors, epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server, and signs records (`sign_record`) for the server's `escrow-admission` (1.11); it signs processor claims and verifies them for the server (1.12). Test vectors: [`vectors/`](vectors), described in §9, §9.1 and §16.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -486,6 +488,25 @@ An encoder MUST reject anything else (`invalid-argument`). The domain string dif
 
 What it does not cover: the revision's status (submit, accept, reject: a review changes it without a revision; spec §6) and the time it was written are the server's word, and a server can still withhold or delete revisions. Processors' revisions are signed with §6.2, not this.
 
+### 6.6 Processor claims (1.12)
+
+A registration's token (spec §10) is a bearer secret the server issues; before 1.12 the admin's browser showed it once and a person carried it to the processor's machine. Since 1.12 a processor can collect it itself, by proving that it holds the keys the registration's `processor` record names (§13.3):
+
+```
+claim = "YGG1-CLAIM" ‖ u8(1) ‖ u8(len(origin)) ‖ origin ‖ x25519 ‖ ed25519 ‖ u64be(time)
+σ     = SIG.sign(the processor's Ed25519 key, claim)
+```
+
+- `origin`: the server's origin as the processor addresses it, `http://` or `https://`, a lowercase host name or a bracketed IPv6 address, and an optional port; no path, no trailing slash; 1 to 255 ASCII bytes.
+- `x25519`, `ed25519`: the processor's two public keys (32 bytes each); `σ` verifies under `ed25519`.
+- `time`: when the processor signed, in milliseconds since the Unix epoch, at most 2⁵³−1.
+
+An encoder MUST reject anything else (`invalid-argument`), and a decoder MUST reject as `malformed` a wrong domain string or version, a bad origin, a time over 2⁵³−1, and missing or trailing bytes. The domain string differs from `"YGG1-REC"`, `"YGG1-BUNDLE"`, `"YGG1-OUT"`, `"YGG1-EXPORT"`, `"YGG1-JOB"`, `"YGG1-SNAPSHOT"` and `"YGG1-ANNOT"` at its sixth byte.
+
+**Verifying.** The server decodes the claim (`malformed`), verifies `σ` under the claim's own `ed25519` key (`authentication-failed`), and then MUST check that `origin` is one of its own, that `time` is within a few minutes of its clock, and that `time` is later than the last claim it accepted for that key, so a claim replays neither to another server nor to the same one. It hands out only the tokens of registrations whose `processor` record names both keys.
+
+What it does not cover: the claim authenticates the caller to the server, not the server to the processor. The tokens it yields let the processor read its registrations' logs, which it MUST still verify against a trust anchor (§14.2); a processor that collected a registration without one trusts that log on first use, and grants made for the real project still open only under the real root (§6.1).
+
 ## 7. Object IDs
 
 Clients and processors generate the IDs of the objects they encrypt, because the IDs are bound into the ciphertext. Since version 1.2 this includes the IDs of jobs and exports, which their parameters and an export's grants bind (§4.2, §4.3, §6.1). They MUST be UUIDv7 (RFC 9562 §5.7): a 48-bit Unix millisecond timestamp, version 7, 74 random bits and variant `10`. The server validates their format and uniqueness. Both reference implementations include a generator that does not depend on a standard-library UUIDv7.
@@ -539,6 +560,12 @@ Generated by `packages/crypto/scripts/gen-v11-vectors.ts` with the 1.3 statement
 Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the 1.6 vectors, with the same signers and signed log (`keys-log.json`); both reference implementations check them.
 
 - **`annotation-signatures.json`:** annotation signatures (§6.5) verified against the state `keys-log.json` replays to, in which bob's old key is retired at epoch 2 and carol's at epoch 1. `positive[]` with the `fields` (signer, author, annotation, revision, epoch, context, consensus, `derivedFrom` in any order, payload), the signer's `seed`, the `message`, the `signature` and whether it verifies under the signer's `current` key (a reader's annotation, a consensus, a region, a migrated revision, bob's old key at epoch 2, carol's key at epoch 1); `negative[]` verifies a base with other fields (another signer named, another author, a migration presented as the signer's own, annotation, revision, epoch, target, task, project, payload, consensus rule, a dropped input), another root, a retired key past its epoch (`authentication-failed`), a removed member past her removal or someone who never joined (`rejected`), and a flipped or short signature; `invalid[]` lists fields an encoder refuses.
+
+### 9.5 Version 1.12 vectors
+
+Generated by `packages/crypto/scripts/gen-claim-vectors.ts`; both reference implementations check them.
+
+- **`processor-claims.json`:** processor claims (§6.6). `positive[]` with the processor's Ed25519 `seed`, the `fields` (`origin`, both public keys, `time` in milliseconds), the encoded `claim` and its `signature`, among them an origin with a port and one with an IPv6 address; `negative[]` verifies a `claim` with a `signature` and expects `error`: another signer, a claim naming another key, a flipped signature, the time or the X25519 key changed after signing (`authentication-failed`), another domain or version, trailing or missing bytes, an uppercase origin (`malformed`); `invalid[]` lists fields an encoder refuses (an origin with a path, without a scheme, with another scheme, in uppercase or too long, a negative or fractional time).
 
 # Part 2: key management
 

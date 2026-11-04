@@ -15,13 +15,16 @@
  *   proposal of the processor so registered carries the descriptor's name;
  * - a NIfTI series gets its geometry at upload, so the processor reads it on that
  *   geometry and its proposal lies on it;
+ * - a superadmin offers the threshold descriptor in the installation's catalog with the keys of
+ *   the processor the installation runs; a project admin adds it and publishes, which registers
+ *   it, and `ygg-processor run --claim` collects the registration and runs its job;
  * - a superadmin offers the threshold descriptor in the installation's catalog; a project
  *   admin adds it from the catalog in the wizard, publishes, registers it with keys and runs a
  *   job (the console's entry has the badge "Offered by {institution}"; the project's lists, one
  *   line each, say it in their title); a withdrawn entry is no longer offered and
  *   the project keeps its processor.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -30,7 +33,7 @@ import { sameGeometry } from "../../../packages/cornerstone/src/labelmapFile.ts"
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import { newUid, orientationCt, orientationPhantom } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
-import { API_PORT, INSTITUTION } from "./env.ts";
+import { API_PORT, INSTITUTION, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import { signInAsSuperadmin, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
@@ -602,7 +605,12 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
  * The superadmin's half of the catalog test: offers `descriptor` with an image and a note, and
  * returns their page on the console's Processors section.
  */
-async function offerInCatalog(browser: Browser, descriptor: string, unique: string): Promise<Page> {
+async function offerInCatalog(
+  browser: Browser,
+  descriptor: string,
+  unique: string,
+  publicKeys?: string,
+): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await signInAsSuperadmin(page);
   await page.locator('[data-guide="console-nav-processors"]').click();
@@ -622,6 +630,11 @@ async function offerInCatalog(browser: Browser, descriptor: string, unique: stri
   await dialog
     .getByRole("textbox", { name: "Note (optional)" })
     .fill(`Run it yourself, or ask the lab (${unique}).`);
+  if (publicKeys) {
+    await dialog
+      .getByRole("textbox", { name: "Run by this installation: public keys (optional)" })
+      .fill(publicKeys);
+  }
   await expectNoViolations(page);
   await dialog.locator('[data-guide="catalog-add-submit"]').click();
   const entry = page.locator('[data-guide="console-catalog-entry"]', { hasText: unique });
@@ -632,8 +645,52 @@ async function offerInCatalog(browser: Browser, descriptor: string, unique: stri
   await expect(entry.locator('[data-guide="catalog-offered"]')).toHaveText(
     `Offered by ${INSTITUTION}`,
   );
+  await expect(entry.locator('[data-guide="console-catalog-run-here"]')).toHaveCount(
+    publicKeys ? 1 : 0,
+  );
   await expectNoViolations(page);
   return page;
+}
+
+/**
+ * `ygg-processor run --claim` of the threshold example: no registration ID, token or root, only
+ * its keys and the web app's origin. Stopped (SIGINT, finishing its jobs) once `done` resolves;
+ * returns what it logged.
+ */
+async function runClaiming(
+  testInfo: TestInfo,
+  keysFile: string,
+  descriptor: string,
+  done: () => Promise<void>,
+): Promise<string> {
+  const work = testInfo.outputPath("claim-work");
+  const state = testInfo.outputPath("claim-state");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  const child = spawn("uv", ["run", "ygg-processor", "run", "threshold:process", "--wait", "5"], {
+    cwd: EXAMPLE,
+    env: {
+      ...process.env,
+      YGG_PROCESSOR_URL: WEB_URL,
+      YGG_PROCESSOR_CLAIM: "1",
+      YGG_PROCESSOR_KEYS: keysFile,
+      YGG_PROCESSOR_DESCRIPTOR: descriptor,
+      YGG_PROCESSOR_STATE: `${state}/trust.json`,
+      YGG_PROCESSOR_WORK_DIR: work,
+    },
+  });
+  let log = "";
+  child.stderr.on("data", (chunk: Buffer) => {
+    log += chunk.toString();
+  });
+  const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()));
+  try {
+    await done();
+  } finally {
+    child.kill("SIGINT");
+    await exited;
+  }
+  return log;
 }
 
 test("catalog: a superadmin offers a processor; a project adds, registers and runs it", async ({
@@ -749,4 +806,76 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   await expect(
     page.locator('[data-guide="processors-catalog-entry"]', { hasText: unique }),
   ).toHaveCount(0);
+});
+
+test("catalog: a processor the installation runs is registered by publishing and claims it", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const unique = `claim-${Date.now().toString(36)}`;
+  const descriptor = testInfo.outputPath("claim-descriptor.json");
+  const document = JSON.parse(readFileSync(DESCRIPTOR, "utf8")) as Record<string, unknown>;
+  writeFileSync(
+    descriptor,
+    `${JSON.stringify({ ...document, description: `Run in ${unique}.` }, null, 2)}\n`,
+  );
+  const keysFile = testInfo.outputPath("claim-keys.json");
+  yggProcessor(["keygen", "--keys", keysFile]);
+  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
+  await offerInCatalog(browser, descriptor, unique, publicKeys);
+
+  const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
+  delete manifest.processors;
+  manifest.tasks = [];
+  const { project } = await FreshProject.createActive("claimproc", JSON.stringify(manifest), [
+    "Modena",
+  ]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-manifest"]').click();
+  await page.locator('[data-guide="wizard-step-processors"]').click();
+  await page.locator('[data-guide="manifest-start-edit"]').click();
+  const offered = page.locator('[data-guide="wizard-catalog-entry"]', { hasText: unique });
+  await offered.locator('[data-guide="wizard-catalog-add"]').click();
+  await page.locator('[data-guide="wizard-step-review"]').click();
+  await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 2 of the manifest is published and signed.",
+  );
+  // Publishing registered it: nothing waits for the register dialog.
+  await expect(page.locator('[data-guide="processors-unregistered"]')).toHaveCount(0);
+  await openProcessors(page, project);
+  const row = page.locator('[data-guide="processor-row"]');
+  await expect(row).toContainText("Threshold segmentation 1.0.0");
+  await expect(row).toContainText("Active");
+  await expect(page.locator('[data-guide="processor-entry-register"]')).toHaveCount(0);
+  await expectNoViolations(page);
+
+  // A job on upload, which the processor runs once it has claimed the registration.
+  const files = orientationCt("Doe^Jane", "axial", {
+    patientId: "MRN-80",
+    description: "PHANTOM",
+    studyUid: newUid(),
+  }).files;
+  const paths = files.map((file, i) => {
+    const path = testInfo.outputPath(`claim-phantom-${i}.dcm`);
+    writeFileSync(path, file);
+    return path;
+  });
+  await uploadPhantom(page, project, paths);
+  const jobs = async () =>
+    (
+      await project.admin.session.api.GET("/v1/projects/{project_id}/jobs", {
+        params: { path: { project_id: project.id } },
+      })
+    ).data?.items ?? [];
+  const log = await runClaiming(testInfo, keysFile, descriptor, () =>
+    expect
+      .poll(async () => (await jobs())[0]?.status, { timeout: 120_000, intervals: [1000] })
+      .toBe("succeeded"),
+  );
+  await testInfo.attach("processor.log", { body: log, contentType: "text/plain" });
+  expect(log).toContain("claimed");
 });

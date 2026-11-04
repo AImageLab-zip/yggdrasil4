@@ -15,6 +15,13 @@ instead of running jobs with a function.
 
 ``--root`` is the project's root (``YGG_PROCESSOR_ROOT``), the trust anchor the registration
 dialog shows; ``--tofu`` instead trusts the log on first use, which a server could exploit.
+
+``--claim`` (``YGG_PROCESSOR_CLAIM=1``) runs a processor an installation offers in its catalog:
+no registration ID, token or root, but every registration that names its keys, collected with
+signed claims (``yggdrasil_processor.claiming``), each trusting its project's log on first use.
+Its tokens and pinned logs live in the state file's directory.
+
+    ygg-processor run threshold:process --claim --url https://ygg.example.org --keys …
 """
 
 from __future__ import annotations
@@ -27,7 +34,7 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -35,6 +42,7 @@ from typing import Any, cast
 import httpx2
 
 from . import __version__
+from .claiming import Claimer, Registration
 from .client import ApiError
 from .keys import KeyFileError, ProcessorKeys
 from .runner import MAX_JOBS, MAX_TRANSFERS, ProcessorFunction, Runner
@@ -66,6 +74,8 @@ class Config:
     tofu: bool = False
     jobs: int = 1
     transfers: int = 4
+    claim: bool = False
+    """Collect every registration of the keys (``--claim``) instead of one configured."""
 
     @classmethod
     def from_args(
@@ -86,22 +96,15 @@ class Config:
             return env.get(prefix + (variable or name.upper()))
 
         url = setting("url")
-        processor_id = setting("processor", "ID")
         if not url:
             raise ConfigError(f"the API URL is missing (--url or {prefix}URL)")
-        if not processor_id:
-            what = "processor" if prefix == _ENV else "registration"
-            raise ConfigError(f"the {what} ID is missing (--processor or {prefix}ID)")
-        token_file = setting("token_file")
-        if token_file:
-            try:
-                token = Path(token_file).read_text(encoding="utf-8").strip()
-            except OSError as error:
-                raise ConfigError(f"cannot read {token_file}: {error.strerror}") from None
-        else:
-            token = env.get(prefix + "TOKEN", "").strip()
-        if not token:
-            raise ConfigError(f"the token is missing ({prefix}TOKEN or --token-file)")
+        claim = bool(getattr(args, "claim", False)) or env.get(prefix + "CLAIM", "") in (
+            "1",
+            "true",
+        )
+        processor_id, token, root, tofu = (
+            _claimed(setting, env, prefix) if claim else _configured(args, setting, env, prefix)
+        )
         keys = Path(setting("keys") or "processor-keys.json")
         state = setting("state")
         work_dir = setting("work_dir")
@@ -110,21 +113,6 @@ class Config:
             raise ConfigError("--wait is 0 to 60 seconds")
         jobs = _count(setting("jobs"), 1, MAX_JOBS, "--jobs")
         transfers = _count(setting("transfers"), 4, MAX_TRANSFERS, "--transfers")
-        root_text = setting("root")
-        tofu = bool(getattr(args, "tofu", False)) or env.get(prefix + "TOFU", "") in ("1", "true")
-        root = None
-        if root_text:
-            try:
-                root = parse_root(root_text)
-            except ValueError as error:
-                raise ConfigError(str(error)) from None
-        if root is not None and tofu:
-            raise ConfigError("give the project's root (--root) or --tofu, not both")
-        if root is None and not tofu:
-            raise ConfigError(
-                f"the project's root is missing (--root or {prefix}ROOT, shown in the "
-                "registration dialog); --tofu trusts the log on first use instead"
-            )
         return cls(
             url=url.rstrip("/"),
             processor_id=processor_id,
@@ -138,7 +126,56 @@ class Config:
             tofu=tofu,
             jobs=jobs,
             transfers=transfers,
+            claim=claim,
         )
+
+
+_Setting = Callable[..., "str | None"]
+
+
+def _claimed(setting: _Setting, env: dict[str, str], prefix: str) -> tuple[str, str, None, bool]:
+    """``--claim``: the registrations come from claims, so none is configured."""
+    if setting("processor", "ID") or setting("token_file") or env.get(prefix + "TOKEN"):
+        raise ConfigError("--claim collects its registrations: give no registration ID or token")
+    if setting("root"):
+        raise ConfigError("--claim trusts each project's log on first use: give no root")
+    return "", "", None, True
+
+
+def _configured(
+    args: argparse.Namespace, setting: _Setting, env: dict[str, str], prefix: str
+) -> tuple[str, str, bytes | None, bool]:
+    """One registration: its ID, its token and the trust anchor (a root, or ``--tofu``)."""
+    processor_id = setting("processor", "ID")
+    if not processor_id:
+        what = "processor" if prefix == _ENV else "registration"
+        raise ConfigError(f"the {what} ID is missing (--processor or {prefix}ID)")
+    token_file = setting("token_file")
+    if token_file:
+        try:
+            token = Path(token_file).read_text(encoding="utf-8").strip()
+        except OSError as error:
+            raise ConfigError(f"cannot read {token_file}: {error.strerror}") from None
+    else:
+        token = env.get(prefix + "TOKEN", "").strip()
+    if not token:
+        raise ConfigError(f"the token is missing ({prefix}TOKEN or --token-file)")
+    root_text = setting("root")
+    tofu = bool(getattr(args, "tofu", False)) or env.get(prefix + "TOFU", "") in ("1", "true")
+    root = None
+    if root_text:
+        try:
+            root = parse_root(root_text)
+        except ValueError as error:
+            raise ConfigError(str(error)) from None
+    if root is not None and tofu:
+        raise ConfigError("give the project's root (--root) or --tofu, not both")
+    if root is None and not tofu:
+        raise ConfigError(
+            f"the project's root is missing (--root or {prefix}ROOT, shown in the "
+            "registration dialog); --tofu trusts the log on first use instead"
+        )
+    return processor_id, token, root, tofu
 
 
 def _count(value: str | None, default: int, maximum: int, flag: str) -> int:
@@ -171,12 +208,7 @@ def load_function(spec: str) -> ProcessorFunction:
     return result
 
 
-def _runner(
-    config: Config,
-    function: ProcessorFunction | None,
-    http: httpx2.AsyncClient,
-    handler: SessionHandler | None = None,
-) -> Runner:
+def _load(config: Config) -> tuple[ProcessorKeys, bytes]:
     try:
         keys = ProcessorKeys.load(config.keys)
         descriptor = config.descriptor.read_bytes()
@@ -186,13 +218,28 @@ def _runner(
         json.loads(descriptor)
     except ValueError:
         raise ConfigError(f"{config.descriptor} is not JSON") from None
+    return keys, descriptor
+
+
+def _runner(
+    config: Config,
+    function: ProcessorFunction | None,
+    http: httpx2.AsyncClient,
+    handler: SessionHandler | None = None,
+    *,
+    registration: Registration | None = None,
+    state: Path | None = None,
+) -> Runner:
+    """The runner of the configured registration, or of a claimed one (``registration``, its
+    pinned log in ``state``)."""
+    keys, descriptor = _load(config)
     return Runner(
         function,
-        processor_id=config.processor_id,
-        token=config.token,
+        processor_id=registration.processor if registration else config.processor_id,
+        token=registration.token if registration else config.token,
         keys=keys,
         descriptor=descriptor,
-        state_path=config.state,
+        state_path=state or config.state,
         api=http,
         root=config.root,
         tofu=config.tofu,
@@ -204,6 +251,24 @@ def _runner(
     )
 
 
+def _claimer(
+    config: Config,
+    http: httpx2.AsyncClient,
+    function: ProcessorFunction | None,
+    handler: SessionHandler | None = None,
+) -> Claimer:
+    keys, _ = _load(config)
+    return Claimer(
+        api=http,
+        url=config.url,
+        keys=keys,
+        state=config.state.parent,
+        make_runner=lambda registration, state: _runner(
+            config, function, http, handler, registration=registration, state=state
+        ),
+    )
+
+
 def _client(config: Config) -> httpx2.AsyncClient:
     agent = f"yggdrasil-processor/{__version__}"
     return httpx2.AsyncClient(
@@ -211,7 +276,33 @@ def _client(config: Config) -> httpx2.AsyncClient:
     )
 
 
+async def _check_claims(config: Config) -> int:
+    """Claims once and verifies every registration held, as ``check`` verifies one."""
+    found = []
+    async with _client(config) as http:
+        claimer = _claimer(config, http, _never)
+        claimer.check_state()
+        for registration in (await claimer.collect()).values():
+            runner = claimer.make_runner(
+                registration, claimer.state / f"{registration.processor}.trust.json"
+            )
+            verified = (await runner.refresh()).verified
+            found.append(
+                {
+                    "processor": registration.processor,
+                    "project": verified.project,
+                    "entry": verified.registration.entry_id,
+                    "access": verified.registration.access,
+                    "epoch": verified.epoch,
+                }
+            )
+    print(json.dumps(found, indent=2))
+    return 0
+
+
 async def _check(config: Config) -> int:
+    if config.claim:
+        return await _check_claims(config)
     async with _client(config) as http:
         runner = _runner(config, _never, http)
         context = await runner.refresh()
@@ -242,11 +333,16 @@ async def _run(
 ) -> int:
     loop = asyncio.get_running_loop()
     async with _client(config) as http:
-        if serve:
-            runner = _runner(config, None, http, handler=cast("SessionHandler", function))
+        handler = cast("SessionHandler", function) if serve else None
+        runner: Runner | Claimer
+        if config.claim:
+            if once:
+                raise ConfigError("--once runs one registration's job: not with --claim")
+            runner = _claimer(config, http, None if serve else function, handler)
+            task = asyncio.ensure_future(runner.run())
         else:
-            runner = _runner(config, function, http)
-        task = asyncio.ensure_future(runner.run(max_jobs=1 if once else None))
+            runner = _runner(config, None if serve else function, http, handler)
+            task = asyncio.ensure_future(runner.run(max_jobs=1 if once else None))
         signals = 0
 
         def interrupted() -> None:
@@ -309,6 +405,14 @@ def _connection(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="trust the project's log on first use, without a root (YGG_PROCESSOR_TOFU=1): a "
         "server could show a forged log at first contact",
+    )
+    parser.add_argument(
+        "--claim",
+        action="store_true",
+        default=None,
+        help="collect every registration of these keys with signed claims (YGG_PROCESSOR_CLAIM=1), "
+        "for a processor the installation offers in its catalog: no ID, token or root; tokens "
+        "and pinned logs are kept in the state file's directory",
     )
 
 

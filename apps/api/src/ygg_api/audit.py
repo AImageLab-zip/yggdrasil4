@@ -150,6 +150,9 @@ class AuditAction(StrEnum):
     PROCESSOR_TOKEN = "processor.token"  # noqa: S105 (an action name)
     PROCESSOR_REVOKE = "processor.revoke"
     PROCESSOR_REMOVE = "processor.remove"
+    PROCESSOR_CLAIM = "processor.claim"
+    """A processor collected its registration's token with a signed claim (the registration is
+    the actor), which rotated the token."""
     JOB_CREATE = "job.create"
     JOB_GRANT = "job.grant"
     JOB_CANCEL = "job.cancel"

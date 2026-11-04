@@ -2924,6 +2924,45 @@ export interface PluginPackage {
   };
 }
 /**
+ * `POST /v1/processors/claims` (since 1.50.0): a processor collects the tokens of the registrations that name its keys, against a claim signed with its Ed25519 key (specs/ygg1 §6.6). Answered with a `claim-registrations-response`, or 401 `invalid-claim`.
+ */
+export interface ClaimRegistrationsRequest {
+  /**
+   * The encoded claim (specs/ygg1 §6.6): the server's origin, both public keys and the time.
+   */
+  claim: Base64;
+  /**
+   * Its Ed25519 signature under the key it names (64 bytes).
+   */
+  signature: Base64;
+  /**
+   * Registrations the processor already holds a token for: theirs are not rotated.
+   *
+   * @maxItems 1000
+   */
+  known?: Uuid[];
+}
+/**
+ * Response to `POST /v1/processors/claims` (since 1.50.0).
+ */
+export interface ClaimRegistrationsResponse {
+  /**
+   * A new token for each active registration of the claim's keys that `known` did not list; the token before it stopped working.
+   */
+  registrations: {
+    /**
+     * The registration ID.
+     */
+    processor: Uuid;
+    project: Uuid;
+    token: ProcessorToken;
+  }[];
+  /**
+   * Every active registration of the claim's keys: a known one missing here was revoked.
+   */
+  active: Uuid[];
+}
+/**
  * `POST /v1/processors/{processorId}/jobs:claim`. Answered with a lease (200) or no content (204).
  */
 export interface ClaimRequest {

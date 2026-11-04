@@ -1,6 +1,6 @@
 # Processor HTTP API v1
 
-Status: v1, frozen at gate G1 (`specs-v1.0.0`); interactive sessions (§6) since 1.10.0. Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server (`ygg_api.processors`) and by the Python SDK (`sdk/python-processor`).
+Status: v1, frozen at gate G1 (`specs-v1.0.0`); interactive sessions (§6) since 1.10.0; claims (§4.1) since 1.50.0. Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server (`ygg_api.processors`) and by the Python SDK (`sdk/python-processor`).
 
 A processor is an annotator that runs outside the platform (spec §10). It pulls work over HTTPS, so it needs no inbound ports. It never sees plaintext it was not granted, and it encrypts everything it writes. The key words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -19,6 +19,7 @@ A processor is an annotator that runs outside the platform (spec §10). It pulls
   | `urn:ygg:problem:checksum-mismatch` | 409 | On `uploads:complete`, a stored object's SHA-256 differs from the one requested; the object is deleted, so request the slot again and upload it again |
   | `urn:ygg:problem:invalid-output` | 422 | A result's task is not among the lease's outputs, its type differs from the task's, or its target is outside the job |
   | `urn:ygg:problem:quota-exceeded` | 409 | The project's storage quota would be exceeded |
+  | `urn:ygg:problem:invalid-claim` | 401 | A claim (§4.1) that does not verify, names another server, is too far from the server's clock or not later than the key's last accepted claim |
   | `urn:ygg:problem:not-a-processor` | 403 (claim), 422 (job creation) | An export worker's token on `jobs:claim`, or a job for an export worker |
 
 - **Processor authentication.** Processor endpoints take `Authorization: Bearer <token>`. A token is scoped to one project and one processor, stored hashed, and rotatable and revocable at once.
@@ -100,6 +101,19 @@ All paths start with `/v1/processors/{processorId}`, where `processorId` is the 
   - A mask of a video frame (a labelmap task on a video entry, whose masks are one per frame) names its zero-based `frame` (since 1.41.0), as its payload's `pixel` selector does: required on such tasks (`frame-required`), refused on others (`frame-unexpected`). The processor keeps one proposal per task, target and frame, so a propagation (a mask carried through the video) posts one result per frame.
   - Re-posting an identical annotation ID returns the stored envelope; a different body for an existing ID is a conflict.
 - **Complete or fail.** Ends the job. `fail` MAY carry sealed error details. `complete` on a job that already succeeded returns it unchanged.
+
+### 4.1 Claims (since 1.50.0)
+
+A processor that holds no token can collect the tokens of its registrations itself, by proving that it holds the keys they name. This is how a processor an installation runs for its catalog joins projects: their admins' browsers register it when they publish a manifest that adds the catalog entry, and nobody carries a token to its machine.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `POST /v1/processors/claims` | `claim-registrations-request` | 200 `claim-registrations-response`, or 401 `urn:ygg:problem:invalid-claim` |
+
+- **No token.** The request carries no `Authorization` header; the claim is its credential. It is a YGG1 processor claim (specs/ygg1 §6.6): the server's origin as the processor addresses it, both its public keys and the time in milliseconds, signed with its Ed25519 key.
+- **Checks.** The server refuses (`invalid-claim`) a claim that does not verify under the key it names, names another origin than the web app's, is more than five minutes from the server's clock, or is not later than the last claim it accepted for that key. A processor therefore claims with a fresh time each time and never sends a claim twice.
+- **Tokens.** The response lists, for each active registration whose `processor` record names both keys and that `known` does not list, its ID, its project and a new token; the token before it stops working at once, as on rotation. `active` lists every active registration of the keys, so the processor drops a known one that is missing (revoked). A processor keeps its tokens and lists them in `known`, so that a claim rotates only the tokens it does not hold.
+- **Trust.** A claim proves the processor's keys to the server, not the server to the processor. A registration collected this way comes with no root (§2, Pinning): the processor trusts that project's log on first use, pins it, and refuses any later log that does not extend it. Grants made for the real project open only under its real root (specs/ygg1 §6.1).
 
 ## 5. Member endpoints
 

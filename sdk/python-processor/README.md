@@ -39,8 +39,9 @@ The `export` and `parquet` extras are the export worker's (below). From a checko
 | Setting | Flag | Environment | Default |
 | --- | --- | --- | --- |
 | API base URL | `--url` | `YGG_PROCESSOR_URL` | required |
-| Registration ID | `--processor` | `YGG_PROCESSOR_ID` | required |
-| Token | `--token-file` | `YGG_PROCESSOR_TOKEN` | required |
+| Registration ID | `--processor` | `YGG_PROCESSOR_ID` | required, none with `--claim` |
+| Token | `--token-file` | `YGG_PROCESSOR_TOKEN` | required, none with `--claim` |
+| Collect the registrations of the keys | `--claim` | `YGG_PROCESSOR_CLAIM=1` | off |
 | Keys file | `--keys` | `YGG_PROCESSOR_KEYS` | `processor-keys.json` |
 | Descriptor | `--descriptor` | `YGG_PROCESSOR_DESCRIPTOR` | `descriptor.json` |
 | Project root (trust anchor) | `--root` | `YGG_PROCESSOR_ROOT` | required unless `--tofu` |
@@ -53,6 +54,20 @@ The `export` and `parquet` extras are the export worker's (below). From a checko
 | Function | positional | `YGG_PROCESSOR_FUNCTION` | required for `run` |
 
 Exit codes: 2 for configuration errors (a missing root among them), 3 when the log, the registration or the epoch does not verify, and 4 for an API error.
+
+### A processor the installation runs (`--claim`)
+
+An installation runs the processors of its catalog for its projects. A superadmin names the processor's public keys on its catalog entry (console, Processors); a project admin who adds the entry and publishes the manifest registers it with those keys, and nobody copies a registration ID, token or root. The process collects its registrations itself:
+
+```bash
+ygg-processor run threshold:process --claim --url https://ygg.example.org --keys processor-keys.json
+```
+
+Every minute it signs a claim with its Ed25519 key (YGG1 1.12 §6.6: the server's origin, both public keys, the time) and the server answers with a token for each registration of these keys it does not hold yet (`POST /v1/processors/claims`). It keeps the tokens in `registrations.json` in the state file's directory (owner-only) and runs every registration in the one process, stopping those the server no longer lists. `check --claim` claims once and verifies each registration.
+
+- `--url` is the web app's origin, which the claim names; the server refuses another.
+- No root comes with a claimed registration, so each one trusts its project's log on first use and pins it beside the tokens: the state directory must survive restarts (the Docker template's `/state`).
+- One key pair serves every project that registers it: guard it as you would every project's token.
 
 ## What the SDK checks
 

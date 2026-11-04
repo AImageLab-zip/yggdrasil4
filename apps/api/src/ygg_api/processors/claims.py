@@ -1,0 +1,142 @@
+"""Processors collect their registrations' tokens (`POST /v1/processors/claims`; specs/ygg1 §6.6,
+`specs/processor/api-v1.md` §4.1; owner decision of 4 November 2026).
+
+A processor that an installation runs for its catalog is registered by project admins' browsers
+when they publish a manifest that adds it (docs/architecture.md §12), so nobody carries a token
+to its machine. It signs a claim with its Ed25519 key instead: the server's origin, both its
+public keys and the time. The server verifies the signature under the claim's own key, that the
+origin is one of its own, that the time is within ``WINDOW_MS`` of its clock and later than the
+last claim it accepted for that key (so no claim is accepted twice), and then hands out a fresh
+token for each active registration naming both keys that the processor does not hold yet
+(``known``). Handing one out rotates it, so a stolen claim cannot take over a registration
+without the processor noticing its own token stop.
+
+The claim authenticates the processor to the server, never the server to the processor: a
+processor that collects a registration this way trusts that project's log on first use and pins
+it (``ygg-processor run --claim``).
+"""
+
+import time
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter
+from pydantic import Field
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+
+from ygg_api import audit
+from ygg_api.auth.sessions import AppSettings
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.processors.models import (
+    Processor,
+    ProcessorClaimTime,
+    ProcessorKind,
+    ProcessorStatus,
+)
+from ygg_api.processors.registration import new_token, token_hash
+from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from yggdrasil_processor.crypto import Ygg1Error, verify_processor_claim
+
+WINDOW_MS = 5 * 60 * 1000
+"""How far a claim's time may be from the server's clock."""
+MAX_KNOWN = 1000
+
+router = APIRouter(prefix="/processors/claims", tags=["processor"])
+
+
+class ClaimRequest(ApiModel):
+    """`urn:ygg:schema:processor:api:claim-registrations-request:1`."""
+
+    claim: Annotated[Base64Bytes, byte_length(85, 339)]
+    """The encoded claim (specs/ygg1 §6.6)."""
+    signature: Annotated[Base64Bytes, byte_length(64, 64)]
+    known: Annotated[list[uuid.UUID], Field(default_factory=list, max_length=MAX_KNOWN)]
+    """Registrations the processor already holds a token for: theirs are not rotated."""
+
+
+class ClaimedRegistration(ApiModel):
+    processor: uuid.UUID
+    """The registration ID (`YGG_PROCESSOR_ID`)."""
+    project: uuid.UUID
+    token: str
+    """The registration's new token; the one before it stopped working."""
+
+
+class ClaimResponse(ApiModel):
+    """`urn:ygg:schema:processor:api:claim-registrations-response:1`."""
+
+    registrations: list[ClaimedRegistration]
+    """A token for each active registration of these keys not in `known`."""
+    active: list[uuid.UUID]
+    """Every active registration of these keys: a known one missing here was revoked."""
+
+
+def _refused(detail: str) -> ProblemError:
+    return ProblemError(401, "invalid-claim", detail)
+
+
+@router.post("")
+async def claim_registrations(
+    body: ClaimRequest, settings: AppSettings, db: Session
+) -> ClaimResponse:
+    """Hand a processor the tokens of its registrations, against a claim signed with its key.
+
+    401 `invalid-claim` for a claim that does not verify, names another server, or whose time
+    is too far from the server's clock or not later than the key's last accepted claim."""
+    try:
+        claim = verify_processor_claim(body.claim, body.signature)
+    except Ygg1Error:
+        raise _refused("The claim does not verify.") from None
+    if claim.origin not in {origin.rstrip("/") for origin in settings.web_origins}:
+        raise _refused("The claim names another server.")
+    if abs(claim.time - time.time_ns() // 1_000_000) > WINDOW_MS:
+        raise _refused("The claim's time is too far from the server's clock.")
+    # One row per key, locked: a claim must be later than the last one accepted.
+    await db.execute(
+        insert(ProcessorClaimTime)
+        .values(ed25519_public=claim.ed25519, last_time=-1)
+        .on_conflict_do_nothing()
+    )
+    last = (
+        await db.execute(
+            select(ProcessorClaimTime)
+            .where(ProcessorClaimTime.ed25519_public == claim.ed25519)
+            .with_for_update()
+        )
+    ).scalar_one()
+    if claim.time <= last.last_time:
+        raise _refused("The claim is not later than the last one accepted for this key.")
+    last.last_time = claim.time
+
+    rows = list(
+        await db.scalars(
+            select(Processor)
+            .where(
+                Processor.ed25519_public == claim.ed25519,
+                Processor.x25519_public == claim.x25519,
+                Processor.kind == ProcessorKind.PROCESSOR,
+                Processor.status == ProcessorStatus.ACTIVE,
+            )
+            .order_by(Processor.id)
+            .with_for_update()
+        )
+    )
+    known = set(body.known)
+    claimed = []
+    for row in rows:
+        if row.id in known:
+            continue
+        token = new_token()
+        row.token_hash = token_hash(token)
+        await audit.append(
+            db,
+            audit.AuditAction.PROCESSOR_CLAIM,
+            actor_id=row.id,
+            object_id=row.id,
+            project_id=row.project_id,
+        )
+        claimed.append(ClaimedRegistration(processor=row.id, project=row.project_id, token=token))
+    await db.commit()
+    return ClaimResponse(registrations=claimed, active=[row.id for row in rows])

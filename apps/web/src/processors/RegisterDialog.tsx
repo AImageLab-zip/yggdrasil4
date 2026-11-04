@@ -4,7 +4,9 @@
  * enables it, as the server does, and the crypto worker signs the registration. The token is
  * shown once, with the registration ID the operator configures and the project's root, the trust
  * anchor the processor checks the log against (specs/ygg1 §14.2). Full-project access needs an
- * explicit confirmation before anything is signed.
+ * explicit confirmation before anything is signed. For a processor this installation runs, the
+ * catalog entry's keys are filled in and no token is shown: the processor collects its
+ * registration itself (`installation.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -33,7 +35,7 @@ import { useInstitution } from "../api/instance.ts";
 import { errorMessage } from "../errors.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { type Processor, register } from "./api.ts";
-import { type OfferedProcessor, offeredProcessorsQuery } from "./catalog.ts";
+import { bytesOf, type OfferedProcessor, offeredProcessorsQuery } from "./catalog.ts";
 import {
   type EntryProblem,
   entryProblems,
@@ -46,6 +48,7 @@ import {
   registrationProblems,
   requiredInputs,
 } from "./descriptor.ts";
+import { installationProcessorFor } from "./installation.ts";
 import {
   forgetDescriptor,
   hexOf,
@@ -159,6 +162,37 @@ const catalogHereMessage = defineMessage<{ sha256: string }>({
   defaultMessage:
     "The descriptor offered by this installation (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
 });
+
+const runByMessage = defineMessage<{ institution: string; fingerprint: string }>({
+  id: "processors.register.runBy",
+  defaultMessage:
+    "{institution} runs this processor: its public keys are filled in (fingerprint {fingerprint}). It collects its registration by itself, with no token to copy.",
+});
+
+const runHereMessage = defineMessage<{ fingerprint: string }>({
+  id: "processors.register.runHere",
+  defaultMessage:
+    "This installation runs this processor: its public keys are filled in (fingerprint {fingerprint}). It collects its registration by itself, with no token to copy.",
+});
+
+const collectsMessage = defineMessage<{ institution: string }>({
+  id: "processors.register.collects",
+  defaultMessage:
+    "Registered. The processor {institution} runs collects its registration by itself within a minute: there is nothing to copy.",
+});
+
+const collectsHereMessage = defineMessage({
+  id: "processors.register.collectsHere",
+  defaultMessage:
+    "Registered. The processor this installation runs collects its registration by itself within a minute: there is nothing to copy.",
+});
+
+/** A short fingerprint of a processor's public keys: SHA-256 of both, 16 hex digits. */
+export async function keysFingerprint(keys: PublicKeys): Promise<string> {
+  const joined = new Uint8Array([...bytesOf(keys.x25519), ...bytesOf(keys.ed25519)]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", joined));
+  return (hexOf(digest).slice(0, 16).match(/.{4}/g) ?? []).join(" ");
+}
 
 const describedMessage = defineMessage<{ name: string; id: string; version: string }>({
   id: "processors.register.described",
@@ -356,6 +390,17 @@ export function RegisterDialog({
     setText(new TextDecoder().decode(offeredBytes));
   }, [suggestion, ownChoice, fromWizard]);
   const institution = useInstitution();
+  // The processor this installation runs for the entry: its keys come with the catalog entry.
+  const installation =
+    chosenEntry && catalog.data
+      ? installationProcessorFor(chosenEntry, manifest, catalog.data, offered)
+      : undefined;
+  const [ownKeys, setOwnKeys] = useState(false);
+  useEffect(() => {
+    if (ownKeys || !installation) return;
+    setKeysText(JSON.stringify(installation.keys));
+  }, [installation, ownKeys]);
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
 
   // The bytes the registration hashes: the chosen file's until the text is edited.
   useEffect(() => {
@@ -373,6 +418,24 @@ export function RegisterDialog({
 
   const descriptor = parsed && !isProblem(parsed) ? parsed : null;
   const keys: PublicKeys | InputProblem | null = keysText.trim() ? parsePublicKeys(keysText) : null;
+  // The keys entered are the installation's (filled in, unchanged): no token goes to anyone.
+  const runByInstallation =
+    installation !== undefined &&
+    keys !== null &&
+    !isProblem(keys) &&
+    keys.x25519 === installation.keys.x25519 &&
+    keys.ed25519 === installation.keys.ed25519;
+  useEffect(() => {
+    if (!runByInstallation || !installation) {
+      setFingerprint(null);
+      return;
+    }
+    let live = true;
+    void keysFingerprint(installation.keys).then((f) => live && setFingerprint(f));
+    return () => {
+      live = false;
+    };
+  }, [runByInstallation, installation]);
   const entry = entries.find((e) => e.id === chosen);
   const problems =
     descriptor && entry ? entryProblems(descriptor.descriptor, entry, tasks, modalities) : [];
@@ -400,7 +463,7 @@ export function RegisterDialog({
       await forgetDescriptor(queryClient, projectId, entry.id, descriptor.sha256).catch(
         () => undefined,
       );
-      return registered;
+      return { ...registered, collects: runByInstallation };
     },
   });
 
@@ -422,11 +485,19 @@ export function RegisterDialog({
       >
         {submit.data ? (
           <>
-            <TokenNotice
-              processorId={submit.data.processor.id}
-              token={submit.data.token}
-              root={root}
-            />
+            {submit.data.collects ? (
+              <p className="text-sm" data-guide="register-collects">
+                {institution
+                  ? intl.formatMessage(collectsMessage, { institution })
+                  : intl.formatMessage(collectsHereMessage)}
+              </p>
+            ) : (
+              <TokenNotice
+                processorId={submit.data.processor.id}
+                token={submit.data.token}
+                root={root}
+              />
+            )}
             <div className="flex justify-end">
               <Button variant="primary" onPress={onClose} data-guide="processor-token-done">
                 <FormattedMessage {...messages.done} />
@@ -522,12 +593,22 @@ export function RegisterDialog({
               label={intl.formatMessage(messages.keys)}
               description={intl.formatMessage(messages.keysHelp)}
               value={keysText}
-              onChange={setKeysText}
+              onChange={(next) => {
+                setOwnKeys(true);
+                setKeysText(next);
+              }}
               rows={3}
               isInvalid={keys !== null && isProblem(keys)}
               errorMessage={keys && isProblem(keys) ? inputProblemText(intl, keys) : undefined}
               data-guide="register-keys"
             />
+            {runByInstallation && fingerprint && (
+              <p className="text-sm text-fg-muted" data-guide="register-run-by">
+                {institution
+                  ? intl.formatMessage(runByMessage, { institution, fingerprint })
+                  : intl.formatMessage(runHereMessage, { fingerprint })}
+              </p>
+            )}
             <Select
               label={intl.formatMessage(messages.entry)}
               value={chosen ?? null}
@@ -574,7 +655,7 @@ export function RegisterDialog({
                 <FormattedMessage {...messages.confirmFull} />
               </Checkbox>
             )}
-            {root && <RootField root={root} />}
+            {root && !runByInstallation && <RootField root={root} />}
             {problems.length > 0 && (
               <ul
                 className="flex flex-col gap-1 text-sm text-error-fg"

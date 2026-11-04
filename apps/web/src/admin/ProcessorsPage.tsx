@@ -20,7 +20,12 @@ import {
   OfferedBadge,
 } from "../processors/CatalogDetails.tsx";
 import { bytesOf } from "../processors/catalog.ts";
-import { isProblem, type ParsedDescriptor, parseDescriptor } from "../processors/descriptor.ts";
+import {
+  isProblem,
+  type ParsedDescriptor,
+  parseDescriptor,
+  parsePublicKeys,
+} from "../processors/descriptor.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { toasts } from "../toasts.ts";
 import {
@@ -76,6 +81,20 @@ const messages = defineMessages({
     defaultMessage:
       "Who runs it and how to get it, for example: run the image yourself, or ask us to run it for your project.",
   },
+  keys: {
+    id: "admin.catalog.keys",
+    defaultMessage: "Run by this installation: public keys (optional)",
+  },
+  keysHelp: {
+    id: "admin.catalog.keysHelp",
+    defaultMessage:
+      "What `ygg-processor public-keys` prints on the machine that runs it. Projects that add this entry register that processor when they publish their manifest, and it collects its registrations itself (`ygg-processor run --claim`).",
+  },
+  keysInvalid: {
+    id: "admin.catalog.keysInvalid",
+    defaultMessage: "Expected an object with two different base64 keys, x25519 and ed25519.",
+  },
+  runHere: { id: "admin.catalog.runHere", defaultMessage: "Run by this installation" },
   withdrawTitle: { id: "admin.catalog.withdrawTitle", defaultMessage: "Withdraw the entry" },
   withdrawText: {
     id: "admin.catalog.withdrawText",
@@ -106,16 +125,26 @@ const withdrawnAtMessage = defineMessage<{ when: string }>({
   defaultMessage: "Withdrawn {when}",
 });
 
-/** The image and note fields of the add and edit dialogs; null for an invalid image. */
+/** The image, note and keys fields of the add and edit dialogs; null for an invalid one. */
 function useFields(initial: CatalogEntryFields) {
   const [image, setImage] = useState(initial.image ?? "");
   const [note, setNote] = useState(initial.note ?? "");
+  const [keys, setKeys] = useState(
+    initial.publicKeys ? JSON.stringify(initial.publicKeys, null, 2) : "",
+  );
   const trimmed = image.trim();
   const imageValid = trimmed === "" || IMAGE.test(trimmed);
-  const fields: CatalogEntryFields | null = imageValid
-    ? { image: trimmed || null, note: note.trim() || null }
-    : null;
-  return { image, setImage, note, setNote, imageValid, fields };
+  const parsedKeys = keys.trim() ? parsePublicKeys(keys) : null;
+  const keysValid = parsedKeys === null || !isProblem(parsedKeys);
+  const fields: CatalogEntryFields | null =
+    imageValid && keysValid
+      ? {
+          image: trimmed || null,
+          note: note.trim() || null,
+          publicKeys: parsedKeys && !isProblem(parsedKeys) ? parsedKeys : null,
+        }
+      : null;
+  return { image, setImage, note, setNote, keys, setKeys, imageValid, keysValid, fields };
 }
 
 function FieldsForm({ form }: { form: ReturnType<typeof useFields> }) {
@@ -141,6 +170,16 @@ function FieldsForm({ form }: { form: ReturnType<typeof useFields> }) {
         rows={3}
         data-guide="catalog-note-field"
       />
+      <TextArea
+        label={intl.formatMessage(messages.keys)}
+        description={intl.formatMessage(messages.keysHelp)}
+        value={form.keys}
+        onChange={form.setKeys}
+        rows={3}
+        isInvalid={!form.keysValid}
+        errorMessage={intl.formatMessage(messages.keysInvalid)}
+        data-guide="catalog-keys-field"
+      />
     </>
   );
 }
@@ -148,7 +187,7 @@ function FieldsForm({ form }: { form: ReturnType<typeof useFields> }) {
 function AddDialog({ parsed, close }: { parsed: ParsedDescriptor; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const form = useFields({ image: null, note: null });
+  const form = useFields({ image: null, note: null, publicKeys: null });
   const add = useMutation({
     mutationFn: (fields: CatalogEntryFields) => addCatalogEntry(queryClient, parsed.bytes, fields),
     onSuccess: () => {
@@ -185,7 +224,11 @@ function AddDialog({ parsed, close }: { parsed: ParsedDescriptor; close: () => v
 function EditDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const form = useFields({ image: entry.image, note: entry.note });
+  const form = useFields({
+    image: entry.image,
+    note: entry.note,
+    publicKeys: entry.publicKeys ?? null,
+  });
   const change = useMutation({
     mutationFn: (fields: CatalogEntryFields) => updateCatalogEntry(queryClient, entry.id, fields),
     onSuccess: () => {
@@ -305,6 +348,11 @@ function EntryCard({
         </Badge>
       ) : (
         <OfferedBadge />
+      )}
+      {entry.publicKeys && (
+        <Badge tone="info" data-guide="console-catalog-run-here">
+          <FormattedMessage {...messages.runHere} />
+        </Badge>
       )}
       <AccessBadge access={access} />
       {!withdrawn && (

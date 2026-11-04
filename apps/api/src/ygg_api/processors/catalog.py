@@ -12,6 +12,13 @@ whoever runs it, which commits to the SHA-256 of those bytes. A server that forg
 entry therefore gets no data without an admin registering it, and members check the registered
 descriptor against the signed record like any other (§4.6). Keys never appear in descriptors.
 
+**Processors the installation runs** (owner decision of 4 November 2026). An entry may also name
+the public keys of the processor this installation runs for it; an admin's browser then
+registers that processor with them when it publishes a manifest that adds the entry, and the
+processor collects the registration's token itself (``POST /v1/processors/claims``). The keys
+are the server's word, as the descriptor is: a server that swaps them gets the inputs of jobs in
+projects that register its keys afterwards. The register dialog shows their fingerprint.
+
 Entries are checked like a registration's descriptor (the schema, the exact bytes parsing to
 it), plaintext instance metadata (spec §4), and every change is on the instance audit chain.
 Withdrawing keeps the row: projects that registered the processor keep their own copy of its
@@ -35,7 +42,11 @@ from ygg_api.auth.sessions import CurrentAuth, Superadmin
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.processors.models import CatalogEntry
-from ygg_api.processors.registration import DescriptorBytes, descriptor_problems
+from ygg_api.processors.registration import (
+    DescriptorBytes,
+    ProcessorPublicKeys,
+    descriptor_problems,
+)
 from ygg_api.schema import ApiModel, Base64Bytes
 
 router = APIRouter(prefix="/processor-catalog", tags=["catalog"])
@@ -71,6 +82,10 @@ class CatalogEntryOut(ApiModel):
     """The container image to run, pinned by digest, when the entry names one."""
     note: str | None
     """Who runs it and how to get it."""
+    public_keys: ProcessorPublicKeys | None
+    """The public keys of the processor this installation runs for the entry: projects that add
+    it register that processor when they publish the manifest. Null for a descriptor others
+    run."""
     created_at: datetime
     updated_at: datetime
 
@@ -90,6 +105,7 @@ class CatalogEntryIn(ApiModel):
     descriptor_bytes: DescriptorBytes
     image: Image | None = None
     note: Note | None = None
+    public_keys: ProcessorPublicKeys | None = None
 
 
 class CatalogEntryChange(ApiModel):
@@ -97,6 +113,13 @@ class CatalogEntryChange(ApiModel):
 
     image: Image | None = Field(default=None)
     note: Note | None = Field(default=None)
+    public_keys: ProcessorPublicKeys | None = Field(default=None)
+
+
+def _keys(row: CatalogEntry) -> ProcessorPublicKeys | None:
+    if row.x25519_public is None or row.ed25519_public is None:
+        return None
+    return ProcessorPublicKeys(x25519=row.x25519_public, ed25519=row.ed25519_public)
 
 
 def _out(row: CatalogEntry) -> CatalogEntryOut:
@@ -107,6 +130,7 @@ def _out(row: CatalogEntry) -> CatalogEntryOut:
         descriptor_sha256=row.descriptor_sha256,
         image=row.image,
         note=row.note,
+        public_keys=_keys(row),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -210,6 +234,8 @@ async def add_catalog_entry(
         descriptor_sha256=sha256,
         image=body.image,
         note=body.note,
+        x25519_public=body.public_keys.x25519 if body.public_keys else None,
+        ed25519_public=body.public_keys.ed25519 if body.public_keys else None,
         created_by=auth.user.id,
     )
     db.add(row)
@@ -224,8 +250,9 @@ async def add_catalog_entry(
 async def update_catalog_entry(
     entry_id: uuid.UUID, body: CatalogEntryChange, auth: Superadmin, db: Session
 ) -> AdminCatalogEntry:
-    """Change an entry's image or note (its descriptor stays: add a new entry for another
-    file). A withdrawn entry cannot change (409 `catalog-withdrawn`)."""
+    """Change an entry's image, note or public keys (its descriptor stays: add a new entry for
+    another file). A withdrawn entry cannot change (409 `catalog-withdrawn`). New keys apply to
+    registrations made from then on; existing ones keep theirs."""
     row = await _locked(db, entry_id)
     if row.withdrawn_at is not None:
         raise ProblemError(409, "catalog-withdrawn", "The entry is withdrawn.")
@@ -234,6 +261,10 @@ async def update_catalog_entry(
         if name in body.model_fields_set and getattr(row, name) != getattr(body, name):
             setattr(row, name, getattr(body, name))
             changed = True
+    if "public_keys" in body.model_fields_set and _keys(row) != body.public_keys:
+        row.x25519_public = body.public_keys.x25519 if body.public_keys else None
+        row.ed25519_public = body.public_keys.ed25519 if body.public_keys else None
+        changed = True
     if changed:
         await audit.append(db, UPDATE, actor_id=auth.user.id, object_id=row.id, instance=True)
     await db.commit()

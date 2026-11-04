@@ -202,3 +202,31 @@ async def test_the_instance_names_its_institution(
     button = mail.button("https://example.org/?a=1&b=<2>", "Open <it>")
     assert 'href="https://example.org/?a=1&amp;b=&lt;2&gt;"' in button
     assert ">Open &lt;it&gt;</a>" in button
+
+
+async def test_entries_name_the_installations_processor_keys(
+    superadmin: httpx2.AsyncClient, sign_in: SignIn
+) -> None:
+    keys = {"x25519": b64(bytes(range(32))), "ed25519": b64(bytes(range(32, 64)))}
+    entry = await add(superadmin, publicKeys=keys)
+    assert entry["publicKeys"] == keys
+    member, _ = await sign_in()
+    offered = (await member.get("/v1/processor-catalog")).json()
+    assert offered[0]["publicKeys"] == keys
+
+    url = f"{ADMIN}/{entry['id']}"
+    other = {"x25519": b64(bytes(32)), "ed25519": b64(bytes(range(32, 64)))}
+    changed = await superadmin.patch(url, json={"publicKeys": other})
+    assert changed.json()["publicKeys"] == other
+    cleared = await superadmin.patch(url, json={"publicKeys": None})
+    assert cleared.json()["publicKeys"] is None
+    short = await superadmin.patch(
+        url, json={"publicKeys": {"x25519": b64(bytes(31)), "ed25519": keys["ed25519"]}}
+    )
+    assert short.status_code == 422
+    updates = [
+        a
+        for a in await instance_actions(superadmin)
+        if a == ("processor-catalog.update", entry["id"])
+    ]
+    assert len(updates) == 2

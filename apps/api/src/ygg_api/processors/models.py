@@ -147,7 +147,8 @@ class Processor(TimestampMixin, Base):
     descriptor_sha256: Mapped[bytes] = mapped_column(LargeBinary)
     """The hash of the exact descriptor bytes, as the signed record states it."""
     x25519_public: Mapped[bytes] = mapped_column(LargeBinary)
-    ed25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    ed25519_public: Mapped[bytes] = mapped_column(LargeBinary, index=True)
+    """Its Ed25519 key, which signs its outputs and its claims (`POST /v1/processors/claims`)."""
     access: Mapped[ProcessorAccess] = mapped_column(enum_column(ProcessorAccess))
     status: Mapped[ProcessorStatus] = mapped_column(
         enum_column(ProcessorStatus), default=ProcessorStatus.ACTIVE
@@ -312,8 +313,10 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
     """An entry of the installation's processor catalog (spec §10): a processor descriptor
     a superadmin offers to every project of the installation, with an optional container image
     and a note on who runs it. Plaintext instance metadata (spec §4): it describes a program,
-    never patients, and holds no keys. A project adds an entry's descriptor to its manifest and
-    registers the processor itself, signed in an admin's browser, like any other.
+    never patients. A project adds an entry's descriptor to its manifest and registers the
+    processor itself, signed in an admin's browser, like any other; for an entry that names the
+    public keys of the processor the installation runs, the admin's browser registers it when
+    the manifest is published (owner decision of 4 November 2026).
 
     Withdrawn entries are kept (projects that registered one keep their own copy of its
     descriptor) and are no longer offered."""
@@ -326,6 +329,7 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where="withdrawn_at IS NULL",
         ),
+        CheckConstraint("(x25519_public IS NULL) = (ed25519_public IS NULL)", name="keys_together"),
     )
 
     descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
@@ -342,3 +346,18 @@ class CatalogEntry(IdMixin, TimestampMixin, Base):
     )
     """The superadmin who added it; null once that account is deleted."""
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    x25519_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The public X25519 key of the processor this installation runs for the entry, with
+    ``ed25519_public``; both null for a descriptor others run."""
+    ed25519_public: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class ProcessorClaimTime(Base):
+    """The time of the last claim the server accepted for a processor key (specs/ygg1 §6.6): a
+    claim must be later, so none is accepted twice. Plaintext: a public key and a time."""
+
+    __tablename__ = "processor_claims"
+
+    ed25519_public: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    last_time: Mapped[int] = mapped_column(BigInteger)
+    """The claim's ``time``, in milliseconds since the Unix epoch."""

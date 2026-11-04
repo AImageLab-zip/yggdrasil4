@@ -1,0 +1,10 @@
+{
+  "registrations": [
+    {
+      "processor": "0190f8a6-1000-7000-8000-000000000002",
+      "project": "0190f8a5-3000-7000-8000-000000000001",
+      "token": "yggp_example-token-not-a-secret-xxxxxxxxxxxxxxxxx"
+    }
+  ],
+  "active": ["0190f8a6-1000-7000-8000-000000000001", "0190f8a6-1000-7000-8000-000000000002"]
+}

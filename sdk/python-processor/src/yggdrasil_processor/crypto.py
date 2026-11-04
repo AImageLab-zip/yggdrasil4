@@ -65,6 +65,7 @@ __all__ = [
     "ObjectKind",
     "Output",
     "OutputType",
+    "ProcessorClaim",
     "ProcessorEntry",
     "Record",
     "RetiredKey",
@@ -84,6 +85,7 @@ __all__ = [
     "check_not_after_removal",
     "decode_export_statement",
     "decode_job_statement",
+    "decode_processor_claim",
     "decode_record",
     "decode_snapshot_statement",
     "decrypt_asset",
@@ -94,6 +96,7 @@ __all__ = [
     "encode_export_statement",
     "encode_job_statement",
     "encode_keys",
+    "encode_processor_claim",
     "encode_record",
     "encode_snapshot_statement",
     "encrypt_asset",
@@ -123,6 +126,7 @@ __all__ = [
     "sign_export_statement",
     "sign_job_statement",
     "sign_output",
+    "sign_processor_claim",
     "sign_record",
     "sign_snapshot_statement",
     "statement_hash",
@@ -135,6 +139,7 @@ __all__ = [
     "verify_job_statement",
     "verify_output",
     "verify_output_signature",
+    "verify_processor_claim",
     "verify_record",
     "verify_snapshot_statement",
 ]
@@ -2568,3 +2573,85 @@ def verify_annotation(state: LogState, a: AnnotationSignature, signature: BytesL
             if _signature_ok(key, message, raw):
                 return current
     raise Ygg1Error("authentication-failed", "bad annotation signature")
+
+
+# Processor claims (§6.6, YGG1 1.12): a processor proves to the server that it holds the keys of
+# its registrations, so the server can hand it their tokens without anyone copying them.
+
+_CLAIM_DOMAIN = b"YGG1-CLAIM"
+_ORIGIN = re.compile(r"https?://([a-z0-9.-]+|\[[0-9a-f:]+\])(:[0-9]{1,5})?")
+_MAX_TIME = 2**53 - 1
+
+
+@dataclass(frozen=True)
+class ProcessorClaim:
+    """What a processor signs to collect the tokens of its registrations (§6.6)."""
+
+    origin: str
+    """The server's origin as the processor addresses it (``https://host[:port]``)."""
+    x25519: bytes
+    ed25519: bytes
+    """The processor's Ed25519 public key, which signs the claim."""
+    time: int
+    """When the processor made the claim, in milliseconds since the Unix epoch."""
+
+
+def encode_processor_claim(claim: ProcessorClaim) -> bytes:
+    """The bytes of a processor claim (§6.6)."""
+    origin = claim.origin
+    if not isinstance(origin, str) or len(origin) > 255 or not _ORIGIN.fullmatch(origin):
+        raise _invalid("an origin is http(s)://host[:port], lowercase, at most 255 bytes")
+    if (
+        not isinstance(claim.time, int)
+        or isinstance(claim.time, bool)
+        or not 0 <= claim.time <= _MAX_TIME
+    ):
+        raise _invalid("time out of range")
+    return (
+        _CLAIM_DOMAIN
+        + bytes([_STATEMENT_VERSION, len(origin)])
+        + origin.encode("ascii")
+        + _require_bytes(claim.x25519, PUBLIC_KEY_BYTES, "X25519 public key")
+        + _require_bytes(claim.ed25519, PUBLIC_KEY_BYTES, "Ed25519 public key")
+        + claim.time.to_bytes(8, "big")
+    )
+
+
+def decode_processor_claim(data: BytesLike) -> ProcessorClaim:
+    """Decodes a processor claim (§6.6); anything off the canonical encoding is ``malformed``."""
+    r = _StatementReader(data)
+    r.head(_CLAIM_DOMAIN)
+    raw = r.take(r.u8())
+    try:
+        origin = raw.decode("ascii")
+    except UnicodeDecodeError:
+        raise _malformed("a bad origin") from None
+    if not _ORIGIN.fullmatch(origin):
+        raise _malformed("a bad origin")
+    x25519, ed25519 = r.take(PUBLIC_KEY_BYTES), r.take(PUBLIC_KEY_BYTES)
+    time = int.from_bytes(r.take(8), "big")
+    if time > _MAX_TIME:
+        raise _malformed("time out of range")
+    r.end()
+    return ProcessorClaim(origin, x25519, ed25519, time)
+
+
+def sign_processor_claim(seed: bytes, claim: ProcessorClaim) -> tuple[bytes, bytes]:
+    """Encodes and signs a processor claim with the processor's Ed25519 seed; returns the claim's
+    bytes and the signature."""
+    data = encode_processor_claim(claim)
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return data, bytes(signing_key.sign(data).signature)
+
+
+def verify_processor_claim(claim: BytesLike, signature: BytesLike) -> ProcessorClaim:
+    """Verifies a processor claim (§6.6): it decodes (``malformed``) and its signature verifies
+    under the Ed25519 key it names (``authentication-failed``). The origin and time are the
+    server's to check. Returns the decoded claim."""
+    data = bytes(claim)
+    decoded = decode_processor_claim(data)
+    if len(signature) != SIGNATURE_BYTES or not _signature_ok(
+        decoded.ed25519, data, bytes(signature)
+    ):
+        raise Ygg1Error("authentication-failed", "bad claim signature")
+    return decoded

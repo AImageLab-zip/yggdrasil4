@@ -220,8 +220,9 @@ export interface paths {
         head?: never;
         /**
          * Update Catalog Entry
-         * @description Change an entry's image or note (its descriptor stays: add a new entry for another
-         *     file). A withdrawn entry cannot change (409 `catalog-withdrawn`).
+         * @description Change an entry's image, note or public keys (its descriptor stays: add a new entry for
+         *     another file). A withdrawn entry cannot change (409 `catalog-withdrawn`). New keys apply to
+         *     registrations made from then on; existing ones keep theirs.
          */
         patch: operations["admin_update_catalog_entry"];
         trace?: never;
@@ -1513,6 +1514,29 @@ export interface paths {
         get: operations["catalog_list_offered"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Registrations
+         * @description Hand a processor the tokens of its registrations, against a claim signed with its key.
+         *
+         *     401 `invalid-claim` for a claim that does not verify, names another server, or whose time
+         *     is too far from the server's clock or not later than the key's last accepted claim.
+         */
+        post: operations["processor_claim_registrations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4167,6 +4191,12 @@ export interface components {
              */
             note: string | null;
             /**
+             * @description The public keys of the processor this installation runs for the entry: projects that add
+             *     it register that processor when they publish the manifest. Null for a descriptor others
+             *     run.
+             */
+            publicKeys: components["schemas"]["ProcessorPublicKeys"] | null;
+            /**
              * Updatedat
              * Format: date-time
              */
@@ -5304,7 +5334,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -5407,6 +5437,7 @@ export interface components {
             image?: string | null;
             /** Note */
             note?: string | null;
+            publicKeys?: components["schemas"]["ProcessorPublicKeys"] | null;
         };
         /**
          * CatalogEntryIn
@@ -5419,6 +5450,7 @@ export interface components {
             image?: string | null;
             /** Note */
             note?: string | null;
+            publicKeys?: components["schemas"]["ProcessorPublicKeys"] | null;
         };
         /**
          * CatalogEntryOut
@@ -5460,6 +5492,12 @@ export interface components {
              * @description Who runs it and how to get it.
              */
             note: string | null;
+            /**
+             * @description The public keys of the processor this installation runs for the entry: projects that add
+             *     it register that processor when they publish the manifest. Null for a descriptor others
+             *     run.
+             */
+            publicKeys: components["schemas"]["ProcessorPublicKeys"] | null;
             /**
              * Updatedat
              * Format: date-time
@@ -5526,20 +5564,40 @@ export interface components {
             /** Seq */
             seq: number;
         };
-        /** ClaimRequest */
-        ClaimRequest: {
+        /**
+         * ClaimResponse
+         * @description `urn:ygg:schema:processor:api:claim-registrations-response:1`.
+         */
+        ClaimResponse: {
             /**
-             * Session
-             * @description Claim interactive sessions only; otherwise only other jobs.
-             * @default false
+             * Active
+             * @description Every active registration of these keys: a known one missing here was revoked.
              */
-            session: boolean;
+            active: string[];
             /**
-             * Wait
-             * @description Seconds to hold the request open when no job is queued.
-             * @default 30
+             * Registrations
+             * @description A token for each active registration of these keys not in `known`.
              */
-            wait: number;
+            registrations: components["schemas"]["ClaimedRegistration"][];
+        };
+        /** ClaimedRegistration */
+        ClaimedRegistration: {
+            /**
+             * Processor
+             * Format: uuid
+             * @description The registration ID (`YGG_PROCESSOR_ID`).
+             */
+            processor: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /**
+             * Token
+             * @description The registration's new token; the one before it stopped working.
+             */
+            token: string;
         };
         /** CompleteRequest */
         CompleteRequest: {
@@ -11082,6 +11140,39 @@ export interface components {
             /** Objects */
             objects: number;
         };
+        /** ClaimRequest */
+        ygg_api__processors__api__ClaimRequest: {
+            /**
+             * Session
+             * @description Claim interactive sessions only; otherwise only other jobs.
+             * @default false
+             */
+            session: boolean;
+            /**
+             * Wait
+             * @description Seconds to hold the request open when no job is queued.
+             * @default 30
+             */
+            wait: number;
+        };
+        /**
+         * ClaimRequest
+         * @description `urn:ygg:schema:processor:api:claim-registrations-request:1`.
+         */
+        ygg_api__processors__claims__ClaimRequest: {
+            /**
+             * Claim
+             * @description The encoded claim (specs/ygg1 §6.6).
+             */
+            claim: string;
+            /**
+             * Known
+             * @description Registrations the processor already holds a token for: theirs are not rotated.
+             */
+            known?: string[];
+            /** Signature */
+            signature: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -13012,7 +13103,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["ClaimRequest"] | null;
+                "application/json": components["schemas"]["ygg_api__processors__api__ClaimRequest"] | null;
             };
         };
         responses: {
@@ -14381,6 +14472,48 @@ export interface operations {
             };
         };
     };
+    processor_claim_registrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ygg_api__processors__claims__ClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     processor_get_context: {
         parameters: {
             query?: never;
@@ -14873,7 +15006,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["ClaimRequest"] | null;
+                "application/json": components["schemas"]["ygg_api__processors__api__ClaimRequest"] | null;
             };
         };
         responses: {
@@ -15280,7 +15413,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["ClaimRequest"] | null;
+                "application/json": components["schemas"]["ygg_api__processors__api__ClaimRequest"] | null;
             };
         };
         responses: {

@@ -4,8 +4,11 @@
  * signed by the crypto worker on the log it verified.
  */
 import type { QueryClient } from "@tanstack/react-query";
+import type { Manifest } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import { processorsQuery } from "../processors/api.ts";
+import { registerInstallationProcessors } from "../processors/installation.ts";
 import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
 import { ensureDeidSecret } from "../projects/deidSecret.ts";
 import {
@@ -102,7 +105,9 @@ export async function keyProject(
 /**
  * Publishes `draft` (exact JSON text) with a `manifest` record over its UTF-8 bytes. With
  * `encryptText`, its names and guidelines are first encrypted under the current epoch. Creates
- * the project's `deid-uid` secret first if it has none.
+ * the project's `deid-uid` secret first if it has none. Then registers the processors this
+ * installation runs for the entries it adds (`processors/installation.ts`), and returns the
+ * entries it could not register.
  */
 export async function publish(
   queryClient: QueryClient,
@@ -111,7 +116,7 @@ export async function publish(
   version: number,
   encryptText: boolean,
   migration?: Schemas["Migration"],
-): Promise<void> {
+): Promise<string[]> {
   // The worker needs the current epoch's key, which a cached read from before keying lacks.
   await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
   // Uploads de-identify with it; creating it now means it exists before any data.
@@ -139,6 +144,13 @@ export async function publish(
     // Migrated or archived annotations and answers.
     ...(migration ? [queryClient.invalidateQueries({ queryKey: [...KEYED, projectId] })] : []),
   ]);
+  const unregistered = await registerInstallationProcessors(
+    queryClient,
+    projectId,
+    JSON.parse(draft) as Manifest,
+  );
+  await queryClient.invalidateQueries({ queryKey: processorsQuery(projectId).queryKey });
+  return unregistered;
 }
 
 export { escrowKeyQuery } from "../projects/members.ts";

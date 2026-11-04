@@ -86,6 +86,7 @@ const messages = defineMessages({
       "The project becomes active once two admins hold its key. Invite a second admin in the members step.",
   },
   toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
+  toProcessors: { id: "wizard.review.toProcessors", defaultMessage: "Go to processors" },
   unchanged: {
     id: "wizard.review.unchanged",
     defaultMessage:
@@ -120,6 +121,12 @@ const messages = defineMessages({
 const publishMessage = defineMessage<{ version: number }>({
   id: "wizard.review.publish",
   defaultMessage: "Publish version {version}",
+});
+
+const unregisteredMessage = defineMessage<{ count: number }>({
+  id: "wizard.review.unregistered",
+  defaultMessage:
+    "{count, plural, one {A processor} other {# processors}} of the manifest {count, plural, one {is} other {are}} not registered yet: register {count, plural, one {it} other {them}} on the Processors page.",
 });
 
 const publishedMessage = defineMessage<{ version: number }>({
@@ -448,6 +455,8 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const { project } = wizard;
   const version = (project.manifestVersion ?? 0) + 1;
   const [survey, setSurvey] = useState<Survey | null>(null);
+  // Entries whose processor this installation runs but publishing could not register.
+  const [unregistered, setUnregistered] = useState<string[]>([]);
   const send = useMutation({
     mutationFn: async (): Promise<Survey | null> => {
       if (wizard.base !== undefined) {
@@ -456,7 +465,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
         const found = await surveyUses(queryClient, project.id, wizard.base, wizard.text, registry);
         if (!nothingToMigrate(found)) return found;
         // Nothing to migrate: the server still checks that nothing was written since.
-        await publish(
+        const left = await publish(
           queryClient,
           project.id,
           wizard.text,
@@ -464,9 +473,12 @@ function Publish({ wizard }: { wizard: WizardState }) {
           wizard.encryptText,
           found.surveyed ? { surveyed: found.surveyed } : undefined,
         );
+        setUnregistered(left);
         return null;
       }
-      await publish(queryClient, project.id, wizard.text, version, wizard.encryptText);
+      setUnregistered(
+        await publish(queryClient, project.id, wizard.text, version, wizard.encryptText),
+      );
       return null;
     },
     onSuccess: (found) => setSurvey(found),
@@ -543,6 +555,20 @@ function Publish({ wizard }: { wizard: WizardState }) {
             return problems.length > 0;
           }}
         />
+      )}
+      {wizard.readOnly && unregistered.length > 0 && (
+        <div className="flex flex-col items-start gap-2">
+          <Notice tone="warn" guide="processors-unregistered">
+            {intl.formatMessage(unregisteredMessage, { count: unregistered.length })}
+          </Notice>
+          <Link
+            to="/projects/$projectId/processors"
+            params={{ projectId: project.id }}
+            className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...messages.toProcessors} />
+          </Link>
+        </div>
       )}
       {wizard.readOnly &&
         (project.status === "active" ? (

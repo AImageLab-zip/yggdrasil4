@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:claim-registrations-response:1",
+  "title": "ClaimRegistrationsResponse",
+  "description": "Response to `POST /v1/processors/claims` (since 1.50.0).",
+  "type": "object",
+  "required": ["registrations", "active"],
+  "properties": {
+    "registrations": {
+      "description": "A new token for each active registration of the claim's keys that `known` did not list; the token before it stopped working.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["processor", "project", "token"],
+        "properties": {
+          "processor": {
+            "description": "The registration ID.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+          },
+          "project": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+          "token": { "$ref": "urn:ygg:schema:processor:api:registration-response:1#/$defs/token" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "active": {
+      "description": "Every active registration of the claim's keys: a known one missing here was revoked.",
+      "type": "array",
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" }
+    }
+  },
+  "additionalProperties": false
+}

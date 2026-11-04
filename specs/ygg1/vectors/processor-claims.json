@@ -1,0 +1,157 @@
+{
+  "description": "YGG1 1.12 processor claims (specs/ygg1 §6.6, §9.5). A positive vector's `fields` (keys in hex, `time` in milliseconds) encode to `claim`; the processor's Ed25519 `seed` signs it to `signature`, which verifies under the claim's own `ed25519` key. A negative vector verifies `claim` with `signature` and expects `error`. `invalid` lists fields merged over the first positive vector's that an encoder MUST refuse (`invalid-argument`).",
+  "positive": [
+    {
+      "name": "claim",
+      "seed": "f70c72087c4979cf6f3094e29204c322b04685da3934d206bc9e72139a266f90",
+      "fields": {
+        "origin": "https://ygg.example.org",
+        "x25519": "5686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a",
+        "ed25519": "068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2",
+        "time": 1793750400000
+      },
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c"
+    },
+    {
+      "name": "with-port",
+      "seed": "f70c72087c4979cf6f3094e29204c322b04685da3934d206bc9e72139a266f90",
+      "fields": {
+        "origin": "http://127.0.0.1:8000",
+        "x25519": "5686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a",
+        "ed25519": "068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2",
+        "time": 1793750400000
+      },
+      "claim": "594747312d434c41494d0115687474703a2f2f3132372e302e302e313a383030305686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "e7ffabcc17f07448ee0a597f342182260c5049b56fe1490cfd36f684687c38967ea358e3a41eb5906743b863f723c75afb70494af5343f20ee72436aecadc905"
+    },
+    {
+      "name": "ipv6",
+      "seed": "f70c72087c4979cf6f3094e29204c322b04685da3934d206bc9e72139a266f90",
+      "fields": {
+        "origin": "http://[::1]:5173",
+        "x25519": "5686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a",
+        "ed25519": "068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2",
+        "time": 1793750400000
+      },
+      "claim": "594747312d434c41494d0111687474703a2f2f5b3a3a315d3a353137335686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "424182f62c6b813b5270e5f881c3093afc60850433f8972bd0abc1149c79d3ca05b0e78e509180a1e229f98ad6a44c4d8dbc8640cfa9737b7a71988852287a0f"
+    }
+  ],
+  "negative": [
+    {
+      "name": "other-signer",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "13a3c593abff61e56482df5375d6fb9892d223f7c709a695db3783fd81609e0d6406d24fbd8a899b6fbecc1768a860b9c2d22b9d5f572dd66f3fe8fc7fff7308",
+      "error": "authentication-failed",
+      "base": "claim"
+    },
+    {
+      "name": "claims-other-key",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a6c49c5195f2b1bbe8038fcd8d8f083556463fdf6b26ab90757dc663011ecc516000001a1a3dafc00",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "authentication-failed",
+      "base": "claim"
+    },
+    {
+      "name": "flipped-signature",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "c92bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "authentication-failed",
+      "base": "claim"
+    },
+    {
+      "name": "changed-time",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc01",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "authentication-failed",
+      "base": "claim"
+    },
+    {
+      "name": "changed-x25519",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675786a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "authentication-failed",
+      "base": "claim"
+    },
+    {
+      "name": "other-domain",
+      "claim": "594747312d424c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "malformed",
+      "base": "claim"
+    },
+    {
+      "name": "other-version",
+      "claim": "594747312d434c41494d001768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "malformed",
+      "base": "claim"
+    },
+    {
+      "name": "trailing-byte",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc0000",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "malformed",
+      "base": "claim"
+    },
+    {
+      "name": "short",
+      "claim": "594747312d434c41494d011768747470733a2f2f7967672e6578616d706c652e6f72675686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "malformed",
+      "base": "claim"
+    },
+    {
+      "name": "uppercase-origin",
+      "claim": "594747312d434c41494d011748545450533a2f2f5947472e4558414d504c452e4f52475686a69d5c5e4c62b153581bd60210e15bdec6fa41cfd53fa22c968239e43e7a068841265f1366b7e763c47b5fc0c21b1aabf5e2e12de689d59243bd0db6b3f2000001a1a3dafc00",
+      "signature": "c82bd89c2ffc64504c63306f173f9f89a579365a3db09809a44d43a63046744fbccc0034cbefd8c07e73c44be6b437299cac0d296b445ebfd0a6679360f49b0c",
+      "error": "malformed",
+      "base": "claim"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "path",
+      "fields": {
+        "origin": "https://ygg.example.org/"
+      }
+    },
+    {
+      "name": "no-scheme",
+      "fields": {
+        "origin": "ygg.example.org"
+      }
+    },
+    {
+      "name": "other-scheme",
+      "fields": {
+        "origin": "ftp://ygg.example.org"
+      }
+    },
+    {
+      "name": "uppercase",
+      "fields": {
+        "origin": "https://Ygg.example.org"
+      }
+    },
+    {
+      "name": "too-long",
+      "fields": {
+        "origin": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "negative-time",
+      "fields": {
+        "time": -1
+      }
+    },
+    {
+      "name": "fractional-time",
+      "fields": {
+        "time": 1.5
+      }
+    }
+  ]
+}

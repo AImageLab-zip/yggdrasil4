@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
@@ -19,7 +20,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from conftest import ClientFactory, NewProject, SignIn
+from conftest import WEB_ORIGIN, ClientFactory, NewProject, SignIn
 from signing import Identity, b64, job_statement
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -36,6 +37,7 @@ from ygg_api.projects.models import Project
 from yggdrasil_processor.crypto import (
     ChainEntry,
     EpochWrap,
+    ProcessorClaim,
     decode_record,
     open_epoch_chain,
     open_key,
@@ -43,6 +45,7 @@ from yggdrasil_processor.crypto import (
     replay_log,
     seal_key,
     seal_small_object,
+    sign_processor_claim,
     verify_epoch_record,
 )
 
@@ -1121,3 +1124,73 @@ async def test_the_job_statement_must_name_the_job(bench: Bench, sign_in: SignIn
     assert created.status_code == 201, created.text
     lease = await proc.claim()
     assert lease is not None and lease["statement"] == body["statement"]
+
+
+# --- Claims: processors collect their registrations' tokens (specs/ygg1 §6.6) ------------------
+
+
+def signed_claim(
+    keys: Identity, *, origin: str = WEB_ORIGIN, at: int | None = None
+) -> dict[str, str]:
+    claim = ProcessorClaim(
+        origin, keys.x25519, keys.ed25519, at if at is not None else time.time_ns() // 1_000_000
+    )
+    encoded, signature = sign_processor_claim(bytes(keys.signing), claim)
+    return {"claim": b64(encoded), "signature": b64(signature)}
+
+
+async def test_claims_hand_out_tokens(bench: Bench) -> None:
+    keys = Identity()
+    first = await bench.register(keys=keys)
+    second = await bench.register(keys=keys)
+    other = await bench.register()
+    http = first.http
+    url = "/v1/processors/claims"
+
+    request = signed_claim(keys)
+    valid("claim-registrations-request", request)
+    response = await http.post(url, json=request)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    valid("claim-registrations-response", body)
+    assert [r["processor"] for r in body["registrations"]] == sorted([first.id, second.id])
+    assert sorted(body["active"]) == sorted([first.id, second.id])
+    assert {r["project"] for r in body["registrations"]} == {bench.url.rsplit("/", 1)[1]}
+    tokens = {r["processor"]: r["token"] for r in body["registrations"]}
+    # The claimed tokens work; the ones registration returned stopped.
+    assert (await first.get("/context", token=tokens[first.id])).status_code == 200
+    stale = await first.get("/context")
+    assert (stale.status_code, problem_type(stale)) == (401, "invalid-token")
+    assert (await other.get("/context")).status_code == 200
+
+    # Known registrations keep their tokens; a revoked one leaves `active`.
+    await bench.admin.delete(f"{bench.url}/processors/{second.id}/token")
+    again = await http.post(url, json={**signed_claim(keys), "known": [first.id]})
+    assert again.status_code == 200, again.text
+    assert again.json() == {"registrations": [], "active": [first.id]}
+    assert (await first.get("/context", token=tokens[first.id])).status_code == 200
+    assert "processor.claim" in await bench.actions()
+
+
+async def test_claims_are_checked(bench: Bench) -> None:
+    keys = Identity()
+    proc = await bench.register(keys=keys)
+    http, url = proc.http, "/v1/processors/claims"
+    now = time.time_ns() // 1_000_000
+
+    async def refused(body: dict[str, Any]) -> None:
+        response = await http.post(url, json=body)
+        assert (response.status_code, problem_type(response)) == (401, "invalid-claim"), body
+
+    accepted = signed_claim(keys, at=now)
+    await refused({**accepted, "signature": signed_claim(Identity(), at=now)["signature"]})
+    await refused(signed_claim(keys, origin="https://other.example.org", at=now))
+    await refused(signed_claim(keys, at=now - 10 * 60 * 1000))
+    await refused(signed_claim(keys, at=now + 10 * 60 * 1000))
+    assert (await http.post(url, json=accepted)).status_code == 200
+    # The same claim, or an earlier one, is not accepted twice.
+    await refused(accepted)
+    await refused(signed_claim(keys, at=now - 1))
+    # Keys nobody registered get nothing.
+    stranger = await http.post(url, json=signed_claim(Identity()))
+    assert stranger.json() == {"registrations": [], "active": []}

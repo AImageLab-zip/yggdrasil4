@@ -557,6 +557,8 @@ function base64(bytes: Uint8Array): string {
 export interface CatalogEntryFields {
   readonly image: string | null;
   readonly note: string | null;
+  /** The public keys of the processor this installation runs for the entry, if it runs one. */
+  readonly publicKeys: { readonly x25519: string; readonly ed25519: string } | null;
 }
 
 /** Offers a processor from its descriptor file's exact bytes. */
@@ -571,6 +573,7 @@ export async function addCatalogEntry(
         descriptorBytes: base64(bytes),
         ...(fields.image && { image: fields.image }),
         ...(fields.note && { note: fields.note }),
+        ...(fields.publicKeys && { publicKeys: fields.publicKeys }),
       },
     }),
   );
@@ -578,7 +581,7 @@ export async function addCatalogEntry(
   return added;
 }
 
-/** Changes an entry's image and note (null clears one). */
+/** Changes an entry's image, note and public keys (null clears one). */
 export async function updateCatalogEntry(
   queryClient: QueryClient,
   entryId: string,

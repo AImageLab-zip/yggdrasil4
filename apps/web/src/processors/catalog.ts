@@ -3,11 +3,19 @@
  * its projects. An entry is a server-side offer, not a signed claim: picking one copies its
  * descriptor bytes into a manifest entry exactly as a descriptor file would, and the processor
  * joins the project only through the usual registration, signed here with its operator's keys
- * over the SHA-256 of those bytes (docs/architecture.md §12).
+ * over the SHA-256 of those bytes (docs/architecture.md §12). An entry may name the public keys
+ * of the processor the installation runs for it: publishing a manifest that adds it registers
+ * that processor (`installation.ts`).
  */
 import { queryOptions } from "@tanstack/react-query";
 import { api, type Schemas, unwrap } from "../api/client.ts";
-import { isProblem, type ParsedDescriptor, parseDescriptor } from "./descriptor.ts";
+import {
+  isProblem,
+  type ParsedDescriptor,
+  type PublicKeys,
+  parseDescriptor,
+  parsePublicKeys,
+} from "./descriptor.ts";
 
 export type CatalogEntry = Schemas["CatalogEntryOut"];
 
@@ -17,6 +25,8 @@ export interface OfferedProcessor {
   readonly parsed: ParsedDescriptor;
   readonly image: string | null;
   readonly note: string | null;
+  /** The keys of the processor this installation runs for the entry, when it names them. */
+  readonly publicKeys: PublicKeys | null;
 }
 
 export function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
@@ -35,7 +45,14 @@ export const offeredProcessorsQuery = queryOptions({
     for (const entry of entries) {
       const parsed = await parseDescriptor(bytesOf(entry.descriptorBytes));
       if (isProblem(parsed)) continue;
-      offered.push({ id: entry.id, parsed, image: entry.image, note: entry.note });
+      const keys = entry.publicKeys ? parsePublicKeys(JSON.stringify(entry.publicKeys)) : null;
+      offered.push({
+        id: entry.id,
+        parsed,
+        image: entry.image,
+        note: entry.note,
+        publicKeys: keys && !isProblem(keys) ? keys : null,
+      });
     }
     return offered;
   },

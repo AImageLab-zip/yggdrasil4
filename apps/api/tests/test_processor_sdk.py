@@ -28,7 +28,7 @@ import nibabel
 import numpy as np
 import pytest
 from asgi_ws import Socket, member_headers
-from conftest import ClientFactory
+from conftest import WEB_ORIGIN, ClientFactory
 from fastapi import FastAPI
 from signing import b64, job_statement
 from test_annotations import LABEL, TASKS, Lab, lab, manifest_text  # noqa: F401
@@ -39,6 +39,7 @@ from test_processors import valid
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.settings import Settings
 from yggdrasil_processor import Job, Message, Runner, read_labelmap
+from yggdrasil_processor.claiming import Claimer, Registration
 from yggdrasil_processor.client import ApiError
 from yggdrasil_processor.crypto import (
     HEADER_BYTES,
@@ -528,6 +529,79 @@ async def setup(
     processor_id, token = await member.register(keys)
     async with AsyncExitStack() as stack:
         yield Setup(member, make_client, stack, tmp_path, keys, processor_id, token)
+
+
+# --- Claimed registrations (specs/ygg1 §6.6) --------------------------------------------------
+
+
+async def test_a_claimed_registration_runs_its_jobs(setup: Setup) -> None:
+    """A processor holding only its keys collects its registration with a claim, runs its job,
+    pins the project's log, and stops when the registration is revoked."""
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(
+        setup.keys, setup.processor_id, series, [series, asset], b'{"threshold":300}'
+    )
+    api = await setup.stack.enter_async_context(setup.make_client(origin=None))
+    storage = await setup.stack.enter_async_context(httpx2.AsyncClient())
+    state = setup.tmp / "state"
+    state.mkdir()
+
+    def make_runner(registration: Registration, path: Path) -> Runner:
+        return Runner(
+            threshold.process,
+            processor_id=registration.processor,
+            token=registration.token,
+            keys=setup.keys,
+            descriptor=DESCRIPTOR,
+            state_path=path,
+            api=api,
+            tofu=True,
+            storage=storage,
+            work_dir=setup.tmp,
+            wait=1,
+        )
+
+    claimer = Claimer(
+        api=api, url=WEB_ORIGIN, keys=setup.keys, state=state, make_runner=make_runner, interval=0.2
+    )
+    task = asyncio.ensure_future(claimer.run())
+    try:
+        for _ in range(150):
+            detail = await member.job_detail(job_id)
+            if detail["status"] in ("succeeded", "failed"):
+                break
+            await asyncio.sleep(0.2)
+    finally:
+        claimer.stop()
+        await task
+    assert detail["status"] == "succeeded", detail
+
+    held = json.loads((state / "registrations.json").read_text())
+    assert list(held) == [setup.processor_id]
+    assert (state / "registrations.json").stat().st_mode & 0o077 == 0
+    pin = json.loads((state / f"{setup.processor_id}.trust.json").read_text())
+    assert pin["project"] == str(member.lab.data.ring.setup.id)
+    # The claim rotated the token the registration returned.
+    stale = await api.get(
+        f"/v1/processors/{setup.processor_id}/context",
+        headers={"Authorization": f"Bearer {setup.token}"},
+    )
+    assert stale.status_code == 401
+    # A restarted process keeps the token it holds; a revoked registration is dropped.
+    again = Claimer(api=api, url=WEB_ORIGIN, keys=setup.keys, state=state, make_runner=make_runner)
+    assert await again.collect() == {
+        setup.processor_id: Registration(
+            setup.processor_id,
+            held[setup.processor_id]["project"],
+            held[setup.processor_id]["token"],
+        )
+    }
+    revoked = await member.lab.admin.delete(f"{member.url}/processors/{setup.processor_id}/token")
+    assert revoked.status_code == 204
+    assert await again.collect() == {}
+    assert json.loads((state / "registrations.json").read_text()) == {}
 
 
 # --- End to end -------------------------------------------------------------------------------

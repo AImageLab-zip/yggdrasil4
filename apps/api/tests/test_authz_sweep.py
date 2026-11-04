@@ -87,6 +87,9 @@ class Gate(Enum):
     """A superadmin with a passkey session (`Superadmin`)."""
     PROCESSOR = "processor"
     """A processor's bearer token for the processor named in the path; cookies never count."""
+    PROCESSOR_CLAIM = "processor-claim"
+    """A processor's signed claim in the body (specs/ygg1 §6.6) is the only credential: no
+    session or token counts, so every actor gets past the gate and is refused by the claim."""
     INSTANCE_WORKER = "instance-worker"
     """The hosting server's export worker's instance token (`YGG_EXPORT_WORKER_TOKEN`);
     cookies never count."""
@@ -193,6 +196,7 @@ GATES: dict[str, GateSpec] = {
     "projects_list_projects": Gate.USER,
     "users_get_public_keys": Gate.CO_MEMBER,
     # The processor API (specs/processor/api-v1.md).
+    "processor_claim_registrations": Gate.PROCESSOR_CLAIM,
     "processor_get_context": Gate.PROCESSOR,
     "processor_get_log": Gate.PROCESSOR,
     "processor_claim": Gate.PROCESSOR,
@@ -486,7 +490,7 @@ def refusal(
 
     A member whose role holds the permission is refused with 409 `project-status` when the
     project's status does not allow it (architecture §7)."""
-    if gate is Gate.PUBLIC:
+    if gate in (Gate.PUBLIC, Gate.PROCESSOR_CLAIM):
         return None
     if gate in (Gate.PROCESSOR, Gate.INSTANCE_WORKER):
         return 401  # Cookies never authenticate a processor; no actor holds this one's token.
@@ -986,7 +990,9 @@ async def test_unsafe_operations_need_the_web_origin(
             for client in (foreign, bare):
                 response = await call(client, op, url_of(op, bench))
                 expected: tuple[int, str | None]
-                if op.path.startswith(("/v1/processors/", "/v1/export-worker/")):
+                if op.id == "processor_claim_registrations":
+                    expected = (422, None)  # No claim in the body: cookies count for nothing.
+                elif op.path.startswith(("/v1/processors/", "/v1/export-worker/")):
                     expected = (401, None)
                 else:
                     expected = (403, "urn:ygg:problem:origin-not-allowed")

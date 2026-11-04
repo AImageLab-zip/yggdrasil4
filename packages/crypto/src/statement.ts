@@ -6,10 +6,12 @@ import {
   isUint,
   readU16be,
   readU32be,
+  readU64be,
   requireLength,
   u8,
   u16be,
   u32be,
+  u64be,
 } from "./bytes.ts";
 import { authenticationFailed, invalidArgument, malformed, rejected } from "./errors.ts";
 import { SEALED_KEY_BYTES } from "./hpke.ts";
@@ -555,4 +557,77 @@ export function verifySnapshotStatement(
   }
   checkSigner(state, signed, s.signer, true);
   return s;
+}
+
+// Processor claims (specs/ygg1 §6.6, YGG1 1.12): a processor proves to the server that it holds
+// the keys of its registrations, so the server can hand it their tokens without anyone copying
+// them.
+
+const CLAIM_DOMAIN = ascii("YGG1-CLAIM");
+const ORIGIN = /^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:]+\])(:[0-9]{1,5})?$/;
+const MAX_TIME = Number.MAX_SAFE_INTEGER;
+
+/** What a processor signs to collect the tokens of its registrations (§6.6). */
+export interface ProcessorClaim {
+  /** The server's origin as the processor addresses it (`https://host[:port]`). */
+  readonly origin: string;
+  /** The processor's X25519 public key. */
+  readonly x25519: Uint8Array;
+  /** The processor's Ed25519 public key, which signs the claim. */
+  readonly ed25519: Uint8Array;
+  /** When the processor made the claim, in milliseconds since the Unix epoch. */
+  readonly time: number;
+}
+
+/** The bytes of a processor claim (§6.6). */
+export function encodeProcessorClaim(claim: ProcessorClaim): Uint8Array<ArrayBuffer> {
+  const { origin, x25519, ed25519, time } = claim;
+  if (typeof origin !== "string" || origin.length > 255 || !ORIGIN.test(origin)) {
+    throw invalidArgument("an origin is http(s)://host[:port], lowercase, at most 255 bytes");
+  }
+  requireLength(x25519, 32, "X25519 public key");
+  requireLength(ed25519, 32, "Ed25519 public key");
+  if (!isUint(time, MAX_TIME)) throw invalidArgument("time out of range");
+  return concat(
+    CLAIM_DOMAIN,
+    u8(VERSION),
+    u8(origin.length),
+    ascii(origin),
+    x25519,
+    ed25519,
+    u64be(time),
+  );
+}
+
+/** Decodes a processor claim (§6.6); anything off the canonical encoding is `malformed`. */
+export function decodeProcessorClaim(bytes: Uint8Array): ProcessorClaim {
+  const r = new Reader(bytes);
+  r.head(CLAIM_DOMAIN);
+  const origin = new TextDecoder().decode(r.take(r.u8()));
+  if (!ORIGIN.test(origin)) throw malformed("a bad origin");
+  const x25519 = r.take(32);
+  const ed25519 = r.take(32);
+  const time = readU64be(r.take(8), 0);
+  if (time > BigInt(MAX_TIME)) throw malformed("time out of range");
+  r.end();
+  return { origin, x25519, ed25519, time: Number(time) };
+}
+
+/** Encodes and signs a processor claim with the processor's Ed25519 seed. */
+export function signProcessorClaim(seed: Uint8Array, claim: ProcessorClaim): SignedStatement {
+  const bytes = encodeProcessorClaim(claim);
+  return { statement: bytes, signature: sign(seed, bytes) };
+}
+
+/**
+ * Verifies a processor claim (§6.6): it decodes (`malformed`) and its signature verifies under the
+ * Ed25519 key it names (`authentication-failed`). The origin and time are the server's to check.
+ * Returns the decoded claim.
+ */
+export function verifyProcessorClaim(signed: SignedStatement): ProcessorClaim {
+  const claim = decodeProcessorClaim(signed.statement);
+  if (!verifySignature(claim.ed25519, signed.statement, signed.signature)) {
+    throw authenticationFailed("bad claim signature");
+  }
+  return claim;
 }

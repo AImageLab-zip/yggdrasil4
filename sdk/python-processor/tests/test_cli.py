@@ -37,6 +37,7 @@ def args(**values: object) -> argparse.Namespace:
         "wait",
         "root",
         "tofu",
+        "claim",
     )
     return argparse.Namespace(**{name: values.get(name) for name in names})
 
@@ -86,6 +87,22 @@ def test_the_trust_anchor_is_required(tmp_path: Path) -> None:
     assert cli.Config.from_args(args(tofu=True), env).tofu
     assert cli.Config.from_args(args(), {**env, "YGG_PROCESSOR_TOFU": "1"}).tofu
     assert cli.Config.from_args(args(root="0A" * 32), env).root == bytes([10]) * 32
+
+
+def test_claim_mode_takes_no_registration(tmp_path: Path) -> None:
+    """``--claim`` collects its registrations: no ID, token or root, and each log on first use."""
+    env = {"YGG_PROCESSOR_URL": "https://ygg.example.org", "YGG_PROCESSOR_CLAIM": "1"}
+    config = cli.Config.from_args(args(state=str(tmp_path / "trust.json")), env)
+    assert (config.claim, config.tofu, config.root, config.processor_id) == (True, True, None, "")
+    assert config.state.parent == tmp_path
+    assert cli.Config.from_args(args(claim=True), {"YGG_PROCESSOR_URL": "https://x.org"}).claim
+    for extra in (
+        {"YGG_PROCESSOR_ID": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f"},
+        {"YGG_PROCESSOR_TOKEN": "yggp_x"},
+        {"YGG_PROCESSOR_ROOT": "00" * 32},
+    ):
+        with pytest.raises(cli.ConfigError, match="--claim"):
+            cli.Config.from_args(args(), {**env, **extra})
 
 
 def test_load_function() -> None:

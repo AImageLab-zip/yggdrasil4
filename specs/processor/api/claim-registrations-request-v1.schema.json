@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:claim-registrations-request:1",
+  "title": "ClaimRegistrationsRequest",
+  "description": "`POST /v1/processors/claims` (since 1.50.0): a processor collects the tokens of the registrations that name its keys, against a claim signed with its Ed25519 key (specs/ygg1 §6.6). Answered with a `claim-registrations-response`, or 401 `invalid-claim`.",
+  "type": "object",
+  "required": ["claim", "signature"],
+  "properties": {
+    "claim": {
+      "description": "The encoded claim (specs/ygg1 §6.6): the server's origin, both public keys and the time.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    },
+    "signature": {
+      "description": "Its Ed25519 signature under the key it names (64 bytes).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    },
+    "known": {
+      "description": "Registrations the processor already holds a token for: theirs are not rotated.",
+      "type": "array",
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+      "maxItems": 1000,
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}
