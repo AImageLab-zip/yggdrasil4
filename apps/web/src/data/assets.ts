@@ -9,12 +9,13 @@
  * asset, is the authority: the worker refuses chunks that do not match it.
  *
  * The first read of a whole asset fetches the whole container and checks its SHA-256 against
- * the row before decrypting it: what storage holds is what was uploaded and completed.
- * Range reads rely on each chunk's AEAD tag instead.
+ * the row (WebCrypto, off the main thread) before returning any of its plaintext: what storage
+ * holds is what was uploaded and completed. Runs decrypt while the rest downloads; the result is
+ * withheld until the digest matched. Range reads rely on each chunk's AEAD tag instead.
  */
-import { sha256 } from "@noble/hashes/sha2.js";
 import { queryOptions } from "@tanstack/react-query";
 import { purgeViewers } from "@yggdrasil/cornerstone";
+import { transfer } from "@yggdrasil/plugin-api/rpc";
 import type { AssetMeta } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, onLock } from "../crypto/keys.ts";
@@ -195,51 +196,67 @@ export class AssetLoader {
 
   /**
    * The whole plaintext of an asset, from the whole container: its SHA-256 must be the row's
-   * (`AssetIntegrityError` otherwise) before anything is decrypted. The asset then counts as
+   * (`AssetIntegrityError` otherwise) before any of it is returned. The asset then counts as
    * verified, so later reads of it go by range. Like every whole read, it is not cached:
    * the caller holds the whole plaintext, and the viewers drop it once decoded, so a cached copy
    * would keep an open series in memory twice.
+   *
+   * Each Range response is copied into one container buffer as it arrives and handed (transferred)
+   * to the crypto worker at once, so runs decrypt while others download. Once every response is
+   * in, WebCrypto's native SHA-256 hashes the container off the main thread (a pure-JS hash of a
+   * 55 MB container took ~0.5 s and froze the page). Decryption runs alongside, but the plaintext
+   * is withheld until the digest matched: a mismatch is an `AssetIntegrityError` even when a
+   * chunk also fails its tag, and nothing decrypted reaches the caller.
    */
   private async readVerified(
     asset: AssetSource,
     geometry: AssetGeometry,
   ): Promise<Uint8Array<ArrayBuffer>> {
     const generation = this.generation;
+    const ref = keyRef(asset);
+    const whole = new Uint8Array(asset.size);
     const runs: number[] = [];
     for (let first = 0; first < geometry.chunkCount; first += this.runChunks) runs.push(first);
     const runEnd = (first: number) => Math.min(first + this.runChunks, geometry.chunkCount);
-    const [header, ...sealed] = await Promise.all([
-      this.fetchRange(asset, 0, HEADER_BYTES),
-      ...runs.map((first) =>
-        this.fetchRange(
-          asset,
-          chunkRange(geometry, first).start,
-          chunkRange(geometry, runEnd(first) - 1).end,
-        ),
-      ),
-    ]);
-    if (!header) throw new Error(`no header for asset ${asset.id}`);
-    const digest = sha256.create().update(header);
-    for (const run of sealed) digest.update(run);
-    if (!sameBytes(digest.digest(), base64Bytes(asset.sha256))) {
-      throw new AssetIntegrityError(asset.id);
-    }
+    const header = this.fetchRange(asset, 0, HEADER_BYTES).then((bytes) => {
+      whole.set(bytes);
+      return bytes;
+    });
     const out = new Uint8Array(geometry.plaintextLength);
-    await Promise.all(
-      runs.map(async (first, n) => {
+    const sealed = runs.map(async (first) => {
+      const start = chunkRange(geometry, first).start;
+      const bytes = await this.fetchRange(
+        asset,
+        start,
+        chunkRange(geometry, runEnd(first) - 1).end,
+      );
+      whole.set(bytes, start);
+      return { first, bytes };
+    });
+    const decrypted = Promise.all(
+      sealed.map(async (run) => {
+        const [opened, { first, bytes }] = await Promise.all([header, run]);
         const plain = await keyWorker().decryptChunks(
           this.projectId,
-          keyRef(asset),
-          header,
+          ref,
+          opened,
           first,
-          sealed[n] ?? new Uint8Array(),
+          transfer(bytes, [bytes.buffer]),
         );
         out.set(plain, first * geometry.chunkSize);
       }),
     );
+    // Settled below, after the digest: a rejection here must not go unhandled meanwhile.
+    decrypted.catch(() => undefined);
+    const [opened] = await Promise.all([header, ...sealed]);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", whole));
+    if (!sameBytes(digest, base64Bytes(asset.sha256))) {
+      throw new AssetIntegrityError(asset.id);
+    }
+    await decrypted;
     if (generation === this.generation) {
       this.verified.add(asset.id);
-      if (!this.headers.has(asset.id)) this.headers.set(asset.id, Promise.resolve(header));
+      if (!this.headers.has(asset.id)) this.headers.set(asset.id, Promise.resolve(opened));
     }
     return out;
   }
@@ -263,7 +280,7 @@ export class AssetLoader {
         keyRef(asset),
         header,
         first,
-        sealed,
+        transfer(sealed, [sealed.buffer]),
       );
       return indices.map((index, n) => {
         const chunk = plain.slice(n * geometry.chunkSize, (n + 1) * geometry.chunkSize);
