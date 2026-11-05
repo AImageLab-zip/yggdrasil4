@@ -4077,6 +4077,10 @@ export interface LabelmapSegment {
  */
 export interface SegmentationLabelmapConfig {
   labels: Labels;
+  /**
+   * Since 1.51.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each hold at least one voxel for a reader's mask to be complete (spec §6, "Submission mode"). Absent, every label is required; an empty list makes a mask complete once it is saved, even with nothing painted (nothing found).
+   */
+  requiredLabels?: LocalId[];
 }
 /**
  * Annotation body of `ygg.signal.event@1` (since 1.17.0), carried in the encrypted payload: the reader's point events of a signal recording (R peaks, spikes, artefacts, stimuli), each a label and a time. One annotation per reader and series holds all their events of the task; a label marks a time (on the same channels) once.

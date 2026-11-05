@@ -5,6 +5,14 @@
   "description": "Task configuration of `ygg.segmentation.labelmap@1`. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).",
   "type": "object",
   "required": ["labels"],
-  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "properties": {
+    "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" },
+    "requiredLabels": {
+      "description": "Since 1.51.0, optional: the IDs of the labels (of this task's `labels`, manifest rule 2) that must each hold at least one voxel for a reader's mask to be complete (spec §6, \"Submission mode\"). Absent, every label is required; an empty list makes a mask complete once it is saved, even with nothing painted (nothing found).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    }
+  },
   "additionalProperties": false
 }

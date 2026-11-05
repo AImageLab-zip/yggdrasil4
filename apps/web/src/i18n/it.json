@@ -1581,6 +1581,8 @@
   "labels.moveDown": "Sposta {name} giù",
   "labels.moveUp": "Sposta {name} su",
   "labels.name": "Nome",
+  "labels.needed": "Necessaria per il completamento",
+  "labels.neededHelp": "Una maschera è completa quando ogni etichetta necessaria ha almeno un voxel; se nessuna è necessaria, appena salvata, anche se vuota. L’invio automatico la invia allora.",
   "labels.none": "Nessuna etichetta corrisponde.",
   "labels.pick": "Scegli un’etichetta",
   "labels.remove": "Rimuovi {name}",

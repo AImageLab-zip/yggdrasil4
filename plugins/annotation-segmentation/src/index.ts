@@ -1,4 +1,3 @@
-import { LabelsConfigEditor } from "@yggdrasil/annotation-geometry";
 import {
   type AnnotationTypePlugin,
   itemGuidelines,
@@ -9,8 +8,10 @@ import {
 } from "@yggdrasil/plugin-api";
 import type { SegmentationLabelmapBody, SegmentationLabelmapConfig } from "@yggdrasil/specs";
 import { help } from "./help.ts";
+import { LabelmapConfigEditor } from "./LabelmapConfigEditor.tsx";
 import { SegmentsSummary } from "./SegmentsSummary.tsx";
 
+export { LabelmapConfigEditor } from "./LabelmapConfigEditor.tsx";
 export { SegmentsSummary } from "./SegmentsSummary.tsx";
 
 /**
@@ -58,7 +59,7 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
       }),
     },
     aggregation: "staple",
-    configEditor: LabelsConfigEditor,
+    configEditor: LabelmapConfigEditor,
     input: SegmentsSummary,
     labelmap: {
       labels: (config) => config.labels.map(({ id, name, color }) => ({ id, name, color })),

@@ -1,6 +1,6 @@
 {
   "rule": 2,
-  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output, a processor input binding and a guide name missing tasks, and a series output a missing modality entry.",
+  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output, a processor input binding and a guide name missing tasks, and a series output a missing modality entry; a labelmap task requires a missing label.",
   "latestVersion": 0,
   "epoch": 1,
   "manifest": {
@@ -139,7 +139,8 @@
               "name": "Enhancing tumour",
               "color": "#FFB224"
             }
-          ]
+          ],
+          "requiredLabels": ["core", "necrosis"]
         },
         "required": true,
         "readers": 2,
@@ -236,6 +237,10 @@
     },
     {
       "pointer": "/structure/requiredSeries/6/modality",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/0/config/requiredLabels/1",
       "code": "unknown-ref"
     },
     {

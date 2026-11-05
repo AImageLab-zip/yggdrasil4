@@ -386,6 +386,14 @@ def rule_problems(
                 )
         if "confidenceOf" in task:
             add(_confidence_problems(task, index, by_id, tasks))
+        # A labelmap's required labels are labels of the task (1.51.0).
+        config = task.get("config", {})
+        if task["type"] == "ygg.segmentation.labelmap@1" and "requiredLabels" in config:
+            labels = _ids(config.get("labels", []))
+            for r_index, label in enumerate(config["requiredLabels"]):
+                if label not in labels:
+                    pointer: list[str | int] = ["tasks", index, "config", "requiredLabels", r_index]
+                    add([_problem(pointer, f"No label {label!r} in this task.", "unknown-ref")])
     timepoint_ids = _ids(timepoints)
     for index, required in enumerate(structure.get("requiredSeries", [])):
         path: list[str | int] = ["structure", "requiredSeries", index]
