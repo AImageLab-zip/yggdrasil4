@@ -1,0 +1,31 @@
+{
+  "name": "@yggdrasil/plugin-dental",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A catalog plugin for Yggdrasil 4 (it.unimore.aimagelab.dental): an FDI odontogram, tooth markers and an intraoral photo set. The worked example of every extension point of the browser plugin API.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node scripts/package.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@yggdrasil/plugin-api": "workspace:*",
+    "@yggdrasil/specs": "workspace:*",
+    "@yggdrasil/ui": "workspace:*",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-intl": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

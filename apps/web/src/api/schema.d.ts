@@ -215,7 +215,13 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Catalog Entry
+         * @description Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw
+         *     it first). Projects that registered its processor keep their own registration and copy of
+         *     its descriptor; nothing else refers to the entry.
+         */
+        delete: operations["admin_delete_catalog_entry"];
         options?: never;
         head?: never;
         /**
@@ -586,7 +592,15 @@ export interface paths {
         get: operations["admin_get_user"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete User
+         * @description Delete an account that was never used (an invitation sent to a wrong address): it never
+         *     signed in, never had identity keys, is not a superadmin and is in no project but through
+         *     revoked invitations, which are deleted with it. Refused otherwise: 409 `own-account`,
+         *     `superadmin`, `account-used` (suspend it instead), `account-member` (a project admin revokes
+         *     the invitation first) or `account-referenced`. Audit events keep its ID.
+         */
+        delete: operations["admin_delete_user"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5334,7 +5348,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -11665,6 +11679,44 @@ export interface operations {
             };
         };
     };
+    admin_delete_catalog_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_update_catalog_entry: {
         parameters: {
             query?: never;
@@ -12508,6 +12560,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AdminUserDetail"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_delete_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

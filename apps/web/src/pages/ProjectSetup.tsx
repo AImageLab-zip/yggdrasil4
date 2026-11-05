@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Badge, Button, buttonClasses, cn } from "@yggdrasil/ui";
 import { ArrowLeft, ArrowRight, Check, Pencil, Undo2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useReducer, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
@@ -316,14 +316,21 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     [problems, touched, reviewed, step],
   );
 
-  const save = (manifest: string, encrypt: boolean) =>
-    saveDraft(queryClient, project.id, { manifest, encryptText: encrypt }).catch((error: unknown) =>
+  // The draft query tells its observers of a change a tick later, but a controlled field must
+  // re-render with its new text within the keystroke's event, or React puts the old text back and
+  // the caret jumps to the end. Rendering again now reads the query's new data at once.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const save = (manifest: string, encrypt: boolean) => {
+    const write = saveDraft(queryClient, project.id, { manifest, encryptText: encrypt });
+    rerender();
+    return write.catch((error: unknown) =>
       toasts.add({
         title: intl.formatMessage(messages.saveFailed),
         description: errorMessage(intl, error),
         tone: "error",
       }),
     );
+  };
   const wizard: WizardState = {
     project,
     text,

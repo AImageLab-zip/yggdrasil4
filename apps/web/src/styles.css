@@ -3,3 +3,5 @@
 @source "../../../packages/viewer-shell/src";
 @source "../../../packages/cornerstone/src";
 @source "../../../plugins";
+/* A catalog plugin, not built in: it gets only the classes the app uses itself, like any other. */
+@source not "../../../plugins/dental";

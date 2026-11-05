@@ -125,6 +125,7 @@ GATES: dict[str, GateSpec] = {
     "admin_add_catalog_entry": Gate.SUPERADMIN,
     "admin_update_catalog_entry": Gate.SUPERADMIN,
     "admin_withdraw_catalog_entry": Gate.SUPERADMIN,
+    "admin_delete_catalog_entry": Gate.SUPERADMIN,
     "catalog_list_offered": Gate.USER,
     # The LLM assistant (architecture §40): whether it is on, for anyone signed in; turns of
     # the manifest's purposes for those who edit it, the methods paragraph's for those who read
@@ -148,6 +149,7 @@ GATES: dict[str, GateSpec] = {
     "admin_get_user": Gate.SUPERADMIN,
     "admin_reset_user_identity": Gate.SUPERADMIN,
     "admin_change_user_status": Gate.SUPERADMIN,
+    "admin_delete_user": Gate.SUPERADMIN,
     "admin_change_superadmin": Gate.SUPERADMIN,
     "admin_revoke_user_sign_ins": Gate.SUPERADMIN,
     "admin_remove_user_passkey": Gate.SUPERADMIN,

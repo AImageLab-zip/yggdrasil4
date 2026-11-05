@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, buttonClasses, EmptyState } from "@yggdrasil/ui";
-import { FolderOpen, Hourglass, Settings2 } from "lucide-react";
-import { useEffect } from "react";
-import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Badge, Button, buttonClasses, EmptyState, TextField } from "@yggdrasil/ui";
+import { ChevronDown, FolderOpen, Hourglass, Settings2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
@@ -15,6 +15,7 @@ import {
   type Project,
   projectsQuery,
 } from "../projects/data.ts";
+import { filterProjects, LIST_PAGE, SEARCH_FROM } from "../projects/home.ts";
 import { ProjectBadges, RoleName } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 
@@ -32,6 +33,9 @@ const messages = defineMessages({
   },
   request: { id: "projects.request", defaultMessage: "Request a project" },
   listLabel: { id: "projects.listLabel", defaultMessage: "Your projects" },
+  search: { id: "projects.search", defaultMessage: "Search projects" },
+  searchPlaceholder: { id: "projects.searchPlaceholder", defaultMessage: "Title, slug or summary" },
+  noMatch: { id: "projects.noMatch", defaultMessage: "No project matches the search." },
   setUp: { id: "projects.setUp", defaultMessage: "Set up" },
   invitationsTitle: { id: "projects.invitationsTitle", defaultMessage: "Invitations" },
   invited: { id: "projects.invited", defaultMessage: "Invited" },
@@ -50,6 +54,22 @@ const messages = defineMessages({
     defaultMessage:
       "If an admin calls to compare a safety code, it must match the one shown here for them:",
   },
+});
+
+const matching = defineMessage<{ count: number; total: number }>({
+  id: "projects.matching",
+  defaultMessage:
+    "{count, plural, =0 {No projects} one {# project} other {# projects}} of {total, number} match",
+});
+
+const showMore = defineMessage<{ count: number }>({
+  id: "projects.showMore",
+  defaultMessage: "Show {count, number} more",
+});
+
+const showingOf = defineMessage<{ shown: number; total: number }>({
+  id: "projects.showingOf",
+  defaultMessage: "Showing {shown, number} of {total, number}",
 });
 
 type ProjectAdmin = Schemas["ProjectAdmin"];
@@ -227,13 +247,56 @@ export function ProjectsPage() {
           data-guide="projects-empty"
         />
       )}
-      {!!projects.data?.length && (
+      {!!projects.data?.length && <ProjectList projects={projects.data} />}
+    </div>
+  );
+}
+
+/**
+ * The user's projects: a search over title, slug and summary once the list is long enough to
+ * need one, and the first {@link LIST_PAGE} matches with a "Show more" for the rest.
+ */
+export function ProjectList({ projects }: { projects: readonly Project[] }) {
+  const intl = useIntl();
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(LIST_PAGE);
+  const searchable = projects.length >= SEARCH_FROM;
+  const found = searchable ? filterProjects(projects, query) : [...projects];
+  const visible = found.slice(0, shown);
+  const rest = found.length - visible.length;
+  return (
+    <section className="flex flex-col gap-3">
+      {searchable && (
+        <div className="flex flex-col gap-1" data-guide="projects-search">
+          <TextField
+            type="search"
+            label={intl.formatMessage(messages.search)}
+            placeholder={intl.formatMessage(messages.searchPlaceholder)}
+            value={query}
+            onChange={(value) => {
+              setQuery(value);
+              setShown(LIST_PAGE);
+            }}
+            className="sm:max-w-sm"
+          />
+          <p role="status" className="text-xs text-fg-muted">
+            {query.trim() &&
+              intl.formatMessage(matching, { count: found.length, total: projects.length })}
+          </p>
+        </div>
+      )}
+      {found.length === 0 && (
+        <p className="text-sm text-fg-muted" data-guide="projects-no-match">
+          <FormattedMessage {...messages.noMatch} />
+        </p>
+      )}
+      {found.length > 0 && (
         <ul
           aria-label={intl.formatMessage(messages.listLabel)}
           className="flex flex-col gap-2"
           data-guide="project-list"
         >
-          {projects.data.map((project) => (
+          {visible.map((project) => (
             <li
               key={project.id}
               className="flex flex-wrap items-start gap-3 rounded-panel border border-line bg-surface p-3"
@@ -271,6 +334,20 @@ export function ProjectsPage() {
           ))}
         </ul>
       )}
-    </div>
+      {rest > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onPress={() => setShown((count) => count + LIST_PAGE)} data-guide="projects-more">
+            <ChevronDown aria-hidden />
+            <FormattedMessage {...showMore} values={{ count: Math.min(rest, LIST_PAGE) }} />
+          </Button>
+          <span className="text-xs text-fg-muted">
+            <FormattedMessage
+              {...showingOf}
+              values={{ shown: visible.length, total: found.length }}
+            />
+          </span>
+        </div>
+      )}
+    </section>
   );
 }

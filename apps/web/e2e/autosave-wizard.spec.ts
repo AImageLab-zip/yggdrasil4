@@ -5,7 +5,7 @@
  * under the project key).
  */
 import { expect, type Page, test } from "@playwright/test";
-import { interrupt, type Place, SCENARIOS, type Scenario, watchErrors } from "./autosave.ts";
+import { enter, interrupt, type Place, SCENARIOS, type Scenario, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
 
 // Each test stands alone (its own patient, place or values), so one failing does not skip the rest.
@@ -27,6 +27,22 @@ const place = (): Place => ({
   ready: async (page) => {
     await expect(protocolField(page)).toBeVisible({ timeout: 30_000 });
   },
+});
+
+test("typing inside a manifest field keeps the caret where it is", async ({ page }) => {
+  await enter(page, place());
+  await page.goto(`/projects/${project.id}/setup?step=structure`);
+  // A timepoint's name lives in the manifest draft, whose query tells the page of a change late.
+  await page.getByRole("button", { name: "Add timepoint" }).click();
+  const name = page.getByRole("textbox", { name: "Name" }).first();
+  await name.fill("Baseline");
+  await expect(name).toHaveValue("Baseline");
+  // Into the middle, one key at a time: a caret moved to the end would put the second at the end.
+  await name.press("Home");
+  await name.press("ArrowRight");
+  await name.press("ArrowRight");
+  await name.pressSequentially("XY", { delay: 60 });
+  await expect(name).toHaveValue("BaXYseline");
 });
 
 for (const [scenario, name] of Object.entries(SCENARIOS)) {

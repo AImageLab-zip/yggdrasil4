@@ -3,7 +3,6 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
 import {
   Button,
-  buttonClasses,
   Cell,
   Column,
   Row,
@@ -15,19 +14,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import {
-  Archive,
-  ArrowLeft,
-  BarChart3,
-  Camera,
-  Cpu,
-  KeyRound,
-  PackageOpen,
-  PanelsTopLeft,
-  Settings2,
-  Upload,
-  Users,
-} from "lucide-react";
+import { ArrowLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import {
   defineMessage,
@@ -58,12 +45,14 @@ import {
   type TextType,
 } from "../projects/data.ts";
 import { JoinRequestButton } from "../projects/demo.tsx";
+import { hasData, projectPages } from "../projects/home.ts";
 import { TrustResets } from "../projects/KeyHistory.tsx";
 import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
 import { membersQuery } from "../projects/members.ts";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { ProjectAction, ProjectTiles, WorkspaceLink } from "../projects/ProjectHome.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
 
@@ -75,16 +64,6 @@ const messages = defineMessages({
     defaultMessage: "No such project, or you are not an active member of it.",
   },
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
-  setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
-  manifest: { id: "project.manifest", defaultMessage: "Manifest" },
-  workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
-  upload: { id: "project.upload", defaultMessage: "Upload data" },
-  members: { id: "project.members", defaultMessage: "Members" },
-  processors: { id: "project.processors", defaultMessage: "Processors" },
-  export: { id: "project.export", defaultMessage: "Export" },
-  snapshots: { id: "project.snapshots", defaultMessage: "Snapshots" },
-  statistics: { id: "project.statistics", defaultMessage: "Statistics" },
-  archive: { id: "project.archive", defaultMessage: "Archive" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
   audit: { id: "project.audit", defaultMessage: "Audit" },
@@ -106,11 +85,10 @@ const messages = defineMessages({
     id: "project.noLog",
     defaultMessage: "No signed history yet: the project's creator starts it when setting it up.",
   },
-  recoveryTitle: { id: "project.recoveryTitle", defaultMessage: "Recovery: re-share only" },
-  recoveryText: {
-    id: "project.recoveryText",
-    defaultMessage:
-      "If you lose your keys, a project admin shares the project key with your new keys. If every admin loses access, nobody can recover the data, not even the operator.",
+  details: { id: "project.details", defaultMessage: "Keys and signed history" },
+  detailsText: {
+    id: "project.detailsText",
+    defaultMessage: "What this browser verified and decrypted for the project.",
   },
   auditLabel: { id: "project.auditLabel", defaultMessage: "Audit events" },
   auditLoading: { id: "project.auditLoading", defaultMessage: "Loading events…" },
@@ -135,14 +113,17 @@ function Section({
   title,
   children,
   guide,
+  level = 2,
 }: {
   title: string;
   children: ReactNode;
   guide: string;
+  level?: 2 | 3;
 }) {
+  const Heading = level === 2 ? "h2" : "h3";
   return (
     <section className="flex flex-col gap-1.5" data-guide={guide}>
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <Heading className="text-sm font-semibold">{title}</Heading>
       {children}
     </section>
   );
@@ -228,7 +209,7 @@ function Secrets({ projectId }: { projectId: string }) {
   const intl = useIntl();
   const secrets = useQuery(secretsQuery(projectId));
   return (
-    <Section title={intl.formatMessage(messages.secrets)} guide="project-secrets">
+    <Section title={intl.formatMessage(messages.secrets)} guide="project-secrets" level={3}>
       <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.secretsText} />
       </p>
@@ -303,7 +284,7 @@ function LogSummary({ projectId, keys }: { projectId: string; keys: UseQueryResu
     );
   }
   return (
-    <Section title={intl.formatMessage(messages.logTitle)} guide="log-status">
+    <Section title={intl.formatMessage(messages.logTitle)} guide="log-status" level={3}>
       {body}
       <TrustResets projectId={projectId} names={NO_NAMES} />
     </Section>
@@ -328,13 +309,25 @@ function Overview({ project, keys }: { project: Project; keys: UseQueryResult<Pr
         guide="project-notes"
         title={intl.formatMessage(messages.notes)}
       />
-      <Secrets projectId={project.id} />
-      <LogSummary projectId={project.id} keys={keys} />
-      <Section title={intl.formatMessage(messages.recoveryTitle)} guide="project-recovery-text">
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.recoveryText} />
-        </p>
-      </Section>
+      <details className="group rounded-panel border border-line" data-guide="project-details">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-panel p-3 text-sm outline-none select-none hover:bg-subtle focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            aria-hidden
+            className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100 rtl:group-open:-rotate-90"
+          />
+          <ShieldCheck aria-hidden className="size-4 shrink-0 text-ash-700" />
+          <span className="font-medium">
+            <FormattedMessage {...messages.details} />
+          </span>
+          <span className="hidden text-xs text-fg-muted sm:inline">
+            <FormattedMessage {...messages.detailsText} />
+          </span>
+        </summary>
+        <div className="flex flex-col gap-5 border-t border-line p-3">
+          <Secrets projectId={project.id} />
+          <LogSummary projectId={project.id} keys={keys} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -421,8 +414,6 @@ function AuditLog({ projectId, canReadMembers }: { projectId: string; canReadMem
  */
 function VisitorProject({ project }: { project: Project }) {
   const intl = useIntl();
-  const hasData =
-    project.status === "active" || project.status === "read-only" || project.status === "archived";
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Link
@@ -440,18 +431,8 @@ function VisitorProject({ project }: { project: Project }) {
           {project.summary && <p className="text-sm">{project.summary}</p>}
           <ProjectBadges project={project} />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {hasData && (
-            <Link
-              to="/projects/$projectId/workspace"
-              params={{ projectId: project.id }}
-              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
-              data-guide="project-workspace"
-            >
-              <PanelsTopLeft aria-hidden />
-              <FormattedMessage {...messages.workspace} />
-            </Link>
-          )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          {hasData(project) && <WorkspaceLink projectId={project.id} />}
           <JoinRequestButton project={project} />
         </div>
       </header>
@@ -499,16 +480,6 @@ export function ProjectPage() {
   }
   const data = project.data;
   if (isVisitor(data)) return <VisitorProject project={data} />;
-  const hasData =
-    data.status === "active" || data.status === "read-only" || data.status === "archived";
-  const canSetUp =
-    (data.status === "shell" || data.status === "keyed") &&
-    !!data.membership?.permissions.includes("manifest.edit");
-  // Edits after publishing go through the setup wizard too.
-  const canEditManifest =
-    data.status === "active" &&
-    (data.manifestVersion ?? 0) > 0 &&
-    !!data.membership?.permissions.includes("manifest.edit");
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Link
@@ -526,138 +497,12 @@ export function ProjectPage() {
           {data.summary && <p className="text-sm">{data.summary}</p>}
           <ProjectBadges project={data} />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {data.membership?.permissions.includes("members.manage") && (
-            <Link
-              to="/projects/$projectId/members"
-              params={{ projectId }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-members"
-            >
-              <Users aria-hidden />
-              <FormattedMessage {...messages.members} />
-            </Link>
-          )}
-          {!data.membership?.permissions.includes("members.manage") && data.epoch > 0 && (
-            <Link
-              to="/projects/$projectId/key-changes"
-              params={{ projectId }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-key-changes"
-            >
-              <KeyRound aria-hidden />
-              <FormattedMessage {...messages.keyChanges} />
-            </Link>
-          )}
-          {hasData && (data.manifestVersion ?? 0) > 0 && (
-            <Link
-              to="/projects/$projectId/processors"
-              params={{ projectId }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-processors"
-            >
-              <Cpu aria-hidden />
-              <FormattedMessage {...messages.processors} />
-            </Link>
-          )}
-          {hasData && (data.manifestVersion ?? 0) > 0 && (
-            <Link
-              to="/projects/$projectId/statistics"
-              params={{ projectId }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-statistics"
-            >
-              <BarChart3 aria-hidden />
-              <FormattedMessage {...messages.statistics} />
-            </Link>
-          )}
-          {hasData && (data.manifestVersion ?? 0) > 1 && (
-            <Link
-              to="/projects/$projectId/archive"
-              params={{ projectId }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-archive"
-            >
-              <Archive aria-hidden />
-              <FormattedMessage {...messages.archive} />
-            </Link>
-          )}
-          {hasData && data.membership?.permissions.includes("data.export") && (
-            <Link
-              to="/projects/$projectId/export"
-              params={{ projectId }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-export"
-            >
-              <PackageOpen aria-hidden />
-              <FormattedMessage {...messages.export} />
-            </Link>
-          )}
-          {hasData &&
-            data.membership?.permissions.includes("data.export") &&
-            (data.manifestVersion ?? 0) > 0 && (
-              <Link
-                to="/projects/$projectId/snapshots"
-                params={{ projectId }}
-                className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-                data-guide="project-snapshots"
-              >
-                <Camera aria-hidden />
-                <FormattedMessage {...messages.snapshots} />
-              </Link>
-            )}
-          {hasData && (
-            <Link
-              to="/projects/$projectId/workspace"
-              params={{ projectId }}
-              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
-              data-guide="project-workspace"
-            >
-              <PanelsTopLeft aria-hidden />
-              <FormattedMessage {...messages.workspace} />
-            </Link>
-          )}
-          {data.status === "active" &&
-            data.manifestVersion !== null &&
-            data.membership?.permissions.includes("data.upload") && (
-              <Link
-                to="/projects/$projectId/upload"
-                params={{ projectId }}
-                className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-                data-guide="project-upload"
-              >
-                <Upload aria-hidden />
-                <FormattedMessage {...messages.upload} />
-              </Link>
-            )}
-          {canSetUp && (
-            <Link
-              to="/projects/$projectId/setup"
-              params={{ projectId }}
-              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
-              data-guide="project-setup"
-            >
-              <Settings2 aria-hidden />
-              <FormattedMessage {...messages.setUp} />
-            </Link>
-          )}
-          {canEditManifest && (
-            <Link
-              to="/projects/$projectId/setup"
-              params={{ projectId }}
-              search={{ step: "review" }}
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="project-manifest"
-            >
-              <Settings2 aria-hidden />
-              <FormattedMessage {...messages.manifest} />
-            </Link>
-          )}
-        </div>
       </header>
       <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />
-      <Tabs>
+      <ProjectAction project={data} />
+      <ProjectTiles project={data} pages={projectPages(data)} />
+      <Tabs className="mt-2">
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="overview" data-guide="tab-overview">
             <FormattedMessage {...messages.overview} />

@@ -123,12 +123,12 @@ test("deleting a project crypto-shreds it and removes it from the table", async 
     page.locator('[data-guide="console-audit-row"]', { hasText: "project.delete" }).first(),
   ).toBeVisible();
 
-  // A page at a time, 25 rows unless this browser chose another size.
+  // A page at a time, 10 rows unless this browser chose another size.
   const rows = page.locator('[data-guide="console-audit-row"]');
   const pager = page.getByRole("navigation", { name: "Pages of events" });
   const size = pager.getByRole("button", { name: /Rows per page/ });
   await expect(pager.getByText("Page 1", { exact: true })).toBeVisible();
-  expect(await rows.count()).toBeLessThanOrEqual(25);
+  expect(await rows.count()).toBeLessThanOrEqual(10);
   await size.click();
   await page.getByRole("option", { name: "50" }).click();
   await page.reload();
@@ -379,6 +379,36 @@ test("a removed passkey no longer signs in", async ({ page, browser }) => {
   await expect(user.getByText("The passkey was not accepted. Try again.")).toBeVisible();
   await expect(user).toHaveURL(/\/sign-in/);
   await user.context().close();
+});
+
+test("an account never used is deleted, one that signed in is not", async ({ page, browser }) => {
+  const mistaken = createUser(uniqueEmail());
+  const used = createUser(uniqueEmail());
+  const user = await (await browser.newContext()).newPage();
+  await signInWithOtp(user, used);
+  await user.context().close();
+
+  await signInAsSuperadmin(page);
+  await openUser(page, used);
+  await expect(page.getByRole("button", { name: "Delete account" })).toBeDisabled();
+  await expect(page.getByText(/suspend this one instead/)).toBeVisible();
+
+  await openUser(page, mistaken);
+  await page.getByRole("button", { name: "Delete account" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete this account?" });
+  await expect(dialog).toContainText(mistaken);
+  await expectNoViolations(page);
+  await dialog.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByText("Account deleted.")).toBeVisible();
+  await expect(page).toHaveURL("/admin/users");
+  await page.getByRole("searchbox", { name: "Search by email" }).fill(mistaken);
+  await expect(page.getByText("No accounts match.")).toBeVisible();
+
+  // The instance chain records it.
+  await page.goto("/admin/audit");
+  await expect(
+    page.locator('[data-guide="console-audit-row"]', { hasText: "user.delete" }).first(),
+  ).toBeVisible();
 });
 
 test("the projects table pages on the server", async ({ page }) => {

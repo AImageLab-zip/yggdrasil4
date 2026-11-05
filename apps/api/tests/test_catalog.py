@@ -106,6 +106,33 @@ async def test_superadmins_add_edit_and_withdraw_entries(
     ]
 
 
+async def test_withdrawn_entries_are_deleted_for_good(
+    superadmin: httpx2.AsyncClient, sign_in: SignIn
+) -> None:
+    entry = await add(superadmin)
+    url = f"{ADMIN}/{entry['id']}"
+    offered = await superadmin.delete(url)
+    assert (offered.status_code, problem_type(offered)) == (409, "catalog-offered")
+    assert (await superadmin.post(f"{url}/withdraw")).status_code == 200
+    deleted = await superadmin.delete(url)
+    assert deleted.status_code == 204, deleted.text
+    assert (await superadmin.get(ADMIN)).json() == []
+    again = await superadmin.delete(url)
+    assert (again.status_code, problem_type(again)) == (404, "not-found")
+    member, _ = await sign_in()
+    assert (await member.get("/v1/processor-catalog")).json() == []
+    # The file may be offered again.
+    await add(superadmin)
+    events = [
+        event for event in await instance_actions(superadmin) if event[0].startswith("processor-")
+    ]
+    assert events[:3] == [
+        ("processor-catalog.add", entry["id"]),
+        ("processor-catalog.withdraw", entry["id"]),
+        ("processor-catalog.delete", entry["id"]),
+    ]
+
+
 async def test_invalid_descriptors_and_images_are_refused(superadmin: httpx2.AsyncClient) -> None:
     async def refused(data: bytes, **fields: Any) -> httpx2.Response:
         response = await superadmin.post(ADMIN, json={"descriptorBytes": b64(data), **fields})
@@ -146,6 +173,7 @@ async def test_only_superadmins_manage_the_catalog(
         ("POST", ADMIN, {"descriptorBytes": b64(THRESHOLD + b" ")}),
         ("PATCH", url, {"note": "Mine now."}),
         ("POST", f"{url}/withdraw", None),
+        ("DELETE", url, None),
     ):
         response = await member.request(method, path, json=body)
         assert (response.status_code, problem_type(response)) == (403, "forbidden"), path

@@ -8,10 +8,13 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 
-/** The sizes the select offers; the first is the default. */
-export const PAGE_SIZES = [25, 50, 100] as const;
+/** The sizes the select offers. */
+export const PAGE_SIZES = [10, 25, 50, 100] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
-export const DEFAULT_PAGE_SIZE: PageSize = PAGE_SIZES[0];
+/** A table's size until this browser chooses another (the projects table's). */
+export const DEFAULT_PAGE_SIZE: PageSize = 25;
+/** The instance audit chain's default: a short page of the newest events (owner, 5 Nov 2026). */
+export const AUDIT_PAGE_SIZE: PageSize = 10;
 
 const messages = defineMessages({
   rowsPerPage: { id: "admin.pager.rowsPerPage", defaultMessage: "Rows per page" },
@@ -31,19 +34,22 @@ const pageOnly = defineMessage<{ page: number }>({
 
 const storageKey = (table: string) => `ygg-console-page-size-${table}`;
 
-/** The stored size of `table`, or the default when there is none (or no storage). */
-export function storedPageSize(table: string): PageSize {
+/** The stored size of `table`, or `fallback` when there is none (or no storage). */
+export function storedPageSize(table: string, fallback: PageSize = DEFAULT_PAGE_SIZE): PageSize {
   try {
     const value = Number(localStorage.getItem(storageKey(table)));
-    return PAGE_SIZES.find((size) => size === value) ?? DEFAULT_PAGE_SIZE;
+    return PAGE_SIZES.find((size) => size === value) ?? fallback;
   } catch {
-    return DEFAULT_PAGE_SIZE;
+    return fallback;
   }
 }
 
-/** A table's rows per page, remembered in this browser. */
-export function usePageSize(table: string): [PageSize, (size: PageSize) => void] {
-  const [size, setSize] = useState(() => storedPageSize(table));
+/** A table's rows per page, remembered in this browser; `fallback` until one is chosen. */
+export function usePageSize(
+  table: string,
+  fallback: PageSize = DEFAULT_PAGE_SIZE,
+): [PageSize, (size: PageSize) => void] {
+  const [size, setSize] = useState(() => storedPageSize(table, fallback));
   const choose = (next: PageSize) => {
     setSize(next);
     try {

@@ -4,10 +4,11 @@
  * note on who runs it and how to get it. Project admins pick entries in the setup wizard; each
  * project still registers the processor with its operator's keys, signed in an admin's browser.
  * The catalog is an offer, not a verification: nothing here says an entry is verified.
+ * Withdrawn entries are hidden unless asked for, and can then be deleted for good.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, EmptyState, TextArea, TextField } from "@yggdrasil/ui";
-import { Ban, FileUp, Pencil } from "lucide-react";
+import { Badge, Button, EmptyState, Select, SelectItem, TextArea, TextField } from "@yggdrasil/ui";
+import { Ban, FileUp, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -33,6 +34,9 @@ import {
   addCatalogEntry,
   adminCatalogQuery,
   type CatalogEntryFields,
+  type CatalogShow,
+  deleteCatalogEntry,
+  filterCatalog,
   updateCatalogEntry,
   withdrawCatalogEntry,
 } from "./data.ts";
@@ -106,7 +110,27 @@ const messages = defineMessages({
     defaultMessage: "The entry was withdrawn.",
   },
   unknownAuthor: { id: "admin.catalog.unknownAuthor", defaultMessage: "a deleted account" },
+  delete: { id: "admin.catalog.delete", defaultMessage: "Delete" },
+  deleteTitle: { id: "admin.catalog.deleteTitle", defaultMessage: "Delete the entry for good?" },
+  deleteText: {
+    id: "admin.catalog.deleteText",
+    defaultMessage:
+      "It leaves this list. Projects that registered it keep their own copy of its descriptor, and the audit log keeps its ID.",
+  },
+  deletedToast: { id: "admin.catalog.deletedToast", defaultMessage: "The entry was deleted." },
+  search: { id: "admin.catalog.search", defaultMessage: "Search by name, version or description" },
+  show: { id: "admin.catalog.show", defaultMessage: "Show" },
+  showOffered: { id: "admin.catalog.showOffered", defaultMessage: "Offered" },
+  showWithdrawn: { id: "admin.catalog.showWithdrawn", defaultMessage: "Withdrawn" },
+  showAll: { id: "admin.catalog.showAll", defaultMessage: "All" },
+  noMatch: { id: "admin.catalog.noMatch", defaultMessage: "No entries match." },
 });
+
+const SHOW: readonly { id: CatalogShow; label: keyof typeof messages }[] = [
+  { id: "offered", label: "showOffered" },
+  { id: "withdrawn", label: "showWithdrawn" },
+  { id: "all", label: "showAll" },
+];
 
 const describedMessage = defineMessage<{ name: string; version: string }>({
   id: "admin.catalog.described",
@@ -299,14 +323,56 @@ function WithdrawDialog({ entry, close }: { entry: AdminCatalogEntry; close: () 
   );
 }
 
+function DeleteDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => deleteCatalogEntry(queryClient, entry.id),
+    onSuccess: () => {
+      toasts.add(
+        { title: intl.formatMessage(messages.deletedToast), tone: "ok" },
+        { timeout: 5000 },
+      );
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.deleteTitle)}
+      isOpen
+      close={close}
+      guide="catalog-delete-dialog"
+      alert
+    >
+      <p className="text-sm">
+        <FormattedMessage {...messages.deleteText} />
+      </p>
+      <Failure error={remove.error} />
+      <Footer close={close}>
+        <Button
+          variant="danger"
+          isPending={remove.isPending}
+          onPress={() => remove.mutate()}
+          data-guide="catalog-delete-confirm"
+        >
+          <Trash2 aria-hidden />
+          <FormattedMessage {...messages.delete} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
 function EntryCard({
   entry,
   onEdit,
   onWithdraw,
+  onDelete,
 }: {
   entry: AdminCatalogEntry;
   onEdit: () => void;
   onWithdraw: () => void;
+  onDelete: () => void;
 }) {
   const intl = useIntl();
   const { descriptor } = entry;
@@ -355,7 +421,12 @@ function EntryCard({
         </Badge>
       )}
       <AccessBadge access={access} />
-      {!withdrawn && (
+      {withdrawn ? (
+        <Button variant="danger" onPress={onDelete} data-guide="console-catalog-delete">
+          <Trash2 aria-hidden />
+          <FormattedMessage {...messages.delete} />
+        </Button>
+      ) : (
         <div className="flex flex-wrap gap-2">
           <Button onPress={onEdit} data-guide="console-catalog-edit">
             <Pencil aria-hidden />
@@ -383,7 +454,7 @@ function EntryCard({
 
 type Dialog =
   | { kind: "add"; parsed: ParsedDescriptor }
-  | { kind: "edit" | "withdraw"; entry: AdminCatalogEntry };
+  | { kind: "edit" | "withdraw" | "delete"; entry: AdminCatalogEntry };
 
 /** The console's Processors section: the installation's catalog. */
 export function AdminProcessorsPage() {
@@ -392,7 +463,10 @@ export function AdminProcessorsPage() {
   const catalog = useQuery(adminCatalogQuery);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [show, setShow] = useState<CatalogShow>("offered");
   const entries = catalog.data ?? [];
+  const shown = filterCatalog(entries, text, show);
 
   const pick = async (files: FileList | null) => {
     const file = files?.[0];
@@ -453,21 +527,56 @@ export function AdminProcessorsPage() {
             data-guide="console-catalog-empty"
           />
         ) : (
-          <ul className="flex flex-col gap-2" data-guide="console-catalog">
-            {entries.map((entry) => (
-              <EntryCard
-                key={entry.id}
-                entry={entry}
-                onEdit={() => setDialog({ kind: "edit", entry })}
-                onWithdraw={() => setDialog({ kind: "withdraw", entry })}
+          <>
+            <div className="flex flex-wrap items-end gap-3">
+              <TextField
+                label={intl.formatMessage(messages.search)}
+                value={text}
+                onChange={setText}
+                type="search"
+                className="w-80 max-w-full"
+                data-guide="console-catalog-search"
               />
-            ))}
-          </ul>
+              <Select
+                label={intl.formatMessage(messages.show)}
+                value={show}
+                onChange={(key) => setShow((key ?? "offered") as CatalogShow)}
+                className="w-44"
+                data-guide="console-catalog-show"
+              >
+                {SHOW.map((option) => (
+                  <SelectItem key={option.id} id={option.id}>
+                    {intl.formatMessage(messages[option.label])}
+                  </SelectItem>
+                ))}
+              </Select>
+            </div>
+            {shown.length === 0 ? (
+              <p className="text-sm text-fg-muted" data-guide="console-catalog-no-match">
+                <FormattedMessage {...messages.noMatch} />
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2" data-guide="console-catalog">
+                {shown.map((entry) => (
+                  <EntryCard
+                    key={entry.id}
+                    entry={entry}
+                    onEdit={() => setDialog({ kind: "edit", entry })}
+                    onWithdraw={() => setDialog({ kind: "withdraw", entry })}
+                    onDelete={() => setDialog({ kind: "delete", entry })}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
         ))}
       {dialog?.kind === "add" && <AddDialog parsed={dialog.parsed} close={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <EditDialog entry={dialog.entry} close={() => setDialog(null)} />}
       {dialog?.kind === "withdraw" && (
         <WithdrawDialog entry={dialog.entry} close={() => setDialog(null)} />
+      )}
+      {dialog?.kind === "delete" && (
+        <DeleteDialog entry={dialog.entry} close={() => setDialog(null)} />
       )}
     </section>
   );

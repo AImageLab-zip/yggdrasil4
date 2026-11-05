@@ -800,12 +800,23 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   });
   await offeredEntry.locator('[data-guide="console-catalog-withdraw"]').click();
   await consolePage.locator('[data-guide="catalog-withdraw-confirm"]').click();
+  // The console lists what is on offer unless asked for withdrawn entries.
+  await expect(offeredEntry).toHaveCount(0);
+  await consolePage.getByRole("button", { name: /\bShow\b/ }).click();
+  await consolePage.getByRole("option", { name: "Withdrawn" }).click();
   await expect(offeredEntry).toHaveAttribute("data-state", "withdrawn");
   await openProcessors(page, project);
   await expect(page.locator('[data-guide="processor-row"]')).toContainText("Active");
   await expect(
     page.locator('[data-guide="processors-catalog-entry"]', { hasText: unique }),
   ).toHaveCount(0);
+
+  // Withdrawn, it can be deleted for good; the project keeps its processor.
+  await offeredEntry.locator('[data-guide="console-catalog-delete"]').click();
+  await consolePage.locator('[data-guide="catalog-delete-confirm"]').click();
+  await expect(offeredEntry).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('[data-guide="processor-row"]')).toContainText("Active");
 });
 
 test("catalog: a processor the installation runs is registered by publishing and claims it", async ({

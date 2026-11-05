@@ -1,10 +1,10 @@
 /**
  * One account (spec §13 users): status, keys, memberships, passkeys and sign-in history, with
- * suspension, reinstatement, the identity reset for key recovery (spec §8), and making it a
- * superadmin or not.
+ * suspension, reinstatement, the identity reset for key recovery (spec §8), making it a
+ * superadmin or not, and deleting an account that was never used.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -20,7 +20,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Ban, KeyRound, LogOut, Play, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, KeyRound, LogOut, Play, ShieldCheck, Trash2, UserX } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -40,6 +40,8 @@ import { toasts } from "../toasts.ts";
 import {
   type AdminUserDetail,
   adminUserQuery,
+  canDeleteUser,
+  deleteUser,
   removePasskey,
   resetIdentity,
   revokeSessions,
@@ -220,6 +222,20 @@ const messages = defineMessages({
   noKeysToReset: {
     id: "admin.user.noKeysToReset",
     defaultMessage: "The account has no identity keys to reset.",
+  },
+  delete: { id: "admin.user.delete", defaultMessage: "Delete account" },
+  deleteTitle: { id: "admin.user.deleteTitle", defaultMessage: "Delete this account?" },
+  deleteText: {
+    id: "admin.user.deleteText",
+    defaultMessage:
+      "The account never signed in, never had keys and is in no project, as after an invitation sent to a wrong address. It is deleted for good, with any revoked invitations; the audit log keeps its ID. Inviting the address again creates a new account.",
+  },
+  deleteConfirm: { id: "admin.user.deleteConfirm", defaultMessage: "Delete account" },
+  deleted: { id: "admin.user.deleted", defaultMessage: "Account deleted." },
+  notDeletable: {
+    id: "admin.user.notDeletable",
+    defaultMessage:
+      "Only an account that never signed in, never had keys and is in no project can be deleted; suspend this one instead.",
   },
 });
 
@@ -472,10 +488,53 @@ function RemovePasskeyDialog({
   );
 }
 
+function DeleteDialog({ user, close }: { user: AdminUserDetail; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: () => deleteUser(queryClient, user.id),
+    onSuccess: async () => {
+      toasts.add({ title: intl.formatMessage(messages.deleted), tone: "ok" }, { timeout: 5000 });
+      await navigate({ to: "/admin/users" });
+      queryClient.removeQueries({ queryKey: adminUserQuery(user.id).queryKey });
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.deleteTitle)}
+      isOpen
+      close={close}
+      guide="console-user-delete-dialog"
+      alert
+    >
+      <p className="text-sm font-medium break-all">{user.email}</p>
+      <p className="text-sm">
+        <FormattedMessage {...messages.deleteText} />
+      </p>
+      <Failure error={remove.error} />
+      <Footer close={close}>
+        <Button
+          variant="danger"
+          onPress={() => remove.mutate()}
+          isPending={remove.isPending}
+          data-guide="console-user-delete-confirm"
+        >
+          <UserX aria-hidden />
+          <FormattedMessage {...messages.deleteConfirm} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
 function UserActions({ user }: { user: AdminUserDetail }) {
-  const [open, setOpen] = useState<"status" | "reset" | "sign-out" | "superadmin" | null>(null);
+  const [open, setOpen] = useState<
+    "status" | "reset" | "sign-out" | "superadmin" | "delete" | null
+  >(null);
   const close = () => setOpen(null);
   const active = user.status === "active";
+  const deletable = canDeleteUser(user);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap gap-2" data-guide="console-user-actions">
@@ -511,6 +570,15 @@ function UserActions({ user }: { user: AdminUserDetail }) {
           <ShieldCheck aria-hidden />
           <FormattedMessage {...(user.isSuperadmin ? messages.revoke : messages.grant)} />
         </Button>
+        <Button
+          variant="danger"
+          onPress={() => setOpen("delete")}
+          isDisabled={!deletable}
+          data-guide="console-user-delete"
+        >
+          <UserX aria-hidden />
+          <FormattedMessage {...messages.delete} />
+        </Button>
       </div>
       {!user.isSuperadmin && user.tier === "demo" && (
         <p className="text-xs text-fg-muted">
@@ -527,7 +595,13 @@ function UserActions({ user }: { user: AdminUserDetail }) {
       )}
       {open === "reset" && <ResetDialog user={user} close={close} />}
       {open === "sign-out" && <SignOutDialog user={user} close={close} />}
+      {!deletable && (
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.notDeletable} />
+        </p>
+      )}
       {open === "superadmin" && <SuperadminDialog user={user} close={close} />}
+      {open === "delete" && <DeleteDialog user={user} close={close} />}
     </div>
   );
 }

@@ -34,10 +34,26 @@
       ]
     },
     {
+      "anchor": "project-progress",
+      "body": [
+        {
+          "message": "guide.project.progress"
+        }
+      ]
+    },
+    {
       "anchor": "project-join-request",
       "body": [
         {
           "message": "guide.project.joinRequest"
+        }
+      ]
+    },
+    {
+      "anchor": "project-pages",
+      "body": [
+        {
+          "message": "guide.project.pages"
         }
       ]
     },
@@ -118,6 +134,14 @@
       "body": [
         {
           "message": "guide.project.overview"
+        }
+      ]
+    },
+    {
+      "anchor": "project-details",
+      "body": [
+        {
+          "message": "guide.project.details"
         }
       ]
     },

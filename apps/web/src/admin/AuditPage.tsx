@@ -6,7 +6,7 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
 import { instanceAuditQuery, nextBefore, projectSlugsQuery } from "./data.ts";
-import { Pager, type PageSize, usePageSize } from "./Pager.tsx";
+import { AUDIT_PAGE_SIZE, Pager, type PageSize, usePageSize } from "./Pager.tsx";
 
 const messages = defineMessages({
   heading: { id: "admin.auditPage.heading", defaultMessage: "Audit log" },
@@ -28,7 +28,7 @@ const messages = defineMessages({
 export function AdminAuditPage() {
   usePageGuide(TOURS["console.audit"]);
   const intl = useIntl();
-  const [size, setSize] = usePageSize("audit");
+  const [size, setSize] = usePageSize("audit", AUDIT_PAGE_SIZE);
   // The `before` cursor of every page from the newest to the one shown.
   const [cursors, setCursors] = useState<readonly (number | undefined)[]>([undefined]);
   const page = cursors.length - 1;

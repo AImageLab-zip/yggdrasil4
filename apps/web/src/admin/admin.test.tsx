@@ -8,6 +8,8 @@ import { requestedModalities } from "../pages/RequestProject.tsx";
 import { DailyColumns, fillDays, lastDays, niceMax } from "./charts.tsx";
 import {
   adminProjectsQuery,
+  canDeleteUser,
+  filterCatalog,
   filterRequests,
   isOpen,
   nextBefore,
@@ -18,7 +20,7 @@ import {
   statusActions,
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
-import { DEFAULT_PAGE_SIZE, storedPageSize, usePageSize } from "./Pager.tsx";
+import { AUDIT_PAGE_SIZE, DEFAULT_PAGE_SIZE, storedPageSize, usePageSize } from "./Pager.tsx";
 
 afterEach(cleanup);
 
@@ -55,7 +57,7 @@ describe("projects table", () => {
 describe("console paging", () => {
   afterEach(() => localStorage.clear());
 
-  it("starts at 25 rows and remembers a chosen size per table", async () => {
+  it("starts at 25 rows (the audit chain at 10) and remembers a chosen size per table", async () => {
     const { renderHook, act } = await import("@testing-library/react");
     expect(DEFAULT_PAGE_SIZE).toBe(25);
     expect(storedPageSize("projects")).toBe(25);
@@ -66,6 +68,9 @@ describe("console paging", () => {
     expect(storedPageSize("audit")).toBe(25);
     localStorage.setItem("ygg-console-page-size-audit", "7");
     expect(storedPageSize("audit")).toBe(25);
+    expect(storedPageSize("audit", AUDIT_PAGE_SIZE)).toBe(10);
+    localStorage.setItem("ygg-console-page-size-audit", "50");
+    expect(storedPageSize("audit", AUDIT_PAGE_SIZE)).toBe(50);
   });
 
   it("pages a chain before the last event of a full page only", () => {
@@ -248,5 +253,53 @@ describe("the instance audit table", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText("reader@example.org")).toBeTruthy();
+  });
+});
+
+describe("the processor catalog's list", () => {
+  const entry = (name: string, version: string, description: string, withdrawn: boolean) =>
+    ({
+      id: name,
+      descriptor: { name, version, description },
+      withdrawnAt: withdrawn ? "2026-11-01T10:00:00Z" : null,
+    }) as never;
+  const entries = [
+    entry("Tooth segmenter", "1.2.0", "Segments teeth in CBCT.", false),
+    entry("Caries classifier", "0.9.1", "Grades caries on bitewings.", true),
+    entry("Liver volume", "2.0.0", "Measures the liver.", false),
+  ];
+  const ids = (found: { id: string }[]) => found.map((item) => item.id);
+
+  it("hides withdrawn entries unless asked for", () => {
+    expect(ids(filterCatalog(entries, "", "offered"))).toEqual(["Tooth segmenter", "Liver volume"]);
+    expect(ids(filterCatalog(entries, "", "withdrawn"))).toEqual(["Caries classifier"]);
+    expect(ids(filterCatalog(entries, " ", "all"))).toHaveLength(3);
+  });
+
+  it("searches names, versions and descriptions, ignoring case", () => {
+    expect(ids(filterCatalog(entries, "  TOOTH ", "all"))).toEqual(["Tooth segmenter"]);
+    expect(ids(filterCatalog(entries, "0.9", "all"))).toEqual(["Caries classifier"]);
+    expect(ids(filterCatalog(entries, "0.9", "offered"))).toEqual([]);
+    expect(ids(filterCatalog(entries, "liver", "all"))).toEqual(["Liver volume"]);
+    expect(ids(filterCatalog(entries, "bitewings", "withdrawn"))).toEqual(["Caries classifier"]);
+  });
+});
+
+describe("deleting an account", () => {
+  const unused = {
+    isSuperadmin: false,
+    lastSignInAt: null,
+    hasKeys: false,
+    keyGeneration: 0,
+    memberships: [],
+  };
+
+  it("is offered only for an account never used", () => {
+    expect(canDeleteUser(unused)).toBe(true);
+    expect(canDeleteUser({ ...unused, lastSignInAt: "2026-11-01T10:00:00Z" })).toBe(false);
+    expect(canDeleteUser({ ...unused, hasKeys: true, keyGeneration: 1 })).toBe(false);
+    expect(canDeleteUser({ ...unused, keyGeneration: 1 })).toBe(false);
+    expect(canDeleteUser({ ...unused, isSuperadmin: true })).toBe(false);
+    expect(canDeleteUser({ ...unused, memberships: [{} as never] })).toBe(false);
   });
 });

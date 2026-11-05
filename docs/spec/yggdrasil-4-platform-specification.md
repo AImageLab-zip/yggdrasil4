@@ -342,7 +342,7 @@ Email OTP proves who you are; it never unlocks data, and it is the only thing a 
 - When an account's keys are replaced, its other sessions show a notice and its email address gets one.
 - Every admin of a project lost access: **the data cannot be recovered by anyone, including AImageLab.** The wizard requires at least two admins and states this plainly before the project is created.
 - **Service promise (decided):** AImageLab runs the hosted service on redundant, secured infrastructure on a best-effort basis and tells users in advance about maintenance and known risks. It does not take responsibility for lost keys or lost data.
-- Every project shows the badge "Recovery: re-share only". An open project can also be re-shared by the server from its escrow (above).
+- Recovery is by re-sharing only; the wizard states it (above), and project pages do not repeat it as a badge. An open project can also be re-shared by the server from its escrow (above).
 
 ## 9. Authentication: passwordless email OTP
 
@@ -503,12 +503,12 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 - **Projects table**: status (active, read-only, archived, suspended), storage used against quota, patients, studies, annotations, members, last activity, jobs failed in 7 days, recovery mode. Sortable and filterable.
 - **Project detail**: storage by modality, uploads and annotations over time, active users over 7 and 30 days, task completion, members with roles and last sign-in, processors and their job history.
 - **Requests inbox**: project requests from the landing page, with approve, decline or ask-for-details. Approving creates the project shell and invites the requester. Where the operator turned the LLM assistant on (architecture §40), a superadmin can ask it for a summary of an open request and what to check before approving; it reads the request's project fields, never the requester's name, address or institution, and the summary is not stored.
-- **Users**: search by email, suspend, reset identity (for recovery, section 8), sign-in history, and make an account a superadmin or stop it being one (never one's own; never a demo account).
-- **Processors**: the installation's processor catalog (section 10): add a descriptor file with an optional image by digest, a note and the public keys of the processor the installation runs for it, edit them, withdraw.
+- **Users**: search by email, suspend, reset identity (for recovery, section 8), sign-in history, make an account a superadmin or stop it being one (never one's own; never a demo account), and delete an account that was never used, such as one invited by mistake: it never signed in, never had keys, is not a superadmin and is in no project but through revoked invitations (owner, 5 Nov 2026). An account that was used is suspended instead. The audit log keeps the deleted account's ID.
+- **Processors**: the installation's processor catalog (section 10): add a descriptor file with an optional image by digest, a note and the public keys of the processor the installation runs for it, edit them, withdraw, and delete a withdrawn entry for good. The list is searchable by name, version and description, and shows the entries on offer unless withdrawn ones are asked for.
 - **Plugins**: the installation's plugin catalog: add a third-party plugin package (its manifest and its one ES module, pinned by an integrity hash), enable it so that every member's app loads it, disable or remove it. An enabled plugin runs in members' browsers with the app's privileges, so enabling one trusts its code like the app's own; the console says so, and whether it loaded.
 - **Instance health**: storage backend, database, job queue depth, email delivery, version and pending migrations.
 - **Actions**: change quotas, set read-only, archive, and delete. Deletion is **crypto-shredding**: wrapped keys are destroyed first, which makes the data unreadable at once, then blobs are purged.
-- **Audit log**: append-only, hash-chained, exportable.
+- **Audit log**: append-only, hash-chained, exportable; the console shows it 10 events per page by default.
 - Metrics are also exposed through OpenTelemetry and Prometheus for existing monitoring.
 
 ## 14. Export and interoperability

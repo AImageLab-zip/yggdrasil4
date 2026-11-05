@@ -503,6 +503,35 @@ export async function removePasskey(
   await refresh(queryClient);
 }
 
+/**
+ * Whether the console offers to delete the account: one never used (an invitation sent to a wrong
+ * address), as the server checks it (`delete_user`): never signed in, never had identity keys,
+ * not a superadmin, and in no project (revoked invitations are not listed and go with it).
+ */
+export function canDeleteUser(
+  user: Pick<
+    AdminUserDetail,
+    "isSuperadmin" | "lastSignInAt" | "hasKeys" | "keyGeneration" | "memberships"
+  >,
+): boolean {
+  return (
+    !user.isSuperadmin &&
+    user.lastSignInAt === null &&
+    !user.hasKeys &&
+    user.keyGeneration === 0 &&
+    user.memberships.length === 0
+  );
+}
+
+/**
+ * Deletes an account never used. The console's lists are only marked stale: the account's own
+ * page, still shown until the caller navigates away, must not ask for it again.
+ */
+export async function deleteUser(queryClient: QueryClient, userId: string): Promise<void> {
+  unwrap(await api.DELETE("/v1/admin/users/{user_id}", { params: { path: { user_id: userId } } }));
+  await queryClient.invalidateQueries({ queryKey: ["admin"], refetchType: "none" });
+}
+
 // The signed-in superadmin's own console settings.
 
 /** Whether this superadmin gets request notices, and their unread requests; polled for the nav. */
@@ -607,6 +636,40 @@ export async function withdrawCatalogEntry(
     }),
   );
   await refreshCatalog(queryClient);
+}
+
+/** Deletes a withdrawn entry for good. */
+export async function deleteCatalogEntry(queryClient: QueryClient, entryId: string): Promise<void> {
+  unwrap(
+    await api.DELETE("/v1/admin/processor-catalog/{entry_id}", {
+      params: { path: { entry_id: entryId } },
+    }),
+  );
+  await refreshCatalog(queryClient);
+}
+
+/** Which entries the console lists: those on offer (the default), withdrawn ones, or all. */
+export type CatalogShow = "offered" | "withdrawn" | "all";
+
+/**
+ * The entries to list: those `show` names whose processor name, version or description contains
+ * `text` (case-insensitive; blank matches every entry).
+ */
+export function filterCatalog(
+  entries: readonly AdminCatalogEntry[],
+  text: string,
+  show: CatalogShow,
+): AdminCatalogEntry[] {
+  const needle = text.trim().toLocaleLowerCase();
+  return entries.filter((entry) => {
+    const withdrawn = entry.withdrawnAt !== null;
+    if (show === "offered" ? withdrawn : show === "withdrawn" ? !withdrawn : false) return false;
+    if (!needle) return true;
+    const { name, version, description } = entry.descriptor;
+    return [name, version, description].some(
+      (value) => typeof value === "string" && value.toLocaleLowerCase().includes(needle),
+    );
+  });
 }
 
 // --- The installation's plugin catalog ---------------------------------------------

@@ -24,6 +24,16 @@ signs in with a passkey to reach the console (an email-code session may only reg
 **Revocation** cuts off a lost device without suspending its owner: ending every
 session of the account, or removing one passkey (with the sessions it opened). Both are
 audited in the instance chain and refused for the superadmin's own account.
+
+**Deletion** removes an account that was never used, such as one invited by mistake (owner's
+review, 5 Nov 2026): it never signed in, never had identity keys (`key_generation` 0, so it
+never signed a log record nor received a key), is not a superadmin, and has no membership but
+revoked invitations (`removed`), which go with it. Anything else is refused (409): an account
+that was used is suspended instead, and a pending invitation is revoked by a project admin
+first. Sessions, passkeys, challenges and terms acceptances cascade; a row that still refers to
+the account without a cascade makes the delete fail (409 `account-referenced`). Audit events
+keep the account's ID (they have no foreign key), so the chains stay valid; the deletion is
+recorded in the instance chain (`user.delete`).
 """
 
 import uuid
@@ -32,6 +42,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
@@ -434,3 +445,51 @@ async def reset_user_identity(
         await remove_passkeys(db, user, auth.user.id)
     await db.commit()
     return await _detail(db, user_id)
+
+
+@router.delete("/{user_id}", status_code=204)
+async def delete_user(user_id: uuid.UUID, auth: Superadmin, db: Session) -> None:
+    """Delete an account that was never used (an invitation sent to a wrong address): it never
+    signed in, never had identity keys, is not a superadmin and is in no project but through
+    revoked invitations, which are deleted with it. Refused otherwise: 409 `own-account`,
+    `superadmin`, `account-used` (suspend it instead), `account-member` (a project admin revokes
+    the invitation first) or `account-referenced`. Audit events keep its ID."""
+    if user_id == auth.user.id:
+        raise ProblemError(409, "own-account", "Superadmins cannot delete their own account.")
+    user = await _locked(db, user_id)
+    if user.is_superadmin:
+        raise ProblemError(409, "superadmin", "Stop the account being a superadmin first.")
+    if (
+        user.last_sign_in_at is not None
+        or user.key_generation > 0
+        or user.x25519_public is not None
+    ):
+        raise ProblemError(
+            409,
+            "account-used",
+            "The account has signed in or set up keys: suspend it instead.",
+        )
+    member = await db.scalar(
+        select(func.count())
+        .select_from(Membership)
+        .where(Membership.user_id == user.id, Membership.state != MembershipState.REMOVED)
+    )
+    if member:
+        raise ProblemError(
+            409,
+            "account-member",
+            "The account is a member of a project or invited to one: a project admin revokes "
+            "the invitation first.",
+        )
+    try:
+        async with db.begin_nested():
+            await db.execute(delete(Membership).where(Membership.user_id == user.id))
+            await db.execute(delete(User).where(User.id == user.id))
+    except IntegrityError as exc:
+        raise ProblemError(
+            409, "account-referenced", "Other records still refer to the account."
+        ) from exc
+    await audit.append(
+        db, audit.AuditAction.USER_DELETE, actor_id=auth.user.id, object_id=user_id, instance=True
+    )
+    await db.commit()

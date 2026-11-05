@@ -24,6 +24,10 @@ const pageTours = defineMessages({
     id: "guide.projects.list",
     defaultMessage: "The projects you are a member of. Open one to see its data and tasks.",
   },
+  "guide.projects.search": {
+    id: "guide.projects.search",
+    defaultMessage: "Find a project by its title, slug or summary.",
+  },
   "guide.projects.card": {
     id: "guide.projects.card",
     defaultMessage: "A project with its status, your role and, in multi-site projects, your site.",
@@ -43,11 +47,25 @@ const pageTours = defineMessages({
   },
   "guide.project.badges": {
     id: "guide.project.badges",
-    defaultMessage: "Status, your role, your site and the state of the project's key recovery.",
+    defaultMessage: "Status, your role, your site and whether the project is end-to-end encrypted.",
   },
   "guide.project.workspace": {
     id: "guide.project.workspace",
     defaultMessage: "The workspace: browse the patients, view their images and answer the tasks.",
+  },
+  "guide.project.progress": {
+    id: "guide.project.progress",
+    defaultMessage:
+      "Where the patients you can read stand: complete when every task is done, started when some are.",
+  },
+  "guide.project.pages": {
+    id: "guide.project.pages",
+    defaultMessage: "The project's other pages your role may open, each with a figure at a glance.",
+  },
+  "guide.project.details": {
+    id: "guide.project.details",
+    defaultMessage:
+      "The project's secrets and its signed history, as this browser decrypted and verified them.",
   },
   "guide.project.upload": {
     id: "guide.project.upload",
@@ -72,7 +90,8 @@ const pageTours = defineMessages({
   },
   "guide.project.overview": {
     id: "guide.project.overview",
-    defaultMessage: "Protocol, notes, the project's secrets and the verified membership log.",
+    defaultMessage:
+      "Protocol, notes and, folded below them, the project's keys and signed history.",
   },
   "guide.project.audit": {
     id: "guide.project.audit",

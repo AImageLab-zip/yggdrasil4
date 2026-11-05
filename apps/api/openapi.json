@@ -2731,6 +2731,7 @@
           "user.sessions-revoke",
           "user.passkey-remove",
           "user.purge",
+          "user.delete",
           "project-request.approve",
           "project-request.decline",
           "project-request.ask",
@@ -2738,6 +2739,7 @@
           "processor-catalog.add",
           "processor-catalog.update",
           "processor-catalog.withdraw",
+          "processor-catalog.delete",
           "plugin.add",
           "plugin.enable",
           "plugin.disable",
@@ -15109,6 +15111,51 @@
       }
     },
     "/v1/admin/processor-catalog/{entry_id}": {
+      "delete": {
+        "description": "Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw\nit first). Projects that registered its processor keep their own registration and copy of\nits descriptor; nothing else refers to the entry.",
+        "operationId": "admin_delete_catalog_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Catalog Entry",
+        "tags": [
+          "admin"
+        ]
+      },
       "patch": {
         "description": "Change an entry's image, note or public keys (its descriptor stays: add a new entry for\nanother file). A withdrawn entry cannot change (409 `catalog-withdrawn`). New keys apply to\nregistrations made from then on; existing ones keep theirs.",
         "operationId": "admin_update_catalog_entry",
@@ -16515,6 +16562,51 @@
       }
     },
     "/v1/admin/users/{user_id}": {
+      "delete": {
+        "description": "Delete an account that was never used (an invitation sent to a wrong address): it never\nsigned in, never had identity keys, is not a superadmin and is in no project but through\nrevoked invitations, which are deleted with it. Refused otherwise: 409 `own-account`,\n`superadmin`, `account-used` (suspend it instead), `account-member` (a project admin revokes\nthe invitation first) or `account-referenced`. Audit events keep its ID.",
+        "operationId": "admin_delete_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete User",
+        "tags": [
+          "admin"
+        ]
+      },
       "get": {
         "description": "An account with its memberships, passkeys and sign-in history.",
         "operationId": "admin_get_user",

@@ -22,7 +22,9 @@ projects that register its keys afterwards. The register dialog shows their fing
 Entries are checked like a registration's descriptor (the schema, the exact bytes parsing to
 it), plaintext instance metadata (spec §4), and every change is on the instance audit chain.
 Withdrawing keeps the row: projects that registered the processor keep their own copy of its
-descriptor, and the entry is no longer offered.
+descriptor, and the entry is no longer offered. A withdrawn entry can then be deleted for good:
+no row refers to a catalog entry (manifests and registrations hold their own descriptor bytes,
+processors collect their tokens by key), so deleting it changes nothing a project uses.
 """
 
 import hashlib
@@ -55,6 +57,7 @@ admin_router = APIRouter(prefix="/admin/processor-catalog", tags=["admin"])
 ADD = audit.AuditAction.PROCESSOR_CATALOG_ADD
 UPDATE = audit.AuditAction.PROCESSOR_CATALOG_UPDATE
 WITHDRAW = audit.AuditAction.PROCESSOR_CATALOG_WITHDRAW
+DELETE = audit.AuditAction.PROCESSOR_CATALOG_DELETE
 
 Image = Annotated[
     str,
@@ -285,3 +288,16 @@ async def withdraw_catalog_entry(
     await db.commit()
     await db.refresh(row)
     return await _admin_out(db, row)
+
+
+@admin_router.delete("/{entry_id}", status_code=204)
+async def delete_catalog_entry(entry_id: uuid.UUID, auth: Superadmin, db: Session) -> None:
+    """Delete a withdrawn entry for good (409 `catalog-offered` while it is on offer: withdraw
+    it first). Projects that registered its processor keep their own registration and copy of
+    its descriptor; nothing else refers to the entry."""
+    row = await _locked(db, entry_id)
+    if row.withdrawn_at is None:
+        raise ProblemError(409, "catalog-offered", "Withdraw the entry before deleting it.")
+    await db.delete(row)
+    await audit.append(db, DELETE, actor_id=auth.user.id, object_id=entry_id, instance=True)
+    await db.commit()

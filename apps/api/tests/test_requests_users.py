@@ -5,14 +5,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
-from conftest import ClientFactory, CodeReader, NewProject, SignIn, give_identity
+from conftest import ClientFactory, CodeReader, NewProject, SignIn, create_user, give_identity
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_auth_keys import keys
 from test_projects import problem_type
 
-from ygg_api import jobs
+from ygg_api import audit, jobs
 from ygg_api.auth.models import KeySlot, OtpChallenge, SlotKind, User
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.instance import requests as project_requests
@@ -718,6 +718,74 @@ async def test_an_identity_reset_ends_sessions_and_waits_for_a_key(
 
     missing = await superadmin.post(f"/v1/admin/users/{uuid.uuid7()}/reset-identity")
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
+
+
+async def test_an_account_never_used_is_deleted_and_others_are_refused(
+    superadmin: httpx2.AsyncClient,
+    new_project: NewProject,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    setup = await new_project()
+
+    async def account(state: MembershipState | None = None, **fields: object) -> str:
+        user = await create_user(sessionmaker, f"unused-{uuid.uuid4().hex[:8]}@example.org")
+        async with sessionmaker() as db:
+            if fields:
+                await db.execute(update(User).where(User.id == user.id).values(**fields))
+            if state is not None:
+                db.add(
+                    Membership(project_id=setup.id, user_id=user.id, role="annotator", state=state)
+                )
+            await db.commit()
+        return str(user.id)
+
+    async def delete(user_id: str) -> httpx2.Response:
+        return await superadmin.delete(f"/v1/admin/users/{user_id}")
+
+    # Invited by mistake, the invitation revoked, then suspended: deleted with the membership.
+    mistaken = await account(MembershipState.REMOVED, status="suspended")
+    deleted = await delete(mistaken)
+    assert deleted.status_code == 204, deleted.text
+    gone = await superadmin.get(f"/v1/admin/users/{mistaken}")
+    assert (gone.status_code, problem_type(gone)) == (404, "not-found")
+    async with sessionmaker() as db:
+        left = await db.scalar(
+            text("SELECT count(*) FROM memberships WHERE user_id = :id"), {"id": mistaken}
+        )
+        assert left == 0
+        assert (await audit.verify_chain(db)).valid
+    assert (await instance_actions(superadmin))[-1] == ("user.delete", mistaken)
+    again = await delete(mistaken)
+    assert (again.status_code, problem_type(again)) == (404, "not-found")
+
+    # Refused: still invited, signed in, keys set once, a superadmin, the caller.
+    invited = await account(MembershipState.INVITED)
+    refused = await delete(invited)
+    assert (refused.status_code, problem_type(refused)) == (409, "account-member")
+    _, signed_in = await sign_in()
+    used = await delete(signed_in["user"]["id"])
+    assert (used.status_code, problem_type(used)) == (409, "account-used")
+    reset = await account(key_generation=1)
+    assert problem_type(await delete(reset)) == "account-used"
+    superadmin_id = await account(is_superadmin=True)
+    assert problem_type(await delete(superadmin_id)) == "superadmin"
+    me = (await superadmin.get("/v1/me")).json()
+    assert problem_type(await delete(me["id"])) == "own-account"
+
+    # A row that refers to the account without a cascade keeps it.
+    creator = await account()
+    async with sessionmaker() as db:
+        await db.execute(
+            text("UPDATE projects SET creator_id = :user WHERE id = :project"),
+            {"user": creator, "project": setup.id},
+        )
+        await db.commit()
+    referenced = await delete(creator)
+    assert (referenced.status_code, problem_type(referenced)) == (409, "account-referenced")
+    assert (await superadmin.get(f"/v1/admin/users/{creator}")).status_code == 200
+    actions = [action for action, _ in await instance_actions(superadmin)]
+    assert actions.count("user.delete") == 1
 
 
 # --- Public keys ------------------------------------------------------------------------------

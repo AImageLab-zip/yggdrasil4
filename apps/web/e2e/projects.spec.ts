@@ -50,7 +50,7 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   await expect(badges).toContainText("Active");
   await expect(badges).toContainText("Annotator");
   await expect(badges).toContainText("Site: Bologna");
-  await expect(badges).toContainText("Recovery: re-share only");
+  await expect(badges).not.toContainText("Recovery");
   await expect(badges.locator('[data-guide="project-encryption"]')).toHaveText(
     "End-to-end encrypted",
   );
@@ -59,10 +59,18 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
 
   await card(page).getByRole("link", { name: SEED_TITLE }).click();
   await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
+  // The landing: the workspace first, where the patients stand, and the pages an annotator opens.
+  await expect(page.getByRole("link", { name: "Open the workspace" })).toBeVisible();
+  await expect(page.locator('[data-guide="project-progress-value"]')).toContainText(/ complete$/);
+  await expect(page.locator('[data-guide="project-statistics"]')).toBeVisible();
+  await expect(page.locator('[data-guide="project-members"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="project-protocol"]')).toContainText(
     "Synthetic demo protocol",
   );
   await expect(page.locator('[data-guide="project-notes"]')).toContainText("Seeded by make seed");
+  // Keys and signed history are folded away until opened.
+  await expect(page.locator('[data-guide="project-secret"]')).toBeHidden();
+  await page.locator('[data-guide="project-details"] summary').click();
   const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
   await expect(secret.locator("code")).toHaveText(/^[0-9a-f]{64}$/);
   await expect(page.locator('[data-guide="log-status"]')).toContainText(
@@ -77,6 +85,7 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   await expectNoViolations(page);
 
   await page.getByRole("tab", { name: "Overview" }).click();
+  await page.locator('[data-guide="project-details"] summary').click();
   await expect(page.locator('[data-guide="project-secret"]')).toBeVisible();
   await expectNoViolations(page);
   // In-app navigation: a reload would ask an untrusted browser to unlock again.

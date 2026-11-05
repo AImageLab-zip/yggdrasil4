@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Badge, type BadgeTone } from "@yggdrasil/ui";
-import { LifeBuoy, LockKeyhole, LockKeyholeOpen, MapPin } from "lucide-react";
+import { LockKeyhole, LockKeyholeOpen, MapPin } from "lucide-react";
 import {
   defineMessage,
   defineMessages,
@@ -43,7 +43,6 @@ export const roleMessages = defineMessages({
 });
 
 const messages = defineMessages({
-  recovery: { id: "projects.recoveryBadge", defaultMessage: "Recovery: re-share only" },
   allSites: { id: "projects.allSites", defaultMessage: "All sites" },
   endToEnd: { id: "projects.endToEnd", defaultMessage: "End-to-end encrypted" },
   open: { id: "projects.open", defaultMessage: "Not end-to-end encrypted — public data" },
@@ -102,8 +101,8 @@ export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "op
 }
 
 /**
- * Status, the user's role and site, whether it is end-to-end encrypted, the recovery badge every project shows, and its processors
- * with full-project access (spec §8). A demo project says so; its visitors see the status, their
+ * Status, the user's role and site, whether it is end-to-end encrypted, and its processors with
+ * full-project access (spec §8). A demo project says so; its visitors see the status, their
  * role and the encryption only (spec §9).
  */
 export function ProjectBadges({ project }: { project: Project }) {
@@ -140,10 +139,6 @@ export function ProjectBadges({ project }: { project: Project }) {
       )}
       <DemoBadge project={project} />
       <EncryptionBadge project={project} />
-      <Badge data-guide="project-recovery">
-        <LifeBuoy aria-hidden />
-        <FormattedMessage {...messages.recovery} />
-      </Badge>
       {membership && <FullAccessBadges project={project} />}
     </div>
   );

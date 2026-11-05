@@ -43,6 +43,9 @@ function extract(): Record<string, string> {
       "src/**/*.test.{ts,tsx}",
       "--ignore",
       "src/**/*.d.ts",
+      // A catalog plugin, not built in: it carries its own catalogs (plugins/dental/src/i18n.ts).
+      "--ignore",
+      "../../plugins/dental/**",
       "--format",
       "simple",
       "--throws",
