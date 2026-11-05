@@ -2,7 +2,7 @@
  * Reads a decrypted NIfTI or NRRD file off the main thread (`volumeFile.ts`). The plaintext
  * arrives and the voxels leave as transferred buffers, never copied by structured clone.
  */
-import { readVolumeFile, type VolumeData, VolumeFileError } from "./volumeFile.ts";
+import { readVolumeFile, type VolumeData, VolumeFileError, valueRange } from "./volumeFile.ts";
 
 export interface VolumeRequest {
   readonly bytes: ArrayBuffer;
@@ -21,12 +21,7 @@ self.onmessage = async ({ data }: MessageEvent<VolumeRequest>) => {
     const volume = await readVolumeFile(new Uint8Array(data.bytes), data.format, {
       volume: data.volume,
     });
-    let [min, max] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-    for (const value of volume.scalars) {
-      if (value < min) min = value;
-      if (value > max) max = value;
-    }
-    reply = { ok: true, volume, range: [min, max] };
+    reply = { ok: true, volume, range: valueRange(volume.scalars) };
   } catch (error) {
     reply = {
       ok: false,
