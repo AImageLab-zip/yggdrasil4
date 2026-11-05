@@ -1590,6 +1590,8 @@
   "labels.moveDown": "Move {name} down",
   "labels.moveUp": "Move {name} up",
   "labels.name": "Name",
+  "labels.needed": "Needed for done",
+  "labels.neededHelp": "A mask is done once each needed label has at least one voxel; with none needed, once saved, even empty. Automatic submission submits it then.",
   "labels.none": "No label matches.",
   "labels.pick": "Pick a label",
   "labels.remove": "Remove {name}",

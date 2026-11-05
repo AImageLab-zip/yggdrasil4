@@ -65,11 +65,18 @@ export function Select<T extends object>({
   );
 }
 
-export interface SelectItemProps<T> extends ListBoxItemProps<T>, GuideProps {}
+export interface SelectItemProps<T> extends ListBoxItemProps<T>, GuideProps {
+  /**
+   * Leaves out the tick on the selected item, for items that show marks of their own (a done
+   * tick): the selected item is set in medium weight instead.
+   */
+  hideCheck?: boolean;
+}
 
 export function SelectItem<T extends object>({
   className,
   children,
+  hideCheck = false,
   ...props
 }: SelectItemProps<T>) {
   return (
@@ -79,13 +86,16 @@ export function SelectItem<T extends object>({
       {...props}
       className={withClassName(
         className,
-        "flex h-control items-center gap-2 rounded-control px-control-x text-sm text-fg outline-none cursor-default data-focused:bg-subtle data-disabled:opacity-50",
+        cn(
+          "flex h-control items-center gap-2 rounded-control px-control-x text-sm text-fg outline-none cursor-default data-focused:bg-subtle data-disabled:opacity-50",
+          hideCheck && "data-selected:font-medium",
+        ),
       )}
     >
       {composeRenderProps(children, (children, { isSelected }) => (
         <>
           <span className="flex-1 truncate">{children}</span>
-          {isSelected && <Check aria-hidden className="size-4 text-ash-600" />}
+          {isSelected && !hideCheck && <Check aria-hidden className="size-4 text-ash-600" />}
         </>
       ))}
     </ListBoxItem>

@@ -1,0 +1,8 @@
+{
+  "labels": [
+    { "id": "core", "name": "Necrotic core", "color": "#E5484D" },
+    { "id": "edema", "name": "Edema", "color": "#0091FF" },
+    { "id": "enhancing", "name": "Enhancing tumour", "color": "#FFB224" }
+  ],
+  "requiredLabels": ["core", "edema"]
+}

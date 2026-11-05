@@ -221,6 +221,32 @@ describe("Select", () => {
     expect(screen.getAllByRole("option")).toHaveLength(2);
     await expectNoAxeViolations();
   });
+
+  test("shows the selection tick unless the items hide it", async () => {
+    render(
+      <>
+        <Select label="Modality" defaultSelectedKey="ct">
+          <SelectItem id="ct">CT</SelectItem>
+          <SelectItem id="mr">MR</SelectItem>
+        </Select>
+        <Select label="Task" defaultSelectedKey="mask">
+          <SelectItem id="mask" hideCheck>
+            Mask
+          </SelectItem>
+          <SelectItem id="box" hideCheck>
+            Box
+          </SelectItem>
+        </Select>
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Modality/ }));
+    expect(screen.getByRole("option", { name: "CT" }).querySelector("svg")).not.toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: /Task/ }));
+    const selected = screen.getByRole("option", { name: "Mask" });
+    expect(selected.getAttribute("aria-selected")).toBe("true");
+    expect(selected.querySelector("svg")).toBeNull();
+  });
 });
 
 describe("Tabs", () => {

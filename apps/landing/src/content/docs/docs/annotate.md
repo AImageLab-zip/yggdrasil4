@@ -57,6 +57,7 @@ Segmentation tasks are painted with a brush:
 - **Modes**, in the toolbar's Paint section: Paint, Threshold (paint only within an intensity range), Erase, and Grow (fill the region within the range from the point you press), and the lasso, rectangle and circle fills. `[` and `]` change the brush diameter, in millimetres. With **Other views follow each stroke** on, the other planes move to each stroke, so you see it in all of them.
 - **Volumes** (CT, MR, NIfTI, NRRD): paint on any plane. **Interpolate slices** (the toolbar's last Paint tool, **I**) fills the slices between two slices you painted.
 - **Single images** (photographs, radiographs, one DICOM image): a task at the image level gives **each image its own mask**, painted on the stack viewer. On an image with no pixel spacing the brush diameter is in pixels. Interpolation does not apply.
+- **Done:** a mask is done, ticked in the task list and submitted, once each label the task needs has some paint: by default every label, or those the project marks as needed. Erasing all of a needed label makes it a draft again. A shape task is done once each of its labels has a shape.
 - **Display:** "Show my mask" (the eye) and the mask opacity are in the task panel.
 - **Touch and stylus:** one finger or a pen draws and paints; two fingers zoom and pan. A pen's pressure sets the brush diameter.
 
