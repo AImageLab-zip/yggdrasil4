@@ -449,6 +449,31 @@ describe("ViewerSlot", () => {
     expect(screen.getByRole("main").textContent).toContain("mpr viewer");
   });
 
+  test("names the volume layouts, the 3D rendering alone among them", async () => {
+    const volumes: ModalityPlugin = {
+      descriptor: descriptor(["mpr", "mpr-3d", "3d", "plane"]),
+      viewers: { mpr: StackViewer, "mpr-3d": StackViewer, "3d": StackViewer, plane: StackViewer },
+    };
+    renderShell(
+      <Shell>
+        <ViewerSlot
+          plugin={volumes}
+          target={{ kind: "series", id: "s1" }}
+          data={NO_DATA}
+          fallback="none"
+        />
+      </Shell>,
+    );
+    const layouts = screen.getByRole("radiogroup", { name: "Layout" });
+    expect(
+      within(layouts)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("aria-label")),
+    ).toEqual(["Three planes", "Three planes and 3D", "3D", "One plane"]);
+    await userEvent.click(within(layouts).getByRole("radio", { name: "3D" }));
+    expect(screen.getByRole("main").textContent).toContain("3d viewer");
+  });
+
   test("falls back to the first layout, and to the fallback without viewers", () => {
     const single: ModalityPlugin = {
       descriptor: descriptor(["single"]),
