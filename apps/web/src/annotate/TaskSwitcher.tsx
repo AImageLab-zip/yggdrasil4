@@ -130,7 +130,14 @@ export function TaskSwitcher({
       data-guide="task-switcher"
     >
       {pages.map((page) => (
-        <SelectItem key={page.id} id={page.id} textValue={page.name} data-guide="task-page">
+        // One tick per row, the done one: the list leaves out its own selection tick.
+        <SelectItem
+          key={page.id}
+          id={page.id}
+          textValue={page.name}
+          hideCheck
+          data-guide="task-page"
+        >
           <span className="flex min-w-0 flex-1 items-center gap-2">
             <span className="truncate">{page.name}</span>
             {page.required && (
