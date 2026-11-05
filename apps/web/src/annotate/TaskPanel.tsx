@@ -1404,7 +1404,15 @@ export function TaskPanel({
           </ToggleButtonGroup>
         )}
         <ProcessorNamesProvider projectId={project.id}>
-          {annotating ? body : part(mode === "opinions" ? "opinions" : "answers", body)}
+          {/* In place while annotating, else the side bar's: the same node, never remounted, so a
+              section's submission on leaving annotation mode goes on. */}
+          {compact ? (
+            body
+          ) : (
+            <RailPanel id={mode === "opinions" ? "opinions" : "answers"} here={annotating}>
+              {body}
+            </RailPanel>
+          )}
         </ProcessorNamesProvider>
         {history && part("history", history)}
         {manifest &&

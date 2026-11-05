@@ -352,7 +352,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         const frame = image?.frame ? image.frame - 1 : 0;
         const orientation = orientations.get(assetId) ?? 1;
         const transform = transformOf(assetId, frame);
-        if (!customRef.current && isIdentity(transform)) {
+        // A quarter turn (EXIF 5 to 8) swaps the picture's width and height: Cornerstone fits the
+        // picture before it turns it, so a wide viewer would show it overflowing; the viewer fits
+        // the turned picture itself.
+        if (!customRef.current && isIdentity(transform) && orientation <= 4) {
           if (orientation === presented) return;
           presented = orientation;
           viewport.setViewPresentation(exifPresentation(orientation));

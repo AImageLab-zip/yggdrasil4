@@ -6,7 +6,7 @@
  */
 import { IconButton, ToggleButton } from "@yggdrasil/ui";
 import { Eye, type LucideIcon, PenLine, X } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useLayoutEffect, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -43,13 +43,39 @@ export interface RailProps {
 }
 
 /**
- * Renders `children` in the side bar's panel while item `id` is open there; nothing otherwise
- * (and on a phone, where the page shows its panels in the task sheet instead).
+ * Shows `children` in the side bar's panel while item `id` is open there, or where it stands with
+ * `here` (the task panel in annotation mode). They stay mounted meanwhile, in a node of their own
+ * that only moves (as the pop-out's zones do): what they hold goes on across a change of mode or
+ * panel, such as a section's submission on leaving annotation mode.
  */
-export function RailPanel({ id, children }: { id: string; children: ReactNode }) {
+export function RailPanel({
+  id,
+  here = false,
+  children,
+}: {
+  id: string;
+  here?: boolean;
+  children: ReactNode;
+}) {
   const { rail } = useShell();
-  if (rail?.open !== id || !rail.body) return null;
-  return createPortal(children, rail.body);
+  const [node] = useState(() => {
+    const div = document.createElement("div");
+    div.className = "contents";
+    return div;
+  });
+  const [place, setPlace] = useState<HTMLElement | null>(null);
+  const target = here ? place : rail?.open === id ? rail.body : null;
+  useLayoutEffect(() => {
+    if (!target) return;
+    target.append(node);
+    return () => node.remove();
+  }, [target, node]);
+  return (
+    <>
+      <div ref={setPlace} className="contents" />
+      {createPortal(children, node)}
+    </>
+  );
 }
 
 /** The side bar's icons and, beside them, the open item's panel (`body` receives its content). */

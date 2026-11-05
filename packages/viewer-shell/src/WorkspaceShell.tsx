@@ -389,9 +389,10 @@ export function WorkspaceShell({
   const Aside = embedded ? "section" : "aside";
   const annotating = annotate?.active === true;
   const worklistShown = !focusMode && worklistOpen && !annotating;
-  // In annotation mode the task panel takes the worklist's place; outside it, it shows nothing of
-  // its own on a desktop (its parts are the side bar's panels).
-  const tasksShown = annotating && !focusMode && tasksOpen && !tasksAway;
+  // In annotation mode the task panel takes the worklist's place; outside it, its parts are the
+  // side bar's panels. A page without a side bar (the wizard's preview) shows it at the end.
+  const tasksAtStart = annotating;
+  const tasksShown = (annotating || !rail) && !focusMode && tasksOpen && !tasksAway;
   const railShown = !compact && !focusMode && rail !== undefined;
   const annotationTool = (annotating && annotate?.tool) || null;
   const railOpen = railShown && rail?.open ? { open: rail.open, body: railBody } : null;
@@ -452,14 +453,17 @@ export function WorkspaceShell({
         id={tasksId}
         aria-label={intl.formatMessage(messages.tasks)}
         hidden={!tasksShown}
-        className="flex h-full flex-col overflow-y-auto border-e border-line bg-surface"
+        className={cn(
+          "flex h-full flex-col overflow-y-auto border-line bg-surface",
+          tasksAtStart ? "border-e" : "border-s",
+        )}
         data-guide="workspace-task-panel"
       >
         {!tasksAway && <ZoneSlot node={tasksNode} className="contents" />}
       </Aside>
       {tasksShown && (
         <PanelHandle
-          side="start"
+          side={tasksAtStart ? "start" : "end"}
           label={intl.formatMessage(messages.resizeTasks)}
           controls={tasksId}
           bounds={ANNOTATE_WIDTH}
@@ -600,7 +604,8 @@ export function WorkspaceShell({
               )}
             </div>
           )}
-          {!compact && tasksAside}
+          {/* Mounted at the start (hidden outside annotation mode) where there is a side bar. */}
+          {!compact && (tasksAtStart || rail) && tasksAside}
           <Main
             aria-label={intl.formatMessage(messages.viewer)}
             data-theme="dark"
@@ -625,6 +630,7 @@ export function WorkspaceShell({
               <ZoneSlot node={viewerNode} className="contents" />
             )}
           </Main>
+          {!compact && !tasksAtStart && !rail && tasksAside}
           {railShown && rail && (
             <Rail
               {...rail}
