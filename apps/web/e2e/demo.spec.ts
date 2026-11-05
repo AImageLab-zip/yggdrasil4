@@ -8,6 +8,7 @@ import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
   annotate,
+  openPanel,
   operatorSql,
   signInWithOtp,
   uniqueEmail,
@@ -82,6 +83,7 @@ test("a demo account visits a demo project, annotates in memory and asks to join
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
   await expect(page.locator('[data-guide="demo-banner"]')).toBeVisible({ timeout: 30_000 });
+  await openPanel(page, "answers");
   await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-guide="sync-state"]')).toHaveCount(0);
   await annotate(page);
@@ -237,7 +239,7 @@ test("a visitor sees what a demo project publishes, and its own work stays in th
 
   // The published note and the public task's grade, published by the project and not verified
   // against the log, their author not named.
-  await page.locator('[data-guide="task-mode-review"]').click();
+  await openPanel(page, "opinions");
   const items = page.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2, { timeout: 30_000 });
   await expect(page.locator('[data-guide="review-unverifiable"]')).toHaveCount(0);
@@ -262,6 +264,7 @@ test("a visitor sees what a demo project publishes, and its own work stays in th
   // The processor's proposal on the series, readable, published by the project.
   await page.goto(`/projects/${project.id}/workspace?item=${series}`);
   await unlockHere(page);
+  await openPanel(page, "answers");
   const proposal = page.locator('[data-guide="proposal"]');
   await expect(proposal).toBeVisible({ timeout: 30_000 });
   await expect(proposal.locator('[data-guide="annotation-published"]')).toBeVisible();

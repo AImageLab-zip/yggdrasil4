@@ -38,6 +38,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotate,
   expectSynced,
+  openPanel,
   showTask,
   signInWithOtp,
   submitByLeaving,
@@ -353,6 +354,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await expect(page.locator('[data-guide="video-play"]')).toBeDisabled();
     await viewerHook(page, series).setIndex(4);
     await expectFrame(page, 4);
+    await showTask(page, "Instruments");
     await viewer.hover();
     await page.keyboard.press("o");
     await expect(page.getByText("This task annotates some frames only")).toBeVisible();
@@ -627,8 +629,9 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
     await expectNoViolations(page);
     // A jump while playing pauses and lands on its frame: the interval's start, then a step. The
-    // player plays outside annotation mode.
-    await page.locator('[data-guide="exit-annotate"]').click();
+    // player plays outside annotation mode, where the interval is in the side bar's Answers.
+    await page.locator('[data-guide="view-mode"]').click();
+    await openPanel(page, "answers");
     // The steps and jumps made while annotating are in the session's process log (spec §12).
     await expect
       .poll(

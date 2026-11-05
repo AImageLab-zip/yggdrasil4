@@ -11,6 +11,7 @@ import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
   annotating,
+  openPanel,
   signInWithOtp,
   submitByLeaving,
   uniqueEmail,
@@ -152,8 +153,8 @@ test("an annotator answers and rates their confidence, never seeing the known an
 test("the admin sees the known answer marked in opinions mode", async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await openItem(browser, project.admin);
-  await page.locator('[data-guide="exit-annotate"]').click();
-  await page.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
+  await page.locator('[data-guide="view-mode"]').click();
+  await openPanel(page, "opinions");
   await expect(page.locator('[data-guide="annotation-known-answer"]')).toHaveCount(1, {
     timeout: 30_000,
   });

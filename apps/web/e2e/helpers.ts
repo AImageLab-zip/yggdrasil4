@@ -438,18 +438,43 @@ export async function annotate(page: Page): Promise<void> {
  */
 export async function showTask(page: Page, name: string): Promise<void> {
   const switcher = page.locator('[data-guide="task-switcher"]');
+  // A single task: nothing to pick.
+  if (await switcher.getByRole("button").isDisabled()) {
+    await expect(switcher.getByRole("button")).toContainText(name);
+    return;
+  }
   await switcher.getByRole("button").click();
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   await page.getByRole("option", { name: new RegExp(`^${escaped}`) }).click();
   await expect(switcher.getByRole("button")).toContainText(name);
+  // The panel gives the keys back to the workspace once the page turns (a typed letter would
+  // pick another task); picking the page already shown keeps the focus, so let it go here.
+  const button = switcher.getByRole("button");
+  await expect(button)
+    .not.toBeFocused({ timeout: 1000 })
+    .catch(() => button.blur());
 }
 
-/** Unfolds the task panel's shape lists that fold (more than five shapes, spec §12). */
-export async function openShapeLists(page: Page): Promise<void> {
-  const folded = page.locator('[data-guide="shape-list-toggle"][aria-expanded="false"]');
-  for (const toggle of await folded.all()) {
-    if (await toggle.isVisible()) await toggle.click();
-  }
+/**
+ * Opens the workspace side bar's panel `id` (spec §12): `info`, `answers`, `opinions`,
+ * `guidelines` or `history`. Returns the panel.
+ */
+export async function openPanel(page: Page, id: string): Promise<Locator> {
+  const button = page.locator(`[data-guide="rail-${id}"]`);
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  const panel = page.locator(`[data-guide="rail-panel"][data-panel="${id}"]`);
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/**
+ * Where the open item's tasks show: the task panel in annotation mode, else the side bar's
+ * Answers, opened (spec §12).
+ */
+export async function showAnswers(page: Page): Promise<void> {
+  const shell = page.locator('[data-guide="workspace"]');
+  await expect(shell).toBeVisible({ timeout: 30_000 });
+  if ((await shell.getAttribute("data-annotating")) === null) await openPanel(page, "answers");
 }
 
 /** A workspace path in annotation mode: `path` with `mode=annotate` added to its query. */
@@ -472,7 +497,7 @@ export async function expectSynced(page: Page, timeout = 30_000): Promise<void> 
  * everything is on the server, then annotates again unless `stay` says to remain in view mode.
  */
 export async function submitByLeaving(page: Page, { stay = false } = {}): Promise<void> {
-  await page.locator('[data-guide="exit-annotate"]').click();
+  await page.locator('[data-guide="view-mode"]').click();
   await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
   await expectSynced(page);
   if (!stay) await annotate(page);

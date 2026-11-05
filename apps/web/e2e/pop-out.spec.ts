@@ -68,8 +68,8 @@ test("the task panel and tools pop out, autosave there, and come back", async ({
   await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
-  await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   await annotate(page);
+  await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   await field(page).fill("typed on the page");
 
   const pip = await popOut(page);

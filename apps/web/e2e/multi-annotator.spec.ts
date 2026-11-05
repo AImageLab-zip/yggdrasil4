@@ -21,6 +21,7 @@ import { Account, FreshProject } from "./fresh.ts";
 import {
   annotating,
   expectSynced,
+  openPanel,
   signInWithOtp,
   submitByLeaving,
   uniqueEmail,
@@ -134,8 +135,8 @@ test("two readers answer independently, then see each other's opinions", async (
 
   // Opinions mode lists both, read-only, each with its reader's colour.
   // Opinions mode is outside annotation mode.
-  await two.locator('[data-guide="exit-annotate"]').click();
-  await two.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
+  await two.locator('[data-guide="view-mode"]').click();
+  await openPanel(two, "opinions");
   const items = two.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2, { timeout: 30_000 });
   await expect(items.locator('[data-guide="review-reader-colour"]')).toHaveCount(2);
@@ -147,8 +148,8 @@ test("a third member sees both opinions and records their consensus", async ({ b
   test.setTimeout(120_000);
   const page = await openItem(browser, project.admin);
   // Opinions mode is outside annotation mode.
-  await page.locator('[data-guide="exit-annotate"]').click();
-  await page.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
+  await page.locator('[data-guide="view-mode"]').click();
+  await openPanel(page, "opinions");
   await expect(page.locator('[data-guide="review-item"]')).toHaveCount(2, { timeout: 30_000 });
   const card = page.locator('[data-guide="consensus"][data-task="grade"]');
   await expect(card.locator('[data-guide="consensus-none"]')).toBeVisible();

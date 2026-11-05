@@ -12,6 +12,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotate,
   expectSynced,
+  openPanel,
   showTask,
   signInWithOtp,
   unlockHere,
@@ -63,8 +64,8 @@ async function session(page: Page, project: FreshProject, text: string): Promise
   await field(page).fill(text);
   await expect.poll(() => note(project), { timeout: 30_000 }).toBe(text);
   await expectSynced(page);
-  await page.locator('[data-guide="exit-annotate"]').click();
-  await expect(page.locator('[data-guide="annotate-mode"]')).toBeVisible();
+  await page.locator('[data-guide="view-mode"]').click();
+  await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
 }
 
 test("history: delete a session, restore an earlier one", async ({ page }) => {
@@ -79,7 +80,9 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
+  await openPanel(page, "answers");
   await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
+  await openPanel(page, "history");
   await expect(page.locator('[data-guide="history-empty"]')).toBeVisible();
 
   await session(page, project, "first");
@@ -103,16 +106,19 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await expect(newest.locator('[data-guide="history-discarded"]')).toBeVisible({
     timeout: 30_000,
   });
+  await openPanel(page, "answers");
   await expect(answer(page)).toHaveText("first");
   await expect.poll(() => note(project), { timeout: 30_000 }).toBe("first");
+  await openPanel(page, "history");
 
   // Another session, then the first one's state restored.
   await session(page, project, "third");
   await expect(sessions(page)).toHaveCount(3, { timeout: 30_000 });
   const first = sessions(page).last();
   await first.locator('[data-guide="history-restore"]').click();
-  await expect(answer(page)).toHaveText("first", { timeout: 30_000 });
   await expect.poll(() => note(project), { timeout: 30_000 }).toBe("first");
+  await openPanel(page, "answers");
+  await expect(answer(page)).toHaveText("first", { timeout: 30_000 });
   // The restored note is the reader's again: annotating changes it on top.
   await session(page, project, "fourth");
   await expect(answer(page)).toHaveText("fourth");
@@ -203,8 +209,8 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   };
   const leave = async () => {
     await expectSynced(page);
-    await page.locator('[data-guide="exit-annotate"]').click();
-    await expect(page.locator('[data-guide="annotate-mode"]')).toBeVisible();
+    await page.locator('[data-guide="view-mode"]').click();
+    await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
   };
   const first: [number, number] = [10, 10];
   const second: [number, number] = [40, 20];
@@ -212,6 +218,7 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   // The first session paints a mask and draws a line.
   await annotate(page);
   await paint(first);
+  await showTask(page, "Line");
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("d");
   for (const pixel of [
@@ -228,19 +235,26 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   await annotate(page);
   await paint(second);
   await showTask(page, "Line");
-  await page.locator('[data-guide="task-line"] [data-guide="shape-delete"]').click();
+  await page.locator('[data-guide="task-line"] [data-guide="shape-clear"]').click();
+  await page.locator('[data-guide="shape-clear-confirm"]').click();
   await expect(lines(page)).toHaveCount(0);
   await leave();
+  await openPanel(page, "history");
   await expect(sessions(page)).toHaveCount(2, { timeout: 30_000 });
   await expect(lines(page)).toHaveCount(0);
-  expect(await painted(second)).toBe(true);
 
+  // The panels moved the viewer's edges while the image kept its zoom and centre: fitted again
+  // (Reset), so the strokes are on screen.
+  await page.locator('[data-guide="workspace-viewer"]').hover();
+  await page.keyboard.press("r");
+  await expect.poll(() => painted(second)).toBe(true);
   // The first session's preview: its mask without the later stroke, and its line.
   const older = sessions(page).nth(1);
   await older.locator('[data-guide="history-preview"]').click();
   await expect(older.locator('[data-guide="history-preview"]')).toHaveText("Hide preview");
   await expect.poll(() => painted(second)).toBe(false);
-  expect(await painted(first)).toBe(true);
+  // The previewed mask is read from the server: it shows once read.
+  await expect.poll(() => painted(first), { timeout: 15_000 }).toBe(true);
   await expect(lines(page)).toHaveCount(1);
   await older.locator('[data-guide="history-preview"]').click();
   await expect.poll(() => painted(second)).toBe(true);

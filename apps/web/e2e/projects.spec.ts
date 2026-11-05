@@ -5,6 +5,7 @@ import { expectNoViolations } from "./axe.ts";
 import {
   annotate,
   expectSynced,
+  openPanel,
   operatorSql,
   setUpKeys,
   showTask,
@@ -364,7 +365,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(worklistRow(page, "SEED-002")).toContainText("Bologna");
   await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("3 patients");
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveCount(0);
-  await expect(page.locator('[data-guide="workspace-progress"]')).toBeVisible();
+  await expect(page.locator('[data-guide="rail"]')).toBeVisible();
   // The viewer canvas is dark whatever the app theme.
   await expect(page.locator('[data-guide="workspace-viewer"]')).toHaveAttribute(
     "data-theme",
@@ -390,6 +391,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await worklistRow(page, "Synthetic CT phantom").click();
   await expect(page).toHaveURL(/\/workspace\?item=/);
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SEED-001");
+  await openPanel(page, "info");
   await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
   await expect(page.locator('[data-guide="undo"]')).toBeDisabled();
   await expect(page.locator('[data-guide="redo"]')).toBeDisabled();
@@ -483,7 +485,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await page.keyboard.press("f");
   await expect(page.locator('[data-guide="workspace-top-bar"]')).toBeHidden();
   await expect(page.locator('[data-guide="workspace-worklist"]')).toBeHidden();
-  await expect(page.locator('[data-guide="workspace-task-panel"]')).toBeHidden();
+  await expect(page.locator('[data-guide="rail"]')).toBeHidden();
   await expect(page.locator('[data-guide="tool-palette"]')).toBeVisible();
   await expectNoViolations(page);
   await page.keyboard.press("f");
@@ -656,6 +658,7 @@ async function openCtSeries(page: Page): Promise<void> {
     .getByRole("button")
     .click();
   await worklistRow(page, "Synthetic CT phantom").click();
+  await openPanel(page, "info");
   await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
 }
 
@@ -671,7 +674,8 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   const panel = page.locator('[data-guide="workspace-task-panel"]');
   // The queue opens the first target lacking her answer to a required task: the CT series.
   await page.locator('[data-guide="next-item"]').click();
-  await expect(panel.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
+  await openPanel(page, "info");
+  await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
   await annotate(page);
 
   const finding = panel.locator('[data-guide="task-finding"]');
@@ -748,11 +752,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   const bruno = await admin.newPage();
   await signInSeeded(bruno, BRUNO);
   await openCtSeries(bruno);
-  const brunoPanel = bruno.locator('[data-guide="workspace-task-panel"]');
-  await brunoPanel
-    .locator('[data-guide="task-mode"]')
-    .getByRole("radio", { name: "Opinions" })
-    .click();
+  const brunoPanel = await openPanel(bruno, "opinions");
   const items = brunoPanel.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2);
   const findingItem = items.filter({ hasText: "Finding" });
@@ -806,6 +806,9 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await openCtSeries(page);
   await annotate(page);
   const mpr = page.locator('[data-guide="volume-viewer"]');
+  // Loaded in annotation mode's layout, as the reload below loads it: the same fitted view.
+  await page.reload();
+  await unlockAgain(page, ADA);
   await expect(mpr).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
   const ct = volumeHook(page, await seriesId(page));
   const panel = page.locator('[data-guide="workspace-task-panel"]');
@@ -829,9 +832,11 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   const point = byTask(axial.shapes, "landmarks");
   expect(point.selector).toMatchObject({ space: "patient-LPS", frameOfReference: "series" });
   expectNear(point.selector.geometry.coordinates as number[], at(20, -15), 1.5);
-  await expect(landmarks.locator('[data-guide="shape-item"]')).toHaveCount(1);
+  await expect(landmarks.locator('[data-guide="shape-count"]')).toContainText("1 shape");
 
-  // A box: O arms the box tool; a drag draws it, flat on the axial slice.
+  // A box: O arms the box tool of the box task; a drag draws it, flat on the axial slice.
+  await showTask(page, "Lesion extent");
+  await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("o");
   await expect(boxes.getByRole("radio", { name: "Lesion" })).toBeChecked();
   const [x0, y0] = await client(at(-30, -30));
@@ -873,13 +878,13 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
     .poll(async () => byTask((await drawnShapes(page, "axial")).shapes, "landmarks").selector)
     .toEqual(point.selector);
 
-  // Deleting from the panel (Delete on the selected shape), and undoing that.
-  await showTask(page, "Lesion extent");
-  await boxes.locator('[data-guide="shape-select"]').click();
+  // Deleting the shape selected in the viewer (Delete), and undoing that.
+  await page.mouse.click(x0, (y0 + y1) / 2);
+  await expect(boxes.locator('[data-guide="shape-item"][data-selected]')).toHaveCount(1);
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("Delete");
   await shapesOn(page, "axial", 1);
-  await expect(boxes.locator('[data-guide="shape-item"]')).toHaveCount(0);
+  await expect(boxes.locator('[data-guide="shape-count"]')).toHaveCount(0);
   await page.keyboard.press("Control+z");
   axial = await shapesOn(page, "axial", 2);
   expect(byTask(axial.shapes, "lesion-box").selector.geometry).toEqual(box);
@@ -927,6 +932,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   await annotate(page);
   const photo = viewerHook(page, await seriesId(page));
   const outline = panel.locator('[data-guide="task-lesion-outline"]');
+  await showTask(page, "Lesion outline");
   await expect(outline).toBeVisible();
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("g");

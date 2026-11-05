@@ -19,6 +19,7 @@ import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
 import {
   expectSynced,
+  showAnswers,
   signInWithOtp,
   submitByLeaving,
   unlockHere,
@@ -201,7 +202,7 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
     // The member's own mask, a copy of the proposal, submitted on leaving annotation mode.
     await proposal.locator('[data-guide="labelmap-proposal-edit"]').click();
-    await expect(page.locator('[data-guide="labelmap-mask-segments"]')).toBeVisible({
+    await expect(page.locator('[data-guide="labelmap-painted"]')).toBeVisible({
       timeout: 30_000,
     });
     await expectSynced(page);
@@ -223,6 +224,7 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     expect(job?.status).toBe("succeeded");
     await page.reload();
     await unlockHere(page);
+    await showAnswers(page);
     const proposal = page.locator('[data-guide="task-burden"] [data-guide="proposal"]');
     await expect(proposal).toContainText("Segmentation burden 1.0.0", { timeout: 30_000 });
     await page

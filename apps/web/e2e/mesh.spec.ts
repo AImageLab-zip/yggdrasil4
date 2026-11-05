@@ -22,6 +22,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotating,
   expectSynced,
+  showTask,
   signInWithOtp,
   unlockHere,
   unlockWithDeviceKey,
@@ -256,6 +257,7 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
   await expectNoViolations(page);
 
   await test.step("two landmarks, placed on the surface where clicked", async () => {
+    await showTask(page, "Landmarks");
     await canvas(page).hover();
     await page.keyboard.press("p");
     for (const point of [FRONT, UPPER]) {
@@ -279,6 +281,7 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
   });
 
   await test.step("a region painted, extended and erased with the brush", async () => {
+    await showTask(page, "Regions");
     await canvas(page).hover();
     await page.keyboard.press("m");
     await expect(page.locator('[data-guide="mesh-brush"]')).toBeVisible();
@@ -328,6 +331,7 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
   await test.step("after a reload every shape is back; a click selects a landmark", async () => {
     await openSeries(page);
     await expect(canvas(page)).toHaveAttribute("data-shapes", "3");
+    await showTask(page, "Landmarks");
     const [x, y] = await clientPoint(page, UPPER);
     await page.mouse.click(x, y);
     await expect(page.locator('[data-guide="mesh-shape"][data-selected]')).toHaveAttribute(

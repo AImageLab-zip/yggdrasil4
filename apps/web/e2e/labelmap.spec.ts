@@ -22,6 +22,8 @@ import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   expectSynced,
+  openPanel,
+  showAnswers,
   showTask,
   signInWithOtp,
   submitByLeaving,
@@ -349,7 +351,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
         return mine.length >= 2 && mine.every(({ row }) => row.status === "submitted");
       })
       .toBe(true);
-    await page.locator('[data-guide="task-mode"]').getByRole("radio", { name: "Opinions" }).click();
+    await openPanel(page, "opinions");
     const review = page
       .locator('[data-guide="review-item"]')
       .filter({ hasText: "Threshold 1.0.0" });
@@ -392,6 +394,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     );
     await page.reload();
     await unlockAgain(page, project);
+    await showAnswers(page);
     await axialThroughCentre(page, seriesId);
     const item = tumour.locator('[data-guide="proposal"]');
     await item.locator('[data-guide="labelmap-proposal-show"]').click();

@@ -302,7 +302,7 @@ test("a processor's 3D box shows on each slice it spans while annotating, and is
   await expect(inView(page, "axial")).toHaveCount(1);
   await expect(inView(page, "axial", proposed)).toHaveCount(0);
   await expect(task.locator('[data-guide="proposal-taken"]')).toBeVisible();
-  await expect(task.locator('[data-guide="shape-item"]')).toHaveCount(1);
+  await expect(task.locator('[data-guide="shape-count"]')).toContainText("1 shape");
   expect(errors).toEqual([]);
 });
 

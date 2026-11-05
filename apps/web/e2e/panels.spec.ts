@@ -12,7 +12,7 @@ import {
   orientationPng,
 } from "../../../scripts/seed/synthetic.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { openPanel, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook } from "./viewer.ts";
 
 const MANIFEST = JSON.stringify({
@@ -156,20 +156,22 @@ test("panels resize, close giving the viewer their space, and never stretch the 
   await unlockWithDeviceKey(page, project.admin.device);
   const viewer = page.locator('[data-guide="workspace-viewer"]');
   const worklistEdge = page.getByRole("separator", { name: "Worklist width" });
-  const tasksEdge = page.getByRole("separator", { name: "Task panel width" });
+  // The side bar's panel, beside the viewer at the end.
+  const tasksEdge = page.getByRole("separator", { name: "Panel width" });
 
   await test.step("a picture: closing a panel gives its width to the viewer", async () => {
     await open(page, photo, "stack-viewer");
+    await openPanel(page, "info");
     await notStretched(page);
     const before = await widthOf(viewer);
-    const tasks = await widthOf(page.locator('[data-guide="task-panel-place"]'));
+    const tasks = await widthOf(page.locator('[data-guide="rail-panel-place"]'));
     const worklist = await widthOf(page.locator('[data-guide="worklist-place"]'));
     const shown = await placement(page);
     // The 64 × 32 picture is on screen, twice as wide as it is tall.
     expect(shown.size[0]).toBeGreaterThan(64);
     expect(shown.size[0] / shown.size[1]).toBeCloseTo(2, 1);
-    await page.getByRole("button", { name: "Hide the task panel" }).click();
-    await expect(page.locator('[data-guide="workspace-task-panel"]')).toBeHidden();
+    await page.getByRole("button", { name: "Close the panel" }).click();
+    await expect(page.locator('[data-guide="rail-panel"]')).toHaveCount(0);
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before + tasks, 0);
     await notStretched(page);
     // Same zoom, same centre: neither stretched nor fitted again.
@@ -178,7 +180,7 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before + tasks + worklist, 0);
     await notStretched(page);
     await placedAs(page, shown);
-    await page.getByRole("button", { name: "Show the task panel" }).click();
+    await openPanel(page, "info");
     await page.getByRole("button", { name: "Show the worklist" }).click();
     await expect.poll(() => widthOf(viewer)).toBeCloseTo(before, 0);
     await notStretched(page);
@@ -197,6 +199,7 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     // The widths are this browser's: a reload keeps them.
     await page.reload();
     await unlockHere(page);
+    await openPanel(page, "info");
     await expect(worklistEdge).toHaveAttribute("aria-valuenow", "408");
     await expect(tasksEdge).toHaveAttribute("aria-valuenow", "256");
   });
@@ -220,7 +223,9 @@ test("panels resize, close giving the viewer their space, and never stretch the 
     await notStretched(page);
     await drag(page, worklistEdge, -150);
     await notStretched(page);
-    await page.getByRole("button", { name: "Hide the task panel" }).click();
+    await openPanel(page, "info");
+    await notStretched(page);
+    await page.getByRole("button", { name: "Close the panel" }).click();
     await page.keyboard.press("f");
     await notStretched(page);
     await page.keyboard.press("f");

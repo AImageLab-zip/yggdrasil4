@@ -15,6 +15,8 @@ import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
   annotating,
+  openPanel,
+  showAnswers,
   signInWithOtp,
   submitByLeaving,
   uniqueEmail,
@@ -113,6 +115,7 @@ async function openItem(browser: Browser, account: Account, annotate = true): Pr
   const path = `/projects/${project.id}/workspace?item=${patientId}`;
   await page.goto(annotate ? annotating(path) : path);
   await unlockHere(page);
+  await showAnswers(page);
   await expect(grade(page)).toBeVisible({ timeout: 30_000 });
   return page;
 }
@@ -180,7 +183,7 @@ test("the reader corrects nothing; the admin sees the correction among the opini
   await one.context().close();
 
   const admin = await openItem(browser, project.admin, false);
-  await admin.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
+  await openPanel(admin, "opinions");
   const items = admin.locator('[data-guide="review-item"]');
   await expect(items).toHaveCount(2, { timeout: 30_000 });
   await expect(items.locator('[data-guide="annotation-correction"]')).toHaveCount(1);

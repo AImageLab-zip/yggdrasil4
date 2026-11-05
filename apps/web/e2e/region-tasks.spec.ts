@@ -17,7 +17,8 @@ import {
   annotate,
   annotating,
   expectSynced,
-  openShapeLists,
+  openPanel,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   unlockWithDeviceKey,
@@ -114,6 +115,10 @@ const place = (): Place => ({
   path: annotating(`/projects/${project.id}/workspace?item=${seriesId}`),
   ready: async (page) => {
     await volumeLoaded(page);
+    // In annotation mode one task at a time, the boxes'; else the side bar's answers.
+    if ((await page.locator('[data-guide="workspace"]').getAttribute("data-annotating")) !== null)
+      await showTask(page, "Extent");
+    else await openPanel(page, "answers");
     await expect(page.locator('[data-guide="task-extent"]')).toBeVisible({ timeout: 30_000 });
   },
 });
@@ -136,6 +141,34 @@ const pick = (page: Page, name: string) =>
     .getByText(name, { exact: true })
     .click();
 
+/**
+ * Selects box `id` in the viewer, as a reader does (the panel lists only the selected shape):
+ * a click inside it, off its handles, with no tool armed.
+ */
+async function selectBox(page: Page, id: string): Promise<void> {
+  const armed = page.locator('[data-guide^="palette-tool-"][aria-pressed="true"]');
+  if ((await armed.count()) > 0) await armed.first().click();
+  const [, , z] = await volumeHook(page, seriesId).focalPoint("axial");
+  if (Math.abs(z) >= 0.05) await axialThroughCentre(page, seriesId);
+  const box = page
+    .locator(
+      `[data-guide="shape-overlay"][data-view="axial"] [data-guide="shape"][data-key$="${id}"]`,
+    )
+    .first();
+  const [cx = 0, cy = 0] = ((await box.getAttribute("data-centre")) ?? "").split(",").map(Number);
+  const [corner = "0,0"] = ((await box.getAttribute("data-points")) ?? "").split(" ");
+  const [hx = 0, hy = 0] = corner.split(",").map(Number);
+  const origin = await page
+    .locator('[data-guide="shape-overlay"][data-view="axial"]')
+    .first()
+    .boundingBox();
+  await page.mouse.click(
+    (origin?.x ?? 0) + cx * 0.6 + hx * 0.4,
+    (origin?.y ?? 0) + cy * 0.6 + hy * 0.4,
+  );
+  await expect(shapeItem(page, id)).toHaveAttribute("data-selected", "true");
+}
+
 /** Draws box `n` on the axial slice z = 0, apart from the others; returns its annotation ID. */
 async function drawBox(page: Page, n: number): Promise<string> {
   const x = -70 + 14 * n;
@@ -146,6 +179,7 @@ async function drawBox(page: Page, n: number): Promise<string> {
   // A crosshair click on the plane already through the centre may nudge it a slice away.
   const [, , z] = await volumeHook(page, seriesId).focalPoint("axial");
   if (Math.abs(z) >= 0.05) await axialThroughCentre(page, seriesId);
+  await showTask(page, "Extent");
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("o");
   for (const corner of corners) {
@@ -173,8 +207,7 @@ async function answers(): Promise<Record<string, string | undefined>> {
 
 /** Box `id` is back with its answer, which reaches the server on that box. */
 async function isBack(page: Page, id: string, choice: string): Promise<void> {
-  await openShapeLists(page);
-  await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
+  await selectBox(page, id);
   await expect(kind(shapeItem(page, id), choice)).toBeChecked();
   await saved(page);
   await expect.poll(async () => (await answers())[id], { timeout: 30_000 }).toBe("cyst");
@@ -246,10 +279,9 @@ test("Submit names a required region task left unanswered; deleting the box dele
     page.locator(`[data-guide="shape"][data-key$="${id}"][data-pending]`).first(),
   ).toBeAttached();
 
-  await openShapeLists(page);
-  await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   // Leaving annotation mode submits (explicit submission): refused, and the section says why.
-  await page.locator('[data-guide="exit-annotate"]').click();
+  await page.locator('[data-guide="view-mode"]').click();
+  await openPanel(page, "answers");
   await expect(series(page).locator('[data-guide="submit-error"]')).toHaveText(
     /^Answer Kind for Lesion \d+ first\.$/,
   );
@@ -319,8 +351,7 @@ test("a processor's answer on a box shows under it; Use this answer adopts it", 
 
   await page.reload();
   await unlockInPlace(page, place());
-  await openShapeLists(page);
-  await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
+  await selectBox(page, id);
   const item = shapeItem(page, id).locator('[data-guide="region-tasks"] [data-guide="proposal"]');
   await expect(item).toContainText("Classifier 1.0.0", { timeout: 30_000 });
   await expect(kind(shapeItem(page, id), "Solid")).not.toBeChecked();
@@ -359,9 +390,9 @@ test("opinions mode lists each box's region answers under it, read-only", async 
     );
   const opinionsMode = async (page: Page) => {
     // Opinions mode is outside annotation mode.
-    const exit = page.locator('[data-guide="exit-annotate"]');
+    const exit = page.locator('[data-guide="view-mode"]');
     if (await exit.isVisible()) await exit.click();
-    await page.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
+    await openPanel(page, "opinions");
     await expect(region(page, good)).toBeVisible({ timeout: 30_000 });
   };
   await opinionsMode(page);
@@ -411,16 +442,13 @@ test("Next item offers a series while a box there lacks its required region answ
   await expect(page).toHaveURL(new RegExp(`item=${seriesId}`));
   await place().ready(page);
   await expect(page.locator('[data-guide="queue-empty"]')).toHaveCount(0);
-  await expect(shapeItem(page, id)).toHaveAttribute("data-pending", "true");
   // A box lacking the answer is selected: its region task is on screen. Earlier tests
   // may have left others lacking it too.
   await expect(
     page.locator('[data-guide="shape-item"][data-pending="true"][data-selected="true"]'),
   ).toHaveCount(1);
-  if ((await shapeItem(page, id).getAttribute("data-selected")) !== "true") {
-    await openShapeLists(page);
-    await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
-  }
+  if ((await shapeItem(page, id).count()) === 0) await selectBox(page, id);
+  await expect(shapeItem(page, id)).toHaveAttribute("data-pending", "true");
   await expect(shapeItem(page, id)).toHaveAttribute("data-selected", "true");
   await pick(page, "Cyst");
   await saved(page);

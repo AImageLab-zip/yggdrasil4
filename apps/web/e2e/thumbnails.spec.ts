@@ -5,7 +5,7 @@
  *   asset of role `thumbnail` filed under the series), which the worklist draws beside it;
  * - an admin adds an example image to an option's guideline in the setup wizard (de-identified,
  *   encrypted, stored as the project's asset of role `example`), publishes the manifest, and the
- *   task panel's guideline card shows it; no plaintext became a Blob or URL.
+ *   side bar's Guidelines show it; no plaintext became a Blob or URL.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
@@ -13,7 +13,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { photoPng } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import { openPanel, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { instrumentPlaintext, LOCAL_SERVICES_ARGS, leaks, strictCsp } from "./viewer.ts";
 
 const MANIFEST = JSON.stringify({
@@ -172,7 +172,7 @@ test("uploads make thumbnails, and guideline cards show example images", async (
     );
   });
 
-  await test.step("the task panel's guideline card shows the example", async () => {
+  await test.step("the side bar's guidelines show the example", async () => {
     const published = await project.admin.session.api.GET(
       "/v1/projects/{project_id}/manifests/{version}",
       { params: { path: { project_id: project.id, version: 2 } } },
@@ -188,7 +188,8 @@ test("uploads make thumbnails, and guideline cards show example images", async (
 
     await page.goto(`/projects/${project.id}/workspace?item=${series}`);
     await unlockHere(page);
-    await page.locator('[data-guide="guidelines-toggle"]').first().click();
+    // The side bar's Guidelines.
+    await openPanel(page, "guidelines");
     const shown = page.locator('[data-guide="guideline-benign"] [data-guide="guideline-example"]');
     await expect(shown).toHaveAttribute("data-state", "drawn", { timeout: 30_000 });
     await expect(page.getByRole("img", { name: "Example 1 of Benign" })).toBeVisible();

@@ -149,6 +149,13 @@ async function bodies(): Promise<Map<string, Record<string, unknown>[]>> {
 
 const saved = (page: Page) => expectSynced(page);
 
+/** Shows task `name` (each task's tools come with it), then presses its tool's `key`. */
+async function tool(page: Page, name: string, key: string): Promise<void> {
+  await showTask(page, name);
+  await page.locator('[data-guide="workspace-viewer"]').hover();
+  await page.keyboard.press(key);
+}
+
 test("draw, measure, edit and reload each new shape on a picture", async ({ page }) => {
   test.setTimeout(240_000);
   await openWorkspace(page);
@@ -156,20 +163,22 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   await viewer.hover();
 
   await test.step("a line by two clicks: its length in pixels", async () => {
-    await page.keyboard.press("d");
+    await tool(page, "Line", "d");
     await click(page, [10, 8]);
     await click(page, [40, 8]);
     const m = await measurementsOf(page, "line");
     expect(m.scale).toBe("pixels");
     expect(quantity(m, "length")).toEqual({ value: 30, unit: "px" });
+    // The selected shape (picked in the viewer, no tool armed) shows it in the panel.
+    await page.keyboard.press("Escape");
+    await click(page, [25, 8]);
     await expect(
       page.locator('[data-guide="task-line"] [data-guide="shape-measurement"]'),
     ).toHaveText("30 px");
   });
 
   await test.step("a polyline ended with Enter", async () => {
-    await viewer.hover();
-    await page.keyboard.press("Shift+D");
+    await tool(page, "Polyline", "Shift+D");
     await click(page, [5, 20]);
     await click(page, [15, 20]);
     await click(page, [15, 28]);
@@ -181,8 +190,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("an angle of three clicks", async () => {
-    await viewer.hover();
-    await page.keyboard.press("k");
+    await tool(page, "Angle", "k");
     await click(page, [30, 20]);
     await click(page, [20, 20]);
     await click(page, [20, 10]);
@@ -192,8 +200,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("a Cobb angle of two lines", async () => {
-    await viewer.hover();
-    await page.keyboard.press("Shift+K");
+    await tool(page, "Cobb", "Shift+K");
     await click(page, [40, 15]);
     await click(page, [50, 15]);
     await click(page, [40, 25]);
@@ -202,8 +209,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("a bidirectional measurement by dragging its long axis", async () => {
-    await viewer.hover();
-    await page.keyboard.press("j");
+    await tool(page, "Bidirectional", "j");
     await drag(page, [
       [10, 26],
       [30, 26],
@@ -214,8 +220,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("an ellipse with its area and the values inside", async () => {
-    await viewer.hover();
-    await page.keyboard.press("y");
+    await tool(page, "Ellipse", "y");
     await drag(page, [
       [44, 4],
       [60, 12],
@@ -228,8 +233,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("a freehand outline by dragging", async () => {
-    await viewer.hover();
-    await page.keyboard.press("v");
+    await tool(page, "Freehand", "v");
     await drag(page, [
       [2, 10],
       [8, 10],
@@ -244,8 +248,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("a probe reads the value under it", async () => {
-    await viewer.hover();
-    await page.keyboard.press("u");
+    await tool(page, "Probe", "u");
     await click(page, [32, 16]);
     const value = quantity(await measurementsOf(page, "probe"), "value");
     expect(value?.unit).toBe("1");
@@ -253,8 +256,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
   });
 
   await test.step("an oriented box, turned by a side handle", async () => {
-    await viewer.hover();
-    await page.keyboard.press("Shift+O");
+    await tool(page, "Oriented box", "Shift+O");
     await drag(page, [
       [20, 2],
       [28, 6],
@@ -267,8 +269,7 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
     await page.keyboard.press("Escape");
     // One task at a time: the line's.
     await showTask(page, "Line");
-    const field = page.locator('[data-guide="task-line"]');
-    await field.locator('[data-guide="shape-select"]').click();
+    await click(page, [25, 8]);
     const line = page.locator(
       '[data-guide="shape-overlay"][data-view="stack"] [data-guide="shape"][data-task="line"]',
     );

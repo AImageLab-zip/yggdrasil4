@@ -35,7 +35,13 @@ import { newUid, orientationCt, orientationPhantom } from "../../../scripts/seed
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, INSTITUTION, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInAsSuperadmin, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  showAnswers,
+  signInAsSuperadmin,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -115,6 +121,8 @@ function yggProcessor(args: string[], env: Record<string, string> = {}) {
 async function visit(page: Page, _project: FreshProject, path: string) {
   await page.goto(path);
   await unlockHere(page);
+  // A workspace's tasks: the side bar's Answers outside annotation mode.
+  if (path.includes("/workspace?")) await showAnswers(page);
 }
 
 async function uploadPhantom(page: Page, project: FreshProject, paths: string[]) {

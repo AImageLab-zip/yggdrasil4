@@ -394,7 +394,7 @@ test("an annotator sees their own effort from a real session, and only theirs", 
     await expect(grade).toBeVisible({ timeout: 30_000 });
     await grade.getByText("Low", { exact: true }).click();
     await expectSynced(page);
-    await page.locator('[data-guide="exit-annotate"]').click();
+    await page.locator('[data-guide="view-mode"]').click();
     await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
     // The session's log reaches the server once it ends.
     await expect
