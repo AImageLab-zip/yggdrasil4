@@ -70,20 +70,28 @@ export async function readVolumeFile(
   options: ReadOptions = {},
 ): Promise<VolumeData> {
   if (format === "nifti") {
-    const bytes = isGzip(file)
-      ? await gunzip(
-          file,
-          (head) => niftiExtent(head, options).total + INFLATE_SLACK,
-          540,
-          (head) => {
-            // A volume before the last: the ones after it are never inflated.
-            const { total, needed } = niftiExtent(head, options);
-            return needed < total ? needed : undefined;
-          },
-        )
-      : file;
-    niftiExtent(bytes, options);
-    return readNifti(bytes, options.volume ?? 0);
+    if (!isGzip(file)) {
+      niftiExtent(file, options);
+      return readNifti(file, options.volume ?? 0);
+    }
+    // The header and the voxels of the volume read are inflated into buffers of their own: the
+    // voxels' becomes the scalars' without another copy.
+    const { head, window } = await gunzip(
+      file,
+      (start) => {
+        const { total, needed, headerBytes, at, volumeBytes } = niftiExtent(start, options);
+        return {
+          cap: total + INFLATE_SLACK,
+          // A volume before the last: the ones after it are never inflated.
+          ...(needed < total && { stop: needed }),
+          head: headerBytes,
+          window: Number.isSafeInteger(at) ? { start: at, length: volumeBytes } : undefined,
+        };
+      },
+      540,
+    );
+    niftiExtent(head, options);
+    return readNifti(head, options.volume ?? 0, window);
   }
   if (format === "nrrd") return readNrrd(file, options);
   throw fail("unsupported", `no volume reader for ${format}`);
@@ -274,14 +282,15 @@ const NIFTI_BYTES = new Map([
 ]);
 
 /**
- * The size a NIfTI header declares (voxel offset and every voxel: `total`) and the bytes up to the
- * end of the volume read (`needed`), from its first bytes; with `dimensions`, a header declaring
- * other dimensions fails with `geometry`.
+ * The size a NIfTI header declares (voxel offset and every voxel: `total`), the bytes up to the
+ * end of the volume read (`needed`), the header's size (`headerBytes`, 348 or 540) and where the
+ * volume read starts (`at`, as `readNifti` reads it) and its size, from its first bytes; with
+ * `dimensions`, a header declaring other dimensions fails with `geometry`.
  */
 function niftiExtent(
   head: Uint8Array,
   { dimensions, volume = 0 }: ReadOptions,
-): { total: number; needed: number } {
+): { total: number; needed: number; headerBytes: number; at: number; volumeBytes: number } {
   if (head.length < 348) throw fail("format", "too short for a NIfTI header");
   const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const little = [348, 540].includes(view.getInt32(0, true));
@@ -311,7 +320,13 @@ function niftiExtent(
   const volumeBytes = count(dims.slice(0, 3)) * bytes;
   const needed = start + (volume + 1) * volumeBytes;
   if (needed > MAX_INFLATED) throw fail("unsupported", "the volume is larger than 2 GiB");
-  return { total: start + volumes * volumeBytes, needed };
+  return {
+    total: start + volumes * volumeBytes,
+    needed,
+    headerBytes: size,
+    at: header.voxOffset + volume * volumeBytes,
+    volumeBytes,
+  };
 }
 
 /** A NIfTI-1 or NIfTI-2 header, its byte order and size (348 or 540). */
@@ -356,7 +371,15 @@ function niftiVolumes(header: NiftiHeader): number {
   return count(extra);
 }
 
-function readNifti(file: Uint8Array, volume: number): VolumeData {
+/**
+ * The volume `volume` of a NIfTI file: its voxels from `file`, or from `inflated`, the bytes of
+ * that volume alone in a buffer of their own (a gzipped file's), which become the scalars.
+ */
+function readNifti(
+  file: Uint8Array,
+  volume: number,
+  inflated?: Uint8Array<ArrayBuffer>,
+): VolumeData {
   const { header, little } = niftiHeader(file);
   const geometry = niftiGeometry(header);
   const volumes = niftiVolumes(header);
@@ -365,7 +388,7 @@ function readNifti(file: Uint8Array, volume: number): VolumeData {
   const scale = Number.isFinite(slope) && slope !== 0 ? { slope, inter: header.sclInter } : null;
   const n = count(geometry.dimensions);
   const at = header.voxOffset + volume * n * ARRAYS[type].BYTES_PER_ELEMENT;
-  const raw = voxels(file, at, n, type, little);
+  const raw = inflated ? ownVoxels(inflated, n, type, little) : voxels(file, at, n, type, little);
   return { geometry, scalars: toScalars(raw, scale), volumes };
 }
 
@@ -510,13 +533,13 @@ async function readNrrd(file: Uint8Array, { dimensions: expected, volume = 0 }: 
   else if (encoding === "gzip" || encoding === "gz") {
     const size = read * bytes;
     const total = n * volumes * bytes;
-    const inflated = await gunzip(
-      data,
-      () => total + INFLATE_SLACK,
-      0,
-      size < total ? () => size : undefined,
-    );
-    raw = voxels(inflated, skip * bytes, read - skip, type, little);
+    const { window } = await gunzip(data, () => ({
+      cap: total + INFLATE_SLACK,
+      ...(size < total && { stop: size }),
+      head: 0,
+      window: { start: skip * bytes, length: (read - skip) * bytes },
+    }));
+    raw = ownVoxels(window ?? new Uint8Array(), read - skip, type, little);
   } else if (["text", "txt", "ascii"].includes(encoding)) {
     const values = new TextDecoder("latin1").decode(data).trim().split(/\s+/).map(Number);
     if (values.length < read || !values.slice(0, read).every(Number.isFinite)) {
@@ -640,11 +663,43 @@ function voxels(
   if (!Number.isSafeInteger(at) || at < 0 || file.length < at + n * size) {
     throw fail("format", "the voxel data is truncated");
   }
-  const bytes = file.slice(at, at + n * size);
-  if (size > 1 && little !== hostLittle) {
-    for (let i = 0; i < bytes.length; i += size) bytes.subarray(i, i + size).reverse();
+  return ownVoxels(file.slice(at, at + n * size), n, type, little);
+}
+
+/**
+ * `n` voxels of `type` from `bytes`, which start a buffer of their own no one else needs: put in
+ * the host's byte order in place and wrapped, not copied.
+ */
+function ownVoxels(
+  bytes: Uint8Array<ArrayBuffer>,
+  n: number,
+  type: ScalarType,
+  little: boolean,
+): NumericArray {
+  const ArrayType = ARRAYS[type];
+  const size = ArrayType.BYTES_PER_ELEMENT;
+  if (bytes.byteOffset !== 0 || bytes.length < n * size) {
+    throw fail("format", "the voxel data is truncated");
   }
-  return new ArrayType(bytes.buffer);
+  if (size > 1 && little !== hostLittle) {
+    for (let i = 0; i < n * size; i += size) bytes.subarray(i, i + size).reverse();
+  }
+  return new ArrayType(bytes.buffer, 0, n);
+}
+
+/**
+ * The smallest and largest voxel values (NaNs ignored; [∞, -∞] when there is no number). An
+ * indexed loop: iterating a typed array with `for…of` took several times as long.
+ */
+export function valueRange(scalars: Scalars): [number, number] {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < scalars.length; i++) {
+    const value = scalars[i] as number;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return [min, max];
 }
 
 /** The voxels as an array Cornerstone takes; scaled or wider types become float32. */
@@ -661,44 +716,83 @@ function toScalars(raw: NumericArray, scale: { slope: number; inter: number } | 
     return raw;
   }
   const { slope, inter } = scale ?? { slope: 1, inter: 0 };
-  const out = new Float32Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = Number(raw[i] ?? 0) * slope + inter;
+  if (raw instanceof BigInt64Array || raw instanceof BigUint64Array) {
+    const out = new Float32Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = Number(raw[i] ?? 0) * slope + inter;
+    return out;
+  }
+  // A native conversion, then the scaling in place.
+  const out = new Float32Array(raw);
+  if (slope !== 1 || inter !== 0) {
+    for (let i = 0; i < out.length; i++) out[i] = (out[i] as number) * slope + inter;
+  }
   return out;
 }
 
 const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
+/** Where {@link gunzip} puts what it inflates, decided from the stream's first bytes. */
+interface Inflation {
+  /** Inflating past this many bytes fails with `format`. */
+  readonly cap: number;
+  /** Inflation ends once this many bytes are out (the rest of the stream is never inflated). */
+  readonly stop?: number;
+  /** How many of the first bytes are kept (a header). */
+  readonly head: number;
+  /** Bytes `[start, start + length)`, kept in a buffer of their own (the voxels read). */
+  readonly window?: { readonly start: number; readonly length: number } | undefined;
+}
+
+const tooLarge = () => fail("format", "the gzip data inflates past the size the file declares");
+
 /**
- * Inflates a gzip stream, failing with `format` once the output passes the limit `limit` reads
- * from its first `head` bytes (or from all of it, when shorter). With `stop`, read from the same
- * bytes, inflation ends once that many bytes are out (the rest of the stream is never inflated).
+ * Inflates a gzip stream into the buffers `plan` asks for, read from its first `probe` bytes (or
+ * from all of it, when shorter). Each piece goes straight to its place: nothing is joined into one
+ * buffer and copied again. The head and the window come back shorter when the stream is.
  */
 async function gunzip(
   bytes: Uint8Array,
-  limit: (head: Uint8Array) => number,
-  head = 0,
-  stop?: (head: Uint8Array) => number | undefined,
-): Promise<Uint8Array> {
+  plan: (start: Uint8Array) => Inflation,
+  probe = 0,
+): Promise<{ head: Uint8Array; window?: Uint8Array<ArrayBuffer> }> {
+  // Read, not detached: no copy of the compressed bytes.
+  const input =
+    bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : bytes.slice();
   const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start(controller) {
-      controller.enqueue(bytes.slice());
+      controller.enqueue(input);
       controller.close();
     },
   })
     .pipeThrough(new DecompressionStream("gzip"))
     .getReader();
-  const parts: Uint8Array[] = [];
+  /** Pieces inflated before the plan is known. */
+  let early: Uint8Array[] | undefined = [];
   let length = 0;
-  let cap: number | undefined;
-  let enough: number | undefined;
-  const check = () => {
-    if (cap === undefined) {
-      const start = join(parts, length);
-      cap = limit(start);
-      enough = stop?.(start);
-    }
-    if (length > Math.min(cap, MAX_INFLATED)) {
-      throw fail("format", "the gzip data inflates past the size the file declares");
+  let inflation: Inflation | undefined;
+  let head = new Uint8Array();
+  let window: Uint8Array<ArrayBuffer> | undefined;
+  /** Copies what of `piece`, inflated at `offset`, falls in `into`, which starts at `from`. */
+  const place = (piece: Uint8Array, offset: number, into: Uint8Array, from: number) => {
+    const first = Math.max(offset, from);
+    const end = Math.min(offset + piece.length, from + into.length);
+    if (first < end) into.set(piece.subarray(first - offset, end - offset), first - from);
+  };
+  const put = (piece: Uint8Array, offset: number) => {
+    place(piece, offset, head, 0);
+    if (window) place(piece, offset, window, inflation?.window?.start ?? 0);
+  };
+  const begin = () => {
+    const pieces = early ?? [];
+    early = undefined;
+    inflation = plan(join(pieces, length));
+    if (length > Math.min(inflation.cap, MAX_INFLATED)) throw tooLarge();
+    head = new Uint8Array(inflation.head);
+    if (inflation.window) window = new Uint8Array(inflation.window.length);
+    let offset = 0;
+    for (const piece of pieces) {
+      put(piece, offset);
+      offset += piece.length;
     }
   };
   try {
@@ -710,20 +804,31 @@ async function gunzip(
         throw fail("format", "the gzip stream is corrupt");
       }
       if (read.done) break;
-      parts.push(read.value);
+      const offset = length;
       length += read.value.length;
-      if (length >= head) check();
-      if (enough !== undefined && length >= enough) {
+      if (early) {
+        early.push(read.value);
+        if (length >= probe) begin();
+      } else {
+        if (length > Math.min(inflation?.cap ?? 0, MAX_INFLATED)) throw tooLarge();
+        put(read.value, offset);
+      }
+      if (inflation?.stop !== undefined && length >= inflation.stop) {
         await reader.cancel().catch(() => undefined);
         break;
       }
     }
-    check();
+    if (early) begin();
   } catch (error) {
     await reader.cancel().catch(() => undefined);
     throw error;
   }
-  return join(parts, length);
+  const kept = (into: Uint8Array, from: number) =>
+    Math.max(0, Math.min(into.length, length - from));
+  return {
+    head: head.subarray(0, kept(head, 0)),
+    ...(window && { window: window.subarray(0, kept(window, inflation?.window?.start ?? 0)) }),
+  };
 }
 
 /**
