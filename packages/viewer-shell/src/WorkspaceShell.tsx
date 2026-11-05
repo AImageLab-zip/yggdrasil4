@@ -1,8 +1,9 @@
 /**
  * The annotation workspace (spec §12): a thin top bar, a collapsible worklist, the viewer on the
- * dark canvas and a collapsible task panel. `F` hides everything but the viewer and a floating tool
- * palette; on phones the viewer fills the screen and the panels open as bottom sheets. Annotation
- * mode (Annotate, `Shift+A`; Exit or `Esc` leaves) hides the worklist and the side panels. Pop out
+ * dark canvas under its toolbar and a collapsible task panel. `F` hides everything but the viewer
+ * and a floating tool palette; on phones the viewer fills the screen and the panels open as bottom
+ * sheets. Annotation mode (Annotate, `Shift+A`; Exit or `Esc` leaves) puts the task panel where
+ * the worklist was, wider, and hides the worklist and the viewers' side panels. Pop out
  * moves the task panel and the tool palette, or the viewer and the tool palette, to a window of
  * their own (`popout.tsx`). The shell never assumes a rendering library: viewers come from
  * modality plugins (`ViewerSlot`).
@@ -29,9 +30,23 @@ import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Group, Toolbar } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { CheatSheet } from "./CheatSheet.tsx";
-import { ShellContext, type ShellContextValue, useShell, useShortcut, useUndo } from "./context.ts";
+import {
+  ShellContext,
+  type ShellContextValue,
+  TOOLBAR_SECTIONS,
+  type ToolbarSection,
+  useShell,
+  useShortcut,
+  useUndo,
+} from "./context.ts";
 import { COMPACT_QUERY, matchesNow, NARROW_QUERY, useMediaQuery } from "./media.ts";
-import { PanelHandle, TASKS_WIDTH, usePanelWidth, WORKLIST_WIDTH } from "./panels.tsx";
+import {
+  ANNOTATE_WIDTH,
+  PanelHandle,
+  TASKS_WIDTH,
+  usePanelWidth,
+  WORKLIST_WIDTH,
+} from "./panels.tsx";
 import {
   canPopOut,
   forwardFollowedEvents,
@@ -127,6 +142,8 @@ export interface WorkspaceShellProps {
      * its own cancels (a brush). Returns whether it did, in which case Escape stays.
      */
     readonly cancel?: () => boolean;
+    /** The tool of the page's tasks armed now, which holds the primary button; null for none. */
+    readonly tool?: { readonly disarm: () => void } | null;
   };
 }
 
@@ -134,30 +151,42 @@ export interface WorkspaceShellProps {
 function History() {
   const intl = useIntl();
   const { stack, state } = useUndo();
+  const { focusMode } = useShell();
+  const label = intl.formatMessage(messages.history);
   return (
-    <Group aria-label={intl.formatMessage(messages.history)} className="flex items-center gap-1">
-      <IconButton
-        icon={Undo2}
-        label={
-          state.undoLabel === undefined
-            ? intl.formatMessage(messages.undo)
-            : intl.formatMessage(undoThis, { label: state.undoLabel })
-        }
-        isDisabled={!state.canUndo}
-        onPress={() => stack.undo()}
-        data-guide="undo"
-      />
-      <IconButton
-        icon={Redo2}
-        label={
-          state.redoLabel === undefined
-            ? intl.formatMessage(messages.redo)
-            : intl.formatMessage(redoThis, { label: state.redoLabel })
-        }
-        isDisabled={!state.canRedo}
-        onPress={() => stack.redo()}
-        data-guide="redo"
-      />
+    <Group aria-label={label} className="flex flex-col items-center px-1">
+      <div className="flex items-center gap-0.5">
+        <IconButton
+          icon={Undo2}
+          label={
+            state.undoLabel === undefined
+              ? intl.formatMessage(messages.undo)
+              : intl.formatMessage(undoThis, { label: state.undoLabel })
+          }
+          isDisabled={!state.canUndo}
+          onPress={() => stack.undo()}
+          data-guide="undo"
+        />
+        <IconButton
+          icon={Redo2}
+          label={
+            state.redoLabel === undefined
+              ? intl.formatMessage(messages.redo)
+              : intl.formatMessage(redoThis, { label: state.redoLabel })
+          }
+          isDisabled={!state.canRedo}
+          onPress={() => stack.redo()}
+          data-guide="redo"
+        />
+      </div>
+      {!focusMode && (
+        <span
+          aria-hidden
+          className="text-[0.625rem] leading-3 tracking-wide text-fg-muted uppercase"
+        >
+          {label}
+        </span>
+      )}
     </Group>
   );
 }
@@ -281,9 +310,30 @@ export function WorkspaceShell({
   const [tasksOpen, setTasksOpen] = useState(true);
   const [worklistWidth, setWorklistWidth] = usePanelWidth(WORKLIST_WIDTH);
   const [tasksWidth, setTasksWidth] = usePanelWidth(TASKS_WIDTH);
+  const [annotateWidth, setAnnotateWidth] = usePanelWidth(ANNOTATE_WIDTH);
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [cheatSheet, setCheatSheet] = useState(false);
-  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  const [toolbar, setToolbar] = useState<Record<ToolbarSection, HTMLElement | null>>(
+    () =>
+      Object.fromEntries(TOOLBAR_SECTIONS.map((section) => [section, null])) as Record<
+        ToolbarSection,
+        HTMLElement | null
+      >,
+  );
+  // One stable ref per section, so the slots are set once rather than on every render.
+  const sectionRefs = useMemo(
+    () =>
+      Object.fromEntries(
+        TOOLBAR_SECTIONS.map((section) => [
+          section,
+          (node: HTMLElement | null) =>
+            setToolbar((before) =>
+              before[section] === node ? before : { ...before, [section]: node },
+            ),
+        ]),
+      ) as Record<ToolbarSection, (node: HTMLElement | null) => void>,
+    [],
+  );
   const [sidePanels, setSidePanels] = useState<HTMLElement | null>(null);
   const worklistId = useId();
   const tasksId = useId();
@@ -319,6 +369,10 @@ export function WorkspaceShell({
   const Aside = embedded ? "section" : "aside";
   const annotating = annotate?.active === true;
   const worklistShown = !focusMode && worklistOpen && !annotating;
+  // In annotation mode the task panel takes the worklist's place, at its own width.
+  const tasksAtStart = annotating && !compact;
+  const tasksShown = !focusMode && tasksOpen && !tasksAway;
+  const annotationTool = (annotating && annotate?.tool) || null;
 
   // A new scope (another item on screen) clears the stack.
   useEffect(() => undo.clear(), [undo, undoScope]);
@@ -334,18 +388,57 @@ export function WorkspaceShell({
       dismissPanels: () => setSheet(null),
       toolbar,
       sidePanels,
+      annotationTool,
     }),
-    [shortcuts, undo, focusMode, compact, annotating, toolbar, sidePanels],
+    [shortcuts, undo, focusMode, compact, annotating, toolbar, sidePanels, annotationTool],
   );
 
   // Plugins' side panels (layers, presets, measurements) are hidden while annotating.
   const sidePanelSlot = <div ref={setSidePanels} hidden={annotating} className="flex flex-col" />;
   const taskZone = (
     <>
-      <div className="flex flex-col gap-3 p-3">{taskPanel}</div>
+      <div className="flex flex-1 flex-col gap-3 p-3">{taskPanel}</div>
       {sidePanelSlot}
     </>
   );
+
+  const tasksAside = (side: "start" | "end") => {
+    const bounds = side === "start" ? ANNOTATE_WIDTH : TASKS_WIDTH;
+    const width = side === "start" ? annotateWidth : tasksWidth;
+    return (
+      <div
+        hidden={!tasksShown}
+        className="relative shrink-0"
+        style={{ width }}
+        data-guide="task-panel-place"
+      >
+        <Aside
+          id={tasksId}
+          aria-label={intl.formatMessage(messages.tasks)}
+          hidden={!tasksShown}
+          className={cn(
+            "flex h-full flex-col overflow-y-auto border-line bg-surface",
+            side === "start" ? "border-e" : "border-s",
+          )}
+          data-guide="workspace-task-panel"
+          data-side={side}
+        >
+          {!tasksAway && <ZoneSlot node={tasksNode} className="contents" />}
+        </Aside>
+        {tasksShown && (
+          <PanelHandle
+            side={side}
+            label={intl.formatMessage(messages.resizeTasks)}
+            controls={tasksId}
+            bounds={bounds}
+            width={width}
+            onWidth={side === "start" ? setAnnotateWidth : setTasksWidth}
+            data-guide="resize-tasks"
+          />
+        )}
+      </div>
+    );
+  };
 
   return (
     <ShellContext.Provider value={value}>
@@ -452,7 +545,15 @@ export function WorkspaceShell({
             />
           ) : (
             <IconButton
-              icon={tasksOpen ? PanelRightClose : PanelRightOpen}
+              icon={
+                tasksAtStart
+                  ? tasksOpen
+                    ? PanelLeftClose
+                    : PanelLeftOpen
+                  : tasksOpen
+                    ? PanelRightClose
+                    : PanelRightOpen
+              }
               label={intl.formatMessage(tasksOpen ? messages.hideTasks : messages.showTasks)}
               aria-expanded={tasksOpen}
               aria-controls={tasksId}
@@ -492,6 +593,7 @@ export function WorkspaceShell({
               )}
             </div>
           )}
+          {tasksAtStart && tasksAside("start")}
           <Main
             aria-label={intl.formatMessage(messages.viewer)}
             data-theme="dark"
@@ -516,35 +618,7 @@ export function WorkspaceShell({
               <ZoneSlot node={viewerNode} className="contents" />
             )}
           </Main>
-          {!compact && (
-            <div
-              hidden={focusMode || !tasksOpen || tasksAway}
-              className="relative shrink-0"
-              style={{ width: tasksWidth }}
-              data-guide="task-panel-place"
-            >
-              <Aside
-                id={tasksId}
-                aria-label={intl.formatMessage(messages.tasks)}
-                hidden={focusMode || !tasksOpen || tasksAway}
-                className="flex h-full flex-col overflow-y-auto border-s border-line bg-surface"
-                data-guide="workspace-task-panel"
-              >
-                {!tasksAway && <ZoneSlot node={tasksNode} className="contents" />}
-              </Aside>
-              {tasksOpen && !tasksAway && (
-                <PanelHandle
-                  side="end"
-                  label={intl.formatMessage(messages.resizeTasks)}
-                  controls={tasksId}
-                  bounds={TASKS_WIDTH}
-                  width={tasksWidth}
-                  onWidth={setTasksWidth}
-                  data-guide="resize-tasks"
-                />
-              )}
-            </div>
-          )}
+          {!compact && !tasksAtStart && tasksAside("end")}
         </div>
       </div>
       {compact && (
@@ -570,18 +644,21 @@ export function WorkspaceShell({
       <Zone node={toolbarNode} popOut={popOut.window}>
         <Toolbar
           aria-label={intl.formatMessage(messages.toolbar)}
+          // What does not fit goes on another row, never out of sight behind a scroll.
           className={cn(
-            "flex items-center gap-2",
+            "flex flex-wrap items-center gap-y-1",
             focusMode && !popped
-              ? "absolute start-1/2 top-3 z-10 -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
-              : "h-11 shrink-0 overflow-x-auto border-b border-line bg-surface px-2",
+              ? "absolute start-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
+              : "shrink-0 border-b border-line bg-surface px-1 py-1",
           )}
           data-guide={focusMode && !popped ? "tool-palette" : "viewer-toolbar"}
         >
           <History />
-          {/* Plugins' groups go here, before the shell's last buttons, so Tab enters the
-              toolbar on the first tool. */}
-          <div ref={setToolbar} className="contents" />
+          {/* Plugins' groups go here, by section, before the shell's last buttons, so Tab enters
+              the toolbar on the first tool. */}
+          {TOOLBAR_SECTIONS.map((section) => (
+            <div key={section} ref={sectionRefs[section]} className="contents" />
+          ))}
           {focusMode && !popped && (
             <IconButton
               icon={Minimize2}

@@ -28,6 +28,7 @@ import {
   annotate,
   annotating,
   expectSynced,
+  showTask,
   signInWithOtp,
   unlockHere,
   unlockWithDeviceKey,
@@ -301,6 +302,8 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     await expect(
       page.locator('[data-guide="task-depth"] [data-guide="shape-measurement"]'),
     ).toHaveText("10 mm");
+    // One task at a time: the mask's page.
+    await showTask(page, "Organ");
     const organ = page.locator('[data-guide="task-organ"]');
     await expect(organ.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 6");
     await organ.locator('[data-guide="labelmap-label-liver"]').click();
@@ -339,6 +342,7 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     await expect
       .poll(async () => (await line(page)).measurements)
       .toEqual({ scale: "region", length: { value: 10, unit: "mm" } });
+    await showTask(page, "Organ");
     const organ = page.locator('[data-guide="task-organ"]');
     await expect(organ.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 1");
     await organ.locator('[data-guide="labelmap-label-liver"]').click();
@@ -372,6 +376,7 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     await open(page, series.cine);
     await expectFrame(page, series.cine, 0);
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    await showTask(page, "Organ");
     const organ = page.locator('[data-guide="task-organ"]');
     await expect(organ.locator('[data-guide="labelmap-frame-seek"]')).toHaveText(["Frame 6"]);
     await organ.locator('[data-guide="labelmap-frame-seek"]').click();

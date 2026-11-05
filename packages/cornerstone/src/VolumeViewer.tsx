@@ -28,11 +28,21 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Spinner,
+  ToggleButton,
+  Tooltip,
+} from "@yggdrasil/ui";
+import {
+  ToolButton,
   ToolbarGroup,
   useLabelmapLayer,
   useShapeLayer,
+  useShell,
   useShortcut,
   useUndo,
   useViewerCell,
@@ -96,7 +106,8 @@ import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "
 
 const messages = defineMessages({
   group: { id: "volumeViewer.group", defaultMessage: "Volume viewer" },
-  tools: { id: "volumeViewer.tools", defaultMessage: "Volume tools" },
+  tools: { id: "volumeViewer.tools", defaultMessage: "Navigate" },
+  image: { id: "volumeViewer.image", defaultMessage: "Image" },
   crosshairs: { id: "volumeViewer.crosshairs", defaultMessage: "Crosshairs" },
   windowLevel: { id: "volumeViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "volumeViewer.pan", defaultMessage: "Pan" },
@@ -108,7 +119,7 @@ const messages = defineMessages({
   reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "volumeViewer.previous", defaultMessage: "Previous slice" },
   next: { id: "volumeViewer.next", defaultMessage: "Next slice" },
-  loading: { id: "volumeViewer.loading", defaultMessage: "Decrypting the volume…" },
+  loading: { id: "volumeViewer.loading", defaultMessage: "Loading the volume…" },
   streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading the other slices…" },
   failed: { id: "volumeViewer.failed", defaultMessage: "The volume could not be shown." },
   someFailed: {
@@ -911,7 +922,10 @@ function VolumeViews({
     }
   }, [ready, requested, order]);
 
+  // Choosing one of the viewer's tools puts down the task's tool that held the primary button.
+  const { annotationTool } = useShell();
   const selectTool = (next: Tool) => {
+    annotationTool?.disarm();
     const current = session.current;
     const toolGroup = current ? ToolGroupManager.getToolGroup(current.toolGroupId) : undefined;
     if (!toolGroup) return;
@@ -1069,13 +1083,20 @@ function VolumeViews({
   );
 
   const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
-  const tools: [Tool, typeof Contrast, keyof typeof messages][] = [
+  const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
     ...(mpr
-      ? [["crosshairs", Crosshair, "crosshairs"] as [Tool, typeof Contrast, "crosshairs"]]
+      ? [
+          ["crosshairs", Crosshair, "crosshairs", "X"] as [
+            Tool,
+            typeof Contrast,
+            "crosshairs",
+            string,
+          ],
+        ]
       : []),
-    ["window-level", Contrast, "windowLevel"],
-    ["pan", Hand, "pan"],
-    ["zoom", ZoomIn, "zoom"],
+    ["window-level", Contrast, "windowLevel", "W"],
+    ["pan", Hand, "pan", "H"],
+    ["zoom", ZoomIn, "zoom", "Z"],
   ];
 
   return (
@@ -1093,28 +1114,33 @@ function VolumeViews({
     >
       {selector}
       {controls && (
-        <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="volume-tools">
+        <ToolbarGroup
+          label={intl.formatMessage(messages.tools)}
+          section="navigate"
+          data-guide="volume-tools"
+        >
+          {/* A task's tool holds the primary button: none of these is selected meanwhile, and
+              choosing one puts it down. */}
           <ToggleButtonGroup
             aria-label={intl.formatMessage(messages.tools)}
             selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[tool]}
+            selectedKeys={annotationTool ? [] : [tool]}
             onSelectionChange={(selected) => {
               const [next] = selected;
-              if (typeof next === "string" && next !== tool) selectTool(next as Tool);
+              if (typeof next !== "string") return;
+              selectTool(next as Tool);
             }}
             className="flex"
           >
-            {tools.map(([id, Icon, label]) => (
-              <ToggleButton
+            {tools.map(([id, Icon, label, key]) => (
+              <ToolButton
                 key={id}
                 id={id}
-                aria-label={intl.formatMessage(messages[label])}
-                className="px-2"
+                icon={Icon}
+                label={intl.formatMessage(messages[label])}
+                keys={key}
                 data-guide={`volume-tool-${id}`}
-              >
-                <Icon aria-hidden className="size-4" />
-              </ToggleButton>
+              />
             ))}
           </ToggleButtonGroup>
           {!mpr && (
@@ -1127,7 +1153,7 @@ function VolumeViews({
                 const [next] = selected;
                 if (typeof next === "string" && next !== plane) showPlane(next as Plane);
               }}
-              className="flex"
+              className="ms-1 flex"
               data-guide="volume-planes"
             >
               {PLANES.map((id) => (
@@ -1137,14 +1163,24 @@ function VolumeViews({
               ))}
             </ToggleButtonGroup>
           )}
+        </ToolbarGroup>
+      )}
+      {controls && (
+        <ToolbarGroup
+          label={intl.formatMessage(messages.image)}
+          section="view"
+          data-guide="volume-image"
+        >
           <MenuTrigger>
-            <RACButton
-              aria-label={intl.formatMessage(messages.window)}
-              className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
-              data-guide="volume-window"
-            >
-              <SunMedium aria-hidden className="size-4" />
-            </RACButton>
+            <Tooltip content={intl.formatMessage(messages.window)} placement="bottom" delay={300}>
+              <RACButton
+                aria-label={intl.formatMessage(messages.window)}
+                className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
+                data-guide="volume-window"
+              >
+                <SunMedium aria-hidden className="size-[1.125rem]" />
+              </RACButton>
+            </Tooltip>
             <Menu
               aria-label={intl.formatMessage(messages.window)}
               onAction={(key) => applyPreset(presets.find(({ id }) => id === key) ?? null)}
@@ -1241,7 +1277,12 @@ function VolumeViews({
           {intl.formatMessage(messages.streaming)}
         </p>
       )}
-      {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+      {status.kind === "loading" && (
+        <Spinner
+          label={intl.formatMessage(messages.loading)}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
     </div>
   );

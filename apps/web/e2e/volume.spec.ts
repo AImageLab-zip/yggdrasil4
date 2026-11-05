@@ -311,7 +311,7 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     const id = new URL(page.url()).searchParams.get("item") ?? "";
     await page
       .locator('[data-guide="viewer-layouts"]')
-      .getByRole("radio", { name: "mpr-3d" })
+      .getByRole("radio", { name: "Three planes and 3D" })
       .click();
     const viewer = page.locator('[data-guide="volume-viewer"]');
     await expect(viewer).toHaveAttribute("data-layout", "mpr-3d");

@@ -17,6 +17,7 @@ import {
   annotate,
   annotating,
   expectSynced,
+  openShapeLists,
   signInWithOtp,
   submitByLeaving,
   unlockWithDeviceKey,
@@ -172,6 +173,7 @@ async function answers(): Promise<Record<string, string | undefined>> {
 
 /** Box `id` is back with its answer, which reaches the server on that box. */
 async function isBack(page: Page, id: string, choice: string): Promise<void> {
+  await openShapeLists(page);
   await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   await expect(kind(shapeItem(page, id), choice)).toBeChecked();
   await saved(page);
@@ -244,6 +246,7 @@ test("Submit names a required region task left unanswered; deleting the box dele
     page.locator(`[data-guide="shape"][data-key$="${id}"][data-pending]`).first(),
   ).toBeAttached();
 
+  await openShapeLists(page);
   await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   // Leaving annotation mode submits (explicit submission): refused, and the section says why.
   await page.locator('[data-guide="exit-annotate"]').click();
@@ -316,6 +319,7 @@ test("a processor's answer on a box shows under it; Use this answer adopts it", 
 
   await page.reload();
   await unlockInPlace(page, place());
+  await openShapeLists(page);
   await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   const item = shapeItem(page, id).locator('[data-guide="region-tasks"] [data-guide="proposal"]');
   await expect(item).toContainText("Classifier 1.0.0", { timeout: 30_000 });
@@ -414,6 +418,7 @@ test("Next item offers a series while a box there lacks its required region answ
     page.locator('[data-guide="shape-item"][data-pending="true"][data-selected="true"]'),
   ).toHaveCount(1);
   if ((await shapeItem(page, id).getAttribute("data-selected")) !== "true") {
+    await openShapeLists(page);
     await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   }
   await expect(shapeItem(page, id)).toHaveAttribute("data-selected", "true");

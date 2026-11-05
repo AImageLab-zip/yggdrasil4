@@ -3,6 +3,8 @@
  * them, its tool key arms the task), and the reader's shapes on the section's target are listed
  * to select, relabel, cut a hole in (polygons) or delete them. The shapes
  * themselves are drawn in the viewer; "Place in the view" draws the armed one without a pointer.
+ * With annotation mode's switcher (`compact`), a list of more than `FOLDED_SHAPES` folds to the
+ * selected shape until opened, and only the selected shape shows its measurements.
  */
 import { shapeKind } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
@@ -18,8 +20,8 @@ import {
   ToggleButton,
 } from "@yggdrasil/ui";
 import { framedSelector, measurementText } from "@yggdrasil/viewer-shell";
-import { Copy, Crosshair, EyeOff, Scissors, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronDown, ChevronRight, Copy, Crosshair, EyeOff, Scissors, Trash2 } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { LabelChooser } from "./LabelChooser.tsx";
 import { LabelColoursButton } from "./LabelColourPicker.tsx";
@@ -36,10 +38,6 @@ import {
 } from "./shapes.ts";
 
 const messages = defineMessages({
-  hint: {
-    id: "shapes.hint",
-    defaultMessage: "Pick a label, then draw on the image. Esc puts the tool down.",
-  },
   missing: { id: "shapes.missing", defaultMessage: "Draw at least one shape." },
   none: { id: "shapes.none", defaultMessage: "No shapes yet." },
   changed: {
@@ -55,28 +53,9 @@ const messages = defineMessages({
   pending: { id: "shapes.pending", defaultMessage: "Tasks to answer" },
   outOfView: { id: "shapes.outOfView", defaultMessage: "Out of view from here" },
   outside: { id: "shapes.outside", defaultMessage: "Out of view" },
-  tweenHint: {
-    id: "shapes.tweenHint",
-    defaultMessage:
-      "Shown from its track's keyframes. Moving or reshaping it makes a keyframe on this frame.",
-  },
   place: { id: "shapes.place", defaultMessage: "Place in the view" },
   label: { id: "shapes.label", defaultMessage: "Label" },
   hole: { id: "shapes.hole", defaultMessage: "Cut a hole" },
-  regionHint: {
-    id: "shapes.regionHint",
-    defaultMessage:
-      "Pick a label, then paint on the mesh. Shift erases, Ctrl starts a new region, [ and ] resize the brush. Esc puts the tool down.",
-  },
-  regionEditHint: {
-    id: "shapes.regionEditHint",
-    defaultMessage: "Paint with its label to add to it; Shift erases from it.",
-  },
-  editHint: {
-    id: "shapes.editHint",
-    defaultMessage:
-      "Click a handle, then where it goes. Arrow keys move the shape or the picked handle; . and , pick handles.",
-  },
 });
 const holeHint = defineMessage<{ name: string }>({
   id: "shapes.holeHint",
@@ -90,6 +69,13 @@ const copyFrame = defineMessage<{ count: number; frame: number }>({
   id: "shapes.copyFrame",
   defaultMessage:
     "Copy {count, plural, one {the shape} other {the # shapes}} of frame {frame} here",
+});
+/** Above this many shapes, the switcher's list folds away (as labels become a picker). */
+const FOLDED_SHAPES = 5;
+
+const shapeCount = defineMessage<{ count: number }>({
+  id: "shapes.count",
+  defaultMessage: "{count, plural, one {# shape} other {# shapes}}",
 });
 const deleteShape = defineMessage<{ name: string }>({
   id: "shapes.deleteItem",
@@ -134,6 +120,8 @@ export interface ShapeTaskFieldProps {
   text: (name: Name) => string;
   /** The selected shape's region-level tasks, shown under it. */
   region?: ReactNode;
+  /** Annotation mode's switcher shows the task alone and names it: the field is leaner. */
+  compact?: boolean;
 }
 
 export function ShapeTaskField({
@@ -149,14 +137,16 @@ export function ShapeTaskField({
   active,
   text,
   region,
+  compact = false,
 }: ShapeTaskFieldProps) {
   const intl = useIntl();
+  const [listOpen, setListOpen] = useState(false);
+  const folding = compact && states.length > FOLDED_SHAPES;
   const tool = shapes.tool?.taskId === task.id ? shapes.tool : null;
   const armed = tool && tool.hole === undefined ? tool.labelId : null;
   const selected = shapes.layer.selected;
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
   const names = shapeNames(intl, entry, states, text);
-  const painted = shapeKind(entry.type.shape) === "mesh-region";
   // On a video: the reader's shapes of the nearest earlier frame whose tracks have no keyframe
   // on the frame shown or after it and are not held here (those show interpolated or held), to
   // copy here.
@@ -194,16 +184,14 @@ export function ShapeTaskField({
       <div className="flex items-start gap-1">
         <LabelChooser
           taskId={task.id}
-          label={text(task.name)}
+          // With the switcher, it names the task already.
+          label={compact ? intl.formatMessage(messages.label) : text(task.name)}
           labels={entry.labels}
           name={(label) => text(label.name)}
           armed={armed}
           onArm={(id) => (id === null ? shapes.disarm() : shapes.arm(task.id, id))}
           isDisabled={!canWrite}
           isRequired={required}
-          description={
-            canWrite ? intl.formatMessage(painted ? messages.regionHint : messages.hint) : undefined
-          }
           errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
           active={active}
           guide="shape"
@@ -215,7 +203,7 @@ export function ShapeTaskField({
           text={text}
         />
       </div>
-      {toolKey && canWrite && (
+      {toolKey && canWrite && !compact && (
         <p className="text-xs text-fg-muted">
           <Kbd aria-hidden>{toolKey.toUpperCase()}</Kbd> {entry.type.name}
         </p>
@@ -246,7 +234,6 @@ export function ShapeTaskField({
       )}
       {canWrite && selected !== null && shapes.interpolated.get(selected)?.taskId === task.id && (
         <div className="flex flex-col items-start gap-1" data-guide="shape-tween">
-          <p className="text-xs text-fg-muted">{intl.formatMessage(messages.tweenHint)}</p>
           <Button
             className="text-xs"
             onPress={() => shapes.outOfView(selected)}
@@ -257,142 +244,164 @@ export function ShapeTaskField({
           </Button>
         </div>
       )}
+      {folding && (
+        <Button
+          variant="ghost"
+          className="-ms-2 self-start px-2 text-xs"
+          aria-expanded={listOpen}
+          onPress={() => setListOpen((open) => !open)}
+          data-guide="shape-list-toggle"
+        >
+          {listOpen ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+          {intl.formatMessage(shapeCount, { count: states.length })}
+        </Button>
+      )}
       {states.length === 0 ? (
-        <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
+        !compact && <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
       ) : (
         <ul className="flex flex-col gap-1" data-guide="shape-list">
-          {states.map(([key, state]) => {
-            const label = labels.get(labelOf(entry, state.value) ?? "");
-            const name = names.get(key) ?? "";
-            const isSelected = selected === key;
-            const pending = canWrite && shapes.pending.has(key);
-            const measured = measurementText(
-              intl,
-              shapeKind(entry.type.shape),
-              measurementsOf(entry, state.value),
-            );
-            return (
-              <li
-                key={key}
-                className={cn(
-                  "flex flex-col gap-1 rounded-control border px-2 py-1",
-                  isSelected ? "border-ash-500" : "border-line",
-                )}
-                data-guide="shape-item"
-                data-annotation={state.id}
-                data-selected={isSelected || undefined}
-                data-pending={pending || undefined}
-              >
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-start text-sm outline-none focus-visible:focus-ring"
-                    aria-pressed={isSelected}
-                    onClick={() => shapes.select(isSelected ? null : key)}
-                    data-guide="shape-select"
-                  >
-                    <span
-                      aria-hidden
-                      className="inline-block size-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: label?.color }}
-                    />
-                    <span className="truncate">{name}</span>
-                    {measured && (
+          {(folding && !listOpen ? states.filter(([key]) => key === selected) : states).map(
+            ([key, state]) => {
+              const label = labels.get(labelOf(entry, state.value) ?? "");
+              const name = names.get(key) ?? "";
+              const isSelected = selected === key;
+              const pending = canWrite && shapes.pending.has(key);
+              // Folded away, a shape's numbers would only add up: the selected one shows them.
+              const measured =
+                folding && !isSelected
+                  ? null
+                  : measurementText(
+                      intl,
+                      shapeKind(entry.type.shape),
+                      measurementsOf(entry, state.value),
+                    );
+              return (
+                <li
+                  key={key}
+                  className={cn(
+                    "flex flex-col gap-1 rounded-control border px-2 py-1",
+                    isSelected ? "border-ash-500" : "border-line",
+                  )}
+                  data-guide="shape-item"
+                  data-annotation={state.id}
+                  data-selected={isSelected || undefined}
+                  data-pending={pending || undefined}
+                >
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-start text-sm outline-none focus-visible:focus-ring"
+                      aria-pressed={isSelected}
+                      onClick={() => shapes.select(isSelected ? null : key)}
+                      data-guide="shape-select"
+                    >
                       <span
-                        className="ms-auto shrink-0 font-mono text-xs text-fg-muted"
-                        data-guide="shape-measurement"
-                      >
-                        {measured}
-                      </span>
+                        aria-hidden
+                        className="inline-block size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: label?.color }}
+                      />
+                      <span className="truncate">{name}</span>
+                      {measured && (
+                        <span
+                          className="ms-auto shrink-0 font-mono text-xs text-fg-muted"
+                          data-guide="shape-measurement"
+                        >
+                          {measured}
+                        </span>
+                      )}
+                    </button>
+                    {outOfView(state.value) && (
+                      <Badge data-guide="shape-outside">
+                        {intl.formatMessage(messages.outside)}
+                      </Badge>
                     )}
-                  </button>
-                  {outOfView(state.value) && (
-                    <Badge data-guide="shape-outside">{intl.formatMessage(messages.outside)}</Badge>
-                  )}
-                  {pending && (
-                    <Badge tone="warn" data-guide="shape-pending">
-                      {intl.formatMessage(messages.pending)}
-                    </Badge>
-                  )}
-                  {canWrite && (
-                    <IconButton
-                      icon={Trash2}
-                      label={intl.formatMessage(deleteShape, { name })}
-                      onPress={() => shapes.remove(key)}
-                      isDisabled={!editable(state)}
-                      data-guide="shape-delete"
-                    />
-                  )}
-                </div>
-                {isSelected && canWrite && editable(state) && (
-                  <div className="flex flex-col gap-2 pb-1" data-guide="shape-edit">
-                    <div className="flex flex-wrap items-end gap-2">
-                      {entry.labels.length > 1 && (
-                        <LabelPicker
-                          label={intl.formatMessage(messages.label)}
-                          count={entry.labels.length}
-                          selectedKey={labelOf(entry, state.value) ?? null}
-                          onSelect={(id) => shapes.relabel(key, id)}
-                        >
-                          {entry.labels.map((option) => (
-                            <SelectItem
-                              key={option.id}
-                              id={option.id}
-                              textValue={text(option.name)}
-                            >
-                              <span className="flex items-center gap-2">
-                                <span
-                                  aria-hidden
-                                  className="inline-block size-2.5 rounded-full"
-                                  style={{ backgroundColor: option.color }}
-                                />
-                                {text(option.name)}
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </LabelPicker>
-                      )}
-                      {entry.type.shape.geometry === "Polygon" && (
-                        <ToggleButton
-                          className="gap-1.5 px-2 text-xs"
-                          isSelected={shapes.tool?.hole === key}
-                          onChange={() => shapes.cutHole(key)}
-                          data-guide="shape-hole"
-                        >
-                          <Scissors aria-hidden className="size-3.5" />
-                          {intl.formatMessage(messages.hole)}
-                        </ToggleButton>
-                      )}
-                    </div>
-                    <p className="text-xs text-fg-muted">
-                      {intl.formatMessage(painted ? messages.regionEditHint : messages.editHint)}
-                    </p>
+                    {pending && (
+                      <Badge tone="warn" data-guide="shape-pending">
+                        {intl.formatMessage(messages.pending)}
+                      </Badge>
+                    )}
+                    {canWrite && (
+                      <IconButton
+                        icon={Trash2}
+                        label={intl.formatMessage(deleteShape, { name })}
+                        onPress={() => shapes.remove(key)}
+                        isDisabled={!editable(state)}
+                        data-guide="shape-delete"
+                      />
+                    )}
                   </div>
-                )}
-                {state.conflict && (
-                  <div
-                    className="flex flex-col gap-1 rounded-control border border-warn/40 bg-warn/10 p-2"
-                    data-guide="annotation-conflict"
-                  >
-                    <p className="text-xs">{intl.formatMessage(messages[state.conflict.reason])}</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="primary"
-                        onPress={() => shapes.resolve(key, "mine")}
-                        data-guide="keep-mine"
-                      >
-                        {intl.formatMessage(messages.keepMine)}
-                      </Button>
-                      <Button onPress={() => shapes.resolve(key, "theirs")} data-guide="use-saved">
-                        {intl.formatMessage(messages.useSaved)}
-                      </Button>
+                  {isSelected && canWrite && editable(state) && (
+                    <div className="flex flex-col gap-2 pb-1" data-guide="shape-edit">
+                      <div className="flex flex-wrap items-end gap-2">
+                        {entry.labels.length > 1 && (
+                          <LabelPicker
+                            label={intl.formatMessage(messages.label)}
+                            count={entry.labels.length}
+                            selectedKey={labelOf(entry, state.value) ?? null}
+                            onSelect={(id) => shapes.relabel(key, id)}
+                          >
+                            {entry.labels.map((option) => (
+                              <SelectItem
+                                key={option.id}
+                                id={option.id}
+                                textValue={text(option.name)}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <span
+                                    aria-hidden
+                                    className="inline-block size-2.5 rounded-full"
+                                    style={{ backgroundColor: option.color }}
+                                  />
+                                  {text(option.name)}
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </LabelPicker>
+                        )}
+                        {entry.type.shape.geometry === "Polygon" && (
+                          <ToggleButton
+                            className="gap-1.5 px-2 text-xs"
+                            isSelected={shapes.tool?.hole === key}
+                            onChange={() => shapes.cutHole(key)}
+                            data-guide="shape-hole"
+                          >
+                            <Scissors aria-hidden className="size-3.5" />
+                            {intl.formatMessage(messages.hole)}
+                          </ToggleButton>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
-                {isSelected && region}
-              </li>
-            );
-          })}
+                  )}
+                  {state.conflict && (
+                    <div
+                      className="flex flex-col gap-1 rounded-control border border-warn/40 bg-warn/10 p-2"
+                      data-guide="annotation-conflict"
+                    >
+                      <p className="text-xs">
+                        {intl.formatMessage(messages[state.conflict.reason])}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="primary"
+                          onPress={() => shapes.resolve(key, "mine")}
+                          data-guide="keep-mine"
+                        >
+                          {intl.formatMessage(messages.keepMine)}
+                        </Button>
+                        <Button
+                          onPress={() => shapes.resolve(key, "theirs")}
+                          data-guide="use-saved"
+                        >
+                          {intl.formatMessage(messages.useSaved)}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {isSelected && region}
+                </li>
+              );
+            },
+          )}
         </ul>
       )}
     </div>

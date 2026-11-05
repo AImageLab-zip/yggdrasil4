@@ -207,6 +207,24 @@ export interface AnnotateSectionProps {
   leave?: LeaveHooks;
   /** Tasks whose new answers of the reader's are known answers (an admin's, `knownAnswers`). */
   knownAnswers?: ReadonlySet<string>;
+  /**
+   * Annotation mode's task switcher: which of the section's tasks (by key) are on screen; the
+   * others stay mounted, and saving, but hidden. Without it, every task shows.
+   */
+  shows?: (key: string) => boolean;
+  /** Tells the panel the section's visible tasks and where each stands, when that changes. */
+  onTasks?: (tasks: readonly TaskStatus[]) => void;
+}
+
+/** A visible task of a section, as the task switcher lists it. */
+export interface TaskStatus {
+  readonly key: string;
+  readonly task: Task;
+  /** Drawn on the image (shapes, masks), rather than answered in a form. */
+  readonly drawing: boolean;
+  readonly required: boolean;
+  /** Answered: a valid value, a shape, a mask. */
+  readonly done: boolean;
 }
 
 export function AnnotateSection({
@@ -238,6 +256,8 @@ export function AnnotateSection({
   viewing = false,
   leave,
   knownAnswers,
+  shows,
+  onTasks,
 }: AnnotateSectionProps) {
   const intl = useIntl();
   // Split tasks with a correction stage: the server says who corrects this item.
@@ -445,6 +465,29 @@ export function AnnotateSection({
       // A failed submission stays a draft; the slot says why, and the next save tries again.
     });
   }, [promoteKey]);
+  // The switcher's view of the section: its visible tasks, drawn or answered, and which are done.
+  const statuses = answerable.map(({ field, problem, required }): TaskStatus => {
+    const task = field as Task;
+    const drawing = isShape(task) || labelmaps.tasks.has(task.id);
+    const key = keyOf(section, task);
+    const held = drawing && !isFramed(task) && store.state(key)?.dirty === true;
+    return {
+      key,
+      task,
+      drawing,
+      required,
+      done: held || (values[task.id] !== undefined && (drawing || !problem)),
+    };
+  });
+  const statusKey = statuses
+    .map(({ key, done, required }) => `${key}:${done ? 1 : 0}${required ? 1 : 0}`)
+    .join("|");
+  const report = useRef(onTasks);
+  report.current = onTasks;
+  useEffect(() => report.current?.(statuses), [statusKey]);
+  const hide = (key: string) => (shows ? !shows(key) : undefined);
+  const sectionHidden = shows ? !statuses.some(({ key }) => shows(key)) : false;
+
   // A save that submitted an answer: others' opinions may show now (independent tasks).
   const submittedCount = states.filter((state) => done(state)).length;
   const [seenSubmitted, setSeenSubmitted] = useState(submittedCount);
@@ -516,13 +559,17 @@ export function AnnotateSection({
 
   /**
    * A task's card in the panel: bordered and spaced apart from the next, so it is plain where one
-   * annotation ends and the next starts; the task the number keys go to is outlined.
+   * annotation ends and the next starts; the task the number keys go to is outlined. With the
+   * switcher, which shows one drawn task at a time, the card is the panel itself.
    */
   const taskCard = (isActive: boolean) =>
-    cn(
-      "relative flex flex-col gap-2 rounded-panel border bg-surface p-3",
-      isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
-    );
+    shows
+      ? // One task at a time (the switcher): the panel is its card.
+        "relative flex flex-col gap-3"
+      : cn(
+          "relative flex flex-col gap-2 rounded-panel border bg-surface p-3",
+          isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
+        );
 
   /** A task answered as a field: its value, proposals, what it corrects and its conflict. */
   const fieldBlock = (
@@ -539,6 +586,7 @@ export function AnnotateSection({
     return (
       <div
         key={key}
+        hidden={nested ? undefined : hide(key)}
         className={
           nested
             ? cn(
@@ -651,10 +699,17 @@ export function AnnotateSection({
   return (
     <AnnotationServicesContext.Provider value={services}>
       <section
-        className="flex flex-col gap-4 border-t border-line pt-3 first:border-t-0 first:pt-0"
+        hidden={sectionHidden}
+        className={cn(
+          "flex flex-col gap-4",
+          !shows && "border-t border-line pt-3 first:border-t-0 first:pt-0",
+        )}
         data-guide={`task-section-${section.level}`}
       >
-        <h3 className="text-sm font-semibold">{heading}</h3>
+        {/* The switcher names the task; an image's section still says which image it is. */}
+        {(!shows || section.level === "asset") && (
+          <h3 className="text-sm font-semibold">{heading}</h3>
+        )}
         {children}
         {recovered && (
           <p role="status" className="text-sm text-info-fg" data-guide="draft-recovered">
@@ -686,6 +741,7 @@ export function AnnotateSection({
             return (
               <div
                 key={key}
+                hidden={hide(key)}
                 className={taskCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
@@ -704,6 +760,7 @@ export function AnnotateSection({
                   active={active === key}
                   text={(name) => (typeof name === "string" ? name : "…")}
                   region={regionBlock(regionOfTask(task))}
+                  compact={shows !== undefined}
                 />
                 {entry.type.shape.geometry === "Polygon" && (
                   <SmartSegment
@@ -757,6 +814,7 @@ export function AnnotateSection({
             return (
               <div
                 key={key}
+                hidden={hide(key)}
                 className={taskCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
@@ -800,6 +858,7 @@ export function AnnotateSection({
                     </>
                   )}
                   text={(name) => (typeof name === "string" ? name : "…")}
+                  compact={shows !== undefined}
                   {...(isFramed(task) && {
                     // A propagation's other frames the reader has no mask of yet: its masks
                     // there start theirs (never one they have).

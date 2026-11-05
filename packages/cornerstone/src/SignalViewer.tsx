@@ -15,7 +15,7 @@
  */
 import { openSignal, type SignalSource, type SignalWindow } from "@yggdrasil/deid/signal";
 import { timecode, type ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { IconButton, Menu, MenuItem, MenuTrigger, Spinner } from "@yggdrasil/ui";
 import {
   type SignalMark,
   type SignalTaskLayer,
@@ -86,7 +86,7 @@ const messages = defineMessages({
   gainDown: { id: "signalViewer.gainDown", defaultMessage: "Less gain" },
   faster: { id: "signalViewer.faster", defaultMessage: "Faster paper (zoom in)" },
   slower: { id: "signalViewer.slower", defaultMessage: "Slower paper (zoom out)" },
-  loading: { id: "signalViewer.loading", defaultMessage: "Decrypting the recording…" },
+  loading: { id: "signalViewer.loading", defaultMessage: "Loading the recording…" },
   failed: { id: "signalViewer.failed", defaultMessage: "The recording could not be shown." },
   notSignal: {
     id: "signalViewer.notSignal",
@@ -921,7 +921,12 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
           onPointerCancel={() => setDrag(null)}
           onWheel={onWheel}
         />
-        {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+        {status.kind === "loading" && (
+          <Spinner
+            label={intl.formatMessage(messages.loading)}
+            className="pointer-events-none absolute inset-0"
+          />
+        )}
         {status.kind === "error" && (
           <Note alert>{intl.formatMessage(messages[status.message])}</Note>
         )}

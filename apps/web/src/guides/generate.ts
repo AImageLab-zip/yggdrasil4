@@ -97,11 +97,12 @@ export function taskSteps(
     (entry) =>
       entry.trigger === "interactive" && (entry.outputs ?? []).some((o) => o.task === task.id),
   );
-  const smart = (anchor: string) =>
+  // Its button is the viewer toolbar's, once for every task that has it (`workspaceTour`).
+  const smart = () =>
     assisted
-      ? step(anchor, [message("task.smartSegment", { key: SMART_SEGMENT_KEY.toUpperCase() })], {
-          within,
-        })
+      ? step("palette-smart-segment", [
+          message("task.smartSegment", { key: SMART_SEGMENT_KEY.toUpperCase() }),
+        ])
       : [];
   // Tasks on videos with an annotation frame rate say which frames they annotate.
   const frames =
@@ -151,7 +152,7 @@ export function taskSteps(
               { within, title },
             ),
       )
-      .concat(geometry === "polygon" ? smart("smart-segment-toggle") : []);
+      .concat(geometry === "polygon" ? smart() : []);
   }
   if (type?.labelmap) {
     // Masks of asset-level tasks lie on one image each and are painted on it;
@@ -183,32 +184,28 @@ export function taskSteps(
       ...(video
         ? step("labelmap-frames", [message("task.frameMasks"), ...frames], { within })
         : []),
-      ...step(
-        "labelmap-mode",
-        [
-          message("task.brushModes", {
-            brush: MODE_KEYS.brush.toUpperCase(),
-            threshold: MODE_KEYS.threshold.toUpperCase(),
-            eraser: MODE_KEYS.eraser.toUpperCase(),
-            grow: MODE_KEYS.grow.toUpperCase(),
-            lasso: keyText(MODE_KEYS.lasso),
-            rectangle: keyText(MODE_KEYS.rectangle),
-            circle: keyText(MODE_KEYS.circle),
-          }),
-        ],
-        { within },
-      ),
+      // The brush modes are the viewer toolbar's.
+      ...step("palette-tools", [
+        message("task.brushModes", {
+          brush: MODE_KEYS.brush.toUpperCase(),
+          threshold: MODE_KEYS.threshold.toUpperCase(),
+          eraser: MODE_KEYS.eraser.toUpperCase(),
+          grow: MODE_KEYS.grow.toUpperCase(),
+          lasso: keyText(MODE_KEYS.lasso),
+          rectangle: keyText(MODE_KEYS.rectangle),
+          circle: keyText(MODE_KEYS.circle),
+        }),
+      ]),
       ...step("labelmap-size", [message(image ? "task.brushSizeImage" : "task.brushSize")], {
         within,
       }),
+      ...(image ? [] : step("labelmap-follow", [message("task.brushOptions")], { within })),
       ...(image
         ? []
-        : step(
-            "labelmap-interpolate",
-            [message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() })],
-            { within },
-          )),
-      ...(image ? [] : smart("labelmap-mode-smart")),
+        : step("palette-interpolate", [
+            message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() }),
+          ])),
+      ...(image ? [] : smart()),
     ];
   }
   // Coded terms and files say how their control works.
@@ -337,6 +334,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       message("workspace.tasks"),
       ...(canWrite ? [] : [message("workspace.readOnly")]),
     ]),
+    // Annotation mode shows one task at a time.
+    ...(annotating ? step("task-switcher", [message("workspace.switcher")]) : []),
     // Answers change in annotation mode only.
     ...(canWrite
       ? annotating
@@ -367,7 +366,15 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),
   ];
-  return { id: "workspace", steps: steps as Tour["steps"] };
+  // A toolbar control told by several tasks (smart segment, the brush) is told once.
+  const told = new Set<string>();
+  const once = steps.filter(({ anchor, within }) => {
+    if (within !== undefined || !anchor.startsWith("palette-")) return true;
+    if (told.has(anchor)) return false;
+    told.add(anchor);
+    return true;
+  });
+  return { id: "workspace", steps: once as Tour["steps"] };
 }
 
 /**

@@ -10,7 +10,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { interrupt, type Place, SCENARIOS, type Scenario, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  showTask,
+  signInWithOtp,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -86,7 +92,7 @@ const place = (): Place => ({
   path: annotating(`/projects/${project.id}/workspace?item=${seriesId}`),
   ready: async (page) => {
     await volumeLoaded(page);
-    await expect(sizeField(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-guide="task-switcher"]')).toBeVisible({ timeout: 30_000 });
   },
 });
 
@@ -122,6 +128,8 @@ async function draw(page: Page, n: number): Promise<void> {
   for (const vertex of vertices) await click(page, vertex);
   await page.keyboard.press("o");
   await click(page, corners[0]);
+  // One task at a time: the number is on the questions' page.
+  await showTask(page, "Questions");
   // Typed over the last scenario's value, and left without leaving the field.
   await sizeField(page).selectText();
   await sizeField(page).pressSequentially(size);
@@ -133,6 +141,7 @@ const near = (a: readonly number[], b: readonly number[], tolerance = 1.5) =>
 /** The work is back on screen; finishing the shapes saves them, with the number. */
 async function isBack(page: Page, n: number): Promise<void> {
   const { vertices, corners, size } = points(n);
+  await showTask(page, "Questions");
   await expect(sizeField(page)).toHaveValue(size);
   await axialThroughCentre(page, seriesId);
   await expect

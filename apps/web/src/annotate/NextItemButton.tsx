@@ -1,5 +1,6 @@
 /**
- * "Next item" in the workspace's top bar (spec §12): opens the next item of the reader's queue
+ * "Next item" (spec §12), in the workspace's top bar, and in annotation mode at the foot of the
+ * task panel after the last task: opens the next item of the reader's queue
  * that still needs their input, past the queue item on screen. The answers on screen are saved
  * first; in annotation mode, what leaving the item does (`leave`, explicit submission) runs too.
  */
@@ -28,6 +29,10 @@ export interface NextItemButtonProps {
   /** Runs before another item opens: leaving the item on screen. */
   leave?: () => void;
   onOpen: (item: NextItem) => void;
+  /** The panel's main way on (annotation mode): the primary button. */
+  primary?: boolean;
+  /** Hidden while another way on comes first (Next task); its key still works. */
+  hidden?: boolean;
 }
 
 export function NextItemButton({
@@ -36,6 +41,8 @@ export function NextItemButton({
   queueAfter,
   leave,
   onOpen,
+  primary = false,
+  hidden = false,
 }: NextItemButtonProps) {
   const intl = useIntl();
   const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
@@ -78,6 +85,8 @@ export function NextItemButton({
         </p>
       )}
       <Button
+        hidden={hidden}
+        variant={primary ? "primary" : "secondary"}
         onPress={() => void next()}
         isDisabled={queue.busy}
         aria-keyshortcuts={NEXT_KEY.toUpperCase()}

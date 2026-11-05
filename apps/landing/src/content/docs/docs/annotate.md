@@ -7,7 +7,11 @@ Annotators answer a project's **tasks** in the workspace: the worklist on the le
 
 ## Annotation mode
 
-The workspace opens in **view mode**: browse the worklist, use every viewer tool, and read the answers. To answer, press **Annotate** in the top bar (or **Shift+A**). Annotation mode hides the worklist and the side panels, shows only the open item's tasks, and adds the tools of the tasks (brush modes, drawing tools) to the toolbar above the image; on a video the player pauses and stays on its frame. **Next item** stays in the top bar. **Exit** (or **Esc**, once nothing else is left to cancel) goes back to view mode: what is pending is saved at once, and in a project that submits on leaving your answers on screen are submitted. Annotation mode is part of the page's address, so a reload or a Lock brings you back to it.
+The workspace opens in **view mode**: browse the worklist, use every viewer tool, and read the answers. To answer, press **Annotate** in the top bar (or **Shift+A**). Annotation mode hides the worklist and the side panels, puts the task panel on the left, and adds the tools of the tasks (the brush modes, the drawing tools, smart segment) to the toolbar above the image; on a video the player pauses and stays on its frame.
+
+The task panel shows **one task at a time**: pick it at the top of the panel. A segmentation or shape task is shown alone, an item's questions together. At the foot of the panel, a small bar shows how many of the item's tasks are done, and **Next task** moves to the next one; on the last one it becomes **Next item**. The panel holds only what the task needs: its labels (a picker when there are more than five) and the settings of the armed tool. Hover over a tool for its name and key; the guide explains each one.
+
+The toolbar has the same sections in the same order in every project: undo and redo, navigation (crosshairs, window/level, pan, zoom), the tasks' tools (Paint, Draw, AI), layout and the image. When it does not fit, it wraps onto a second row. One tool holds the mouse at a time: while a brush or a drawing tool is armed, no navigation tool shows as selected, and choosing one puts the brush down. **Exit** (or **Esc**, once nothing else is left to cancel) goes back to view mode: what is pending is saved at once, and in a project that submits on leaving your answers on screen are submitted. Annotation mode is part of the page's address, so a reload or a Lock brings you back to it.
 
 ## Work saves itself
 
@@ -50,10 +54,10 @@ Points, boxes and polygons are drawn on the images: pick the label, then draw. A
 
 Segmentation tasks are painted with a brush:
 
-- **Modes:** Paint, Threshold (paint only within an intensity range), Erase, and Grow (fill the region within the range from the point you press). `[` and `]` change the brush diameter, in millimetres.
-- **Volumes** (CT, MR, NIfTI, NRRD): paint on any plane. **Interpolate slices** fills the slices between two slices you painted.
+- **Modes**, in the toolbar's Paint section: Paint, Threshold (paint only within an intensity range), Erase, and Grow (fill the region within the range from the point you press), and the lasso, rectangle and circle fills. `[` and `]` change the brush diameter, in millimetres. With **Other views follow each stroke** on, the other planes move to each stroke, so you see it in all of them.
+- **Volumes** (CT, MR, NIfTI, NRRD): paint on any plane. **Interpolate slices** (the toolbar's last Paint tool, **I**) fills the slices between two slices you painted.
 - **Single images** (photographs, radiographs, one DICOM image): a task at the image level gives **each image its own mask**, painted on the stack viewer. On an image with no pixel spacing the brush diameter is in pixels. Interpolation does not apply.
-- **Display:** "Show my mask" and the mask opacity are in the task panel.
+- **Display:** "Show my mask" (the eye) and the mask opacity are in the task panel.
 - **Touch and stylus:** one finger or a pen draws and paints; two fingers zoom and pan. A pen's pressure sets the brush diameter.
 
 ## Region tasks

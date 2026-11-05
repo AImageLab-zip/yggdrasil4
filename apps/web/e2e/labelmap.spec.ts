@@ -22,6 +22,7 @@ import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   expectSynced,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   unlockHere,
@@ -177,7 +178,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
   await test.step("the threshold brush paints exactly the marker on the slice", async () => {
     await axialThroughCentre(page, seriesId);
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await tumour.locator('[data-guide="labelmap-mode-threshold"]').click();
+    await page.locator('[data-guide="palette-brush-threshold"]').click();
     await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
     await tumour.getByRole("textbox", { name: "From value" }).fill("350");
     await tumour.getByRole("textbox", { name: "To value" }).fill("450");
@@ -309,6 +310,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await page.reload();
     await unlockAgain(page, project);
     await axialThroughCentre(page, seriesId);
+    // One task at a time: the organ's page.
+    await showTask(page, "Organ");
     const item = organ.locator('[data-guide="proposal"]');
     await expect(item).toContainText("Threshold 1.0.0");
     expect((await maskAt(page, seriesId, ANTERIOR))[3]).toBe(0);
@@ -463,7 +466,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
 
   await test.step("the threshold brush paints the marker; its voxels are the marker's", async () => {
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await tumour.locator('[data-guide="labelmap-mode-threshold"]').click();
+    await page.locator('[data-guide="palette-brush-threshold"]').click();
     await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
     // Hounsfield units: the shared rescale of the functional groups applies.
     await tumour.getByRole("textbox", { name: "From value" }).fill("350");

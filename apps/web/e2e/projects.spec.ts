@@ -7,6 +7,7 @@ import {
   expectSynced,
   operatorSql,
   setUpKeys,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   syncCloud,
@@ -402,7 +403,10 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
     "Coronal",
   ]);
   await expect(mpr.locator('[data-guide="volume-voi"]').first()).toHaveText("W 400 L 40");
-  await page.locator('[data-guide="viewer-layouts"]').getByRole("radio", { name: "stack" }).click();
+  await page
+    .locator('[data-guide="viewer-layouts"]')
+    .getByRole("radio", { name: "Image by image" })
+    .click();
 
   // The stack viewer shows the decrypted CT; pixel checks under the DICOM window
   // (centre 40, width 400). The middle image (8 of 16) is slice 7, z = −5 mm.
@@ -675,12 +679,14 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(finding.getByRole("radiogroup", { name: "Finding" })).toBeVisible();
   // The description is asked only for a lesion (show-if).
   await expect(panel.locator('[data-guide="task-description"]')).toHaveCount(0);
-  // Progress is the top bar's and the Statistics page's, not the task panel's.
-  await expect(panel.locator('[data-guide="task-progress"]')).toHaveCount(0);
+  // The panel opens on what the item still requires: the questions, of four tasks.
+  await expect(panel.locator('[data-guide="task-switcher"]')).toContainText("Questions");
+  await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0/4");
   await expectNoViolations(page);
 
   // Number keys pick the options of the active task from anywhere but a text field.
-  await panel.locator('[data-guide="item-summary"] h2').click();
+  // Out of any field: the panel's progress bar takes no focus.
+  await page.locator('[data-guide="task-progress"]').click();
   await page.keyboard.press("2");
   await expect(finding.getByRole("radio", { name: "Lesion" })).toBeChecked();
   const description = panel.getByRole("textbox", { name: "Lesion description" });
@@ -806,8 +812,8 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   const panel = page.locator('[data-guide="workspace-task-panel"]');
   const landmarks = panel.locator('[data-guide="task-landmarks"]');
   const boxes = panel.locator('[data-guide="task-lesion-box"]');
-  // The required finding first, so the section can be submitted at the end.
-  await panel.locator('[data-guide="item-summary"] h2').click();
+  // The required finding first (the panel opens on it), so the section can be submitted at the end.
+  await panel.locator('[data-guide="task-progress"]').click();
   await page.keyboard.press("1");
   await expect(panel.getByRole("radio", { name: "Normal" })).toBeChecked();
   await expectNoViolations(page);
@@ -816,6 +822,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   const centre = await ct.focalPoint("axial");
   const at = (dx: number, dy: number): Point3 => [centre[0] + dx, centre[1] + dy, centre[2]];
   const client = (world: Point3) => ct.clientPoint("axial", world);
+  await showTask(page, "Landmarks");
   await landmarks.getByRole("radio", { name: "Lesion centre" }).click();
   const [px, py] = await client(at(20, -15));
   await page.mouse.click(px, py);
@@ -868,6 +875,7 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
     .toEqual(point.selector);
 
   // Deleting from the panel (Delete on the selected shape), and undoing that.
+  await showTask(page, "Lesion extent");
   await boxes.locator('[data-guide="shape-select"]').click();
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("Delete");

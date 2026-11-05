@@ -1111,6 +1111,11 @@ const generated = defineMessages({
     defaultMessage:
       "The brush diameter in millimetres, or in pixels on images without a pixel spacing; [ and ] change it.",
   },
+  "guide.task.brushOptions": {
+    id: "guide.task.brushOptions",
+    defaultMessage:
+      "The threshold brush and region grow paint only between From value and To value. Grow in 3D spreads the region through the slices, within the brush diameter; otherwise it stays on the slice you press. While other views follow each stroke, they move to it, so it shows in every plane.",
+  },
   "guide.task.interpolate": {
     id: "guide.task.interpolate",
     defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
@@ -1119,7 +1124,7 @@ const generated = defineMessages({
   "guide.task.smartSegment": {
     id: "guide.task.smartSegment",
     defaultMessage:
-      "Smart segment ({key}) segments with an interactive processor: click inside the object on a slice, right-click outside it, or drag a box around it. The result is shown until you accept it with Enter, into the current label, or discard it with Escape; click again to refine it.",
+      "Smart segment ({key}) segments with an interactive processor: click inside the object on a slice, right-click outside it, or drag a box around it. A processor that answers in 3D also takes a scribble over the object or a lasso around it, and Backspace takes back the last prompt. The result is shown until you accept it with Enter, into the current label, or discard it with Escape; prompt again to refine it.",
   },
   "guide.task.dictation": {
     id: "guide.task.dictation",
@@ -1212,6 +1217,11 @@ const generated = defineMessages({
     id: "guide.workspace.sync",
     defaultMessage:
       "{submits, select, yes {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Leaving annotation mode submits your answers.} other {The cloud shows whether your work is saved: on the server, being saved, kept on this device while offline, or a problem to open. Each answer is submitted once it is complete.}}",
+  },
+  "guide.workspace.switcher": {
+    id: "guide.workspace.switcher",
+    defaultMessage:
+      "One task at a time: pick it here. At the foot of the panel, Next task moves to the next one, and after the last one Next item opens the next item; the bar beside it shows how many of this item's tasks are done. The tools of a task are in the toolbar above the image, its settings here.",
   },
   "guide.workspace.next": {
     id: "guide.workspace.next",

@@ -20,6 +20,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotating,
   expectSynced,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   unlockHere,
@@ -180,6 +181,8 @@ test("code a finding, relate two lesions across timepoints and attach a PDF", as
   await test.step("baseline: mark the lesion and code the finding by its code", async () => {
     await open(page, baseline);
     await markLesion(page, baseline, [20, 10]);
+    // One task at a time: the series' questions.
+    await showTask(page, "Questions · Series");
     const picker = page.locator('[data-guide="task-finding"] [data-guide="ontology-picker"]');
     await picker.getByRole("combobox").fill("RID38");
     await page.getByRole("option", { name: /Mass/ }).click();
@@ -188,6 +191,7 @@ test("code a finding, relate two lesions across timepoints and attach a PDF", as
   });
 
   await test.step("attach a PDF to the baseline study", async () => {
+    await showTask(page, "Questions · Study");
     const field = page.locator('[data-guide="task-report"]');
     await field.locator('input[type="file"]').setInputFiles({
       name: "report.pdf",
@@ -256,6 +260,7 @@ test("code a finding, relate two lesions across timepoints and attach a PDF", as
 
   await test.step("a reload of the series keeps the coded finding", async () => {
     await open(page, baseline);
+    await showTask(page, "Questions · Series");
     await expect(
       page.locator('[data-guide="task-finding"] [data-guide="ontology-picker"] input'),
     ).toHaveValue("Mass");

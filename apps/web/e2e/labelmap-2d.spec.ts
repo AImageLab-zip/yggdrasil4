@@ -29,6 +29,7 @@ import {
   annotate,
   annotating,
   expectSynced,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   unlockAgain,
@@ -251,9 +252,8 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   const proposals = field.locator('[data-guide="proposal"]');
 
   await test.step("the task offers the brush on the image, and lists the proposals", async () => {
-    await expect(field.locator('[data-guide="labelmap-labels"]')).toContainText(
-      "Pick a label, then paint on the image.",
-    );
+    // The labels arm the brush (how it paints is the guide's to say).
+    await expect(field.locator('[data-guide="labelmap-label-lesion"]')).toBeEnabled();
     await expect(field.locator('[data-guide="labelmap-unavailable"]')).toHaveCount(0);
     await expect(proposals).toHaveCount(1);
     await expectMask(page, series, RED, null);
@@ -290,6 +290,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   });
 
   await test.step("a mask on another pixel grid is refused", async () => {
+    await showTask(page, "Outline");
     const other = page
       .locator('[data-guide="task-outline"]')
       .locator(`[data-proposal="${turned.annotationId}"]`);
@@ -319,6 +320,8 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     await page.reload();
     await unlockHere(page);
     await viewerState(page);
+    // A reload opens the first task not done; the mask's is.
+    await showTask(page, "Lesion mask");
     await expect(field.locator('[data-guide="labelmap-mask-segments"] li')).toHaveText(["Scar"]);
     // The reader's own masks are drawn at the opacity itself (50 % now, kept on this device).
     await expectMask(page, series, BOTTOM, SCAR, 128);
@@ -371,14 +374,14 @@ async function openWorkspace(page: Page, project: FreshProject, series: string) 
 
 /** Arms `task`'s label `label` (unless armed) in `mode`. */
 async function arm(page: Page, task: string, label: string, mode = "brush") {
-  const field = page.locator(`[data-guide="task-${task}"]`);
   // Toggle buttons of a single-selection group are radios.
-  const on = async (selector: string) => {
-    const button = field.locator(selector);
-    if ((await button.getAttribute("aria-checked")) !== "true") await button.click();
-  };
-  await on(`[data-guide="labelmap-label-${label}"]`);
-  await on(`[data-guide="labelmap-mode-${mode}"]`);
+  const labelButton = page.locator(
+    `[data-guide="task-${task}"] [data-guide="labelmap-label-${label}"]`,
+  );
+  if ((await labelButton.getAttribute("aria-checked")) !== "true") await labelButton.click();
+  // The brush's modes are the toolbar's toggles.
+  const modeButton = page.locator(`[data-guide="palette-brush-${mode}"]`);
+  if ((await modeButton.getAttribute("aria-pressed")) !== "true") await modeButton.click();
 }
 
 /** A stroke through image pixels `pixels` (one click for one pixel). */
@@ -457,10 +460,9 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
 
   await test.step("the brush is sized in pixels on a picture and paints the image's pixels", async () => {
     await arm(page, "lesion", "lesion");
-    await expect(lesion.locator('[data-guide="labelmap-size-pixels"]')).toHaveText(
-      "This image has no pixel spacing, so the brush diameter is in pixels.",
-    );
-    await expect(lesion.locator('[data-guide="labelmap-interpolate"]')).toHaveCount(0);
+    // No pixel spacing: the diameter is in pixels; and no slices to interpolate between.
+    await expect(lesion.locator('[data-guide="labelmap-size"]')).toContainText("px");
+    await expect(page.locator('[data-guide="palette-interpolate"]')).toBeDisabled();
     await brushSize(page, "lesion", 1);
     await stroke(page, series, MIDDLE);
     await expectMask(page, series, MIDDLE, LESION, OWN);
@@ -530,6 +532,8 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
   });
 
   await test.step("start from the proposal's mask, edit it, submit", async () => {
+    // One task at a time: the outline's page.
+    await showTask(page, "Outline");
     const outline = page.locator('[data-guide="task-outline"]');
     const row = outline.locator(`[data-proposal="${proposal.annotationId}"]`);
     await row.locator('[data-guide="labelmap-proposal-edit"]').click();
@@ -605,7 +609,6 @@ test("2D labelmaps: rectangle, circle and lasso fills; each label shown or hidde
 
   await test.step("a rectangle fills the pixels between its corners", async () => {
     await arm(page, "lesion", "lesion", "rectangle");
-    await expect(lesion.locator('[data-guide="labelmap-fill-help"]')).toBeVisible();
     await expect(lesion.getByRole("slider", { name: "Brush diameter" })).toHaveCount(0);
     await drag(page, series, [20, 10], [26, 13], [30, 16]);
     for (const pixel of [

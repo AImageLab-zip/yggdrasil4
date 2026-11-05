@@ -23,14 +23,39 @@ import {
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
   EmptyState,
-  Kbd,
   Select,
   SelectItem,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
 } from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
-import { ToolbarGroup, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
+import { ToolButton, ToolbarGroup, ToolTip, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
+import {
+  Brush,
+  CircleDashed,
+  Crosshair,
+  Ellipse,
+  Eraser,
+  Highlighter,
+  Lasso,
+  Layers,
+  type LucideIcon,
+  MapPin,
+  Paintbrush,
+  PencilLine,
+  Pentagon,
+  Radius,
+  RectangleHorizontal,
+  RulerDimensionLine,
+  Slash,
+  Sprout,
+  Square,
+  SquareDashed,
+  TriangleRight,
+  WandSparkles,
+  Waypoints,
+} from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -40,6 +65,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Button as RACButton } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -50,7 +76,7 @@ import { startReadyJobs } from "../processors/trigger.ts";
 import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import type { AssetParent } from "../upload/sealing.ts";
-import { AnnotateSection } from "./AnnotateSection.tsx";
+import { AnnotateSection, type TaskStatus } from "./AnnotateSection.tsx";
 import { assignmentsQuery } from "./Assignments.tsx";
 import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { useAssist } from "./assist.ts";
@@ -90,6 +116,7 @@ import {
 } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
+import { TaskFooter, TaskSwitcher, taskPages, useQuestionsName } from "./TaskSwitcher.tsx";
 import {
   type FrameRef,
   frameSlotsOf,
@@ -122,7 +149,9 @@ const messages = defineMessages({
     id: "tasks.viewing",
     defaultMessage: "Viewing. Annotate (Shift+A) to change your answers.",
   },
-  paletteTools: { id: "tasks.paletteTools", defaultMessage: "Task tools" },
+  paintGroup: { id: "tasks.paintGroup", defaultMessage: "Paint" },
+  drawGroup: { id: "tasks.drawGroup", defaultMessage: "Draw" },
+  aiGroup: { id: "tasks.aiGroup", defaultMessage: "AI" },
   noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
   noTasksNext: {
     id: "tasks.noTasksNext",
@@ -234,7 +263,15 @@ export interface TaskPanelProps {
   previewing?: string | null;
   /** Shows a session's final state in the viewer (`HistorySection`; null: none). */
   onPreview?: (id: string | null, states: readonly OpenedAnnotation[]) => void;
+  /**
+   * "Next item" at the foot of the panel in annotation mode, hidden while a next task comes first
+   * (`TaskFooter`).
+   */
+  nextItem?: (hidden: boolean) => ReactNode;
 }
+
+/** A section's key among the panel's: its level and target. */
+const sectionKey = (section: Section) => `${section.level}-${section.target.id}`;
 
 /** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
 function nameOf(name: Name, placeholder: string): string {
@@ -306,10 +343,14 @@ export function TaskPanel({
   timeAxis,
   previewing = null,
   onPreview,
+  nextItem,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const placeholder = intl.formatMessage(messages.encrypted);
+  const assist = useAssist();
+  const assistOn = assist?.on;
+  const assistDisarm = () => assist?.disarm();
   const permissions = project.membership?.permissions ?? [];
   const writable = project.status === "active";
   const visitor = isVisitor(project);
@@ -448,6 +489,69 @@ export function TaskPanel({
         regionTasks.get(taskId) ?? [],
     [regionTasks],
   );
+  // Annotation mode shows one task at a time (`TaskSwitcher`): the sections report their visible
+  // tasks, which become the switcher's pages.
+  const drawing = editing && mode === "annotate";
+  const [reports, setReports] = useState<ReadonlyMap<string, readonly TaskStatus[]>>(
+    () => new Map(),
+  );
+  const onTasks = useCallback(
+    (sectionKey: string) => (tasks: readonly TaskStatus[]) =>
+      setReports((before) => new Map(before).set(sectionKey, tasks)),
+    [],
+  );
+  const questionsName = useQuestionsName();
+  const pages = useMemo(
+    () =>
+      drawing
+        ? taskPages(
+            sections.map((section) => ({
+              key: sectionKey(section),
+              level: section.level,
+              tasks: reports.get(sectionKey(section)),
+            })),
+            ({ task }) => nameOf(task.name, placeholder),
+            (level) =>
+              questionsName(
+                level,
+                level ? intl.formatMessage(messages[level === "asset" ? "image" : level]) : "",
+              ),
+          )
+        : [],
+    [drawing, sections, reports, placeholder, questionsName, intl],
+  );
+  const [pageKind, setPageKind] = useState<string | null>(null);
+  // The page picked, else the first required one not done, else the first not done, else the
+  // first: what the item still needs comes first.
+  const page =
+    pages.find(({ kind }) => kind === pageKind) ??
+    pages.find(({ done, required }) => required && !done) ??
+    pages.find(({ done }) => !done) ??
+    pages[0];
+  // The page shown stays when its task becomes done (the reader moves on with Next task), and on
+  // another image of the series. Another item starts again at its first task not done.
+  const itemKey = [item.patient?.id, item.study?.id, item.series?.id].join("/");
+  useEffect(() => setPageKind(null), [itemKey]);
+  const onPage = (key: string) => page === undefined || page.keys.includes(key);
+  const shows = drawing && page ? onPage : undefined;
+  // A tool armed for a task on another page (its key, a toolbar button) takes the panel there.
+  const armedTaskId = shapes.tool?.taskId ?? labelmaps.tool?.taskId ?? assistOn?.taskId;
+  const armedPage = armedTaskId
+    ? pages.find(({ taskId }) => taskId === armedTaskId)?.kind
+    : undefined;
+  useEffect(() => {
+    if (armedPage !== undefined && armedPage !== page?.kind) setPageKind(armedPage);
+  }, [armedPage]);
+  /** Another page: the tools of this one go down. */
+  const turnTo = (id: string) => {
+    const next = pages.find((candidate) => candidate.id === id);
+    if (!next || next === page) return;
+    shapes.disarm();
+    labelmaps.disarm();
+    assistDisarm();
+    setPageKind(next.kind);
+  };
+
   // A second reading shows none of the first readings (`inReading`).
   const repeat = opened.repeat;
   const inView = useCallback(
@@ -566,6 +670,10 @@ export function TaskPanel({
     ((annotations.isError && isTransient(annotations.error)) ||
       annotations.fetchStatus === "paused");
   const ready = (annotations.isSuccess || unreachable) && (drafts.isSuccess || !canWrite);
+  // Settled once the item's answers are in, so it is the first task not done indeed.
+  useEffect(() => {
+    if (pageKind === null && page && ready) setPageKind(page.kind);
+  }, [pageKind, page?.kind, ready]);
   useEffect(() => {
     if (!ready) return;
     session.load(slotInfos, mine.bySlot, drafts.data?.answers ?? []);
@@ -602,7 +710,7 @@ export function TaskPanel({
   ]);
   const usable = keyTasks.filter(({ key }) => {
     const state = slots.get(key);
-    return state !== undefined && editable(state);
+    return state !== undefined && editable(state) && (!shows || shows(key));
   });
   const active =
     usable.find(({ key }) => key === focused) ??
@@ -612,9 +720,7 @@ export function TaskPanel({
   const activeConfig = active
     ? registry.annotationType(active.task.type)?.config.validate(active.task.config ?? {})
     : undefined;
-  const drawing = editing && mode === "annotate";
-  const assist = useAssist();
-  const smartTask = assist?.on?.taskId;
+  const smartTask = assistOn?.taskId;
   // Digits pick the labels of a geometry task while its tool (or smart segment) is armed or its
   // field has focus.
   const shapeTargets = sections.flatMap((section) =>
@@ -629,7 +735,8 @@ export function TaskPanel({
   const activeShape = drawing
     ? (shapeTargets.find(({ task }) => task.id === shapes.tool?.taskId) ??
       shapeTargets.find(({ task }) => task.id === smartTask) ??
-      shapeTargets.find(({ key }) => key === focused))
+      shapeTargets.find(({ key }) => key === focused && onPage(key)) ??
+      shapeTargets.find(({ key }) => page?.taskId !== undefined && page.keys.includes(key)))
     : undefined;
   // Digits pick the labels of a labelmap task while its brush (or smart segment) is armed or its
   // field has focus.
@@ -646,7 +753,8 @@ export function TaskPanel({
     drawing && !activeShape
       ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
         maskTargets.find(({ task }) => task.id === smartTask) ??
-        maskTargets.find(({ key }) => key === focused))
+        maskTargets.find(({ key }) => key === focused && onPage(key)) ??
+        maskTargets.find(({ key }) => page?.taskId !== undefined && page.keys.includes(key)))
       : undefined;
   // The labels the number keys pick: a long list's recent ones only (LabelChooser).
   const activeLabels = activeShape
@@ -722,7 +830,11 @@ export function TaskPanel({
   };
   const toolTask = (kind: ShapeKind) => {
     const ofKind = shapeTargets.filter(({ task }) => kindOf(task.id) === kind);
-    return ofKind.find(({ task }) => task.id === shapes.tool?.taskId) ?? ofKind[0];
+    return (
+      ofKind.find(({ task }) => task.id === shapes.tool?.taskId) ??
+      ofKind.find(({ key }) => onPage(key)) ??
+      ofKind[0]
+    );
   };
   const toolKeys = new Map<string, string>();
   for (const { task } of shapeTargets) {
@@ -773,7 +885,9 @@ export function TaskPanel({
   // screen (the armed one, else the first) in that mode, and put it down when pressed again in the
   // same mode; I interpolates, [ and ] resize.
   const brushTarget = drawing
-    ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ?? maskTargets[0])
+    ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
+      maskTargets.find(({ key }) => onPage(key)) ??
+      maskTargets[0])
     : undefined;
   const brushShortcut = (mode: keyof typeof MODE_KEYS) =>
     brushTarget
@@ -855,7 +969,10 @@ export function TaskPanel({
   const smartTarget =
     smartTargets.find(({ task }) => task.id === smartTask) ??
     smartTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
+    smartTargets.find(({ key }) => onPage(key)) ??
     smartTargets[0];
+  /** A tool of a task on another page: faded in the toolbar, and choosing it turns there. */
+  const elsewhere = (key: string) => shows !== undefined && !shows(key);
   const toggleSmart = () => {
     if (!assist || !smartTarget) return;
     if (smartTask !== undefined) assist.disarm();
@@ -1165,6 +1282,8 @@ export function TaskPanel({
             canWrite={editing}
             viewing={canWrite && !annotating}
             leave={leave}
+            {...(shows && { shows })}
+            onTasks={onTasks(sectionKey(section))}
             active={activeShape?.key ?? activeMask?.key ?? active?.key}
             onActivate={setFocused}
             onChange={change}
@@ -1198,7 +1317,7 @@ export function TaskPanel({
 
   return (
     <AnnotationServicesContext.Provider value={services}>
-      <div className="flex flex-col gap-3" data-guide="task-panel">
+      <div className="flex flex-1 flex-col gap-3" data-guide="task-panel">
         {DIGITS.slice(0, activeCount).map((digit, index) => (
           <DigitShortcut
             key={digit}
@@ -1212,19 +1331,41 @@ export function TaskPanel({
         ))}
         {drawing && (
           <TaskTools
-            brushTarget={brushTarget}
-            brushMode={labelmaps.tool ? labelmaps.brush.mode : null}
+            brush={
+              brushTarget && {
+                elsewhere: elsewhere(brushTarget.key),
+                mode: labelmaps.tool ? labelmaps.brush.mode : null,
+              }
+            }
             onBrush={(mode) => brushShortcut(mode)?.run()}
+            interpolate={interpolates ? () => void labelmaps.interpolate() : null}
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
-              return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
+              return target
+                ? [
+                    {
+                      kind,
+                      armed: shapes.tool?.taskId === target.task.id,
+                      elsewhere: elsewhere(target.key),
+                    },
+                  ]
+                : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
-            smart={smartTarget ? smartTask !== undefined : null}
+            smart={
+              smartTarget
+                ? { armed: smartTask !== undefined, elsewhere: elsewhere(smartTarget.key) }
+                : null
+            }
             onSmart={toggleSmart}
           />
         )}
-        {summary}
+        {/* Annotation mode: the switcher in place of what is open (the top bar names it). */}
+        {drawing && page ? (
+          <TaskSwitcher pages={pages} current={page} onChange={turnTo} />
+        ) : (
+          !drawing && summary
+        )}
         {canWrite && <DeviceDraftsNotice device={session.device} />}
         {canWrite && !annotating && manifest && patientId && (
           <p className="text-sm text-fg-muted" data-guide="view-mode-note">
@@ -1283,76 +1424,164 @@ export function TaskPanel({
               onPreview={onPreview}
             />
           )}
+        {/* The way on, with nothing open too: Next item opens the first item of the queue. */}
+        {drawing && (ready || !patientId) && (pages.length > 0 || nextItem) && (
+          <TaskFooter
+            pages={pages}
+            current={page}
+            onNext={turnTo}
+            nextItem={nextItem ?? (() => null)}
+          />
+        )}
       </div>
     </AnnotationServicesContext.Provider>
   );
 }
 
+const BRUSH_ICONS: Record<keyof typeof MODE_KEYS, LucideIcon> = {
+  brush: Paintbrush,
+  threshold: Highlighter,
+  eraser: Eraser,
+  grow: Sprout,
+  lasso: Lasso,
+  rectangle: SquareDashed,
+  circle: CircleDashed,
+};
+
+const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = {
+  point: MapPin,
+  box: Square,
+  polygon: Pentagon,
+  line: Slash,
+  polyline: Waypoints,
+  angle: TriangleRight,
+  cobb: Radius,
+  bidirectional: RulerDimensionLine,
+  ellipse: Ellipse,
+  freehand: PencilLine,
+  probe: Crosshair,
+  "oriented-box": RectangleHorizontal,
+  "mesh-region": Brush,
+};
+
+/** A key as the tooltips show it: `shift+l` is `Shift+L`. */
+const keyText = (keys: string) =>
+  keys
+    .split("+")
+    .map((part) =>
+      part.length === 1 ? part.toUpperCase() : part[0]?.toUpperCase() + part.slice(1),
+    )
+    .join("+");
+
 /**
- * The tools of the tasks on screen in the viewer toolbar (annotation mode): the brush modes of
- * the labelmap task the brush keys reach, a button per drawing tool the tool keys reach, and smart
- * segment when a task on screen offers it. Each
- * works as its key does: pressed again, it puts the tool down.
+ * The tools of the tasks on screen in the viewer toolbar (annotation mode), as icons in the
+ * toolbar's annotate section: the brush modes of the labelmap task the brush keys reach (and
+ * interpolation), a button per drawing tool the tool keys reach, and smart segment when a task on
+ * screen offers it. Each works as its key does: pressed again, it puts the tool down. A tool of a
+ * task on another page of the switcher is faded; choosing it turns the panel there.
  */
 function TaskTools({
-  brushTarget,
-  brushMode,
+  brush,
   onBrush,
+  interpolate,
   shapeKinds,
   onShape,
   smart,
   onSmart,
 }: {
-  brushTarget: { task: Task } | undefined;
-  /** The armed brush's mode, if the brush is armed. */
-  brushMode: keyof typeof MODE_KEYS | null;
+  /** The brush of the labelmap task the keys reach (its armed mode, if armed), if any. */
+  brush: { elsewhere: boolean; mode: keyof typeof MODE_KEYS | null } | undefined;
   onBrush: (mode: keyof typeof MODE_KEYS) => void;
-  shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
+  /** Fills the slices between the armed label's painted ones; null when it cannot. */
+  interpolate: (() => void) | null;
+  shapeKinds: readonly { kind: ShapeKind; armed: boolean; elsewhere: boolean }[];
   onShape: (kind: ShapeKind) => void;
-  /** Whether smart segment is armed; null when no task on screen offers it. */
-  smart: boolean | null;
+  /** Smart segment, armed or not; null when no task on screen offers it. */
+  smart: { armed: boolean; elsewhere: boolean } | null;
   onSmart: () => void;
 }) {
   const intl = useIntl();
-  if (!brushTarget && shapeKinds.length === 0 && smart === null) return null;
+  const faded = (elsewhere: boolean) => (elsewhere ? "opacity-55" : undefined);
   return (
-    <ToolbarGroup label={intl.formatMessage(messages.paletteTools)} data-guide="palette-tools">
-      {brushTarget &&
-        (Object.keys(MODE_KEYS) as (keyof typeof MODE_KEYS)[]).map((mode) => (
-          <ToggleButton
-            key={mode}
-            isSelected={brushMode === mode}
-            onChange={() => onBrush(mode)}
-            className="gap-1.5 px-2 text-xs"
-            data-guide={`palette-brush-${mode}`}
+    <>
+      {brush && (
+        <ToolbarGroup
+          label={intl.formatMessage(messages.paintGroup)}
+          section="annotate"
+          data-guide="palette-tools"
+        >
+          {(Object.keys(MODE_KEYS) as (keyof typeof MODE_KEYS)[]).map((mode) => (
+            <ToolButton
+              key={mode}
+              icon={BRUSH_ICONS[mode]}
+              label={intl.formatMessage(modeMessages[mode])}
+              keys={keyText(MODE_KEYS[mode])}
+              isSelected={brush.mode === mode}
+              onChange={() => onBrush(mode)}
+              className={faded(brush.elsewhere)}
+              data-guide={`palette-brush-${mode}`}
+            />
+          ))}
+          <Tooltip
+            content={
+              <ToolTip
+                label={intl.formatMessage(messages.interpolate)}
+                keys={INTERPOLATE_KEY.toUpperCase()}
+              />
+            }
+            placement="bottom"
+            delay={300}
           >
-            {intl.formatMessage(modeMessages[mode])}
-            <Kbd aria-hidden>{MODE_KEYS[mode].toUpperCase()}</Kbd>
-          </ToggleButton>
-        ))}
-      {shapeKinds.map(({ kind, armed }) => (
-        <ToggleButton
-          key={kind}
-          isSelected={armed}
-          onChange={() => onShape(kind)}
-          className="gap-1.5 px-2 text-xs"
-          data-guide={`palette-tool-${kind}`}
-        >
-          {intl.formatMessage(toolMessages[kind])}
-          <Kbd aria-hidden>{TOOL_KEYS[kind].toUpperCase()}</Kbd>
-        </ToggleButton>
-      ))}
-      {smart !== null && (
-        <ToggleButton
-          isSelected={smart}
-          onChange={onSmart}
-          className="gap-1.5 px-2 text-xs"
-          data-guide="palette-smart-segment"
-        >
-          {intl.formatMessage(smartSegmentMessages.tool)}
-          <Kbd aria-hidden>{SMART_SEGMENT_KEY.toUpperCase()}</Kbd>
-        </ToggleButton>
+            <RACButton
+              aria-label={intl.formatMessage(messages.interpolate)}
+              aria-keyshortcuts={INTERPOLATE_KEY.toUpperCase()}
+              isDisabled={interpolate === null}
+              onPress={() => interpolate?.()}
+              className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none data-disabled:opacity-35 data-focus-visible:focus-ring data-hovered:bg-subtle [&_svg]:size-[1.125rem]"
+              data-guide="palette-interpolate"
+            >
+              <Layers aria-hidden />
+            </RACButton>
+          </Tooltip>
+        </ToolbarGroup>
       )}
-    </ToolbarGroup>
+      {shapeKinds.length > 0 && (
+        <ToolbarGroup
+          label={intl.formatMessage(messages.drawGroup)}
+          section="annotate"
+          data-guide="palette-shapes"
+        >
+          {shapeKinds.map(({ kind, armed, elsewhere }) => (
+            <ToolButton
+              key={kind}
+              icon={SHAPE_ICONS[kind]}
+              label={intl.formatMessage(toolMessages[kind])}
+              keys={keyText(TOOL_KEYS[kind])}
+              isSelected={armed}
+              onChange={() => onShape(kind)}
+              className={faded(elsewhere)}
+              data-guide={`palette-tool-${kind}`}
+            />
+          ))}
+        </ToolbarGroup>
+      )}
+      {smart && (
+        <ToolbarGroup
+          label={intl.formatMessage(messages.aiGroup)}
+          section="annotate"
+          data-guide="palette-ai"
+        >
+          <ToolButton
+            icon={WandSparkles}
+            label={intl.formatMessage(smartSegmentMessages.tool)}
+            keys={SMART_SEGMENT_KEY.toUpperCase()}
+            isSelected={smart.armed}
+            onChange={onSmart}
+            className={faded(smart.elsewhere)}
+            data-guide="palette-smart-segment"
+          />
+        </ToolbarGroup>
+      )}
+    </>
   );
 }

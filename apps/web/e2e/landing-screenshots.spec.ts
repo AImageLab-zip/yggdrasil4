@@ -532,7 +532,7 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
   });
 
   await test.step("the CT with a volume rendering", async () => {
-    await page.getByRole("radio", { name: "mpr-3d" }).click();
+    await page.getByRole("radio", { name: "Three planes and 3D" }).click();
     // The volume rendering loads the whole series again, slowly in a software renderer.
     await expect(viewer).toHaveAttribute("data-loaded", "true", { timeout: 300_000 });
     await page.waitForTimeout(6000);
