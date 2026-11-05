@@ -1065,7 +1065,8 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   // The workspace's tour is generated from the manifest and covers the tasks on screen.
   await page.getByRole("link", { name: "Projects" }).click();
   await openCtSeries(page);
-  // The tour covers the tasks on screen: wait for the panel to decrypt and show them.
+  // The tour covers the tasks on screen: the side bar's answers, once decrypted.
+  await openPanel(page, "answers");
   await expect(page.locator('[data-guide="task-section-series"]')).toBeVisible({
     timeout: 30_000,
   });
@@ -1090,9 +1091,11 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   expect(texts.some((text) => text.includes("click its corners"))).toBe(false);
   expect(steps.at(-1)?.anchor).toBe("guide-button");
 
-  // Guideline cards: the task's guideline and the option's, under the task.
-  const finding = page.locator('[data-guide="task-finding"]');
-  await finding.getByRole("button", { name: "Guidelines (2)" }).click();
+  // Guideline cards, the side bar's: the task's guideline and the option's, under its name.
+  const guidelines = await openPanel(page, "guidelines");
+  const finding = guidelines
+    .locator('[data-guide="task-guidelines"]')
+    .filter({ hasText: "Finding" });
   await expect(finding.locator('[data-guide="guideline-task"]')).toHaveText(
     "This taskLook at every slice before you answer.",
   );
