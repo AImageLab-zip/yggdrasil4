@@ -4,6 +4,7 @@
  * a viewer mounts.
  */
 import type { ViewerProps } from "@yggdrasil/plugin-api";
+import { Spinner } from "@yggdrasil/ui";
 import { lazy, Suspense } from "react";
 import { defineMessages, useIntl } from "react-intl";
 
@@ -26,11 +27,7 @@ const LazyVolumeViewer = lazy(() => {
 
 function Loading() {
   const intl = useIntl();
-  return (
-    <p role="status" className="p-6 text-center text-sm text-fg-muted">
-      {intl.formatMessage(messages.loading)}
-    </p>
-  );
+  return <Spinner label={intl.formatMessage(messages.loading)} className="h-full p-6" />;
 }
 
 /** The stack viewer for DICOM series and PNG or JPEG pictures. */

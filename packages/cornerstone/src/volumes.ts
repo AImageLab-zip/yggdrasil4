@@ -50,14 +50,78 @@ export class VolumeLoadError extends Error {
 
 let volumes = 0;
 
+/** How long a volume no viewer shows is kept, for the viewer of another layout to take it. */
+export const KEEP_VOLUME_MS = 30_000;
+
+/**
+ * Volumes loaded, by series assets and volume, with how many viewers hold each: a layout change
+ * (mpr to mpr-3d) or a hanging protocol's cells take the volume already decrypted rather than
+ * reading it again. One no viewer holds is released after `KEEP_VOLUME_MS`, when another volume
+ * starts loading, or when the keys lock ({@link forgetVolumeFiles}). Plaintext in memory only.
+ */
+const shared = new Map<
+  string,
+  { readonly promise: Promise<Volume>; users: number; timer?: ReturnType<typeof setTimeout> }
+>();
+
+function drop(key: string): void {
+  const entry = shared.get(key);
+  if (!entry) return;
+  shared.delete(key);
+  clearTimeout(entry.timer);
+  void entry.promise.then(
+    (volume) => volume.release(),
+    () => undefined,
+  );
+}
+
 /**
  * Loads a series' assets (one volume: the assets of one of a DICOM series' volumes, or `volume`
- * of a 4D NIfTI file, volume-v1.md §7) for display.
+ * of a 4D NIfTI file, volume-v1.md §7) for display, or takes it from a viewer that loaded it.
+ * Each caller releases its own; the volume goes once the last has and a while has passed.
  */
 export async function loadVolume(
   assets: ViewerData["assets"],
   read: ViewerData["read"],
   volume = 0,
+): Promise<Volume> {
+  const key = `${assets.map(({ id }) => id).join(",")}#${volume}`;
+  let entry = shared.get(key);
+  if (!entry) {
+    // Another volume: the ones no viewer holds go now rather than after their delay.
+    for (const [other, held] of shared) if (held.users === 0) drop(other);
+    entry = { promise: loadFresh(assets, read, volume), users: 0 };
+    shared.set(key, entry);
+  }
+  const held = entry;
+  clearTimeout(held.timer);
+  held.users++;
+  let loaded: Volume;
+  try {
+    loaded = await held.promise;
+  } catch (error) {
+    if (shared.get(key) === held) shared.delete(key);
+    throw error;
+  }
+  let released = false;
+  return {
+    ...loaded,
+    release() {
+      if (released) return;
+      released = true;
+      held.users--;
+      if (held.users > 0 || shared.get(key) !== held) return;
+      held.timer = setTimeout(() => {
+        if (held.users === 0 && shared.get(key) === held) drop(key);
+      }, KEEP_VOLUME_MS);
+    },
+  };
+}
+
+async function loadFresh(
+  assets: ViewerData["assets"],
+  read: ViewerData["read"],
+  volume: number,
 ): Promise<Volume> {
   const [first] = assets;
   if (first?.meta.format === "dicom") return dicom(assets, read);
@@ -117,9 +181,10 @@ export const KEPT_FILE_BYTES = 512 * 1024 * 1024;
  */
 let kept: { readonly id: string; readonly bytes: Uint8Array<ArrayBuffer> } | undefined;
 
-/** Drops the kept file (the keys locked). */
+/** Drops the kept file and every volume loaded (the keys locked). */
 export function forgetVolumeFiles(): void {
   kept = undefined;
+  for (const key of [...shared.keys()]) drop(key);
 }
 
 async function local(asset: ViewerAsset, read: ViewerData["read"], index: number): Promise<Volume> {

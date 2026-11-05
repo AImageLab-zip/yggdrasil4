@@ -23,7 +23,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import { expectSynced, showTask, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { axialThroughCentre, maskAt, openSeries, type Point3, uploadPhantom } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, volumeHook } from "./viewer.ts";
 
@@ -185,14 +185,12 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
         .toEqual([true]);
       await expect(page.locator('[data-guide="palette-smart-segment"]')).toBeVisible();
       await page.keyboard.press("s");
-      await expect(organ.locator('[data-guide="labelmap-mode-smart"]')).toHaveAttribute(
-        "data-selected",
+      await expect(page.locator('[data-guide="palette-smart-segment"]')).toHaveAttribute(
+        "aria-pressed",
         "true",
       );
       await expect(status).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
-      await expect(status).toHaveText(
-        "Click inside the object on a slice, right-click outside it, or drag a box around it.",
-      );
+      await expect(status).toHaveText("Ready");
       await expectNoViolations(page);
     });
 
@@ -206,9 +204,7 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
       await page.mouse.up();
       await expect(page.locator('[data-guide="assist-box"]').first()).toBeVisible();
       await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
-      await expect(panel.locator('[data-guide="smart-segment-latency"]')).toHaveText(
-        /^Last result in [\d,]+ ms$/,
-      );
+      await expect(panel.locator('[data-guide="smart-segment-latency"]')).toHaveText(/^[\d,]+ ms$/);
       await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
       // Shown, not kept.
       expect(await saved(seriesId, "organ")).toEqual([]);
@@ -231,7 +227,7 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
       await expect(page.locator('[data-guide="assist-point"][data-positive="false"]')).toHaveCount(
         1,
       );
-      await expect(status).toHaveText(/drag a box/, { timeout: 30_000 });
+      await expect(status).toHaveText("Ready", { timeout: 30_000 });
       await expect(result).toHaveAttribute("data-result", "preview");
       await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
       await page.keyboard.press("Enter");
@@ -252,7 +248,9 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
 
     await test.step("on a polygon task, the accepted outline is a polygon of the reader's", async () => {
       const outline = page.locator('[data-guide="task-outline"]');
-      await outline.locator('[data-guide="smart-segment-toggle"]').click();
+      // Another task: the panel turns to it, and the toolbar's button arms it there.
+      await showTask(page, "Outline");
+      await page.locator('[data-guide="palette-smart-segment"]').click();
       await expect(organ.locator('[data-guide="smart-segment-panel"]')).toHaveCount(0);
       const outlinePanel = outline.locator('[data-guide="smart-segment-panel"]');
       await expect(outlinePanel.locator('[data-guide="smart-segment-status"]')).toHaveAttribute(
@@ -317,7 +315,7 @@ test("smart segment in 3D: one object across slices, undo, a lasso, Enter keeps 
         .toEqual([true]);
       await page.keyboard.press("s");
       await expect(status).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
-      await expect(status).toHaveText(/each prompt refines it in 3D/);
+      await expect(status).toHaveText("Ready");
       await expect(panel.locator('[data-guide="smart-segment-prompts"]')).toBeVisible();
       await expectNoViolations(page);
     });
@@ -326,7 +324,7 @@ test("smart segment in 3D: one object across slices, undo, a lasso, Enter keeps 
     await test.step("a click grows the whole marker, shown on the next slice too", async () => {
       await click(RIGHT);
       await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
-      await expect(result).toHaveText(/^Result in 3D, [\d,]+ voxels on every slice/);
+      await expect(result).toHaveText(/^[\d,]+ voxels in 3D$/);
       await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(50);
       // One slice up or down: the marker is 16 mm deep, the slices 5 mm apart.
       const [x, y] = await hook.clientPoint("axial", RIGHT);
@@ -348,8 +346,11 @@ test("smart segment in 3D: one object across slices, undo, a lasso, Enter keeps 
       await page.keyboard.press("Backspace");
       await expect(panel.locator('[data-guide="smart-segment-undo"]')).toHaveCount(0);
       await expect.poll(async () => (await maskAt(page, seriesId, here))[3]).toBe(0);
-      await panel.locator('[data-guide="smart-segment-prompts"]').getByText("Lasso").click();
-      await expect(status).toHaveText(/around it with the lasso/);
+      const lasso = panel
+        .locator('[data-guide="smart-segment-prompts"]')
+        .getByRole("radio", { name: "Lasso" });
+      await lasso.click();
+      await expect(lasso).toBeChecked();
       // A square around a point of the body, away from the markers.
       const corners: Point3[] = [
         [-10, -30, z],
@@ -373,7 +374,7 @@ test("smart segment in 3D: one object across slices, undo, a lasso, Enter keeps 
       await expect.poll(async () => (await maskAt(page, seriesId, [0, -20, z]))[3]).toBe(0);
       await panel
         .locator('[data-guide="smart-segment-prompts"]')
-        .getByText("Clicks and box")
+        .getByRole("radio", { name: "Clicks and box" })
         .click();
     });
 

@@ -12,6 +12,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotate,
   expectSynced,
+  showTask,
   signInWithOtp,
   unlockHere,
   unlockWithDeviceKey,
@@ -185,14 +186,12 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   const hook = viewerHook(page, series);
   const painted = async (pixel: [number, number]) => (await hook.labelmapImage(pixel))[3] > 0;
   const paint = async (pixel: [number, number]) => {
-    const field = page.locator('[data-guide="task-lesion"]');
-    for (const selector of [
-      '[data-guide="labelmap-label-lesion"]',
-      '[data-guide="labelmap-mode-brush"]',
-    ]) {
-      const button = field.locator(selector);
-      if ((await button.getAttribute("aria-checked")) !== "true") await button.click();
-    }
+    const label = page.locator('[data-guide="task-lesion"] [data-guide="labelmap-label-lesion"]');
+    if (!(await label.isVisible())) await showTask(page, "Lesion mask");
+    if ((await label.getAttribute("aria-checked")) !== "true") await label.click();
+    // The brush's modes are the toolbar's toggles.
+    const brush = page.locator('[data-guide="palette-brush-brush"]');
+    if ((await brush.getAttribute("aria-pressed")) !== "true") await brush.click();
     const [x, y] = await hook.clientPointOfImage(pixel);
     await page.mouse.move(x, y);
     await expect(page.locator('[data-guide="labelmap-brush"]').first()).toBeVisible();
@@ -228,6 +227,7 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   // The second paints more and deletes the line.
   await annotate(page);
   await paint(second);
+  await showTask(page, "Line");
   await page.locator('[data-guide="task-line"] [data-guide="shape-delete"]').click();
   await expect(lines(page)).toHaveCount(0);
   await leave();

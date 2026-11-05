@@ -1,9 +1,9 @@
 /**
  * A labelmap task in the task panel (spec §6, §12): its labels arm the brush (digits pick them,
- * B arms the task), the brush's mode (paint, threshold, erase, grow, and lasso, rectangle and
- * circle fills), its diameter in millimetres
- * and the value range of the threshold brush and of region growing, slice
- * interpolation, and how far the reader's mask is saved. Processor proposals for the target, and
+ * B arms the task); the brush's modes and slice interpolation are the viewer toolbar's, and the
+ * panel holds the armed mode's settings: its diameter in millimetres, the value range of the
+ * threshold brush and of region growing, growing in 3D, and whether the other planes follow each
+ * stroke. Their explanations are the guide's, not the panel's. Processor proposals for the target, and
  * in a correction stage the readers' masks, can be shown in the viewer and taken as the start of
  * the reader's own mask, in the task's lists (`Proposals`). The mask itself is
  * painted in the volume viewer. Masks of asset-level tasks lie on one image and are
@@ -13,42 +13,23 @@
  */
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
-import {
-  Button,
-  Checkbox,
-  Kbd,
-  NumberField,
-  Slider,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "@yggdrasil/ui";
+import { Button, NumberField, Slider, ToggleButton, Tooltip } from "@yggdrasil/ui";
 import { isFillMode } from "@yggdrasil/viewer-shell";
-import { Copy } from "lucide-react";
+import { Box, Copy, Eye, LocateFixed } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { useAssist } from "./assist.ts";
-import { MODE_KEYS, SMART_SEGMENT_KEY } from "./keys.ts";
 import { LabelChooser } from "./LabelChooser.tsx";
 import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { LabelDisplayButton } from "./LabelDisplay.tsx";
-import {
-  BRUSH_MODES,
-  BRUSH_SIZES,
-  type LabelmapTask,
-  type WorkspaceLabelmaps,
-} from "./labelmaps.ts";
+import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
-import { smartSegmentMessages } from "./SmartSegment.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
-  hint: {
-    id: "labelmap.hint",
-    defaultMessage: "Pick a label, then paint on the volume. Pick it again to put the brush down.",
-  },
   missing: { id: "labelmap.missing", defaultMessage: "Paint the mask first." },
   mode: { id: "labelmap.mode", defaultMessage: "Brush" },
   brush: { id: "labelmap.mode.brush", defaultMessage: "Paint" },
@@ -58,35 +39,12 @@ const messages = defineMessages({
   lasso: { id: "labelmap.mode.lasso", defaultMessage: "Lasso" },
   rectangle: { id: "labelmap.mode.rectangle", defaultMessage: "Rectangle" },
   circle: { id: "labelmap.mode.circle", defaultMessage: "Circle" },
-  fillHelp: {
-    id: "labelmap.fillHelp",
-    defaultMessage:
-      "Drag on the image to draw the outline: around the region (lasso), corner to corner (rectangle) or from the centre (circle). Releasing fills it with the label.",
-  },
   size: { id: "labelmap.size", defaultMessage: "Brush diameter" },
   from: { id: "labelmap.from", defaultMessage: "From value" },
   to: { id: "labelmap.to", defaultMessage: "To value" },
-  thresholdHelp: {
-    id: "labelmap.thresholdHelp",
-    defaultMessage: "Paints only where the image's value lies in this range.",
-  },
-  growHelp: {
-    id: "labelmap.growHelp",
-    defaultMessage:
-      "A press fills the region connected to that point whose values lie in this range.",
-  },
   grow3d: { id: "labelmap.grow3d", defaultMessage: "Grow in 3D, within the brush diameter" },
-  growSlice: {
-    id: "labelmap.growSlice",
-    defaultMessage: "Otherwise the region grows in the slice pressed.",
-  },
-  follow: { id: "labelmap.follow", defaultMessage: "Move the other planes to each stroke" },
-  interpolate: { id: "labelmap.interpolate", defaultMessage: "Interpolate slices" },
-  nothingToInterpolate: {
-    id: "labelmap.nothingToInterpolate",
-    defaultMessage: "Paint the label on two slices with a gap between them first.",
-  },
-  interpolated: { id: "labelmap.interpolated", defaultMessage: "Slices interpolated." },
+  follow: { id: "labelmap.follow", defaultMessage: "Other views follow each stroke" },
+  label: { id: "labelmap.label", defaultMessage: "Label" },
   framesInterpolated: { id: "labelmap.framesInterpolated", defaultMessage: "Frames interpolated." },
   nothingToInterpolateFrames: {
     id: "labelmap.nothingToInterpolateFrames",
@@ -101,14 +59,6 @@ const messages = defineMessages({
     id: "labelmap.notVolume",
     defaultMessage: "This series is not one regular volume, so it cannot be segmented.",
   },
-  hintImage: {
-    id: "labelmap.hintImage",
-    defaultMessage: "Pick a label, then paint on the image. Pick it again to put the brush down.",
-  },
-  sizePixels: {
-    id: "labelmap.sizePixels",
-    defaultMessage: "This image has no pixel spacing, so the brush diameter is in pixels.",
-  },
   sizeUnknown: {
     id: "labelmap.sizeUnknown",
     defaultMessage: "This image's size is not known, so its masks cannot be shown.",
@@ -118,11 +68,6 @@ const messages = defineMessages({
     defaultMessage: "Open this image's series to show its masks.",
   },
   showMine: { id: "labelmap.showMine", defaultMessage: "Show my mask" },
-  hintFrame: {
-    id: "labelmap.hintFrame",
-    defaultMessage:
-      "Pick a label, then paint on this frame. Each annotated frame has its own mask. Pick the label again to put the brush down.",
-  },
   offFrame: {
     id: "labelmap.offFrame",
     defaultMessage: "Masks go on annotated frames only: step to one with Page Up or Page Down.",
@@ -226,6 +171,8 @@ export interface LabelmapTaskFieldProps {
    * (a propagation), each with the slot it would start.
    */
   jobFrames?: (proposal: OpenedAnnotation) => readonly JobFrame[];
+  /** Annotation mode's switcher shows the task alone and names it: the field is leaner. */
+  compact?: boolean;
 }
 
 /** A propagation's mask on a frame, and the reader's slot of that frame it would start. */
@@ -254,6 +201,7 @@ export function LabelmapTaskField({
   frame,
   frames = [],
   jobFrames,
+  compact = false,
 }: LabelmapTaskFieldProps) {
   const intl = useIntl();
   const { media } = useAnnotationServices();
@@ -261,10 +209,8 @@ export function LabelmapTaskField({
   const proposer = useProposerName();
   const [note, setNote] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  // Smart segment, when an interactive processor is bound to the task: a mode next to the
-  // brush's, whose label the label buttons pick while it is armed.
+  // Smart segment, when it is armed on the task: the label buttons pick its label.
   const assist = useAssist();
-  const smart = assist !== null && target.kind === "series" && assist.offers(task.id);
   const smartOn = assist?.on?.taskId === task.id ? assist.on : null;
   const armed = smartOn
     ? smartOn.labelId
@@ -378,7 +324,8 @@ export function LabelmapTaskField({
       <div className="flex items-start gap-1">
         <LabelChooser
           taskId={task.id}
-          label={text(task.name)}
+          // With the switcher, it names the task already.
+          label={compact ? intl.formatMessage(messages.label) : text(task.name)}
           labels={entry.labels}
           name={(label) => text(label.name)}
           armed={armed}
@@ -391,13 +338,6 @@ export function LabelmapTaskField({
           }}
           isDisabled={!writable}
           isRequired={required}
-          description={
-            writable
-              ? intl.formatMessage(
-                  onSeries ? messages.hint : framed ? messages.hintFrame : messages.hintImage,
-                )
-              : undefined
-          }
           errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
           active={active}
           guide="labelmap"
@@ -467,54 +407,9 @@ export function LabelmapTaskField({
           )}
         </div>
       )}
-      {writable && (
-        <div className="flex flex-col gap-2 rounded-control border border-line p-2">
-          <ToggleButtonGroup
-            label={intl.formatMessage(messages.mode)}
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[smartOn ? "smart" : brush.mode]}
-            onSelectionChange={(keys) => {
-              const [key] = [...keys];
-              const mode = BRUSH_MODES.find((known) => known === key);
-              if (key === "smart") {
-                assist?.arm(task.id, armed ?? undefined);
-              } else if (mode) {
-                labelmaps.setBrush({ mode });
-                // From smart segment, the brush takes over with the same label.
-                if (smartOn) labelmaps.arm(task.id, smartOn.labelId, mode);
-              }
-            }}
-            data-guide="labelmap-mode"
-          >
-            {BRUSH_MODES.map((mode) => (
-              <ToggleButton
-                key={mode}
-                id={mode}
-                className="gap-1.5 px-2 text-xs"
-                data-guide={`labelmap-mode-${mode}`}
-              >
-                {intl.formatMessage(messages[mode])}
-                <Kbd aria-hidden>{MODE_KEYS[mode].toUpperCase()}</Kbd>
-              </ToggleButton>
-            ))}
-            {smart && (
-              <ToggleButton
-                id="smart"
-                className="gap-1.5 px-2 text-xs"
-                data-guide="labelmap-mode-smart"
-              >
-                {intl.formatMessage(smartSegmentMessages.tool)}
-                <Kbd aria-hidden>{SMART_SEGMENT_KEY.toUpperCase()}</Kbd>
-              </ToggleButton>
-            )}
-          </ToggleButtonGroup>
-          {!smartOn && filling && (
-            <p className="text-xs text-fg-muted" data-guide="labelmap-fill-help">
-              {intl.formatMessage(messages.fillHelp)}
-            </p>
-          )}
-          {!smartOn && !filling && (
+      {writable && !smartOn && (
+        <div className="flex flex-col gap-2" data-guide="labelmap-settings">
+          {!filling && (
             <Slider
               label={intl.formatMessage(messages.size)}
               unit={millimetres ? "mm" : "px"}
@@ -523,16 +418,10 @@ export function LabelmapTaskField({
               step={1}
               value={brush.size}
               onChange={(value) => labelmaps.setBrush({ size: value })}
-              description="[ ]"
               data-guide="labelmap-size"
             />
           )}
-          {!millimetres && !smartOn && !filling && (
-            <p className="text-xs text-fg-muted" data-guide="labelmap-size-pixels">
-              {intl.formatMessage(messages.sizePixels)}
-            </p>
-          )}
-          {!smartOn && (brush.mode === "threshold" || brush.mode === "grow") && (
+          {(brush.mode === "threshold" || brush.mode === "grow") && (
             <div className="grid grid-cols-2 gap-2" data-guide="labelmap-range">
               <NumberField
                 label={intl.formatMessage(messages.from)}
@@ -550,38 +439,32 @@ export function LabelmapTaskField({
                 }
                 data-guide="labelmap-to"
               />
-              <p className="col-span-2 text-xs text-fg-muted">
-                {intl.formatMessage(
-                  brush.mode === "grow" ? messages.growHelp : messages.thresholdHelp,
-                )}
-              </p>
-            </div>
-          )}
-          {!smartOn && brush.mode === "grow" && onSeries && (
-            <div className="flex flex-col gap-1" data-guide="labelmap-grow3d">
-              <Checkbox
-                isSelected={brush.grow3d}
-                onChange={(grow3d) => labelmaps.setBrush({ grow3d })}
-              >
-                {intl.formatMessage(messages.grow3d)}
-              </Checkbox>
-              <p className="text-xs text-fg-muted">{intl.formatMessage(messages.growSlice)}</p>
             </div>
           )}
           {onSeries && (
-            <div data-guide="labelmap-follow">
-              <Checkbox
+            <div className="flex flex-wrap gap-1">
+              {brush.mode === "grow" && (
+                <OptionToggle
+                  icon={Box}
+                  label={intl.formatMessage(messages.grow3d)}
+                  isSelected={brush.grow3d}
+                  onChange={(grow3d) => labelmaps.setBrush({ grow3d })}
+                  data-guide="labelmap-grow3d"
+                />
+              )}
+              <OptionToggle
+                icon={LocateFixed}
+                label={intl.formatMessage(messages.follow)}
                 isSelected={brush.follow}
                 onChange={(follow) => labelmaps.setBrush({ follow })}
-              >
-                {intl.formatMessage(messages.follow)}
-              </Checkbox>
+                data-guide="labelmap-follow"
+              />
             </div>
           )}
           {framed && previous && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                isDisabled={!armed || smartOn !== null || brush.mode === "eraser" || copying}
+                isDisabled={!armed || brush.mode === "eraser" || copying}
                 onPress={() => {
                   const label = intl.formatMessage(interpolatedFrames, {
                     label: armedName,
@@ -607,26 +490,6 @@ export function LabelmapTaskField({
               </Button>
             </div>
           )}
-          {onSeries && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                isDisabled={!armed || smartOn !== null || brush.mode === "eraser"}
-                onPress={() =>
-                  setNote(
-                    intl.formatMessage(
-                      labelmaps.interpolate()
-                        ? messages.interpolated
-                        : messages.nothingToInterpolate,
-                    ),
-                  )
-                }
-                data-guide="labelmap-interpolate"
-              >
-                {intl.formatMessage(messages.interpolate)}
-                <Kbd aria-hidden>I</Kbd>
-              </Button>
-            </div>
-          )}
           {note && (
             <p role="status" className="text-xs text-fg-muted" data-guide="labelmap-note">
               {note}
@@ -634,7 +497,7 @@ export function LabelmapTaskField({
           )}
         </div>
       )}
-      {state?.value === undefined && !working && (
+      {state?.value === undefined && !working && !compact && (
         <span className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</span>
       )}
       {state?.value != null && segmentList(state.value as object, "labelmap-mask-segments")}
@@ -646,9 +509,11 @@ export function LabelmapTaskField({
         </p>
       )}
       {on && (hasMask || anyShown) && (
-        <div className="flex flex-wrap items-end gap-2" data-guide="labelmap-display">
+        <div className="flex items-end gap-2" data-guide="labelmap-display">
           {hasMask && (
-            <ToggleButton
+            <OptionToggle
+              icon={Eye}
+              label={intl.formatMessage(messages.showMine)}
               isSelected={labelmaps.visible(slotKey)}
               onChange={(visible) => {
                 // A video's: every frame's mask.
@@ -657,11 +522,8 @@ export function LabelmapTaskField({
                 }
                 labelmaps.setVisible(slotKey, visible);
               }}
-              className="px-2 text-xs"
               data-guide="labelmap-visible"
-            >
-              {intl.formatMessage(messages.showMine)}
-            </ToggleButton>
+            />
           )}
           <Slider
             label={intl.formatMessage(messages.opacity)}
@@ -671,7 +533,7 @@ export function LabelmapTaskField({
             step={5}
             value={Math.round(labelmaps.opacity * 100)}
             onChange={(value) => labelmaps.setOpacity(value / 100)}
-            className="w-36"
+            className="min-w-0 flex-1"
             data-guide="labelmap-opacity"
           />
         </div>
@@ -774,5 +636,29 @@ export function LabelmapTaskField({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * An on-off setting of the brush or the mask as an icon, its name in a tooltip (the guide says
+ * what it does).
+ */
+function OptionToggle({
+  icon: Icon,
+  label,
+  ...props
+}: {
+  icon: typeof Eye;
+  label: string;
+  isSelected: boolean;
+  onChange: (selected: boolean) => void;
+  "data-guide"?: string;
+}) {
+  return (
+    <Tooltip content={label} placement="bottom">
+      <ToggleButton {...props} aria-label={label} className="w-control px-0">
+        <Icon aria-hidden />
+      </ToggleButton>
+    </Tooltip>
   );
 }

@@ -38,6 +38,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotate,
   expectSynced,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   unlockHere,
@@ -368,6 +369,8 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   });
 
   await test.step("an interval from frame 11 to frame 21", async () => {
+    // One task at a time: the temporal fields are the series' questions.
+    await showTask(page, "Questions");
     const field = page.locator('[data-guide="task-phases"]');
     await expect(field.locator('[data-guide="temporal-position"]')).toHaveText(
       "Frame 11 · 0:01.000",
@@ -450,6 +453,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   });
 
   await test.step("phases on the timeline: started, nudged, dragged, relabelled, removed", async () => {
+    await showTask(page, "Questions");
     const field = page.locator('[data-guide="task-stages"]');
     const goTo = async (text: string) => {
       await page.locator('[data-guide="video-goto"]').click();
@@ -551,6 +555,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
   });
 
   await test.step("masks on two annotated frames, each on its own frame only", async () => {
+    await showTask(page, "Tissue");
     const tissue = page.locator('[data-guide="task-tissue"]');
     // The interval step ended on frame 20, an annotated frame.
     await expectFrame(page, 20);
@@ -604,6 +609,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     await viewerReady(page);
     await expectFrame(page, 0);
     expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    await showTask(page, "Questions");
     const field = page.locator('[data-guide="task-phases"]');
     await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
       "0:01.000 – 0:02.000 (frames 11–21)",
@@ -652,7 +658,7 @@ test("upload a video, step through its frames, draw at one frame per second, mar
     const stepped = (await frameShown(page)).index;
     await page.waitForTimeout(500);
     await expectFrame(page, stepped);
-    // The masks came back on their frames.
+    // The masks came back on their frames (view mode: every task shows).
     const tissue = page.locator('[data-guide="task-tissue"]');
     await expect(tissue.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
       "Frame 11",
@@ -786,6 +792,7 @@ test("a box followed through the video, and a mask copied from the previous fram
   await unlockWithDeviceKey(page, project.admin.device);
   await openSeries(page);
   await annotate(page);
+  await showTask(page, "Tracked instruments");
   const objects = page.locator('[data-guide="task-objects"]');
   // The boxes on screen, to the nearest pixel (the pointer lands within a pixel's width).
   const boxes = async () =>
@@ -906,6 +913,7 @@ test("a box followed through the video, and a mask copied from the previous fram
   });
 
   await test.step("the mask of frame 21 copied from frame 11, then undone", async () => {
+    await showTask(page, "Tissue");
     const tissue = page.locator('[data-guide="task-tissue"]');
     await expect(tissue.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 21");
     await expect.poll(() => maskAlpha(page, [16, 16])).toBeGreaterThan(50);
@@ -925,6 +933,7 @@ test("a box followed through the video, and a mask copied from the previous fram
   await test.step("a mask interpolated from frame 23 to frame 29, then undone", async () => {
     // Every frame annotated: two dabs a little apart, on frames 23 and 29, past the box
     // marked out of view (its shape would take the pointer).
+    await showTask(page, "Vessels");
     const vessels = page.locator('[data-guide="task-vessels"]');
     const artery = vessels.locator('[data-guide="labelmap-label-artery"]');
     await viewerHook(page, series).setIndex(22);
@@ -989,6 +998,7 @@ test("a propagation's masks start the reader's on every frame at once", async ({
   await unlockWithDeviceKey(page, project.admin.device);
   await openSeries(page);
   await annotate(page);
+  await showTask(page, "Organs");
   const organs = page.locator('[data-guide="task-organs"]');
   const startFrames = organs.locator('[data-guide="labelmap-proposal-frames"]');
 

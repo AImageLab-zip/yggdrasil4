@@ -7,7 +7,11 @@ Gli annotatori rispondono alle **attività** di un progetto nell'area di lavoro:
 
 ## Modalità annotazione
 
-L'area di lavoro si apre in **modalità visualizzazione**: scorri la worklist, usa ogni strumento del visualizzatore e leggi le risposte. Per rispondere, premi **Annota** nella barra in alto (o **Shift+A**). La modalità annotazione nasconde la worklist e i pannelli laterali, mostra solo le attività dell'elemento aperto e aggiunge gli strumenti delle attività (modalità del pennello, strumenti di disegno) alla barra degli strumenti sopra l'immagine; su un video il lettore si ferma e resta sul suo fotogramma. **Elemento successivo** resta nella barra in alto. **Esci** (o **Esc**, quando non resta nient'altro da annullare) torna alla modalità visualizzazione: ciò che è in sospeso viene salvato subito e, in un progetto che invia all'uscita, le tue risposte sullo schermo vengono inviate. La modalità annotazione fa parte dell'indirizzo della pagina, quindi un ricaricamento o Blocca ti riportano lì.
+L'area di lavoro si apre in **modalità visualizzazione**: scorri la worklist, usa ogni strumento del visualizzatore e leggi le risposte. Per rispondere, premi **Annota** nella barra in alto (o **Shift+A**). La modalità annotazione nasconde la worklist e i pannelli laterali, mette il pannello delle attività a sinistra e aggiunge gli strumenti delle attività (le modalità del pennello, gli strumenti di disegno, la segmentazione intelligente) alla barra degli strumenti sopra l'immagine; su un video il lettore si ferma e resta sul suo fotogramma.
+
+Il pannello delle attività mostra **un'attività alla volta**: sceglila in cima al pannello. Un'attività di segmentazione o di forme compare da sola, le domande di un elemento insieme. In fondo al pannello, una piccola barra mostra quante attività dell'elemento sono completate, e **Attività successiva** passa alla prossima; sull'ultima diventa **Elemento successivo**. Il pannello contiene solo ciò che serve all'attività: le sue etichette (un selettore quando sono più di cinque) e le impostazioni dello strumento attivo. Passa sopra uno strumento per vederne nome e tasto; la guida spiega ciascuno.
+
+La barra degli strumenti ha le stesse sezioni nello stesso ordine in ogni progetto: annulla e ripeti, navigazione (crocino, finestra/livello, sposta, zoom), gli strumenti delle attività (Pittura, Disegno, IA), layout e immagine. Quando non ci sta, va a capo su una seconda riga. Uno strumento alla volta usa il mouse: mentre un pennello o uno strumento di disegno è attivo, nessuno strumento di navigazione appare selezionato, e sceglierne uno disattiva il pennello. **Esci** (o **Esc**, quando non resta nient'altro da annullare) torna alla modalità visualizzazione: ciò che è in sospeso viene salvato subito e, in un progetto che invia all'uscita, le tue risposte sullo schermo vengono inviate. La modalità annotazione fa parte dell'indirizzo della pagina, quindi un ricaricamento o Blocca ti riportano lì.
 
 ## Il lavoro si salva da solo
 
@@ -50,10 +54,10 @@ Punti, riquadri e poligoni si disegnano sulle immagini: scegli l'etichetta, poi 
 
 Le attività di segmentazione si dipingono con un pennello:
 
-- **Modalità:** Dipingi, Soglia (dipinge solo entro un intervallo di intensità), Cancella e Accresci (riempie la regione entro l'intervallo a partire dal punto che premi). `[` e `]` cambiano il diametro del pennello, in millimetri.
-- **Volumi** (TC, RM, NIfTI, NRRD): dipingi su qualsiasi piano. **Interpola le slice** riempie le slice tra due slice che hai dipinto.
+- **Modalità**, nella sezione Pittura della barra degli strumenti: Dipingi, Soglia (dipinge solo entro un intervallo di intensità), Cancella e Accresci (riempie la regione entro l'intervallo a partire dal punto che premi), e i riempimenti a lazo, rettangolo e cerchio. `[` e `]` cambiano il diametro del pennello, in millimetri. Con **Le altre viste seguono ogni tratto** attivo, gli altri piani si spostano su ogni tratto, così lo vedi in tutti.
+- **Volumi** (TC, RM, NIfTI, NRRD): dipingi su qualsiasi piano. **Interpola le slice** (l'ultimo strumento di Pittura nella barra, **I**) riempie le slice tra due slice che hai dipinto.
 - **Immagini singole** (fotografie, radiografie, una singola immagine DICOM): un'attività a livello di immagine dà a **ogni immagine la propria maschera**, dipinta nel visualizzatore di immagini. Su un'immagine senza spaziatura dei pixel il diametro del pennello è in pixel. L'interpolazione non si applica.
-- **Visualizzazione:** "Mostra la mia maschera" e l'opacità della maschera si trovano nel pannello delle attività.
+- **Visualizzazione:** "Mostra la mia maschera" (l'occhio) e l'opacità della maschera si trovano nel pannello delle attività.
 - **Tocco e stilo:** un dito o una penna disegnano e dipingono; due dita fanno zoom e spostano la vista. La pressione della penna imposta il diametro del pennello.
 
 ## Attività per regione

@@ -51,7 +51,14 @@ test("a NIfTI series offers no stack layout and opens in MPR", async ({ page }) 
   await expect(viewer).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
   await expect(viewer).toHaveAttribute("data-layout", "mpr");
   const layouts = page.locator('[data-guide="viewer-layouts"]');
-  await expect(layouts.getByRole("radio")).toHaveText(["mpr", "plane", "mpr-3d"]);
+  // Icons, each named.
+  await expect
+    .poll(() =>
+      layouts
+        .getByRole("radio")
+        .evaluateAll((radios) => radios.map((radio) => radio.getAttribute("aria-label"))),
+    )
+    .toEqual(["Three planes", "One plane", "Three planes and 3D"]);
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveCount(0);
   await expect(page.getByText(/This viewer shows DICOM/)).toHaveCount(0);
 });

@@ -6,41 +6,79 @@
 import type { ModalityPlugin, ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
+import { Box, Grid2x2, Layers, type LucideIcon, Square } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
 import { defineMessages, useIntl } from "react-intl";
-import { useShell } from "./context.ts";
+import { type ToolbarSection, useShell } from "./context.ts";
 import { useViewerCell } from "./hanging.tsx";
+import { ToolButton } from "./ToolButton.tsx";
 
 const messages = defineMessages({
   layouts: { id: "viewerShell.layouts", defaultMessage: "Layout" },
 });
 
+/** The known layouts' names and icons; another plugin's layout shows its ID. */
+const layoutNames = defineMessages({
+  mpr: { id: "viewerShell.layout.mpr", defaultMessage: "Three planes" },
+  "mpr-3d": { id: "viewerShell.layout.mpr3d", defaultMessage: "Three planes and 3D" },
+  plane: { id: "viewerShell.layout.plane", defaultMessage: "One plane" },
+  stack: { id: "viewerShell.layout.stack", defaultMessage: "Image by image" },
+});
+const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
+  mpr: Grid2x2,
+  "mpr-3d": Box,
+  plane: Square,
+  stack: Layers,
+};
+const isKnownLayout = (id: string): id is keyof typeof layoutNames => id in layoutNames;
+
 export interface ToolbarGroupProps {
-  /** Names the group for assistive technology (localized by the plugin). */
+  /** Names the group, as its caption under the controls and for assistive technology. */
   label: string;
+  /**
+   * Where in the toolbar the group goes. Every project shows its sections in this one order:
+   * `navigate` (moving through the image), `tools` (a viewer's other tools, the default),
+   * `annotate` (the tasks' tools), `layout`, then `view` (what the image looks like).
+   */
+  section?: ToolbarSection;
   "data-guide"?: string;
   children: ReactNode;
 }
 
 /**
- * A group of controls in the viewer toolbar, or in the floating tool palette in focus mode.
- * Groups follow the undo and redo buttons in the order they mount; arrow keys move between all
- * the toolbar's controls.
+ * A group of controls in the viewer toolbar, or in the floating tool palette in focus mode: a
+ * row of controls with its caption under it. Groups follow the undo and redo buttons by section,
+ * in the order they mount within one; the toolbar wraps onto more rows rather than scrolling, and
+ * arrow keys move between all its controls.
  */
-export function ToolbarGroup({ label, children, "data-guide": guide }: ToolbarGroupProps) {
-  const { toolbar } = useShell();
-  if (!toolbar) return null;
+export function ToolbarGroup({
+  label,
+  section = "tools",
+  children,
+  "data-guide": guide,
+}: ToolbarGroupProps) {
+  const { toolbar, focusMode } = useShell();
+  const slot = toolbar[section];
+  if (!slot) return null;
   return createPortal(
     <Group
       aria-label={label}
       data-guide={guide}
-      className="flex items-center gap-1 border-s border-line ps-2"
+      className="flex flex-col items-center border-s border-line px-2"
     >
-      {children}
+      <div className="flex items-center gap-0.5">{children}</div>
+      {!focusMode && (
+        <span
+          aria-hidden
+          className="max-w-full truncate text-[0.625rem] leading-3 tracking-wide text-fg-muted uppercase"
+        >
+          {label}
+        </span>
+      )}
     </Group>,
-    toolbar,
+    slot,
   );
 }
 
@@ -122,7 +160,11 @@ export function ViewerSlot({
   return (
     <>
       {layouts.length > 1 && !shared && (
-        <ToolbarGroup label={intl.formatMessage(messages.layouts)} data-guide="viewer-layouts">
+        <ToolbarGroup
+          label={intl.formatMessage(messages.layouts)}
+          section="layout"
+          data-guide="viewer-layouts"
+        >
           <ToggleButtonGroup
             aria-label={intl.formatMessage(messages.layouts)}
             selectionMode="single"
@@ -134,11 +176,21 @@ export function ViewerSlot({
             }}
             className="flex"
           >
-            {layouts.map((id) => (
-              <ToggleButton key={id} id={id} className="font-mono text-xs">
-                {id}
-              </ToggleButton>
-            ))}
+            {layouts.map((id) =>
+              isKnownLayout(id) ? (
+                <ToolButton
+                  key={id}
+                  id={id}
+                  icon={LAYOUT_ICONS[id]}
+                  label={intl.formatMessage(layoutNames[id])}
+                  data-guide={`viewer-layout-${id}`}
+                />
+              ) : (
+                <ToggleButton key={id} id={id} className="font-mono text-xs">
+                  {id}
+                </ToggleButton>
+              ),
+            )}
           </ToggleButtonGroup>
         </ToolbarGroup>
       )}

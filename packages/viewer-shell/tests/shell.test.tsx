@@ -402,16 +402,16 @@ describe("ViewerSlot", () => {
   test("uses the manifest's layout and switches between the plugin's viewers", async () => {
     renderShell(<Shell />);
     const layouts = screen.getByRole("radiogroup", { name: "Layout" });
-    // mpr-3d has no viewer component, so it is not offered.
+    // mpr-3d has no viewer component, so it is not offered; known layouts are icons, named.
     expect(
       within(layouts)
         .getAllByRole("radio")
-        .map((r) => r.textContent),
-    ).toEqual(["mpr", "stack"]);
-    expect(within(layouts).getByRole("radio", { name: "mpr" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    await userEvent.click(within(layouts).getByRole("radio", { name: "stack" }));
+        .map((r) => r.getAttribute("aria-label")),
+    ).toEqual(["Three planes", "Image by image"]);
+    expect(
+      within(layouts).getByRole("radio", { name: "Three planes" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    await userEvent.click(within(layouts).getByRole("radio", { name: "Image by image" }));
     expect(screen.getByRole("main").textContent).toContain("stack viewer");
     expect(document.querySelector('[data-guide="points-tools"]')).toBeNull();
   });
@@ -439,7 +439,10 @@ describe("ViewerSlot", () => {
     );
     const { rerender } = renderShell(slot("dicom"));
     expect(screen.getByRole("main").textContent).toContain("stack viewer");
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["mpr", "stack"]);
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual([
+      "Three planes",
+      "Image by image",
+    ]);
     // A NIfTI file: no stack, and the manifest's stack falls back to the first suited layout.
     rerender(<IntlProvider locale="en">{slot("nifti")}</IntlProvider>);
     expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();

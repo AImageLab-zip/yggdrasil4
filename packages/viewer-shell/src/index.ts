@@ -9,6 +9,8 @@ export { CheatSheet, keyLabels } from "./CheatSheet.tsx";
 export {
   ShellContext,
   type ShellContextValue,
+  TOOLBAR_SECTIONS,
+  type ToolbarSection,
   useShell,
   useShortcut,
   useShortcutList,
@@ -98,6 +100,7 @@ export {
   type ViewerSlotProps,
   viewerLayouts,
 } from "./slots.tsx";
+export { ToolButton, type ToolButtonProps, ToolTip } from "./ToolButton.tsx";
 export {
   type PhaseAxis,
   type PhaseMark,

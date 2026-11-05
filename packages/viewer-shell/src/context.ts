@@ -2,6 +2,10 @@ import { createContext, useContext, useEffect, useEffectEvent, useSyncExternalSt
 import type { Shortcut, ShortcutRegistry } from "./shortcuts.ts";
 import type { UndoStack, UndoState } from "./undo.ts";
 
+/** The toolbar's sections, in the order they show (`ToolbarGroup`'s `section`). */
+export const TOOLBAR_SECTIONS = ["navigate", "tools", "annotate", "layout", "view"] as const;
+export type ToolbarSection = (typeof TOOLBAR_SECTIONS)[number];
+
 /** What the shell offers the zones and plugins rendered inside it. */
 export interface ShellContextValue {
   readonly shortcuts: ShortcutRegistry;
@@ -18,8 +22,17 @@ export interface ShellContextValue {
    * answers editable. False where the page has no such mode.
    */
   readonly annotating: boolean;
-  /** Where `ToolbarGroup`s render: the viewer toolbar, or the floating palette in focus mode. */
-  readonly toolbar: HTMLElement | null;
+  /**
+   * Where `ToolbarGroup`s render, by section: the viewer toolbar, or the floating palette in
+   * focus mode.
+   */
+  readonly toolbar: Readonly<Record<ToolbarSection, HTMLElement | null>>;
+  /**
+   * The tool of the page's tasks that holds the primary button (a brush, a drawing tool, smart
+   * segment), if one is armed: a viewer's own tools show none selected meanwhile, and choosing one
+   * puts it down (`disarm`).
+   */
+  readonly annotationTool: { readonly disarm: () => void } | null;
   /** Where `SidePanel`s render: below the task panel. */
   readonly sidePanels: HTMLElement | null;
 }

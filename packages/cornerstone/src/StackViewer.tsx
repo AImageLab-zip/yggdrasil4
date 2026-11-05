@@ -20,12 +20,14 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
+import { IconButton, Menu, MenuItem, MenuTrigger, Spinner, Tooltip } from "@yggdrasil/ui";
 import {
   annotationFrames,
   type PictureTransform,
+  ToolButton,
   ToolbarGroup,
   useShapeLayer,
+  useShell,
   useShortcut,
   useUndo,
   useVideoLayer,
@@ -75,7 +77,8 @@ import { decoderConfig, VideoError } from "./video.ts";
 
 const messages = defineMessages({
   group: { id: "stackViewer.group", defaultMessage: "Image viewer" },
-  tools: { id: "stackViewer.tools", defaultMessage: "Image tools" },
+  tools: { id: "stackViewer.tools", defaultMessage: "Navigate" },
+  image: { id: "stackViewer.image", defaultMessage: "Image" },
   windowLevel: { id: "stackViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "stackViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "stackViewer.zoom", defaultMessage: "Zoom" },
@@ -85,7 +88,7 @@ const messages = defineMessages({
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
-  loading: { id: "stackViewer.loading", defaultMessage: "Decrypting the images…" },
+  loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
   failed: { id: "stackViewer.failed", defaultMessage: "The images could not be shown." },
   someFailed: {
     id: "stackViewer.someFailed",
@@ -713,7 +716,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     if (viewport.getCurrentImageIdIndex() !== index) void viewport.setImageIdIndex(index);
   }, [ready, seek?.nonce]);
 
+  // Choosing one of the viewer's tools puts down the task's tool that held the primary button.
+  const { annotationTool } = useShell();
   const selectTool = (next: Tool) => {
+    annotationTool?.disarm();
     const toolGroupId = toolGroupRef.current;
     const toolGroup = toolGroupId ? ToolGroupManager.getToolGroup(toolGroupId) : undefined;
     if (!toolGroup) return;
@@ -843,48 +849,63 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   }
 
   const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
-  const tools: [Tool, typeof Contrast, keyof typeof messages][] = [
-    ["window-level", Contrast, "windowLevel"],
-    ["pan", Hand, "pan"],
-    ["zoom", ZoomIn, "zoom"],
-    ["magnify", Search, "magnify"],
+  const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
+    ["window-level", Contrast, "windowLevel", "W"],
+    ["pan", Hand, "pan", "H"],
+    ["zoom", ZoomIn, "zoom", "Z"],
+    ["magnify", Search, "magnify", "M"],
   ];
 
   return (
     <div className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
       {controls && (
-        <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="stack-tools">
+        <ToolbarGroup
+          label={intl.formatMessage(messages.tools)}
+          section="navigate"
+          data-guide="stack-tools"
+        >
+          {/* A task's tool holds the primary button: none of these is selected meanwhile, and
+              choosing one puts it down. */}
           <ToggleButtonGroup
             aria-label={intl.formatMessage(messages.tools)}
             selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[tool]}
+            selectedKeys={annotationTool ? [] : [tool]}
             onSelectionChange={(keys) => {
               const [next] = keys;
-              if (typeof next === "string" && next !== tool) selectTool(next as Tool);
+              if (typeof next !== "string") return;
+              selectTool(next as Tool);
             }}
             className="flex"
           >
-            {tools.map(([id, Icon, label]) => (
-              <ToggleButton
+            {tools.map(([id, Icon, label, key]) => (
+              <ToolButton
                 key={id}
                 id={id}
-                aria-label={intl.formatMessage(messages[label])}
-                className="px-2"
+                icon={Icon}
+                label={intl.formatMessage(messages[label])}
+                keys={key}
                 data-guide={`stack-tool-${id}`}
-              >
-                <Icon aria-hidden className="size-4" />
-              </ToggleButton>
+              />
             ))}
           </ToggleButtonGroup>
+        </ToolbarGroup>
+      )}
+      {controls && (
+        <ToolbarGroup
+          label={intl.formatMessage(messages.image)}
+          section="view"
+          data-guide="stack-image"
+        >
           <MenuTrigger>
-            <RACButton
-              aria-label={intl.formatMessage(messages.window)}
-              className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
-              data-guide="stack-window"
-            >
-              <SunMedium aria-hidden className="size-4" />
-            </RACButton>
+            <Tooltip content={intl.formatMessage(messages.window)} placement="bottom" delay={300}>
+              <RACButton
+                aria-label={intl.formatMessage(messages.window)}
+                className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
+                data-guide="stack-window"
+              >
+                <SunMedium aria-hidden className="size-[1.125rem]" />
+              </RACButton>
+            </Tooltip>
             <Menu
               aria-label={intl.formatMessage(messages.window)}
               onAction={(key) => applyPreset(presets.find(({ id }) => id === key) ?? null)}
@@ -964,7 +985,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           {intl.formatMessage(messages.someFailed)}
         </p>
       )}
-      {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+      {status.kind === "loading" && (
+        <Spinner
+          label={intl.formatMessage(messages.loading)}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
       {status.kind === "codec" && (
         <Note alert>{intl.formatMessage(codecMessage, { codec: status.codec })}</Note>

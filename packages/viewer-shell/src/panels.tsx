@@ -34,6 +34,14 @@ export const TASKS_WIDTH: PanelBounds = {
   max: 640,
 };
 
+/** The task panel in annotation mode, where the worklist was: wider, since it holds the tools' settings. */
+export const ANNOTATE_WIDTH: PanelBounds = {
+  key: "ygg-workspace-annotate-width",
+  initial: 360,
+  min: 288,
+  max: 560,
+};
+
 /** Arrow keys move the edge by this much; with Shift, four times as far. */
 const STEP = 16;
 

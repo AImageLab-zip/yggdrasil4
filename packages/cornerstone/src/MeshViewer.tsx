@@ -23,7 +23,7 @@ import vtkOpenGLRenderWindow from "@kitware/vtk.js/Rendering/OpenGL/RenderWindow
 import { type Mesh, type MeshFormat, readMesh } from "@yggdrasil/deid/mesh";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { MeshAssetStructure, Selector, Target } from "@yggdrasil/specs";
-import { IconButton, ToggleButton } from "@yggdrasil/ui";
+import { IconButton, Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
   type Shape,
   ShapeLayerContext,
@@ -75,7 +75,7 @@ const messages = defineMessages({
   smaller: { id: "meshViewer.smaller", defaultMessage: "Smaller brush" },
   larger: { id: "meshViewer.larger", defaultMessage: "Larger brush" },
   erase: { id: "meshViewer.erase", defaultMessage: "Erase" },
-  loading: { id: "meshViewer.loading", defaultMessage: "Decrypting the mesh…" },
+  loading: { id: "meshViewer.loading", defaultMessage: "Loading the mesh…" },
   failed: { id: "meshViewer.failed", defaultMessage: "The mesh could not be shown." },
   notMesh: {
     id: "meshViewer.notMesh",
@@ -1053,7 +1053,12 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
           </ul>
         </>
       )}
-      {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+      {status.kind === "loading" && (
+        <Spinner
+          label={intl.formatMessage(messages.loading)}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
     </div>
   );

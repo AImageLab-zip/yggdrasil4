@@ -14,6 +14,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotating,
   expectSynced,
+  showTask,
   signInWithOtp,
   unlockHere,
   unlockWithDeviceKey,
@@ -256,6 +257,8 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
   });
 
   await test.step("a finger's stroke paints the mask", async () => {
+    // One task at a time: the mask's page.
+    await showTask(page, "Lesion mask");
     await lesion.locator('[data-guide="labelmap-label-lesion"]').tap();
     const size = lesion.getByRole("slider", { name: "Brush diameter" });
     await size.fill("3");
@@ -286,7 +289,7 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
 
   await test.step("a tap grows the region in range from the point pressed", async () => {
     await lesion.locator('[data-guide="labelmap-label-scar"]').tap();
-    await lesion.locator('[data-guide="labelmap-mode-grow"]').tap();
+    await page.locator('[data-guide="palette-brush-grow"]').tap();
     const range = lesion.locator('[data-guide="labelmap-range"]');
     // The grey background (luma 128), not the red marker (87) or the blue one (52).
     await range.getByRole("textbox", { name: "From value" }).fill("120");

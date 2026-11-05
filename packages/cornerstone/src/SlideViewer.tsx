@@ -17,7 +17,7 @@
 import { Enums, getWebWorkerManager, type Types } from "@cornerstonejs/core";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { Selector, SlideAssetStructure, Target } from "@yggdrasil/specs";
-import { IconButton } from "@yggdrasil/ui";
+import { IconButton, Spinner } from "@yggdrasil/ui";
 import {
   type ShapeLayer,
   ShapeLayerContext,
@@ -67,7 +67,7 @@ const messages = defineMessages({
   right: { id: "slideViewer.right", defaultMessage: "Pan right" },
   up: { id: "slideViewer.up", defaultMessage: "Pan up" },
   down: { id: "slideViewer.down", defaultMessage: "Pan down" },
-  loading: { id: "slideViewer.loading", defaultMessage: "Decrypting the slide…" },
+  loading: { id: "slideViewer.loading", defaultMessage: "Loading the slide…" },
   failed: { id: "slideViewer.failed", defaultMessage: "The slide could not be shown." },
   someFailed: {
     id: "slideViewer.someFailed",
@@ -777,7 +777,12 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
           )}
         </>
       )}
-      {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+      {status.kind === "loading" && (
+        <Spinner
+          label={intl.formatMessage(messages.loading)}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
     </div>
   );

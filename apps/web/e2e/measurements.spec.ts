@@ -21,6 +21,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   annotating,
   expectSynced,
+  showTask,
   signInWithOtp,
   submitByLeaving,
   unlockHere,
@@ -264,6 +265,8 @@ test("draw, measure, edit and reload each new shape on a picture", async ({ page
 
   await test.step("edit: the line's end moved by two clicks, then nudged with an arrow key", async () => {
     await page.keyboard.press("Escape");
+    // One task at a time: the line's.
+    await showTask(page, "Line");
     const field = page.locator('[data-guide="task-line"]');
     await field.locator('[data-guide="shape-select"]').click();
     const line = page.locator(

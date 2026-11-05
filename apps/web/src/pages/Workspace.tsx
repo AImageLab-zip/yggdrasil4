@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { EmptyState, ProgressBar } from "@yggdrasil/ui";
+import { EmptyState, ProgressBar, Spinner } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   CROWDED_QUERY,
@@ -118,7 +118,7 @@ const messages = defineMessages({
     id: "workspace.noViewer",
     defaultMessage: "This version of the app has no viewer for this series.",
   },
-  decryptingSeries: { id: "workspace.decryptingSeries", defaultMessage: "Decrypting the series…" },
+  decryptingSeries: { id: "workspace.decryptingSeries", defaultMessage: "Loading the series…" },
   item: { id: "workspace.item", defaultMessage: "Open item" },
   patient: { id: "workspace.patient", defaultMessage: "Patient" },
   study: { id: "workspace.study", defaultMessage: "Study" },
@@ -368,11 +368,7 @@ function SeriesViewer({
     return <CanvasNote alert>{errorMessage(intl, query.error)}</CanvasNote>;
   }
   if (!data) {
-    return (
-      <CanvasNote>
-        <FormattedMessage {...messages.decryptingSeries} />
-      </CanvasNote>
-    );
+    return <Spinner label={intl.formatMessage(messages.decryptingSeries)} className="h-full p-6" />;
   }
   const unreadable = query.data?.unreadable.length ?? 0;
   return (
@@ -797,6 +793,18 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const armedKey = annotating ? JSON.stringify(armed) : "";
   const armedRef = useRef(armed);
   armedRef.current = armed;
+  // The armed tool holds the viewers' primary button: their own tools show it and put it down.
+  const disarmAll = useRef(() => {});
+  disarmAll.current = () => {
+    assist.disarm();
+    labelmaps.disarm();
+    shapes.disarm();
+  };
+  const armedTool = armed !== null;
+  const annotationTool = useMemo(
+    () => (armedTool ? { disarm: () => disarmAll.current() } : null),
+    [armedTool],
+  );
   useEffect(() => {
     if (armedKey) logProcess({ type: "tool", ...(armedRef.current ?? { tool: "none" }) });
   }, [armedKey]);
@@ -1047,9 +1055,11 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                               />
                             )
                           }
+                          // In annotation mode "Next item" is the task panel's last step.
                           next={
                             canWrite &&
                             !visitor &&
+                            !annotating &&
                             manifest && (
                               <NextItemButton
                                 projectId={project.id}
@@ -1057,7 +1067,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                 queueAfter={
                                   queued && queued.target === onScreen ? queued.after : undefined
                                 }
-                                {...(annotating && { leave: leaveItem })}
                                 onOpen={openQueued}
                               />
                             )
@@ -1090,6 +1099,25 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           timeAxis={timeAxis}
                           previewing={preview?.id ?? null}
                           onPreview={(id, states) => setPreview(id ? { id, states } : null)}
+                          {...(canWrite && !visitor && manifest !== undefined
+                            ? {
+                                nextItem: (hidden: boolean) => (
+                                  <NextItemButton
+                                    projectId={project.id}
+                                    session={session}
+                                    queueAfter={
+                                      queued && queued.target === onScreen
+                                        ? queued.after
+                                        : undefined
+                                    }
+                                    leave={leaveItem}
+                                    onOpen={openQueued}
+                                    primary
+                                    hidden={hidden}
+                                  />
+                                ),
+                              }
+                            : {})}
                         />
                       }
                       // Cleared on another item, or, in annotation mode, when the session ends.
@@ -1100,6 +1128,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                         annotate: {
                           active: annotating,
                           onChange: setAnnotating,
+                          tool: annotationTool,
                           // Escape discards a smart segment prompt or puts the tool or the brush
                           // down before it leaves annotation mode.
                           cancel: () => {

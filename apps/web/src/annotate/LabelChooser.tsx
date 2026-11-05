@@ -1,20 +1,25 @@
 /**
- * How a reader arms a label of a labelmap or shape task (spec §12). A few labels are buttons,
- * the number keys picking them. Many labels (an anatomy of 77 structures) would be a wall of
- * buttons, so above `MANY_LABELS` a box finds one by typing, and only the labels used last on
- * this page stay as buttons, the armed one first; the number keys pick those.
+ * How a reader arms a label of a labelmap or shape task (spec §12). Up to `BUTTON_LABELS` labels
+ * are buttons, the number keys picking them. More would be a wall of buttons, so they are one
+ * picker, which shows the armed label: a list, and above `MANY_LABELS` (an anatomy of 77
+ * structures) a box that finds one by typing. The number keys pick the first ten labels of a list;
+ * of a longer one, the labels used last on this page.
  */
-import { ComboBox, Kbd, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import { ComboBox, Kbd, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { defineMessages, useIntl } from "react-intl";
+import { giveKeysBack } from "./focus.ts";
 
 const messages = defineMessages({
   find: { id: "labels.find", defaultMessage: "Find a label" },
   findPlaceholder: { id: "labels.findPlaceholder", defaultMessage: "Type a name" },
   none: { id: "labels.none", defaultMessage: "No label matches." },
+  pick: { id: "labels.pick", defaultMessage: "Pick a label" },
 });
 
-/** Above this many labels, a box finds them and only the recent ones are buttons. */
+/** Above this many labels, they are a picker rather than buttons. */
+export const BUTTON_LABELS = 5;
+/** Above this many labels, the picker finds them by typing and the number keys pick recent ones. */
 export const MANY_LABELS = 12;
 /** How many recent labels stay as buttons. */
 const RECENT = 6;
@@ -108,7 +113,6 @@ export function LabelChooser<L extends ChooserLabel>({
   const intl = useIntl();
   const quick = useQuickLabels(taskId, labels);
   const [query, setQuery] = useState("");
-  const many = labels.length > MANY_LABELS;
   // A label armed elsewhere (a number key, smart segment) joins the recent ones too.
   useEffect(() => {
     if (armed !== null) rememberLabel(taskId, armed);
@@ -122,70 +126,109 @@ export function LabelChooser<L extends ChooserLabel>({
         name(candidate).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
       )
     : labels;
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <ToggleButtonGroup
-        className="min-w-0"
+  /** A label in the picker's list: its colour, its name and, while keys pick it, its digit. */
+  const option = (item: L) => {
+    const index = quick.indexOf(item);
+    const key = active && index >= 0 ? digit(index) : undefined;
+    return (
+      <SelectItem id={item.id} textValue={name(item)} data-guide={`${guide}-label-${item.id}`}>
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <Swatch color={item.color} />
+          <span className="truncate">{name(item)}</span>
+          {key && (
+            <Kbd aria-hidden className="ms-auto">
+              {key}
+            </Kbd>
+          )}
+        </span>
+      </SelectItem>
+    );
+  };
+  // Give the workspace its keys back once a label is picked: the number keys, the brush's, Esc.
+  const blur = giveKeysBack;
+  if (labels.length > MANY_LABELS) {
+    const armedLabel = labels.find((item) => item.id === armed);
+    return (
+      <ComboBox
+        className="min-w-0 flex-1"
         label={label}
-        isRequired={isRequired}
-        description={many ? undefined : description}
+        placeholder={armedLabel ? name(armedLabel) : intl.formatMessage(messages.findPlaceholder)}
+        description={description}
         errorMessage={errorMessage}
-        selectionMode="single"
-        selectedKeys={armed ? [armed] : []}
-        isDisabled={isDisabled}
-        onSelectionChange={(keys) => {
-          const [key] = [...keys];
-          arm(key === undefined ? null : String(key));
+        isRequired={isRequired}
+        emptyText={intl.formatMessage(messages.none)}
+        items={found}
+        inputValue={query}
+        onInputChange={setQuery}
+        selectedKey={null}
+        onSelectionChange={(id) => {
+          if (id === null) return;
+          arm(String(id));
+          setQuery("");
+          blur();
         }}
+        isDisabled={isDisabled}
+        data-guide={`${guide}-label-find`}
+      >
+        {(item: L) => option(item)}
+      </ComboBox>
+    );
+  }
+  if (labels.length > BUTTON_LABELS) {
+    return (
+      <Select
+        className="min-w-0 flex-1"
+        label={label}
+        description={description}
+        errorMessage={errorMessage}
+        isRequired={isRequired}
+        selectedKey={armed}
+        placeholder={intl.formatMessage(messages.pick)}
+        onSelectionChange={(id) => {
+          if (id === null) return;
+          arm(String(id));
+          blur();
+        }}
+        isDisabled={isDisabled}
+        items={labels}
         data-guide={`${guide}-labels`}
       >
-        {quick.map((item, index) => (
-          <ToggleButton
-            key={item.id}
-            id={item.id}
-            className="gap-1.5 px-2 text-xs"
-            data-guide={`${guide}-label-${item.id}`}
-          >
-            <Swatch color={item.color} />
-            {name(item)}
-            {active && digit(index) && (
-              <Kbd aria-hidden className="ms-1">
-                {digit(index)}
-              </Kbd>
-            )}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
-      {many && (
-        <ComboBox
-          label={intl.formatMessage(messages.find)}
-          placeholder={intl.formatMessage(messages.findPlaceholder)}
-          description={description}
-          emptyText={intl.formatMessage(messages.none)}
-          items={found}
-          inputValue={query}
-          onInputChange={setQuery}
-          selectedKey={null}
-          onSelectionChange={(id) => {
-            if (id === null) return;
-            arm(String(id));
-            setQuery("");
-            // Give the workspace its keys back: the number keys, the brush's, Escape.
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          }}
-          isDisabled={isDisabled}
-          data-guide={`${guide}-label-find`}
+        {(item: L) => option(item)}
+      </Select>
+    );
+  }
+  return (
+    <ToggleButtonGroup
+      className="min-w-0 flex-1"
+      label={label}
+      isRequired={isRequired}
+      description={description}
+      errorMessage={errorMessage}
+      selectionMode="single"
+      selectedKeys={armed ? [armed] : []}
+      isDisabled={isDisabled}
+      onSelectionChange={(keys) => {
+        const [key] = [...keys];
+        arm(key === undefined ? null : String(key));
+      }}
+      data-guide={`${guide}-labels`}
+    >
+      {quick.map((item, index) => (
+        <ToggleButton
+          key={item.id}
+          id={item.id}
+          className="gap-1.5 px-2 text-xs"
+          data-guide={`${guide}-label-${item.id}`}
         >
-          {(item: L) => (
-            <SelectItem id={item.id} textValue={name(item)}>
-              <span className="flex items-center gap-2">
-                <Swatch color={item.color} />
-                {name(item)}
-              </span>
-            </SelectItem>
+          <Swatch color={item.color} />
+          {name(item)}
+          {active && digit(index) && (
+            <Kbd aria-hidden className="ms-1">
+              {digit(index)}
+            </Kbd>
           )}
-        </ComboBox>
-      )}
-    </div>
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
   );
 }

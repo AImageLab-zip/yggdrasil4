@@ -15,7 +15,13 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { type Place, unlockInPlace, watchErrors } from "./autosave.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotating, expectSynced, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  annotating,
+  expectSynced,
+  showTask,
+  signInWithOtp,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { openSeries, type Point3, uploadPhantom, volumeLoaded } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook, volumeHook } from "./viewer.ts";
 
@@ -305,6 +311,8 @@ test("on a volume, the axial slice is the panel's image, and the panel's image t
 }) => {
   test.setTimeout(120_000);
   await enter(page, ctPlace());
+  // One task at a time: the image's question, which stays on screen from image to image.
+  await showTask(page, "Questions");
   const picker = page.locator('[data-guide="task-image"]');
   await axialAt(page, 0);
   await expect.poll(() => asset(page), { timeout: 10_000 }).not.toBeNull();

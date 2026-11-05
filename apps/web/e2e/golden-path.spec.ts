@@ -27,6 +27,7 @@ import {
   readMail,
   readOtp,
   setUpKeys,
+  showTask,
   signInAsSuperadmin,
   signInWithOtp,
   uniqueEmail,
@@ -348,17 +349,17 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     const series = panel.locator('[data-guide="task-section-series"]');
     const ct = volumeHook(requester, seriesId);
 
-    // The classification, on the patient.
+    // The classification, on the patient: the first task not done, so the panel opens on it.
     await patient.locator('[data-guide="task-grade"]').getByText("High grade").click();
     await expect(
       patient.locator('[data-guide="task-grade"]').getByRole("radio", { name: "High grade" }),
     ).toBeChecked();
 
-    // A box on the axial view (O arms the box tool), drawn with two clicks on opposite corners:
-    // the single-pointer alternative to dragging (WCAG 2.5.7).
-    await series.locator('[data-guide="task-extent"]').scrollIntoViewIfNeeded();
+    // A box on the axial view (O arms the box tool, and the panel turns to its task), drawn with
+    // two clicks on opposite corners: the single-pointer alternative to dragging (WCAG 2.5.7).
     await requester.locator('[data-guide="workspace-viewer"]').hover();
     await requester.keyboard.press("o");
+    await expect(series.locator('[data-guide="task-extent"]')).toBeVisible();
     const centre = await ct.focalPoint("axial");
     const [x0, y0] = await ct.clientPoint("axial", [centre[0] - 30, centre[1] - 30, centre[2]]);
     const [x1, y1] = await ct.clientPoint("axial", [centre[0] - 10, centre[1] + 10, centre[2]]);
@@ -385,6 +386,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     const [cx, cy] = await ct.clientPoint("coronal", target);
     await requester.mouse.click(cx, cy);
     await expect.poll(async () => (await ct.focalPoint("axial"))[2]).toBeCloseTo(0, 1);
+    await showTask(requester, "Tumour");
     const tumour = series.locator('[data-guide="task-tumour"]');
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
     await tumour.getByRole("slider", { name: "Brush diameter" }).fill("10");

@@ -432,6 +432,26 @@ export async function annotate(page: Page): Promise<void> {
   await expect(page.locator('[data-guide="workspace"][data-annotating]')).toBeVisible();
 }
 
+/**
+ * Annotation mode's task panel shows one task at a time (spec §12): picks the task named `name`
+ * (or a section's questions, "Questions") in its switcher.
+ */
+export async function showTask(page: Page, name: string): Promise<void> {
+  const switcher = page.locator('[data-guide="task-switcher"]');
+  await switcher.getByRole("button").click();
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await page.getByRole("option", { name: new RegExp(`^${escaped}`) }).click();
+  await expect(switcher.getByRole("button")).toContainText(name);
+}
+
+/** Unfolds the task panel's shape lists that fold (more than five shapes, spec §12). */
+export async function openShapeLists(page: Page): Promise<void> {
+  const folded = page.locator('[data-guide="shape-list-toggle"][aria-expanded="false"]');
+  for (const toggle of await folded.all()) {
+    if (await toggle.isVisible()) await toggle.click();
+  }
+}
+
 /** A workspace path in annotation mode: `path` with `mode=annotate` added to its query. */
 export function annotating(path: string): string {
   return `${path}${path.includes("?") ? "&" : "?"}mode=annotate`;

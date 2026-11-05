@@ -153,13 +153,13 @@ describe("generated tours", () => {
     expect(ofImage).toContain(
       "labelmap-size (in task-lesion) | The brush diameter in millimetres, or in pixels on images without a pixel spacing; [ and ] change it.",
     );
-    expect(ofImage.some((line) => line.startsWith("labelmap-interpolate"))).toBe(false);
+    expect(ofImage.some((line) => line.startsWith("labelmap-follow"))).toBe(false);
     expect(lines).toContain(
       "labelmap-label-core (in task-tumor-seg) | Tumour segmentation | Segment Necrotic core with the brush. | Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim. | Required before the section can be submitted.",
     );
-    expect(lines.some((line) => line.startsWith("labelmap-interpolate (in task-tumor-seg)"))).toBe(
-      true,
-    );
+    // Interpolation is the toolbar's, told once: for the volume's task.
+    expect(lines.some((line) => line.startsWith("labelmap-follow (in task-tumor-seg)"))).toBe(true);
+    expect(lines.filter((line) => line.startsWith("palette-interpolate |"))).toHaveLength(1);
   });
 
   it("tell coded terms and attachments how their controls work", () => {
@@ -290,9 +290,10 @@ describe("generated tours", () => {
     } as Manifest;
     for (const task of tasks) {
       const steps = taskSteps(task as never, { ...options, manifest });
-      const anchor = task.id === "seg" ? "labelmap-mode-smart" : "smart-segment-toggle";
+      // The toolbar's AI button, whichever task it arms.
+      const anchor = "palette-smart-segment";
       expect(steps.at(-1)?.anchor).toBe(anchor);
-      expect(steps.at(-1)?.within).toBe(`task-${task.id}`);
+      expect(steps.at(-1)?.within).toBeUndefined();
       const unbound = taskSteps(task as never, { ...options, manifest: brain });
       expect(unbound.some((step) => step.anchor === anchor)).toBe(false);
     }

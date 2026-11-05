@@ -101,7 +101,8 @@ test("view, annotate, leave and reload", async ({ page }) => {
   await expect(field(page)).toBeEditable();
 
   // Esc leaves once the focus is out of the field; Shift+A enters again; Exit leaves.
-  await page.locator('[data-guide="workspace-viewer"]').click({ position: { x: 5, y: 60 } });
+  // Out of any field: the panel's progress bar takes no focus.
+  await page.locator('[data-guide="task-progress"]').click();
   await page.keyboard.press("Escape");
   await expect(shell(page)).not.toHaveAttribute("data-annotating", "true");
   await expect(page).not.toHaveURL(/mode=annotate/);
