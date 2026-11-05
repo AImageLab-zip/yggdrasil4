@@ -687,21 +687,6 @@ function ownVoxels(
   return new ArrayType(bytes.buffer, 0, n);
 }
 
-/**
- * The smallest and largest voxel values (NaNs ignored; [∞, -∞] when there is no number). An
- * indexed loop: iterating a typed array with `for…of` took several times as long.
- */
-export function valueRange(scalars: Scalars): [number, number] {
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (let i = 0; i < scalars.length; i++) {
-    const value = scalars[i] as number;
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
-  return [min, max];
-}
-
 /** The voxels as an array Cornerstone takes; scaled or wider types become float32. */
 function toScalars(raw: NumericArray, scale: { slope: number; inter: number } | null): Scalars {
   const identity = !scale || (scale.slope === 1 && scale.inter === 0);
@@ -881,4 +866,34 @@ function join(parts: readonly Uint8Array[], length: number): Uint8Array {
     offset += part.length;
   }
   return out;
+}
+
+/** Air in Hounsfield units: -1000, give or take a scanner's calibration. */
+const AIR_HU: readonly [number, number] = [-1100, -900];
+/** The lowest value a CT file holds: its padding outside the field of view (-1024 to -3024). */
+const LOWEST_HU = -3100;
+
+/**
+ * The value range of a volume's voxels, and whether they read as Hounsfield units: CT and
+ * cone-beam CT files (NIfTI and NRRD record no modality) whose values reach air, about -1000,
+ * in at least a thousandth of the voxels, and go no lower than CT padding. An MRI or PET file
+ * holds no such values. The viewer's CT window presets and 3D rendering are defined in these
+ * units, so this, not a modality's name, decides whether they apply.
+ */
+export function voxelRange(scalars: ArrayLike<number>): {
+  readonly range: [number, number];
+  readonly hounsfield: boolean;
+} {
+  let [min, max] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  let air = 0;
+  const [airLow, airHigh] = AIR_HU;
+  for (let i = 0; i < scalars.length; i++) {
+    const value = scalars[i] as number;
+    if (value < min) min = value;
+    if (value > max) max = value;
+    if (value >= airLow && value <= airHigh) air++;
+  }
+  const hounsfield =
+    scalars.length > 0 && min >= LOWEST_HU && min <= airHigh && air * 1000 >= scalars.length;
+  return { range: [min, max], hounsfield };
 }

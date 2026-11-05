@@ -10,7 +10,7 @@ import {
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { dicomVolume, indexToWorld, type Vec3, worldToIndex } from "../src/geometry.ts";
-import { readVolumeFile, type VolumeData, VolumeFileError, valueRange } from "../src/volumeFile.ts";
+import { readVolumeFile, type VolumeData, VolumeFileError, voxelRange } from "../src/volumeFile.ts";
 
 /** The phantom's markers in LPS: right is −x, anterior −y, superior +z. */
 const MARKERS: [string, Vec3, number][] = [
@@ -251,11 +251,13 @@ describe("readVolumeFile: gzipped NIfTI", () => {
   });
 });
 
-describe("valueRange", () => {
+describe("voxelRange", () => {
   it("is the smallest and largest value, NaNs ignored", () => {
-    expect(valueRange(Int16Array.from([3, -7, 12, 0]))).toEqual([-7, 12]);
-    expect(valueRange(Float32Array.from([Number.NaN, 2.5, -1, Number.NaN]))).toEqual([-1, 2.5]);
-    expect(valueRange(new Uint8Array())).toEqual([
+    expect(voxelRange(Int16Array.from([3, -7, 12, 0])).range).toEqual([-7, 12]);
+    expect(voxelRange(Float32Array.from([Number.NaN, 2.5, -1, Number.NaN])).range).toEqual([
+      -1, 2.5,
+    ]);
+    expect(voxelRange(new Uint8Array()).range).toEqual([
       Number.POSITIVE_INFINITY,
       Number.NEGATIVE_INFINITY,
     ]);

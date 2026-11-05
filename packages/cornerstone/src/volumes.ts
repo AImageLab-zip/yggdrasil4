@@ -29,6 +29,11 @@ export interface Volume {
   readonly geometry: VolumeGeometry;
   /** The DICOM Modality; undefined for NIfTI and NRRD, which do not record one. */
   readonly modality?: string;
+  /**
+   * The values are Hounsfield units: a DICOM CT series, or a NIfTI or NRRD file whose voxels read
+   * as such (`voxelRange`). CT window presets and the CT 3D rendering apply.
+   */
+  readonly hounsfield: boolean;
   /** The value range of a NIfTI or NRRD file, its initial window (DICOM has its own). */
   readonly range?: Types.VOIRange;
   /** How many volumes the file holds (a 4D NIfTI file's, volume-v1.md §7); 1 for DICOM. */
@@ -154,10 +159,12 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
       (volume as unknown as { load(done: () => void): void }).load(resolve);
     });
     const series = metaData.get(Enums.MetadataModules.GENERAL_SERIES, imageIds[0] ?? "");
+    const modality = series?.modality as string | undefined;
     return {
       volumeId,
       geometry: layout.geometry,
-      modality: series?.modality as string | undefined,
+      modality,
+      hounsfield: modality === "CT",
       volumes: 1,
       loaded,
       release() {
@@ -246,6 +253,7 @@ async function local(asset: ViewerAsset, read: ViewerData["read"], index: number
     volumeId,
     geometry,
     range: { lower, upper: Math.max(upper, lower + 1) },
+    hounsfield: reply.hounsfield,
     volumes: reply.volume.volumes,
     loaded: Promise.resolve(),
     release() {

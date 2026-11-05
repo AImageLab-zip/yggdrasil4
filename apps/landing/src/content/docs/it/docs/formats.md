@@ -63,7 +63,7 @@ I plugin del catalogo possono aggiungere modalità e formati propri: vedi [Scriv
 | Modalità | Layout | Visualizzatore |
 | --- | --- | --- |
 | Immagini 2D | `single` | Pila di immagini |
-| Volumi | `mpr`, `plane`, `mpr-3d`, `stack` | MPR (tre piani), un piano, MPR con 3D o pila di sezioni; gli studi RM dell'encefalo possono aprirsi come quattro piani collegati (T1, T1c, T2, FLAIR) |
+| Volumi | `mpr`, `plane`, `mpr-3d`, `3d`, `stack` | MPR (tre piani), un piano, MPR con 3D, solo 3D o pila di sezioni; gli studi RM dell'encefalo possono aprirsi come quattro piani collegati (T1, T1c, T2, FLAIR) |
 | Ecografia | `cine` | Lettore fotogramma per fotogramma sulla pila di immagini |
 | Video | `player` | Lettore fotogramma per fotogramma sulla pila di immagini |
 | Vetrino digitale | `slide` | Visualizzatore di vetrini a tile |

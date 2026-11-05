@@ -18,9 +18,16 @@ it("offers the stack layout for DICOM series only", () => {
     "stack",
     "plane",
     "mpr-3d",
+    "3d",
   ]);
   for (const format of ["nifti", "nrrd"]) {
-    expect(volume.layoutsFor?.(series(format))).toEqual(["mpr", "plane", "mpr-3d"]);
+    expect(volume.layoutsFor?.(series(format))).toEqual(["mpr", "plane", "mpr-3d", "3d"]);
+  }
+});
+
+it("has a viewer for every layout it declares", () => {
+  for (const layout of volume.descriptor.layouts ?? []) {
+    expect(volume.viewers?.[layout], layout).toBeDefined();
   }
 });
 
