@@ -27,7 +27,8 @@ export const WORKLIST_WIDTH: PanelBounds = {
   min: 208,
   max: 480,
 };
-export const TASKS_WIDTH: PanelBounds = {
+/** A panel of the side bar (`Rail`), beside its icons. */
+export const RAIL_PANEL_WIDTH: PanelBounds = {
   key: "ygg-workspace-tasks-width",
   initial: 320,
   min: 256,

@@ -1405,27 +1405,31 @@ function Overlay({
                 />
               )}
               {shape.pending && <PendingMark at={item.view.rings.flat().map(toCanvas)} />}
-              <Caption
-                at={
-                  item.view.handles.length > 0
-                    ? item.view.handles.map(toCanvas)
-                    : item.view.rings.flat().map(toCanvas)
-                }
-                text={measurementText(
-                  intl,
-                  kindOf(shape),
-                  drag?.key === shape.key && drag.moved
-                    ? measured(
-                        item.view === drag.view
-                          ? (dragged(drag) ?? shape.selector)
-                          : shape.selector,
-                        kindOf(shape),
-                        shape.target,
-                        false,
-                      )
-                    : shape.measurements,
-                )}
-              />
+              {/* Measurements are the measuring tools' captions; a region's area and statistics
+                  would only cover the image (its task's statistics count them). */}
+              {MEASURING.has(kindOf(shape)) && (
+                <Caption
+                  at={
+                    item.view.handles.length > 0
+                      ? item.view.handles.map(toCanvas)
+                      : item.view.rings.flat().map(toCanvas)
+                  }
+                  text={measurementText(
+                    intl,
+                    kindOf(shape),
+                    drag?.key === shape.key && drag.moved
+                      ? measured(
+                          item.view === drag.view
+                            ? (dragged(drag) ?? shape.selector)
+                            : shape.selector,
+                          kindOf(shape),
+                          shape.target,
+                          false,
+                        )
+                      : shape.measurements,
+                  )}
+                />
+              )}
               {handles &&
                 item.view.handles.map((point, i) => {
                   const [x, y] = toCanvas(point);
@@ -1492,6 +1496,16 @@ function Overlay({
 }
 
 /** A shape's measurements, written right of its rightmost point. */
+/** The kinds whose caption on the image is their measurement: lengths, angles, a probe's value. */
+const MEASURING: ReadonlySet<string> = new Set([
+  "line",
+  "polyline",
+  "angle",
+  "cobb",
+  "bidirectional",
+  "probe",
+]);
+
 function Caption({ at, text }: { at: readonly [number, number][]; text: string }) {
   if (text === "" || at.length === 0) return null;
   const right = at.reduce((best, point) => (point[0] > best[0] ? point : best));

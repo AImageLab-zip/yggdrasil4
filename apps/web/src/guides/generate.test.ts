@@ -153,12 +153,12 @@ describe("generated tours", () => {
     expect(ofImage).toContain(
       "labelmap-size (in task-lesion) | The brush diameter in millimetres, or in pixels on images without a pixel spacing; [ and ] change it.",
     );
-    expect(ofImage.some((line) => line.startsWith("labelmap-follow"))).toBe(false);
+    expect(ofImage.some((line) => line.startsWith("labelmap-range"))).toBe(false);
     expect(lines).toContain(
       "labelmap-label-core (in task-tumor-seg) | Tumour segmentation | Segment Necrotic core with the brush. | Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim. | Required before the section can be submitted.",
     );
     // Interpolation is the toolbar's, told once: for the volume's task.
-    expect(lines.some((line) => line.startsWith("labelmap-follow (in task-tumor-seg)"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("labelmap-range (in task-tumor-seg)"))).toBe(true);
     expect(lines.filter((line) => line.startsWith("palette-interpolate |"))).toHaveLength(1);
   });
 
@@ -241,12 +241,12 @@ describe("generated tours", () => {
   it("tell readers the way into annotation mode, and out of it", () => {
     const viewing = readable(workspaceTour({ ...options, manifest: brain }));
     expect(viewing.find((line) => line.startsWith("annotate-mode"))).toContain("Shift+A");
-    expect(viewing.some((line) => line.startsWith("exit-annotate"))).toBe(false);
+    expect(viewing.some((line) => line.startsWith("view-mode"))).toBe(false);
     const annotating = readable(workspaceTour({ ...options, manifest: brain, annotating: true }));
-    expect(annotating.find((line) => line.startsWith("exit-annotate"))).toContain("already saved");
+    expect(annotating.find((line) => line.startsWith("view-mode"))).toContain("already saved");
     const explicit = { ...brain, settings: { submission: "explicit" as const } };
     const submits = readable(workspaceTour({ ...options, manifest: explicit, annotating: true }));
-    expect(submits.find((line) => line.startsWith("exit-annotate"))).toContain("submits");
+    expect(submits.find((line) => line.startsWith("view-mode"))).toContain("submits");
     const viewer = readable(workspaceTour({ ...options, manifest: brain, canWrite: false }));
     expect(viewer.some((line) => line.startsWith("annotate-mode"))).toBe(false);
   });

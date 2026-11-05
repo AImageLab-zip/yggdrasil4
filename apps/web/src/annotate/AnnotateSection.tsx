@@ -18,7 +18,6 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
-import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import type { AssetParent } from "../upload/sealing.ts";
 import { itemStagesQuery, type OpenedAnnotation } from "./api.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
@@ -180,8 +179,6 @@ export interface AnnotateSectionProps {
   labelmaps: WorkspaceLabelmaps;
   /** The patient's annotations, opened (processor proposals, readers' annotations to correct). */
   annotations: readonly OpenedAnnotation[];
-  /** The manifest's guideline per task ID (`guides.tasks`), shown with the task's label cards. */
-  guidelines?: Readonly<Record<string, Text | undefined>>;
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
   /** The reader's shapes and saved masks on the section's target. */
@@ -246,7 +243,6 @@ export function AnnotateSection({
   toolKeys,
   labelmaps,
   annotations,
-  guidelines,
   children,
   parents = [],
   regionTasks = () => [],
@@ -621,13 +617,6 @@ export function AnnotateSection({
             parent={recordParent}
           />
         )}
-        <GuidelineCards
-          task={task}
-          registry={registry}
-          guideline={guidelines?.[task.id]}
-          text={shown}
-          projectId={projectId}
-        />
         <Proposals
           task={task}
           proposals={processorProposals(annotations, task.id, targetId)}
@@ -772,13 +761,6 @@ export function AnnotateSection({
                     text={(name) => (typeof name === "string" ? name : "…")}
                   />
                 )}
-                <GuidelineCards
-                  task={task}
-                  registry={registry}
-                  guideline={guidelines?.[task.id]}
-                  text={shown}
-                  projectId={projectId}
-                />
                 <Proposals
                   task={task}
                   proposals={processorProposals(annotations, task.id, section.target.id)}
@@ -897,13 +879,6 @@ export function AnnotateSection({
                   kind="labelmap"
                   canWrite={canWrite}
                   text={(name) => (typeof name === "string" ? name : "…")}
-                />
-                <GuidelineCards
-                  task={task}
-                  registry={registry}
-                  guideline={guidelines?.[task.id]}
-                  text={shown}
-                  projectId={projectId}
                 />
                 {regionBlock(regionOfTask(task))}
               </div>

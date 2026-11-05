@@ -5,6 +5,7 @@
  * patient's annotations, shown in the panel's opinions mode. Adding, moving, relabelling, cutting holes and
  * deleting go on the undo stack.
  */
+
 import { uuidv7 } from "@yggdrasil/crypto";
 import {
   type AnnotationTypePlugin,
@@ -38,6 +39,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
+import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
 import { annotatedFrame, type PlayerPosition } from "./player.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
@@ -821,7 +823,10 @@ export function useWorkspaceShapes({
     tasks,
     arm: (taskId, labelId) => {
       const entry = tasks.get(taskId);
-      const label = labelId ?? (tool?.taskId === taskId ? tool.labelId : entry?.labels[0]?.id);
+      // The label asked for, else the one armed, else the one used last (from item to item).
+      const label =
+        labelId ??
+        (tool?.taskId === taskId ? tool.labelId : (lastLabel(taskId) ?? entry?.labels[0]?.id));
       if (entry && label) setTool({ taskId, labelId: label });
     },
     disarm: () => setTool(null),

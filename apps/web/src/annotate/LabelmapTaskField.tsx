@@ -2,26 +2,29 @@
  * A labelmap task in the task panel (spec §6, §12): its labels arm the brush (digits pick them,
  * B arms the task); the brush's modes and slice interpolation are the viewer toolbar's, and the
  * panel holds the armed mode's settings: its diameter in millimetres, the value range of the
- * threshold brush and of region growing, growing in 3D, and whether the other planes follow each
- * stroke. Their explanations are the guide's, not the panel's. Processor proposals for the target, and
+ * threshold brush and of region growing, and growing in 3D (each stroke moves the other planes
+ * through it). Their explanations are the guide's, not the panel's. Processor proposals for the target, and
  * in a correction stage the readers' masks, can be shown in the viewer and taken as the start of
  * the reader's own mask, in the task's lists (`Proposals`). The mask itself is
  * painted in the volume viewer. Masks of asset-level tasks lie on one image and are
  * painted in the stack viewer, with the brush sized in millimetres, or in pixels on
  * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
- * and sets how opaque masks are drawn, and shows or hides each label at its own opacity.
+ * and sets how opaque masks are drawn, and shows or hides each label at its own opacity. In
+ * annotation mode the reader's own segments are a list of the labels painted, each with its
+ * volume, picked by a click and cleared on its own; the whole mask is cleared at the foot.
  */
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
 import { Button, NumberField, Slider, ToggleButton, Tooltip } from "@yggdrasil/ui";
 import { isFillMode } from "@yggdrasil/viewer-shell";
-import { Box, Copy, Eye, LocateFixed } from "lucide-react";
+import { Box, Copy, Eye } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { useAssist } from "./assist.ts";
+import { ClearButton } from "./ClearButton.tsx";
 import { LabelChooser } from "./LabelChooser.tsx";
 import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { LabelDisplayButton } from "./LabelDisplay.tsx";
@@ -43,7 +46,6 @@ const messages = defineMessages({
   from: { id: "labelmap.from", defaultMessage: "From value" },
   to: { id: "labelmap.to", defaultMessage: "To value" },
   grow3d: { id: "labelmap.grow3d", defaultMessage: "Grow in 3D, within the brush diameter" },
-  follow: { id: "labelmap.follow", defaultMessage: "Other views follow each stroke" },
   label: { id: "labelmap.label", defaultMessage: "Label" },
   framesInterpolated: { id: "labelmap.framesInterpolated", defaultMessage: "Frames interpolated." },
   nothingToInterpolateFrames: {
@@ -90,6 +92,16 @@ const messages = defineMessages({
     defaultMessage: "This mask was deleted in another tab or on another device.",
   },
   keepMine: { id: "labelmap.keepMine", defaultMessage: "Keep mine" },
+  painted: { id: "labelmap.painted", defaultMessage: "Labels painted" },
+  clearTask: { id: "labelmap.clearTask", defaultMessage: "Clear the mask" },
+  clearTaskText: {
+    id: "labelmap.clearTaskText",
+    defaultMessage: "Every label painted on this mask is removed. Undo brings it back.",
+  },
+  clearLabelText: {
+    id: "labelmap.clearLabelText",
+    defaultMessage: "This label is removed from the mask. Undo brings it back.",
+  },
   useSaved: { id: "labelmap.useSaved", defaultMessage: "Use the saved one" },
 });
 const unreadable = defineMessage<{ code: string }>({
@@ -127,6 +139,22 @@ const interpolatedFrames = defineMessage<{ label: string; frame: number }>({
 const startFramesMessage = defineMessage<{ count: number }>({
   id: "labelmap.startFrames",
   defaultMessage: "Start from this job's masks on {count, plural, one {# frame} other {# frames}}",
+});
+const clearLabel = defineMessage<{ name: string }>({
+  id: "labelmap.clearLabel",
+  defaultMessage: "Clear {name}",
+});
+const clearLabelTitle = defineMessage<{ name: string }>({
+  id: "labelmap.clearLabelTitle",
+  defaultMessage: "Clear {name}?",
+});
+const clearTaskTitle = defineMessage<{ task: string }>({
+  id: "labelmap.clearTaskTitle",
+  defaultMessage: "Clear the mask of {task}?",
+});
+const volumeMessage = defineMessage<{ value: number; unit: string }>({
+  id: "labelmap.volume",
+  defaultMessage: "{value, number, ::.#} {unit}",
 });
 const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
@@ -441,23 +469,14 @@ export function LabelmapTaskField({
               />
             </div>
           )}
-          {onSeries && (
+          {onSeries && brush.mode === "grow" && (
             <div className="flex flex-wrap gap-1">
-              {brush.mode === "grow" && (
-                <OptionToggle
-                  icon={Box}
-                  label={intl.formatMessage(messages.grow3d)}
-                  isSelected={brush.grow3d}
-                  onChange={(grow3d) => labelmaps.setBrush({ grow3d })}
-                  data-guide="labelmap-grow3d"
-                />
-              )}
               <OptionToggle
-                icon={LocateFixed}
-                label={intl.formatMessage(messages.follow)}
-                isSelected={brush.follow}
-                onChange={(follow) => labelmaps.setBrush({ follow })}
-                data-guide="labelmap-follow"
+                icon={Box}
+                label={intl.formatMessage(messages.grow3d)}
+                isSelected={brush.grow3d}
+                onChange={(grow3d) => labelmaps.setBrush({ grow3d })}
+                data-guide="labelmap-grow3d"
               />
             </div>
           )}
@@ -500,7 +519,36 @@ export function LabelmapTaskField({
       {state?.value === undefined && !working && !compact && (
         <span className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</span>
       )}
-      {state?.value != null && segmentList(state.value as object, "labelmap-mask-segments")}
+      {state?.value != null &&
+        (compact ? (
+          <PaintedLabels
+            segments={segmentsOf(state.value as object)}
+            voxels={
+              new Map(
+                entry.type.labelmap
+                  .segments(state.value as never)
+                  .map(({ label, voxels }) => [label, voxels ?? 0] as const),
+              )
+            }
+            voxelSize={
+              on && millimetres
+                ? on.spacing[0] * on.spacing[1] * (onSeries ? on.spacing[2] : 1)
+                : null
+            }
+            onSeries={onSeries}
+            armed={armed}
+            canWrite={writable}
+            onPick={(labelId) => {
+              if (smartOn) assist?.setLabel(labelId);
+              else labelmaps.arm(task.id, labelId);
+            }}
+            onClear={(labelId, name) => {
+              labelmaps.clear(slotKey, labelId, intl.formatMessage(clearLabel, { name }));
+            }}
+          />
+        ) : (
+          segmentList(state.value as object, "labelmap-mask-segments")
+        ))}
       {loadError && (
         <p role="alert" className="text-xs text-error-fg">
           {loadError === "offline"
@@ -635,7 +683,96 @@ export function LabelmapTaskField({
           {startError}
         </p>
       )}
+      {compact && writable && hasMask && (
+        <ClearButton
+          text
+          title={intl.formatMessage(clearTaskTitle, { task: text(task.name) })}
+          label={intl.formatMessage(messages.clearTask)}
+          description={intl.formatMessage(messages.clearTaskText)}
+          onClear={() => labelmaps.clear(slotKey, null, intl.formatMessage(messages.clearTask))}
+          data-guide="labelmap-clear"
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * The labels painted on the reader's mask (annotation mode): each with its colour, name and volume
+ * (area on an image), picked by a click, cleared on its own.
+ */
+function PaintedLabels({
+  segments,
+  voxels,
+  voxelSize,
+  onSeries,
+  armed,
+  canWrite,
+  onPick,
+  onClear,
+}: {
+  segments: readonly { label: string; known: boolean; color: string; name: string }[];
+  /** Voxels per label, as the mask's body records them. */
+  voxels: ReadonlyMap<string, number>;
+  /** A voxel's volume in mm³ (a pixel's area in mm² on an image); null: unknown, counted instead. */
+  voxelSize: number | null;
+  onSeries: boolean;
+  armed: string | null;
+  canWrite: boolean;
+  onPick: (labelId: string) => void;
+  onClear: (labelId: string, name: string) => void;
+}) {
+  const intl = useIntl();
+  const size = (count: number) => {
+    if (voxelSize === null) return intl.formatMessage(volumeMessage, { value: count, unit: "px" });
+    const value = count * voxelSize;
+    if (!onSeries) return intl.formatMessage(volumeMessage, { value, unit: "mm²" });
+    return value >= 1000
+      ? intl.formatMessage(volumeMessage, { value: value / 1000, unit: "cm³" })
+      : intl.formatMessage(volumeMessage, { value, unit: "mm³" });
+  };
+  if (segments.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-1" data-guide="labelmap-painted">
+      <h3 className="text-xs font-medium text-fg-muted">{intl.formatMessage(messages.painted)}</h3>
+      <ul className="flex flex-col">
+        {segments.map((segment) => (
+          <li
+            key={segment.label}
+            className="flex items-center gap-1 rounded-control data-[armed]:bg-subtle"
+            data-armed={armed === segment.label || undefined}
+            data-label={segment.label}
+          >
+            <Button
+              variant="ghost"
+              className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
+              isDisabled={!canWrite || !segment.known}
+              onPress={() => onPick(segment.label)}
+              data-guide="labelmap-painted-pick"
+            >
+              <span
+                aria-hidden
+                className="size-3 shrink-0 rounded-full"
+                style={{ backgroundColor: segment.color }}
+              />
+              <span className="min-w-0 flex-1 truncate text-start">{segment.name}</span>
+              <span className="shrink-0 font-mono text-xs text-fg-muted">
+                {size(voxels.get(segment.label) ?? 0)}
+              </span>
+            </Button>
+            {canWrite && (
+              <ClearButton
+                title={intl.formatMessage(clearLabelTitle, { name: segment.name })}
+                label={intl.formatMessage(clearLabel, { name: segment.name })}
+                description={intl.formatMessage(messages.clearLabelText)}
+                onClear={() => onClear(segment.label, segment.name)}
+                data-guide="labelmap-clear-label"
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

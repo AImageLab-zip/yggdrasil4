@@ -199,7 +199,7 @@ export function taskSteps(
       ...step("labelmap-size", [message(image ? "task.brushSizeImage" : "task.brushSize")], {
         within,
       }),
-      ...(image ? [] : step("labelmap-follow", [message("task.brushOptions")], { within })),
+      ...(image ? [] : step("labelmap-range", [message("task.brushOptions")], { within })),
       ...(image
         ? []
         : step("palette-interpolate", [
@@ -310,6 +310,12 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       ...regionSteps(task, options),
     ];
   });
+  const opinions = [
+    message("workspace.review"),
+    ...(tasks.some((task) => (task.readers ?? 1) > 1 || task.correction === true)
+      ? [message("workspace.opinions")]
+      : []),
+  ];
   const steps: TourStep[] = [
     ...step("workspace-top-bar", plain(text, manifest.guides?.intro), {
       title: message("workspace.introTitle"),
@@ -330,16 +336,18 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("signal-canvas", [message("workspace.signal")]),
     // Shown only on a slide of several planes, a confocal stack.
     ...step("slide-planes", [message("workspace.slidePlanes")]),
-    ...step("workspace-task-panel", [
+    // The task panel shows in annotation mode; outside it, the side bar's Answers.
+    ...step(annotating ? "workspace-task-panel" : "rail-answers", [
       message("workspace.tasks"),
       ...(canWrite ? [] : [message("workspace.readOnly")]),
     ]),
+    ...step("rail", [message("workspace.rail")]),
     // Annotation mode shows one task at a time.
     ...(annotating ? step("task-switcher", [message("workspace.switcher")]) : []),
     // Answers change in annotation mode only.
     ...(canWrite
       ? annotating
-        ? step("exit-annotate", [
+        ? step("view-mode", [
             message("workspace.exitAnnotate", { submits: explicit ? "yes" : "no" }),
           ])
         : step("annotate-mode", [message("workspace.annotate")])
@@ -352,14 +360,11 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...(canWrite
       ? step("next-item", [message("workspace.next", { key: NEXT_KEY.toUpperCase() })])
       : []),
-    ...step("task-mode", [
-      message("workspace.review"),
-      ...(tasks.some((task) => (task.readers ?? 1) > 1 || task.correction === true)
-        ? [message("workspace.opinions")]
-        : []),
-    ]),
+    // Opinions: the side bar's on a desktop, the task sheet's choice on a phone.
+    ...["rail-opinions", "task-mode"].flatMap((anchor) => step(anchor, opinions)),
+    ...step("rail-guidelines", [message("workspace.guidelines")]),
     // An item's annotation sessions, in view mode.
-    ...(annotating ? [] : step("history", [message("workspace.history")])),
+    ...(annotating ? [] : step("rail-history", [message("workspace.history")])),
     // Shown only where the browser has Document Picture-in-Picture.
     ...step("pop-out", [message("workspace.popOut")]),
     ...step("pop-out-viewer", [message("workspace.popOutViewer")]),

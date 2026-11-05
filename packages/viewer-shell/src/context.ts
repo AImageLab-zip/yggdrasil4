@@ -33,8 +33,15 @@ export interface ShellContextValue {
    * puts it down (`disarm`).
    */
   readonly annotationTool: { readonly disarm: () => void } | null;
-  /** Where `SidePanel`s render: below the task panel. */
+  /** Where `SidePanel`s render: in the side bar's Info panel. */
   readonly sidePanels: HTMLElement | null;
+  /**
+   * The side bar's panel open now (`RailPanel`): its item's ID and where its content renders;
+   * null when none is open, or on a phone, where the task sheet shows everything.
+   */
+  readonly rail: { readonly open: string; readonly body: HTMLElement | null } | null;
+  /** Annotation mode's way in and out, where the page has one (`ModeSwitch`). */
+  readonly mode: { readonly onChange: (annotating: boolean) => void } | null;
 }
 
 export const ShellContext = createContext<ShellContextValue | null>(null);

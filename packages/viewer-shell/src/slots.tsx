@@ -68,7 +68,7 @@ export function ToolbarGroup({
       data-guide={guide}
       className="flex flex-col items-center border-s border-line px-2"
     >
-      <div className="flex items-center gap-0.5">{children}</div>
+      <div className="flex h-9 items-center gap-0.5">{children}</div>
       {!focusMode && (
         <span
           aria-hidden

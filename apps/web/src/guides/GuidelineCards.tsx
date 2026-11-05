@@ -49,6 +49,8 @@ export interface GuidelineCardsProps {
   defaultOpen?: boolean;
   /** The project, whose example images the cards show; none, none are shown. */
   projectId?: string;
+  /** The cards alone, without the toggle that folds them (the workspace's Guidelines panel). */
+  bare?: boolean;
 }
 
 export function GuidelineCards({
@@ -58,32 +60,36 @@ export function GuidelineCards({
   text,
   defaultOpen = false,
   projectId,
+  bare = false,
 }: GuidelineCardsProps) {
   const intl = useIntl();
   const id = useId();
-  const [open, setOpen] = useState(defaultOpen);
+  const [folded, setOpen] = useState(defaultOpen);
+  const open = bare || folded;
   const items = guidelineItems(task, registry);
   const own = guideline === undefined ? "" : text(guideline).trim();
   const count = items.length + (own ? 1 : 0);
   if (count === 0) return null;
   return (
     <div className="flex flex-col gap-1.5" data-guide="guidelines">
-      <Button
-        variant="ghost"
-        className="self-start"
-        aria-expanded={open}
-        aria-controls={id}
-        onPress={() => {
-          // The process log counts guidelines opened while annotating.
-          if (!open) logProcess({ type: "guideline", task: task.id });
-          setOpen(!open);
-        }}
-        data-guide="guidelines-toggle"
-      >
-        {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-        <BookOpen aria-hidden />
-        {intl.formatMessage(toggleMessage, { count })}
-      </Button>
+      {!bare && (
+        <Button
+          variant="ghost"
+          className="self-start"
+          aria-expanded={open}
+          aria-controls={id}
+          onPress={() => {
+            // The process log counts guidelines opened while annotating.
+            if (!open) logProcess({ type: "guideline", task: task.id });
+            setOpen(!open);
+          }}
+          data-guide="guidelines-toggle"
+        >
+          {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+          <BookOpen aria-hidden />
+          {intl.formatMessage(toggleMessage, { count })}
+        </Button>
+      )}
       {open && (
         <ul id={id} className="flex flex-col gap-1.5" data-guide="guideline-cards">
           {own && (
