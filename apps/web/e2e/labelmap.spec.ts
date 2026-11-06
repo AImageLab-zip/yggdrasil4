@@ -261,6 +261,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await painted.getByRole("radio", { name: "All" }).click();
     await expect(core).toContainText(/mm³|cm³/);
     await painted.getByRole("radio", { name: "This slice" }).click();
+    // The wheel scrolls what is under the pointer: back over the axial view.
+    await page.mouse.move(x, y);
     for (let notch = 0; notch < 8; notch++) await page.mouse.wheel(0, -100);
     await expect(core).toContainText("256 mm²");
   });
