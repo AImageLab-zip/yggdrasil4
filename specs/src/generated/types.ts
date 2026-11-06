@@ -2664,7 +2664,7 @@ export interface ModalityDeid {
   options?: LocalId[];
 }
 /**
- * The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module, and what the web app checks that module against before it loads it (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`.
+ * The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module and, since 1.52.0, its other files (message catalogs and images), and what the web app checks them against before it loads them (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`; file names are unique; every `messages` value names a `.json` file of `files`, and every `.json` file is one of them; a message catalog is a JSON object of at most 2000 messages whose IDs start with `id` and a dot and whose texts are strings of at most 4000 characters; an image's bytes are of the type its extension says.
  */
 export interface PluginPackage {
   /**
@@ -2701,6 +2701,27 @@ export interface PluginPackage {
    * Subresource Integrity of the module's exact bytes: `sha384-` and the base64 SHA-384. The catalog refuses a module that does not match, and browsers refuse to run one that does not.
    */
   integrity: string;
+  /**
+   * The package's other files (since 1.52.0): message catalogs (`.json`, named by `messages`) and images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`) the plugin shows, each with the Subresource Integrity of its exact bytes. The catalog stores them beside the module and serves them from the app's origin; the web app fetches each with its integrity before it loads the plugin. At most 1 MiB each and 8 MiB in all.
+   *
+   * @maxItems 32
+   */
+  files?: {
+    /**
+     * The file's name in the package: no folders.
+     */
+    name: string;
+    /**
+     * `sha384-` and the base64 SHA-384 of the file's exact bytes.
+     */
+    integrity: string;
+  }[];
+  /**
+   * The plugin's message catalogs by language (since 1.52.0): a BCP 47 language (`en`, `it`, `pt-BR`) and the name of a `.json` file of `files`, an object of message IDs (each the package's `id`, a dot and more) and their ICU texts. The web app merges the catalog of the interface's language, over the English one, into its own, so that it translates what it shows for the plugin (type and descriptor names, de-identification choices, upload refusals) and the plugin's components format their messages with the app's React Intl.
+   */
+  messages?: {
+    [k: string]: string | undefined;
+  };
   /**
    * The modality plugins and annotation types the module registers, by ref (`id@major`).
    */

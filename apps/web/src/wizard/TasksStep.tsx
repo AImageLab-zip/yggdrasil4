@@ -41,6 +41,7 @@ import {
 import { SPLIT_DESIGNS, type SplitDesign } from "../annotate/split.ts";
 import { api, unwrap } from "../api/client.ts";
 import { registry } from "../plugins.ts";
+import { typeName as pluginTypeName } from "../pluginText.ts";
 import {
   ConfigField,
   conditionRefs,
@@ -470,7 +471,7 @@ function TypeField({
     >
       {[
         ...(known ? [] : [{ ref: task.type, name: typeName(task.type) }]),
-        ...types().map(({ ref, type }) => ({ ref, name: type.name })),
+        ...types().map(({ ref, type }) => ({ ref, name: pluginTypeName(intl, type) })),
       ].map(({ ref, name }) => (
         <SelectItem key={ref} id={ref}>
           {name}
@@ -1228,7 +1229,7 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
             >
               {types().map(({ ref, type: plugin }) => (
                 <SelectItem key={ref} id={ref}>
-                  {plugin.name}
+                  {pluginTypeName(intl, plugin)}
                 </SelectItem>
               ))}
             </Select>

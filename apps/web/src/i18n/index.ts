@@ -3,6 +3,12 @@
  * (`scripts/messages.ts`), and Italian, translated from it (`it.json`, checked against `en.json`
  * by `node scripts/messages.ts check`).
  *
+ * Catalog plugins bring their own catalogs (`docs/architecture.md` §36): the loader adds them
+ * (`addPluginMessages`) before the app renders, and `messagesOf` merges them under the app's
+ * messages, so what the app shows for a plugin and the plugin's own components translate through
+ * the same React Intl. Their IDs lie under the plugin's package ID, so they meet no app ID, and
+ * they never enter `en.json`, `it.json` or the catalog checks.
+ *
  * The language is the account's choice (`Me.locale`, `PUT /v1/me/locale`), so it follows the
  * account to every browser; before the account chooses, the browser's language decides. This
  * browser keeps the last choice in localStorage, to start in it before the server answers and on
@@ -24,8 +30,56 @@ export const messages: Record<string, string> = en;
 /** Each language's name in itself, for the switch. */
 export const LOCALE_NAMES: Record<Locale, string> = { en: "English", it: "Italiano" };
 
+/** Catalog plugins' messages by language tag (`en`, `it`, `pt-BR`), merged in loading order. */
+const pluginCatalogs = new Map<string, Record<string, string>>();
+const merged = new Map<Locale, Record<string, string>>();
+
+/**
+ * Adds a catalog plugin's messages, by language tag. The loader checked that every ID lies under
+ * the plugin's package ID; an app ID is never replaced all the same.
+ */
+export function addPluginMessages(
+  catalogs: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): void {
+  for (const [tag, catalog] of Object.entries(catalogs)) {
+    const into = pluginCatalogs.get(tag) ?? {};
+    for (const [id, text] of Object.entries(catalog)) {
+      if (!(id in en)) into[id] = text;
+    }
+    pluginCatalogs.set(tag, into);
+  }
+  merged.clear();
+}
+
+/** For tests: forget the catalog plugins' messages. */
+export function resetPluginMessagesForTests(): void {
+  pluginCatalogs.clear();
+  merged.clear();
+}
+
+/**
+ * The plugins' messages in `locale`: English under the language's own (the base language's, then
+ * a regional one's, as `pt` under `pt-BR`), so that a plugin without the language shows English.
+ */
+function pluginMessagesOf(locale: Locale): Record<string, string> {
+  const regional = [...pluginCatalogs.keys()].filter((tag) => tag.startsWith(`${locale}-`));
+  return Object.assign(
+    {},
+    pluginCatalogs.get("en"),
+    ...regional.map((tag) => pluginCatalogs.get(tag)),
+    pluginCatalogs.get(locale),
+  );
+}
+
+/** The app's messages in `locale`, with the catalog plugins' under them. */
 export function messagesOf(locale: Locale): Record<string, string> {
-  return CATALOGS[locale];
+  if (pluginCatalogs.size === 0) return CATALOGS[locale];
+  let messages = merged.get(locale);
+  if (!messages) {
+    messages = { ...pluginMessagesOf(locale), ...CATALOGS[locale] };
+    merged.set(locale, messages);
+  }
+  return messages;
 }
 
 export function isLocale(value: unknown): value is Locale {

@@ -1,5 +1,16 @@
 # Changelog of `@yggdrasil/plugin-api`
 
+## 1.10.0 (6 November 2026)
+
+Generic extensions that the dental plugin (`plugins/dental`) showed were missing; every one is optional, and plugins built against 1.9 load unchanged.
+
+- **Translations of what the host shows for a plugin.** A catalog plugin's package may ship message catalogs (contracts 1.52.0: `files` and `messages` in `yggdrasil-plugin.json`, IDs under the package's ID); the app merges the one of the interface's language, over the English one, into its own React Intl, so a plugin's components format their messages with `host().intl.useIntl()`. The host translates by the IDs a plugin names, each beside its English text: `AnnotationTypePlugin.nameId` (new) and `helpIds` (now for catalog plugins too), `ModalityPlugin.messageIds` (`DescriptorMessageIds`: the descriptor's name, description and format names), `DeidChoice.nameId` and `descriptionId`.
+- **Refusal reasons.** `ScanResult.rejected[].reason` (`PluginMessage`: an ID of the plugin's catalog, its English text and its values): the upload page shows it in place of "could not be read" for codes it does not know.
+- **Bundled images.** A package may ship PNG, JPEG, WebP and SVG images, served from the app's origin and fetched with their integrity before the plugin loads. `PluginHost.files` (`PluginFiles`: `images`, `url(name)`) and the authoring kit's `fileUrl(name)` give their URLs for an `<img src>`; undefined on hosts that give none.
+- **Thumbnails.** `IngestPipeline.thumbnail(series, context)` (`SeriesPicture`), called for series whose scan sets `ScannedSeries.thumbnail`: the series' picture, which the host scales, encodes and uploads, encrypted, as the series' thumbnail, as it does for built-in modalities.
+- **Digit keys on one item.** `InputProps.onItemFocus(item)`: a control reports the item of its answer the reader is on; the task panel passes it to `NumberKeys.pick` as its new fourth argument (`NumberKeyContext.item`), so a type can apply a digit to that item only.
+- **Testing:** `renderInput` and `renderEditor` take `intl` (a locale and messages, such as a plugin's catalogs), and `renderInput` takes `onItemFocus`.
+
 ## 1.9.0 (28 October 2026)
 
 - **`LabelmapSegmentRef.voxels`** (optional): how many voxels of the mask hold the segment's value, as the host counted them when it saved the mask (contracts 1.44.0). The host passes it to `LabelmapTool.body` and reads it back through `segments`; a type keeps it in its body so statistics read each label's volume without reading the mask. Types that leave it out still work: their masks are read.

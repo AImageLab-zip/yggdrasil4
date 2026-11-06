@@ -1,0 +1,33 @@
+{
+  "id": "org.example.rating",
+  "version": "1.1.0",
+  "name": "Star rating",
+  "apiVersion": "1.10.0",
+  "module": "plugin.js",
+  "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF",
+  "files": [
+    {
+      "name": "messages.en.json",
+      "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF"
+    },
+    {
+      "name": "messages.pt-BR.json",
+      "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF"
+    },
+    {
+      "name": "stars.svg",
+      "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF"
+    },
+    {
+      "name": "example-3.webp",
+      "integrity": "sha384-11LCxR+6DimqGQVwqdQlPkQHegWNMpf6OlYw1b0BJiL5fCisrtMTtcg7uZDKp9qF"
+    }
+  ],
+  "messages": {
+    "en": "messages.en.json",
+    "pt-BR": "messages.pt-BR.json"
+  },
+  "provides": {
+    "annotationTypes": ["org.example.rating@1"]
+  }
+}

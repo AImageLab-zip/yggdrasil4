@@ -12,6 +12,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { holdsFiles } from "../annotate/regions.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { registry } from "../plugins.ts";
+import { typeName } from "../pluginText.ts";
 import {
   ConfigField,
   conditionRefs,
@@ -289,7 +290,7 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
 const FIELD_TYPES = registry
   .annotationTypes()
   .filter((type) => type.levels.includes("patient") && type.input && !holdsFiles(type))
-  .map((type) => ({ ref: pluginRef(type), name: type.name }));
+  .map((type) => ({ ref: pluginRef(type), type }));
 
 function FieldTypeSelect({
   value,
@@ -300,6 +301,7 @@ function FieldTypeSelect({
   onChange: (type: string) => void;
   label: string;
 }) {
+  const intl = useIntl();
   return (
     <Select
       label={label}
@@ -307,9 +309,9 @@ function FieldTypeSelect({
       onChange={(key) => key !== null && onChange(String(key))}
       className="min-w-40"
     >
-      {FIELD_TYPES.map((type) => (
-        <SelectItem key={type.ref} id={type.ref}>
-          {type.name}
+      {FIELD_TYPES.map(({ ref, type }) => (
+        <SelectItem key={ref} id={ref}>
+          {typeName(intl, type)}
         </SelectItem>
       ))}
     </Select>

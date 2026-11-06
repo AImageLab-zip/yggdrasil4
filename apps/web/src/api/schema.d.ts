@@ -106,8 +106,9 @@ export interface paths {
         /**
          * Add Plugin
          * @description Add a plugin package, disabled. The manifest must pass its schema and rules (422
-         *     `plugin-invalid`) and the module match its integrity (422 `plugin-integrity`); one entry per
-         *     package ID and version (409 `plugin-duplicate`).
+         *     `plugin-invalid`), the files be exactly those it lists, well formed, and the module and
+         *     each file match their integrity (422 `plugin-integrity`); one entry per package ID and
+         *     version (409 `plugin-duplicate`).
          */
         post: operations["admin_add_plugin"];
         delete?: never;
@@ -128,7 +129,8 @@ export interface paths {
         post?: never;
         /**
          * Remove Plugin
-         * @description Remove a disabled entry and its module (409 `plugin-enabled` while it is enabled).
+         * @description Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is
+         *     enabled).
          */
         delete: operations["admin_remove_plugin"];
         options?: never;
@@ -1485,6 +1487,28 @@ export interface paths {
          *     anyone signs in, and they describe programs, not patients.
          */
         get: operations["plugins_list_installed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/plugins/{entry_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get File
+         * @description A file of an enabled plugin's package, exactly as added: a message catalog or an image
+         *     (404 for disabled and unknown ones). Served as a resource, never a page: `nosniff` and a
+         *     sandboxing policy, so an SVG opened by itself runs nothing.
+         */
+        get: operations["plugins_get_file"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4337,6 +4361,11 @@ export interface components {
             /** Enabledat */
             enabledAt: string | null;
             /**
+             * Files
+             * @description The package's other files, by name.
+             */
+            files: components["schemas"]["AdminPluginFile"][];
+            /**
              * Id
              * Format: uuid
              */
@@ -4363,6 +4392,18 @@ export interface components {
             url: string;
             /** Version */
             version: string;
+        };
+        /**
+         * AdminPluginFile
+         * @description A file of a package, as superadmins see it.
+         */
+        AdminPluginFile: {
+            /** Contenttype */
+            contentType: string;
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
         };
         /** AdminProcessor */
         AdminProcessor: {
@@ -6967,6 +7008,30 @@ export interface components {
         InputKind: "patient" | "study" | "series" | "asset" | "annotation";
         InputObject: components["schemas"]["EntityObject"] | components["schemas"]["AssetObject"] | components["schemas"]["AnnotationObject"];
         /**
+         * InstalledFile
+         * @description A file of an enabled plugin's package.
+         */
+        InstalledFile: {
+            /**
+             * Integrity
+             * @description Its Subresource Integrity, which the web app fetches it with.
+             */
+            integrity: string;
+            /**
+             * Kind
+             * @description A message catalog (`.json`) or an image.
+             * @enum {string}
+             */
+            kind: "messages" | "image";
+            /** Name */
+            name: string;
+            /**
+             * Url
+             * @description Where it is served, on this origin.
+             */
+            url: string;
+        };
+        /**
          * InstalledPlugin
          * @description An enabled plugin, as every web app loads it.
          */
@@ -6977,6 +7042,11 @@ export interface components {
              */
             apiVersion: string;
             /**
+             * Files
+             * @description The package's message catalogs and images (contracts 1.52.0), by name.
+             */
+            files: components["schemas"]["InstalledFile"][];
+            /**
              * Id
              * Format: uuid
              */
@@ -6986,6 +7056,13 @@ export interface components {
              * @description The module's Subresource Integrity (`sha384-…`), which the web app loads it with.
              */
             integrity: string;
+            /**
+             * Messages
+             * @description The message catalog of each language: a language tag and a file name of `files`.
+             */
+            messages: {
+                [key: string]: string;
+            };
             /** Name */
             name: string;
             /** Pluginid */
@@ -8635,10 +8712,26 @@ export interface components {
          */
         Permission: "project.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.consensus" | "processors.manage" | "jobs.run" | "data.export";
         /**
+         * PluginFileIn
+         * @description A file of a package beside its module, by its name in the manifest's `files`.
+         */
+        PluginFileIn: {
+            /**
+             * Bytes
+             * @description The file's exact bytes.
+             */
+            bytes: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * PluginIn
-         * @description A plugin package: the manifest file's bytes and the module's exact bytes.
+         * @description A plugin package: the manifest file's bytes, the module's exact bytes and the exact bytes
+         *     of each file the manifest lists beside it.
          */
         PluginIn: {
+            /** Files */
+            files?: components["schemas"]["PluginFileIn"][];
             /** Manifestbytes */
             manifestBytes: string;
             /** Modulebytes */
@@ -14462,6 +14555,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstalledPlugin"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    plugins_get_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                    "image/webp": unknown;
                 };
             };
             /** @description Client error */

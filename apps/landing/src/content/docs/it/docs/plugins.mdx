@@ -17,7 +17,7 @@ Un plugin è codice che gira **nel browser di ogni membro con i privilegi dell'a
 
 Cosa garantisce la piattaforma:
 
-- **I byte sono quelli che hai abilitato.** Un pacchetto indica l'hash [Subresource Integrity](https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity) (SHA-384) del suo modulo. Il catalogo rifiuta un modulo che non corrisponde, e i browser si rifiutano di eseguirlo. L'hash non protegge dal server stesso, che serve l'intera app.
+- **I byte sono quelli che hai abilitato.** Un pacchetto indica l'hash [Subresource Integrity](https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity) (SHA-384) del suo modulo e di ciascuno dei suoi altri file. Il catalogo rifiuta un file che non corrisponde, e i browser si rifiutano di eseguirlo o di usarlo. L'hash non protegge dal server stesso, che serve l'intera app.
 - **Nessun codice da testo.** La Content Security Policy dell'app consente script solo dalla sua origine, e mai `eval`. Il catalogo serve ogni modulo dall'origine dell'app, quindi i plugin girano sotto la stessa policy; un plugin che compila codice a runtime, o carica script da altrove, non funziona.
 - **Namespace.** L'ID di un pacchetto sta fuori dal namespace riservato `ygg`, e tutto ciò che fornisce sta sotto quell'ID (`org.example.rating` fornisce `org.example.rating@1` o `org.example.rating.stars@1`), quindi due pacchetti non forniscono mai lo stesso plugin.
 - **Esattamente ciò che dichiara.** L'app carica un plugin solo quando il suo modulo registra esattamente i plugin elencati nel suo manifest, e ciascuno supera i controlli del contratto dei plugin. Un plugin che non si carica viene escluso, e la console dice perché; l'app si avvia senza di esso.
@@ -26,35 +26,52 @@ Il server conserva il catalogo come metadati in chiaro dell'istanza (programmi, 
 
 ## Il pacchetto plugin
 
-Un pacchetto è composto da due file:
+Un pacchetto è composto da un manifest, un modulo e, se servono, cataloghi di messaggi e immagini:
 
 | File | Cos'è |
 | --- | --- |
-| `yggdrasil-plugin.json` | Il manifest del pacchetto (schema <a href={sourceFile("specs/plugin/package-v1.schema.json")}>plugin/package-v1</a>): ID, versione, nome, descrizione, autore, licenza, homepage, la versione dell'API dei plugin per cui è compilato, il nome del file del modulo e la sua integrità, e i ref che fornisce. |
+| `yggdrasil-plugin.json` | Il manifest del pacchetto (schema <a href={sourceFile("specs/plugin/package-v1.schema.json")}>plugin/package-v1</a>): ID, versione, nome, descrizione, autore, licenza, homepage, la versione dell'API dei plugin per cui è compilato, il nome del file del modulo e la sua integrità, i ref che fornisce, e gli altri file con le loro integrità. |
 | `plugin.js` | Un modulo ES (al massimo 4 MiB) il cui export predefinito è una factory di plugin. Non importa nulla a runtime: React, React Intl, il design system e il runtime dell'API dei plugin vengono dall'app. |
+| `messages.en.json`, `messages.it.json`… | Cataloghi di messaggi, uno per lingua (li indica `messages` nel manifest): un oggetto di ID di messaggio, ciascuno che inizia con l'ID del pacchetto e un punto, e i loro testi nel formato dei messaggi ICU. |
+| `*.png`, `*.jpg`, `*.webp`, `*.svg` | Immagini che il plugin mostra, come la figura di una guida. |
 
 ```json title="yggdrasil-plugin.json"
 {
   "id": "org.example.rating",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Star rating",
-  "apiVersion": "1.6.0",
+  "apiVersion": "1.10.0",
   "module": "plugin.js",
   "integrity": "sha384-…",
+  "files": [
+    { "name": "messages.en.json", "integrity": "sha384-…" },
+    { "name": "messages.it.json", "integrity": "sha384-…" }
+  ],
+  "messages": { "en": "messages.en.json", "it": "messages.it.json" },
   "provides": { "annotationTypes": ["org.example.rating@1"] }
 }
 ```
+
+I file hanno nomi senza cartelle. Un pacchetto ne contiene al massimo 32, di al massimo 1 MiB ciascuno e 8 MiB in tutto.
+
+### Traduzioni
+
+L'app unisce al proprio il catalogo della lingua dell'interfaccia, sopra quello inglese. I componenti del plugin formattano allora i loro messaggi con il React Intl dell'app (`host().intl.useIntl()`), e l'app traduce ciò che mostra per il plugin tramite gli ID di messaggio che il plugin indica: il nome di un tipo (`nameId`), la sua descrizione e il suo esempio (`helpIds`), il nome, la descrizione e i nomi dei formati di una modalità (`messageIds`), i profili e le opzioni di de-identificazione (`nameId`, `descriptionId`), e perché la pagina di caricamento esclude un file (`reason`). Ognuno mantiene il suo testo inglese, mostrato quando nessun catalogo contiene l'ID.
+
+### Immagini
+
+Il catalogo serve le immagini di un pacchetto dall'origine dell'app, così rispettano la sua Content Security Policy (`img-src 'self'`; mai URL `data:` o `blob:`). L'app scarica ciascuna con la sua integrità prima di caricare il plugin, e dà al plugin i loro URL: `fileUrl("figure.svg")` dal kit per autori, per un `<img src>`. Le immagini sono servite solo come immagini: con il loro tipo, `nosniff` e una policy di sandbox, così un SVG aperto da solo non esegue nulla. Il catalogo verifica che i primi byte di ogni immagine siano del suo tipo, e rifiuta gli SVG che contengono script, gestori di eventi, oggetti esterni o dichiarazioni di entità.
 
 Il catalogo contiene una voce per ogni ID e versione di pacchetto. Abilitare una versione disabilita le altre versioni del pacchetto.
 
 ## L'API dei plugin e le sue versioni
 
-L'API dei plugin è il pacchetto `@yggdrasil/plugin-api` (<a href={sourceFile("packages/plugin-api/README.md")}>il suo README</a>), con un proprio versionamento semantico: `PLUGIN_API_VERSION`, attualmente **1.6.0**. Un plugin indica in `apiVersion` la versione per cui è stato compilato; un'app lo carica quando la sua API dei plugin ha la stessa major e almeno quella minor. Una release minor si limita ad aggiungere al contratto; una release major lo rompe, e i plugin vengono ricompilati per essa.
+L'API dei plugin è il pacchetto `@yggdrasil/plugin-api` (<a href={sourceFile("packages/plugin-api/README.md")}>il suo README</a>), con un proprio versionamento semantico: `PLUGIN_API_VERSION`, attualmente **1.10.0**. Un plugin indica in `apiVersion` la versione per cui è stato compilato; un'app lo carica quando la sua API dei plugin ha la stessa major e almeno quella minor. Una release minor si limita ad aggiungere al contratto; una release major lo rompe, e i plugin vengono ricompilati per essa.
 
 ## Aggiungere un plugin a un'installazione
 
-1. Nella console, apri **Plugin** e scegli **Aggiungi un pacchetto plugin**. Seleziona entrambi i file del pacchetto.
-2. Controlla i dettagli: l'ID, la versione, ciò che fornisce e la sua integrità. **Aggiungi, disabilitato.**
+1. Nella console, apri **Plugin** e scegli **Aggiungi un pacchetto plugin**. Seleziona insieme tutti i file del pacchetto: il manifest, il modulo e i file che il manifest elenca.
+2. Controlla i dettagli: l'ID, la versione, ciò che fornisce, i suoi file e la sua integrità. **Aggiungi, disabilitato.**
 3. Scegli **Abilita**. Le app dei membri lo caricano dal loro avvio successivo; ricarica l'app per caricarlo nella tua. La voce indica poi **Caricato in questo browser**, oppure perché non è stato caricato.
 
 Disabilitare un plugin smette di caricarlo. Le annotazioni scritte dai suoi tipi restano, cifrate come tutte le altre, ma nessuna app può mostrarle o modificarle finché il plugin non viene abilitato di nuovo. Solo un plugin disabilitato può essere rimosso.
@@ -62,6 +79,6 @@ Disabilitare un plugin smette di caricarlo. Le annotazioni scritte dai suoi tipi
 ## Limiti
 
 - I componenti di un plugin usano i componenti del design system e gli stili dell'app: l'app non include stili per nomi di classe che non usa essa stessa.
-- Testi: i plugin forniscono il proprio testo inglese tramite i message descriptor di React Intl; le traduzioni dell'app non li coprono.
+- Lingue: un plugin traduce ciò che esso e l'app mostrano per lui tramite i propri cataloghi. Le lingue dell'interfaccia dell'app decidono quale catalogo si usa; un plugin che non ne ha uno mostra i suoi testi inglesi.
 - Il server non può verificare le annotazioni di un plugin (non le vede mai decifrate). Le esportazioni le includono come qualsiasi risposta, con il ref del plugin.
 - Il worker di acquisizione di un plugin di modalità gira senza controllo di integrità, come i worker dell'app stessa: i browser non ne prevedono per i worker.

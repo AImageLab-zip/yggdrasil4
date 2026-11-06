@@ -17,7 +17,7 @@ export default definePlugin((h) => ({
 
 Un plugin di modalità è descritto da un descrittore di modalità (schema <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a>): il suo ID e la versione (i manifest lo indicano come `id@major`), il nome e la categoria nel catalogo, gli spazi di selezione usati dai suoi visualizzatori, i formati, i profili e le opzioni di de-identificazione, i layout e gli hanging protocol, e i tipi di annotazione che i suoi visualizzatori possono mostrare (`annotationTypes`, integrati o propri). Il passo Modalità della procedura guidata offre esattamente ciò che elenca; l'app verifica il descrittore rispetto allo schema quando carica il plugin. [Formati supportati](/it/docs/formats/) elenca i formati, i valori di Modality DICOM e i layout dei plugin integrati.
 
-`deid` dà a ogni profilo e opzione elencati dal descrittore un nome e una descrizione in inglese, e il valore predefinito di ogni opzione. I profili integrati sono `ps3.15-basic` (il Basic Application Level Confidentiality Profile di DICOM) e `strip-metadata`; un plugin che accetta DICOM usa il primo.
+`deid` dà a ogni profilo e opzione elencati dal descrittore un nome e una descrizione in inglese, con gli ID di catalogo che li traducono (`nameId`, `descriptionId`), e il valore predefinito di ogni opzione. `messageIds` indica gli ID che traducono il nome, la descrizione e i nomi dei formati del descrittore (API dei plugin 1.10.0; [traduzioni](/it/docs/plugins/#traduzioni)). I profili integrati sono `ps3.15-basic` (il Basic Application Level Confidentiality Profile di DICOM) e `strip-metadata`; un plugin che accetta DICOM usa il primo.
 
 ## Accettare file: regole di accettazione e acquisizione
 
@@ -26,6 +26,10 @@ Un plugin di modalità è descritto da un descrittore di modalità (schema <a hr
 `ingest()` avvia un **worker** che serve una `IngestPipeline` (`@yggdrasil/plugin-api` documenta ogni passo): `scan` raggruppa i file in serie, `review` elenca cosa cambia la de-identificazione, `describe` fornisce i metadati de-identificati di studio e serie e la ricevuta, e `prepare` fornisce i byte de-identificati e i metadati di ogni asset, che l'app poi cifra e carica. Ogni passo gira nel browser di chi carica: nulla ne esce prima di essere de-identificato e cifrato. I passi devono essere deterministici per gli stessi file.
 
 **Non convertire mai durante l'acquisizione.** La piattaforma conserva i file così come sono arrivati, rimuovendo solo ciò che identifica il paziente; i visualizzatori leggono il formato conservato.
+
+`scan` elenca i file che esclude con un codice breve. La pagina di caricamento spiega i propri codici (`format`, `too-large`…); per ogni altro, fornisci una `reason`, un messaggio del catalogo del plugin con i suoi valori (API dei plugin 1.10.0), e la pagina la mostra nella lingua dell'interfaccia invece di "non è stato possibile leggere". Il worker non ha host: restituisce il messaggio, la pagina lo formatta.
+
+**Miniature.** L'app crea per ogni serie una miniatura al caricamento, un piccolo PNG cifrato come i file della serie. Per una serie che `scan` segna con `pixels`, riduce l'anteprima dei pixel della revisione. Un plugin può disegnare la propria: segna la serie con `thumbnail` e dai alla pipeline un passo `thumbnail(series, context)` che restituisce l'immagine della serie come pixel RGBA, de-identificata e dritta (API dei plugin 1.10.0); l'app la riduce, la codifica e la carica. Una miniatura non riuscita non fa mai fallire il caricamento.
 
 Un plugin del catalogo è un unico modulo, quindi il suo worker di acquisizione è lo stesso modulo avviato di nuovo:
 
@@ -57,4 +61,4 @@ I `coordinateSpaces` del descrittore indicano dove stanno le forme (`pixel`, `pa
 
 - Il server conosce solo i plugin di modalità integrati: verifica gli ID scelti da una voce del manifest (formati, profilo, layout) solo per i plugin `ygg.*`, e lascia quelli di un plugin del catalogo ai controlli del plugin stesso nelle app dei membri.
 - I processori e il worker di esportazione leggono i file conservati così come sono; un nuovo formato li raggiunge come i suoi byte originali.
-- Le miniature sono integrate solo per le modalità integrate.
+- Visualizzatori: un plugin di modalità del catalogo porta i propri componenti di visualizzazione; i visualizzatori 2D e volumetrici dell'app, con i loro strumenti per le forme, non sono ancora aperti ai plugin.

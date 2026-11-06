@@ -25,6 +25,13 @@ import {
   useIntl,
 } from "react-intl";
 import { registry } from "../plugins.ts";
+import {
+  deidDescription,
+  deidName,
+  formatName,
+  modalityDescription,
+  modalityName,
+} from "../pluginText.ts";
 import { IdField, ItemCard, moveItem, NameField, useText } from "./items.tsx";
 import { problemsAt } from "./manifest.ts";
 import {
@@ -190,7 +197,7 @@ function EntryFields({
         >
           {descriptor.formats.map((format) => (
             <Checkbox key={format.id} value={format.id}>
-              {format.name}
+              {formatName(intl, plugin, format)}
             </Checkbox>
           ))}
         </CheckboxGroup>
@@ -199,7 +206,7 @@ function EntryFields({
         <div className="flex flex-col gap-3" data-guide="modality-deid">
           <Select
             label={intl.formatMessage(messages.profile)}
-            description={profile?.description}
+            description={profile && deidDescription(intl, profile)}
             value={profile ? profile.id : null}
             onChange={(key) =>
               key !== null &&
@@ -212,7 +219,7 @@ function EntryFields({
           >
             {deid.profiles.map((p) => (
               <SelectItem key={p.id} id={p.id}>
-                {p.name}
+                {deidName(intl, p)}
               </SelectItem>
             ))}
           </Select>
@@ -233,10 +240,10 @@ function EntryFields({
                 return (
                   <div key={option.id} className="flex flex-col">
                     <Checkbox value={option.id} aria-describedby={described}>
-                      {option.name}
+                      {deidName(intl, option)}
                     </Checkbox>
                     <span id={described} className="ps-6 text-xs text-fg-muted">
-                      {option.description}
+                      {deidDescription(intl, option)}
                     </span>
                   </div>
                 );
@@ -342,7 +349,7 @@ function Entries({ wizard }: { wizard: WizardState }) {
             const plugin = registry.modality(entry.plugin);
             const title =
               (entry.name === undefined ? "" : text(entry.name)) ||
-              plugin?.descriptor.name ||
+              (plugin && modalityName(intl, plugin)) ||
               entry.id;
             return (
               <ItemCard
@@ -431,10 +438,13 @@ function Catalog({ wizard }: { wizard: WizardState }) {
   const { edit } = useDraft(wizard);
   const [query, setQuery] = useState("");
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const plugins = registry.modalities().filter(({ descriptor }) => {
+  const plugins = registry.modalities().filter((plugin) => {
+    const { descriptor } = plugin;
     const haystack = [
       descriptor.name,
       descriptor.description ?? "",
+      modalityName(intl, plugin),
+      modalityDescription(intl, plugin) ?? "",
       ...(descriptor.keywords ?? []),
       intl.formatMessage(categoryMessages[descriptor.category]),
     ]
@@ -471,19 +481,19 @@ function Catalog({ wizard }: { wizard: WizardState }) {
               .filter((p) => p.descriptor.category === category)
               .map((plugin) => {
                 const { descriptor } = plugin;
+                const name = modalityName(intl, plugin);
+                const description = modalityDescription(intl, plugin);
                 return (
                   <li
                     key={descriptor.id}
                     className="flex flex-col gap-1.5 rounded-panel border border-line p-3"
                     data-guide={`catalog-${descriptor.id}`}
                   >
-                    <span className="text-sm font-medium">{descriptor.name}</span>
-                    {descriptor.description && (
-                      <span className="text-xs text-fg-muted">{descriptor.description}</span>
-                    )}
+                    <span className="text-sm font-medium">{name}</span>
+                    {description && <span className="text-xs text-fg-muted">{description}</span>}
                     {descriptor.formats.length > 0 && (
                       <span className="font-mono text-xs text-fg-muted">
-                        {descriptor.formats.map((f) => f.name).join(", ")}
+                        {descriptor.formats.map((f) => formatName(intl, plugin, f)).join(", ")}
                       </span>
                     )}
                     <Button
@@ -501,7 +511,7 @@ function Catalog({ wizard }: { wizard: WizardState }) {
                       }
                     >
                       <Plus aria-hidden />
-                      {intl.formatMessage(addMessage, { name: descriptor.name })}
+                      {intl.formatMessage(addMessage, { name })}
                     </Button>
                   </li>
                 );

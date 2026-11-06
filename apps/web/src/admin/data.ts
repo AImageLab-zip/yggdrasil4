@@ -687,10 +687,15 @@ export async function addPlugin(
   queryClient: QueryClient,
   manifest: Uint8Array,
   module: Uint8Array,
+  files: readonly { readonly name: string; readonly bytes: Uint8Array }[] = [],
 ): Promise<AdminPluginEntry> {
   const added = unwrap(
     await api.POST("/v1/admin/plugins", {
-      body: { manifestBytes: base64(manifest), moduleBytes: base64(module) },
+      body: {
+        manifestBytes: base64(manifest),
+        moduleBytes: base64(module),
+        files: files.map((file) => ({ name: file.name, bytes: base64(file.bytes) })),
+      },
     }),
   );
   await refresh(queryClient);

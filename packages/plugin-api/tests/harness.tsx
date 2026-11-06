@@ -1,6 +1,7 @@
 /**
  * Test harness for annotation-type components (`@yggdrasil/plugin-api/testing`): renders a type's
- * input or config editor with live state inside an English `IntlProvider`.
+ * input or config editor with live state inside an `IntlProvider`: English, or the language and
+ * messages a test gives (a catalog plugin's own catalogs, as the app merges them, 1.10.0).
  */
 import { render } from "@testing-library/react";
 import { useState } from "react";
@@ -11,6 +12,12 @@ import { type AnnotationServices, AnnotationServicesContext } from "../src/servi
 
 /** Shows plaintext names as they are and encrypted ones as "Encrypted name". */
 export const testText: TextLookup = (name) => (typeof name === "string" ? name : "Encrypted name");
+
+/** The interface language and the messages a test renders with (English, none, by default). */
+export interface TestIntl {
+  readonly locale: string;
+  readonly messages?: Readonly<Record<string, string>>;
+}
 
 /** Renders `type.input` labelled "Field"; returns the `onChange` spy. */
 export function renderInput<Body, Config>(
@@ -23,6 +30,9 @@ export function renderInput<Body, Config>(
     disabled?: boolean;
     /** The host's services: what a task panel gives attachments, temporal and signal types. */
     services?: AnnotationServices;
+    /** The control's reports of the item it is on (1.10.0). */
+    onItemFocus?: (item: string | undefined) => void;
+    intl?: TestIntl;
   } = {},
 ) {
   const onChange = vi.fn<(value: Body | undefined) => void>();
@@ -44,11 +54,16 @@ export function renderInput<Body, Config>(
         disabled={options.disabled}
         errorMessage={options.errorMessage}
         text={testText}
+        {...(options.onItemFocus && { onItemFocus: options.onItemFocus })}
       />
     );
   };
   render(
-    <IntlProvider locale="en" defaultLocale="en">
+    <IntlProvider
+      locale={options.intl?.locale ?? "en"}
+      defaultLocale="en"
+      messages={options.intl?.messages}
+    >
       <AnnotationServicesContext.Provider value={options.services ?? {}}>
         <Host />
       </AnnotationServicesContext.Provider>
@@ -61,6 +76,7 @@ export function renderInput<Body, Config>(
 export function renderEditor<Body, Config>(
   type: AnnotationTypePlugin<Body, Config>,
   initial: Config,
+  options: { intl?: TestIntl } = {},
 ) {
   const onChange = vi.fn<(value: Config) => void>();
   const Editor = type.configEditor;
@@ -79,7 +95,11 @@ export function renderEditor<Body, Config>(
     );
   };
   render(
-    <IntlProvider locale="en" defaultLocale="en">
+    <IntlProvider
+      locale={options.intl?.locale ?? "en"}
+      defaultLocale="en"
+      messages={options.intl?.messages}
+    >
       <Host />
     </IntlProvider>,
   );

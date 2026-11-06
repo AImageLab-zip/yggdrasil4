@@ -32,6 +32,27 @@ export interface PluginHost {
   readonly ui: typeof Ui;
   /** The plugin API's runtime: `ShowIf`, `validatePayload`, consensus helpers, `schemaCheck`… */
   readonly api: PluginApiRuntime;
+  /**
+   * The plugin package's own files (1.10.0): its bundled images, served from this origin and
+   * checked against the package manifest's integrity before the plugin loaded. Hosts before
+   * 1.10.0, and test hosts, may give none.
+   */
+  readonly files?: PluginFiles;
+}
+
+/**
+ * The files of a catalog plugin's package beside its module (1.10.0), by their file name in the
+ * package manifest's `files`. Message catalogs need no call: the host merges them into its own.
+ */
+export interface PluginFiles {
+  /** The names of the package's images (`png`, `jpg`, `jpeg`, `webp`, `svg`). */
+  readonly images: readonly string[];
+  /**
+   * The same-origin URL of image `name`, for an `<img src>` (the CSP allows images from the app's
+   * origin only, never `data:` or `blob:` URLs); undefined for a name the package does not hold.
+   * The host fetched it with its integrity before the plugin loaded.
+   */
+  readonly url: (name: string) => string | undefined;
 }
 
 /** A catalog plugin's default export. */
@@ -55,4 +76,13 @@ export function definePlugin(setup: (host: PluginHost) => PluginContribution): P
 export function host(): PluginHost {
   if (!current) throw new Error("The plugin has not been loaded by a host yet");
   return current;
+}
+
+/**
+ * The same-origin URL of one of the package's images (1.10.0, `PluginHost.files`), or undefined
+ * when the host gives no files or the package holds no image `name`: a plugin shows its own
+ * fallback then (inline SVG, or nothing).
+ */
+export function fileUrl(name: string): string | undefined {
+  return current?.files?.url(name);
 }
