@@ -2,10 +2,12 @@
  * The plugin catalog: the template plugin (`examples/plugin-template`), built as the
  * guide "Writing a task plugin" says, is added in the console's Plugins section, enabled, loaded
  * by the app under its CSP with its integrity checked, and used in a project: a reader answers its
- * task with the plugin's control, which autosaves and submits like any answer. A module whose
- * bytes differ from the catalog's integrity is not loaded.
+ * task with the plugin's control, which autosaves and submits like any answer. Its message
+ * catalogs are added with it. A module or a catalog whose bytes differ
+ * from the catalog's integrity is not loaded.
  */
 import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
@@ -42,7 +44,7 @@ const MANIFEST = JSON.stringify({
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(() => {
-  // The template's two files, as its README builds them.
+  // The template's files, as its README builds them.
   execFileSync("pnpm", ["--filter", "@yggdrasil/plugin-template", "build"], {
     cwd: ROOT,
     stdio: "ignore",
@@ -63,20 +65,28 @@ test("a superadmin adds and enables the template plugin; the app loads it", asyn
   await expect(consolePage.getByRole("heading", { name: "Plugins" })).toBeVisible();
   await expect(consolePage.locator('[data-guide="console-plugins-empty"]')).toBeVisible();
 
-  // Both files of the package; the module alone is refused before anything is sent.
+  // Every file of the package; the module alone is refused before anything is sent, and so is a
+  // package without a file its manifest lists.
   let chooser = consolePage.waitForEvent("filechooser");
   await consolePage.locator('[data-guide="console-plugins-add"]').click();
   await (await chooser).setFiles([`${DIST}plugin.js`]);
   await expect(consolePage.locator('[data-guide="console-plugins-problem"]')).toContainText(
-    "Pick exactly two files",
+    "Pick the package manifest",
   );
   chooser = consolePage.waitForEvent("filechooser");
   await consolePage.locator('[data-guide="console-plugins-add"]').click();
   await (await chooser).setFiles([`${DIST}yggdrasil-plugin.json`, `${DIST}plugin.js`]);
+  await expect(consolePage.locator('[data-guide="console-plugins-problem"]')).toContainText(
+    "The manifest lists messages.en.json: pick it too.",
+  );
+  chooser = consolePage.waitForEvent("filechooser");
+  await consolePage.locator('[data-guide="console-plugins-add"]').click();
+  await (await chooser).setFiles(readdirSync(DIST).map((name) => `${DIST}${name}`));
   const dialog = consolePage.locator('[data-guide="plugin-add-dialog"]');
   await expect(dialog.locator('[data-guide="plugin-details"]')).toContainText(
-    "org.example.rating 1.0.0",
+    "org.example.rating 1.1.0",
   );
+  await expect(dialog.locator('[data-guide="plugin-files"]')).toContainText("messages.it.json");
   await expect(dialog.locator('[data-guide="plugin-types"]')).toHaveText("org.example.rating@1");
   await expectNoViolations(consolePage);
   await dialog.locator('[data-guide="plugin-add-submit"]').click();
@@ -138,6 +148,25 @@ test("a project's task uses the plugin's type; the answer autosaves and submits"
   const [answer] = await project.annotationsOf({ patientId: patient });
   expect(answer?.row.task).toBe("quality@1");
   expect(answer?.payload.body).toEqual({ stars: 4 });
+});
+
+test("a message catalog that fails its integrity keeps the plugin out", async () => {
+  await consolePage.route("**/v1/plugins/*/files/messages.it.json", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ "org.example.rating.name": "Altro" }),
+    }),
+  );
+  await consolePage.reload();
+  const entry = consolePage.locator('[data-guide="console-plugin-entry"]', {
+    hasText: "Star rating",
+  });
+  await expect(entry.locator('[data-guide="plugin-load"]')).toHaveAttribute(
+    "data-state",
+    "failed-integrity",
+    { timeout: 30_000 },
+  );
+  await consolePage.unroute("**/v1/plugins/*/files/messages.it.json");
 });
 
 test("a module that fails its integrity is not loaded", async () => {

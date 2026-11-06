@@ -9,9 +9,10 @@
  * only, and leaves every control's look to the design system's components.
  */
 import type { ConfigEditorProps, DisplayProps, InputProps } from "@yggdrasil/plugin-api";
-import { host } from "@yggdrasil/plugin-api/author";
+import { fileUrl, host } from "@yggdrasil/plugin-api/author";
 import type { CSSProperties, KeyboardEvent, ReactElement } from "react";
-import { messages, useT } from "../i18n.ts";
+import { useT } from "../i18n.ts";
+import { messages } from "../messages.ts";
 import {
   chartRows,
   DENTITIONS,
@@ -151,8 +152,13 @@ export function OdontogramInput(props: InputProps<OdontogramBody, OdontogramConf
   const { react, ui } = host();
   const { RadioGroup, Radio, Button } = ui;
   const { t } = useT();
-  const { config, value, onChange, label, required, disabled, errorMessage } = props;
+  const { config, value, onChange, label, required, disabled, errorMessage, onItemFocus } = props;
   const [selected, setSelected] = react.useState<Tooth | null>(null);
+  // The host's digits on the task panel then apply to the chosen tooth (plugin API 1.10.0).
+  const select = (tooth: Tooth | null) => {
+    setSelected(tooth);
+    onItemFocus?.(tooth ?? undefined);
+  };
   const statuses = config.statuses.map((status) => status.id);
   const set = (tooth: Tooth, status: ToothStatus | undefined) =>
     onChange(withTooth(value, tooth, status));
@@ -192,7 +198,7 @@ export function OdontogramInput(props: InputProps<OdontogramBody, OdontogramConf
             teeth={teeth}
             value={value}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={select}
             disabled={disabled}
           />
         )}
@@ -366,13 +372,33 @@ export function OdontogramEditor({ value, onChange }: ConfigEditorProps<Odontogr
   );
 }
 
+/** The package's figure of how FDI numbers the teeth (`files/fdi-chart.svg`). */
+export const GUIDE_FIGURE = "fdi-chart.svg";
+
 /**
- * The plugin's bundled example image: how FDI numbers the teeth, drawn as inline SVG. The app's
- * CSP allows images from its own origin only (no `data:` URLs), and a guideline's example
- * images are project assets an admin uploads, so a plugin draws its own figures in markup.
+ * How FDI numbers the teeth: the package's figure (`GUIDE_FIGURE`, served from the app's origin
+ * and checked against its integrity by the host, plugin API 1.10.0), or the same figure drawn as
+ * inline SVG on a host that gives no files (before 1.10.0, or a test's).
  */
 export function ChartGuide() {
   const { t } = useT();
+  const url = fileUrl(GUIDE_FIGURE);
+  if (url !== undefined) {
+    return (
+      <details data-guide="dental-guide">
+        <summary style={{ cursor: "default" }}>{t(messages.guideTitle)}</summary>
+        <div style={{ ...column, paddingBlockStart: "0.5rem" }}>
+          <span style={small}>{t(messages.guideText)}</span>
+          <img
+            src={url}
+            alt={t(messages.guideFigure)}
+            style={{ inlineSize: "100%", maxInlineSize: "28rem" }}
+            data-guide="dental-guide-figure"
+          />
+        </div>
+      </details>
+    );
+  }
   const arch = (y: number, flip: boolean) =>
     Array.from({ length: 16 }, (_, index) => {
       const x = 20 + index * 22;

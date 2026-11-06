@@ -1,5 +1,5 @@
-/** The messages of each status and quadrant (`../i18n.ts`). */
-import { type Message, messages } from "../i18n.ts";
+/** The messages of each status and quadrant (`../messages.ts`). */
+import { type Message, messages } from "../messages.ts";
 import type { Tooth } from "../teeth.ts";
 import type { ToothStatus } from "./model.ts";
 

@@ -15,7 +15,8 @@ import type {
   PayloadProblem,
 } from "@yggdrasil/plugin-api";
 import { host, type PluginHost } from "@yggdrasil/plugin-api/author";
-import { messages, useT } from "../i18n.ts";
+import { useT } from "../i18n.ts";
+import { messages } from "../messages.ts";
 import { DentitionPicker } from "../odontogram/components.tsx";
 import { DENTITIONS, type Dentition, isTooth, type Tooth, teethOf, toothColor } from "../teeth.ts";
 
@@ -113,10 +114,9 @@ export function markerType(h: PluginHost): AnnotationTypePlugin<MarkerBody, Mark
   return {
     id: MARKER_ID,
     version: "1.0.0",
-    name: "Tooth marker (FDI)",
-    description:
-      "A point on an image or a volume slice, labelled with the FDI number of the tooth it marks.",
-    example: "Where tooth 36 is on a panoramic radiograph",
+    name: messages.markerName.defaultMessage,
+    nameId: messages.markerName.id,
+    ...h.api.typeHelp(messages.markerDescription, messages.markerExample),
     body: h.api.schemaCheck<MarkerBody>(`urn:${MARKER_ID}:body:1`, markerBodyProblems),
     config: h.api.schemaCheck<MarkerConfig>(`urn:${MARKER_ID}:config:1`, markerConfigProblems),
     defaultConfig: { dentition: "permanent" },

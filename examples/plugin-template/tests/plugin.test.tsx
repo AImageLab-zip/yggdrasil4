@@ -16,6 +16,7 @@ import * as intl from "react-intl";
 import { describe, expect, test } from "vitest";
 import plugin, { type RatingBody, type RatingConfig } from "../src/index.tsx";
 import manifest from "../src/manifest.json" with { type: "json" };
+import { EN, IT } from "../src/messages.ts";
 
 /** The host the app gives plugins (apps/web/src/pluginHost.ts). */
 const host: PluginHost = { apiVersion: PLUGIN_API_VERSION, react, jsxRuntime, intl, ui, api };
@@ -62,5 +63,19 @@ describe("the template plugin", () => {
       type.consensus?.([{ stars: 2 }, { stars: 5 }, { stars: 4 }], "median", { max: 5 }),
     ).toEqual({ stars: 4 });
     expect(type.consensus?.([{ stars: 2 }], "majority-vote", { max: 5 })).toBeUndefined();
+  });
+
+  test("its catalogs translate what it and the app show (plugin API 1.10.0)", async () => {
+    expect(Object.keys(IT).sort()).toEqual(Object.keys(EN).sort());
+    for (const id of Object.keys(EN)) expect(id.startsWith(`${manifest.id}.`)).toBe(true);
+    // The app translates the type's name, description and example by these IDs.
+    expect([type.nameId, type.helpIds?.description, type.helpIds?.example]).toEqual([
+      "org.example.rating.name",
+      "org.example.rating.description",
+      "org.example.rating.example",
+    ]);
+    // With the catalogs the app merged, the control speaks Italian.
+    renderInput(type, { max: 3 }, { intl: { locale: "it", messages: { ...EN, ...IT } } });
+    expect(screen.getByRole("radio", { name: "2 stelle" })).toBeTruthy();
   });
 });

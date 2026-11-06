@@ -5,10 +5,13 @@
  * - `scan` recognizes JPEG and PNG by their first bytes and the view by the file name
  *   (`views.ts`), and groups the photos of one folder and view into a series, matched to the
  *   entry's sequence for that view. A photo whose name names no view, or two, is refused (code
- *   `view`), as is a file of another format (code `format`).
+ *   `view`, with a reason of the plugin's catalog the upload page shows, plugin API 1.10.0), as
+ *   is a file of another format (code `format`).
  * - `review` and `prepare` strip the metadata (`strip.ts`): the bytes the host encrypts and
  *   uploads are always the stripped ones. Nothing is converted.
  * - `preview` decodes a photo for the review's pixel checks (WebCodecs' `ImageDecoder`).
+ * - `thumbnail` (plugin API 1.10.0) draws a series' first photo upright and small, which the host
+ *   uploads, encrypted, as the series' thumbnail: the review's preview is not turned upright.
  */
 import type {
   AssetReview,
@@ -19,8 +22,11 @@ import type {
   PreparedAsset,
   ScannedSeries,
   ScanResult,
+  SeriesPicture,
 } from "@yggdrasil/plugin-api";
 import type { ManifestModality } from "@yggdrasil/specs";
+import { messages } from "../messages.ts";
+import { orientationTransform, scaledSize } from "./orientation.ts";
 import { formatOf, PhotoError, type StripOptions, stripPhoto } from "./strip.ts";
 import { sequenceMatches, VIEW_NAMES, type View, viewOf } from "./views.ts";
 
@@ -97,6 +103,8 @@ export function photoPipeline(): IngestPipeline {
             code: "view",
             detail:
               "the file name names no intraoral view, or several: name it with one of frontal (front), left (sx), right (dx), upper (max, sup) or lower (mand, inf)",
+            // What the upload page shows, in the interface's language (plugin API 1.10.0).
+            reason: messages.rejectedView,
           });
         } else {
           const folder = folderOf(path);
@@ -142,6 +150,8 @@ export function photoPipeline(): IngestPipeline {
           // A photo may show a face or a name tag: the uploader checks the pixels.
           riskFlags: ["photo"],
           pixels: true,
+          // The pipeline draws the thumbnail upright (`thumbnail`).
+          thumbnail: true,
         });
       }
       rejected.sort((a, b) => a.file - b.file);
@@ -197,6 +207,41 @@ export function photoPipeline(): IngestPipeline {
     async identify(series) {
       // Not DICOM: the host matches these assets by a hash of their prepared bytes.
       return series.assets.map(() => null);
+    },
+
+    async thumbnail(series): Promise<SeriesPicture> {
+      if (typeof ImageDecoder === "undefined") {
+        throw coded("no-preview", "this browser has no ImageDecoder");
+      }
+      const bytes = await read(fileOf(series, 0));
+      // The orientation as `prepare` keeps it; nothing else of the stripped bytes is used.
+      const { orientation } = stripPhoto(bytes, { keepIcc: false });
+      const decoder = new ImageDecoder({
+        data: bytes,
+        type: MEDIA_TYPES[series.format as "jpeg" | "png"],
+      });
+      try {
+        const { image } = await decoder.decode({ frameIndex: 0 });
+        try {
+          const size = scaledSize(image.displayWidth, image.displayHeight);
+          const { matrix, width, height } = orientationTransform(
+            orientation ?? 1,
+            size.width,
+            size.height,
+          );
+          const canvas = new OffscreenCanvas(width, height);
+          const context = canvas.getContext("2d");
+          if (!context) throw coded("no-preview", "no 2D context");
+          context.setTransform(...matrix);
+          context.drawImage(image, 0, 0, size.width, size.height);
+          const { data } = context.getImageData(0, 0, width, height);
+          return { width, height, rgba: data.buffer };
+        } finally {
+          image.close();
+        }
+      } finally {
+        decoder.close();
+      }
     },
 
     async preview(series, index): Promise<PixelPreview> {

@@ -1,12 +1,12 @@
 {
   "id": "it.unimore.aimagelab.dental",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Dental charting",
   "description": "An FDI odontogram (tooth chart) task, tooth markers on images and volume slices, and the intraoral photo set modality with its five standard views. The worked example of every extension point of the plugin API.",
   "author": "AImageLab, University of Modena and Reggio Emilia",
   "homepage": "https://github.com/lorenzobrg/yggdrasil4/tree/main/plugins/dental",
   "license": "AGPL-3.0-only",
-  "apiVersion": "1.9.0",
+  "apiVersion": "1.10.0",
   "module": "plugin.js",
   "provides": {
     "modalities": ["it.unimore.aimagelab.dental.photo-set@1"],
