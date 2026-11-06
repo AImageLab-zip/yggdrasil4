@@ -21,10 +21,11 @@ export class Labelmap {
   /** Increases on every change, so views know to draw again. */
   version = 0;
   /**
-   * The index axis the reader last painted across (the one closest to the view's normal), which
-   * slice interpolation follows.
+   * The index axis each label was last painted across (the one closest to the view's normal), by
+   * voxel value: slice interpolation follows it, so strokes on sagittal planes are interpolated
+   * between sagittal slices. Labels not painted here (a mask read back) have none.
    */
-  axis = 2;
+  private readonly across = new Map<number, 0 | 1 | 2>();
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -43,6 +44,19 @@ export class Labelmap {
       geometry,
       maxValue <= 0xff ? new Uint8Array(count) : new Uint16Array(count),
     );
+  }
+
+  /** Records that label `value` was painted across index axis `axis`. */
+  paintedAcross(value: number, axis: 0 | 1 | 2): void {
+    if (value !== 0) this.across.set(value, axis);
+  }
+
+  /**
+   * The index axis label `value` was last painted across; else the acquisition axis (k, the
+   * slices of the series).
+   */
+  axisOf(value: number): 0 | 1 | 2 {
+    return this.across.get(value) ?? 2;
   }
 
   subscribe(listener: () => void): () => void {
@@ -301,17 +315,28 @@ function signedDistance(
   return out;
 }
 
+/** What slice interpolation did: the change, and which slices it filled. */
+export interface SliceInterpolation {
+  readonly diff: LabelmapDiff;
+  /** How many slices it painted voxels on. */
+  readonly filled: number;
+  /** The painted slices (indices along the axis) around the first and the last slice filled. */
+  readonly from: number;
+  readonly to: number;
+}
+
 /**
  * Slice interpolation (spec §12): along index axis `axis`, fills the slices between two slices
  * that hold `value` with a shape blended from theirs (shape-based interpolation: the signed
  * distance maps of the two outlines, weighted by how near each slice is). Only background voxels
- * are filled; other labels are left alone. Returns the change, applied, or null.
+ * are filled; other labels are left alone. Returns the change, applied, or null when there was
+ * nothing to fill (the label on fewer than two slices, or no empty slice between them).
  */
 export function interpolateSlices(
   labelmap: Labelmap,
   value: number,
   axis: 0 | 1 | 2,
-): LabelmapDiff | null {
+): SliceInterpolation | null {
   const { dimensions, spacing } = labelmap.geometry;
   const [u, v] = ([0, 1, 2] as const).filter((a) => a !== axis) as [0 | 1 | 2, 0 | 1 | 2];
   const w = dimensions[u];
@@ -341,26 +366,36 @@ export function interpolateSlices(
   const edit = new LabelmapEdit(labelmap);
   const steps: [number, number] = [spacing[u], spacing[v]];
   let previous: { s: number; distance: Float64Array } | undefined;
+  let filled = 0;
+  let from = -1;
+  let to = -1;
   for (const { s, inside } of labelled) {
     const distance = signedDistance(inside, w, h, steps);
     if (previous && s - previous.s > 1) {
       for (let t = previous.s + 1; t < s; t++) {
         const weight = (t - previous.s) / (s - previous.s);
+        let any = false;
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
             const n = x + w * y;
             const d = (1 - weight) * (previous.distance[n] ?? 0) + weight * (distance[n] ?? 0);
             const index = at(x, y, t);
-            if (d > 0 && voxels[index] === 0) edit.set(index, value);
+            if (d > 0 && voxels[index] === 0 && edit.set(index, value)) any = true;
           }
+        }
+        if (any) {
+          filled++;
+          if (from < 0) from = previous.s;
+          to = s;
         }
       }
     }
     previous = { s, distance };
   }
   const diff = edit.finish();
-  if (diff) labelmap.changed();
-  return diff;
+  if (!diff) return null;
+  labelmap.changed();
+  return { diff, filled, from, to };
 }
 
 /**
@@ -537,12 +572,86 @@ export interface ShownLabelmap {
 }
 
 /**
- * What the brush does: paint the label, paint it only within a value range, erase, grow the
- * label from the clicked voxel over the connected voxels whose value lies in the range, or fill
- * an outline drawn on the view (`FillMode`: a lasso, a rectangle, a circle) with the label, in
- * the plane, image or frame shown.
+ * What the brush does: paint the label (only where the image's value lies in a range, when the
+ * tool has one), erase, grow the label from the clicked voxel over the connected voxels whose
+ * value lies in the range (`growRange`), or fill an outline drawn on the view (`FillMode`: a
+ * lasso, a rectangle, a circle) with the label, in the plane, image or frame shown.
  */
-export type BrushMode = "brush" | "threshold" | "eraser" | "grow" | FillMode;
+export type BrushMode = "brush" | "eraser" | "grow" | FillMode;
+
+/** Image values from `lower` to `upper`, both included; either bound may be open. */
+export interface ValueRange {
+  readonly lower?: number | undefined;
+  readonly upper?: number | undefined;
+}
+
+/** A bound of a value range, which the reader can pick from the image. */
+export type RangeBound = "lower" | "upper";
+
+/** How far from the value pressed region growing reaches without a range, until set. */
+export const DEFAULT_TOLERANCE = 100;
+
+/** Whether a range bounds anything (at least one bound set). */
+export function bounded(range: ValueRange | null | undefined): range is ValueRange {
+  if (!range) return false;
+  return Number.isFinite(range.lower ?? Number.NaN) || Number.isFinite(range.upper ?? Number.NaN);
+}
+
+/**
+ * The values region growing fills over from a voxel of value `seed` (spec §12): the tool's range
+ * when it bounds anything, else the value pressed ± the tool's tolerance (a magic wand), so a
+ * click never fills everything connected.
+ */
+export function growRange(
+  tool: Pick<SegmentationTool, "range" | "tolerance">,
+  seed: number,
+): { readonly lower: number; readonly upper: number } {
+  if (bounded(tool.range)) {
+    return {
+      lower: tool.range.lower ?? Number.NEGATIVE_INFINITY,
+      upper: tool.range.upper ?? Number.POSITIVE_INFINITY,
+    };
+  }
+  const tolerance = Math.max(0, tool.tolerance ?? DEFAULT_TOLERANCE);
+  return { lower: seed - tolerance, upper: seed + tolerance };
+}
+
+/** The image value under the pointer, as a viewer reads it while a tool is armed. */
+export interface PointedValue {
+  readonly value: number;
+  /** The image's values are Hounsfield units (a CT). */
+  readonly hounsfield: boolean;
+}
+
+/**
+ * The image value under the pointer while a segmentation tool is armed: the viewer the pointer is
+ * over sets it, the task panel shows it (a store outside React, so moving the pointer re-renders
+ * only what shows the value).
+ */
+export class PointerValue {
+  private current: PointedValue | null = null;
+  private readonly listeners = new Set<() => void>();
+
+  readonly get = (): PointedValue | null => this.current;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  set(next: PointedValue | null): void {
+    const now = this.current;
+    const same =
+      now === next ||
+      (now !== null &&
+        next !== null &&
+        now.value === next.value &&
+        now.hounsfield === next.hounsfield);
+    if (same) return;
+    this.current = next;
+    for (const listener of this.listeners) listener();
+  }
+}
 
 /** The segmentation tool the reader armed in the task panel. */
 export interface SegmentationTool {
@@ -555,13 +664,26 @@ export interface SegmentationTool {
   readonly mode: BrushMode;
   /** The brush's diameter in millimetres. */
   readonly size: number;
-  /** In `threshold` and `grow` modes, the image values painted (either bound may be open). */
-  readonly range: { readonly lower?: number; readonly upper?: number };
   /**
-   * In `grow` mode on a volume, the region grows in 3D within a cube of the brush's diameter
-   * around the clicked voxel; otherwise within the slice clicked (the whole slice).
+   * The image values painted: in `brush` mode only voxels whose value lies in it are painted; in
+   * `grow` mode the region grows over them (`growRange`). Null or absent: the brush paints every
+   * voxel, and growing takes the value pressed ± `tolerance`.
+   */
+  readonly range?: ValueRange | null;
+  /** In `grow` mode without a range, how far from the value pressed the region reaches. */
+  readonly tolerance?: number;
+  /**
+   * In `grow` mode on a volume, the region grows in 3D, at most `reach` millimetres from the
+   * clicked voxel along each axis; otherwise within the slice clicked (the whole slice).
    */
   readonly grow3d?: boolean;
+  /** How far growing in 3D reaches from the voxel pressed, in millimetres. */
+  readonly reach?: number;
+  /**
+   * A bound being picked from the image: the next press reads the image's value under the pointer
+   * and hands it to the layer (`LabelmapLayer.pick`), painting nothing.
+   */
+  readonly picking?: RangeBound | null;
   /**
    * On a volume shown in several planes, each stroke moves the other planes through it (its
    * painted voxel nearest the stroke's centre), so they show what it painted.
@@ -585,6 +707,10 @@ export interface LabelmapLayer {
   stroke(key: string, diff: LabelmapDiff): void;
   /** Gives the primary button back to the viewer's tools. */
   disarm(): void;
+  /** The reader picked `bound` of the tool's range from the image: `value` lies under the press. */
+  pick?(bound: RangeBound, value: number): void;
+  /** Where viewers report the image value under the pointer while a tool is armed. */
+  readonly pointer?: PointerValue;
 }
 
 export const LabelmapLayerContext = createContext<LabelmapLayer | null>(null);

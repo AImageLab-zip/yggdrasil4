@@ -31,7 +31,6 @@ export const HOLE_KEY = "shift+g";
 /** The brush modes of labelmap tasks. */
 export const MODE_KEYS: Record<BrushMode, string> = {
   brush: "b",
-  threshold: "t",
   eraser: "e",
   grow: "l",
   lasso: "shift+l",

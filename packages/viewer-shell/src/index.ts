@@ -32,12 +32,15 @@ export {
 export {
   applyDiff,
   type BrushMode,
+  bounded,
   type CanvasPoint,
+  DEFAULT_TOLERANCE,
   FILL_MODES,
   type FillMode,
   type FillShape,
   fillShape,
   GROW_LIMIT,
+  growRange,
   type IndexBox,
   interpolateMasks,
   interpolateSlices,
@@ -49,10 +52,15 @@ export {
   LabelmapLayerContext,
   type LabelmapSegment,
   type LabelmapVoxels,
+  type PointedValue,
+  PointerValue,
+  type RangeBound,
   regionGrow,
   type SegmentationTool,
   type ShownLabelmap,
+  type SliceInterpolation,
   useLabelmapLayer,
+  type ValueRange,
 } from "./labelmaps.ts";
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";

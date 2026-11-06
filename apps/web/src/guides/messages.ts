@@ -1100,7 +1100,7 @@ const generated = defineMessages({
   "guide.task.brushModes": {
     id: "guide.task.brushModes",
     defaultMessage:
-      "Paint ({brush}), paint only within an intensity range ({threshold}), erase ({eraser}), grow a region within the range from the point you press ({grow}), or drag an outline that fills with the label: a lasso ({lasso}), a rectangle ({rectangle}) or a circle ({circle}).",
+      "Paint with the brush ({brush}), erase ({eraser}), grow a region from the point you click ({grow}), or drag an outline that fills with the label: a lasso ({lasso}), a rectangle ({rectangle}) or a circle ({circle}).",
   },
   "guide.task.brushSize": {
     id: "guide.task.brushSize",
@@ -1114,11 +1114,12 @@ const generated = defineMessages({
   "guide.task.brushOptions": {
     id: "guide.task.brushOptions",
     defaultMessage:
-      "The threshold brush and region grow paint only between From value and To value. Grow in 3D spreads the region through the slices, within the brush diameter; otherwise it stays on the slice you press. Each stroke moves the other views to it, so it shows in every plane.",
+      "Only within a value range keeps the brush and region grow to image values from From value to To value: type them, or press a pipette and click the image to take the value there (Esc cancels). The value under the pointer shows below. Without a range, region grow fills the connected area within the tolerance of the value you click. Grow in 3D spreads it through the slices, up to the 3D reach; otherwise it stays on the slice you click. Each stroke moves the other views to it, so it shows in every plane.",
   },
   "guide.task.interpolate": {
     id: "guide.task.interpolate",
-    defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
+    defaultMessage:
+      "Interpolate ({key}) fills the slices between two slices where you painted the current label, in the plane you painted in. One undo takes it back.",
   },
   "guide.task.other": { id: "guide.task.other", defaultMessage: "Answer it in the task panel." },
   "guide.task.smartSegment": {

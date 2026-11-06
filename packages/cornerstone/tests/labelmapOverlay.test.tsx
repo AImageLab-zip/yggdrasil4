@@ -5,6 +5,7 @@ import {
   type LabelmapDiff,
   type LabelmapLayer,
   LabelmapLayerContext,
+  PointerValue,
   type SegmentationTool,
 } from "@yggdrasil/viewer-shell";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -141,7 +142,11 @@ describe("LabelmapOverlay", () => {
     expect(labelmap.voxels[4 + 8 * 3]).toBe(1);
   });
   /** An 8 × 8 mask (1 mm voxels) over a view of canvas pixel = 1 mm, with `tool` armed. */
-  const armedVolume = (tool: Partial<SegmentationTool> = {}, sample: Sampler | null = null) => {
+  const armedVolume = (
+    tool: Partial<SegmentationTool> = {},
+    sample: Sampler | null = null,
+    extra: Partial<LabelmapLayer> = {},
+  ) => {
     const labelmap = Labelmap.empty(geometry, 2);
     const strokes: LabelmapDiff[] = [];
     const layer: LabelmapLayer = {
@@ -162,6 +167,7 @@ describe("LabelmapOverlay", () => {
       geometry: () => {},
       stroke: (_key, diff) => strokes.push(diff),
       disarm: () => {},
+      ...extra,
     };
     const element = document.createElement("div");
     const canvas = document.createElement("canvas");
@@ -279,6 +285,92 @@ describe("LabelmapOverlay", () => {
     expect(labelmap.voxels[6]).toBe(0);
     expect(strokes).toHaveLength(1);
     expect(strokes[0]?.indices.length).toBe(24);
+  });
+
+  it("grows without a range over the value pressed ± the tolerance, never everything", () => {
+    // Column x holds 10·x: from column 3 (30) ± 10, columns 2 to 4.
+    const sample: Sampler = ([x]) => 10 * Math.round(x);
+    const { element, labelmap, painted } = armedVolume(
+      { mode: "grow", range: null, tolerance: 10 },
+      sample,
+    );
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 3, 4, 0));
+      element.dispatchEvent(pointer("pointerup", 3, 4, 0));
+    });
+    expect(painted()).toBe(3 * 8);
+    expect(labelmap.voxels[1 + 8 * 4]).toBe(0);
+    expect(labelmap.voxels[4 + 8 * 4]).toBe(1);
+  });
+
+  it("shows a point, not the brush's disc, while growing", () => {
+    const { element } = armedVolume({ mode: "grow", size: 40 }, () => 0);
+    act(() => {
+      element.dispatchEvent(pointer("pointermove", 3, 4, -1, { pointerType: "mouse" }));
+    });
+    const cursor = element.ownerDocument.querySelector('[data-guide="labelmap-brush"]');
+    expect(cursor?.getAttribute("r")).toBe("3");
+    expect(cursor?.getAttribute("data-cursor")).toBe("point");
+    expect(cursor?.getAttribute("visibility")).toBe("visible");
+  });
+
+  it("picks a bound: the press reads the value under it and paints nothing", () => {
+    const picked: [string, number][] = [];
+    const sample: Sampler = ([x]) => 10 * Math.round(x);
+    const { element, painted, strokes } = armedVolume({ picking: "upper" }, sample, {
+      pick: (bound, value) => picked.push([bound, value]),
+    });
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 5, 4, 0));
+      element.dispatchEvent(pointer("pointerup", 5, 4, 0));
+    });
+    expect(picked).toEqual([["upper", 50]]);
+    expect(painted()).toBe(0);
+    expect(strokes).toHaveLength(0);
+    // Outside the volume, nothing is picked.
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 20, 4, 0));
+    });
+    expect(picked).toHaveLength(1);
+  });
+
+  it("reports the image value under the pointer while armed, none once it leaves", () => {
+    const value = new PointerValue();
+    const sample: Sampler = ([x]) => 10 * Math.round(x);
+    const { element } = armedVolume({}, sample, { pointer: value });
+    act(() => {
+      element.dispatchEvent(pointer("pointermove", 2, 4, -1, { pointerType: "mouse" }));
+    });
+    expect(value.get()).toEqual({ value: 20, hounsfield: false });
+    act(() => {
+      element.dispatchEvent(pointer("pointerleave", 2, 4, -1));
+    });
+    expect(value.get()).toBeNull();
+  });
+
+  it("keeps a brush stroke to the range when the tool has one", () => {
+    const sample: Sampler = ([x]) => 10 * Math.round(x);
+    const { element, labelmap } = armedVolume({ size: 7, range: { lower: 25, upper: 45 } }, sample);
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 4, 4, 0));
+      element.dispatchEvent(pointer("pointerup", 4, 4, 0));
+    });
+    expect(labelmap.voxels[3 + 8 * 4]).toBe(1);
+    expect(labelmap.voxels[4 + 8 * 4]).toBe(1);
+    expect(labelmap.voxels[2 + 8 * 4]).toBe(0);
+    expect(labelmap.voxels[5 + 8 * 4]).toBe(0);
+  });
+
+  it("records the slices a label is painted across, for interpolation", () => {
+    const { element, labelmap } = armedVolume({ value: 2 });
+    expect(labelmap.axisOf(2)).toBe(2);
+    labelmap.paintedAcross(2, 0);
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 4, 4, 0));
+      element.dispatchEvent(pointer("pointerup", 4, 4, 0));
+    });
+    // The axial view's normal runs along k.
+    expect(labelmap.axisOf(2)).toBe(2);
   });
 });
 
@@ -491,7 +583,7 @@ describe("painting 2D masks over a stack view", () => {
     ]);
   });
 
-  it("paints along the stroke, erases, and keeps to the range in threshold mode", () => {
+  it("paints along the stroke, erases, and keeps to the range when the brush has one", () => {
     expect(
       paint({}, [
         [1, 3],
@@ -507,7 +599,7 @@ describe("painting 2D masks over a stack view", () => {
     expect(paint({ mode: "eraser" }, [[1, 1]]).painted(2)).toEqual([]);
     const sample: PixelSampler = ([i]) => i * 10;
     expect(
-      paint({ mode: "threshold", size: 9, range: { lower: 15, upper: 25 } }, [[3, 3]], {
+      paint({ mode: "brush", size: 9, range: { lower: 15, upper: 25 } }, [[3, 3]], {
         sample,
       }).painted(1),
     ).toEqual([

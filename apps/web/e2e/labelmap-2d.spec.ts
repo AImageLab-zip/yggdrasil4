@@ -9,7 +9,7 @@
  * - the reader's own saved 2D mask shows at once, and "Show my mask" hides it;
  * - a proposal whose mask is on another grid is refused (`geometry`), and nothing else breaks.
  *
- * And painting them: the brush (sized in pixels on a picture), the threshold brush and the
+ * And painting them: the brush (sized in pixels on a picture), the brush within a value range and the
  * eraser paint the reader's mask of the image on screen, undo and redo walk the strokes, and the
  * mask is there after a reload and on the server; a proposal's mask is taken as the start of the
  * reader's, edited and submitted; and a 2D stroke survives a closed tab, a crash, going offline
@@ -427,7 +427,7 @@ async function savedMask(project: FreshProject, task: string) {
   return { annotation, at: ([x, y]: [number, number]) => voxels[x + width * y] ?? 0 };
 }
 
-test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal, edit, submit", async ({
+test("2D labelmaps: paint, within a range, erase, undo, reload; start from a proposal, edit, submit", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -484,10 +484,12 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     await expectNoViolations(page);
   });
 
-  await test.step("the threshold brush paints only where the image's value lies in the range", async () => {
+  await test.step("the brush within a value range paints only where the image's value lies in it", async () => {
     // Grey background (luma 128), not the red marker (87).
-    await arm(page, "lesion", "scar", "threshold");
+    await arm(page, "lesion", "scar");
     const range = lesion.locator('[data-guide="labelmap-range"]');
+    await range.locator('[data-guide="labelmap-ranged"]').click();
+    await expect(range.getByRole("checkbox", { name: "Only within a value range" })).toBeChecked();
     await range.getByRole("textbox", { name: "From value" }).fill("120");
     await range.getByRole("textbox", { name: "To value" }).fill("140");
     await range.getByRole("textbox", { name: "To value" }).press("Tab");
@@ -497,6 +499,13 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     await expectMask(page, series, [12, 8], SCAR, OWN);
     await expectMask(page, series, [11, 7], null);
     await expectMask(page, series, [10, 6], null);
+    // The value under the pointer: a picture's, without a unit.
+    await expect(range.locator('[data-guide="labelmap-pointer-value"]')).toHaveText(
+      "Value under the pointer: 128",
+    );
+    // Off again: the brush paints every pixel.
+    await range.locator('[data-guide="labelmap-ranged"]').click();
+    await expect(range.getByRole("textbox", { name: "From value" })).toHaveCount(0);
   });
 
   await test.step("the eraser clears pixels; undo and redo walk the strokes", async () => {

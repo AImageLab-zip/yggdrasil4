@@ -1188,10 +1188,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           active: annotating,
                           onChange: setAnnotating,
                           tool: annotationTool,
-                          // Escape discards a smart segment prompt or puts the tool or the brush
-                          // down before it leaves annotation mode.
+                          // Escape discards a smart segment prompt, cancels picking a value from
+                          // the image, or puts the tool or the brush down before it leaves
+                          // annotation mode.
                           cancel: () => {
                             if (assist.cancel()) return true;
+                            if (labelmaps.picking !== null) {
+                              labelmaps.setPicking(null);
+                              return true;
+                            }
                             if (labelmaps.tool === null) return false;
                             labelmaps.disarm();
                             return true;

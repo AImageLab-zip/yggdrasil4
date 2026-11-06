@@ -38,7 +38,6 @@ import {
   Crosshair,
   Ellipse,
   Eraser,
-  Highlighter,
   Lasso,
   Layers,
   type LucideIcon,
@@ -75,6 +74,7 @@ import { ProcessorNamesProvider } from "../processors/names.tsx";
 import { startReadyJobs } from "../processors/trigger.ts";
 import { isVisitor, type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
+import { toasts } from "../toasts.ts";
 import type { AssetParent } from "../upload/sealing.ts";
 import { AnnotateSection, type TaskStatus } from "./AnnotateSection.tsx";
 import { assignmentsQuery } from "./Assignments.tsx";
@@ -172,13 +172,27 @@ const messages = defineMessages({
   smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept the smart segment result" },
   smartUndo: { id: "tasks.smartUndo", defaultMessage: "Take back the last smart segment prompt" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
+  interpolateNote: {
+    id: "tasks.interpolateNote",
+    defaultMessage: "Fills the slices between two painted slices of the current label.",
+  },
+  nothingToInterpolate: {
+    id: "tasks.nothingToInterpolate",
+    defaultMessage:
+      "Nothing to interpolate: paint the label on two slices with empty slices between them.",
+  },
   smaller: { id: "tasks.brushSmaller", defaultMessage: "Smaller brush" },
   larger: { id: "tasks.brushLarger", defaultMessage: "Larger brush" },
 });
 
+const interpolated = defineMessage<{ count: number; from: number; to: number }>({
+  id: "tasks.interpolated",
+  defaultMessage:
+    "Filled {count, plural, one {# slice} other {# slices}} between slices {from} and {to}.",
+});
+
 const modeMessages = defineMessages({
-  brush: { id: "tasks.mode.brush", defaultMessage: "Paint brush" },
-  threshold: { id: "tasks.mode.threshold", defaultMessage: "Threshold brush" },
+  brush: { id: "tasks.mode.brush", defaultMessage: "Brush" },
   eraser: { id: "tasks.mode.eraser", defaultMessage: "Eraser" },
   grow: { id: "tasks.mode.grow", defaultMessage: "Region grow" },
   lasso: { id: "tasks.mode.lasso", defaultMessage: "Lasso fill" },
@@ -877,7 +891,7 @@ export function TaskPanel({
         }
       : null,
   );
-  // The brush: B, T, E, L and the fills' Shift+L, Shift+R and Shift+C arm the labelmap task on
+  // The brush: B, E, L and the fills' Shift+L, Shift+R and Shift+C arm the labelmap task on
   // screen (the armed one, else the first) in that mode, and put it down when pressed again in the
   // same mode; I interpolates, [ and ] resize.
   const brushTarget = drawing
@@ -901,7 +915,6 @@ export function TaskPanel({
         }
       : null;
   useShortcut(brushShortcut("brush"));
-  useShortcut(brushShortcut("threshold"));
   useShortcut(brushShortcut("eraser"));
   useShortcut(brushShortcut("grow"));
   useShortcut(brushShortcut("lasso"));
@@ -911,6 +924,24 @@ export function TaskPanel({
   // Interpolation fills slices: volume masks only.
   const interpolates =
     labelmaps.tool !== null && maskTasks.get(labelmaps.tool.taskId)?.task.level === "series";
+  // What interpolation did, said briefly (it may fill nothing, or slices off screen).
+  const interpolate = () => {
+    const done = labelmaps.interpolate();
+    if (done === undefined) return;
+    toasts.add(
+      done
+        ? {
+            title: intl.formatMessage(interpolated, {
+              count: done.slices,
+              from: done.from,
+              to: done.to,
+            }),
+            tone: "ok",
+          }
+        : { title: intl.formatMessage(messages.nothingToInterpolate), tone: "info" },
+      { timeout: 6000 },
+    );
+  };
   useShortcut(
     interpolates
       ? {
@@ -918,7 +949,7 @@ export function TaskPanel({
           keys: INTERPOLATE_KEY,
           label: intl.formatMessage(messages.interpolate),
           group: segmentation,
-          run: () => void labelmaps.interpolate(),
+          run: interpolate,
         }
       : null,
   );
@@ -1369,7 +1400,7 @@ export function TaskPanel({
           <TaskTools
             brush={brushTarget && { mode: labelmaps.tool ? labelmaps.brush.mode : null }}
             onBrush={(mode) => brushShortcut(mode)?.run()}
-            interpolate={interpolates ? () => void labelmaps.interpolate() : null}
+            interpolate={interpolates ? interpolate : null}
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
               return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
@@ -1442,7 +1473,6 @@ export function TaskPanel({
 
 const BRUSH_ICONS: Record<keyof typeof MODE_KEYS, LucideIcon> = {
   brush: Paintbrush,
-  threshold: Highlighter,
   eraser: Eraser,
   grow: Sprout,
   lasso: Lasso,
@@ -1524,6 +1554,7 @@ function TaskTools({
           <ToolAction
             icon={Layers}
             label={intl.formatMessage(messages.interpolate)}
+            note={intl.formatMessage(messages.interpolateNote)}
             keys={INTERPOLATE_KEY.toUpperCase()}
             isDisabled={interpolate === null}
             onPress={() => interpolate?.()}

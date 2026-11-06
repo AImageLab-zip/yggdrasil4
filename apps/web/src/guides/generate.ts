@@ -188,7 +188,6 @@ export function taskSteps(
       ...step("palette-tools", [
         message("task.brushModes", {
           brush: MODE_KEYS.brush.toUpperCase(),
-          threshold: MODE_KEYS.threshold.toUpperCase(),
           eraser: MODE_KEYS.eraser.toUpperCase(),
           grow: MODE_KEYS.grow.toUpperCase(),
           lasso: keyText(MODE_KEYS.lasso),

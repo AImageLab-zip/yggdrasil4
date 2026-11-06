@@ -628,4 +628,25 @@ describe("the brush kept on this device", () => {
     expect(storedBrush().mode).toBe("brush");
     localStorage.removeItem("ygg-brush");
   });
+
+  it("turns the threshold brush of earlier versions into the brush with its range on", () => {
+    localStorage.setItem(
+      "ygg-brush",
+      JSON.stringify({ mode: "threshold", size: 12, range: { lower: 300, upper: "x" } }),
+    );
+    expect(storedBrush()).toMatchObject({
+      mode: "brush",
+      size: 12,
+      ranged: true,
+      range: { lower: 300 },
+      tolerance: 100,
+      reach: 30,
+    });
+    // Earlier region growing kept its range but had no switch: off, it grows by the tolerance.
+    localStorage.setItem("ygg-brush", JSON.stringify({ mode: "grow", range: { lower: 1 } }));
+    expect(storedBrush()).toMatchObject({ mode: "grow", ranged: false, range: { lower: 1 } });
+    localStorage.setItem("ygg-brush", JSON.stringify({ tolerance: 5000, reach: 1 }));
+    expect(storedBrush()).toMatchObject({ tolerance: 100, reach: 30 });
+    localStorage.removeItem("ygg-brush");
+  });
 });
