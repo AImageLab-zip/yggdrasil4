@@ -17,7 +17,7 @@ import {
   type UrlFormFilters,
 } from "./formFilters.ts";
 import { Worklist, type WorklistProps, type WorklistView } from "./Worklist.tsx";
-import { ancestorKeys, locate, patientStatus, progress, worklistTree } from "./worklist.ts";
+import { ancestorKeys, locate, worklistTree } from "./worklist.ts";
 
 const MODENA = "01928c4e-0000-7000-8000-00000000000a";
 const BOLOGNA = "01928c4e-0000-7000-8000-00000000000b";
@@ -189,14 +189,6 @@ function renderWorklist(props: Partial<WorklistProps> & { withForm?: boolean } =
 }
 
 describe("worklist model", () => {
-  test("patient status follows the completion flags", () => {
-    expect(patientStatus({})).toBe("todo");
-    expect(patientStatus({ a: false })).toBe("todo");
-    expect(patientStatus({ a: true, b: false })).toBe("started");
-    expect(patientStatus({ a: true, b: true })).toBe("done");
-    expect(progress(seedIndex())).toEqual({ done: 1, total: 2 });
-  });
-
   test("locates items with their ancestors", () => {
     const index = seedIndex();
     const series = locate(index, "se1");
@@ -212,13 +204,10 @@ describe("worklist model", () => {
 });
 
 describe("Worklist", () => {
-  test("lists patients → studies → series with status, and selects", async () => {
+  test("lists patients → studies → series, and selects", async () => {
     const { onSelect, tree } = renderWorklist();
     const patients = within(tree).getAllByRole("row");
-    expect(patients.map((r) => r.textContent)).toEqual([
-      "BO-002In progressBologna",
-      "MO-001CompleteModena",
-    ]);
+    expect(patients.map((r) => r.textContent)).toEqual(["BO-002Bologna", "MO-001Modena"]);
     expect(screen.getByText("2 patients")).toBeDefined();
     expect(
       screen.getByText("1 record could not be decrypted or verified and is not listed."),
@@ -245,7 +234,7 @@ describe("Worklist", () => {
       within(tree)
         .getAllByRole("row")
         .map((r) => r.textContent),
-    ).toEqual(["MO-001CompleteModena"]);
+    ).toEqual(["MO-001Modena"]);
     expect(screen.getByText("1 of 2 patients")).toBeDefined();
     await userEvent.type(screen.getByRole("searchbox"), "x");
     expect(within(tree).getByText("No patient matches.")).toBeDefined();
@@ -257,7 +246,7 @@ describe("Worklist", () => {
       within(tree)
         .getAllByRole("row")
         .map((r) => r.textContent),
-    ).toEqual(["BO-002In progressBologna"]);
+    ).toEqual(["BO-002Bologna"]);
   });
 
   test("a site-scoped member sees the scope and no site filter", () => {
@@ -338,7 +327,7 @@ describe("clinical form filters", () => {
     await userEvent.click(toggle);
     await userEvent.click(screen.getByRole("button", { name: /Sex/ }));
     await userEvent.click(screen.getByRole("option", { name: "Female" }));
-    expect(rows()).toEqual(["MO-001Not startedModena"]);
+    expect(rows()).toEqual(["MO-001Modena"]);
     expect(screen.getByRole("button", { name: "Filters (1)" })).toBeDefined();
     await userEvent.click(screen.getByRole("button", { name: /Sex/ }));
     await userEvent.click(screen.getByRole("option", { name: "Any" }));
@@ -346,7 +335,7 @@ describe("clinical form filters", () => {
     const from = screen.getByRole("textbox", { name: "Age from" });
     await userEvent.type(from, "60");
     await userEvent.tab();
-    expect(rows()).toEqual(["MO-002Not startedModena"]);
+    expect(rows()).toEqual(["MO-002Modena"]);
     await userEvent.type(screen.getByRole("searchbox", { name: "Notes contains" }), "surgery");
     expect(within(tree).getByText("No patient matches.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Filters (2)" })).toBeDefined();

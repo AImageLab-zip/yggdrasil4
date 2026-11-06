@@ -130,10 +130,18 @@
       ]
     },
     {
-      "anchor": "tab-overview",
+      "anchor": "project-key-changes",
       "body": [
         {
-          "message": "guide.project.overview"
+          "message": "guide.project.keyChanges"
+        }
+      ]
+    },
+    {
+      "anchor": "project-protocol",
+      "body": [
+        {
+          "message": "guide.project.protocol"
         }
       ]
     },
@@ -142,14 +150,6 @@
       "body": [
         {
           "message": "guide.project.details"
-        }
-      ]
-    },
-    {
-      "anchor": "tab-audit",
-      "body": [
-        {
-          "message": "guide.project.audit"
         }
       ]
     }

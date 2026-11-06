@@ -47,7 +47,8 @@ const pageTours = defineMessages({
   },
   "guide.project.badges": {
     id: "guide.project.badges",
-    defaultMessage: "Status, your role, your site and whether the project is end-to-end encrypted.",
+    defaultMessage:
+      "Status, your role and your site. E2E encrypted: only members' browsers hold the project key. Server encrypted: the server holds it too, for public data.",
   },
   "guide.project.workspace": {
     id: "guide.project.workspace",
@@ -56,7 +57,7 @@ const pageTours = defineMessages({
   "guide.project.progress": {
     id: "guide.project.progress",
     defaultMessage:
-      "Where the patients you can read stand: complete when every task is done, started when some are.",
+      "Each required task's items done, as the server counts submitted annotations within your sites.",
   },
   "guide.project.pages": {
     id: "guide.project.pages",
@@ -88,15 +89,13 @@ const pageTours = defineMessages({
     id: "guide.project.processors",
     defaultMessage: "Processors: external programs that run on the data, and their jobs.",
   },
-  "guide.project.overview": {
-    id: "guide.project.overview",
-    defaultMessage:
-      "Protocol, notes and, folded below them, the project's keys and signed history.",
+  "guide.project.protocol": {
+    id: "guide.project.protocol",
+    defaultMessage: "The project's protocol and notes, decrypted in this browser.",
   },
-  "guide.project.audit": {
-    id: "guide.project.audit",
-    defaultMessage:
-      "Every change to the project, in a hash chain the server cannot rewrite unnoticed.",
+  "guide.project.keyChanges": {
+    id: "guide.project.keyChanges",
+    defaultMessage: "Who holds the project key, as the signed history says, and the audit log.",
   },
   "guide.project.activation": {
     id: "guide.project.activation",
@@ -301,6 +300,11 @@ const pageTours = defineMessages({
     id: "guide.keyChanges.page",
     defaultMessage:
       "Who holds this project's key, and every change to it, from the signed history your browser verified. The server cannot add, hide or reorder these without your browser raising an alert.",
+  },
+  "guide.keyChanges.audit": {
+    id: "guide.keyChanges.audit",
+    defaultMessage:
+      "The audit log: every change to the project, in a hash chain the server cannot rewrite unnoticed.",
   },
   "guide.keyChanges.list": {
     id: "guide.keyChanges.list",

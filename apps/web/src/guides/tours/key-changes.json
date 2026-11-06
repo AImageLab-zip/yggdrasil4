@@ -16,6 +16,14 @@
           "message": "guide.keyChanges.list"
         }
       ]
+    },
+    {
+      "anchor": "audit-log",
+      "body": [
+        {
+          "message": "guide.keyChanges.audit"
+        }
+      ]
     }
   ]
 }

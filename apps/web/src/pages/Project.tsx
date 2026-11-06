@@ -1,31 +1,11 @@
-import { type UseQueryResult, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
-import {
-  Button,
-  Cell,
-  Column,
-  Row,
-  Tab,
-  TabList,
-  Table,
-  TableBody,
-  TableHeader,
-  TabPanel,
-  Tabs,
-} from "@yggdrasil/ui";
+import { Button, cn } from "@yggdrasil/ui";
 import { ArrowLeft, ChevronRight, ShieldCheck } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
-import {
-  defineMessage,
-  defineMessages,
-  FormattedMessage,
-  type MessageDescriptor,
-  useIntl,
-} from "react-intl";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
-import { meQuery } from "../auth/session.ts";
-import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { projectRoleStep } from "../guides/generate.ts";
 import { TOURS } from "../guides/tours.ts";
@@ -33,22 +13,19 @@ import { ActivationChecklist } from "../projects/ActivationChecklist.tsx";
 import {
   asHex,
   asText,
-  auditQuery,
   type EncryptedText,
   isVisitor,
-  openedQuery,
   type Project,
   type ProjectKeys,
   projectKeysQuery,
   projectQuery,
   secretsQuery,
-  type TextType,
 } from "../projects/data.ts";
 import { JoinRequestButton } from "../projects/demo.tsx";
 import { hasData, projectPages } from "../projects/home.ts";
 import { TrustResets } from "../projects/KeyHistory.tsx";
 import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
-import { membersQuery } from "../projects/members.ts";
+import { DecryptedText, Failure, Opened } from "../projects/Opened.tsx";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
@@ -58,27 +35,21 @@ const route = getRouteApi("/app/keys/projects/$projectId");
 
 const messages = defineMessages({
   back: { id: "project.back", defaultMessage: "Projects" },
-  keyChanges: { id: "project.keyChanges", defaultMessage: "Key changes" },
   notFound: {
     id: "project.notFound",
     defaultMessage: "No such project, or you are not an active member of it.",
   },
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
-  sections: { id: "project.sections", defaultMessage: "Project sections" },
-  overview: { id: "project.overview", defaultMessage: "Overview" },
-  audit: { id: "project.audit", defaultMessage: "Audit" },
   protocol: { id: "project.protocol", defaultMessage: "Protocol" },
-  noProtocol: { id: "project.noProtocol", defaultMessage: "No protocol yet." },
   notes: { id: "project.notes", defaultMessage: "Notes" },
-  noNotes: { id: "project.noNotes", defaultMessage: "No notes." },
+  showAll: { id: "project.showAll", defaultMessage: "Show all" },
+  showLess: { id: "project.showLess", defaultMessage: "Show less" },
   secrets: { id: "project.secrets", defaultMessage: "Project secrets" },
   secretsText: {
     id: "project.secretsText",
     defaultMessage: "Keys the project's tools share, such as the de-identification UID key.",
   },
   noSecrets: { id: "project.noSecrets", defaultMessage: "No project secrets." },
-  decrypting: { id: "project.decrypting", defaultMessage: "Decrypting…" },
-  notText: { id: "project.notText", defaultMessage: "The decrypted value is not text." },
   logTitle: { id: "project.logTitle", defaultMessage: "Signed history" },
   verifying: { id: "project.verifying", defaultMessage: "Verifying the signed history…" },
   noLog: {
@@ -90,17 +61,6 @@ const messages = defineMessages({
     id: "project.detailsText",
     defaultMessage: "What this browser verified and decrypted for the project.",
   },
-  auditLabel: { id: "project.auditLabel", defaultMessage: "Audit events" },
-  auditLoading: { id: "project.auditLoading", defaultMessage: "Loading events…" },
-  auditMore: { id: "project.auditMore", defaultMessage: "Load older events" },
-  noEvents: { id: "project.noEvents", defaultMessage: "No events." },
-  seq: { id: "project.seq", defaultMessage: "#" },
-  when: { id: "project.when", defaultMessage: "When" },
-  action: { id: "project.action", defaultMessage: "Action" },
-  actor: { id: "project.actor", defaultMessage: "Actor" },
-  reason: { id: "project.reason", defaultMessage: "Reason" },
-  you: { id: "project.you", defaultMessage: "You" },
-  system: { id: "project.system", defaultMessage: "System" },
 });
 
 const logMessage = defineMessage<{ records: number; root: string; epoch: number; keys: number }>({
@@ -122,86 +82,96 @@ function Section({
 }) {
   const Heading = level === 2 ? "h2" : "h3";
   return (
-    <section className="flex flex-col gap-1.5" data-guide={guide}>
+    <section className="flex min-w-0 flex-col gap-1" data-guide={guide}>
       <Heading className="text-sm font-semibold">{title}</Heading>
       {children}
     </section>
   );
 }
 
-function Failure({ error }: { error: unknown }) {
-  const intl = useIntl();
+/** Decrypted text in three lines, with "Show all" when it holds more. */
+function ClampedText({ bytes }: { bytes: Uint8Array }) {
+  const text = asText(bytes);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || open) return;
+    const check = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open]);
+  if (text === null) return <DecryptedText bytes={bytes} />;
   return (
-    <p role="alert" className="text-sm text-error-fg">
-      {errorMessage(intl, error)}
-    </p>
+    <>
+      <p ref={ref} className={cn("text-sm whitespace-pre-wrap", !open && "line-clamp-3")}>
+        {text}
+      </p>
+      {(overflows || open) && (
+        <Button
+          variant="ghost"
+          className="h-auto self-start px-0 text-xs text-fg-muted hover:text-fg"
+          onPress={() => setOpen(!open)}
+          aria-expanded={open}
+        >
+          <FormattedMessage {...(open ? messages.showLess : messages.showAll)} />
+        </Button>
+      )}
+    </>
   );
 }
 
-/** Decrypts one encrypted value of the project and renders it. */
-function Opened({
-  projectId,
-  value,
-  type,
-  render,
-}: {
-  projectId: string;
-  value: EncryptedText;
-  type: TextType;
-  render: (bytes: Uint8Array) => ReactNode;
-}) {
-  const opened = useQuery(openedQuery(projectId, value, type));
-  if (opened.isError) return <Failure error={opened.error} />;
-  if (!opened.data) {
-    return (
-      <span className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.decrypting} />
-      </span>
-    );
-  }
-  return render(opened.data);
-}
-
-function Text({ bytes }: { bytes: Uint8Array }) {
-  const text = asText(bytes);
-  if (text === null) {
-    return (
-      <span className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.notText} />
-      </span>
-    );
-  }
-  return <p className="text-sm whitespace-pre-wrap">{text}</p>;
-}
-
+/** The project's protocol or notes, decrypted; nothing when unset. */
 function ProjectText({
   project,
   value,
-  empty,
   guide,
   title,
 }: {
   project: Project;
   value: EncryptedText | null;
-  empty: MessageDescriptor;
   guide: string;
   title: string;
 }) {
+  if (!value) return null;
   return (
     <Section title={title} guide={guide}>
-      {value ? (
-        <Opened
-          projectId={project.id}
-          value={value}
-          type="project-text"
-          render={(bytes) => <Text bytes={bytes} />}
-        />
-      ) : (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...empty} />
-        </p>
-      )}
+      <Opened
+        projectId={project.id}
+        value={value}
+        type="project-text"
+        render={(bytes) => <ClampedText bytes={bytes} />}
+      />
     </Section>
+  );
+}
+
+/** Protocol and notes side by side, when the project has them. */
+function ProjectTexts({ project, notes = true }: { project: Project; notes?: boolean }) {
+  const intl = useIntl();
+  const shown = notes ? [project.protocol, project.notes] : [project.protocol];
+  if (!shown.some(Boolean)) return null;
+  return (
+    <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
+      <ProjectText
+        project={project}
+        value={project.protocol}
+        guide="project-protocol"
+        title={intl.formatMessage(messages.protocol)}
+      />
+      {notes && (
+        <ProjectText
+          project={project}
+          value={project.notes}
+          guide="project-notes"
+          title={intl.formatMessage(messages.notes)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -291,164 +261,84 @@ function LogSummary({ projectId, keys }: { projectId: string; keys: UseQueryResu
   );
 }
 
-function Overview({ project, keys }: { project: Project; keys: UseQueryResult<ProjectKeys> }) {
-  const intl = useIntl();
+/** The project's secrets and verified log, folded at the bottom of the page. */
+function Details({ project, keys }: { project: Project; keys: UseQueryResult<ProjectKeys> }) {
   return (
-    <div className="flex flex-col gap-5">
-      <ProjectText
-        project={project}
-        value={project.protocol}
-        empty={messages.noProtocol}
-        guide="project-protocol"
-        title={intl.formatMessage(messages.protocol)}
-      />
-      <ProjectText
-        project={project}
-        value={project.notes}
-        empty={messages.noNotes}
-        guide="project-notes"
-        title={intl.formatMessage(messages.notes)}
-      />
-      <details className="group rounded-panel border border-line" data-guide="project-details">
-        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-panel p-3 text-sm outline-none select-none hover:bg-subtle focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
-          <ChevronRight
-            aria-hidden
-            className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100 rtl:group-open:-rotate-90"
-          />
-          <ShieldCheck aria-hidden className="size-4 shrink-0 text-ash-700" />
-          <span className="font-medium">
-            <FormattedMessage {...messages.details} />
-          </span>
-          <span className="hidden text-xs text-fg-muted sm:inline">
-            <FormattedMessage {...messages.detailsText} />
-          </span>
-        </summary>
-        <div className="flex flex-col gap-5 border-t border-line p-3">
-          <Secrets projectId={project.id} />
-          <LogSummary projectId={project.id} keys={keys} />
+    <details className="group rounded-panel border border-line" data-guide="project-details">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-panel px-3 py-2 text-sm outline-none select-none hover:bg-subtle focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden
+          className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-90 motion-reduce:transition-none rtl:-scale-x-100 rtl:group-open:-rotate-90"
+        />
+        <ShieldCheck aria-hidden className="size-4 shrink-0 text-ash-700" />
+        <span className="font-medium">
+          <FormattedMessage {...messages.details} />
+        </span>
+        <span className="hidden text-xs text-fg-muted sm:inline">
+          <FormattedMessage {...messages.detailsText} />
+        </span>
+      </summary>
+      <div className="flex flex-col gap-5 border-t border-line p-3">
+        <Secrets projectId={project.id} />
+        <LogSummary projectId={project.id} keys={keys} />
+      </div>
+    </details>
+  );
+}
+
+function BackLink() {
+  return (
+    <Link
+      to="/"
+      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+    >
+      <ArrowLeft aria-hidden className="size-4" />
+      <FormattedMessage {...messages.back} />
+    </Link>
+  );
+}
+
+/** The banner beside the title, slug, summary and badges: low, so the page fits one screen. */
+function Header({ project }: { project: Project }) {
+  return (
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+      <ProjectBanner project={project} className="w-full shrink-0 sm:w-52 lg:w-60" />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 className="text-2xl font-semibold">{project.title}</h1>
+          <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
         </div>
-      </details>
-    </div>
+        {project.summary && <p className="line-clamp-2 text-sm">{project.summary}</p>}
+        <ProjectBadges project={project} />
+      </div>
+    </header>
   );
 }
 
-function AuditLog({ projectId, canReadMembers }: { projectId: string; canReadMembers: boolean }) {
-  const intl = useIntl();
-  const chain = useInfiniteQuery(auditQuery(projectId));
-  const { data: me } = useQuery(meQuery);
-  // Admins see who acted; other members see short IDs (emails are usage metadata).
-  const members = useQuery({ ...membersQuery(projectId), enabled: canReadMembers });
-  const emails = new Map(members.data?.map((member) => [member.userId, member.email]));
-  if (chain.isError) return <Failure error={chain.error} />;
-  if (!chain.data) {
-    return (
-      <p role="status" className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.auditLoading} />
-      </p>
-    );
-  }
-  const events = chain.data.pages.flat();
-  return (
-    <div className="flex flex-col gap-3">
-      <Table aria-label={intl.formatMessage(messages.auditLabel)} data-guide="audit-table">
-        <TableHeader>
-          <Column>{intl.formatMessage(messages.seq)}</Column>
-          <Column>{intl.formatMessage(messages.when)}</Column>
-          <Column isRowHeader>{intl.formatMessage(messages.action)}</Column>
-          <Column>{intl.formatMessage(messages.actor)}</Column>
-          <Column>{intl.formatMessage(messages.reason)}</Column>
-        </TableHeader>
-        <TableBody items={events} renderEmptyState={() => intl.formatMessage(messages.noEvents)}>
-          {(event) => (
-            <Row id={event.id}>
-              <Cell className="font-mono text-xs text-fg-muted">{event.seq}</Cell>
-              <Cell className="whitespace-nowrap">
-                {intl.formatDate(event.occurredAt, { dateStyle: "medium", timeStyle: "short" })}
-              </Cell>
-              <Cell className="font-mono text-xs">{event.action}</Cell>
-              <Cell>
-                {event.actorId === null ? (
-                  intl.formatMessage(messages.system)
-                ) : event.actorId === me?.id ? (
-                  intl.formatMessage(messages.you)
-                ) : emails.has(event.actorId) ? (
-                  emails.get(event.actorId)
-                ) : (
-                  <span className="font-mono text-xs" title={event.actorId}>
-                    {event.actorId.slice(0, 8)}
-                  </span>
-                )}
-              </Cell>
-              <Cell>
-                {event.reason && (
-                  <Opened
-                    projectId={projectId}
-                    value={event.reason}
-                    type="audit-reason"
-                    render={(bytes) => <Text bytes={bytes} />}
-                  />
-                )}
-              </Cell>
-            </Row>
-          )}
-        </TableBody>
-      </Table>
-      {chain.hasNextPage && (
-        <Button
-          className="self-start"
-          onPress={() => void chain.fetchNextPage()}
-          isPending={chain.isFetchingNextPage}
-          data-guide="audit-more"
-        >
-          <FormattedMessage {...messages.auditMore} />
-        </Button>
-      )}
-    </div>
-  );
-}
-
-/** A project's overview: status, decrypted texts and secrets, the verified log, the audit chain. */
 /**
  * A demo project as a demo account visiting it sees it (spec §9): its public fields and
  * protocol, the workspace, and a request to join; nothing of its members.
  */
 function VisitorProject({ project }: { project: Project }) {
-  const intl = useIntl();
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4">
-      <Link
-        to="/"
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
-      <header className="flex flex-col gap-4">
-        <ProjectBanner project={project} className="w-full" />
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="text-2xl font-semibold">{project.title}</h1>
-          <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
-          {project.summary && <p className="text-sm">{project.summary}</p>}
-          <ProjectBadges project={project} />
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          {hasData(project) && <WorkspaceLink projectId={project.id} />}
-          <JoinRequestButton project={project} />
-        </div>
-      </header>
-      <ProjectText
-        project={project}
-        value={project.protocol}
-        empty={messages.noProtocol}
-        guide="project-protocol"
-        title={intl.formatMessage(messages.protocol)}
-      />
+    <div className="mx-auto flex max-w-7xl flex-col gap-3">
+      <BackLink />
+      <Header project={project} />
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        {hasData(project) && <WorkspaceLink projectId={project.id} />}
+        <JoinRequestButton project={project} />
+      </div>
+      <ProjectTexts project={project} notes={false} />
     </div>
   );
 }
 
+/**
+ * A project's home: its header, the workspace with the annotation progress, the pages the
+ * member's role may open, the protocol and notes when set, and the keys and signed history
+ * folded below. The audit log is on the Key changes page.
+ */
 export function ProjectPage() {
-  const intl = useIntl();
   const { projectId } = route.useParams();
   const project = useQuery(projectQuery(projectId));
   const keys = useQuery({ ...projectKeysQuery(projectId), enabled: project.isSuccess });
@@ -481,46 +371,15 @@ export function ProjectPage() {
   const data = project.data;
   if (isVisitor(data)) return <VisitorProject project={data} />;
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4">
-      <Link
-        to="/"
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
-      <header className="flex flex-col gap-4">
-        <ProjectBanner project={data} className="w-full" />
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="text-2xl font-semibold">{data.title}</h1>
-          <span className="font-mono text-xs text-fg-muted">{data.slug}</span>
-          {data.summary && <p className="text-sm">{data.summary}</p>}
-          <ProjectBadges project={data} />
-        </div>
-      </header>
+    <div className="mx-auto flex max-w-7xl flex-col gap-3">
+      <BackLink />
+      <Header project={data} />
       <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />
       <ProjectAction project={data} />
       <ProjectTiles project={data} pages={projectPages(data)} />
-      <Tabs className="mt-2">
-        <TabList aria-label={intl.formatMessage(messages.sections)}>
-          <Tab id="overview" data-guide="tab-overview">
-            <FormattedMessage {...messages.overview} />
-          </Tab>
-          <Tab id="audit" data-guide="tab-audit">
-            <FormattedMessage {...messages.audit} />
-          </Tab>
-        </TabList>
-        <TabPanel id="overview">
-          <Overview project={data} keys={keys} />
-        </TabPanel>
-        <TabPanel id="audit">
-          <AuditLog
-            projectId={projectId}
-            canReadMembers={!!data.membership?.permissions.includes("usage.read")}
-          />
-        </TabPanel>
-      </Tabs>
+      <ProjectTexts project={data} />
+      <Details project={data} keys={keys} />
     </div>
   );
 }
