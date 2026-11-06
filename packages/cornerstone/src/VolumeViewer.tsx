@@ -864,6 +864,7 @@ function VolumeViews({
                 return true;
               },
               patient: true,
+              sliced: true,
               volume: () => geometry,
               // Probes and ROI statistics read the volume shown, every smallest spacing.
               values: () => ({

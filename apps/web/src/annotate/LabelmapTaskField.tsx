@@ -37,6 +37,13 @@ import {
   type WorkspaceLabelmaps,
 } from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
+import {
+  NothingOnSlice,
+  SliceScope,
+  type SliceScopeValue,
+  useMaskSlice,
+  useSliceScope,
+} from "./SliceScope.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
@@ -283,6 +290,13 @@ export function LabelmapTaskField({
     (onSeries ? geometry !== undefined && geometry !== null : on !== undefined && on !== null);
   const writable = canPaint && frame !== null && state !== undefined && editable(state);
   const millimetres = labelmaps.millimetres(target);
+  // On a volume, the labels painted follow the slice of the current view (`SliceScope.tsx`).
+  const sliceScope = useSliceScope(target);
+  const mask =
+    labelmaps.layer.labelmaps.find(({ key }) => key === slotKey)?.labelmap ??
+    store.labelmap(slotKey) ??
+    null;
+  const onSlice = useMaskSlice(onSeries ? mask : null, onSeries ? sliceScope.slice : null);
 
   let place: string | null = null;
   if (!onSeries) {
@@ -553,6 +567,29 @@ export function LabelmapTaskField({
                 : null
             }
             onSeries={onSeries}
+            scope={
+              onSeries && sliceScope.offered
+                ? { value: sliceScope.scope, onChange: sliceScope.setScope }
+                : undefined
+            }
+            onSlice={
+              onSlice && on
+                ? {
+                    counts: new Map(
+                      entry.labels.map((label, index) => [
+                        label.id,
+                        onSlice.counts.get(index + 1) ?? 0,
+                      ]),
+                    ),
+                    pixel: millimetres
+                      ? on.spacing.reduce(
+                          (area, side, axis) => (axis === onSlice.axis ? area : area * side),
+                          1,
+                        )
+                      : null,
+                  }
+                : null
+            }
             armed={armed}
             canWrite={writable}
             onPick={(labelId) => {
@@ -716,13 +753,16 @@ export function LabelmapTaskField({
 
 /**
  * The labels painted on the reader's mask (annotation mode): each with its colour, name and volume
- * (area on an image), picked by a click, cleared on its own.
+ * (area on an image), picked by a click, cleared on its own. On a volume it lists by default the
+ * labels on the slice shown, each with its area there ("This slice | All").
  */
 function PaintedLabels({
   segments,
   voxels,
   voxelSize,
   onSeries,
+  scope,
+  onSlice,
   armed,
   canWrite,
   onPick,
@@ -734,6 +774,13 @@ function PaintedLabels({
   /** A voxel's volume in mm³ (a pixel's area in mm² on an image); null: unknown, counted instead. */
   voxelSize: number | null;
   onSeries: boolean;
+  /** The "This slice | All" switch, where the list can follow the slice shown. */
+  scope?: { value: SliceScopeValue; onChange: (value: SliceScopeValue) => void };
+  /**
+   * While it follows the slice shown: each label's voxels on it, and a voxel's area there in mm²
+   * (null: unknown, counted instead).
+   */
+  onSlice: { counts: ReadonlyMap<string, number>; pixel: number | null } | null;
   armed: string | null;
   canWrite: boolean;
   onPick: (labelId: string) => void;
@@ -748,47 +795,65 @@ function PaintedLabels({
       ? intl.formatMessage(volumeMessage, { value: value / 1000, unit: "cm³" })
       : intl.formatMessage(volumeMessage, { value, unit: "mm³" });
   };
+  const area = (count: number) =>
+    onSlice?.pixel == null
+      ? intl.formatMessage(volumeMessage, { value: count, unit: "px" })
+      : intl.formatMessage(volumeMessage, { value: count * onSlice.pixel, unit: "mm²" });
   if (segments.length === 0) return null;
+  const listed = onSlice
+    ? segments.filter((segment) => (onSlice.counts.get(segment.label) ?? 0) > 0)
+    : segments;
   return (
     <section className="flex flex-col gap-1" data-guide="labelmap-painted">
-      <h3 className="text-xs font-medium text-fg-muted">{intl.formatMessage(messages.painted)}</h3>
-      <ul className="flex flex-col">
-        {segments.map((segment) => (
-          <li
-            key={segment.label}
-            className="flex items-center gap-1 rounded-control data-[armed]:bg-subtle"
-            data-armed={armed === segment.label || undefined}
-            data-label={segment.label}
-          >
-            <Button
-              variant="ghost"
-              className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
-              isDisabled={!canWrite || !segment.known}
-              onPress={() => onPick(segment.label)}
-              data-guide="labelmap-painted-pick"
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-medium text-fg-muted">
+          {intl.formatMessage(messages.painted)}
+        </h3>
+        {scope && <SliceScope scope={scope.value} onChange={scope.onChange} />}
+      </div>
+      {listed.length === 0 ? (
+        <NothingOnSlice />
+      ) : (
+        <ul className="flex flex-col">
+          {listed.map((segment) => (
+            <li
+              key={segment.label}
+              className="flex items-center gap-1 rounded-control data-[armed]:bg-subtle"
+              data-armed={armed === segment.label || undefined}
+              data-label={segment.label}
             >
-              <span
-                aria-hidden
-                className="size-3 shrink-0 rounded-full"
-                style={{ backgroundColor: segment.color }}
-              />
-              <span className="min-w-0 flex-1 truncate text-start">{segment.name}</span>
-              <span className="shrink-0 font-mono text-xs text-fg-muted">
-                {size(voxels.get(segment.label) ?? 0)}
-              </span>
-            </Button>
-            {canWrite && (
-              <ClearButton
-                title={intl.formatMessage(clearLabelTitle, { name: segment.name })}
-                label={intl.formatMessage(clearLabel, { name: segment.name })}
-                description={intl.formatMessage(messages.clearLabelText)}
-                onClear={() => onClear(segment.label, segment.name)}
-                data-guide="labelmap-clear-label"
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+              <Button
+                variant="ghost"
+                className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
+                isDisabled={!canWrite || !segment.known}
+                onPress={() => onPick(segment.label)}
+                data-guide="labelmap-painted-pick"
+              >
+                <span
+                  aria-hidden
+                  className="size-3 shrink-0 rounded-full"
+                  style={{ backgroundColor: segment.color }}
+                />
+                <span className="min-w-0 flex-1 truncate text-start">{segment.name}</span>
+                <span className="shrink-0 font-mono text-xs text-fg-muted">
+                  {onSlice
+                    ? area(onSlice.counts.get(segment.label) ?? 0)
+                    : size(voxels.get(segment.label) ?? 0)}
+                </span>
+              </Button>
+              {canWrite && (
+                <ClearButton
+                  title={intl.formatMessage(clearLabelTitle, { name: segment.name })}
+                  label={intl.formatMessage(clearLabel, { name: segment.name })}
+                  description={intl.formatMessage(messages.clearLabelText)}
+                  onClear={() => onClear(segment.label, segment.name)}
+                  data-guide="labelmap-clear-label"
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

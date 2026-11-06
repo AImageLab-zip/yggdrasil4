@@ -7,6 +7,7 @@
 import type { GeometryType, ShapeKind } from "@yggdrasil/plugin-api";
 import type { DisplayTransform, Measurements, Selector, Target } from "@yggdrasil/specs";
 import { createContext, useContext } from "react";
+import type { ViewSlices } from "./slices.ts";
 
 /** One shape to draw: a geometry annotation, or one the reader is drawing. */
 export interface Shape {
@@ -170,6 +171,8 @@ export interface ShapeLayer {
   readonly placers?: ShapePlacers;
   /** Where views offer to move to a shape's slice, if the host asks them to. */
   readonly revealers?: ShapeRevealers;
+  /** Where views report the slice they show, if the host follows it (`slices.ts`). */
+  readonly slices?: ViewSlices;
   /** The image the host wants shown (an asset of the open series), if any. */
   readonly image?: string;
   /** The viewer of the open series shows another image (asset ID). */

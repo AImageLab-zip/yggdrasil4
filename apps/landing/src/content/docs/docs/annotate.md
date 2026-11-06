@@ -3,7 +3,7 @@ title: Annotating
 description: How work saves itself, how tasks, shapes, masks and region tasks are answered, and how answers are corrected.
 ---
 
-Annotators answer a project's **tasks** in the workspace: the worklist on the left, the images in the middle, and a narrow side bar on the right whose icons open the open item, the answers, the opinions, the guidelines and the history beside the images. The project's manifest decides which tasks there are, at which level (patient, study, series or image) and with which labels. The workspace's guide (the **?** button, or the offer on a first visit) walks through the tasks of the item on screen, with their labels and keys. Series show a small thumbnail in the worklist when their pictures could be previewed at upload, and the side bar's **Guidelines** show the admins' written guidance with example images of each option or label.
+Annotators answer a project's **tasks** in the workspace: the worklist on the left, the images in the middle, and a narrow side bar on the right whose icons open the open item, the answers, the opinions, the guidelines and the history beside the images. The project's manifest decides which tasks there are, at which level (patient, study, series or image) and with which labels. The workspace's guide (the **?** button, or the offer on a first visit) walks through the tasks of the item on screen, with their labels and keys. Series show a small thumbnail in the worklist when their pictures could be previewed at upload, and the side bar's **Guidelines** show the admins' written guidance with example images of each option or label: one section per task, with the task open in the task panel unfolded (click a task's name to unfold or fold it).
 
 ## Annotation mode
 
@@ -40,6 +40,7 @@ Device drafts never leave the device unencrypted, and they open only with the pr
 
 Points, boxes and polygons are drawn on the images: pick the label, then draw. A box is dragged or placed with two clicks on opposite corners; a polygon is clicked corner by corner and closed on its first corner or with Enter.
 
+- **The list:** the task panel lists the shapes compactly, one row each. Click a row to select the shape and move the viewer to its slice (or image, or frame); the bin deletes it, and a mark says it still needs a region answer. On a volume the list shows the shapes on the slice shown by default and follows it as you scroll; **All** lists every shape.
 - **Editing:** select a shape, then drag a handle, or click a handle and then where it goes, or press the arrow keys (Shift moves further). The shape's row in the task panel changes its label.
 - **Holes:** select a polygon, press **Cut a hole** and draw the hole inside it.
 - A shape in progress is saved like any other work: it is still there after a reload.
@@ -60,7 +61,7 @@ Segmentation tasks are painted with a brush:
 - **Volumes** (CT, MR, NIfTI, NRRD): paint on any plane. **Interpolate slices** (the toolbar's last Paint tool, **I**) fills the slices between two slices where you painted the current label, in the plane you painted in (sagittal strokes are interpolated between sagittal slices), as one undo step, and says how many slices it filled; with nothing to fill it says so: paint the label on two slices with empty slices between them first.
 - **Single images** (photographs, radiographs, one DICOM image): a task at the image level gives **each image its own mask**, painted on the stack viewer. On an image with no pixel spacing the brush diameter is in pixels. Interpolation does not apply.
 - **Done:** a mask is done, ticked in the task list and submitted, once each label the task needs has some paint: by default every label, or those the project marks as needed. Erasing all of a needed label makes it a draft again. A shape task is done once each of its labels has a shape.
-- **Display:** "Show my mask" (the eye) and the mask opacity are in the task panel, with the labels painted and their volumes: click one to paint with it, or its eraser to clear it. **Clear the mask** clears every label; both ask first, and Undo brings it back.
+- **Display:** "Show my mask" (the eye) and the mask opacity are in the task panel, with the labels painted and their volumes: click one to paint with it, or its eraser to clear it. **Clear the mask** clears every label; both ask first, and Undo brings it back. On a volume the labels painted are those on the slice shown, each with its area there, and follow it as you scroll; **All** lists every label with its volume. The slice shown is that of the view you last clicked, scrolled or touched.
 - **Touch and stylus:** one finger or a pen draws and paints; two fingers zoom and pan. A pen's pressure sets the brush diameter.
 
 ## Region tasks
