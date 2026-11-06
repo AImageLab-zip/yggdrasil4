@@ -50,6 +50,11 @@ export default defineConfig({
           translations: { it: "Formati supportati" },
           link: "/docs/formats/",
         },
+        {
+          label: "Preparing data for upload",
+          translations: { it: "Preparare i dati da caricare" },
+          link: "/docs/upload/",
+        },
         { label: "Specifications", translations: { it: "Specifiche" }, link: "/docs/specs/" },
         {
           label: "Processor SDK quickstart",
