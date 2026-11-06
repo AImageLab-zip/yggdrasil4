@@ -1023,6 +1023,11 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await expectFrame(page, 0);
     await expect(organs.locator('[data-guide="labelmap-frame"]')).toHaveText("Mask of frame 1");
     await expect(startFrames).toHaveText("Start from this job's masks on 2 frames");
+    // The job's masks show by default: hidden, so that undo shows the frames empty again.
+    const show = organs.locator('[data-guide="proposal"] [data-guide="labelmap-proposal-show"]');
+    await expect(show).toHaveAttribute("aria-pressed", "true");
+    await show.click();
+    await expect(show).toHaveAttribute("aria-pressed", "false");
     await startFrames.click();
     await expect(startFrames).toHaveCount(0);
     await expect(organs.locator('[data-guide="labelmap-frame-seek"]')).toHaveText([
@@ -1072,6 +1077,10 @@ test("a propagation's masks start the reader's on every frame at once", async ({
     await viewerHook(page, series).setIndex(20);
     await expectFrame(page, 20);
     await expect.poll(() => maskAlpha(page, [50, 20])).toBeGreaterThan(50);
+    // The job's mask of frame 21 shows as a proposal: hidden, the reader's mask has none of it.
+    const show = organs.locator('[data-guide="proposal"] [data-guide="labelmap-proposal-show"]');
+    await expect(show).toHaveAttribute("aria-pressed", "true");
+    await show.click();
     await expect.poll(() => maskAlpha(page, [32, 8])).toBe(0);
   });
 
