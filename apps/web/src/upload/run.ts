@@ -683,7 +683,7 @@ export async function runUpload(
     }
     const thumbnailKey = `thumbnail:${series.key}`;
     if (!run.written.has(thumbnailKey)) {
-      await uploadThumbnail(series, seriesId);
+      await uploadThumbnail(series, seriesId, context);
       run.written.add(thumbnailKey);
       deps.changed?.();
     }
@@ -705,17 +705,24 @@ export async function runUpload(
   }
 
   /**
-   * The series' thumbnail: its middle image's pixel preview with the series' masks, a
-   * small PNG sealed and uploaded as an asset of role `thumbnail`. Series without previews
+   * The series' thumbnail, a small PNG sealed and uploaded as an asset of role `thumbnail`: the
+   * picture the plugin's pipeline makes for a series its scan marked `thumbnail` (plugin API
+   * 1.10.0), else its middle image's pixel preview with the series' masks. Series without either
    * (volume files, videos, slides, meshes, signals, compressed DICOM) get none; a thumbnail that
    * fails is left out, never failing the upload.
    */
-  async function uploadThumbnail(series: PlanSeries, seriesId: string): Promise<void> {
+  async function uploadThumbnail(
+    series: PlanSeries,
+    seriesId: string,
+    context: IngestContext,
+  ): Promise<void> {
     const total = series.scanned.assets.length;
-    if (!series.scanned.pixels || total === 0) return;
+    const own = series.scanned.thumbnail === true;
+    if ((!own && !series.scanned.pixels) || total === 0) return;
     try {
-      const preview = await host.preview(series, Math.floor(total / 2));
-      const thumbnail = thumbnailOf(preview, series.masks ?? []);
+      const thumbnail = own
+        ? thumbnailOf(await host.thumbnail(series, context))
+        : thumbnailOf(await host.preview(series, Math.floor(total / 2)), series.masks ?? []);
       const png = await encodePng(thumbnail);
       const source = await sealAssetSource(projectId, seriesId, png, {
         kind: "asset",

@@ -1,10 +1,11 @@
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type { ManifestModality } from "@yggdrasil/specs";
 import { describe, expect, test } from "vitest";
+import { messages } from "../src/messages.ts";
+import { orientationTransform, scaledSize } from "../src/photo/orientation.ts";
 import { KEEP_ICC, PHOTO_SET_REF, photoPipeline } from "../src/photo/pipeline.ts";
 import { crc32, encodePng, photoSamples, pngChunk, samplePhoto } from "../src/photo/samples.ts";
 import { formatOf, stripJpeg, stripPng } from "../src/photo/strip.ts";
-import { orientationTransform } from "../src/photo/Viewer.tsx";
 import { sequenceMatches, viewOf } from "../src/photo/views.ts";
 import { modality } from "./host.ts";
 
@@ -238,6 +239,22 @@ describe("the ingest pipeline", () => {
       [3, "view"],
       [4, "format"],
     ]);
+    // A code the host does not know comes with the reason it shows (plugin API 1.10.0); the
+    // host explains `format` itself.
+    expect(rejected[0]?.reason).toEqual(messages.rejectedView);
+    expect(rejected[1]?.reason).toBeUndefined();
+    // The pipeline draws each series' thumbnail upright.
+    expect(series.every((item) => item.thumbnail === true)).toBe(true);
+  });
+
+  test("a thumbnail needs ImageDecoder, which jsdom lacks", async () => {
+    const pipeline = photoPipeline();
+    await pipeline.open(files, paths);
+    const [frontal] = (await pipeline.scan([entry])).series;
+    if (!frontal || !pipeline.thumbnail) throw new Error("no series or no thumbnail");
+    await expect(pipeline.thumbnail(frontal, context())).rejects.toMatchObject({
+      code: "no-preview",
+    });
   });
 
   test("prepares stripped bytes only, with the orientation as metadata", async () => {
@@ -341,5 +358,12 @@ describe("the modality", () => {
       height: 40,
     });
     expect(orientationTransform(3, 40, 30).matrix).toEqual([-1, 0, 0, -1, 40, 30]);
+  });
+
+  test("scales a thumbnail's picture down, never up", () => {
+    expect(scaledSize(4000, 3000)).toEqual({ width: 256, height: 192 });
+    expect(scaledSize(3000, 4000)).toEqual({ width: 192, height: 256 });
+    expect(scaledSize(100, 50)).toEqual({ width: 100, height: 50 });
+    expect(scaledSize(5000, 1)).toEqual({ width: 256, height: 1 });
   });
 });

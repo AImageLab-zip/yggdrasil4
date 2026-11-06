@@ -146,6 +146,7 @@ GATES: dict[str, GateSpec] = {
     "admin_remove_plugin": Gate.SUPERADMIN,
     "plugins_list_installed": Gate.PUBLIC,
     "plugins_get_module": Gate.PUBLIC,
+    "plugins_get_file": Gate.PUBLIC,
     "admin_get_user": Gate.SUPERADMIN,
     "admin_reset_user_identity": Gate.SUPERADMIN,
     "admin_change_user_status": Gate.SUPERADMIN,

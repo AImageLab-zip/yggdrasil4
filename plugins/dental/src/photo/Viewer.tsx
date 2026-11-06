@@ -10,28 +10,11 @@
  */
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
 import { host } from "@yggdrasil/plugin-api/author";
-import { messages, useT } from "../i18n.ts";
+import { useT } from "../i18n.ts";
+import { messages } from "../messages.ts";
+import { orientationTransform } from "./orientation.ts";
 
-/** The canvas transform that draws a `width` × `height` image upright for EXIF `orientation`. */
-export function orientationTransform(
-  orientation: number,
-  width: number,
-  height: number,
-): { matrix: [number, number, number, number, number, number]; width: number; height: number } {
-  const turned = orientation >= 5;
-  const size = turned ? { width: height, height: width } : { width, height };
-  const matrices: Record<number, [number, number, number, number, number, number]> = {
-    1: [1, 0, 0, 1, 0, 0],
-    2: [-1, 0, 0, 1, width, 0],
-    3: [-1, 0, 0, -1, width, height],
-    4: [1, 0, 0, -1, 0, height],
-    5: [0, 1, 1, 0, 0, 0],
-    6: [0, 1, -1, 0, height, 0],
-    7: [0, -1, -1, 0, height, width],
-    8: [0, -1, 1, 0, 0, width],
-  };
-  return { matrix: matrices[orientation] ?? [1, 0, 0, 1, 0, 0], ...size };
-}
+export { orientationTransform } from "./orientation.ts";
 
 type Status = "decoding" | "shown" | "no-decoder" | "failed";
 

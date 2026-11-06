@@ -492,6 +492,14 @@
             ],
             "title": "Enabledat"
           },
+          "files": {
+            "description": "The package's other files, by name.",
+            "items": {
+              "$ref": "#/components/schemas/AdminPluginFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -537,6 +545,7 @@
           "integrity",
           "moduleSize",
           "url",
+          "files",
           "enabledAt",
           "createdBy",
           "createdByEmail",
@@ -544,6 +553,31 @@
           "updatedAt"
         ],
         "title": "AdminPluginEntry",
+        "type": "object"
+      },
+      "AdminPluginFile": {
+        "additionalProperties": false,
+        "description": "A file of a package, as superadmins see it.",
+        "properties": {
+          "contentType": {
+            "title": "Contenttype",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "contentType",
+          "size"
+        ],
+        "title": "AdminPluginFile",
         "type": "object"
       },
       "AdminProcessor": {
@@ -6115,6 +6149,43 @@
           }
         ]
       },
+      "InstalledFile": {
+        "additionalProperties": false,
+        "description": "A file of an enabled plugin's package.",
+        "properties": {
+          "integrity": {
+            "description": "Its Subresource Integrity, which the web app fetches it with.",
+            "title": "Integrity",
+            "type": "string"
+          },
+          "kind": {
+            "description": "A message catalog (`.json`) or an image.",
+            "enum": [
+              "messages",
+              "image"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where it is served, on this origin.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "integrity",
+          "url"
+        ],
+        "title": "InstalledFile",
+        "type": "object"
+      },
       "InstalledPlugin": {
         "additionalProperties": false,
         "description": "An enabled plugin, as every web app loads it.",
@@ -6123,6 +6194,14 @@
             "description": "The plugin API version the plugin is built against (`apiVersion`).",
             "title": "Apiversion",
             "type": "string"
+          },
+          "files": {
+            "description": "The package's message catalogs and images (contracts 1.52.0), by name.",
+            "items": {
+              "$ref": "#/components/schemas/InstalledFile"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "id": {
             "format": "uuid",
@@ -6133,6 +6212,14 @@
             "description": "The module's Subresource Integrity (`sha384-\u2026`), which the web app loads it with.",
             "title": "Integrity",
             "type": "string"
+          },
+          "messages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The message catalog of each language: a language tag and a file name of `files`.",
+            "title": "Messages",
+            "type": "object"
           },
           "name": {
             "title": "Name",
@@ -6171,7 +6258,9 @@
           "apiVersion",
           "provides",
           "integrity",
-          "url"
+          "url",
+          "files",
+          "messages"
         ],
         "title": "InstalledPlugin",
         "type": "object"
@@ -9330,10 +9419,41 @@
         "title": "Permission",
         "type": "string"
       },
+      "PluginFileIn": {
+        "additionalProperties": false,
+        "description": "A file of a package beside its module, by its name in the manifest's `files`.",
+        "properties": {
+          "bytes": {
+            "contentEncoding": "base64",
+            "description": "The file's exact bytes.",
+            "title": "Bytes",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bytes"
+        ],
+        "title": "PluginFileIn",
+        "type": "object"
+      },
       "PluginIn": {
         "additionalProperties": false,
-        "description": "A plugin package: the manifest file's bytes and the module's exact bytes.",
+        "description": "A plugin package: the manifest file's bytes, the module's exact bytes and the exact bytes\nof each file the manifest lists beside it.",
         "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PluginFileIn"
+            },
+            "maxItems": 32,
+            "title": "Files",
+            "type": "array"
+          },
           "manifestBytes": {
             "contentEncoding": "base64",
             "title": "Manifestbytes",
@@ -14809,7 +14929,7 @@
         ]
       },
       "post": {
-        "description": "Add a plugin package, disabled. The manifest must pass its schema and rules (422\n`plugin-invalid`) and the module match its integrity (422 `plugin-integrity`); one entry per\npackage ID and version (409 `plugin-duplicate`).",
+        "description": "Add a plugin package, disabled. The manifest must pass its schema and rules (422\n`plugin-invalid`), the files be exactly those it lists, well formed, and the module and\neach file match their integrity (422 `plugin-integrity`); one entry per package ID and\nversion (409 `plugin-duplicate`).",
         "operationId": "admin_add_plugin",
         "requestBody": {
           "content": {
@@ -14861,7 +14981,7 @@
     },
     "/v1/admin/plugins/{entry_id}": {
       "delete": {
-        "description": "Remove a disabled entry and its module (409 `plugin-enabled` while it is enabled).",
+        "description": "Remove a disabled entry, its module and its files (409 `plugin-enabled` while it is\nenabled).",
         "operationId": "admin_remove_plugin",
         "parameters": [
           {
@@ -19007,6 +19127,69 @@
           }
         },
         "summary": "List Installed",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/v1/plugins/{entry_id}/files/{name}": {
+      "get": {
+        "description": "A file of an enabled plugin's package, exactly as added: a message catalog or an image\n(404 for disabled and unknown ones). Served as a resource, never a page: `nosniff` and a\nsandboxing policy, so an SVG opened by itself runs nothing.",
+        "operationId": "plugins_get_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {},
+              "image/jpeg": {},
+              "image/png": {},
+              "image/svg+xml": {},
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get File",
         "tags": [
           "plugins"
         ]

@@ -4,7 +4,7 @@ import { classificationTypes } from "@yggdrasil/annotation-classification";
 import { referenceTypes } from "@yggdrasil/annotation-references";
 import { temporalTypes } from "@yggdrasil/annotation-temporal";
 import { valueTypes } from "@yggdrasil/annotation-values";
-import { PluginRegistry } from "@yggdrasil/plugin-api";
+import { PluginRegistry, schemaCheck } from "@yggdrasil/plugin-api";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
 import { useState } from "react";
 import { IntlProvider } from "react-intl";
@@ -394,5 +394,40 @@ describe("answers as text", () => {
     });
     expect(answer("single")?.textContent).toBe("gone");
     expect(screen.getByText("Not one of the options.")).toBeTruthy();
+  });
+});
+
+describe("the item a control is on (plugin API 1.10.0)", () => {
+  test("reaches the host by the field's ID", async () => {
+    const parts = new PluginRegistry();
+    parts.registerAnnotationType({
+      id: "org.example.parts",
+      version: "1.0.0",
+      name: "Parts",
+      body: schemaCheck<Record<string, string>>("urn:example:parts", () => []),
+      config: schemaCheck<Record<string, never>>("urn:example:parts-config", () => []),
+      levels: ["patient"],
+      selector: { required: false },
+      aggregation: "none",
+      input: ({ onItemFocus }) => (
+        <button type="button" onClick={() => onItemFocus?.("tooth-11")}>
+          Tooth 11
+        </button>
+      ),
+    });
+    const onItemFocus = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <FieldRenderer
+          fields={[{ id: "chart", name: "Chart", type: "org.example.parts@1" }]}
+          values={{}}
+          onChange={() => {}}
+          onItemFocus={onItemFocus}
+          registry={parts}
+        />
+      </IntlProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Tooth 11" }));
+    expect(onItemFocus).toHaveBeenCalledWith("chart", "tooth-11");
   });
 });

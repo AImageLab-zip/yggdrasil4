@@ -708,6 +708,12 @@ export function TaskPanel({
 
   // The task number keys go to: the one last focused, else the first unanswered choice task.
   const [focused, setFocused] = useState<string | undefined>();
+  // The item each field's control says the reader is on (plugin API 1.10.0), for the digits.
+  const focusedItems = useRef(new Map<string, string>());
+  const onItemFocus = (key: string, item: string | undefined) => {
+    if (item === undefined) focusedItems.current.delete(key);
+    else focusedItems.current.set(key, item);
+  };
   const keyTasks = sections.flatMap((section) => [
     ...section.tasks
       .filter((task) => types.get(task.id)?.numberKeys)
@@ -828,7 +834,17 @@ export function TaskPanel({
     }
     if (!active || !activeKeys || !activeConfig?.ok) return;
     const value = slots.get(active.key)?.value;
-    change(active.key, active.task, activeKeys.pick(activeConfig.value, value as never, index));
+    const item = focusedItems.current.get(active.key);
+    change(
+      active.key,
+      active.task,
+      activeKeys.pick(
+        activeConfig.value,
+        value as never,
+        index,
+        item === undefined ? {} : { item },
+      ),
+    );
   };
   const activeTask = activeShape?.task ?? activeMask?.task ?? active?.task;
   const activeName = activeTask ? nameOf(activeTask.name, placeholder) : "";
@@ -1312,6 +1328,7 @@ export function TaskPanel({
             onTasks={onTasks(sectionKey(section))}
             active={activeShape?.key ?? activeMask?.key ?? active?.key}
             onActivate={setFocused}
+            onItemFocus={onItemFocus}
             onChange={change}
             onSubmitted={submitted}
             taskName={(task) => nameOf(task.name, placeholder)}

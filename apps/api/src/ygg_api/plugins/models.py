@@ -37,3 +37,24 @@ class PluginEntry(IdMixin, TimestampMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     """The superadmin who added it; null once that account is deleted."""
+
+
+class PluginFile(Base):
+    """A file of a catalog plugin's package beside its module (contracts 1.52.0): a message
+    catalog (`.json`) or an image, its exact bytes matching the integrity the package manifest
+    names. Plaintext instance metadata (spec §4): program resources, never patients or keys."""
+
+    __tablename__ = "plugin_files"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("plugin_catalog.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(100), primary_key=True)
+    """The file's name in the package (`files[].name`)."""
+    content_type: Mapped[str] = mapped_column(String(40))
+    """The media type it is served with, from its extension."""
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    """The file's exact bytes."""
+    size: Mapped[int] = mapped_column(Integer)
+    integrity: Mapped[str] = mapped_column(String(71))
+    """`sha384-` and the base64 SHA-384 of `data`, as the manifest states it."""

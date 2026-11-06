@@ -1,12 +1,15 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { contributionProblems, PluginRegistry, validatePayload } from "@yggdrasil/plugin-api";
+import { definePlugin } from "@yggdrasil/plugin-api/author";
 import { renderEditor, renderInput, testText } from "@yggdrasil/plugin-api/testing";
 import { IntlProvider } from "react-intl";
 import { describe, expect, test } from "vitest";
 import manifest from "../src/manifest.json" with { type: "json" };
+import { EN, IT } from "../src/messages.ts";
+import { GUIDE_FIGURE } from "../src/odontogram/components.tsx";
 import { DEFAULT_CONFIG, type OdontogramBody, statusItem } from "../src/odontogram/model.ts";
-import { contribution, marker, modality, odontogram } from "./host.ts";
+import { contribution, host, marker, modality, odontogram } from "./host.ts";
 
 describe("the dental plugin", () => {
   test("provides what its manifest declares and passes the registry's checks", () => {
@@ -70,23 +73,42 @@ describe("the odontogram's control", () => {
     expect(within(statuses).getByRole("radio", { name: "Retained deciduous" })).toBeTruthy();
   });
 
-  test("speaks Italian when the app does", async () => {
-    const Input = odontogram.input;
-    if (!Input) throw new Error("no input");
-    render(
-      <IntlProvider locale="it" defaultLocale="en">
-        <Input
-          config={DEFAULT_CONFIG}
-          value={{ teeth: { "11": "crown" } }}
-          onChange={() => undefined}
-          label="Schema"
-          required={false}
-          text={testText}
-        />
-      </IntlProvider>,
-    );
+  test("speaks Italian when the app does, with the catalogs the app merged", async () => {
+    // The app merges the package's catalogs (messages.it.json over messages.en.json) into its own.
+    renderInput(odontogram, DEFAULT_CONFIG, {
+      initial: { teeth: { "11": "crown" } },
+      intl: { locale: "it", messages: { ...EN, ...IT } },
+    });
     expect(screen.getByRole("radio", { name: "Dente 11: Corona" })).toBeTruthy();
     expect(screen.getByText("Superiore destro")).toBeTruthy();
+  });
+
+  test("tells the host which tooth the reader chose, for the panel's digits", async () => {
+    const user = userEvent.setup();
+    const focused: (string | undefined)[] = [];
+    renderInput(odontogram, DEFAULT_CONFIG, { onItemFocus: (item) => focused.push(item) });
+    await user.click(screen.getByRole("radio", { name: "Tooth 36" }));
+    expect(focused).toEqual(["36"]);
+    // Choosing it again lets it go.
+    await user.click(screen.getByRole("radio", { name: "Tooth 36" }));
+    expect(focused).toEqual(["36", undefined]);
+  });
+
+  test("its guide shows the package's figure when the host gives one", () => {
+    const factory = definePlugin(() => ({}));
+    const url = (name: string) =>
+      name === GUIDE_FIGURE ? `/v1/plugins/e/files/${name}` : undefined;
+    factory({ ...host, files: { images: [GUIDE_FIGURE], url } });
+    try {
+      renderInput(odontogram, DEFAULT_CONFIG);
+      const figure = screen.getByRole("img", {
+        name: /FDI chart: quadrants 1 and 2 above/,
+      }) as HTMLImageElement;
+      expect(figure.tagName).toBe("IMG");
+      expect(figure.getAttribute("src")).toBe("/v1/plugins/e/files/fdi-chart.svg");
+    } finally {
+      factory(host);
+    }
   });
 
   test("the answer, read only", () => {

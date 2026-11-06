@@ -14,8 +14,10 @@ import {
   ingestClient,
   type ModalityPlugin,
   type PixelPreview,
+  type PluginMessage,
   type PluginRegistry,
   type PreparedAsset,
+  type SeriesPicture,
 } from "@yggdrasil/plugin-api";
 import { type Remote, transfer } from "@yggdrasil/plugin-api/rpc";
 import type { ManifestModality } from "@yggdrasil/specs";
@@ -37,9 +39,33 @@ export interface HostScan {
   /**
    * Files a plugin accepted but could not ingest, with its code (`RejectCode` of
    * `@yggdrasil/ingest` for the built-in plugins), and DICOM files of a Modality no plugin of the
-   * manifest takes (`modality`); `detail` is what the plugin's reader said, for the log.
+   * manifest takes (`modality`); `detail` is what the plugin's reader said, for the log, and
+   * `reason` (plugin API 1.10.0) why, for the uploader, as a message of the plugin's catalog.
    */
-  readonly rejected: { readonly file: File; readonly code: string; readonly detail?: string }[];
+  readonly rejected: {
+    readonly file: File;
+    readonly code: string;
+    readonly detail?: string;
+    readonly reason?: PluginMessage;
+  }[];
+}
+
+/**
+ * A plugin's refusal reason as it crossed the worker boundary: kept when it is a message (an ID,
+ * an English text, values of strings and numbers), dropped otherwise.
+ */
+export function refusalReason(value: unknown): PluginMessage | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { id, defaultMessage, values } = value as Record<string, unknown>;
+  if (typeof id !== "string" || id === "" || typeof defaultMessage !== "string") return undefined;
+  if (values === undefined) return { id, defaultMessage };
+  if (typeof values !== "object" || values === null) return undefined;
+  const kept: Record<string, string | number> = {};
+  for (const [name, item] of Object.entries(values)) {
+    if (typeof item !== "string" && typeof item !== "number") return undefined;
+    kept[name] = item;
+  }
+  return { id, defaultMessage, values: kept };
 }
 
 /**
@@ -263,10 +289,16 @@ export class IngestHost {
       for (const scanned of result.series) {
         series.push(planSeries(ref, scanned));
       }
-      for (const { file, code, detail } of result.rejected) {
+      for (const { file, code, detail, reason: given } of result.rejected) {
         const rejectedFile = own[file];
         if (!rejectedFile) continue;
-        rejected.push({ file: rejectedFile.file, code, ...(detail ? { detail } : {}) });
+        const reason = refusalReason(given);
+        rejected.push({
+          file: rejectedFile.file,
+          code,
+          ...(detail ? { detail } : {}),
+          ...(reason ? { reason } : {}),
+        });
         log.push({ path: rejectedFile.path, code, ...(detail ? { detail } : {}) });
       }
     }
@@ -296,6 +328,19 @@ export class IngestHost {
   /** A picture of asset `index`'s pixels for the review's pixel tools. */
   preview(series: PlanSeries, index: number): Promise<PixelPreview> {
     return this.pool(series).run((pipeline) => pipeline.preview(series.scanned, index));
+  }
+
+  /**
+   * The picture the plugin's pipeline makes for the series' thumbnail (plugin API 1.10.0), for
+   * series its scan marked `thumbnail`.
+   */
+  thumbnail(series: PlanSeries, context: IngestContext): Promise<SeriesPicture> {
+    return this.pool(series).run((pipeline) => {
+      // A worker's proxy has every method; the scan's mark says the plugin serves this one.
+      const { thumbnail } = pipeline;
+      if (!thumbnail) throw new Error("the plugin's pipeline makes no thumbnails");
+      return thumbnail(series.scanned, context);
+    });
   }
 
   prepare(series: PlanSeries, index: number, context: IngestContext): Promise<PreparedAsset> {

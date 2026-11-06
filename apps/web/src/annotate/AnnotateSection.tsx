@@ -166,6 +166,11 @@ export interface AnnotateSectionProps {
   active: string | undefined;
   onActivate: (key: string) => void;
   /**
+   * The item of a field's answer the reader is on, as its control reports it (plugin API 1.10.0),
+   * by the field's key: the number keys apply to it.
+   */
+  onItemFocus?: (key: string, item: string | undefined) => void;
+  /**
    * A field's new value; `derivedFrom` names a proposal, or the readers' annotation it corrects,
    * the value was taken from.
    */
@@ -237,6 +242,7 @@ export function AnnotateSection({
   canWrite,
   active,
   onActivate,
+  onItemFocus,
   onChange,
   onSubmitted,
   taskName,
@@ -609,6 +615,7 @@ export function AnnotateSection({
           fields={[task]}
           values={values}
           onChange={(_, value) => onChange(key, task, value)}
+          {...(onItemFocus && { onItemFocus: (_, item) => onItemFocus(key, item) })}
           registry={registry}
           context={context}
           showMissing={showMissing}

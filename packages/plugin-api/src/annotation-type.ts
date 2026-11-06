@@ -63,6 +63,19 @@ export interface HelpMessage {
 }
 
 /**
+ * A message of a plugin's catalog with the values it formats (1.10.0): what the host shows for a
+ * plugin in the interface's language, such as an upload refusal's reason. `id` is a catalog ID
+ * (a catalog plugin's are under its package ID, `docs/architecture.md` §36) and `defaultMessage`
+ * its English text, shown when no catalog holds the ID.
+ */
+export interface PluginMessage {
+  readonly id: string;
+  readonly defaultMessage: string;
+  /** ICU arguments of the message. */
+  readonly values?: Readonly<Record<string, string | number>>;
+}
+
+/**
  * A type's `description`, `example` and `helpIds` from two catalog messages (1.4.0), so that the
  * host translates them: `...typeHelp(messages.description, messages.example)`.
  */
@@ -88,8 +101,15 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   /** Plugin ID; manifests refer to the type as `id@<major of version>`. */
   readonly id: string;
   readonly version: string;
-  /** English display name; the plugin supplies translations. */
+  /** English display name; `nameId` translates it. */
   readonly name: string;
+  /**
+   * The catalog ID under which the host's message catalogs translate `name` (1.10.0): an ID of
+   * the app's catalogs (built-in types), or of the plugin's own catalogs, which a catalog plugin
+   * ships in its package (`messages`) and the host merges for the interface's language. Without
+   * it, or while no catalog holds it, `name` shows.
+   */
+  readonly nameId?: string;
   /**
    * What a task of the type records, in one or two English sentences, for the wizard's "Add
    * task" picker and task editor (1.4.0). Optional: plugins built against older versions have
@@ -100,7 +120,8 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly example?: string;
   /**
    * Catalog IDs under which the host's message catalogs translate `description` and `example`
-   * (1.4.0). Built-in types give them; a catalog plugin's texts stay English.
+   * (1.4.0). Built-in types name the app's catalog IDs; since 1.10.0 a catalog plugin names IDs
+   * of its own catalogs (see `nameId`).
    */
   readonly helpIds?: { readonly description: string; readonly example: string };
   /** The body schema and its validator. */
@@ -474,8 +495,27 @@ export function renamedSet<T extends string>(
 export interface NumberKeys<Body, Config> {
   /** How many options of `config` the keys reach (at most 10). */
   readonly count: (config: Config) => number;
-  /** The body after the key of option `index` (0 for the key 1); `undefined` is unanswered. */
-  readonly pick: (config: Config, value: Body | undefined, index: number) => Body | undefined;
+  /**
+   * The body after the key of option `index` (0 for the key 1); `undefined` is unanswered.
+   * `context` (1.10.0) says where the key landed: the item the reader last chose in the type's
+   * control (`InputProps.onItemFocus`), so that a type whose answer holds several items (a tooth
+   * chart, a table's rows) can apply the digit to that item only. Hosts before 1.10.0 pass none.
+   */
+  readonly pick: (
+    config: Config,
+    value: Body | undefined,
+    index: number,
+    context?: NumberKeyContext,
+  ) => Body | undefined;
+}
+
+/** Where a number key landed (1.10.0). */
+export interface NumberKeyContext {
+  /**
+   * The item of the answer the reader last chose in the type's control, as the control reported
+   * it (`InputProps.onItemFocus`); absent when it reported none, or cleared it.
+   */
+  readonly item?: string;
 }
 
 /** A JSON Schema `$id` and a validator for it that compiles nothing at runtime. */
@@ -530,6 +570,13 @@ export interface InputProps<Body, Config> {
   readonly errorMessage?: string;
   /** Resolves option and level names from the config. */
   readonly text: TextLookup;
+  /**
+   * The control reports the item of its answer the reader is on (1.10.0): a tooth, a row, a
+   * part. The host passes it to `numberKeys.pick` (`NumberKeyContext.item`) when a digit is
+   * pressed on the task panel outside the control; `undefined` clears it. Hosts before 1.10.0
+   * pass none, and controls without items need not call it.
+   */
+  readonly onItemFocus?: (item: string | undefined) => void;
 }
 
 /** Props of a type's `display` (1.8.0): an answer, read only. */

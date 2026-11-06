@@ -44,6 +44,11 @@ export interface FieldRendererProps {
   values: Readonly<Record<string, unknown>>;
   /** A field's new body, or `undefined` when it was cleared. */
   onChange: (id: string, value: unknown) => void;
+  /**
+   * The item of a field's answer the reader is on, as its control reports it (plugin API 1.10.0:
+   * `InputProps.onItemFocus`), for the number keys.
+   */
+  onItemFocus?: (id: string, item: string | undefined) => void;
   registry: PluginRegistry;
   /** Show-if over a wider set of items (a task panel); by default the fields themselves. */
   context?: FieldContext;
@@ -74,6 +79,7 @@ export function FieldRenderer({
   fields,
   values,
   onChange,
+  onItemFocus,
   registry,
   context,
   decrypt,
@@ -134,6 +140,7 @@ export function FieldRenderer({
               config={config}
               value={values[field.id]}
               onChange={(value) => onChange(field.id, value)}
+              {...(onItemFocus && { onItemFocus: (item) => onItemFocus(field.id, item) })}
               label={label}
               required={required}
               disabled={disabled || asText}

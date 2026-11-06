@@ -62,4 +62,38 @@ describe("parsePackage", () => {
     const reserved = await parsePackage(await files(await manifest({ id: "ygg.rating" })));
     expect(reserved).toMatchObject({ code: "invalid", pointer: "/id" });
   });
+
+  it("takes the message catalogs and images the manifest lists, each pinned", async () => {
+    const en = encoder.encode(JSON.stringify({ "org.example.rating.name": "Star rating" }));
+    const svg = encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const listed = await manifest({
+      apiVersion: "1.10.0",
+      files: [
+        { name: "messages.en.json", integrity: await integrityOf(en) },
+        { name: "stars.svg", integrity: await integrityOf(svg) },
+      ],
+      messages: { en: "messages.en.json" },
+    });
+    const picked = [
+      ...(await files(listed)),
+      { name: "stars.svg", bytes: svg },
+      { name: "messages.en.json", bytes: en },
+    ];
+    const parsed = await parsePackage(picked);
+    if (isPackageProblem(parsed)) throw new Error(parsed.code);
+    // In the manifest's order.
+    expect(parsed.files.map((file) => file.name)).toEqual(["messages.en.json", "stars.svg"]);
+
+    expect(await parsePackage(picked.slice(0, 3))).toEqual({
+      code: "missing",
+      name: "messages.en.json",
+    });
+    expect(await parsePackage([...picked, { name: "more.png", bytes: svg }])).toEqual({
+      code: "extra",
+      name: "more.png",
+    });
+    expect(
+      await parsePackage([...picked.slice(0, 3), { name: "messages.en.json", bytes: svg }]),
+    ).toEqual({ code: "integrity", name: "messages.en.json" });
+  });
 });

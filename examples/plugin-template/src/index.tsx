@@ -2,8 +2,9 @@
 /**
  * A template catalog plugin: the annotation type `org.example.rating@1`, a rating from
  * one star to a task's maximum, at any level. Copy this package, change the IDs to your own
- * namespace, and build it (`pnpm build`): `dist/` then holds the two files a superadmin adds in the
- * console's Plugins section. The landing site's guide "Writing a task plugin" walks through it.
+ * namespace, and build it (`pnpm build`): `dist/` then holds the files a superadmin adds in the
+ * console's Plugins section (the module, its message catalogs and the package manifest). The
+ * landing site's guide "Writing a task plugin" walks through it.
  *
  * The module imports types and the authoring kit only: React, the design system and React Intl
  * are the app's, from `host()`.
@@ -15,6 +16,7 @@ import type {
   PayloadProblem,
 } from "@yggdrasil/plugin-api";
 import { definePlugin, host, type PluginHost } from "@yggdrasil/plugin-api/author";
+import { messages } from "./messages.ts";
 
 /** A reader's answer: how many stars. */
 export interface RatingBody {
@@ -57,18 +59,6 @@ export function configProblems(data: unknown): PayloadProblem[] {
   }
   return problems;
 }
-
-const messages = {
-  stars: {
-    id: "org.example.rating.stars",
-    defaultMessage: "{count, plural, one {# star} other {# stars}}",
-  },
-  max: { id: "org.example.rating.max", defaultMessage: "Most stars" },
-  maxHelp: {
-    id: "org.example.rating.maxHelp",
-    defaultMessage: "Readers give from one star to this many (2 to 10).",
-  },
-};
 
 /** The reader's control: one radio button per star count. */
 function RatingInput({
@@ -130,7 +120,10 @@ export function ratingType(h: PluginHost): AnnotationTypePlugin<RatingBody, Rati
   return {
     id: "org.example.rating",
     version: "1.0.0",
-    name: "Star rating",
+    // English texts, and the catalog IDs that translate them (plugin API 1.10.0).
+    name: messages.name.defaultMessage,
+    nameId: messages.name.id,
+    ...h.api.typeHelp(messages.description, messages.example),
     body: h.api.schemaCheck<RatingBody>("urn:org.example.rating:body:1", bodyProblems),
     config: h.api.schemaCheck<RatingConfig>("urn:org.example.rating:config:1", configProblems),
     defaultConfig: { max: 5 },
