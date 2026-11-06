@@ -34,7 +34,7 @@ export function installationProcessorFor(
   offered: readonly OfferedProcessor[],
   kept?: ParsedDescriptor,
 ): InstallationProcessor | undefined {
-  const tasks = (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type }));
+  const tasks = manifest.tasks ?? [];
   const modalities = manifest.modalities.map((m) => ({ id: m.id, plugin: m.plugin }));
   const fits = (d: ParsedDescriptor) =>
     d.descriptor.access === "per-job" &&
@@ -68,7 +68,7 @@ export async function registerInstallationProcessors(
     const registered = new Set(
       processors.filter((p) => p.status === "active").map((p) => p.processor),
     );
-    const tasks = (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type }));
+    const tasks = manifest.tasks ?? [];
     const modalities = manifest.modalities.map((m) => ({ id: m.id, plugin: m.plugin }));
     for (const entry of entries) {
       if (registered.has(entry.id)) continue;

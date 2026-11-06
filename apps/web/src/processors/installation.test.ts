@@ -29,7 +29,9 @@ function offer(descriptor: ParsedDescriptor, publicKeys: typeof KEYS | null): Of
 
 const manifest = {
   modalities: [],
-  tasks: [{ id: "mask", type: "ygg.segmentation.labelmap@1" }],
+  tasks: [
+    { id: "mask", type: "ygg.segmentation.labelmap@1", config: { labels: [{ id: "foreground" }] } },
+  ],
   processors: [
     {
       id: "threshold",

@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import fake_api
 import httpx2
 import pytest
 from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
@@ -309,6 +310,23 @@ def test_a_failing_function_fails_the_job(tmp_path: Path) -> None:
     }
     assert fake.messages() == ["trying"]
     assert fake.results == []
+
+
+def test_a_task_without_the_outputs_labels_fails_before_the_function(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The manifest's mask task lost the label the descriptor's output writes.
+    mask = {**fake_api.TASKS[0], "config": {"labels": [{"id": "other", "name": "Other"}]}}
+    monkeypatch.setattr(fake_api, "TASKS", [mask, *fake_api.TASKS[1:]])
+    fake = FakeApi()
+    job = fake.add_job(b"abc")
+    ran: list[str] = []
+
+    run(runner(fake, lambda job: ran.append(job.id), tmp_path).run(max_jobs=1))
+    assert ran == [] and fake.status[job] == "failed"
+    error = fake.errors[job]
+    message = fake.opened(error["id"], error["content"], "job-log")["message"]
+    assert "output 'mask' writes labels that its task 'mask' lacks: foreground" in message
 
 
 @pytest.mark.parametrize("moved", ["series", "asset"])

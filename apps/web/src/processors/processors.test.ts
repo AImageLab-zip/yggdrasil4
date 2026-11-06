@@ -75,8 +75,9 @@ describe("descriptors", () => {
     const threshold = await descriptor(THRESHOLD);
     expect(entryIdOf(threshold, [])).toBe("threshold");
     expect(entryIdOf(threshold, ["threshold"])).toBe("threshold-2");
+    const foreground = { labels: [{ id: "foreground" }] };
     const tasks = [
-      { id: "mask", type: "ygg.segmentation.labelmap@1" },
+      { id: "mask", type: "ygg.segmentation.labelmap@1", config: foreground },
       { id: "grade", type: "ygg.classification.single@1" },
     ];
     const entry = newEntry(threshold, "threshold", tasks);
@@ -99,8 +100,22 @@ describe("descriptors", () => {
       { code: "invalid-binding", output: "mask", task: "grade" },
     ]);
     // Two labelmap tasks: the output is left for the admin to bind.
-    const two = [...tasks, { id: "organs", type: "ygg.segmentation.labelmap@1" }];
+    const two = [
+      ...tasks,
+      { id: "organs", type: "ygg.segmentation.labelmap@1", config: foreground },
+    ];
     expect(newEntry(threshold, "t", two).outputs).toBeUndefined();
+    // A task without the labels the output writes does not fit it, and binding it is refused
+    // (registration.py): the processor's results would be.
+    const unlabeled = [...tasks, { id: "organs", type: "ygg.segmentation.labelmap@1" }];
+    expect(newEntry(threshold, "t", unlabeled).outputs).toEqual([{ output: "mask", task: "mask" }]);
+    expect(
+      entryProblems(
+        threshold,
+        { ...entry, outputs: [{ output: "mask", task: "organs" }] },
+        unlabeled,
+      ),
+    ).toEqual([{ code: "missing-labels", output: "mask", task: "organs", labels: ["foreground"] }]);
   });
 
   it("binds a stacked processor's inputs to tasks, as the server checks them (1.34.0)", async () => {

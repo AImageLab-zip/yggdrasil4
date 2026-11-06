@@ -28,7 +28,7 @@ import { useMemo, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { registry } from "../plugins.ts";
-import { processorsQuery } from "../processors/api.ts";
+import { descriptorOf, processorsQuery } from "../processors/api.ts";
 import { DescriptorDetails, DetailsDisclosure } from "../processors/CatalogDetails.tsx";
 import { type OfferedProcessor, offeredProcessorsQuery } from "../processors/catalog.ts";
 import {
@@ -36,12 +36,13 @@ import {
   entryIdOf,
   inputBindable,
   isProblem,
+  missingLabels,
   newEntry,
   type ParsedDescriptor,
   parseDescriptor,
   requiredInputs,
 } from "../processors/descriptor.ts";
-import { keepDescriptor } from "../processors/keptDescriptors.ts";
+import { keepDescriptor, keptDescriptorsQuery } from "../processors/keptDescriptors.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { inputProblemText } from "../processors/RegisterDialog.tsx";
@@ -151,6 +152,16 @@ const entryTitle = defineMessage<{ id: string }>({
   defaultMessage: "Processor {id}",
 });
 
+const missingLabelsMessage = defineMessage<{ output: string; task: string; labels: string }>({
+  id: "wizard.processors.missingLabels",
+  defaultMessage:
+    "Output {output} writes labels that task {task} lacks, so the processor's results would be refused: {labels}.",
+});
+const addLabelsMessage = defineMessage<{ count: number }>({
+  id: "wizard.processors.addLabels",
+  defaultMessage: "Add {count, plural, one {the label} other {the # labels}} to the task",
+});
+
 const seriesOutputMessage = defineMessage<{ output: string; plugin: string }>({
   id: "wizard.processors.seriesOutput",
   defaultMessage: "Output {output}: new {plugin} series in",
@@ -195,6 +206,21 @@ function outputTask(
   };
 }
 
+/** Adds `labels` to a labelmap task's labels, each named by its ID (as `outputTask`). */
+function addLabels(task: DraftTask, labels: readonly string[]) {
+  task.config ??= {};
+  const config = task.config;
+  const current = Array.isArray(config.labels) ? config.labels : [];
+  config.labels = [
+    ...current,
+    ...labels.map((label, i) => ({
+      id: label,
+      name: label,
+      color: LABEL_PALETTE[(current.length + i) % LABEL_PALETTE.length],
+    })),
+  ];
+}
+
 function EntryCard({
   wizard,
   entry,
@@ -202,6 +228,7 @@ function EntryCard({
   count,
   edit,
   draft,
+  descriptor,
 }: {
   wizard: WizardState;
   entry: DraftProcessor;
@@ -209,6 +236,8 @@ function EntryCard({
   count: number;
   edit: (change: (draft: Draft) => void) => void;
   draft: Draft;
+  /** The entry's descriptor, when this device knows it (registered, or chosen here). */
+  descriptor: ProcessorDescriptor | undefined;
 }) {
   const intl = useIntl();
   const text = useText();
@@ -327,31 +356,56 @@ function EntryCard({
                 </Select>
               );
             }
-            const type = draft.tasks.find((t) => t.id === binding.task)?.type;
+            const task = draft.tasks.find((t) => t.id === binding.task);
+            const type = task?.type;
             const candidates = type ? draft.tasks.filter((t) => t.type === type) : draft.tasks;
+            const output = descriptor?.outputs.find((o) => o.id === binding.output);
+            const lacking = output && task ? missingLabels(output, task) : [];
             return (
-              <Select
-                key={binding.output}
-                // An interactive processor's output is a tool of the task it is bound to.
-                label={intl.formatMessage(
-                  entry.trigger === "interactive" ? toolMessage : outputMessage,
-                  { output: binding.output, type: type ?? "?" },
+              <div key={binding.output} className="flex flex-col gap-2">
+                <Select
+                  // An interactive processor's output is a tool of the task it is bound to.
+                  label={intl.formatMessage(
+                    entry.trigger === "interactive" ? toolMessage : outputMessage,
+                    { output: binding.output, type: type ?? "?" },
+                  )}
+                  value={binding.task}
+                  onChange={(key) =>
+                    at((e) => {
+                      const target = e.outputs?.[o];
+                      if (target && key !== null) target.task = String(key);
+                    })
+                  }
+                  data-guide="wizard-processor-output"
+                >
+                  {candidates.map((task) => (
+                    <SelectItem key={task.id} id={task.id}>
+                      {`${text(task.name)} (${task.id})`}
+                    </SelectItem>
+                  ))}
+                </Select>
+                {output && task && lacking.length > 0 && (
+                  <Notice tone="warn" guide="wizard-processor-missing-labels">
+                    {intl.formatMessage(missingLabelsMessage, {
+                      output: binding.output,
+                      task: task.id,
+                      labels: intl.formatList(lacking),
+                    })}{" "}
+                    <Button
+                      onPress={() =>
+                        edit((d) => {
+                          const target = d.tasks.find((t) => t.id === task.id);
+                          if (target) addLabels(target, missingLabels(output, target));
+                        })
+                      }
+                      data-guide="wizard-processor-add-labels"
+                    >
+                      <Plus aria-hidden />
+                      {intl.formatMessage(addLabelsMessage, { count: lacking.length })}
+                    </Button>
+                  </Notice>
                 )}
-                value={binding.task}
-                onChange={(key) =>
-                  at((e) => {
-                    const target = e.outputs?.[o];
-                    if (target && key !== null) target.task = String(key);
-                  })
-                }
-                data-guide="wizard-processor-output"
-              >
-                {candidates.map((task) => (
-                  <SelectItem key={task.id} id={task.id}>
-                    {`${text(task.name)} (${task.id})`}
-                  </SelectItem>
-                ))}
-              </Select>
+              </div>
             );
           })}
         </fieldset>
@@ -463,7 +517,21 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
     [wizard.base],
   );
   // Keeps the registrations fresh for the panel below.
-  useQuery({ ...processorsQuery(wizard.project.id), enabled: wizard.published });
+  const registered = useQuery({
+    ...processorsQuery(wizard.project.id),
+    enabled: wizard.published,
+  });
+  const kept = useQuery(keptDescriptorsQuery(wizard.project.id));
+  // Each entry's descriptor, to check the labels its outputs write: the file chosen on this
+  // device, else the active registration's.
+  const descriptors = useMemo(() => {
+    const known = new Map<string, ProcessorDescriptor>();
+    for (const processor of registered.data ?? []) {
+      if (processor.status === "active") known.set(processor.processor, descriptorOf(processor));
+    }
+    for (const file of [...(kept.data ?? [])].reverse()) known.set(file.entry, file.descriptor);
+    return known;
+  }, [registered.data, kept.data]);
 
   const add = async (files: FileList | null) => {
     const file = files?.[0];
@@ -571,6 +639,7 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
                   count={entries.length}
                   edit={edit}
                   draft={draft}
+                  descriptor={descriptors.get(entry.id)}
                 />
               ))}
             </ul>

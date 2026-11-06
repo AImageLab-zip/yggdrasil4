@@ -25,6 +25,7 @@ from test_annotations import TASKS, Lab, lab, manifest_text  # noqa: F401
 from test_data import data  # noqa: F401
 from test_manifests import publication
 from test_processors import (  # noqa: F401
+    FOREGROUND,
     THRESHOLD,
     VERSION,
     Bench,
@@ -715,9 +716,10 @@ async def test_reruns_supersede_proposals(bench: Bench) -> None:  # noqa: F811
 
 
 async def test_auto_accept(bench: Bench) -> None:  # noqa: F811
-    tasks = [{**task, "autoAccept": True} if task["id"] == "mask" else task for task in TASKS]
     document = json.loads(processors_manifest(VERSION + 1))
-    document["tasks"] = json.loads(manifest_text(VERSION + 1, tasks))["tasks"]
+    document["tasks"] = [
+        {**task, "autoAccept": True} if task["id"] == "mask" else task for task in document["tasks"]
+    ]
     text = json.dumps(document)
     published = await bench.admin.post(
         f"{bench.url}/manifests", json=publication(bench.ring.setup, text)
@@ -823,7 +825,13 @@ async def test_masks_of_video_frames(bench: Bench) -> None:  # noqa: F811
     as a member's does, and frames are required on such tasks and refused elsewhere."""
     document = json.loads(processors_manifest(VERSION + 1))
     document["modalities"] = [*document["modalities"], VIDEO]
-    document["tasks"] = [*document["tasks"], {**FRAMES, "readers": 1}]
+    # The frames task has the label the descriptor's output writes.
+    frames = {
+        **FRAMES,
+        "readers": 1,
+        "config": {"labels": [*FRAMES["config"]["labels"], FOREGROUND]},
+    }
+    document["tasks"] = [*document["tasks"], frames]
     document["processors"] = [
         *document["processors"],
         {

@@ -182,9 +182,10 @@ def manifest_entry(document: Any, entry_id: str) -> dict[str, Any] | None:
 def _check_entry(document: Any, body: RegistrationRequest) -> None:
     """The manifest enables the processor with the same access, a trigger the descriptor
     supports, and bindings from the descriptor's annotation outputs to tasks of the same type
-    and from its series outputs (contracts 1.28.0) to modality entries of the plugin they
-    produce, which accept the formats both list; its input bindings (contracts 1.34.0) bind
-    the descriptor's input IDs, each once, to tasks of their types."""
+    that have every label the output declares, and from its series outputs (contracts 1.28.0)
+    to modality entries of the plugin they produce, which accept the formats both list; its
+    input bindings (contracts 1.34.0) bind the descriptor's input IDs, each once, to tasks of
+    their types."""
     entry = manifest_entry(document, body.processor)
     if entry is None:
         raise ProblemError(
@@ -203,6 +204,10 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
         )
     outputs = {output["id"]: output for output in descriptor["outputs"]}
     types = {task["id"]: task["type"] for task in document.get("tasks", [])}
+    labels = {
+        task["id"]: {label.get("id") for label in task.get("config", {}).get("labels", [])}
+        for task in document.get("tasks", [])
+    }
     modalities = {m["id"]: m for m in document.get("modalities", [])}
     for binding in entry.get("outputs", []):
         output = outputs.get(binding["output"])
@@ -235,6 +240,19 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
                 "invalid-binding",
                 f"The manifest binds output {binding['output']!r} to task {binding['task']!r}: "
                 "the descriptor must define that output with the task's type.",
+            )
+        # The task has every label the output declares it writes: the processor's results
+        # name them, and a task without them refuses each result after the work is done.
+        lacking = [
+            label for label in output.get("labels", []) if label not in labels[binding["task"]]
+        ]
+        if lacking:
+            raise ProblemError(
+                422,
+                "missing-labels",
+                f"Output {binding['output']!r} writes labels that task {binding['task']!r} "
+                f"lacks: {', '.join(lacking)}. Add them to the task, or bind the output to a "
+                "task that has them.",
             )
     # Input bindings (contracts 1.34.0): each names an input ID of the descriptor, once, and a
     # task of that input's type.
