@@ -10,7 +10,7 @@ import {
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { dicomVolume, indexToWorld, type Vec3, worldToIndex } from "../src/geometry.ts";
-import { readVolumeFile, type VolumeData, VolumeFileError } from "../src/volumeFile.ts";
+import { readVolumeFile, type VolumeData, VolumeFileError, voxelRange } from "../src/volumeFile.ts";
 
 /** The phantom's markers in LPS: right is −x, anterior −y, superior +z. */
 const MARKERS: [string, Vec3, number][] = [
@@ -202,6 +202,65 @@ describe("readVolumeFile: NIfTI (volume-v1 §4)", () => {
     await expect(
       readVolumeFile(orientationPhantom("sform-las").subarray(0, 1000), "nifti"),
     ).rejects.toBeInstanceOf(VolumeFileError);
+  });
+});
+
+/** A 3×2×2 int16 NIfTI-1 file without a transform (pixdim spacing), of either byte order. */
+function tinyNifti(values: readonly number[], little: boolean): Uint8Array<ArrayBuffer> {
+  const file = new Uint8Array(352 + 2 * values.length);
+  const view = new DataView(file.buffer);
+  view.setInt32(0, 348, little);
+  for (const [i, n] of [3, 3, 2, 2, 1, 1, 1, 1].entries()) view.setInt16(40 + 2 * i, n, little);
+  view.setInt16(70, 4, little); // int16
+  view.setInt16(72, 16, little);
+  for (let i = 0; i < 8; i++) view.setFloat32(76 + 4 * i, 1, little);
+  view.setFloat32(108, 352, little);
+  file.set([0x6e, 0x2b, 0x31, 0], 344); // "n+1"
+  for (const [i, value] of values.entries()) view.setInt16(352 + 2 * i, value, little);
+  return file;
+}
+
+describe("readVolumeFile: gzipped NIfTI", () => {
+  const values = [-1000, 0, 1, 2, 3, 400, -5, 6, 7, 8, 9, 32767];
+
+  it("inflates the voxels into a buffer of their own, in either byte order", async () => {
+    for (const little of [true, false]) {
+      const volume = await readVolumeFile(gzipSync(tinyNifti(values, little)), "nifti");
+      expect(volume.scalars).toBeInstanceOf(Int16Array);
+      expect([...volume.scalars]).toEqual(values);
+      // What the worker transfers to the page is the voxels alone, not the file around them.
+      expect(volume.scalars.byteOffset).toBe(0);
+      expect(volume.scalars.buffer.byteLength).toBe(2 * values.length);
+      expect(volume).toEqual(await readVolumeFile(tinyNifti(values, little), "nifti"));
+    }
+  });
+
+  it("scales a gzipped file's voxels as float32", async () => {
+    const file = tinyNifti(values, true);
+    new DataView(file.buffer).setFloat32(112, 0.5, true);
+    const volume = await readVolumeFile(gzipSync(file), "nifti");
+    expect(volume.scalars).toBeInstanceOf(Float32Array);
+    expect([...volume.scalars]).toEqual(values.map((value) => value * 0.5));
+  });
+
+  it("refuses a gzip stream that ends before the voxels do", async () => {
+    const file = tinyNifti(values, true).subarray(0, 352 + 10);
+    await expect(readVolumeFile(gzipSync(file), "nifti")).rejects.toMatchObject({
+      code: "format",
+    });
+  });
+});
+
+describe("voxelRange", () => {
+  it("is the smallest and largest value, NaNs ignored", () => {
+    expect(voxelRange(Int16Array.from([3, -7, 12, 0])).range).toEqual([-7, 12]);
+    expect(voxelRange(Float32Array.from([Number.NaN, 2.5, -1, Number.NaN])).range).toEqual([
+      -1, 2.5,
+    ]);
+    expect(voxelRange(new Uint8Array()).range).toEqual([
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]);
   });
 });
 

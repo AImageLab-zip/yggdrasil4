@@ -9,6 +9,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
+  openPanel,
   operatorSql,
   signInWithOtp,
   uniqueEmail,
@@ -78,8 +79,7 @@ test.beforeAll(async () => {
 async function opinions(page: Page, patient: string): Promise<void> {
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
-  await expect(page.locator('[data-guide="task-grade"]')).toBeVisible({ timeout: 30_000 });
-  await page.locator('[data-guide="task-mode"]').getByText("Opinions", { exact: true }).click();
+  await openPanel(page, "opinions");
   await expect(page.locator('[data-guide="review-item"]')).toHaveCount(1, { timeout: 30_000 });
 }
 

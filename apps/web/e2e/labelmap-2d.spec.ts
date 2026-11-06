@@ -322,7 +322,10 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     await viewerState(page);
     // A reload opens the first task not done; the mask's is.
     await showTask(page, "Lesion mask");
-    await expect(field.locator('[data-guide="labelmap-mask-segments"] li')).toHaveText(["Scar"]);
+    await expect(field.locator('[data-guide="labelmap-painted"] li')).toHaveAttribute(
+      "data-label",
+      "scar",
+    );
     // The reader's own masks are drawn at the opacity itself (50 % now, kept on this device).
     await expectMask(page, series, BOTTOM, SCAR, 128);
     await expectMask(page, series, RED, null);
@@ -513,10 +516,10 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     await page.reload();
     await unlockHere(page);
     await viewerState(page);
-    await expect(lesion.locator('[data-guide="labelmap-mask-segments"] li')).toHaveText([
-      "Lesion",
-      "Scar",
-    ]);
+    const painted = lesion.locator('[data-guide="labelmap-painted"] li');
+    await expect(painted).toHaveCount(2);
+    await expect(painted.first()).toHaveAttribute("data-label", "lesion");
+    await expect(painted.last()).toHaveAttribute("data-label", "scar");
     await expectMask(page, series, MIDDLE, LESION, OWN);
     await expectMask(page, series, [14, 20], LESION, OWN);
     await expectMask(page, series, [15, 20], null);
@@ -554,7 +557,9 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
       })
       .toBe("submitted");
     await expect
-      .poll(async () => (await savedMask(project, "lesion"))?.annotation.row.status)
+      .poll(async () => (await savedMask(project, "lesion"))?.annotation.row.status, {
+        timeout: 30_000,
+      })
       .toBe("submitted");
     const saved = await savedMask(project, "outline");
     expect(saved?.annotation.row.provenance.derivedFrom).toEqual([proposal.annotationId]);

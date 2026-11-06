@@ -1,8 +1,10 @@
 /**
  * The volume viewer (spec §5, §12): a series as one volume (`specs/geometry/volume-v1.md`), shown
- * in the `mpr` layout as axial, sagittal and coronal views with synchronized crosshairs and
- * window/level, or in the `plane` layout as one view whose plane can change (hanging protocol
- * cells). Patient-orientation letters, a millimetre scale bar, window presets, nearest-neighbour
+ * in the `mpr` layout as axial, sagittal and coronal views with synchronized window/level and
+ * crosshairs (drawn while they are the tool), in `mpr-3d` with a volume rendering beside them, in
+ * `3d` as the rendering alone, or in the `plane` layout as one view whose plane can change
+ * (hanging protocol cells). Patient-orientation letters, a millimetre scale bar, window presets
+ * (CT's for values in Hounsfield units), Ctrl+wheel zoom, nearest-neighbour
  * sampling once voxels are big, and linked navigation with the other cells of a protocol. A DICOM
  * series that is not one regular volume is shown as a stack instead. A series that holds several
  * volumes (echoes, phases, diffusion directions, a 4D NIfTI file's; volume-v1.md §7) shows one at
@@ -28,15 +30,7 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import {
-  IconButton,
-  Menu,
-  MenuItem,
-  MenuTrigger,
-  Spinner,
-  ToggleButton,
-  Tooltip,
-} from "@yggdrasil/ui";
+import { IconButton, Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolButton,
   ToolbarGroup,
@@ -56,7 +50,6 @@ import {
   Crosshair,
   Hand,
   RotateCcw,
-  SunMedium,
   ZoomIn,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -74,6 +67,7 @@ import { AssistOverlay } from "./AssistOverlay.tsx";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import {
   add,
+  cross,
   dicomVolume,
   dot,
   indexToWorld,
@@ -103,6 +97,14 @@ import {
 } from "./stack.ts";
 import { exposeVolume } from "./testHooks.ts";
 import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
+import {
+  appliedPreset,
+  IMAGE_WINDOW,
+  presetName,
+  type ShownWindow,
+  WindowPresetButtons,
+} from "./WindowPresets.tsx";
+import { useCtrlWheel } from "./wheel.ts";
 
 const messages = defineMessages({
   group: { id: "volumeViewer.group", defaultMessage: "Volume viewer" },
@@ -112,10 +114,9 @@ const messages = defineMessages({
   windowLevel: { id: "volumeViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "volumeViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "volumeViewer.zoom", defaultMessage: "Zoom" },
+  zoomNote: { id: "volumeViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
   planes: { id: "volumeViewer.planes", defaultMessage: "Plane" },
   rendering: { id: "volumeViewer.rendering", defaultMessage: "3D" },
-  window: { id: "volumeViewer.window", defaultMessage: "Window presets" },
-  imageWindow: { id: "volumeViewer.imageWindow", defaultMessage: "Image default" },
   reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "volumeViewer.previous", defaultMessage: "Previous slice" },
   next: { id: "volumeViewer.next", defaultMessage: "Next slice" },
@@ -203,13 +204,6 @@ const planeNames = defineMessages({
   coronal: { id: "volumeViewer.plane.coronal", defaultMessage: "Coronal" },
 });
 
-const presetNames = defineMessages({
-  "soft-tissue": { id: "volumeViewer.preset.softTissue", defaultMessage: "Soft tissue" },
-  lung: { id: "volumeViewer.preset.lung", defaultMessage: "Lung" },
-  bone: { id: "volumeViewer.preset.bone", defaultMessage: "Bone" },
-  brain: { id: "volumeViewer.preset.brain", defaultMessage: "Brain" },
-});
-
 const position = defineMessage<{ index: number; count: number }>({
   id: "volumeViewer.position",
   defaultMessage: "Slice {index} of {count}",
@@ -257,15 +251,15 @@ interface Overlay {
 
 type Status =
   | { kind: "loading" }
-  | { kind: "ready"; modality?: string }
+  | { kind: "ready"; modality?: string; hounsfield: boolean }
   | { kind: "error"; message: "failed" | "unsupported" | "sheared" };
 
 /** One viewer's Cornerstone state, while it is open. */
 interface Session {
   readonly volume: Volume;
-  /** By key: the three planes (`mpr`), or `plane` (`plane`). */
+  /** By key: the three planes (`mpr`, `mpr-3d`), `plane` (`plane`), or none (`3d`). */
   readonly viewports: ReadonlyMap<string, VolumeViewport>;
-  /** The volume rendering of `mpr-3d`. */
+  /** The volume rendering of `mpr-3d` and `3d`. */
   readonly rendering?: Types.IVolumeViewport;
   readonly toolGroupId: string;
   /** The viewport the keyboard scrolls: the last one pointed at. */
@@ -464,6 +458,27 @@ function sliceThrough(viewport: VolumeViewport, point: WorldPoint): void {
   viewport.render();
 }
 
+/** The point where the planes of three views meet (the crosshairs' centre, drawn or not). */
+function planesMeet(viewports: Iterable<VolumeViewport>): Vec3 | undefined {
+  const planes: { normal: Vec3; offset: number }[] = [];
+  for (const viewport of viewports) {
+    const { focalPoint, viewPlaneNormal } = viewport.getCamera();
+    if (!focalPoint || !viewPlaneNormal) return undefined;
+    const normal = viewPlaneNormal as Vec3;
+    planes.push({ normal, offset: dot(focalPoint as Vec3, normal) });
+  }
+  const [a, b, c] = planes;
+  if (!a || !b || !c || planes.length !== 3) return undefined;
+  const bc = cross(b.normal, c.normal);
+  const det = dot(a.normal, bc);
+  if (Math.abs(det) < 1e-6) return undefined;
+  const sum = add(
+    add(scaled(bc, a.offset), scaled(cross(c.normal, a.normal), b.offset)),
+    scaled(cross(a.normal, b.normal), c.offset),
+  );
+  return scaled(sum, 1 / det);
+}
+
 /** Whether a viewport shows the slices of a geometry's acquisition (its normal along k). */
 function acquisitionView(viewport: VolumeViewport, geometry: VolumeGeometry): boolean {
   const normal = viewport.getCamera().viewPlaneNormal;
@@ -515,16 +530,28 @@ function VolumeViews({
   const intl = useIntl();
   const { active, link } = useViewerCell();
   const { stack: undo } = useUndo();
-  const mpr = layout !== "plane";
-  /** `mpr-3d`: the three planes and a volume rendering. */
-  const threeD = layout === "mpr-3d";
-  const keys: readonly string[] = mpr ? PLANES : ["plane"];
+  /** `mpr` and `mpr-3d`: the three planes, with crosshairs. */
+  const mpr = layout === "mpr" || layout === "mpr-3d";
+  /** `mpr-3d` and `3d`: a volume rendering, beside the three planes or alone. */
+  const threeD = layout === "mpr-3d" || layout === "3d";
+  const keys: readonly string[] = mpr ? PLANES : layout === "plane" ? ["plane"] : [];
+  /** Views of slices, which the navigation and window tools act on (all but `3d`). */
+  const slices = keys.length > 0;
+  const root = useRef<HTMLDivElement>(null);
+  useCtrlWheel(root);
   const elements = useRef(new Map<string, HTMLDivElement>());
   const renderingElement = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [overlays, setOverlays] = useState<Readonly<Record<string, Overlay>>>({});
   const [tool, setTool] = useState<Tool>(mpr ? "crosshairs" : "window-level");
+  /** The tool as of the last render, for the views of another volume of the series. */
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  /** A task's tool (the brush, a shape tool) holds the primary button. */
+  const { annotationTool } = useShell();
+  const armed = useRef(false);
+  armed.current = annotationTool !== null;
   const [plane, setPlane] = useState<Plane>("axial");
   const [loadFailed, setLoadFailed] = useState(false);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
@@ -621,7 +648,8 @@ function VolumeViews({
       );
       if (closed) return;
       if (rendering) {
-        rendering.setProperties({ preset: volume.modality === "CT" ? "CT-Bone" : "MR-Default" });
+        // Cornerstone's presets are transfer functions of the values: CT's are in Hounsfield units.
+        rendering.setProperties({ preset: volume.hounsfield ? "CT-Bone" : "MR-Default" });
         const renderingTools = ToolGroupManager.createToolGroup(renderingToolsId);
         if (!renderingTools) throw new Error(`tool group ${renderingToolsId} exists`);
         for (const name of ["TrackballRotate", "Pan", "Zoom"]) renderingTools.addTool(name);
@@ -634,7 +662,11 @@ function VolumeViews({
           bindings: [{ mouseButton: MouseBindings.Auxiliary }],
         });
         renderingTools.setToolActive("Zoom", {
-          bindings: [{ mouseButton: MouseBindings.Secondary }, { numTouchPoints: 2 }],
+          bindings: [
+            { mouseButton: MouseBindings.Secondary },
+            { numTouchPoints: 2 },
+            { mouseButton: MouseBindings.Wheel, modifierKey: ToolsEnums.KeyboardBindings.Ctrl },
+          ],
         });
         listen(rendering.element, "contextmenu", (event) => event.preventDefault());
       }
@@ -671,13 +703,22 @@ function VolumeViews({
       for (const name of ["WindowLevel", "Pan", "Zoom", "StackScroll"]) toolGroup.addTool(name);
       for (const viewportId of viewportIds.values()) toolGroup.addViewport(viewportId, engine.id);
       const { MouseBindings } = ToolsEnums;
-      toolGroup.setToolActive(TOOL_NAMES[mpr ? "crosshairs" : "window-level"], {
-        bindings: [{ mouseButton: MouseBindings.Primary }],
-      });
+      // The crosshairs are drawn only while they are the tool and no task's tool is armed (see
+      // `crosshairsDrawn`); otherwise they stay disabled, as added.
+      if (toolRef.current !== "crosshairs" || !armed.current) {
+        toolGroup.setToolActive(TOOL_NAMES[toolRef.current], {
+          bindings: [{ mouseButton: MouseBindings.Primary }],
+        });
+      }
       toolGroup.setToolActive("Pan", { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
       // Two fingers pinch to zoom and move to pan (Cornerstone's Zoom tool pans with them).
+      // Ctrl+wheel zooms whatever tool holds the primary button; the plain wheel scrolls.
       toolGroup.setToolActive("Zoom", {
-        bindings: [{ mouseButton: MouseBindings.Secondary }, { numTouchPoints: 2 }],
+        bindings: [
+          { mouseButton: MouseBindings.Secondary },
+          { numTouchPoints: 2 },
+          { mouseButton: MouseBindings.Wheel, modifierKey: ToolsEnums.KeyboardBindings.Ctrl },
+        ],
       });
       toolGroup.setToolActive("StackScroll", { bindings: [{ mouseButton: MouseBindings.Wheel }] });
       if (viewports.size > 1) {
@@ -775,24 +816,28 @@ function VolumeViews({
         listen(element, Enums.Events.CAMERA_MODIFIED, () => {
           update(key);
           publish(viewport);
-          if (following || mpr || !joined) return;
+          if (following || !joined) return;
           const slice = sliceOf(viewport);
           if (Math.abs(slice - (slices.get(key) ?? slice)) > 1e-3) {
-            const { focalPoint } = viewport.getCamera();
-            const fraction = stackFraction(viewport.getSliceIndex(), viewport.getNumberOfSlices());
-            if (focalPoint) joined.navigate(focalPoint, fraction);
+            if (mpr) {
+              // The three planes publish where they meet: the crosshairs' centre, whether they
+              // are drawn or not (they are only while they are the tool).
+              const point = planesMeet(viewports.values());
+              if (point) joined.navigate([...point] as WorldPoint);
+            } else {
+              const { focalPoint } = viewport.getCamera();
+              const fraction = stackFraction(
+                viewport.getSliceIndex(),
+                viewport.getNumberOfSlices(),
+              );
+              if (focalPoint) joined.navigate(focalPoint, fraction);
+            }
           }
           slices.set(key, slice);
         });
         listen(element, Enums.Events.VOI_MODIFIED, () => update(key));
         slices.set(key, sliceOf(viewport));
       }
-      listen(eventTarget, ToolsEnums.Events.CROSSHAIR_TOOL_CENTER_CHANGED, ((
-        event: CustomEvent<{ toolGroupId: string; toolCenter: Types.Point3 }>,
-      ) => {
-        if (event.detail.toolGroupId !== toolGroupId || following || !joined) return;
-        joined.navigate(event.detail.toolCenter);
-      }) as EventListener);
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
         const imageId = String(event.detail?.imageId ?? "");
         if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) setLoadFailed(true);
@@ -802,10 +847,10 @@ function VolumeViews({
       rendering?.render();
       for (const key of viewports.keys()) update(key);
       for (const viewport of viewports.values()) publish(viewport);
-      setStatus({ kind: "ready", modality: volume.modality });
+      setStatus({ kind: "ready", modality: volume.modality, hounsfield: volume.hounsfield });
       // Annotations lie on the series' geometry: volume 0's when it holds several (§7).
       const geometry = canonical === undefined ? volume.geometry : canonical;
-      const shown = { modality: volume.modality, volumeId: volume.volumeId };
+      const shown = { hounsfield: volume.hounsfield, volumeId: volume.volumeId };
       setShapeViews(
         new Map(
           [...viewports].map(([key, viewport]): [string, ShapeView] => [
@@ -822,7 +867,7 @@ function VolumeViews({
               volume: () => geometry,
               // Probes and ROI statistics read the volume shown, every smallest spacing.
               values: () => ({
-                unit: shown.modality === "CT" ? "HU" : "1",
+                unit: shown.hounsfield ? "HU" : "1",
                 world: {
                   at: (world: Vec3) => sampleVolume(shown.volumeId, world),
                   step: Math.min(...(geometry?.spacing ?? [1])),
@@ -923,26 +968,53 @@ function VolumeViews({
   }, [ready, requested, order]);
 
   // Choosing one of the viewer's tools puts down the task's tool that held the primary button.
-  const { annotationTool } = useShell();
   const selectTool = (next: Tool) => {
     annotationTool?.disarm();
     const current = session.current;
     const toolGroup = current ? ToolGroupManager.getToolGroup(current.toolGroupId) : undefined;
     if (!toolGroup) return;
     const primary = { mouseButton: ToolsEnums.MouseBindings.Primary };
-    // Only the primary button changes hands: pan and zoom keep their own buttons. Crosshairs stay
-    // drawn, but only move with their own tool.
-    if (tool === "crosshairs") toolGroup.setToolEnabled(TOOL_NAMES.crosshairs);
+    // Only the primary button changes hands: pan and zoom keep their own buttons. The crosshairs
+    // are drawn only while they are the tool: put down, they go (and come back where the planes
+    // meet, so no view moves).
+    if (tool === "crosshairs") toolGroup.setToolDisabled(TOOL_NAMES.crosshairs);
     else toolGroup.setToolPassive(TOOL_NAMES[tool], { removeAllBindings: [primary] });
     toolGroup.setToolActive(TOOL_NAMES[next], { bindings: [primary] });
     setTool(next);
   };
 
-  /** Applies a view change to every viewport and records it on the undo stack. */
+  // While a task's tool holds the primary button (the brush, a shape tool), the crosshairs are
+  // not drawn either; put down, they come back if they are the tool. A brush stroke still moves
+  // the other planes through it (`followStroke`), without them.
+  const crosshairsDrawn = ready && mpr && tool === "crosshairs" && annotationTool === null;
+  useEffect(() => {
+    const current = session.current;
+    const toolGroup = current ? ToolGroupManager.getToolGroup(current.toolGroupId) : undefined;
+    const name = TOOL_NAMES.crosshairs;
+    if (!toolGroup?.hasTool(name)) return;
+    // A tool added and never set has no mode: it is not drawn.
+    const mode = toolGroup.getToolOptions(name)?.mode;
+    const drawn = mode !== undefined && mode !== ToolsEnums.ToolModes.Disabled;
+    if (crosshairsDrawn && !drawn) {
+      toolGroup.setToolActive(name, {
+        bindings: [{ mouseButton: ToolsEnums.MouseBindings.Primary }],
+      });
+    } else if (!crosshairsDrawn && drawn) {
+      toolGroup.setToolDisabled(name);
+    }
+  }, [crosshairsDrawn]);
+
+  /**
+   * Applies a view change to every viewport (and `toRendering` to the volume rendering) and
+   * records it on the undo stack.
+   */
   const change = (
     label: string,
     apply: (viewport: VolumeViewport) => void,
-    { camera = false } = {},
+    {
+      camera = false,
+      toRendering,
+    }: { camera?: boolean; toRendering?: (rendering: Types.IVolumeViewport) => void } = {},
   ) => {
     const current = session.current;
     if (!current) return;
@@ -972,16 +1044,20 @@ function VolumeViews({
       apply(viewport);
       viewport.render();
     }
+    if (rendering && toRendering) {
+      toRendering(rendering);
+      rendering.render();
+    }
     const after = capture();
     undo.push({ label, undo: () => restore(before), redo: () => restore(after) });
   };
 
+  /** The preset last chosen, with the window it set: selected while the views keep it. */
+  const [chosen, setChosen] = useState<{ id: string; window: ShownWindow } | null>(null);
   const applyPreset = (preset: WindowPreset | null) => {
-    const name = preset
-      ? intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])
-      : intl.formatMessage(messages.imageWindow);
+    const id = preset?.id ?? IMAGE_WINDOW;
     const range = session.current?.volume.range;
-    change(intl.formatMessage(windowChange, { preset: name }), (viewport) => {
+    change(intl.formatMessage(windowChange, { preset: presetName(intl, id) }), (viewport) => {
       if (preset) {
         viewport.setProperties({
           voiRange: utilities.windowLevel.toLowHighRange(preset.width, preset.center),
@@ -989,22 +1065,32 @@ function VolumeViews({
       } else if (range) viewport.setProperties({ voiRange: range });
       else viewport.resetProperties();
     });
+    const voi = session.current?.viewports.values().next().value?.getProperties()?.voiRange;
+    const window = voi && utilities.windowLevel.toWindowLevel(voi.lower, voi.upper);
+    setChosen(
+      window
+        ? {
+            id,
+            window: {
+              width: Math.round(window.windowWidth),
+              center: Math.round(window.windowCenter),
+            },
+          }
+        : null,
+    );
   };
 
   const resetView = () =>
     change(
       intl.formatMessage(messages.reset),
       (viewport) => {
-        if (viewport === firstViewport()) session.current?.rendering?.resetCamera();
         viewport.resetCamera();
         const range = session.current?.volume.range;
         if (range) viewport.setProperties({ voiRange: range });
         else viewport.resetProperties();
       },
-      { camera: true },
+      { camera: true, toRendering: (rendering) => rendering.resetCamera() },
     );
-
-  const firstViewport = () => session.current?.viewports.values().next().value;
 
   /** A stroke in view `painted`: the other planes move through it, so they show it. */
   const followStroke = (centre: Vec3, painted: string) => {
@@ -1036,6 +1122,9 @@ function VolumeViews({
   const group = intl.formatMessage(messages.group);
   const shortcut = (id: string, keys: string, label: string, run: () => void) =>
     controls ? { id: `volume.${id}`, keys, label, group, run } : null;
+  /** A shortcut of the views of slices, which `3d` has none of. */
+  const sliceShortcut = (id: string, keys: string, label: string, run: () => void) =>
+    slices ? shortcut(id, keys, label, run) : null;
   useShortcut(
     mpr
       ? shortcut("crosshairs", "x", intl.formatMessage(messages.crosshairs), () =>
@@ -1044,45 +1133,49 @@ function VolumeViews({
       : null,
   );
   useShortcut(
-    shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
+    sliceShortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
       selectTool("window-level"),
     ),
   );
-  useShortcut(shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")));
-  useShortcut(shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom")));
+  useShortcut(sliceShortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")));
+  useShortcut(
+    sliceShortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom")),
+  );
   useShortcut(shortcut("reset", "r", intl.formatMessage(messages.reset), resetView));
   // While the selected shape is on screen with no tool armed, the arrow keys move it.
   useShortcut(
     editingShape
       ? null
-      : shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1)),
+      : sliceShortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1)),
   );
   useShortcut(
     editingShape
       ? null
-      : shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)),
+      : sliceShortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)),
   );
   useShortcut(
     mpr
       ? null
-      : shortcut("axial", "a", intl.formatMessage(planeNames.axial), () => showPlane("axial")),
+      : sliceShortcut("axial", "a", intl.formatMessage(planeNames.axial), () => showPlane("axial")),
   );
   useShortcut(
     mpr
       ? null
-      : shortcut("sagittal", "s", intl.formatMessage(planeNames.sagittal), () =>
+      : sliceShortcut("sagittal", "s", intl.formatMessage(planeNames.sagittal), () =>
           showPlane("sagittal"),
         ),
   );
   useShortcut(
     mpr
       ? null
-      : shortcut("coronal", "c", intl.formatMessage(planeNames.coronal), () =>
+      : sliceShortcut("coronal", "c", intl.formatMessage(planeNames.coronal), () =>
           showPlane("coronal"),
         ),
   );
 
-  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  // CT window presets are in Hounsfield units: they apply to a volume whose values are.
+  const presets = windowPresets(status.kind === "ready" && status.hounsfield ? "CT" : undefined);
+  const shownWindow = overlays[keys[0] ?? ""]?.voi;
   const tools: [Tool, typeof Contrast, keyof typeof messages, string][] = [
     ...(mpr
       ? [
@@ -1101,6 +1194,7 @@ function VolumeViews({
 
   return (
     <div
+      ref={root}
       className={
         mpr
           ? "absolute inset-0 grid grid-cols-2 grid-rows-2 gap-px bg-bark-900"
@@ -1113,7 +1207,7 @@ function VolumeViews({
       data-volume={volumeIndex}
     >
       {selector}
-      {controls && (
+      {controls && slices && (
         <ToolbarGroup
           label={intl.formatMessage(messages.tools)}
           section="navigate"
@@ -1139,6 +1233,7 @@ function VolumeViews({
                 icon={Icon}
                 label={intl.formatMessage(messages[label])}
                 keys={key}
+                {...(id === "zoom" && { note: intl.formatMessage(messages.zoomNote) })}
                 data-guide={`volume-tool-${id}`}
               />
             ))}
@@ -1171,28 +1266,14 @@ function VolumeViews({
           section="view"
           data-guide="volume-image"
         >
-          <MenuTrigger>
-            <Tooltip content={intl.formatMessage(messages.window)} placement="bottom" delay={300}>
-              <RACButton
-                aria-label={intl.formatMessage(messages.window)}
-                className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
-                data-guide="volume-window"
-              >
-                <SunMedium aria-hidden className="size-[1.125rem]" />
-              </RACButton>
-            </Tooltip>
-            <Menu
-              aria-label={intl.formatMessage(messages.window)}
-              onAction={(key) => applyPreset(presets.find(({ id }) => id === key) ?? null)}
-            >
-              <MenuItem id="image">{intl.formatMessage(messages.imageWindow)}</MenuItem>
-              {presets.map((preset) => (
-                <MenuItem key={preset.id} id={preset.id}>
-                  {intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])}
-                </MenuItem>
-              ))}
-            </Menu>
-          </MenuTrigger>
+          {slices && (
+            <WindowPresetButtons
+              presets={presets}
+              selected={appliedPreset(presets, shownWindow, chosen)}
+              onApply={applyPreset}
+              guide="volume"
+            />
+          )}
           <IconButton
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}

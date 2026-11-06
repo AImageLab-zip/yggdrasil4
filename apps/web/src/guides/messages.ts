@@ -1114,7 +1114,7 @@ const generated = defineMessages({
   "guide.task.brushOptions": {
     id: "guide.task.brushOptions",
     defaultMessage:
-      "The threshold brush and region grow paint only between From value and To value. Grow in 3D spreads the region through the slices, within the brush diameter; otherwise it stays on the slice you press. While other views follow each stroke, they move to it, so it shows in every plane.",
+      "The threshold brush and region grow paint only between From value and To value. Grow in 3D spreads the region through the slices, within the brush diameter; otherwise it stays on the slice you press. Each stroke moves the other views to it, so it shows in every plane.",
   },
   "guide.task.interpolate": {
     id: "guide.task.interpolate",
@@ -1206,12 +1206,12 @@ const generated = defineMessages({
   "guide.workspace.annotate": {
     id: "guide.workspace.annotate",
     defaultMessage:
-      "Annotate (Shift+A) to answer: the worklist and side panels hide, the task tools join the toolbar, and a video holds its frame. Answers save as you work.",
+      "Annotate (Shift+A) to answer: the task panel takes the worklist's place, the task's tools join the toolbar, and a video holds its frame. Answers save as you work.",
   },
   "guide.workspace.exitAnnotate": {
     id: "guide.workspace.exitAnnotate",
     defaultMessage:
-      "{submits, select, yes {Exit (Esc) leaves annotation mode and submits your answers on screen.} other {Exit (Esc) leaves annotation mode. Your answers are already saved.}}",
+      "{submits, select, yes {View (Esc) leaves annotation mode and submits your answers on screen.} other {View (Esc) leaves annotation mode. Your answers are already saved.}}",
   },
   "guide.workspace.sync": {
     id: "guide.workspace.sync",
@@ -1221,7 +1221,7 @@ const generated = defineMessages({
   "guide.workspace.switcher": {
     id: "guide.workspace.switcher",
     defaultMessage:
-      "One task at a time: pick it here. At the foot of the panel, Next task moves to the next one, and after the last one Next item opens the next item; the bar beside it shows how many of this item's tasks are done. The tools of a task are in the toolbar above the image, its settings here.",
+      "One task at a time: pick it here. At the foot of the panel, Next task moves to the next one, and after the last one Next item opens the next item; the bar beside it shows how many of this item's tasks are done. The tools of the task shown are in the toolbar above the image, its settings here. A segmentation is done once each of its required labels is painted; Clear the mask, or a label's eraser, starts over.",
   },
   "guide.workspace.next": {
     id: "guide.workspace.next",
@@ -1231,6 +1231,16 @@ const generated = defineMessages({
     id: "guide.workspace.review",
     defaultMessage:
       "Opinions shows the submitted answers of every reader and the corrections. Each answer is signed by its author; one whose signature does not verify is marked Author not verified and left out of consensus and exports.",
+  },
+  "guide.workspace.rail": {
+    id: "guide.workspace.rail",
+    defaultMessage:
+      "The side bar opens a panel beside the images: what is open, the answers, the opinions, the guidelines and the history. Press an icon again to close it.",
+  },
+  "guide.workspace.guidelines": {
+    id: "guide.workspace.guidelines",
+    defaultMessage:
+      "Guidelines shows the written guidance of the tasks on screen, the current one first, with each label's examples.",
   },
   "guide.workspace.history": {
     id: "guide.workspace.history",

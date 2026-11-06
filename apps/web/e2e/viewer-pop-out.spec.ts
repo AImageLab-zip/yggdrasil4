@@ -276,9 +276,9 @@ test("the picture pops out like a video's picture-in-picture, renders there and 
   await expect.poll(seen).toBeLessThan(8);
 
   const pip = await popOutViewer(page);
-  // The viewer and the tools moved; the page keeps its task panel and worklist.
+  // The viewer and the tools moved; the page keeps its side bar and worklist.
   await expect(page.locator("canvas.cornerstone-canvas")).toHaveCount(0);
-  await expect(page.locator('[data-guide="workspace-task-panel"]')).toBeVisible();
+  await expect(page.locator('[data-guide="rail"]')).toBeVisible();
   await expect(page.locator('[data-guide="workspace-worklist"]')).toBeVisible();
   await expect(pip.locator('[data-guide="viewer-toolbar"]')).toBeVisible();
   await expectNoViolations(page);

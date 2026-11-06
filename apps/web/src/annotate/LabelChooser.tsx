@@ -2,8 +2,9 @@
  * How a reader arms a label of a labelmap or shape task (spec §12). Up to `BUTTON_LABELS` labels
  * are buttons, the number keys picking them. More would be a wall of buttons, so they are one
  * picker, which shows the armed label: a list, and above `MANY_LABELS` (an anatomy of 77
- * structures) a box that finds one by typing. The number keys pick the first ten labels of a list;
- * of a longer one, the labels used last on this page.
+ * structures) a box that finds one by typing; above the picker, the current label is a card of
+ * its own. The number keys pick the first ten labels of a list; of a longer one, the labels used
+ * last on this page. The label used last stays the task's current one from item to item.
  */
 import { ComboBox, Kbd, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -36,6 +37,11 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+
+/** The label of `taskId` armed last on this page, if any: the one a tool's key arms. */
+export function lastLabel(taskId: string): string | undefined {
+  return recentByTask.get(taskId)?.[0];
+}
 
 /** Records that `labelId` of `taskId` was armed: it becomes the first recent label. */
 export function rememberLabel(taskId: string, labelId: string) {
@@ -146,32 +152,66 @@ export function LabelChooser<L extends ChooserLabel>({
   };
   // Give the workspace its keys back once a label is picked: the number keys, the brush's, Esc.
   const blur = giveKeysBack;
+  // With no tool armed, the label used last: the one a tool's key arms.
+  const shownId = armed ?? lastLabel(taskId) ?? null;
+  const shownLabel = labels.find((item) => item.id === shownId);
+  const shownIndex = shownLabel ? quick.indexOf(shownLabel) : -1;
+  // A picker's current label, large: what a stroke paints.
+  const card = (
+    <div
+      className="flex min-h-10 items-center gap-2.5 rounded-control border border-line px-2.5 py-1.5 data-[armed]:border-ash-600"
+      data-armed={armed !== null || undefined}
+      data-guide={`${guide}-current`}
+    >
+      {shownLabel ? (
+        <>
+          <span
+            aria-hidden
+            className="size-5 shrink-0 rounded-full border border-line-strong"
+            style={{ backgroundColor: shownLabel.color }}
+          />
+          <span className="min-w-0 flex-1 truncate text-base font-semibold">
+            {name(shownLabel)}
+          </span>
+          {active && shownIndex >= 0 && digit(shownIndex) && (
+            <Kbd aria-hidden>{digit(shownIndex)}</Kbd>
+          )}
+        </>
+      ) : (
+        <span className="text-sm text-fg-muted">{intl.formatMessage(messages.pick)}</span>
+      )}
+    </div>
+  );
   if (labels.length > MANY_LABELS) {
-    const armedLabel = labels.find((item) => item.id === armed);
     return (
-      <ComboBox
-        className="min-w-0 flex-1"
-        label={label}
-        placeholder={armedLabel ? name(armedLabel) : intl.formatMessage(messages.findPlaceholder)}
-        description={description}
-        errorMessage={errorMessage}
-        isRequired={isRequired}
-        emptyText={intl.formatMessage(messages.none)}
-        items={found}
-        inputValue={query}
-        onInputChange={setQuery}
-        selectedKey={null}
-        onSelectionChange={(id) => {
-          if (id === null) return;
-          arm(String(id));
-          setQuery("");
-          blur();
-        }}
-        isDisabled={isDisabled}
-        data-guide={`${guide}-label-find`}
-      >
-        {(item: L) => option(item)}
-      </ComboBox>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {card}
+        <ComboBox
+          className="min-w-0 flex-1"
+          label={label}
+          // A click lists the labels: typing narrows them.
+          menuTrigger="focus"
+          placeholder={intl.formatMessage(messages.findPlaceholder)}
+          description={description}
+          errorMessage={errorMessage}
+          isRequired={isRequired}
+          emptyText={intl.formatMessage(messages.none)}
+          items={found}
+          inputValue={query}
+          onInputChange={setQuery}
+          selectedKey={null}
+          onSelectionChange={(id) => {
+            if (id === null) return;
+            arm(String(id));
+            setQuery("");
+            blur();
+          }}
+          isDisabled={isDisabled}
+          data-guide={`${guide}-label-find`}
+        >
+          {(item: L) => option(item)}
+        </ComboBox>
+      </div>
     );
   }
   if (labels.length > BUTTON_LABELS) {
@@ -182,7 +222,7 @@ export function LabelChooser<L extends ChooserLabel>({
         description={description}
         errorMessage={errorMessage}
         isRequired={isRequired}
-        selectedKey={armed}
+        selectedKey={shownId}
         placeholder={intl.formatMessage(messages.pick)}
         onSelectionChange={(id) => {
           if (id === null) return;

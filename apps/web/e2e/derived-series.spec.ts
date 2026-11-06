@@ -109,7 +109,8 @@ async function expectRoomInTopBar(page: Page, phone = false) {
   expect(room).toEqual({
     truncated: false,
     patient: true,
-    derived: !phone,
+    // The top bar has room for it at every width since it lost the patient count.
+    derived: true,
     project: expect.any(Number),
   });
   expect(room.project).toBeGreaterThanOrEqual(24);

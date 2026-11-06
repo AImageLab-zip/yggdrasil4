@@ -6,7 +6,7 @@
 import type { ModalityPlugin, ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
-import { Box, Grid2x2, Layers, type LucideIcon, Square } from "lucide-react";
+import { Box, Grid2x2, Layers, LayoutPanelLeft, type LucideIcon, Square } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
@@ -23,12 +23,14 @@ const messages = defineMessages({
 const layoutNames = defineMessages({
   mpr: { id: "viewerShell.layout.mpr", defaultMessage: "Three planes" },
   "mpr-3d": { id: "viewerShell.layout.mpr3d", defaultMessage: "Three planes and 3D" },
+  "3d": { id: "viewerShell.layout.rendering", defaultMessage: "3D" },
   plane: { id: "viewerShell.layout.plane", defaultMessage: "One plane" },
   stack: { id: "viewerShell.layout.stack", defaultMessage: "Image by image" },
 });
 const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
-  mpr: Grid2x2,
-  "mpr-3d": Box,
+  mpr: LayoutPanelLeft,
+  "mpr-3d": Grid2x2,
+  "3d": Box,
   plane: Square,
   stack: Layers,
 };
@@ -68,7 +70,7 @@ export function ToolbarGroup({
       data-guide={guide}
       className="flex flex-col items-center border-s border-line px-2"
     >
-      <div className="flex items-center gap-0.5">{children}</div>
+      <div className="flex h-9 items-center gap-0.5">{children}</div>
       {!focusMode && (
         <span
           aria-hidden

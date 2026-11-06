@@ -21,7 +21,11 @@ vi.mock("../crypto/keys.ts", () => ({
     ) => {
       const plain: number[] = [];
       for (let at = 0; at < sealed.length; at += CHUNK + TAG) {
-        plain.push(...sealed.subarray(at, Math.min(at + CHUNK, sealed.length - TAG)));
+        const end = Math.min(at + CHUNK, sealed.length - TAG);
+        if (!sealed.subarray(end, end + TAG).every((byte) => byte === TAG_BYTE)) {
+          throw new Error("a chunk failed its tag");
+        }
+        plain.push(...sealed.subarray(at, end));
       }
       return new Uint8Array(plain);
     },
@@ -34,12 +38,14 @@ const { AssetIntegrityError, AssetLoader } = await import("./assets.ts");
 const CHUNK = 65536;
 const TAG = 16;
 const HEADER = 37;
+/** The stand-in's tag bytes: the stand-in worker refuses others, as the real one a forged chunk. */
+const TAG_BYTE = 0xee;
 
 /** A container of `plaintext` in this test's stand-in format: a header, then chunks + tags. */
 function container(plaintext: Uint8Array): Uint8Array<ArrayBuffer> {
   const parts: number[] = Array.from({ length: HEADER }, (_, i) => i);
   for (let at = 0; at === 0 || at < plaintext.length; at += CHUNK) {
-    parts.push(...plaintext.subarray(at, at + CHUNK), ...new Uint8Array(TAG).fill(0xee));
+    parts.push(...plaintext.subarray(at, at + CHUNK), ...new Uint8Array(TAG).fill(TAG_BYTE));
   }
   return new Uint8Array(parts);
 }
@@ -124,5 +130,34 @@ describe("AssetLoader whole-asset reads", () => {
     await expect(loader.read(row)).rejects.toBeInstanceOf(AssetIntegrityError);
     // Nothing of it was cached: the next whole read checks again.
     await expect(loader.read(row)).rejects.toBeInstanceOf(AssetIntegrityError);
+  });
+
+  it("checks a container read in several runs, decrypting them as they arrive", async () => {
+    const large = Uint8Array.from({ length: 5 * CHUNK + 123 }, (_, i) => (i * 13) % 253);
+    const stored = container(large);
+    const requests = serve(stored);
+    const loader = new AssetLoader("project", { runChunks: 2 });
+
+    expect(await loader.read(rowFor(stored))).toEqual(large);
+    expect(requests).toHaveLength(4); // The header and three runs of at most two chunks.
+  });
+
+  it("reports a digest mismatch before a chunk's failed tag, and returns nothing", async () => {
+    const recorded = container(plaintext);
+    const stored = recorded.slice();
+    stored[HEADER + CHUNK] = (stored[HEADER + CHUNK] ?? 0) ^ 1; // A tag byte storage altered.
+    serve(stored);
+    const loader = new AssetLoader("project", { runChunks: 1 });
+
+    await expect(loader.read(rowFor(recorded))).rejects.toBeInstanceOf(AssetIntegrityError);
+  });
+
+  it("returns nothing when the digest matches but a chunk fails its tag", async () => {
+    const stored = container(plaintext);
+    stored[HEADER + CHUNK] = (stored[HEADER + CHUNK] ?? 0) ^ 1;
+    serve(stored);
+    const loader = new AssetLoader("project", { runChunks: 1 });
+
+    await expect(loader.read(rowFor(stored))).rejects.toThrow("a chunk failed its tag");
   });
 });

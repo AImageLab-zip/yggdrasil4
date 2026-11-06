@@ -10,7 +10,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  expectSynced,
+  showTask,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { axialThroughCentre, openSeries, type Point3, uploadPhantom } from "./phantom.ts";
 import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, volumeHook } from "./viewer.ts";
 
@@ -128,6 +134,7 @@ test("relabel a box, cut a hole in a polygon, move shapes by two clicks and by a
   const viewer = page.locator('[data-guide="workspace-viewer"]');
 
   // A box (two clicks), then its label changed from its row in the panel.
+  await showTask(page, "Extent");
   await viewer.hover();
   await page.keyboard.press("o");
   await click(page, [-40, -30, 0]);
@@ -184,6 +191,8 @@ test("relabel a box, cut a hole in a polygon, move shapes by two clicks and by a
     .toEqual(before.map(() => [1, 10]));
 
   // A polygon, then a hole cut into it with the hole tool and the polygon gestures.
+  await showTask(page, "Outline");
+  await viewer.hover();
   await page.keyboard.press("g");
   for (const vertex of [
     [-50, 10, 0],
@@ -275,7 +284,8 @@ test("keyboard only: draw a point and a box, move one, pick a handle and relabel
   test.setTimeout(150_000);
   await open(page);
   await expect(section(page)).toBeVisible({ timeout: 30_000 });
-  // From here on, the keyboard alone. Clear the focus the crosshair click left.
+  // The landmark's task shown; from here on, the keyboard alone. Clear the focus the click left.
+  await showTask(page, "Landmark");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const before = {
     point: (await shapesOf(page, "landmark")).shapes.length,
@@ -307,7 +317,10 @@ test("keyboard only: draw a point and a box, move one, pick a handle and relabel
     })
     .toEqual([-2, -10]);
 
-  // O arms the box tool; Enter places a box at the centre, then a picked corner moves alone.
+  // On the box's task, O arms the box tool; Enter places a box at the centre, then a picked
+  // corner moves alone.
+  await showTask(page, "Extent");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("o");
   await page.keyboard.press("Enter");
   await expect

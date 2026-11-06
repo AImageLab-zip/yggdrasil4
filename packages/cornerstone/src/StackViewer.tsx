@@ -20,7 +20,7 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Menu, MenuItem, MenuTrigger, Spinner, Tooltip } from "@yggdrasil/ui";
+import { IconButton, Spinner } from "@yggdrasil/ui";
 import {
   annotationFrames,
   type PictureTransform,
@@ -33,9 +33,9 @@ import {
   useVideoLayer,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
-import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-react";
+import { Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
+import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { Calibration } from "./Calibration.tsx";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
@@ -74,6 +74,14 @@ import { exposeViewer } from "./testHooks.ts";
 import { displayMap, fittedCamera, isIdentity } from "./transform.ts";
 import { VideoBar } from "./VideoBar.tsx";
 import { decoderConfig, VideoError } from "./video.ts";
+import {
+  appliedPreset,
+  IMAGE_WINDOW,
+  presetName,
+  type ShownWindow,
+  WindowPresetButtons,
+} from "./WindowPresets.tsx";
+import { useCtrlWheel } from "./wheel.ts";
 
 const messages = defineMessages({
   group: { id: "stackViewer.group", defaultMessage: "Image viewer" },
@@ -82,9 +90,8 @@ const messages = defineMessages({
   windowLevel: { id: "stackViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "stackViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "stackViewer.zoom", defaultMessage: "Zoom" },
+  zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
   magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
-  window: { id: "stackViewer.window", defaultMessage: "Window presets" },
-  imageWindow: { id: "stackViewer.imageWindow", defaultMessage: "Image default" },
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
@@ -104,13 +111,6 @@ const messages = defineMessages({
 const codecMessage = defineMessage<{ codec: string }>({
   id: "stackViewer.codec",
   defaultMessage: "This browser cannot decode this video's codec ({codec}).",
-});
-
-const presetNames = defineMessages({
-  "soft-tissue": { id: "stackViewer.preset.softTissue", defaultMessage: "Soft tissue" },
-  lung: { id: "stackViewer.preset.lung", defaultMessage: "Lung" },
-  bone: { id: "stackViewer.preset.bone", defaultMessage: "Bone" },
-  brain: { id: "stackViewer.preset.brain", defaultMessage: "Brain" },
 });
 
 const unsupported = defineMessage<{ format: string }>({
@@ -183,6 +183,8 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const { stack: undo } = useUndo();
   const { active, link } = useViewerCell();
   const element = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useCtrlWheel(root);
   const viewportRef = useRef<StackViewport | null>(null);
   const toolGroupRef = useRef<string | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
@@ -326,8 +328,13 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       });
       toolGroup.setToolActive("Pan", { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
       // Two fingers pinch to zoom and move to pan (Cornerstone's Zoom tool pans with them).
+      // Ctrl+wheel zooms whatever tool holds the primary button; the plain wheel scrolls.
       toolGroup.setToolActive("Zoom", {
-        bindings: [{ mouseButton: MouseBindings.Secondary }, { numTouchPoints: 2 }],
+        bindings: [
+          { mouseButton: MouseBindings.Secondary },
+          { numTouchPoints: 2 },
+          { mouseButton: MouseBindings.Wheel, modifierKey: ToolsEnums.KeyboardBindings.Ctrl },
+        ],
       });
       toolGroup.setToolActive("StackScroll", { bindings: [{ mouseButton: MouseBindings.Wheel }] });
 
@@ -345,7 +352,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         const frame = image?.frame ? image.frame - 1 : 0;
         const orientation = orientations.get(assetId) ?? 1;
         const transform = transformOf(assetId, frame);
-        if (!customRef.current && isIdentity(transform)) {
+        // A quarter turn (EXIF 5 to 8) swaps the picture's width and height: Cornerstone fits the
+        // picture before it turns it, so a wide viewer would show it overflowing; the viewer fits
+        // the turned picture itself.
+        if (!customRef.current && isIdentity(transform) && orientation <= 4) {
           if (orientation === presented) return;
           presented = orientation;
           viewport.setViewPresentation(exifPresentation(orientation));
@@ -758,16 +768,29 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     undo.push({ label, undo: () => restore(before), redo: () => restore(after) });
   };
 
+  /** The preset last chosen, with the window it set: selected while the image keeps it. */
+  const [chosen, setChosen] = useState<{ id: string; window: ShownWindow } | null>(null);
   const applyPreset = (preset: WindowPreset | null) => {
-    const name = preset
-      ? intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])
-      : intl.formatMessage(messages.imageWindow);
-    change(intl.formatMessage(windowChange, { preset: name }), (viewport) => {
+    const id = preset?.id ?? IMAGE_WINDOW;
+    change(intl.formatMessage(windowChange, { preset: presetName(intl, id) }), (viewport) => {
       if (preset) {
         const voiRange = utilities.windowLevel.toLowHighRange(preset.width, preset.center);
         viewport.setProperties({ voiRange });
       } else viewport.resetProperties();
     });
+    const range = viewportRef.current?.getProperties().voiRange;
+    const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
+    setChosen(
+      window
+        ? {
+            id,
+            window: {
+              width: Math.round(window.windowWidth),
+              center: Math.round(window.windowCenter),
+            },
+          }
+        : null,
+    );
   };
 
   const resetView = () =>
@@ -857,7 +880,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   ];
 
   return (
-    <div className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
+    <div ref={root} className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
       {controls && (
         <ToolbarGroup
           label={intl.formatMessage(messages.tools)}
@@ -884,6 +907,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
                 icon={Icon}
                 label={intl.formatMessage(messages[label])}
                 keys={key}
+                {...(id === "zoom" && { note: intl.formatMessage(messages.zoomNote) })}
                 data-guide={`stack-tool-${id}`}
               />
             ))}
@@ -896,28 +920,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           section="view"
           data-guide="stack-image"
         >
-          <MenuTrigger>
-            <Tooltip content={intl.formatMessage(messages.window)} placement="bottom" delay={300}>
-              <RACButton
-                aria-label={intl.formatMessage(messages.window)}
-                className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
-                data-guide="stack-window"
-              >
-                <SunMedium aria-hidden className="size-[1.125rem]" />
-              </RACButton>
-            </Tooltip>
-            <Menu
-              aria-label={intl.formatMessage(messages.window)}
-              onAction={(key) => applyPreset(presets.find(({ id }) => id === key) ?? null)}
-            >
-              <MenuItem id="image">{intl.formatMessage(messages.imageWindow)}</MenuItem>
-              {presets.map((preset) => (
-                <MenuItem key={preset.id} id={preset.id}>
-                  {intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])}
-                </MenuItem>
-              ))}
-            </Menu>
-          </MenuTrigger>
+          <WindowPresetButtons
+            presets={presets}
+            selected={appliedPreset(presets, overlay.voi, chosen)}
+            onApply={applyPreset}
+            guide="stack"
+          />
           <IconButton
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}

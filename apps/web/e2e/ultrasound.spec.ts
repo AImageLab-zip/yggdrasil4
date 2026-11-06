@@ -142,6 +142,7 @@ async function line(page: Page) {
 
 /** Draws a line of task `depth` by two clicks, 20 pixels across inside the scan region. */
 async function drawLine(page: Page, id: string): Promise<void> {
+  await showTask(page, "Depth");
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("d");
   await click(page, id, [10, 20]);
@@ -299,6 +300,8 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
       .poll(async () => (await line(page)).measurements)
       .toEqual({ scale: "region", length: { value: 10, unit: "mm" } });
     expect((await line(page)).selector.frame).toBe(5);
+    // Selected in the viewer, the line shows its length in the panel.
+    await click(page, series.cine, [20, 20]);
     await expect(
       page.locator('[data-guide="task-depth"] [data-guide="shape-measurement"]'),
     ).toHaveText("10 mm");

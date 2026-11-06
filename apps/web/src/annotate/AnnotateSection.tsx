@@ -18,9 +18,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
-import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import type { AssetParent } from "../upload/sealing.ts";
 import { itemStagesQuery, type OpenedAnnotation } from "./api.ts";
+import { maskComplete, masksComplete, shapesDone } from "./completion.ts";
 import { DictationPanel } from "./DictationPanel.tsx";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
@@ -180,8 +180,6 @@ export interface AnnotateSectionProps {
   labelmaps: WorkspaceLabelmaps;
   /** The patient's annotations, opened (processor proposals, readers' annotations to correct). */
   annotations: readonly OpenedAnnotation[];
-  /** The manifest's guideline per task ID (`guides.tasks`), shown with the task's label cards. */
-  guidelines?: Readonly<Record<string, Text | undefined>>;
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
   /** The reader's shapes and saved masks on the section's target. */
@@ -246,7 +244,6 @@ export function AnnotateSection({
   toolKeys,
   labelmaps,
   annotations,
-  guidelines,
   children,
   parents = [],
   regionTasks = () => [],
@@ -416,9 +413,9 @@ export function AnnotateSection({
   /**
    * Auto submission (spec §6): which of the section's slots hold a complete answer. A form task's
    * answer is complete when it is given and valid (no problem: required, bounds, the type's
-   * rules); a shape, a mask (saved: its body names the mask) or a video frame's mask once it
-   * exists; a region answer when given and valid. Tasks hidden by show-if are never complete, so
-   * their answers stay drafts.
+   * rules); a shape or a video frame's mask once it exists; a mask once saved with each label its
+   * task needs painted (`maskComplete`: erasing one makes it a draft again); a region answer when
+   * given and valid. Tasks hidden by show-if are never complete, so their answers stay drafts.
    */
   const auto = submission === "auto";
   const ready = new Set<string>();
@@ -427,8 +424,11 @@ export function AnnotateSection({
       const task = field as Task;
       const form = !isShape(task) && !isFramed(task) && !labelmaps.tasks.has(task.id);
       if (form && problem) continue;
+      const mask = isFramed(task) ? undefined : labelmaps.tasks.get(task.id);
       for (const [key, state] of slotsOfTask(task)) {
-        if (state.value !== undefined) ready.add(key);
+        if (state.value === undefined) continue;
+        if (mask && !maskComplete(mask, state.value)) continue;
+        ready.add(key);
       }
     }
     for (const parent of parents) {
@@ -465,18 +465,24 @@ export function AnnotateSection({
       // A failed submission stays a draft; the slot says why, and the next save tries again.
     });
   }, [promoteKey]);
-  // The switcher's view of the section: its visible tasks, drawn or answered, and which are done.
+  // The switcher's view of the section: its visible tasks, drawn or answered, and which are done
+  // (a geometry task once each label has a shape, masks once they hold each label needed).
   const statuses = answerable.map(({ field, problem, required }): TaskStatus => {
     const task = field as Task;
-    const drawing = isShape(task) || labelmaps.tasks.has(task.id);
-    const key = keyOf(section, task);
-    const held = drawing && !isFramed(task) && store.state(key)?.dirty === true;
+    const shape = shapes.tasks.get(task.id);
+    const mask = labelmaps.tasks.get(task.id);
+    const valuesOf = (own: readonly (readonly [string, SlotState])[]) =>
+      own.map(([, state]) => state.value);
     return {
-      key,
+      key: keyOf(section, task),
       task,
-      drawing,
+      drawing: shape !== undefined || mask !== undefined,
       required,
-      done: held || (values[task.id] !== undefined && (drawing || !problem)),
+      done: shape
+        ? shapesDone(shape, valuesOf(shapesOf(task)))
+        : mask
+          ? masksComplete(mask, valuesOf(slotsOfTask(task)))
+          : values[task.id] !== undefined && !problem,
     };
   });
   const statusKey = statuses
@@ -621,13 +627,6 @@ export function AnnotateSection({
             parent={recordParent}
           />
         )}
-        <GuidelineCards
-          task={task}
-          registry={registry}
-          guideline={guidelines?.[task.id]}
-          text={shown}
-          projectId={projectId}
-        />
         <Proposals
           task={task}
           proposals={processorProposals(annotations, task.id, targetId)}
@@ -772,13 +771,6 @@ export function AnnotateSection({
                     text={(name) => (typeof name === "string" ? name : "…")}
                   />
                 )}
-                <GuidelineCards
-                  task={task}
-                  registry={registry}
-                  guideline={guidelines?.[task.id]}
-                  text={shown}
-                  projectId={projectId}
-                />
                 <Proposals
                   task={task}
                   proposals={processorProposals(annotations, task.id, section.target.id)}
@@ -897,13 +889,6 @@ export function AnnotateSection({
                   kind="labelmap"
                   canWrite={canWrite}
                   text={(name) => (typeof name === "string" ? name : "…")}
-                />
-                <GuidelineCards
-                  task={task}
-                  registry={registry}
-                  guideline={guidelines?.[task.id]}
-                  text={shown}
-                  projectId={projectId}
                 />
                 {regionBlock(regionOfTask(task))}
               </div>

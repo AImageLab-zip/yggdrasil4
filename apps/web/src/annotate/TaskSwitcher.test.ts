@@ -1,7 +1,14 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { Task } from "@yggdrasil/specs";
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { IntlProvider } from "react-intl";
+import { afterEach, describe, expect, it } from "vitest";
+import { messages } from "../i18n/index.ts";
 import type { TaskStatus } from "./AnnotateSection.tsx";
-import { taskPages } from "./TaskSwitcher.tsx";
+import { type TaskPage, TaskSwitcher, taskPages } from "./TaskSwitcher.tsx";
+
+afterEach(cleanup);
 
 const status = (
   key: string,
@@ -62,5 +69,33 @@ describe("the task switcher's pages", () => {
     expect(pages.map(({ name }) => name)).toEqual(["Questions · patient", "Questions · series"]);
     // With nothing required, a page is done once any of its tasks is.
     expect(pages.every(({ done }) => !done)).toBe(true);
+  });
+});
+
+describe("the task switcher's list", () => {
+  const page = (id: string, done: boolean): TaskPage => ({
+    id,
+    kind: id,
+    keys: [id],
+    name: id,
+    required: false,
+    done,
+  });
+
+  it("marks done pages with one tick, the selected one included", async () => {
+    const pages = [page("mask", true), page("outline", false)];
+    render(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages },
+        createElement(TaskSwitcher, { pages, current: pages[0] as TaskPage, onChange: () => {} }),
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Task 1 of 2/ }));
+    const ticks = (name: string) =>
+      screen.getByRole("option", { name }).querySelectorAll("svg").length;
+    // The selected page shows its done tick only, not the list's selection tick as well.
+    expect(ticks("mask")).toBe(1);
+    expect(ticks("outline")).toBe(0);
   });
 });

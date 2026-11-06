@@ -57,6 +57,7 @@ export {
 export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, CROWDED_QUERY, useMediaQuery } from "./media.ts";
 export { canPopOut, closePopOut, usePopOutWindow } from "./popout.tsx";
+export { ModeSwitch, type RailItem, RailPanel, type RailProps } from "./rail.tsx";
 export {
   type DrawingTool,
   geometryOf,
@@ -100,7 +101,13 @@ export {
   type ViewerSlotProps,
   viewerLayouts,
 } from "./slots.tsx";
-export { ToolButton, type ToolButtonProps, ToolTip } from "./ToolButton.tsx";
+export {
+  ToolAction,
+  type ToolActionProps,
+  ToolButton,
+  type ToolButtonProps,
+  ToolTip,
+} from "./ToolButton.tsx";
 export {
   type PhaseAxis,
   type PhaseMark,

@@ -63,7 +63,7 @@ Catalog plugins can add modalities and formats of their own: see [Writing a moda
 | Modality | Layouts | Viewer |
 | --- | --- | --- |
 | 2D images | `single` | Image stack |
-| Volumes | `mpr`, `plane`, `mpr-3d`, `stack` | MPR (three planes), one plane, MPR with 3D, or slice stack; brain MRI studies can open as four linked planes (T1, T1c, T2, FLAIR) |
+| Volumes | `mpr`, `plane`, `mpr-3d`, `3d`, `stack` | MPR (three planes), one plane, MPR with 3D, 3D alone, or slice stack; brain MRI studies can open as four linked planes (T1, T1c, T2, FLAIR) |
 | Ultrasound | `cine` | Frame-by-frame player on the image stack |
 | Video | `player` | Frame-by-frame player on the image stack |
 | Whole-slide image | `slide` | Tiled slide viewer |

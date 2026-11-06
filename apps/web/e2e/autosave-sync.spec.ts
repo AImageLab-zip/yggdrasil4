@@ -6,7 +6,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { draftTime, enter, type Place, reopen, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { annotate, expectSynced, syncCloud } from "./helpers.ts";
+import { annotate, expectSynced, showAnswers, syncCloud } from "./helpers.ts";
 
 const manifest = (version: number, tasks: readonly string[]) =>
   JSON.stringify({
@@ -57,6 +57,7 @@ const place = (patient: string): Place => ({
   path: `/projects/${project.id}/workspace?item=${patients.get(patient)}`,
   // Outside annotation mode the note is text: its task's card is there.
   ready: async (page) => {
+    await showAnswers(page);
     await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
   },
 });
@@ -111,7 +112,7 @@ test("drafts written while the server is unreachable in two items reach it witho
   await field(page, "note", "Note").fill("first, unsaved");
   await draftTime(page);
   // The worklist is outside annotation mode.
-  await page.locator('[data-guide="exit-annotate"]').click();
+  await page.locator('[data-guide="view-mode"]').click();
   await worklistRow(page, "SYNC-2").click();
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SYNC-2");
   await annotate(page);

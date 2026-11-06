@@ -10,26 +10,30 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { EmptyState, ProgressBar, Spinner } from "@yggdrasil/ui";
+import { EmptyState, Spinner } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
+  COMPACT_QUERY,
   CROWDED_QUERY,
   closePopOut,
   type HangingSeries,
   HangingView,
   LabelmapLayerContext,
+  ModeSwitch,
+  type RailItem,
   type SequenceName,
   ShapeLayerContext,
   SignalLayerContext,
   TimelineLayerContext,
   UndoStack,
   useMediaQuery,
+  useShell,
   type VideoLayer,
   VideoLayerContext,
   ViewerSlot,
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BookOpen, History, Info, ListChecks, MessagesSquare } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import {
@@ -63,7 +67,8 @@ import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { useWorkspaceSignals } from "../annotate/signals.ts";
 import { DraftSync } from "../annotate/sync.ts";
-import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
+import { hasGuidelines } from "../annotate/TaskGuidelines.tsx";
+import { type PanelMode, seesOpinions, TaskPanel } from "../annotate/TaskPanel.tsx";
 import {
   hasAssetTasks,
   type OpenItem,
@@ -97,7 +102,7 @@ import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
-import { type Located, locate, progress } from "../workspace/worklist.ts";
+import { type Located, locate } from "../workspace/worklist.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/workspace");
 
@@ -109,7 +114,6 @@ const messages = defineMessages({
   },
   back: { id: "workspace.back", defaultMessage: "Projects" },
   decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting the project index…" },
-  progress: { id: "workspace.progress", defaultMessage: "Patients complete" },
   selectSeries: {
     id: "workspace.selectSeries",
     defaultMessage: "Select a study or a series in the worklist.",
@@ -131,9 +135,13 @@ const messages = defineMessages({
   },
 });
 
-const progressValue = defineMessage<{ done: number; total: number }>({
-  id: "workspace.progressValue",
-  defaultMessage: "{done} of {total}",
+/** The side bar's items (spec §12). */
+const railMessages = defineMessages({
+  info: { id: "workspace.rail.info", defaultMessage: "Open item" },
+  answers: { id: "workspace.rail.answers", defaultMessage: "Answers" },
+  opinions: { id: "workspace.rail.opinions", defaultMessage: "Opinions" },
+  guidelines: { id: "workspace.rail.guidelines", defaultMessage: "Guidelines" },
+  history: { id: "workspace.rail.history", defaultMessage: "History" },
 });
 const imagesMessage = defineMessage<{ count: number }>({
   id: "workspace.images",
@@ -402,6 +410,8 @@ function SeriesViewer({
 /** What is open, above the tasks. */
 function ItemSummary({ located }: { located: Located }) {
   const intl = useIntl();
+  // On a desktop the side bar's panel names it.
+  const { compact } = useShell();
   const { patient, study, series } = located;
   if (!patient) {
     return (
@@ -420,7 +430,7 @@ function ItemSummary({ located }: { located: Located }) {
     const { label, timepoint, date } = study.meta;
     rows.push([
       intl.formatMessage(messages.study),
-      [label ?? timepoint, date].filter(Boolean).join(" · "),
+      [label ?? timepoint, date].filter(Boolean).join(" · ") || "—",
     ]);
   }
   if (series) {
@@ -436,9 +446,11 @@ function ItemSummary({ located }: { located: Located }) {
   }
   return (
     <section className="flex flex-col gap-2" data-guide="item-summary">
-      <h2 className="text-sm font-semibold">
-        <FormattedMessage {...messages.item} />
-      </h2>
+      {compact && (
+        <h2 className="text-sm font-semibold">
+          <FormattedMessage {...messages.item} />
+        </h2>
+      )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         {rows.map(([term, value]) => (
           <div key={term} className="contents">
@@ -468,9 +480,7 @@ function TopBar({
   /** The sync cloud: where the reader's work stands. */
   sync: ReactNode;
 }) {
-  const intl = useIntl();
   const me = useQuery(meQuery);
-  const { done, total } = index ? progress(index) : { done: 0, total: 0 };
   // Below 1440px the provenance of a derived series yields its words first (to a popover), so the
   // project, the pseudonym and every control keep their room.
   const crowded = useMediaQuery(CROWDED_QUERY);
@@ -507,20 +517,10 @@ function TopBar({
       </span>
       {!isVisitor(project) && <FullAccessBadges project={project} />}
       <div className="flex-1" />
-      {next}
       {sync}
       <RunProcessorButton project={project} manifest={manifest} located={located} />
-      {index && (
-        <ProgressBar
-          label={intl.formatMessage(messages.progress)}
-          showValue
-          value={done}
-          maxValue={Math.max(total, 1)}
-          valueLabel={intl.formatMessage(progressValue, { done, total })}
-          className="w-48 shrink-0 whitespace-nowrap max-[90rem]:w-32 max-md:hidden"
-          data-guide="workspace-progress"
-        />
-      )}
+      <ModeSwitch />
+      {next}
       <GuideOffer compact />
       <HelpButton me={me.data} compact guide="workspace-help" />
       <AccountMenu compact />
@@ -591,7 +591,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   }, [located, asset, repeat, manifest]);
   const visitor = isVisitor(project);
   const { session, sync, recorder, masks } = useAnnotationSession(project.id, userId, visitor);
+  // The task sheet's choice on a phone; on a desktop, the side bar's Opinions panel.
   const [panelMode, setPanelMode] = useState<PanelMode>("annotate");
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const [railOpen, setRailOpen] = useState<string | null>(null);
   // A session of the item's history previewed in the viewer (view mode only).
   const [preview, setPreview] = useState<{
     readonly id: string;
@@ -609,7 +612,13 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     project.status === "active" && (permissions.includes("annotations.write") || visitor);
   // Annotation mode (spec §12): readers who may annotate change answers only in it.
   const annotating = canWrite && urlMode === "annotate";
-  const mode: PanelMode = annotating ? "annotate" : panelMode;
+  const mode: PanelMode = annotating
+    ? "annotate"
+    : compact
+      ? panelMode
+      : railOpen === "opinions"
+        ? "opinions"
+        : "annotate";
   useEffect(() => setPreview(null), [item, annotating, mode]);
   const previewed = preview?.states;
   // A picture's calibration changes every reader's measurements: uploaders and admins set it.
@@ -987,6 +996,55 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     });
   };
 
+  // The side bar (spec §12): what is open, and outside annotation mode the answers, the readers'
+  // opinions and the history; the guidelines when the tasks have some.
+  const railItems = useMemo((): RailItem[] => {
+    const items: RailItem[] = [
+      {
+        id: "info",
+        icon: Info,
+        label: intl.formatMessage(railMessages.info),
+        "data-guide": "rail-info",
+      },
+    ];
+    if (!manifest) return items;
+    if (!annotating) {
+      items.push({
+        id: "answers",
+        icon: ListChecks,
+        label: intl.formatMessage(railMessages.answers),
+        "data-guide": "rail-answers",
+      });
+      const decides = project.status === "active" && permissions.includes("annotations.consensus");
+      if (decides || seesOpinions(project, manifest)) {
+        items.push({
+          id: "opinions",
+          icon: MessagesSquare,
+          label: intl.formatMessage(railMessages.opinions),
+          "data-guide": "rail-opinions",
+        });
+      }
+    }
+    if (manifest.tasks.some((task) => hasGuidelines(manifest, task, registry))) {
+      items.push({
+        id: "guidelines",
+        icon: BookOpen,
+        label: intl.formatMessage(railMessages.guidelines),
+        "data-guide": "rail-guidelines",
+      });
+    }
+    if (!annotating && !visitor) {
+      items.push({
+        id: "history",
+        icon: History,
+        label: intl.formatMessage(railMessages.history),
+        "data-guide": "rail-history",
+      });
+    }
+    return items;
+  }, [intl, manifest, annotating, project, permissions, visitor]);
+  const railShown = railItems.some(({ id }) => id === railOpen) ? railOpen : null;
+
   let worklist: ReactNode;
   if (index.isError) {
     worklist = (
@@ -1075,6 +1133,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                       }
                       notice={visitor && <DemoBanner project={project} />}
                       worklist={worklist}
+                      rail={{ items: railItems, open: railShown, onOpenChange: setRailOpen }}
                       taskPanel={
                         <TaskPanel
                           project={project}

@@ -6,6 +6,11 @@
 import { cn, Kbd, ToggleButton, Tooltip } from "@yggdrasil/ui";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
+import { Button as RACButton, type ButtonProps as RACButtonProps } from "react-aria-components";
+
+/** The size and look every toolbar button shares, so their rows and captions line up. */
+const TOOL_CLASSES =
+  "size-9 rounded-control border-transparent bg-transparent px-0 first:rounded-control last:rounded-control ms-0 data-disabled:opacity-35 [&_svg]:size-[1.125rem]";
 
 export interface ToolButtonProps
   extends Omit<ComponentProps<typeof ToggleButton>, "children" | "aria-label"> {
@@ -16,6 +21,8 @@ export interface ToolButtonProps
   keys?: string;
   /** Why it cannot be used now, shown in the tooltip under its name. */
   note?: string;
+  /** Where the tooltip opens: under the button in the toolbar, beside it in the side bar. */
+  placement?: "bottom" | "start";
 }
 
 /** A tool's tooltip: its name, its key and, when it cannot be used, why. */
@@ -36,26 +43,53 @@ export function ToolButton({
   label,
   keys,
   note,
+  placement = "bottom",
   className,
   ...props
 }: ToolButtonProps) {
   return (
     <Tooltip
       content={<ToolTip label={label} keys={keys} note={note} />}
-      placement="bottom"
+      placement={placement}
       delay={300}
     >
       <ToggleButton
         {...props}
         aria-label={label}
         {...(keys && { "aria-keyshortcuts": keys })}
+        className={cn(TOOL_CLASSES, typeof className === "string" ? className : undefined)}
+      >
+        <Icon aria-hidden />
+      </ToggleButton>
+    </Tooltip>
+  );
+}
+
+export interface ToolActionProps extends Omit<RACButtonProps, "children" | "aria-label"> {
+  icon: LucideIcon;
+  /** What it does: its accessible name and its tooltip. */
+  label: string;
+  /** Its key, shown in the tooltip. */
+  keys?: string;
+  "data-guide"?: string;
+}
+
+/** An action of the viewer toolbar (undo, pop out, interpolate): a `ToolButton` that does not stay pressed. */
+export function ToolAction({ icon: Icon, label, keys, className, ...props }: ToolActionProps) {
+  return (
+    <Tooltip content={<ToolTip label={label} keys={keys} />} placement="bottom" delay={300}>
+      <RACButton
+        {...props}
+        aria-label={label}
+        {...(keys && { "aria-keyshortcuts": keys })}
         className={cn(
-          "size-9 rounded-control border-transparent bg-transparent px-0 first:rounded-control last:rounded-control ms-0 data-disabled:opacity-35 [&_svg]:size-[1.125rem]",
+          TOOL_CLASSES,
+          "inline-flex items-center justify-center text-fg outline-none data-focus-visible:focus-ring data-hovered:bg-subtle",
           typeof className === "string" ? className : undefined,
         )}
       >
         <Icon aria-hidden />
-      </ToggleButton>
+      </RACButton>
     </Tooltip>
   );
 }

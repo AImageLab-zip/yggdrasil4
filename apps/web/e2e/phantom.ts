@@ -9,7 +9,7 @@ import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import { newUid, orientationCt, orientationEnhancedCt } from "../../../scripts/seed/synthetic.ts";
 import type { FreshProject } from "./fresh.ts";
-import { annotate } from "./helpers.ts";
+import { annotate, openPanel } from "./helpers.ts";
 import { volumeHook } from "./viewer.ts";
 
 export type Point3 = [number, number, number];
@@ -114,7 +114,7 @@ export async function openSeries(
   if (annotating) {
     await annotate(page);
     await volumeLoaded(page);
-  }
+  } else await openPanel(page, "answers");
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 

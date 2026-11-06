@@ -123,9 +123,13 @@ async function click(page: Page, world: Point3): Promise<void> {
 async function draw(page: Page, n: number): Promise<void> {
   const { vertices, corners, size } = points(n);
   await axialThroughCentre(page, seriesId);
+  // Each task's tools come with it.
+  await showTask(page, "Outline");
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("g");
   for (const vertex of vertices) await click(page, vertex);
+  await showTask(page, "Extent");
+  await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("o");
   await click(page, corners[0]);
   // One task at a time: the number is on the questions' page.
@@ -150,9 +154,12 @@ async function isBack(page: Page, n: number): Promise<void> {
       return sketches.map(({ task, points }) => `${task}:${points.length}`).sort();
     })
     .toEqual(["extent:1", "outline:3"]);
+  await showTask(page, "Outline");
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("g");
   await click(page, vertices[0] ?? [0, 0, 0]);
+  await showTask(page, "Extent");
+  await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("o");
   await click(page, corners[1]);
   await expect.poll(async () => (await drawnSketches(page, "axial")).length).toBe(0);

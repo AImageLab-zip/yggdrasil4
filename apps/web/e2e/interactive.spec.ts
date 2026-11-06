@@ -274,7 +274,7 @@ test("smart segment: a preview from a box or clicks, Escape discards, Enter acce
     });
 
     await test.step("leaving annotation mode ends the session, which completes its job", async () => {
-      await page.locator('[data-guide="exit-annotate"]').click();
+      await page.locator('[data-guide="view-mode"]').click();
       await expect(page.locator('[data-guide="smart-segment-panel"]')).toHaveCount(0);
       await expect
         .poll(async () => (await jobs()).map((job) => `${job.session}:${job.status}`), {
@@ -396,7 +396,7 @@ test("smart segment in 3D: one object across slices, undo, a lasso, Enter keeps 
     });
 
     await test.step("leaving annotation mode ends the session", async () => {
-      await page.locator('[data-guide="exit-annotate"]').click();
+      await page.locator('[data-guide="view-mode"]').click();
       await expect
         .poll(async () => (await jobs()).map((job) => `${job.session}:${job.status}`), {
           timeout: 30_000,

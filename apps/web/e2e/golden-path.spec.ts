@@ -24,6 +24,7 @@ import { API_PORT, WEB_URL } from "./env.ts";
 import {
   annotate,
   expectSynced,
+  openPanel,
   readMail,
   readOtp,
   setUpKeys,
@@ -159,6 +160,7 @@ async function openSeries(page: Page, projectId: string, annotating = false): Pr
     { timeout: 60_000 },
   );
   if (annotating) await annotate(page);
+  else await openPanel(page, "answers");
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 
@@ -355,8 +357,9 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       patient.locator('[data-guide="task-grade"]').getByRole("radio", { name: "High grade" }),
     ).toBeChecked();
 
-    // A box on the axial view (O arms the box tool, and the panel turns to its task), drawn with
-    // two clicks on opposite corners: the single-pointer alternative to dragging (WCAG 2.5.7).
+    // A box on the axial view (its task shown, O arms the box tool), drawn with two clicks on
+    // opposite corners: the single-pointer alternative to dragging (WCAG 2.5.7).
+    await showTask(requester, "Lesion extent");
     await requester.locator('[data-guide="workspace-viewer"]').hover();
     await requester.keyboard.press("o");
     await expect(series.locator('[data-guide="task-extent"]')).toBeVisible();

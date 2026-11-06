@@ -19,6 +19,7 @@
  *
  * Masks are plaintext only in memory: they are dropped when the keys lock, after the drafts.
  */
+
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   assetPixelGeometry,
@@ -67,6 +68,7 @@ import { uploadAssets } from "../upload/client.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
 import { isProblem, isStaleEpoch, type OpenedAnnotation, type Target } from "./api.ts";
 import { isConsensus, readerColours, readerKey } from "./consensus.ts";
+import { lastLabel } from "./LabelChooser.tsx";
 import { type LabelColours, withColours } from "./labelColours.ts";
 import {
   decodeLabelmapDraft,
@@ -1106,6 +1108,12 @@ export interface WorkspaceLabelmaps {
    */
   paint(taskId: string, labelId: string, indices: Iterable<number>, label: string): PaintResult;
   /**
+   * Clears label `labelId` from the reader's mask of slot `key` (every label: null), as one
+   * undoable change named `label`: what "Clear this label" and "Clear the task" do. A saved mask
+   * not opened yet starts loading (`loading`: try again once it has).
+   */
+  clear(key: string, labelId: string | null, label: string): PaintResult;
+  /**
    * Makes the reader's mask of video frame slot `key` a copy of their mask of another frame's
    * slot `from` (loaded first if it is not open), as one undoable change named `label`.
    */
@@ -1703,7 +1711,10 @@ export function useWorkspaceLabelmaps({
     store,
     arm: (taskId, labelId, mode) => {
       const entry = tasks.get(taskId);
-      const label = labelId ?? (tool?.taskId === taskId ? tool.labelId : entry?.labels[0]?.id);
+      // The label asked for, else the one armed, else the one used last (from item to item).
+      const label =
+        labelId ??
+        (tool?.taskId === taskId ? tool.labelId : (lastLabel(taskId) ?? entry?.labels[0]?.id));
       if (!entry || !label) return;
       setTool({ taskId, labelId: label });
       if (mode) setBrushState((previous) => ({ ...previous, mode }));
@@ -1912,6 +1923,30 @@ export function useWorkspaceLabelmaps({
       working.changed();
       record(key, label, diff, "copy");
       setVisible(key, true);
+      return "painted";
+    },
+    clear: (key, labelId, label) => {
+      const state = session.get(key);
+      const entry = state && tasks.get(state.info.taskId);
+      const on = state && geometryOf(state.info.target);
+      if (!state || !entry || !painting || !seriesId) return "locked";
+      if (!editable(state)) return "locked";
+      if (!store.labelmap(key) && state.value === undefined) return "unchanged";
+      if (!on) return "loading";
+      const working = store.labelmap(key) ?? store.workingFor(key, state, entry, on, seriesId);
+      if (working === null) return "loading";
+      if (!(working instanceof Labelmap)) return "locked";
+      const value = labelId === null ? null : valueOfLabel(entry, labelId);
+      const edit = new LabelmapEdit(working);
+      const { voxels } = working;
+      for (let index = 0; index < voxels.length; index++) {
+        const now = voxels[index] ?? 0;
+        if (now !== 0 && (value === null || now === value)) edit.set(index, 0);
+      }
+      const diff = edit.finish();
+      if (!diff) return "unchanged";
+      working.changed();
+      record(key, label, diff, "clear");
       return "painted";
     },
     paint: (taskId, labelId, indices, label) => {

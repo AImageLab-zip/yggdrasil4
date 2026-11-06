@@ -8,7 +8,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Badge, Button, Dialog, Modal } from "@yggdrasil/ui";
+import { Badge, Button, cn, Dialog, Modal } from "@yggdrasil/ui";
+import { useShell } from "@yggdrasil/viewer-shell";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -101,6 +102,7 @@ export function HistorySection({
   onPreview,
 }: HistorySectionProps) {
   const intl = useIntl();
+  const { compact } = useShell();
   const queryClient = useQueryClient();
   const history = useQuery(sessionHistoryQuery(projectId, item, userId));
   const members = useQuery({ ...membersQuery(projectId), enabled: canSeeMembers });
@@ -263,10 +265,16 @@ export function HistorySection({
   }
 
   return (
-    <section className="flex flex-col gap-2 border-t border-line pt-3" data-guide="history">
-      <h3 className="text-sm font-semibold">
-        <FormattedMessage {...messages.title} />
-      </h3>
+    <section
+      className={cn("flex flex-col gap-2", compact && "border-t border-line pt-3")}
+      data-guide="history"
+    >
+      {/* On a desktop the side bar's panel names it. */}
+      {compact && (
+        <h3 className="text-sm font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h3>
+      )}
       {failure && (
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, failure)}

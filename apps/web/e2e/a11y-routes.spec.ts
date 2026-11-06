@@ -21,6 +21,7 @@ import { FreshProject } from "./fresh.ts";
 import {
   expectSynced,
   holdDeviceKey,
+  openPanel,
   readOtp,
   signInAsSuperadmin,
   signInWithOtp,
@@ -186,11 +187,13 @@ for (const language of LANGUAGES) {
       await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));
       await visit(page, `${base}/archive`, page.getByText(t("archive.noAnnotations")));
       await visit(page, `${base}/key-changes`, page.locator('[data-guide="key-change"]').first());
-      await visit(
-        page,
-        `${base}/workspace?item=${patient}`,
-        page.locator('[data-guide="task-grade"]'),
-      );
+      await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="rail"]'));
+      // The side bar's panels: what is open, then the answers.
+      await openPanel(page, "info");
+      await expectNoViolations(page);
+      await openPanel(page, "answers");
+      await expect(page.locator('[data-guide="task-grade"]')).toBeVisible();
+      await expectNoViolations(page);
       // Annotation mode: the worklist hidden, the tools in the floating palette.
       await visit(
         page,
@@ -371,6 +374,11 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await expect(next).toBeVisible({ timeout: 30_000 });
   await tabTo(page, next);
   await page.keyboard.press("Enter");
+  // The side bar's Answers show the item's tasks.
+  const answers = page.locator('[data-guide="rail-answers"]');
+  await expect(answers).toBeVisible({ timeout: 30_000 });
+  await tabTo(page, answers);
+  await page.keyboard.press("Enter");
   const grade = page.locator('[data-guide="task-grade"]');
   await expect(grade).toBeVisible({ timeout: 30_000 });
   // Shift+A enters annotation mode, where answers change.
@@ -381,8 +389,8 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await page.keyboard.press("ArrowDown");
   await expect(grade.getByRole("radio", { name: "High grade" })).toBeChecked();
   await expectSynced(page);
-  // Exit leaves annotation mode, which submits (explicit submission).
-  await tabTo(page, page.locator('[data-guide="exit-annotate"]'));
+  // View leaves annotation mode, which submits (explicit submission).
+  await tabTo(page, page.locator('[data-guide="view-mode"]'));
   await page.keyboard.press("Enter");
   await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
   await expect

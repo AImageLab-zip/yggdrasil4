@@ -58,7 +58,7 @@ test("a NIfTI series offers no stack layout and opens in MPR", async ({ page }) 
         .getByRole("radio")
         .evaluateAll((radios) => radios.map((radio) => radio.getAttribute("aria-label"))),
     )
-    .toEqual(["Three planes", "One plane", "Three planes and 3D"]);
+    .toEqual(["Three planes", "One plane", "Three planes and 3D", "3D"]);
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveCount(0);
   await expect(page.getByText(/This viewer shows DICOM/)).toHaveCount(0);
 });

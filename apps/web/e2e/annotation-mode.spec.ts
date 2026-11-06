@@ -1,7 +1,7 @@
 /**
  * Annotation mode (spec §12): the workspace shows answers read-only until the reader enters it
- * (Annotate, Shift+A); it hides the worklist and the side panels, lives in the URL across a
- * reload, and is left with Exit or Esc. Leaving saves, and in a project with explicit submission
+ * (View | Annotate, Shift+A); it hides the worklist, lives in the URL across a reload, and is
+ * left with View or Esc. Leaving saves, and in a project with explicit submission
  * submits; a Lock while annotating keeps the work and the mode. Each span of annotation mode is
  * one annotation session on the server, which the revisions written in it name.
  */
@@ -12,6 +12,7 @@ import {
   accountMenu,
   annotate,
   expectSynced,
+  openPanel,
   signInWithOtp,
   syncCloud,
   unlockAgain,
@@ -56,6 +57,8 @@ async function open(page: Page, project: FreshProject, patient: string): Promise
   await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
   await unlockHere(page);
+  // Outside annotation mode the answers are the side bar's.
+  await openPanel(page, "answers");
   await expect(page.locator('[data-guide="task-note"]')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -77,11 +80,10 @@ async function create(label: string, submission: "auto" | "explicit") {
 test("view, annotate, leave and reload", async ({ page }) => {
   const { project, patient } = await create("mode-auto", "auto");
   await open(page, project, patient);
-  // Viewing: the worklist is there, the answer is text, the panel says how to annotate.
+  // Viewing: the worklist is there, and the side bar's answer is text.
   await expect(page.locator('[data-guide="workspace-worklist"]')).toBeVisible();
   await expect(field(page)).toHaveCount(0);
   await expect(answer(page)).toHaveText("No answer");
-  await expect(page.locator('[data-guide="view-mode-note"]')).toBeVisible();
 
   await annotate(page);
   await expect(page).toHaveURL(/mode=annotate/);
@@ -100,17 +102,19 @@ test("view, annotate, leave and reload", async ({ page }) => {
   await expect(field(page)).toHaveValue("annotated in annotation mode");
   await expect(field(page)).toBeEditable();
 
-  // Esc leaves once the focus is out of the field; Shift+A enters again; Exit leaves.
+  // Esc leaves once the focus is out of the field; Shift+A enters again; View leaves.
   // Out of any field: the panel's progress bar takes no focus.
   await page.locator('[data-guide="task-progress"]').click();
   await page.keyboard.press("Escape");
   await expect(shell(page)).not.toHaveAttribute("data-annotating", "true");
   await expect(page).not.toHaveURL(/mode=annotate/);
+  // The reload closed the side bar's panel; the answers are there again once opened.
+  await openPanel(page, "answers");
   await expect(answer(page)).toHaveText("annotated in annotation mode");
   await page.keyboard.press("Shift+A");
   await expect(shell(page)).toHaveAttribute("data-annotating", "true");
-  await page.locator('[data-guide="exit-annotate"]').click();
-  await expect(page.locator('[data-guide="annotate-mode"]')).toBeVisible();
+  await page.locator('[data-guide="view-mode"]').click();
+  await expect(page.locator('[data-guide="workspace"][data-annotating]')).toHaveCount(0);
   await expect(answer(page)).toHaveText("annotated in annotation mode");
 });
 
@@ -122,7 +126,7 @@ test("explicit submission: leaving annotation mode submits", async ({ page }) =>
   await expect
     .poll(() => notes(project), { timeout: 30_000 })
     .toEqual([["submitted on leaving", "draft"]]);
-  await page.locator('[data-guide="exit-annotate"]').click();
+  await page.locator('[data-guide="view-mode"]').click();
   await expect
     .poll(() => notes(project), { timeout: 30_000 })
     .toEqual([["submitted on leaving", "submitted"]]);
@@ -185,7 +189,7 @@ test("a span of annotation mode is one session: revisions name it, leaving ends 
     .toBeTruthy();
   const [note] = await project.annotationsOf({ task: "note" });
   const session = note?.row.session ?? "";
-  await page.locator('[data-guide="exit-annotate"]').click();
+  await page.locator('[data-guide="view-mode"]').click();
   // Ended: the server refuses its heartbeats.
   await expect
     .poll(async () => {
@@ -283,7 +287,7 @@ test("a log batch the server cannot take yet waits on the device and is sent on 
     refused++;
     return route.fulfill({ status: 503, body: "" });
   });
-  await page.locator('[data-guide="exit-annotate"]').click();
+  await page.locator('[data-guide="view-mode"]').click();
   await expect
     .poll(() => keptBatches(page), { timeout: 30_000 })
     .toEqual([{ session, seq: 0, epoch: 1 }]);

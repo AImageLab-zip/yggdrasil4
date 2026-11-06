@@ -1,6 +1,6 @@
 import type { ConfigEditorProps, TextLookup } from "@yggdrasil/plugin-api";
 import type { Label } from "@yggdrasil/specs";
-import { Button, IconButton, nextLabelColor, TextField } from "@yggdrasil/ui";
+import { Button, Checkbox, IconButton, nextLabelColor, TextField } from "@yggdrasil/ui";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 
@@ -29,6 +29,12 @@ const messages = defineMessages({
   },
   idDuplicate: { id: "labels.idDuplicate", defaultMessage: "This ID is already used." },
   add: { id: "labels.add", defaultMessage: "Add label" },
+  needed: { id: "labels.needed", defaultMessage: "Needed for done" },
+  neededHelp: {
+    id: "labels.neededHelp",
+    defaultMessage:
+      "A mask is done once each needed label has at least one voxel; with none needed, once saved, even empty. Automatic submission submits it then.",
+  },
 });
 
 const rowMessages = {
@@ -53,8 +59,27 @@ const COLOR = /^#[0-9A-F]{6}$/;
 
 export interface LabelsEditorProps {
   labels: readonly Label[];
-  onChange: (labels: Label[]) => void;
+  /** The new labels and, with `required`, the labels needed for done (`undefined`: all). */
+  onChange: (labels: Label[], required: string[] | undefined) => void;
   text: TextLookup;
+  /**
+   * The labels a reader's mask needs for the task to be done (a labelmap's `requiredLabels`):
+   * given, each row has a "Needed for done" checkbox. `ids` absent means every label.
+   */
+  required?: { readonly ids: readonly string[] | undefined } | undefined;
+}
+
+/**
+ * The needed labels as a config writes them: the IDs of `labels` that `needed` keeps, in label
+ * order, or `undefined` when that is every label (the default, left out of the config).
+ */
+function requiredLabels(
+  labels: readonly Label[],
+  needed: (id: string) => boolean,
+): string[] | undefined {
+  const ids = [...new Set(labels.map((label) => label.id))];
+  const kept = ids.filter(needed);
+  return kept.length === ids.length ? undefined : kept;
 }
 
 /**
@@ -63,10 +88,35 @@ export interface LabelsEditorProps {
  * label takes the next palette colour the others do not use; any colour may replace it. The code's
  * `display` is edited too (an empty one is left out); the guideline is kept.
  */
-export function LabelsEditor({ labels, onChange, text }: LabelsEditorProps) {
+export function LabelsEditor({ labels, onChange: changed, text, required }: LabelsEditorProps) {
   const intl = useIntl();
+  const neededIds = required?.ids;
+  const isNeeded = (id: string) => neededIds === undefined || neededIds.includes(id);
+  /**
+   * Labels changed: `needed` says which of `next` the task needs (by default, all), and the editor
+   * reports them as a config writes them.
+   */
+  const onChange = (next: Label[], needed: (label: Label, index: number) => boolean) => {
+    if (!required) return changed(next, undefined);
+    const kept = new Set(next.filter(needed).map(({ id }) => id));
+    changed(
+      next,
+      requiredLabels(next, (id) => kept.has(id)),
+    );
+  };
+  /**
+   * Whether the label at `index` was needed: a renamed or edited label keeps its choice, and a new
+   * one (past the old labels) is needed.
+   */
+  const asBefore = (_: Label, index: number) => {
+    const before = labels[index];
+    return before === undefined || isNeeded(before.id);
+  };
   const update = (index: number, change: Partial<Label>) =>
-    onChange(labels.map((label, i) => (i === index ? { ...label, ...change } : label)));
+    onChange(
+      labels.map((label, i) => (i === index ? { ...label, ...change } : label)),
+      asBefore,
+    );
   const setCode = (index: number, change: { system?: string; code?: string; display?: string }) => {
     const label = labels[index];
     if (!label) return;
@@ -81,20 +131,21 @@ export function LabelsEditor({ labels, onChange, text }: LabelsEditorProps) {
           ? rest
           : { ...rest, code: next };
       }),
+      asBefore,
     );
   };
   const move = (from: number, to: number) => {
     const next = [...labels];
     const [label] = next.splice(from, 1);
     if (label) next.splice(to, 0, label);
-    onChange(next);
+    onChange(next, ({ id }) => isNeeded(id));
   };
   const add = () => {
     const used = new Set(labels.map((l) => l.id));
     let n = labels.length + 1;
     while (used.has(`label-${n}`)) n++;
     const color = nextLabelColor(labels.map((l) => l.color));
-    onChange([...labels, { id: `label-${n}`, name: "", color }]);
+    onChange([...labels, { id: `label-${n}`, name: "", color }], asBefore);
   };
   const idError = (index: number, id: string) => {
     if (!LOCAL_ID.test(id)) return intl.formatMessage(messages.idInvalid);
@@ -180,10 +231,26 @@ export function LabelsEditor({ labels, onChange, text }: LabelsEditorProps) {
                     icon={Trash2}
                     label={intl.formatMessage(rowMessages.remove, { name: shown })}
                     isDisabled={labels.length <= 1}
-                    onPress={() => onChange(labels.filter((_, i) => i !== index))}
+                    onPress={() =>
+                      onChange(
+                        labels.filter((_, i) => i !== index),
+                        ({ id }) => isNeeded(id),
+                      )
+                    }
                   />
                 </div>
               </div>
+              {required && (
+                <Checkbox
+                  isSelected={isNeeded(label.id)}
+                  onChange={(on) =>
+                    onChange([...labels], (item, i) => (i === index ? on : isNeeded(item.id)))
+                  }
+                  data-guide="label-needed"
+                >
+                  {intl.formatMessage(messages.needed)}
+                </Checkbox>
+              )}
               <div className="flex flex-wrap items-start gap-2">
                 <TextField
                   label={intl.formatMessage(messages.system)}
@@ -214,6 +281,7 @@ export function LabelsEditor({ labels, onChange, text }: LabelsEditorProps) {
       </ol>
       <p className="text-xs text-fg-muted">
         {intl.formatMessage(messages.idHelp)} {intl.formatMessage(messages.codeHelp)}
+        {required && <> {intl.formatMessage(messages.neededHelp)}</>}
       </p>
       <Button onPress={add} className="self-start">
         <Plus aria-hidden />

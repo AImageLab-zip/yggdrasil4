@@ -21,16 +21,17 @@ import {
   type TimeAxisServices,
 } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
-import {
-  EmptyState,
-  Select,
-  SelectItem,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
-} from "@yggdrasil/ui";
+import { EmptyState, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
-import { ToolButton, ToolbarGroup, ToolTip, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
+import {
+  RailPanel,
+  ToolAction,
+  ToolButton,
+  ToolbarGroup,
+  useShell,
+  useShortcut,
+  useUndo,
+} from "@yggdrasil/viewer-shell";
 import {
   Brush,
   CircleDashed,
@@ -65,7 +66,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Button as RACButton } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
@@ -116,6 +116,7 @@ import {
 } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
+import { TaskGuidelines } from "./TaskGuidelines.tsx";
 import { TaskFooter, TaskSwitcher, taskPages, useQuestionsName } from "./TaskSwitcher.tsx";
 import {
   type FrameRef,
@@ -142,13 +143,9 @@ const messages = defineMessages({
       "Offline: answers saved earlier on this item are not shown. What you answer is kept on this device and saved when the connection is back.",
   },
   tasks: { id: "tasks.title", defaultMessage: "Tasks" },
-  mode: { id: "tasks.mode", defaultMessage: "Mode" },
-  annotate: { id: "tasks.annotate", defaultMessage: "Annotate" },
+  mode: { id: "tasks.mode", defaultMessage: "Show" },
+  answers: { id: "tasks.answers", defaultMessage: "Answers" },
   opinions: { id: "tasks.opinions", defaultMessage: "Opinions" },
-  viewing: {
-    id: "tasks.viewing",
-    defaultMessage: "Viewing. Annotate (Shift+A) to change your answers.",
-  },
   paintGroup: { id: "tasks.paintGroup", defaultMessage: "Paint" },
   drawGroup: { id: "tasks.drawGroup", defaultMessage: "Draw" },
   aiGroup: { id: "tasks.aiGroup", defaultMessage: "AI" },
@@ -270,6 +267,18 @@ export interface TaskPanelProps {
   nextItem?: (hidden: boolean) => ReactNode;
 }
 
+/**
+ * Whether the project shows readers' opinions: of a task with several readers or a correction
+ * stage, an annotator sees those of the items they submitted or correct, a viewer all (the server
+ * decides). A visitor of a demo project sees what it publishes there (spec §9).
+ */
+export function seesOpinions(project: Project, manifest: Manifest): boolean {
+  return (
+    isVisitor(project) ||
+    manifest.tasks.some((task) => (task.readers ?? 1) > 1 || task.correction === true)
+  );
+}
+
 /** A section's key among the panel's: its level and target. */
 const sectionKey = (section: Section) => `${section.level}-${section.target.id}`;
 
@@ -347,6 +356,7 @@ export function TaskPanel({
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const { compact } = useShell();
   const placeholder = intl.formatMessage(messages.encrypted);
   const assist = useAssist();
   const assistOn = assist?.on;
@@ -386,12 +396,7 @@ export function TaskPanel({
       ),
     [canDecide, project.membership?.role, manifest, assigned.data, userId],
   );
-  // The readers' opinions of a task with several readers or a correction stage: an annotator
-  // sees those of the items they submitted or correct, a viewer all (the server decides).
-  // A visitor of a demo project sees what it publishes there (spec §9).
-  const seesOpinions =
-    visitor ||
-    (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1 || task.correction === true);
+  const opinions = manifest !== undefined && seesOpinions(project, manifest);
   // An open project's admins publish annotations to its visitors (spec §9).
   const canPublish = project.open && permissions.includes("members.manage");
   // How answers become submitted (spec §6): automatically unless the manifest asks for Submit.
@@ -534,14 +539,6 @@ export function TaskPanel({
   useEffect(() => setPageKind(null), [itemKey]);
   const onPage = (key: string) => page === undefined || page.keys.includes(key);
   const shows = drawing && page ? onPage : undefined;
-  // A tool armed for a task on another page (its key, a toolbar button) takes the panel there.
-  const armedTaskId = shapes.tool?.taskId ?? labelmaps.tool?.taskId ?? assistOn?.taskId;
-  const armedPage = armedTaskId
-    ? pages.find(({ taskId }) => taskId === armedTaskId)?.kind
-    : undefined;
-  useEffect(() => {
-    if (armedPage !== undefined && armedPage !== page?.kind) setPageKind(armedPage);
-  }, [armedPage]);
   /** Another page: the tools of this one go down. */
   const turnTo = (id: string) => {
     const next = pages.find((candidate) => candidate.id === id);
@@ -828,13 +825,12 @@ export function TaskPanel({
     const shape = shapeTasks.get(taskId)?.type.shape;
     return shape ? shapeKind(shape) : undefined;
   };
+  // In annotation mode only the current task's tools are offered: another task's come with it.
   const toolTask = (kind: ShapeKind) => {
-    const ofKind = shapeTargets.filter(({ task }) => kindOf(task.id) === kind);
-    return (
-      ofKind.find(({ task }) => task.id === shapes.tool?.taskId) ??
-      ofKind.find(({ key }) => onPage(key)) ??
-      ofKind[0]
+    const ofKind = shapeTargets.filter(
+      ({ task, key }) => kindOf(task.id) === kind && (!shows || shows(key)),
     );
+    return ofKind.find(({ task }) => task.id === shapes.tool?.taskId) ?? ofKind[0];
   };
   const toolKeys = new Map<string, string>();
   for (const { task } of shapeTargets) {
@@ -886,8 +882,7 @@ export function TaskPanel({
   // same mode; I interpolates, [ and ] resize.
   const brushTarget = drawing
     ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
-      maskTargets.find(({ key }) => onPage(key)) ??
-      maskTargets[0])
+      maskTargets.find(({ key }) => onPage(key)))
     : undefined;
   const brushShortcut = (mode: keyof typeof MODE_KEYS) =>
     brushTarget
@@ -964,15 +959,15 @@ export function TaskPanel({
         ...shapeTargets.filter(
           ({ task }) => shapeTasks.get(task.id)?.type.shape.geometry === "Polygon",
         ),
-      ].filter(({ task, series }) => series && (assist?.offers(task.id) ?? false))
+      ].filter(
+        ({ task, key, series }) =>
+          series && (!shows || shows(key)) && (assist?.offers(task.id) ?? false),
+      )
     : [];
   const smartTarget =
     smartTargets.find(({ task }) => task.id === smartTask) ??
     smartTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
-    smartTargets.find(({ key }) => onPage(key)) ??
     smartTargets[0];
-  /** A tool of a task on another page: faded in the toolbar, and choosing it turns there. */
-  const elsewhere = (key: string) => shows !== undefined && !shows(key);
   const toggleSmart = () => {
     if (!assist || !smartTarget) return;
     if (smartTask !== undefined) assist.disarm();
@@ -1293,7 +1288,6 @@ export function TaskPanel({
             toolKeys={toolKeys}
             labelmaps={labelmaps}
             annotations={annotations.data ?? []}
-            guidelines={manifest?.guides?.tasks}
             parents={parents.filter((parent) => parent.targetId === section.target.id)}
             regionTasks={regionTasksFor}
             attach={attachFor(section)}
@@ -1315,6 +1309,48 @@ export function TaskPanel({
     );
   }
 
+  // On a desktop, what the panel shows outside its tasks is the side bar's: what is open, the
+  // answers outside annotation mode, the opinions, the history and the guidelines. On a phone the
+  // task sheet shows it all.
+  const part = (id: string, node: ReactNode) =>
+    compact ? node : <RailPanel id={id}>{node}</RailPanel>;
+  const onScreenTasks = sections.flatMap((section) => section.tasks);
+  const guidelineTasks = page?.taskId
+    ? [
+        ...onScreenTasks.filter((task) => task.id === page.taskId),
+        ...onScreenTasks.filter((task) => task.id !== page.taskId),
+      ]
+    : onScreenTasks;
+  const history = onPreview &&
+    !visitor &&
+    manifest &&
+    patientId &&
+    ready &&
+    !annotating &&
+    !repeat &&
+    mode === "annotate" && (
+      <HistorySection
+        projectId={project.id}
+        userId={userId}
+        item={{ patientId, studyId: opened.study?.id, seriesId: series?.id }}
+        session={session}
+        canWrite={canWrite}
+        canSeeMembers={permissions.includes("usage.read")}
+        taskName={(taskId) => {
+          const task = manifest.tasks.find((each) => each.id === taskId);
+          return task ? nameOf(task.name, placeholder) : taskId;
+        }}
+        answerTask={(taskId) => {
+          const task = manifest.tasks.find((each) => each.id === taskId);
+          if (!task || shapeTasks.has(taskId) || maskTasks.has(taskId)) return undefined;
+          return { ...task, name: nameOf(task.name, placeholder) };
+        }}
+        registry={registry}
+        previewing={previewing}
+        onPreview={onPreview}
+      />
+    );
+
   return (
     <AnnotationServicesContext.Provider value={services}>
       <div className="flex flex-1 flex-col gap-3" data-guide="task-panel">
@@ -1331,98 +1367,64 @@ export function TaskPanel({
         ))}
         {drawing && (
           <TaskTools
-            brush={
-              brushTarget && {
-                elsewhere: elsewhere(brushTarget.key),
-                mode: labelmaps.tool ? labelmaps.brush.mode : null,
-              }
-            }
+            brush={brushTarget && { mode: labelmaps.tool ? labelmaps.brush.mode : null }}
             onBrush={(mode) => brushShortcut(mode)?.run()}
             interpolate={interpolates ? () => void labelmaps.interpolate() : null}
             shapeKinds={TOOL_KINDS.flatMap((kind) => {
               const target = toolTask(kind);
-              return target
-                ? [
-                    {
-                      kind,
-                      armed: shapes.tool?.taskId === target.task.id,
-                      elsewhere: elsewhere(target.key),
-                    },
-                  ]
-                : [];
+              return target ? [{ kind, armed: shapes.tool?.taskId === target.task.id }] : [];
             })}
             onShape={(kind) => toolShortcut(kind)?.run()}
-            smart={
-              smartTarget
-                ? { armed: smartTask !== undefined, elsewhere: elsewhere(smartTarget.key) }
-                : null
-            }
+            smart={smartTarget ? { armed: smartTask !== undefined } : null}
             onSmart={toggleSmart}
           />
         )}
-        {/* Annotation mode: the switcher in place of what is open (the top bar names it). */}
-        {drawing && page ? (
-          <TaskSwitcher pages={pages} current={page} onChange={turnTo} />
-        ) : (
-          !drawing && summary
-        )}
+        {part("info", summary)}
+        {/* Annotation mode: one task at a time, chosen here (the top bar names the item). */}
+        {drawing && page && <TaskSwitcher pages={pages} current={page} onChange={turnTo} />}
         {canWrite && <DeviceDraftsNotice device={session.device} />}
-        {canWrite && !annotating && manifest && patientId && (
-          <p className="text-sm text-fg-muted" data-guide="view-mode-note">
-            <FormattedMessage {...messages.viewing} />
-          </p>
+        {compact && (canDecide || opinions) && !annotating && (
+          <ToggleButtonGroup
+            label={intl.formatMessage(messages.mode)}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[mode]}
+            onSelectionChange={(keys) => {
+              const [key] = [...keys];
+              if (key === "annotate" || key === "opinions") onModeChange(key);
+            }}
+            data-guide="task-mode"
+          >
+            <ToggleButton id="annotate">
+              <FormattedMessage {...messages.answers} />
+            </ToggleButton>
+            <ToggleButton id="opinions" data-guide="task-mode-review">
+              <FormattedMessage {...messages.opinions} />
+            </ToggleButton>
+          </ToggleButtonGroup>
         )}
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          {(canDecide || seesOpinions) && !annotating && (
-            <ToggleButtonGroup
-              label={intl.formatMessage(messages.mode)}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[mode]}
-              onSelectionChange={(keys) => {
-                const [key] = [...keys];
-                if (key === "annotate" || key === "opinions") onModeChange(key);
-              }}
-              data-guide="task-mode"
-            >
-              <ToggleButton id="annotate">
-                <FormattedMessage {...messages.annotate} />
-              </ToggleButton>
-              <ToggleButton id="opinions" data-guide="task-mode-review">
-                <FormattedMessage {...messages.opinions} />
-              </ToggleButton>
-            </ToggleButtonGroup>
+        <ProcessorNamesProvider projectId={project.id}>
+          {/* In place while annotating, else the side bar's: the same node, never remounted, so a
+              section's submission on leaving annotation mode goes on. */}
+          {compact ? (
+            body
+          ) : (
+            <RailPanel id={mode === "opinions" ? "opinions" : "answers"} here={annotating}>
+              {body}
+            </RailPanel>
           )}
-        </div>
-        <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
-        {onPreview &&
-          !visitor &&
-          manifest &&
-          patientId &&
-          ready &&
-          !annotating &&
-          !repeat &&
-          mode === "annotate" && (
-            <HistorySection
-              projectId={project.id}
-              userId={userId}
-              item={{ patientId, studyId: opened.study?.id, seriesId: series?.id }}
-              session={session}
-              canWrite={canWrite}
-              canSeeMembers={permissions.includes("usage.read")}
-              taskName={(taskId) => {
-                const task = manifest.tasks.find((each) => each.id === taskId);
-                return task ? nameOf(task.name, placeholder) : taskId;
-              }}
-              answerTask={(taskId) => {
-                const task = manifest.tasks.find((each) => each.id === taskId);
-                if (!task || shapeTasks.has(taskId) || maskTasks.has(taskId)) return undefined;
-                return { ...task, name: nameOf(task.name, placeholder) };
-              }}
+        </ProcessorNamesProvider>
+        {history && part("history", history)}
+        {manifest &&
+          part(
+            "guidelines",
+            <TaskGuidelines
+              manifest={manifest}
+              tasks={guidelineTasks}
               registry={registry}
-              previewing={previewing}
-              onPreview={onPreview}
-            />
+              projectId={project.id}
+              taskName={(task) => nameOf(task.name, placeholder)}
+            />,
           )}
         {/* The way on, with nothing open too: Next item opens the first item of the queue. */}
         {drawing && (ready || !patientId) && (pages.length > 0 || nextItem) && (
@@ -1474,11 +1476,10 @@ const keyText = (keys: string) =>
     .join("+");
 
 /**
- * The tools of the tasks on screen in the viewer toolbar (annotation mode), as icons in the
- * toolbar's annotate section: the brush modes of the labelmap task the brush keys reach (and
- * interpolation), a button per drawing tool the tool keys reach, and smart segment when a task on
- * screen offers it. Each works as its key does: pressed again, it puts the tool down. A tool of a
- * task on another page of the switcher is faded; choosing it turns the panel there.
+ * The current task's tools in the viewer toolbar (annotation mode), as icons in the toolbar's
+ * annotate section: the brush modes of its labelmap (and interpolation), its drawing tool, and
+ * smart segment when it offers it. Each works as its key does: pressed again, it puts the tool
+ * down. Another task's tools come with that task.
  */
 function TaskTools({
   brush,
@@ -1489,19 +1490,18 @@ function TaskTools({
   smart,
   onSmart,
 }: {
-  /** The brush of the labelmap task the keys reach (its armed mode, if armed), if any. */
-  brush: { elsewhere: boolean; mode: keyof typeof MODE_KEYS | null } | undefined;
+  /** The brush of the current labelmap task (its armed mode, if armed), if any. */
+  brush: { mode: keyof typeof MODE_KEYS | null } | undefined;
   onBrush: (mode: keyof typeof MODE_KEYS) => void;
   /** Fills the slices between the armed label's painted ones; null when it cannot. */
   interpolate: (() => void) | null;
-  shapeKinds: readonly { kind: ShapeKind; armed: boolean; elsewhere: boolean }[];
+  shapeKinds: readonly { kind: ShapeKind; armed: boolean }[];
   onShape: (kind: ShapeKind) => void;
-  /** Smart segment, armed or not; null when no task on screen offers it. */
-  smart: { armed: boolean; elsewhere: boolean } | null;
+  /** Smart segment, armed or not; null when the current task does not offer it. */
+  smart: { armed: boolean } | null;
   onSmart: () => void;
 }) {
   const intl = useIntl();
-  const faded = (elsewhere: boolean) => (elsewhere ? "opacity-55" : undefined);
   return (
     <>
       {brush && (
@@ -1518,31 +1518,17 @@ function TaskTools({
               keys={keyText(MODE_KEYS[mode])}
               isSelected={brush.mode === mode}
               onChange={() => onBrush(mode)}
-              className={faded(brush.elsewhere)}
               data-guide={`palette-brush-${mode}`}
             />
           ))}
-          <Tooltip
-            content={
-              <ToolTip
-                label={intl.formatMessage(messages.interpolate)}
-                keys={INTERPOLATE_KEY.toUpperCase()}
-              />
-            }
-            placement="bottom"
-            delay={300}
-          >
-            <RACButton
-              aria-label={intl.formatMessage(messages.interpolate)}
-              aria-keyshortcuts={INTERPOLATE_KEY.toUpperCase()}
-              isDisabled={interpolate === null}
-              onPress={() => interpolate?.()}
-              className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none data-disabled:opacity-35 data-focus-visible:focus-ring data-hovered:bg-subtle [&_svg]:size-[1.125rem]"
-              data-guide="palette-interpolate"
-            >
-              <Layers aria-hidden />
-            </RACButton>
-          </Tooltip>
+          <ToolAction
+            icon={Layers}
+            label={intl.formatMessage(messages.interpolate)}
+            keys={INTERPOLATE_KEY.toUpperCase()}
+            isDisabled={interpolate === null}
+            onPress={() => interpolate?.()}
+            data-guide="palette-interpolate"
+          />
         </ToolbarGroup>
       )}
       {shapeKinds.length > 0 && (
@@ -1551,7 +1537,7 @@ function TaskTools({
           section="annotate"
           data-guide="palette-shapes"
         >
-          {shapeKinds.map(({ kind, armed, elsewhere }) => (
+          {shapeKinds.map(({ kind, armed }) => (
             <ToolButton
               key={kind}
               icon={SHAPE_ICONS[kind]}
@@ -1559,7 +1545,6 @@ function TaskTools({
               keys={keyText(TOOL_KEYS[kind])}
               isSelected={armed}
               onChange={() => onShape(kind)}
-              className={faded(elsewhere)}
               data-guide={`palette-tool-${kind}`}
             />
           ))}
@@ -1577,7 +1562,6 @@ function TaskTools({
             keys={SMART_SEGMENT_KEY.toUpperCase()}
             isSelected={smart.armed}
             onChange={onSmart}
-            className={faded(smart.elsewhere)}
             data-guide="palette-smart-segment"
           />
         </ToolbarGroup>

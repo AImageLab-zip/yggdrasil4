@@ -9,7 +9,13 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { expectSynced, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  expectSynced,
+  showTask,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -105,6 +111,7 @@ test("probe, ellipse, bidirectional and a 3D box measure in millimetres and HU",
   const viewer = page.locator('[data-guide="workspace-viewer"]');
   const y = (await hook.focalPoint("coronal"))[1];
 
+  await showTask(page, "Probe");
   await viewer.hover();
   await page.keyboard.press("u");
   await click("axial", [0, y, 0]);
@@ -112,6 +119,7 @@ test("probe, ellipse, bidirectional and a 3D box measure in millimetres and HU",
   expect(probe.value?.unit).toBe("HU");
   expect(Number.isFinite(probe.value?.value)).toBe(true);
 
+  await showTask(page, "Ellipse");
   await viewer.hover();
   await page.keyboard.press("y");
   await drag("axial", [-40, y - 20, 0], [-20, y - 10, 0]);
@@ -122,6 +130,7 @@ test("probe, ellipse, bidirectional and a 3D box measure in millimetres and HU",
   expect(ellipse.mean?.unit).toBe("HU");
   expect(ellipse.samples).toBeGreaterThan(0);
 
+  await showTask(page, "Bidirectional");
   await viewer.hover();
   await page.keyboard.press("j");
   await drag("axial", [10, y + 20, 0], [40, y + 20, 0]);
@@ -131,6 +140,7 @@ test("probe, ellipse, bidirectional and a 3D box measure in millimetres and HU",
   expectNear(bidirectional.shortAxis?.value, 15);
 
   // A box on the axial slice, across the coronal plane, then stretched to z = 20 from there.
+  await showTask(page, "Extent");
   await viewer.hover();
   await page.keyboard.press("o");
   await drag("axial", [-30, y - 10, 0], [-10, y + 10, 0]);

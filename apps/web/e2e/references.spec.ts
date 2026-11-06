@@ -146,6 +146,7 @@ async function open(page: Page, item: string, viewer = true): Promise<void> {
 
 /** Marks the lesion with the point tool at pixel `[column, row]` of the series' picture. */
 async function markLesion(page: Page, series: string, pixel: [number, number]): Promise<void> {
+  await showTask(page, "Lesion");
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("p");
   const [x, y] = await viewerHook(page, series).clientPointOfImage(pixel);
