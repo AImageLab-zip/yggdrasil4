@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Badge, type BadgeTone } from "@yggdrasil/ui";
-import { LockKeyhole, LockKeyholeOpen, MapPin } from "lucide-react";
+import { LockKeyhole, MapPin } from "lucide-react";
 import {
   defineMessage,
   defineMessages,
@@ -44,8 +44,8 @@ export const roleMessages = defineMessages({
 
 const messages = defineMessages({
   allSites: { id: "projects.allSites", defaultMessage: "All sites" },
-  endToEnd: { id: "projects.endToEnd", defaultMessage: "End-to-end encrypted" },
-  open: { id: "projects.open", defaultMessage: "Not end-to-end encrypted — public data" },
+  endToEnd: { id: "projects.endToEnd", defaultMessage: "E2E encrypted" },
+  serverEncrypted: { id: "projects.serverEncrypted", defaultMessage: "Server encrypted" },
 });
 
 const siteMessage = defineMessage<{ site: string }>({
@@ -80,7 +80,8 @@ function SiteBadge({ projectId, siteId }: { projectId: string; siteId: string })
 
 /**
  * Whether the project is end-to-end encrypted or open (spec §8): the server's word, or the
- * verified log's when this browser has replayed it and it says open.
+ * verified log's when this browser has replayed it and it says open. Both are stored encrypted;
+ * an open project's key is also wrapped to the server's escrow key, hence "Server encrypted".
  */
 export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "open"> }) {
   // Only what this browser already verified: never a fetch, so lists stay cheap.
@@ -88,9 +89,9 @@ export function EncryptionBadge({ project }: { project: Pick<Project, "id" | "op
   const log = keys.data?.log;
   const open = project.open || (!!log && !log.alert && log.open);
   return open ? (
-    <Badge tone="warn" data-guide="project-encryption" data-open="true">
-      <LockKeyholeOpen aria-hidden />
-      <FormattedMessage {...messages.open} />
+    <Badge data-guide="project-encryption" data-open="true">
+      <LockKeyhole aria-hidden />
+      <FormattedMessage {...messages.serverEncrypted} />
     </Badge>
   ) : (
     <Badge tone="ok" data-guide="project-encryption" data-open="false">

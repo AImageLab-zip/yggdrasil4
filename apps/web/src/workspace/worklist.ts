@@ -1,7 +1,6 @@
 /**
- * The worklist's model (spec §12): the decrypted index as a patient → study → series tree,
- * with each node's status. Site scoping is the server's: the index holds only the rows the member
- * may read.
+ * The worklist's model (spec §12): the decrypted index as a patient → study → series tree.
+ * Site scoping is the server's: the index holds only the rows the member may read.
  */
 import type {
   PatientEntry,
@@ -10,15 +9,6 @@ import type {
   SeriesEntry,
   StudyEntry,
 } from "../data/projectIndex.ts";
-
-/** A patient's progress from its plaintext completion flags (one per task). */
-export type PatientStatus = "done" | "started" | "todo";
-
-export function patientStatus(completion: Readonly<Record<string, boolean>>): PatientStatus {
-  const flags = Object.values(completion);
-  if (flags.length > 0 && flags.every(Boolean)) return "done";
-  return flags.some(Boolean) ? "started" : "todo";
-}
 
 export type WorklistNode =
   | {
@@ -78,13 +68,4 @@ export function ancestorKeys(located: Located): string[] {
   if (located.patient && (located.study || located.series)) keys.push(located.patient.id);
   if (located.study && located.series) keys.push(located.study.id);
   return keys;
-}
-
-/** How many of the index's patients are complete. */
-export function progress(index: ProjectIndex): { readonly done: number; readonly total: number } {
-  let done = 0;
-  for (const patient of index.patients.values()) {
-    if (patientStatus(patient.completion) === "done") done += 1;
-  }
-  return { done, total: index.patients.size };
 }

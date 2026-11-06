@@ -12,7 +12,7 @@ import {
   TreeItem,
 } from "@yggdrasil/ui";
 import { useShell } from "@yggdrasil/viewer-shell";
-import { Circle, CircleCheck, CircleDot, Filter, RefreshCw } from "lucide-react";
+import { Filter, RefreshCw } from "lucide-react";
 import { type ReactNode, useId, useMemo } from "react";
 import { Collection, type Key } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -25,14 +25,7 @@ import {
   type UrlFormFilters,
   withUrlFilter,
 } from "./formFilters.ts";
-import {
-  ancestorKeys,
-  locate,
-  type PatientStatus,
-  patientStatus,
-  type WorklistNode,
-  worklistTree,
-} from "./worklist.ts";
+import { ancestorKeys, locate, type WorklistNode, worklistTree } from "./worklist.ts";
 
 const messages = defineMessages({
   label: { id: "workspace.worklist.label", defaultMessage: "Patients, studies and series" },
@@ -46,9 +39,6 @@ const messages = defineMessages({
     defaultMessage: "Uploaders add patients from the project's upload page.",
   },
   noMatch: { id: "workspace.worklist.noMatch", defaultMessage: "No patient matches." },
-  done: { id: "workspace.worklist.done", defaultMessage: "Complete" },
-  started: { id: "workspace.worklist.started", defaultMessage: "In progress" },
-  todo: { id: "workspace.worklist.todo", defaultMessage: "Not started" },
   noImages: { id: "workspace.worklist.noImages", defaultMessage: "No images" },
   filtersTitle: { id: "workspace.worklist.filtersTitle", defaultMessage: "Clinical form filters" },
   any: { id: "workspace.worklist.any", defaultMessage: "Any" },
@@ -95,12 +85,6 @@ const unreadableMessage = defineMessage<{ count: number }>({
   defaultMessage:
     "{count, plural, one {# record could not be decrypted or verified and is not listed.} other {# records could not be decrypted or verified and are not listed.}}",
 });
-
-const statusIcons: Record<PatientStatus, ReactNode> = {
-  done: <CircleCheck aria-hidden className="text-ok-fg" />,
-  started: <CircleDot aria-hidden className="text-warn-fg" />,
-  todo: <Circle aria-hidden className="text-fg-muted" />,
-};
 
 const NO_CONTROLS: readonly FormFilterControl[] = [];
 const NO_TYPES: ReadonlyMap<string, AnnotationTypePlugin | undefined> = new Map();
@@ -190,7 +174,6 @@ export function Worklist({
 
   const renderNode = (node: WorklistNode): ReactNode => {
     if (node.kind === "patient") {
-      const status = patientStatus(node.entry.completion);
       return (
         <TreeItem
           id={node.id}
@@ -198,11 +181,7 @@ export function Worklist({
           data-guide="worklist-patient"
           content={
             <span className="flex min-w-0 flex-1 items-center gap-2">
-              {statusIcons[status]}
               <span className="truncate font-medium">{node.entry.meta.pseudonym}</span>
-              <span className="sr-only">
-                <FormattedMessage {...messages[status]} />
-              </span>
               {filterable && (
                 <span className="ms-auto truncate text-xs text-fg-muted">
                   {siteNames.get(node.entry.siteId)}

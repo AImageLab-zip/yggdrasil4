@@ -14,7 +14,7 @@ import { isVisitor, type Project, projectQuery, projectsQuery } from "./data.ts"
 import { usePublishedManifest } from "./manifest.ts";
 
 const messages = defineMessages({
-  badge: { id: "demo.badge", defaultMessage: "Demo" },
+  badge: { id: "demo.badge", defaultMessage: "Public demo" },
   request: { id: "demo.request", defaultMessage: "Request access" },
   requested: {
     id: "demo.requested",
@@ -41,7 +41,7 @@ const messages = defineMessages({
 
 const path = (projectId: string) => ({ params: { path: { project_id: projectId } } });
 
-/** "Demo", on a demo project's badges. */
+/** "Public demo", on a demo project's badges. */
 export function DemoBadge({ project }: { project: Pick<Project, "demo"> }) {
   if (!project.demo) return null;
   return (

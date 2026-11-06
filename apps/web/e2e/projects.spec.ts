@@ -53,17 +53,18 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   await expect(badges).toContainText("Annotator");
   await expect(badges).toContainText("Site: Bologna");
   await expect(badges).not.toContainText("Recovery");
-  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveText(
-    "End-to-end encrypted",
-  );
+  await expect(badges.locator('[data-guide="project-encryption"]')).toHaveText("E2E encrypted");
   // Annotators do not set projects up.
   await expect(card(page).locator('[data-guide="project-setup"]')).toHaveCount(0);
 
   await card(page).getByRole("link", { name: SEED_TITLE }).click();
   await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
-  // The landing: the workspace first, where the patients stand, and the pages an annotator opens.
+  // The landing: the workspace first, each required task's progress from the server's counts,
+  // and the pages an annotator opens; no tabs.
   await expect(page.getByRole("link", { name: "Open the workspace" })).toBeVisible();
-  await expect(page.locator('[data-guide="project-progress-value"]')).toContainText(/ complete$/);
+  const tasks = page.locator('[data-guide="project-progress-task"]');
+  await expect(tasks.first()).toContainText(/\d+ (of \d+ )?done$/);
+  await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.locator('[data-guide="project-statistics"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-members"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="project-protocol"]')).toContainText(
@@ -80,16 +81,16 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   );
   await expect(page.locator('[data-guide="log-alert"]')).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Audit" }).click();
+  await expectNoViolations(page);
+
+  // The audit log is on the Key changes page.
+  await page.locator('[data-guide="project-key-changes"]').click();
   const audit = page.getByRole("grid", { name: "Audit events" });
   await expect(audit.getByRole("row").filter({ hasText: "project.create" })).toHaveCount(1);
   await expect(audit.getByRole("row").filter({ hasText: "secret.update" })).toHaveCount(1);
   await expectNoViolations(page);
-
-  await page.getByRole("tab", { name: "Overview" }).click();
-  await page.locator('[data-guide="project-details"] summary').click();
-  await expect(page.locator('[data-guide="project-secret"]')).toBeVisible();
-  await expectNoViolations(page);
+  await page.getByRole("link", { name: "Back to the project" }).click();
+  await expect(page.locator('[data-guide="project-details"]')).toBeVisible();
   // In-app navigation: a reload would ask an untrusted browser to unlock again.
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(card(page)).toBeVisible();

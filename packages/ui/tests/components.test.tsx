@@ -15,6 +15,8 @@ import {
   droppedFiles,
   IconButton,
   Kbd,
+  LoadProgressContext,
+  type LoadProgressSource,
   Lockup,
   Logo,
   Menu,
@@ -27,6 +29,7 @@ import {
   Row,
   Select,
   SelectItem,
+  Spinner,
   Tab,
   TabList,
   Table,
@@ -434,3 +437,29 @@ describe("Badge, Kbd, ProgressBar, Logo, Lockup", () => {
     await expectNoAxeViolations();
   });
 });
+
+describe("Spinner", () => {
+  test("says what loads, and the bytes read inside a load progress", async () => {
+    const { rerender } = render(<Spinner label="Loading the images…" data-guide="spinner" />);
+    expect(screen.getByRole("status").textContent).toBe("Loading the images…");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    const source: LoadProgressSource = {
+      subscribe: () => () => {},
+      get: () => PROGRESS,
+      describe: ({ loaded, total }) => `${loaded} of ${total} bytes`,
+    };
+    rerender(
+      <LoadProgressContext.Provider value={source}>
+        <Spinner label="Loading the images…" data-guide="spinner" />
+        <Spinner label="Loading the slide…" showProgress={false} />
+      </LoadProgressContext.Provider>,
+    );
+    const bar = screen.getByRole("progressbar", { name: "Loading the images…" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("10");
+    expect(bar.getAttribute("aria-valuetext")).toBe("10 of 40 bytes");
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    await expectNoAxeViolations();
+  });
+});
+
+const PROGRESS = { loaded: 10, total: 40 };

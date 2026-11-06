@@ -2,8 +2,9 @@
  * A project's key changes for every member: what the signed log changed about members'
  * and processors' keys, each with the admin who signed it, as this browser replayed and verified
  * it (specs/ygg1 §14.3), and the trust resets made here. Admins see the same list on the Members
- * page; other members had no page for it. Names: this account, the admins (any member may list
- * them) and processors by their manifest entry; anyone else by a short ID.
+ * page too. Names: this account, the admins (any member may list them) and processors by their
+ * manifest entry; anyone else by a short ID. Below it, the project's audit log: every change to
+ * the project, in the server's hash chain.
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -12,6 +13,7 @@ import { defineMessages, FormattedMessage } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { AuditLog } from "../projects/AuditLog.tsx";
 import { projectKeysQuery, projectQuery } from "../projects/data.ts";
 import { KeyHistory } from "../projects/KeyHistory.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
@@ -26,6 +28,12 @@ const messages = defineMessages({
     id: "keyChanges.intro",
     defaultMessage:
       "Every change to who holds this project's key, from its signed history as this browser verified it: who joined, whose keys changed, who left, key rotations and processors. Each names the admin who signed it.",
+  },
+  audit: { id: "keyChanges.audit", defaultMessage: "Audit log" },
+  auditIntro: {
+    id: "keyChanges.auditIntro",
+    defaultMessage:
+      "Every change to the project, newest first, in a hash chain the server cannot rewrite unnoticed.",
   },
 });
 
@@ -63,6 +71,18 @@ export function KeyChangesPage() {
       <KeyNotice projectId={projectId} keys={keys.data} />
       <section data-guide="key-changes-list">
         <KeyHistory projectId={projectId} names={names} />
+      </section>
+      <section className="flex flex-col gap-2 border-t border-line pt-4" data-guide="audit-log">
+        <h2 className="text-lg font-semibold">
+          <FormattedMessage {...messages.audit} />
+        </h2>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.auditIntro} />
+        </p>
+        <AuditLog
+          projectId={projectId}
+          canReadMembers={!!project.data?.membership?.permissions.includes("usage.read")}
+        />
       </section>
     </div>
   );

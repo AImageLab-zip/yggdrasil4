@@ -19,6 +19,8 @@ import {
   type GuideStep,
   IconButton,
   Kbd,
+  LoadProgressContext,
+  type LoadProgressSource,
   Lockup,
   Logo,
   Menu,
@@ -37,6 +39,7 @@ import {
   SelectItem,
   Sheet,
   Slider,
+  Spinner,
   Tab,
   TabList,
   Table,
@@ -56,6 +59,15 @@ import {
 } from "../src/index.ts";
 
 const toasts = new ToastQueue({ maxVisibleToasts: 3 });
+
+// A volume a third read, for the spinner with bytes.
+const GALLERY_PROGRESS = { loaded: 14_000_000, total: 42_000_000 };
+const GALLERY_LOAD: LoadProgressSource = {
+  subscribe: () => () => {},
+  get: () => GALLERY_PROGRESS,
+  describe: ({ loaded, total }) =>
+    `${Math.round(loaded / 1e6)} MB of ${Math.round(total / 1e6)} MB downloaded and decrypted`,
+};
 
 const labels = Array.from({ length: 12 }, (_, i) => `--ygg-label-${i + 1}`);
 const swatches = [
@@ -488,6 +500,13 @@ function Showcase() {
       <Section title="ProgressBar">
         <ProgressBar label="Upload" value={64} showValue className="w-64" />
         <ProgressBar label="Decrypting" isIndeterminate className="w-64" />
+      </Section>
+
+      <Section title="Spinner">
+        <Spinner label="Loading the viewer…" className="h-40 w-64" />
+        <LoadProgressContext.Provider value={GALLERY_LOAD}>
+          <Spinner label="Loading the volume…" className="h-40 w-64" />
+        </LoadProgressContext.Provider>
       </Section>
 
       <Section title="Viewer surface">

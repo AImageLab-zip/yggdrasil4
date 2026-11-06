@@ -73,10 +73,10 @@ test("a demo account visits a demo project, annotates in memory and asks to join
   await expect(card).toBeVisible();
   await card.click();
   await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
-  await expect(page.locator('[data-guide="project-demo"]')).toHaveText("Demo");
+  await expect(page.locator('[data-guide="project-demo"]')).toHaveText("Public demo");
   await expect(page.locator('[data-guide="project-role"]')).toHaveText("Visitor");
   await expect(page.locator('[data-guide="project-members"]')).toHaveCount(0);
-  await expect(page.locator('[data-guide="tab-audit"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="project-key-changes"]')).toHaveCount(0);
   await expectNoViolations(page);
 
   // The workspace: the item opens, and what the visitor writes stays in the tab.
@@ -347,7 +347,7 @@ test("the seeded demo account visits the seeded open demo project", async ({ pag
   await signInSeeded(page, VISITOR);
   await page.getByRole("link", { name: OPEN_SEED_TITLE }).click();
   await expect(page.getByRole("heading", { name: OPEN_SEED_TITLE })).toBeVisible();
-  await expect(page.locator('[data-guide="project-demo"]')).toHaveText("Demo");
+  await expect(page.locator('[data-guide="project-demo"]')).toHaveText("Public demo");
   await expect(page.locator('[data-guide="project-role"]')).toHaveText("Visitor");
 
   // The worklist decrypts the seeded patients with the key the visit seals.
