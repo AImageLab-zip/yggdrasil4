@@ -35,10 +35,15 @@ import {
 } from "./api.ts";
 import { DescriptorDetails, DetailsDisclosure } from "./CatalogDetails.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
-import { requiredInputs } from "./descriptor.ts";
+import { entryProblems, requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
 import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
-import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
+import {
+  entryProblemText,
+  RegisterDialog,
+  TokenNotice,
+  useProjectRoot,
+} from "./RegisterDialog.tsx";
 import { ProcessorChain, waitingText } from "./stacking.tsx";
 import { chainPendingQuery, waitingFor } from "./trigger.ts";
 
@@ -478,6 +483,21 @@ export function ProcessorsPanel({
                       })}
                     </p>
                   )}
+                {isActive &&
+                  descriptor &&
+                  manifest &&
+                  // A manifest published since the registration can drop labels it writes.
+                  entryProblems(descriptor, entry, manifest.tasks)
+                    .filter((problem) => problem.code === "missing-labels")
+                    .map((problem) => (
+                      <p
+                        key={problem.output}
+                        className="basis-full text-sm text-warn-fg"
+                        data-guide="processor-missing-labels"
+                      >
+                        {entryProblemText(intl, problem)}
+                      </p>
+                    ))}
                 {isActive && <DescriptorCheck project={project} processor={processor} />}
                 {canManage &&
                   isActive &&

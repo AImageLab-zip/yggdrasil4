@@ -28,6 +28,7 @@ __all__ = [
     "JobCancelled",
     "OutputAnnotation",
     "OutputAsset",
+    "missing_labels",
 ]
 
 EntityKind = Literal["patient", "study", "series"]
@@ -265,6 +266,29 @@ class OutputAnnotation:
 
 
 Targetable = Entity | Asset | Annotation | Mapping[str, str]
+
+
+def missing_labels(
+    descriptor: Mapping[str, Any], manifest: Mapping[str, Any], bound: Mapping[str, str]
+) -> dict[str, tuple[str, list[str]]]:
+    """For each output whose descriptor entry declares ``labels``, bound (``bound``: output ID
+    → task ref ``id@version``) to a task that lacks some of them: that task's ID and the label
+    IDs it lacks. The web app and the server check the same before registering a processor;
+    a manifest published since can still drop labels."""
+    tasks = {str(t.get("id")): t for t in manifest.get("tasks", [])}
+    missing: dict[str, tuple[str, list[str]]] = {}
+    for output in descriptor.get("outputs", []):
+        declared = output.get("labels")
+        ref = bound.get(str(output.get("id")))
+        if not declared or ref is None:
+            continue
+        task_id = ref.rsplit("@", 1)[0]
+        config = tasks.get(task_id, {}).get("config", {})
+        have = {label.get("id") for label in config.get("labels", [])}
+        lacking = [label for label in declared if label not in have]
+        if lacking:
+            missing[str(output["id"])] = (task_id, lacking)
+    return missing
 
 
 def _target(value: Targetable) -> dict[str, str]:

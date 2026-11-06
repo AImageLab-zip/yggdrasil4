@@ -91,10 +91,26 @@ export function entryIdOf(descriptor: ProcessorDescriptor, taken: Iterable<strin
   return `${id}-${n}`;
 }
 
-/** What a manifest's tasks look like to an entry: ID and type. */
+/** What a manifest's tasks look like to an entry: ID, type and, for its labels, config. */
 export interface TaskRef {
   readonly id: string;
   readonly type: string;
+  readonly config?: unknown;
+}
+
+/**
+ * The labels `output` declares it writes that `task` lacks (registration.py): a processor's
+ * results name them, and a task without them refuses each result once the work is done.
+ */
+export function missingLabels(
+  output: ProcessorDescriptor["outputs"][number],
+  task: TaskRef,
+): string[] {
+  const declared = "labels" in output ? (output.labels ?? []) : [];
+  if (declared.length === 0) return [];
+  const config = task.config as { labels?: readonly { id?: unknown }[] } | undefined;
+  const have = new Set((config?.labels ?? []).map((label) => label.id));
+  return declared.filter((label) => !have.has(label));
 }
 
 /** Why the server would refuse to register `descriptor` for `entry` (registration.py). */
@@ -103,6 +119,12 @@ export type EntryProblem =
   | { readonly code: "access-mismatch" }
   | { readonly code: "unsupported-trigger" }
   | { readonly code: "invalid-binding"; readonly output: string; readonly task: string }
+  | {
+      readonly code: "missing-labels";
+      readonly output: string;
+      readonly task: string;
+      readonly labels: readonly string[];
+    }
   | { readonly code: "invalid-input-binding"; readonly input: string; readonly task: string };
 
 /** A manifest modality entry, which a series output's binding names (contracts 1.28.0). */
@@ -127,6 +149,7 @@ export function entryProblems(
   if (entry.access !== descriptor.access) problems.push({ code: "access-mismatch" });
   if (!descriptor.triggers.includes(entry.trigger)) problems.push({ code: "unsupported-trigger" });
   const types = new Map(tasks.map((task) => [task.id, task.type]));
+  const byId = new Map(tasks.map((task) => [task.id, task]));
   const plugins = new Map(modalities.map((entry) => [entry.id, entry.plugin]));
   for (const binding of entry.outputs ?? []) {
     const output = descriptor.outputs.find((o) => o.id === binding.output);
@@ -143,6 +166,12 @@ export function entryProblems(
         output: binding.output,
         task: binding.task ?? binding.modality ?? "",
       });
+      continue;
+    }
+    const task = binding.task === undefined ? undefined : byId.get(binding.task);
+    const labels = output && task ? missingLabels(output, task) : [];
+    if (task && labels.length > 0) {
+      problems.push({ code: "missing-labels", output: binding.output, task: task.id, labels });
     }
   }
   // Input bindings (contracts 1.34.0): an input ID of the descriptor, bound once, to a task of
@@ -196,13 +225,18 @@ export function inputBindable(input: RequiredInput, tasks: readonly TaskRef[]): 
   return tasks.filter((task) => task.type === input.type);
 }
 
-/** Tasks an annotation output may be bound to: those of its type (none for a series output). */
-export function bindable(
+/**
+ * Tasks an annotation output may be bound to: those of its type with every label it declares
+ * (none for a series output).
+ */
+export function bindable<Task extends TaskRef>(
   output: ProcessorDescriptor["outputs"][number],
-  tasks: readonly TaskRef[],
-): TaskRef[] {
+  tasks: readonly Task[],
+): Task[] {
   if (isSeriesOutput(output)) return [];
-  return tasks.filter((task) => task.type === output.type);
+  return tasks.filter(
+    (task) => task.type === output.type && missingLabels(output, task).length === 0,
+  );
 }
 
 /**

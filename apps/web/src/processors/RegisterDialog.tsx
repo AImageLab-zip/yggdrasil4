@@ -205,6 +205,12 @@ const bindingMessage = defineMessage<{ output: string; task: string }>({
     "The entry binds output {output} to task {task}, which the descriptor does not fit.",
 });
 
+const missingLabelsMessage = defineMessage<{ output: string; task: string; labels: string }>({
+  id: "processors.problem.missingLabels",
+  defaultMessage:
+    "Output {output} writes labels that task {task} lacks: {labels}. Add them to the task in the project's setup, or bind the output to a task that has them.",
+});
+
 const inputBindingMessage = defineMessage<{ input: string; task: string }>({
   id: "processors.problem.invalidInputBinding",
   defaultMessage:
@@ -229,7 +235,7 @@ export function inputProblemText(intl: ReturnType<typeof useIntl>, problem: Inpu
 
 export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: EntryProblem): string {
   const plain: Record<
-    Exclude<EntryProblem["code"], "invalid-binding" | "invalid-input-binding">,
+    Exclude<EntryProblem["code"], "invalid-binding" | "missing-labels" | "invalid-input-binding">,
     MessageDescriptor
   > = {
     "not-in-manifest": messages.notInManifest,
@@ -238,6 +244,13 @@ export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: Entr
   };
   if (problem.code === "invalid-binding") {
     return intl.formatMessage(bindingMessage, { output: problem.output, task: problem.task });
+  }
+  if (problem.code === "missing-labels") {
+    return intl.formatMessage(missingLabelsMessage, {
+      output: problem.output,
+      task: problem.task,
+      labels: intl.formatList(problem.labels),
+    });
   }
   if (problem.code === "invalid-input-binding") {
     return intl.formatMessage(inputBindingMessage, { input: problem.input, task: problem.task });
@@ -356,7 +369,7 @@ export function RegisterDialog({
   const [chosen, setChosen] = useState<string | undefined>(entryId ?? entries[0]?.id);
   const [confirmedFull, setConfirmedFull] = useState(false);
   const root = useProjectRoot(projectId);
-  const tasks = (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type }));
+  const tasks = manifest.tasks ?? [];
   const modalities = manifest.modalities.map((m) => ({ id: m.id, plugin: m.plugin }));
   // The file chosen in the setup wizard for this entry, kept on this device: offered instead of
   // asking for it again, until the admin chooses or edits another.

@@ -375,7 +375,7 @@ There are no passwords and nothing else to remember. **Signing in takes an email
 **Processor descriptor** (JSON, versioned, published with the processor)
 
 - `inputs`: modality plugins, series filters, required annotations ("needs a submitted tumor mask"). A required annotation can carry an input ID, which the manifest binds to one of its tasks (stacked processors, below).
-- `outputs`: annotation types and tasks it writes, attachments, or new series of a modality it produces (derived series, below).
+- `outputs`: annotation types and tasks it writes, attachments, or new series of a modality it produces (derived series, below). An output that declares the labels it writes binds only a task that has all of them (the owner, 6 Nov 2026): registration refuses another, the setup wizard binds a task that has them or makes one, offers to add the labels a chosen task lacks, the Processors page warns when a later manifest dropped some, and the SDK fails such a job before it downloads or runs anything.
 - `parameters`: a JSON Schema, rendered automatically as a form in the UI.
 - `triggers`: manual, on upload (automatic), or interactive. An automatic processor that reads annotations runs once each target has them, which chains processors (below); there is no separate trigger for annotations or schedules.
 - `access`: `per-job` (default, only input keys) or `full-project`.

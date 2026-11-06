@@ -60,6 +60,7 @@ PICKY: dict[str, Any] = {
         "annotations": [{"type": "ygg.classification.single@1", "status": ["submitted"]}],
     },
 }
+FOREGROUND = {"id": "foreground", "name": "Foreground", "color": "#30A46C"}
 PROCESSORS = [
     {
         "id": "threshold",
@@ -82,9 +83,19 @@ def valid(payload: str, body: Any) -> None:
 
 
 def processors_manifest(version: int = VERSION, processors: list[Any] = PROCESSORS) -> str:
-    document = json.loads(manifest_text(version, TASKS))
+    document = json.loads(manifest_text(version, with_foreground(TASKS)))
     document["processors"] = processors
     return json.dumps(document)
+
+
+def with_foreground(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``tasks`` with the label the threshold descriptor's output writes on the mask task."""
+    return [
+        {**task, "config": {"labels": [*task["config"]["labels"], FOREGROUND]}}
+        if task["id"] == "mask"
+        else task
+        for task in tasks
+    ]
 
 
 @dataclass
@@ -428,6 +439,12 @@ async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
     body, _, _ = bench.registration("threshold", retyped)
     response = await bench.refused(body)
     assert (response.status_code, problem_type(response)) == (422, "invalid-binding")
+
+    relabeled = {**THRESHOLD, "outputs": [{**THRESHOLD["outputs"][0], "labels": ["canal"]}]}
+    body, _, _ = bench.registration("threshold", relabeled)
+    response = await bench.refused(body)
+    assert (response.status_code, problem_type(response)) == (422, "missing-labels")
+    assert "canal" in response.json()["detail"]
 
     body, _, _ = bench.registration("threshold", {**THRESHOLD, "version": "one"})
     response = await bench.refused(body)

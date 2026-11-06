@@ -13,7 +13,14 @@ from sqlalchemy import update
 from test_annotations import TASKS, TYPES, Lab, lab, manifest_text  # noqa: F401
 from test_data import data  # noqa: F401
 from test_manifests import publication
-from test_processors import PROCESSORS, THRESHOLD, Bench, Proc, bench  # noqa: F401
+from test_processors import (  # noqa: F401
+    PROCESSORS,
+    THRESHOLD,
+    Bench,
+    Proc,
+    bench,
+    with_foreground,
+)
 from test_projects import problem_type
 
 from ygg_api.annotations.models import Annotation
@@ -45,7 +52,7 @@ TYPES.setdefault("second", SECOND["type"])
 
 
 def manifest(entry: dict[str, Any] = ENTRY) -> dict[str, Any]:
-    document: dict[str, Any] = json.loads(manifest_text(VERSION, [*TASKS, SECOND]))
+    document: dict[str, Any] = json.loads(manifest_text(VERSION, with_foreground([*TASKS, SECOND])))
     document["processors"] = [*PROCESSORS, entry]
     return document
 

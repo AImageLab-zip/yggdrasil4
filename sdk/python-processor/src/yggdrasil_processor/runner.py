@@ -69,7 +69,16 @@ from .crypto import (
     uuid7,
     verify_job_statement,
 )
-from .job import Annotation, Asset, Entity, Job, JobCancelled, OutputAsset, input_suffix
+from .job import (
+    Annotation,
+    Asset,
+    Entity,
+    Job,
+    JobCancelled,
+    OutputAsset,
+    input_suffix,
+    missing_labels,
+)
 from .keys import ProcessorKeys
 from .session import (
     MAX_MESSAGE_BYTES,
@@ -702,6 +711,19 @@ class _Run:
         context = self.runner.context
         # Parameters next: invalid ones fail the job before anything is downloaded.
         parameters, parameters_hash = self.parameters()
+        # Then the bound tasks: one that lacks labels an output writes fails the job here,
+        # before anything is downloaded or run, rather than after the inference.
+        bound = {o["output"]: o["task"] for o in self.lease["outputs"] if "task" in o}
+        lacking = missing_labels(self.runner.descriptor, context.manifest, bound)
+        if lacking:
+            raise ValueError(
+                "; ".join(
+                    f"output {output!r} writes labels that its task {task!r} lacks: "
+                    f"{', '.join(labels)} (add them to the task in the project's setup, "
+                    "or bind the output to a task that has them)"
+                    for output, (task, labels) in sorted(lacking.items())
+                )
+            )
         entities: dict[str, Entity] = {}
         assets: dict[str, Asset] = {}
         annotations: list[Annotation] = []
