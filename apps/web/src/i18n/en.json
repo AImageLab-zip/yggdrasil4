@@ -3598,6 +3598,7 @@
   "wizard.processors.name": "Display name (optional)",
   "wizard.processors.none": "No processor entry.",
   "wizard.processors.noneNext": "Processors are optional. Add one from its descriptor file, now or in a later version.",
+  "wizard.processors.notUsed": "Not used",
   "wizard.processors.onUpload": "On upload: the uploader's app runs it on new series",
   "wizard.processors.output": "Output {output} ({type})",
   "wizard.processors.outputs": "Outputs",

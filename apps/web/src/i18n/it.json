@@ -3598,6 +3598,7 @@
   "wizard.processors.name": "Nome visualizzato (facoltativo)",
   "wizard.processors.none": "Nessuna voce di processore.",
   "wizard.processors.noneNext": "I processori sono facoltativi. Aggiungine uno dal suo file descrittore, ora o in una versione successiva.",
+  "wizard.processors.notUsed": "Non usato",
   "wizard.processors.onUpload": "Al caricamento: l’app di chi carica lo esegue sulle nuove serie",
   "wizard.processors.output": "Output {output} ({type})",
   "wizard.processors.outputs": "Output",

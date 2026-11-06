@@ -256,13 +256,16 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     await expect(field.locator('[data-guide="labelmap-label-lesion"]')).toBeEnabled();
     await expect(field.locator('[data-guide="labelmap-unavailable"]')).toHaveCount(0);
     await expect(proposals).toHaveCount(1);
-    await expectMask(page, series, RED, null);
   });
 
   const first = field.locator(`[data-proposal="${proposal.annotationId}"]`);
   await test.step("a processor's 2D mask shows on its pixels with its segments", async () => {
     await expect(first).toHaveCount(1);
-    await first.locator('[data-guide="labelmap-proposal-show"]').click();
+    // Shown at once, as every processor's proposal.
+    await expect(first.locator('[data-guide="labelmap-proposal-show"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     const segments = first.locator('[data-guide="labelmap-proposal-segments"] li');
     await expect(segments).toHaveText(["Lesion", "Scar"]);
     // Others' masks: 0.55 × 0.8 of full opacity.
@@ -294,7 +297,6 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     const other = page
       .locator('[data-guide="task-outline"]')
       .locator(`[data-proposal="${turned.annotationId}"]`);
-    await other.locator('[data-guide="labelmap-proposal-show"]').click();
     await expect(other.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
       "The saved mask cannot be read (geometry).",
     );

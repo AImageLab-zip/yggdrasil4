@@ -367,8 +367,11 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await showTask(page, "Organ");
     const item = organ.locator('[data-guide="proposal"]');
     await expect(item).toContainText("Threshold 1.0.0");
-    expect((await maskAt(page, seriesId, ANTERIOR))[3]).toBe(0);
-    await item.locator('[data-guide="labelmap-proposal-show"]').click();
+    // A processor's proposal shows at once.
+    await expect(item.locator('[data-guide="labelmap-proposal-show"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await expect.poll(async () => (await maskAt(page, seriesId, ANTERIOR))[1]).toBeGreaterThan(150);
     await expectNoViolations(page);
 
@@ -447,8 +450,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await unlockAgain(page, project);
     await showAnswers(page);
     await axialThroughCentre(page, seriesId);
+    // Shown at once, as every processor's proposal.
     const item = tumour.locator('[data-guide="proposal"]');
-    await item.locator('[data-guide="labelmap-proposal-show"]').click();
     await expect(item.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
       "The saved mask cannot be read (format).",
       { timeout: 30_000 },

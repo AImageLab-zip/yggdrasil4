@@ -12,7 +12,7 @@
  * as a descriptor file would, and keeps them on the device for the register dialog.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
+import type { Manifest, ProcessorDescriptor, ProcessorOutputBinding } from "@yggdrasil/specs";
 import {
   Button,
   EmptyState,
@@ -36,6 +36,7 @@ import {
   entryIdOf,
   inputBindable,
   isProblem,
+  isSeriesOutput,
   missingLabels,
   newEntry,
   type ParsedDescriptor,
@@ -65,6 +66,7 @@ const messages = defineMessages({
       "Processors are optional. Add one from its descriptor file, now or in a later version.",
   },
   add: { id: "wizard.processors.add", defaultMessage: "Add from a descriptor file" },
+  notUsed: { id: "wizard.processors.notUsed", defaultMessage: "Not used" },
   trigger: { id: "wizard.processors.trigger", defaultMessage: "Trigger" },
   manual: {
     id: "wizard.processors.manual",
@@ -162,6 +164,9 @@ const addLabelsMessage = defineMessage<{ count: number }>({
   defaultMessage: "Add {count, plural, one {the label} other {the # labels}} to the task",
 });
 
+/** The output-binding choice that leaves an output unbound. */
+const NOT_USED = "not-used";
+
 const seriesOutputMessage = defineMessage<{ output: string; plugin: string }>({
   id: "wizard.processors.seriesOutput",
   defaultMessage: "Output {output}: new {plugin} series in",
@@ -247,6 +252,17 @@ function EntryCard({
       if (target) change(target);
     });
   const outputs = entry.outputs ?? [];
+  // The descriptor's annotation outputs the entry leaves unbound ("Not used"), when it is known.
+  const unbound = (descriptor?.outputs ?? []).filter(
+    (output) => !isSeriesOutput(output) && !outputs.some((b) => b.output === output.id),
+  );
+  const rows = [
+    ...outputs.map((binding, o) => ({ binding, o })),
+    ...unbound.map((output) => ({
+      binding: { output: output.id } as ProcessorOutputBinding,
+      o: -1,
+    })),
+  ];
   const inputs = entry.inputs ?? [];
   return (
     <ItemCard
@@ -321,11 +337,11 @@ function EntryCard({
           })}
         </fieldset>
       )}
-      {outputs.length > 0 && (
+      {rows.length > 0 && (
         <fieldset className="flex flex-col gap-2 border-0 p-0">
           <legend className="text-sm font-medium">{intl.formatMessage(messages.outputs)}</legend>
           <p className="text-xs text-fg-muted">{intl.formatMessage(messages.outputsText)}</p>
-          {outputs.map((binding, o) => {
+          {rows.map(({ binding, o }) => {
             if (binding.modality !== undefined) {
               // A series output (derived series, §39): the modality entry its series go to.
               const plugin = draft.modalities.find((m) => m.id === binding.modality)?.plugin;
@@ -357,9 +373,10 @@ function EntryCard({
               );
             }
             const task = draft.tasks.find((t) => t.id === binding.task);
-            const type = task?.type;
-            const candidates = type ? draft.tasks.filter((t) => t.type === type) : draft.tasks;
             const output = descriptor?.outputs.find((o) => o.id === binding.output);
+            const type =
+              task?.type ?? (output && !isSeriesOutput(output) ? output.type : undefined);
+            const candidates = type ? draft.tasks.filter((t) => t.type === type) : draft.tasks;
             const lacking = output && task ? missingLabels(output, task) : [];
             return (
               <div key={binding.output} className="flex flex-col gap-2">
@@ -369,20 +386,34 @@ function EntryCard({
                     entry.trigger === "interactive" ? toolMessage : outputMessage,
                     { output: binding.output, type: type ?? "?" },
                   )}
-                  value={binding.task}
+                  value={binding.task ?? NOT_USED}
                   onChange={(key) =>
                     at((e) => {
-                      const target = e.outputs?.[o];
-                      if (target && key !== null) target.task = String(key);
+                      if (key === null) return;
+                      const bindings = e.outputs ?? [];
+                      if (key === NOT_USED) {
+                        if (o >= 0) bindings.splice(o, 1);
+                      } else if (o >= 0 && bindings[o]) {
+                        bindings[o].task = String(key);
+                      } else {
+                        bindings.push({ output: binding.output, task: String(key) });
+                      }
+                      if (bindings.length > 0) e.outputs = bindings;
+                      else delete e.outputs;
                     })
                   }
                   data-guide="wizard-processor-output"
                 >
-                  {candidates.map((task) => (
-                    <SelectItem key={task.id} id={task.id}>
-                      {`${text(task.name)} (${task.id})`}
-                    </SelectItem>
-                  ))}
+                  {[
+                    ...candidates.map((task) => (
+                      <SelectItem key={task.id} id={task.id}>
+                        {`${text(task.name)} (${task.id})`}
+                      </SelectItem>
+                    )),
+                    <SelectItem key={NOT_USED} id={NOT_USED}>
+                      {intl.formatMessage(messages.notUsed)}
+                    </SelectItem>,
+                  ]}
                 </Select>
                 {output && task && lacking.length > 0 && (
                   <Notice tone="warn" guide="wizard-processor-missing-labels">
@@ -565,11 +596,25 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
           if (entry) outputs.push({ output: output.id, modality: entry.id });
           continue;
         }
-        // Several fitting tasks: the first, which the admin can change; none: a new task.
+        // Several fitting tasks: the first, which the admin can change. Else a task of its type,
+        // given the labels the output writes: a processor proposes in the task readers
+        // annotate (the owner, 6 Nov 2026). An interactive processor is a tool of tasks that
+        // exist (spec §10) and gets none of its own; only one without any task of its type
+        // makes a new one.
         const [first] = bindable(output, d.tasks);
+        const [sameType] = d.tasks.filter(
+          (t) => t.type === output.type && t.level === descriptor.inputs.level,
+        );
         if (first) {
           outputs.push({ output: output.id, task: first.id });
-        } else if (output.type !== undefined && registry.annotationType(output.type)) {
+        } else if (sameType) {
+          addLabels(sameType, missingLabels(output, sameType));
+          outputs.push({ output: output.id, task: sameType.id });
+        } else if (
+          entry.trigger !== "interactive" &&
+          output.type !== undefined &&
+          registry.annotationType(output.type)
+        ) {
           const task = outputTask(d, descriptor, id, output, output.type);
           d.tasks.push(task);
           outputs.push({ output: output.id, task: task.id });

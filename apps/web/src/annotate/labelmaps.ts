@@ -1338,7 +1338,28 @@ export function useWorkspaceLabelmaps({
   const [pointer] = useState(() => new PointerValue());
   const [opacity, setOpacityState] = useState(storedOpacity);
   useEffect(() => storeOpacity(opacity), [opacity]);
-  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  // Masks whose visibility the reader flipped: processors' proposals show by default, as their
+  // shapes do, until hidden or started from; any other annotation's mask is hidden by default.
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  const taken = useMemo((): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    for (const state of slots.values()) {
+      if (!tasks.has(state.info.taskId) || state.value === undefined) continue;
+      for (const id of state.derivedFrom ?? []) ids.add(id);
+    }
+    return ids;
+  }, [slots, tasks]);
+  const shown = useMemo((): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    for (const { row } of annotations ?? []) {
+      const proposal =
+        row.provenance.actor.kind === "processor" &&
+        tasks.has(row.task.split("@")[0] ?? "") &&
+        !taken.has(row.id);
+      if (proposal !== toggled.has(row.id)) ids.add(row.id);
+    }
+    return ids;
+  }, [annotations, tasks, taken, toggled]);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   // Labels drawn otherwise than fully, by `taskId|labelId`.
   const [displays, setDisplays] = useState<ReadonlyMap<string, LabelDisplay>>(new Map());
@@ -1864,7 +1885,7 @@ export function useWorkspaceLabelmaps({
       return loaded && "error" in loaded ? loaded.error : undefined;
     },
     toggle: (annotationId) =>
-      setShown((previous) => {
+      setToggled((previous) => {
         const next = new Set(previous);
         if (next.has(annotationId)) next.delete(annotationId);
         else next.add(annotationId);
