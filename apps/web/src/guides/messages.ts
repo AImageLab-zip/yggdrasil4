@@ -47,7 +47,8 @@ const pageTours = defineMessages({
   },
   "guide.project.badges": {
     id: "guide.project.badges",
-    defaultMessage: "Status, your role, your site and whether the project is end-to-end encrypted.",
+    defaultMessage:
+      "Status, your role and your site. E2E encrypted: only members' browsers hold the project key. Server encrypted: the server holds it too, for public data.",
   },
   "guide.project.workspace": {
     id: "guide.project.workspace",
@@ -56,7 +57,7 @@ const pageTours = defineMessages({
   "guide.project.progress": {
     id: "guide.project.progress",
     defaultMessage:
-      "Where the patients you can read stand: complete when every task is done, started when some are.",
+      "Each required task's items done, as the server counts submitted annotations within your sites.",
   },
   "guide.project.pages": {
     id: "guide.project.pages",
@@ -88,15 +89,13 @@ const pageTours = defineMessages({
     id: "guide.project.processors",
     defaultMessage: "Processors: external programs that run on the data, and their jobs.",
   },
-  "guide.project.overview": {
-    id: "guide.project.overview",
-    defaultMessage:
-      "Protocol, notes and, folded below them, the project's keys and signed history.",
+  "guide.project.protocol": {
+    id: "guide.project.protocol",
+    defaultMessage: "The project's protocol and notes, decrypted in this browser.",
   },
-  "guide.project.audit": {
-    id: "guide.project.audit",
-    defaultMessage:
-      "Every change to the project, in a hash chain the server cannot rewrite unnoticed.",
+  "guide.project.keyChanges": {
+    id: "guide.project.keyChanges",
+    defaultMessage: "Who holds the project key, as the signed history says, and the audit log.",
   },
   "guide.project.activation": {
     id: "guide.project.activation",
@@ -301,6 +300,11 @@ const pageTours = defineMessages({
     id: "guide.keyChanges.page",
     defaultMessage:
       "Who holds this project's key, and every change to it, from the signed history your browser verified. The server cannot add, hide or reorder these without your browser raising an alert.",
+  },
+  "guide.keyChanges.audit": {
+    id: "guide.keyChanges.audit",
+    defaultMessage:
+      "The audit log: every change to the project, in a hash chain the server cannot rewrite unnoticed.",
   },
   "guide.keyChanges.list": {
     id: "guide.keyChanges.list",
@@ -1080,7 +1084,12 @@ const generated = defineMessages({
   "guide.task.shapeEdit": {
     id: "guide.task.shapeEdit",
     defaultMessage:
-      "To change a shape, select it: click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+      "The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+  },
+  "guide.task.sliceScope": {
+    id: "guide.task.sliceScope",
+    defaultMessage:
+      "On a volume, the list shows what lies on the slice of the view you last clicked or scrolled, and follows it as you scroll. All lists everything.",
   },
   "guide.task.hole": {
     id: "guide.task.hole",
@@ -1100,7 +1109,7 @@ const generated = defineMessages({
   "guide.task.brushModes": {
     id: "guide.task.brushModes",
     defaultMessage:
-      "Paint ({brush}), paint only within an intensity range ({threshold}), erase ({eraser}), grow a region within the range from the point you press ({grow}), or drag an outline that fills with the label: a lasso ({lasso}), a rectangle ({rectangle}) or a circle ({circle}).",
+      "Paint with the brush ({brush}), erase ({eraser}), grow a region from the point you click ({grow}), or drag an outline that fills with the label: a lasso ({lasso}), a rectangle ({rectangle}) or a circle ({circle}).",
   },
   "guide.task.brushSize": {
     id: "guide.task.brushSize",
@@ -1114,11 +1123,12 @@ const generated = defineMessages({
   "guide.task.brushOptions": {
     id: "guide.task.brushOptions",
     defaultMessage:
-      "The threshold brush and region grow paint only between From value and To value. Grow in 3D spreads the region through the slices, within the brush diameter; otherwise it stays on the slice you press. Each stroke moves the other views to it, so it shows in every plane.",
+      "Only within a value range keeps the brush and region grow to image values from From value to To value: type them, or press a pipette and click the image to take the value there (Esc cancels). The value under the pointer shows below. Without a range, region grow fills the connected area within the tolerance of the value you click. Grow in 3D spreads it through the slices, up to the 3D reach; otherwise it stays on the slice you click. Each stroke moves the other views to it, so it shows in every plane.",
   },
   "guide.task.interpolate": {
     id: "guide.task.interpolate",
-    defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
+    defaultMessage:
+      "Interpolate ({key}) fills the slices between two slices where you painted the current label, in the plane you painted in. One undo takes it back.",
   },
   "guide.task.other": { id: "guide.task.other", defaultMessage: "Answer it in the task panel." },
   "guide.task.smartSegment": {
@@ -1240,7 +1250,7 @@ const generated = defineMessages({
   "guide.workspace.guidelines": {
     id: "guide.workspace.guidelines",
     defaultMessage:
-      "Guidelines shows the written guidance of the tasks on screen, the current one first, with each label's examples.",
+      "Guidelines shows the written guidance of the tasks on screen, one section per task, with each label's examples. The task open in the panel is unfolded; click a task's name to unfold or fold it.",
   },
   "guide.workspace.history": {
     id: "guide.workspace.history",

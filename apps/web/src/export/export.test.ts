@@ -25,7 +25,15 @@ import {
   taskIdOf,
 } from "./inputs.ts";
 import { curlCommand } from "./LinkFields.tsx";
-import { choose, countOf, NO_FILTERS, resolve, selectionTree, unchoose } from "./selection.ts";
+import {
+  choose,
+  countOf,
+  NO_FILTERS,
+  patientStatus,
+  resolve,
+  selectionTree,
+  unchoose,
+} from "./selection.ts";
 
 const SITE_A = "site-a";
 const SITE_B = "site-b";
@@ -84,7 +92,14 @@ function index(): ProjectIndex {
 }
 
 describe("selection", () => {
-  it("filters by site, modality, completion and a clinical field", () => {
+  it("reads whether the required series are uploaded from the completion flags", () => {
+    expect(patientStatus({})).toBe("todo");
+    expect(patientStatus({ a: false })).toBe("todo");
+    expect(patientStatus({ a: true, b: false })).toBe("started");
+    expect(patientStatus({ a: true, b: true })).toBe("done");
+  });
+
+  it("filters by site, modality, uploaded series and a clinical field", () => {
     const idx = index();
     const ids = (filters = NO_FILTERS) => selectionTree(idx, filters).map((node) => node.id);
     expect(ids()).toEqual(["p1", "p2"]);

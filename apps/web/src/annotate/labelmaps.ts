@@ -44,6 +44,8 @@ import {
   annotationFrames,
   applyDiff,
   type BrushMode,
+  bounded,
+  DEFAULT_TOLERANCE,
   FILL_MODES,
   interpolateMasks,
   interpolateSlices,
@@ -53,9 +55,12 @@ import {
   LabelmapEdit,
   type LabelmapLayer,
   type LabelmapSegment,
+  PointerValue,
+  type RangeBound,
   type SegmentationTool,
   type ShownLabelmap,
   type UndoStack,
+  type ValueRange,
 } from "@yggdrasil/viewer-shell";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
@@ -156,6 +161,12 @@ export function framedTask(
 
 /** Brush diameters the panel offers, in millimetres. */
 export const BRUSH_SIZES = { min: 1, max: 100, initial: 10 } as const;
+
+/** How far growing in 3D reaches from the voxel pressed, in millimetres. */
+export const GROW_REACH = { min: 5, max: 200, initial: 30 } as const;
+
+/** The tolerance of growing without a range (± the value pressed, in the image's values). */
+export const GROW_TOLERANCE = { min: 0, max: 1000, initial: DEFAULT_TOLERANCE } as const;
 
 /** Delay from the last stroke to saving the mask. */
 const SAVE_DELAY_MS = 1500;
@@ -1043,9 +1054,19 @@ export interface ArmedSegmentation {
 export interface BrushSettings {
   readonly mode: BrushMode;
   readonly size: number;
-  readonly range: { readonly lower?: number; readonly upper?: number };
-  /** Region growing on volumes in 3D, within the brush diameter (otherwise in the slice). */
+  /**
+   * "Only within a value range": the brush paints, and region growing grows, only over image
+   * values in `range` (spec §12). Off, the brush paints every voxel and growing takes the value
+   * pressed ± `tolerance`.
+   */
+  readonly ranged: boolean;
+  readonly range: ValueRange;
+  /** Growing without a range: ± this much around the value pressed. */
+  readonly tolerance: number;
+  /** Region growing on volumes in 3D, within `reach` (otherwise in the slice). */
   readonly grow3d: boolean;
+  /** How far growing in 3D reaches from the voxel pressed, in millimetres. */
+  readonly reach: number;
   /** On volumes, each stroke moves the other planes through it (`SegmentationTool.follow`). */
   readonly follow: boolean;
 }
@@ -1059,6 +1080,16 @@ export interface LabelDisplay {
 
 export const LABEL_DISPLAY: LabelDisplay = { visible: true, opacity: 1 };
 
+/**
+ * What slice interpolation filled: `slices` slices between painted slices `from` and `to`
+ * (counted from 1, along the axis the label was last painted across).
+ */
+export interface Interpolated {
+  readonly slices: number;
+  readonly from: number;
+  readonly to: number;
+}
+
 /** What `WorkspaceLabelmaps.paint` did: one undoable stroke, nothing to change, or why not. */
 export type PaintResult = "painted" | "unchanged" | "loading" | "locked";
 
@@ -1067,6 +1098,14 @@ export interface WorkspaceLabelmaps {
   readonly tasks: ReadonlyMap<string, LabelmapTask>;
   readonly tool: ArmedSegmentation | null;
   readonly brush: BrushSettings;
+  /**
+   * The bound of the range being picked from the image: the next press on it sets that bound to
+   * the value there (`LabelmapLayer.pick`). Null when none; Escape or `setPicking(null)` cancels.
+   */
+  readonly picking: RangeBound | null;
+  setPicking(bound: RangeBound | null): void;
+  /** The image value under the pointer while the brush is armed, as the viewers report it. */
+  readonly pointer: PointerValue;
   /** The open series' geometry once its viewer laid it out (null: it shows no volume). */
   readonly geometry: VolumeGeometry | null | undefined;
   /**
@@ -1088,8 +1127,12 @@ export interface WorkspaceLabelmaps {
    */
   labelDisplay(taskId: string, labelId: string): LabelDisplay;
   setLabelDisplay(taskId: string, labelId: string, change: Partial<LabelDisplay>): void;
-  /** Interpolates the armed label between the slices it is painted on; false if nothing to do. */
-  interpolate(): boolean;
+  /**
+   * Interpolates the armed label between the slices it is painted on, along the slices it was last
+   * painted across (one undo step): what it filled, null when there was nothing to fill, or
+   * undefined when it cannot (no volume mask armed).
+   */
+  interpolate(): Interpolated | null | undefined;
   /** Another annotation's mask shown in the viewer, or hidden. */
   readonly shown: ReadonlySet<string>;
   toggle(annotationId: string): void;
@@ -1178,40 +1221,42 @@ const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
 const BRUSH_KEY = "ygg-brush";
 
 /** Every brush mode, as the task panel lists them. */
-export const BRUSH_MODES: readonly BrushMode[] = [
-  "brush",
-  "threshold",
-  "eraser",
-  "grow",
-  ...FILL_MODES,
-];
+export const BRUSH_MODES: readonly BrushMode[] = ["brush", "eraser", "grow", ...FILL_MODES];
 
 /** The brush settings this device used last, or the defaults. */
 export function storedBrush(): BrushSettings {
   const defaults: BrushSettings = {
     mode: "brush",
     size: BRUSH_SIZES.initial,
+    ranged: false,
     range: {},
+    tolerance: GROW_TOLERANCE.initial,
     grow3d: false,
+    reach: GROW_REACH.initial,
     follow: true,
   };
   try {
-    const value = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? "null") as Partial<BrushSettings>;
-    const mode = BRUSH_MODES.find((known) => known === value?.mode) ?? defaults.mode;
-    const size =
-      typeof value?.size === "number" &&
-      value.size >= BRUSH_SIZES.min &&
-      value.size <= BRUSH_SIZES.max
-        ? value.size
-        : defaults.size;
+    const value = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? "null") as Partial<
+      Omit<BrushSettings, "mode">
+    > & { mode?: string };
+    // The threshold brush of earlier versions is the brush with its range on.
+    const threshold = value?.mode === "threshold";
+    const mode = threshold
+      ? "brush"
+      : (BRUSH_MODES.find((known) => known === value?.mode) ?? defaults.mode);
+    const within = (n: unknown, { min, max }: { min: number; max: number }) =>
+      typeof n === "number" && n >= min && n <= max ? n : undefined;
     const number = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : undefined);
     const lower = number(value?.range?.lower);
     const upper = number(value?.range?.upper);
     return {
       mode,
-      size,
+      size: within(value?.size, BRUSH_SIZES) ?? defaults.size,
+      ranged: threshold || value?.ranged === true,
       range: { ...(lower !== undefined && { lower }), ...(upper !== undefined && { upper }) },
+      tolerance: within(value?.tolerance, GROW_TOLERANCE) ?? defaults.tolerance,
       grow3d: value?.grow3d === true,
+      reach: within(value?.reach, GROW_REACH) ?? defaults.reach,
       follow: value?.follow !== false,
     };
   } catch {
@@ -1288,6 +1333,9 @@ export function useWorkspaceLabelmaps({
   const [brush, setBrushState] = useState<BrushSettings>(storedBrush);
   // The brush is a preference of this device, not data: it is remembered across reloads.
   useEffect(() => storeBrush(brush), [brush]);
+  // A bound being picked from the image, until the press that sets it (not remembered).
+  const [picking, setPicking] = useState<RangeBound | null>(null);
+  const [pointer] = useState(() => new PointerValue());
   const [opacity, setOpacityState] = useState(storedOpacity);
   useEffect(() => storeOpacity(opacity), [opacity]);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
@@ -1542,11 +1590,19 @@ export function useWorkspaceLabelmaps({
       label: nameOf(label.name),
       mode: brush.mode,
       size: brush.size,
-      range: brush.range,
+      range: brush.ranged && (brush.mode === "brush" || brush.mode === "grow") ? brush.range : null,
+      tolerance: brush.tolerance,
       grow3d: brush.grow3d,
+      reach: brush.reach,
+      picking: brush.mode === "brush" || brush.mode === "grow" ? picking : null,
       follow: brush.follow,
     };
-  }, [tool, armed, armedKey, painting, brush]);
+  }, [tool, armed, armedKey, painting, brush, picking]);
+  // A pick ends with the tool: put down, or another mode.
+  const pickable = segmentationTool !== null && (brush.mode === "brush" || brush.mode === "grow");
+  useEffect(() => {
+    if (!pickable) setPicking(null);
+  }, [pickable]);
 
   /** Records a change of slot `key`'s mask on the undo stack and saves it. */
   const record = (key: string, label: string, diff: LabelmapDiff, mode: string) => {
@@ -1687,9 +1743,28 @@ export function useWorkspaceLabelmaps({
                   : paintMessage,
               { label: now?.label ?? "" },
             );
-      record(key, label, diff, now?.mode === "brush" || !now ? "paint" : now.mode);
+      // The process log keeps its words: a stroke kept to a range is a threshold stroke.
+      const mode = !now
+        ? "paint"
+        : now.mode === "brush"
+          ? bounded(now.range)
+            ? "threshold"
+            : "paint"
+          : now.mode;
+      record(key, label, diff, mode);
     },
     disarm: () => setTool(null),
+    pick: (bound, value) => {
+      // Two decimals at most: what the fields show.
+      const rounded = Math.round(value * 100) / 100;
+      setBrushState((previous) => ({
+        ...previous,
+        ranged: true,
+        range: { ...previous.range, [bound]: rounded },
+      }));
+      setPicking(null);
+    },
+    pointer,
   };
 
   const setVisible = (key: string, visible: boolean) =>
@@ -1706,6 +1781,9 @@ export function useWorkspaceLabelmaps({
     tasks,
     tool: segmentationTool ? tool : null,
     brush,
+    picking: segmentationTool?.picking ?? null,
+    setPicking,
+    pointer,
     geometry,
     geometryOf,
     store,
@@ -1717,7 +1795,10 @@ export function useWorkspaceLabelmaps({
         (tool?.taskId === taskId ? tool.labelId : (lastLabel(taskId) ?? entry?.labels[0]?.id));
       if (!entry || !label) return;
       setTool({ taskId, labelId: label });
-      if (mode) setBrushState((previous) => ({ ...previous, mode }));
+      if (mode) {
+        setBrushState((previous) => ({ ...previous, mode }));
+        setPicking(null);
+      }
       // The label painted is shown.
       setDisplays((previous) => {
         const id = `${taskId}|${label}`;
@@ -1753,20 +1834,22 @@ export function useWorkspaceLabelmaps({
         return map;
       }),
     interpolate: () => {
-      if (!segmentationTool || segmentationTool.mode === "eraser") return false;
+      if (!segmentationTool) return undefined;
       const labelmap = store.labelmap(segmentationTool.key);
       // A 2D mask has one slice: nothing to interpolate.
-      if (!labelmap || labelmap.geometry.dimensions[2] < 2) return false;
-      const axis = labelmap.axis === 0 || labelmap.axis === 1 ? labelmap.axis : 2;
-      const diff = interpolateSlices(labelmap, segmentationTool.value, axis);
-      if (!diff) return false;
+      if (!labelmap || labelmap.geometry.dimensions[2] < 2) return undefined;
+      // Along the slices the label was last painted across: sagittal strokes are interpolated
+      // between sagittal slices; else the series' own slices.
+      const { value } = segmentationTool;
+      const done = interpolateSlices(labelmap, value, labelmap.axisOf(value));
+      if (!done) return null;
       record(
         segmentationTool.key,
         intl.formatMessage(interpolateMessage, { label: segmentationTool.label }),
-        diff,
+        done.diff,
         "interpolate",
       );
-      return true;
+      return { slices: done.filled, from: done.from + 1, to: done.to + 1 };
     },
     shown,
     visible: (key) => !hidden.has(key),

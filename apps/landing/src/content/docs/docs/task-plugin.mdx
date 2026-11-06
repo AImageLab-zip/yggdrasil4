@@ -48,6 +48,7 @@ function RatingInput({ config, value, onChange, label, required, disabled, error
 - The control gets the task's configuration, the current value (`undefined` is unanswered), `onChange`, the task's name as `label`, whether it is required, and the app's own error message. It reports every change: the app autosaves each one, to an encrypted device draft and then to the server, and submits the task when the reader does. There is no Save button.
 - The editor gets the configuration and reports every edit; `defaultConfig` is what a new task starts from.
 - The `@jsxImportSource @yggdrasil/plugin-api` pragma compiles JSX to calls into the app's React. (A plugin built outside this repository can set `"jsxImportSource": "@yggdrasil/plugin-api"` in its `tsconfig.json` instead.)
+- Texts are React Intl messages whose IDs start with the package's ID and a dot. The template keeps them, in English and Italian, in `src/messages.ts`; the build writes them as the package's catalogs, which the app merges into its own (plugin API 1.10.0), so `host().intl.useIntl()` formats them in the interface's language.
 
 ## 4. Describe the type
 
@@ -69,7 +70,8 @@ The type (`AnnotationTypePlugin`) also says:
 | `agreement` | How the statistics page compares readers (here an interval scale). |
 | `extent`, `compare` | How large an answer is (a volume, an area, a duration, a count…), and how two readers' answers compare pair by pair (overlap or distance) when no scale fits. |
 | `display` | The answer as text, which the task panel shows outside annotation mode (plugin API 1.8.0). Without it, the panel shows the control, disabled. |
-| `numberKeys` | What the digit keys pick. |
+| `nameId`, `helpIds` | The catalog IDs that translate the type's name, description and example (plugin API 1.10.0; `typeHelp(description, example)` gives `description`, `example` and `helpIds` from two messages). |
+| `numberKeys` | What the digit keys pick. On the task panel, `pick` also gets the item the control last reported with `onItemFocus` (a tooth, a row), so a digit can apply to that item only (plugin API 1.10.0). |
 | `references`, `guidelines` | The configuration's IDs that answers use, and per-item guidelines, for types with options or labels. |
 
 ## 5. Test it
@@ -82,11 +84,11 @@ The type (`AnnotationTypePlugin`) also says:
 pnpm --filter @yggdrasil/plugin-template build
 ```
 
-`dist/` then holds the package: `plugin.js` (one ES module of a few kilobytes, with no React inside) and `yggdrasil-plugin.json` (`src/manifest.json` with the module's integrity, written by `scripts/package.ts`). Each rebuild that changes the module changes the integrity: give each release its own version.
+`dist/` then holds the package: `plugin.js` (one ES module of a few kilobytes, with no React inside), the message catalogs `messages.en.json` and `messages.it.json`, and `yggdrasil-plugin.json` (`src/manifest.json` with the integrity of the module and of each catalog, written by `scripts/package.ts`). Each rebuild that changes a file changes its integrity: give each release its own version.
 
 ## 7. Add it to an installation
 
-A superadmin adds both files in the console's **Plugins** section, checks the details and enables the plugin ([Plugins and the plugin catalog](/docs/plugins/)). Reload the app; the type is then in the setup wizard's task types, and a project's manifest can name it:
+A superadmin adds every file of `dist/` in the console's **Plugins** section, checks the details and enables the plugin ([Plugins and the plugin catalog](/docs/plugins/)). Reload the app; the type is then in the setup wizard's task types, and a project's manifest can name it:
 
 ```json
 { "id": "quality", "name": "Image quality", "type": "org.example.rating@1", "level": "patient", "config": { "max": 5 } }

@@ -3,8 +3,14 @@
  * views (frontal, left and right buccal, upper and lower occlusal), each a series of its own matched
  * to the entry's sequence for it. Every member of `ModalityPlugin` but `exporters` (Phase 2) is set.
  */
-import type { DeidCatalog, HangingProtocol, ModalityPlugin } from "@yggdrasil/plugin-api";
+import type {
+  DeidCatalog,
+  DescriptorMessageIds,
+  HangingProtocol,
+  ModalityPlugin,
+} from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
+import { messages } from "../messages.ts";
 import { KEEP_ICC, PHOTO_SET_ID, PHOTO_SET_VERSION, PROFILE } from "./pipeline.ts";
 import { photoSamples } from "./samples.ts";
 import { formatOf } from "./strip.ts";
@@ -13,9 +19,8 @@ import { PhotoViewer } from "./Viewer.tsx";
 export const descriptor: ModalityDescriptor = {
   id: PHOTO_SET_ID,
   version: PHOTO_SET_VERSION,
-  name: "Intraoral photo set",
-  description:
-    "Orthodontic intraoral photos in five standard views (frontal, left and right buccal, upper and lower occlusal), from JPEG and PNG files named by their view.",
+  name: messages.photoSetName.defaultMessage,
+  description: messages.photoSetDescription.defaultMessage,
   icon: "smile",
   category: "clinical-photography",
   keywords: ["dental", "orthodontics", "intraoral", "photo", "occlusal", "buccal"],
@@ -38,21 +43,29 @@ export const descriptor: ModalityDescriptor = {
   ],
 };
 
+/** The catalog IDs that translate the descriptor's texts (plugin API 1.10.0). */
+export const messageIds: DescriptorMessageIds = {
+  name: messages.photoSetName.id,
+  description: messages.photoSetDescription.id,
+};
+
 export const deid: DeidCatalog = {
   profiles: [
     {
       id: PROFILE,
-      name: "Strip photo metadata",
-      description:
-        "Removes EXIF (camera, serial number, dates, GPS), XMP, IPTC, comments, thumbnails and PNG text chunks, keeping only what decoders need. The pixels are not touched or encoded again; the EXIF orientation is kept as metadata so viewers turn the photo upright.",
+      name: messages.stripName.defaultMessage,
+      description: messages.stripDescription.defaultMessage,
+      nameId: messages.stripName.id,
+      descriptionId: messages.stripDescription.id,
     },
   ],
   options: [
     {
       id: KEEP_ICC,
-      name: "Keep colour profile",
-      description:
-        "Keeps the embedded ICC colour profile (APP2 in JPEG, iCCP in PNG), which describes the camera's colours and nothing about the patient.",
+      name: messages.keepIccName.defaultMessage,
+      description: messages.keepIccDescription.defaultMessage,
+      nameId: messages.keepIccName.id,
+      descriptionId: messages.keepIccDescription.id,
       default: true,
     },
   ],
@@ -78,6 +91,7 @@ export const fiveViews: HangingProtocol = {
 
 export const photoSet = (ingest: () => Worker): ModalityPlugin => ({
   descriptor,
+  messageIds,
   deid,
   // First bytes only: the view is read from the name in `scan`, which says why a name is refused.
   accept: [

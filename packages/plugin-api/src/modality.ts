@@ -9,6 +9,7 @@ import type {
   UltrasoundRegion,
 } from "@yggdrasil/specs";
 import type { ComponentType } from "react";
+import type { PluginMessage } from "./annotation-type.ts";
 
 /**
  * A modality plugin (spec §5): everything from "files dropped in the browser" to "pixels on
@@ -19,6 +20,12 @@ export interface ModalityPlugin {
   readonly descriptor: ModalityDescriptor;
   /** Labels and defaults for every profile and option `descriptor.deid` lists. */
   readonly deid?: DeidCatalog;
+  /**
+   * Catalog IDs that translate the descriptor's English texts (1.10.0): IDs of the plugin's own
+   * catalogs (a catalog plugin ships them in its package), or of the app's. Texts without an ID
+   * show in English.
+   */
+  readonly messageIds?: DescriptorMessageIds;
   /** File signatures and structures the plugin recognizes. */
   readonly accept?: readonly AcceptRule[];
   /** Starts one ingest worker serving an `IngestPipeline` (`serveIngest`); the host pools them. */
@@ -97,7 +104,20 @@ export interface HangingCell {
   readonly volume?: number;
 }
 
-/** De-identification profiles and options as the wizard shows them (spec §7). English text. */
+/** Catalog IDs of a modality descriptor's texts (1.10.0). */
+export interface DescriptorMessageIds {
+  /** Translates `descriptor.name`. */
+  readonly name?: string;
+  /** Translates `descriptor.description`. */
+  readonly description?: string;
+  /** Translate the formats' names, by format ID. */
+  readonly formats?: Readonly<Record<string, string>>;
+}
+
+/**
+ * De-identification profiles and options as the wizard shows them (spec §7). English text,
+ * translated by the catalog IDs each choice names (1.10.0).
+ */
 export interface DeidCatalog {
   readonly profiles: readonly DeidChoice[];
   readonly options: readonly (DeidChoice & { readonly default: boolean })[];
@@ -107,6 +127,10 @@ export interface DeidChoice {
   readonly id: string;
   readonly name: string;
   readonly description: string;
+  /** The catalog ID that translates `name` (1.10.0). */
+  readonly nameId?: string;
+  /** The catalog ID that translates `description` (1.10.0). */
+  readonly descriptionId?: string;
 }
 
 /** The name, size and first bytes of a candidate file, read into memory. */
@@ -169,7 +193,25 @@ export type IngestPipeline = {
    * with the code `no-preview`. Its buffer is transferred; it never leaves the device.
    */
   preview(series: ScannedSeries, index: number): Promise<PixelPreview>;
+  /**
+   * The series' picture for its thumbnail (1.10.0), called only for series the scan marked
+   * `thumbnail`: what the series shows once de-identified (the plugin applies `context.masks`
+   * where they concern its pixels), upright and display-ready. The host scales it down, encodes
+   * it as a small PNG and uploads it encrypted as the series' `thumbnail` asset, as it does for
+   * built-in modalities; a failure leaves the series without one and never fails the upload. Its
+   * buffer is transferred; it never leaves the device unencrypted. Pipelines built against older
+   * versions have none.
+   */
+  thumbnail?(series: ScannedSeries, context: IngestContext): Promise<SeriesPicture>;
 };
+
+/** A picture of a series for its thumbnail (1.10.0). */
+export interface SeriesPicture {
+  readonly width: number;
+  readonly height: number;
+  /** `width` × `height` RGBA pixels, 8 bits per sample. */
+  readonly rgba: ArrayBuffer;
+}
 
 /** A rectangle of stored pixels, from the top-left pixel: columns `x`… and rows `y`…. */
 export interface PixelMask {
@@ -198,12 +240,19 @@ export interface ScanResult {
   /**
    * Files the plugin accepted by their first bytes but cannot ingest, with a short code and,
    * since 1.2.0, what the reader said (`detail`: English, for the host's logs, never shown as a
-   * translated message).
+   * translated message). Since 1.10.0 a plugin may say why for the uploader (`reason`).
    */
   readonly rejected: readonly {
     readonly file: number;
     readonly code: string;
     readonly detail?: string;
+    /**
+     * Why, for the uploader (1.10.0): a message of the plugin's catalog with its values, which
+     * the upload page shows in the interface's language in place of "could not be read" (an
+     * ingest worker has no host: it returns the message, the page formats it). Values must not
+     * hold what identifies a patient: the page shows them, and they never leave the device.
+     */
+    readonly reason?: PluginMessage;
   }[];
 }
 
@@ -248,6 +297,12 @@ export interface ScannedSeries {
    * and image DICOM have it; volume files, videos, slides, meshes and signals do not.
    */
   readonly pixels?: boolean;
+  /**
+   * The plugin's pipeline makes the series' thumbnail picture (`IngestPipeline.thumbnail`,
+   * 1.10.0). Without it, the host makes one from the pixel preview of a `pixels` series, and
+   * other series get none.
+   */
+  readonly thumbnail?: boolean;
 }
 
 /** What de-identifying a series needs from the orchestrator. */

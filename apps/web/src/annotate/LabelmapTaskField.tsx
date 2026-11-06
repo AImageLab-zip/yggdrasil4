@@ -1,24 +1,25 @@
 /**
  * A labelmap task in the task panel (spec §6, §12): its labels arm the brush (digits pick them,
  * B arms the task); the brush's modes and slice interpolation are the viewer toolbar's, and the
- * panel holds the armed mode's settings: its diameter in millimetres, the value range of the
- * threshold brush and of region growing, and growing in 3D (each stroke moves the other planes
- * through it). Their explanations are the guide's, not the panel's. Processor proposals for the target, and
- * in a correction stage the readers' masks, can be shown in the viewer and taken as the start of
- * the reader's own mask, in the task's lists (`Proposals`). The mask itself is
- * painted in the volume viewer. Masks of asset-level tasks lie on one image and are
- * painted in the stack viewer, with the brush sized in millimetres, or in pixels on
- * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
+ * panel holds the armed mode's settings (spec §12): the brush's diameter in millimetres; "Only
+ * within a value range", whose bounds are typed or picked from the image (a pick button, then a
+ * click on the image), with the value under the pointer shown; for region growing, its tolerance
+ * when no range is set, and growing in 3D with its reach. Their explanations are the guide's.
+ * Processor proposals for the target, and in a correction stage the readers' masks, can be shown
+ * in the viewer and taken as the start of the reader's own mask, in the task's lists
+ * (`Proposals`). The mask itself is painted in the volume viewer. Masks of asset-level tasks lie
+ * on one image and are painted in the stack viewer, with the brush sized in millimetres, or in
+ * pixels on images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
  * and sets how opaque masks are drawn, and shows or hides each label at its own opacity. In
  * annotation mode the reader's own segments are a list of the labels painted, each with its
  * volume, picked by a click and cleared on its own; the whole mask is cleared at the foot.
  */
 import { useAnnotationServices } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
-import { Button, NumberField, Slider, ToggleButton, Tooltip } from "@yggdrasil/ui";
-import { isFillMode } from "@yggdrasil/viewer-shell";
-import { Box, Copy, Eye } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Button, Checkbox, NumberField, Slider, ToggleButton, Tooltip } from "@yggdrasil/ui";
+import type { RangeBound } from "@yggdrasil/viewer-shell";
+import { Box, Copy, Eye, Pipette } from "lucide-react";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { useProposerName } from "../processors/names.tsx";
@@ -28,15 +29,27 @@ import { ClearButton } from "./ClearButton.tsx";
 import { LabelChooser } from "./LabelChooser.tsx";
 import { LabelColoursButton, LabelSwatchButton } from "./LabelColourPicker.tsx";
 import { LabelDisplayButton } from "./LabelDisplay.tsx";
-import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import {
+  BRUSH_SIZES,
+  GROW_REACH,
+  GROW_TOLERANCE,
+  type LabelmapTask,
+  type WorkspaceLabelmaps,
+} from "./labelmaps.ts";
 import type { ProposalsProps } from "./Proposals.tsx";
+import {
+  NothingOnSlice,
+  SliceScope,
+  type SliceScopeValue,
+  useMaskSlice,
+  useSliceScope,
+} from "./SliceScope.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
   missing: { id: "labelmap.missing", defaultMessage: "Paint the mask first." },
   mode: { id: "labelmap.mode", defaultMessage: "Brush" },
   brush: { id: "labelmap.mode.brush", defaultMessage: "Paint" },
-  threshold: { id: "labelmap.mode.threshold", defaultMessage: "Threshold" },
   eraser: { id: "labelmap.mode.eraser", defaultMessage: "Erase" },
   grow: { id: "labelmap.mode.grow", defaultMessage: "Grow" },
   lasso: { id: "labelmap.mode.lasso", defaultMessage: "Lasso" },
@@ -45,7 +58,16 @@ const messages = defineMessages({
   size: { id: "labelmap.size", defaultMessage: "Brush diameter" },
   from: { id: "labelmap.from", defaultMessage: "From value" },
   to: { id: "labelmap.to", defaultMessage: "To value" },
-  grow3d: { id: "labelmap.grow3d", defaultMessage: "Grow in 3D, within the brush diameter" },
+  ranged: { id: "labelmap.ranged", defaultMessage: "Only within a value range" },
+  pickFrom: { id: "labelmap.pickFrom", defaultMessage: "Pick From value on the image" },
+  pickTo: { id: "labelmap.pickTo", defaultMessage: "Pick To value on the image" },
+  noPointerValue: {
+    id: "labelmap.noPointerValue",
+    defaultMessage: "Point at the image to read its value.",
+  },
+  tolerance: { id: "labelmap.tolerance", defaultMessage: "Tolerance, ± the value clicked" },
+  grow3d: { id: "labelmap.grow3dToggle", defaultMessage: "Grow in 3D" },
+  reach: { id: "labelmap.reach", defaultMessage: "3D reach" },
   label: { id: "labelmap.label", defaultMessage: "Label" },
   framesInterpolated: { id: "labelmap.framesInterpolated", defaultMessage: "Frames interpolated." },
   nothingToInterpolateFrames: {
@@ -151,6 +173,16 @@ const clearLabelTitle = defineMessage<{ name: string }>({
 const clearTaskTitle = defineMessage<{ task: string }>({
   id: "labelmap.clearTaskTitle",
   defaultMessage: "Clear the mask of {task}?",
+});
+const pickingMessage = defineMessage<{ bound: RangeBound }>({
+  id: "labelmap.picking",
+  defaultMessage:
+    "{bound, select, lower {Click the image to set From value.} other {Click the image to set To value.}} Esc cancels.",
+});
+const pointerValue = defineMessage<{ value: string; unit: string }>({
+  id: "labelmap.pointerValue",
+  defaultMessage:
+    "{unit, select, hu {Value under the pointer: {value} HU} other {Value under the pointer: {value}}}",
 });
 const volumeMessage = defineMessage<{ value: number; unit: string }>({
   id: "labelmap.volume",
@@ -258,6 +290,13 @@ export function LabelmapTaskField({
     (onSeries ? geometry !== undefined && geometry !== null : on !== undefined && on !== null);
   const writable = canPaint && frame !== null && state !== undefined && editable(state);
   const millimetres = labelmaps.millimetres(target);
+  // On a volume, the labels painted follow the slice of the current view (`SliceScope.tsx`).
+  const sliceScope = useSliceScope(target);
+  const mask =
+    labelmaps.layer.labelmaps.find(({ key }) => key === slotKey)?.labelmap ??
+    store.labelmap(slotKey) ??
+    null;
+  const onSlice = useMaskSlice(onSeries ? mask : null, onSeries ? sliceScope.slice : null);
 
   let place: string | null = null;
   if (!onSeries) {
@@ -337,10 +376,6 @@ export function LabelmapTaskField({
       </ul>
     );
   };
-
-  const range = brush.range;
-  const filling = isFillMode(brush.mode);
-  const fromNumber = (value: number) => (Number.isFinite(value) ? value : undefined);
 
   return (
     <div
@@ -437,7 +472,7 @@ export function LabelmapTaskField({
       )}
       {writable && !smartOn && (
         <div className="flex flex-col gap-2" data-guide="labelmap-settings">
-          {!filling && (
+          {(brush.mode === "brush" || brush.mode === "eraser") && (
             <Slider
               label={intl.formatMessage(messages.size)}
               unit={millimetres ? "mm" : "px"}
@@ -449,28 +484,11 @@ export function LabelmapTaskField({
               data-guide="labelmap-size"
             />
           )}
-          {(brush.mode === "threshold" || brush.mode === "grow") && (
-            <div className="grid grid-cols-2 gap-2" data-guide="labelmap-range">
-              <NumberField
-                label={intl.formatMessage(messages.from)}
-                value={range.lower ?? Number.NaN}
-                onChange={(value) =>
-                  labelmaps.setBrush({ range: { ...range, lower: fromNumber(value) } })
-                }
-                data-guide="labelmap-from"
-              />
-              <NumberField
-                label={intl.formatMessage(messages.to)}
-                value={range.upper ?? Number.NaN}
-                onChange={(value) =>
-                  labelmaps.setBrush({ range: { ...range, upper: fromNumber(value) } })
-                }
-                data-guide="labelmap-to"
-              />
-            </div>
+          {(brush.mode === "brush" || brush.mode === "grow") && (
+            <ValueRangeSettings labelmaps={labelmaps} armed={armed !== null} />
           )}
           {onSeries && brush.mode === "grow" && (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex items-end gap-2">
               <OptionToggle
                 icon={Box}
                 label={intl.formatMessage(messages.grow3d)}
@@ -478,6 +496,19 @@ export function LabelmapTaskField({
                 onChange={(grow3d) => labelmaps.setBrush({ grow3d })}
                 data-guide="labelmap-grow3d"
               />
+              {brush.grow3d && (
+                <Slider
+                  className="min-w-0 flex-1"
+                  label={intl.formatMessage(messages.reach)}
+                  unit="mm"
+                  minValue={GROW_REACH.min}
+                  maxValue={GROW_REACH.max}
+                  step={1}
+                  value={brush.reach}
+                  onChange={(reach) => labelmaps.setBrush({ reach })}
+                  data-guide="labelmap-reach"
+                />
+              )}
             </div>
           )}
           {framed && previous && (
@@ -536,6 +567,29 @@ export function LabelmapTaskField({
                 : null
             }
             onSeries={onSeries}
+            scope={
+              onSeries && sliceScope.offered
+                ? { value: sliceScope.scope, onChange: sliceScope.setScope }
+                : undefined
+            }
+            onSlice={
+              onSlice && on
+                ? {
+                    counts: new Map(
+                      entry.labels.map((label, index) => [
+                        label.id,
+                        onSlice.counts.get(index + 1) ?? 0,
+                      ]),
+                    ),
+                    pixel: millimetres
+                      ? on.spacing.reduce(
+                          (area, side, axis) => (axis === onSlice.axis ? area : area * side),
+                          1,
+                        )
+                      : null,
+                  }
+                : null
+            }
             armed={armed}
             canWrite={writable}
             onPick={(labelId) => {
@@ -699,13 +753,16 @@ export function LabelmapTaskField({
 
 /**
  * The labels painted on the reader's mask (annotation mode): each with its colour, name and volume
- * (area on an image), picked by a click, cleared on its own.
+ * (area on an image), picked by a click, cleared on its own. On a volume it lists by default the
+ * labels on the slice shown, each with its area there ("This slice | All").
  */
 function PaintedLabels({
   segments,
   voxels,
   voxelSize,
   onSeries,
+  scope,
+  onSlice,
   armed,
   canWrite,
   onPick,
@@ -717,6 +774,13 @@ function PaintedLabels({
   /** A voxel's volume in mm³ (a pixel's area in mm² on an image); null: unknown, counted instead. */
   voxelSize: number | null;
   onSeries: boolean;
+  /** The "This slice | All" switch, where the list can follow the slice shown. */
+  scope?: { value: SliceScopeValue; onChange: (value: SliceScopeValue) => void };
+  /**
+   * While it follows the slice shown: each label's voxels on it, and a voxel's area there in mm²
+   * (null: unknown, counted instead).
+   */
+  onSlice: { counts: ReadonlyMap<string, number>; pixel: number | null } | null;
   armed: string | null;
   canWrite: boolean;
   onPick: (labelId: string) => void;
@@ -731,48 +795,162 @@ function PaintedLabels({
       ? intl.formatMessage(volumeMessage, { value: value / 1000, unit: "cm³" })
       : intl.formatMessage(volumeMessage, { value, unit: "mm³" });
   };
+  const area = (count: number) =>
+    onSlice?.pixel == null
+      ? intl.formatMessage(volumeMessage, { value: count, unit: "px" })
+      : intl.formatMessage(volumeMessage, { value: count * onSlice.pixel, unit: "mm²" });
   if (segments.length === 0) return null;
+  const listed = onSlice
+    ? segments.filter((segment) => (onSlice.counts.get(segment.label) ?? 0) > 0)
+    : segments;
   return (
     <section className="flex flex-col gap-1" data-guide="labelmap-painted">
-      <h3 className="text-xs font-medium text-fg-muted">{intl.formatMessage(messages.painted)}</h3>
-      <ul className="flex flex-col">
-        {segments.map((segment) => (
-          <li
-            key={segment.label}
-            className="flex items-center gap-1 rounded-control data-[armed]:bg-subtle"
-            data-armed={armed === segment.label || undefined}
-            data-label={segment.label}
-          >
-            <Button
-              variant="ghost"
-              className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
-              isDisabled={!canWrite || !segment.known}
-              onPress={() => onPick(segment.label)}
-              data-guide="labelmap-painted-pick"
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-medium text-fg-muted">
+          {intl.formatMessage(messages.painted)}
+        </h3>
+        {scope && <SliceScope scope={scope.value} onChange={scope.onChange} />}
+      </div>
+      {listed.length === 0 ? (
+        <NothingOnSlice />
+      ) : (
+        <ul className="flex flex-col">
+          {listed.map((segment) => (
+            <li
+              key={segment.label}
+              className="flex items-center gap-1 rounded-control data-[armed]:bg-subtle"
+              data-armed={armed === segment.label || undefined}
+              data-label={segment.label}
             >
-              <span
-                aria-hidden
-                className="size-3 shrink-0 rounded-full"
-                style={{ backgroundColor: segment.color }}
-              />
-              <span className="min-w-0 flex-1 truncate text-start">{segment.name}</span>
-              <span className="shrink-0 font-mono text-xs text-fg-muted">
-                {size(voxels.get(segment.label) ?? 0)}
-              </span>
-            </Button>
-            {canWrite && (
-              <ClearButton
-                title={intl.formatMessage(clearLabelTitle, { name: segment.name })}
-                label={intl.formatMessage(clearLabel, { name: segment.name })}
-                description={intl.formatMessage(messages.clearLabelText)}
-                onClear={() => onClear(segment.label, segment.name)}
-                data-guide="labelmap-clear-label"
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+              <Button
+                variant="ghost"
+                className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
+                isDisabled={!canWrite || !segment.known}
+                onPress={() => onPick(segment.label)}
+                data-guide="labelmap-painted-pick"
+              >
+                <span
+                  aria-hidden
+                  className="size-3 shrink-0 rounded-full"
+                  style={{ backgroundColor: segment.color }}
+                />
+                <span className="min-w-0 flex-1 truncate text-start">{segment.name}</span>
+                <span className="shrink-0 font-mono text-xs text-fg-muted">
+                  {onSlice
+                    ? area(onSlice.counts.get(segment.label) ?? 0)
+                    : size(voxels.get(segment.label) ?? 0)}
+                </span>
+              </Button>
+              {canWrite && (
+                <ClearButton
+                  title={intl.formatMessage(clearLabelTitle, { name: segment.name })}
+                  label={intl.formatMessage(clearLabel, { name: segment.name })}
+                  description={intl.formatMessage(messages.clearLabelText)}
+                  onClear={() => onClear(segment.label, segment.name)}
+                  data-guide="labelmap-clear-label"
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
+  );
+}
+
+/**
+ * The value range of the brush and of region growing (spec §12): "Only within a value range" and,
+ * when on, From and To, each typed or picked on the image (its pipette, then a click on the image;
+ * Escape cancels). Off, growing takes the value clicked ± the tolerance. The value under the
+ * pointer shows while either applies, in Hounsfield units on a CT.
+ */
+function ValueRangeSettings({
+  labelmaps,
+  armed,
+}: {
+  labelmaps: WorkspaceLabelmaps;
+  /** A label is armed: the image can be clicked to pick a bound. */
+  armed: boolean;
+}) {
+  const intl = useIntl();
+  const { brush, picking } = labelmaps;
+  const { range } = brush;
+  const pointed = useSyncExternalStore(labelmaps.pointer.subscribe, labelmaps.pointer.get);
+  // Whether the image's values are Hounsfield units, as the pointer last read them.
+  const hounsfield = useRef(false);
+  if (pointed) hounsfield.current = pointed.hounsfield;
+  const unit = hounsfield.current ? "hu" : "plain";
+  const number = (value: number) => intl.formatNumber(value, { maximumFractionDigits: 2 });
+  const bound = (which: RangeBound) => {
+    const label = intl.formatMessage(which === "lower" ? messages.from : messages.to);
+    const pick = intl.formatMessage(which === "lower" ? messages.pickFrom : messages.pickTo);
+    return (
+      <div className="flex items-end gap-1">
+        <NumberField
+          className="min-w-0 flex-1"
+          label={label}
+          value={range[which] ?? Number.NaN}
+          onChange={(value) =>
+            labelmaps.setBrush({
+              range: { ...range, [which]: Number.isFinite(value) ? value : undefined },
+            })
+          }
+          data-guide={which === "lower" ? "labelmap-from" : "labelmap-to"}
+        />
+        <OptionToggle
+          icon={Pipette}
+          label={pick}
+          isSelected={picking === which}
+          isDisabled={!armed}
+          onChange={(selected) => labelmaps.setPicking(selected ? which : null)}
+          data-guide={which === "lower" ? "labelmap-pick-from" : "labelmap-pick-to"}
+        />
+      </div>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2" data-guide="labelmap-range">
+      <Checkbox
+        isSelected={brush.ranged}
+        onChange={(ranged) => {
+          labelmaps.setBrush({ ranged });
+          if (!ranged) labelmaps.setPicking(null);
+        }}
+        data-guide="labelmap-ranged"
+      >
+        {intl.formatMessage(messages.ranged)}
+      </Checkbox>
+      {brush.ranged && (
+        <>
+          {bound("lower")}
+          {bound("upper")}
+        </>
+      )}
+      {!brush.ranged && brush.mode === "grow" && (
+        <Slider
+          label={intl.formatMessage(messages.tolerance)}
+          {...(unit === "hu" && { unit: "HU" })}
+          minValue={GROW_TOLERANCE.min}
+          maxValue={GROW_TOLERANCE.max}
+          step={1}
+          value={brush.tolerance}
+          onChange={(tolerance) => labelmaps.setBrush({ tolerance })}
+          data-guide="labelmap-tolerance"
+        />
+      )}
+      {(brush.ranged || brush.mode === "grow") && (
+        <p className="text-xs text-fg-muted tabular-nums" data-guide="labelmap-pointer-value">
+          {pointed
+            ? intl.formatMessage(pointerValue, { value: number(pointed.value), unit })
+            : intl.formatMessage(messages.noPointerValue)}
+        </p>
+      )}
+      {picking && (
+        <p role="status" className="text-xs font-medium" data-guide="labelmap-picking">
+          {intl.formatMessage(pickingMessage, { bound: picking })}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -788,6 +966,7 @@ function OptionToggle({
   icon: typeof Eye;
   label: string;
   isSelected: boolean;
+  isDisabled?: boolean;
   onChange: (selected: boolean) => void;
   "data-guide"?: string;
 }) {

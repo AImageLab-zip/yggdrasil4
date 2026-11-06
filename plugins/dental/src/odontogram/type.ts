@@ -6,6 +6,7 @@
  */
 import type { AnnotationTypePlugin } from "@yggdrasil/plugin-api";
 import type { PluginHost } from "@yggdrasil/plugin-api/author";
+import { messages } from "../messages.ts";
 import { OdontogramDisplay, OdontogramEditor, OdontogramInput } from "./components.tsx";
 import {
   agreement,
@@ -31,12 +32,10 @@ export function odontogramType(
   return {
     id: ODONTOGRAM_ID,
     version: "1.0.0",
-    name: "Odontogram (FDI tooth chart)",
-    // A catalog plugin's description and example stay English: the host's catalogs cannot
-    // translate them (no `helpIds`).
-    description:
-      "A tooth chart in FDI notation: the reader records each tooth's status (present, missing, implant, crown, root remnant, impacted, retained deciduous).",
-    example: "Dental status at the first visit",
+    // The English texts, and the IDs of the plugin's catalog that translate them (1.10.0).
+    name: messages.odontogramName.defaultMessage,
+    nameId: messages.odontogramName.id,
+    ...h.api.typeHelp(messages.odontogramDescription, messages.odontogramExample),
     body: h.api.schemaCheck<OdontogramBody>(`urn:${ODONTOGRAM_ID}:body:1`, bodyProblems),
     config: h.api.schemaCheck<OdontogramConfig>(`urn:${ODONTOGRAM_ID}:config:1`, configProblems),
     defaultConfig: DEFAULT_CONFIG,

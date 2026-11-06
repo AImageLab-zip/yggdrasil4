@@ -189,6 +189,11 @@ export interface ShapeView {
    * did. Views without slices of the patient (pictures) have none.
    */
   readonly goTo?: (world: Vec3) => boolean;
+  /**
+   * Whether the view moves through slices (a volume's plane, a stack of several images), so the
+   * task panel's lists may follow the one shown (`ViewSlices`). False when absent.
+   */
+  readonly sliced?: boolean;
 }
 
 /** The gesture a shape kind is drawn with. */
@@ -585,6 +590,42 @@ function Overlay({
         visible.push({ shape: shown.fixed ? { ...shape, editable: false } : shape, view: shown });
     }
   }
+
+  // The task panel's lists follow the slice of the view the reader last pressed, scrolled or
+  // touched: this view reports what it shows after each render (`ViewSlices` throttles them).
+  const slices = layer.slices;
+  const [token] = useState(() => ({}));
+  useEffect(() => {
+    if (!slices) return;
+    const claim = () => slices.claim(token);
+    const options = { capture: true, passive: true } as const;
+    for (const type of ["pointerdown", "wheel", "touchstart"] as const) {
+      element.addEventListener(type, claim, options);
+    }
+    return () => {
+      for (const type of ["pointerdown", "wheel", "touchstart"] as const) {
+        element.removeEventListener(type, claim, options);
+      }
+      slices.leave(token);
+    };
+  }, [slices, element, token]);
+  useEffect(() => {
+    slices?.report(token, {
+      seriesId,
+      view: view.name,
+      sliced: view.sliced ?? false,
+      ...(plane && {
+        plane: {
+          origin: plane.origin,
+          normal: plane.normal,
+          half: plane.half,
+          patient: view.patient,
+        },
+      }),
+      ...(image && { image: { assetId: image.assetId, frame: image.frame } }),
+      shapes: visible.map(({ shape }) => shape.key),
+    });
+  });
 
   const drawing = plane ? drawingIn(layer, view, plane, seriesId, assets, visible) : null;
   const armed = drawing?.ok ? drawing : null;

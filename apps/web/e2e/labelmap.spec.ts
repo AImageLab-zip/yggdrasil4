@@ -2,7 +2,8 @@
  * Labelmap segmentation, on the orientation phantom uploaded through the real ingest and
  * shown in MPR under the strict Content Security Policy:
  *
- * - the threshold brush paints the right marker on the axial slice through its centre, and the
+ * - the brush, kept to a value range whose From value is picked on the image (the value under the
+ *   pointer shown in HU), paints the right marker on the axial slice through its centre, and the
  *   sagittal and coronal planes move through the stroke and show it; undo and redo; the mask
  *   saves as an encrypted NIfTI asset whose voxels, read back from Node by the NIfTI rules any
  *   processor uses, are exactly the marker's voxels of the DICOM series;
@@ -11,10 +12,11 @@
  *   taken as the start of the reader's own mask (`derivedFrom`), and rejected or accepted in
  *   review mode;
  * - an Enhanced CT (one multi-frame instance, frames out of order) gets the single-frame
- *   phantom's geometry at upload, opens in MPR with crosshairs, and is painted the same way.
+ *   phantom's geometry at upload, opens in MPR with crosshairs, and is painted the same way;
+ *   strokes on two sagittal slices are interpolated between sagittal slices, as one undo step.
  */
 import { constants, createGzip } from "node:zlib";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { labelmapNifti, writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { ORIENTATION_PHANTOM, orientationPhantomValue } from "../../../scripts/seed/synthetic.ts";
@@ -146,6 +148,16 @@ async function bombMask(geometry: Parameters<typeof labelmapNifti>[0]["geometry"
 }
 
 /** Unlocks the keys again after a reload of the workspace (which stays on screen). */
+/** Arms the brush and turns "Only within a value range" on or off in `task`'s settings. */
+async function brushWithin(page: Page, task: Locator, within: boolean) {
+  const brush = page.locator('[data-guide="palette-brush-brush"]');
+  if ((await brush.getAttribute("aria-pressed")) !== "true") await brush.click();
+  const ranged = task.getByRole("checkbox", { name: "Only within a value range" });
+  if ((await ranged.isChecked()) !== within)
+    await task.locator('[data-guide="labelmap-ranged"]').click();
+  await expect(ranged).toBeChecked({ checked: within });
+}
+
 async function unlockAgain(page: Page, _project: FreshProject): Promise<void> {
   await unlockHere(page);
   await volumeLoaded(page);
@@ -177,16 +189,37 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
   const tumour = page.locator('[data-guide="task-tumour"]');
   const organ = page.locator('[data-guide="task-organ"]');
 
-  await test.step("the threshold brush paints exactly the marker on the slice", async () => {
+  await test.step("the brush kept to a range picked on the image paints exactly the marker", async () => {
     await axialThroughCentre(page, seriesId);
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await page.locator('[data-guide="palette-brush-threshold"]').click();
+    await brushWithin(page, tumour, true);
     await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
-    await tumour.getByRole("textbox", { name: "From value" }).fill("350");
+    const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
+    // The value under the pointer, in Hounsfield units.
+    await page.mouse.move(x, y);
+    await expect(tumour.locator('[data-guide="labelmap-pointer-value"]')).toHaveText(
+      "Value under the pointer: 400 HU",
+    );
+    // From value picked on the marker: that click paints nothing.
+    await tumour.locator('[data-guide="labelmap-pick-from"]').click();
+    await expect(tumour.locator('[data-guide="labelmap-picking"]')).toBeVisible();
+    await page.mouse.move(x, y);
+    await expect(page.locator('[data-guide="labelmap-brush"]').first()).toHaveAttribute(
+      "data-cursor",
+      "pick",
+    );
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(tumour.getByRole("textbox", { name: "From value" })).toHaveValue("400");
+    await expect(tumour.locator('[data-guide="labelmap-picking"]')).toHaveCount(0);
+    expect((await maskAt(page, seriesId, RIGHT))[3]).toBe(0);
+    // A pick is cancelled with Escape.
+    await tumour.locator('[data-guide="labelmap-pick-to"]').click();
+    await page.keyboard.press("Escape");
+    await expect(tumour.locator('[data-guide="labelmap-picking"]')).toHaveCount(0);
     await tumour.getByRole("textbox", { name: "To value" }).fill("450");
     await tumour.getByRole("textbox", { name: "To value" }).press("Tab");
     await expectNoViolations(page);
-    const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
     await page.mouse.move(x, y);
     await expect(page.locator('[data-guide="labelmap-brush"]').first()).toBeVisible();
     await page.mouse.down();
@@ -214,6 +247,24 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await page.keyboard.press("Control+Shift+z");
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(100);
     await expectSynced(page);
+
+    // The labels painted follow the slice of the view pressed last (the axial one): the core's
+    // area on it (4 × 4 pixels of 4 mm), none a few slices on, its volume under All.
+    const painted = tumour.locator('[data-guide="labelmap-painted"]');
+    const core = painted.locator('li[data-label="core"]');
+    await expect(core).toContainText("256 mm²");
+    await page.mouse.move(x, y);
+    const z = (await hook.focalPoint("axial"))[2];
+    for (let notch = 0; notch < 8; notch++) await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await hook.focalPoint("axial"))[2]).not.toBeCloseTo(z, 0);
+    await expect(painted.locator('[data-guide="slice-scope-empty"]')).toBeVisible();
+    await painted.getByRole("radio", { name: "All" }).click();
+    await expect(core).toContainText(/mm³|cm³/);
+    await painted.getByRole("radio", { name: "This slice" }).click();
+    // The wheel scrolls what is under the pointer: back over the axial view.
+    await page.mouse.move(x, y);
+    for (let notch = 0; notch < 8; notch++) await page.mouse.wheel(0, -100);
+    await expect(core).toContainText("256 mm²");
   });
 
   await test.step("a label's colour chosen on this device, and the project's back", async () => {
@@ -467,9 +518,9 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
     await axialThroughCentre(page, seriesId);
   });
 
-  await test.step("the threshold brush paints the marker; its voxels are the marker's", async () => {
+  await test.step("the brush within a range paints the marker; its voxels are the marker's", async () => {
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await page.locator('[data-guide="palette-brush-threshold"]').click();
+    await brushWithin(page, tumour, true);
     await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
     // Hounsfield units: the shared rescale of the functional groups applies.
     await tumour.getByRole("textbox", { name: "From value" }).fill("350");
@@ -502,6 +553,40 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
     await axialThroughCentre(page, seriesId);
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
     expect((await maskAt(page, seriesId, BESIDE))[3]).toBe(0);
+    await expectSynced(page);
+  });
+
+  await test.step("strokes on two sagittal slices are interpolated between sagittal slices", async () => {
+    const edema = tumour.locator('[data-guide="labelmap-label-edema"]');
+    if ((await edema.getAttribute("aria-checked")) !== "true") await edema.click();
+    await brushWithin(page, tumour, false);
+    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("12");
+    const hook = volumeHook(page, seriesId);
+    const sagittalX = async () => (await hook.focalPoint("sagittal"))[0];
+    const paintAt = async (x: number) => {
+      const [cx, cy] = await hook.clientPoint("sagittal", [x, 0, 0]);
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.up();
+    };
+    const first = await sagittalX();
+    await paintAt(first);
+    // A few sagittal slices on: the wheel stays the viewer's while the brush is armed.
+    const [wx, wy] = await hook.clientPoint("sagittal", [first, 0, 0]);
+    await page.mouse.move(wx, wy);
+    for (let n = 0; n < 3; n++) await page.mouse.wheel(0, 120);
+    await expect.poll(async () => Math.abs((await sagittalX()) - first)).toBeGreaterThan(6);
+    const second = await sagittalX();
+    await paintAt(second);
+    // The slice next to the first stroke, between the two (4 mm sagittal slices).
+    const between: Point3 = [first + Math.sign(second - first) * 4, 0, 0];
+    expect((await maskAt(page, seriesId, between))[3]).toBe(0);
+    await page.keyboard.press("i");
+    await expect(page.getByText(/^Filled \d+ slices? between slices \d+ and \d+\.$/)).toBeVisible();
+    await expect.poll(async () => (await maskAt(page, seriesId, between))[2]).toBeGreaterThan(200);
+    // One undo step takes it back; nothing is left to fill between strokes on adjacent slices.
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => (await maskAt(page, seriesId, between))[3]).toBe(0);
     await expectSynced(page);
   });
 

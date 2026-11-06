@@ -4,8 +4,11 @@
  * canvas pixel shows the voxel of the mask's canonical geometry (`specs/geometry/volume-v1.md`)
  * or the image pixel it falls in, so what is drawn is exactly what is stored. With a segmentation
  * tool armed, the primary button paints a disc of the tool's diameter (millimetres; pixels on an
- * image without a pixel spacing) in the view's plane: the label, the label where the image's value lies in a range (threshold),
- * or background (eraser). The workspace keeps the masks, saves and undoes each stroke.
+ * image without a pixel spacing) in the view's plane: the label (only where the image's value lies
+ * in the tool's range, when it has one) or background (eraser); grows a region; or fills an
+ * outline. With a bound being picked, a press reads the image's value instead, and while a tool is
+ * armed the value under the pointer goes to the layer. The workspace keeps the masks, saves and
+ * undoes each stroke.
  *
  * Our own layer rather than Cornerstone's segmentation tools: those keep their own labelmap
  * volumes, colour tables and a global undo history, while the mask here must be the host's buffer
@@ -14,10 +17,12 @@
 import { Enums, type Types } from "@cornerstonejs/core";
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import {
+  bounded,
   type CanvasPoint,
   type FillMode,
   type FillShape,
   fillShape,
+  growRange,
   type IndexBox,
   isFillMode,
   type Labelmap,
@@ -28,6 +33,7 @@ import {
   type SegmentationTool,
   type ShownLabelmap,
   useLabelmapLayer,
+  type ValueRange,
 } from "@yggdrasil/viewer-shell";
 import { type RefObject, useEffect, useRef } from "react";
 import { add, dot, indexToWorld, norm, scaled, sub, type Vec3, worldToIndex } from "./geometry.ts";
@@ -38,7 +44,7 @@ import { StrokePressure, useTouchGuard } from "./touch.ts";
 /** Others' masks (review, proposals) are drawn this much less opaque than the reader's own. */
 const OTHERS = 0.8;
 
-/** The image value at a world position (LPS mm), for the threshold brush. */
+/** The image value at a world position (LPS mm), for value ranges and region growing. */
 export type Sampler = (world: Vec3) => number | undefined;
 
 const vec = (p: Types.Point3 | readonly number[]): Vec3 => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0];
@@ -469,6 +475,10 @@ interface Brush {
   readonly grow: (edit: LabelmapEdit, centre: Vec3) => void;
   /** In a fill mode: fills `shape`, drawn on the view's canvas, with the tool's label. */
   readonly fill: (edit: LabelmapEdit, shape: FillShape) => void;
+  /** The image's value at world position `centre` (undefined: outside it, or not readable). */
+  readonly probe: (centre: Vec3) => number | undefined;
+  /** Whether the image's values are Hounsfield units. */
+  readonly hounsfield: () => boolean;
   /** A stroke starts on `labelmap`. */
   readonly begin?: (labelmap: Labelmap) => void;
   /** A stroke changed `diff` on `labelmap`, recorded on the layer already. */
@@ -587,7 +597,10 @@ export function imageFill(
  * stay theirs, so the reader can pan, zoom and scroll while painting. A finger paints as the
  * primary button does, and a second finger hands both to Cornerstone's pinch (pan and zoom),
  * dropping what the first one painted; a pen's pressure scales the discs (`StrokePressure`). In
- * `grow` mode a press grows the region from the voxel pressed, one stroke.
+ * `grow` mode a press grows the region from the voxel pressed, one stroke, and the cursor is a
+ * point. With a bound being picked (`SegmentationTool.picking`) a press reads the image's value
+ * under it for the layer and paints nothing. While the tool paints or grows, the image's value
+ * under the pointer goes to the layer's `pointer`.
  */
 function useBrush(
   view: ShapeView,
@@ -633,17 +646,42 @@ function useBrush(
       const circle = cursor.current;
       if (!circle) return;
       const now = current.current();
-      if (!now || !event || event.pointerType === "touch" || isFillMode(now.tool.mode)) {
+      if (!now || !event || event.pointerType === "touch") {
+        circle.setAttribute("visibility", "hidden");
+        return;
+      }
+      const { mode, picking } = now.tool;
+      if (isFillMode(mode) && !picking) {
         circle.setAttribute("visibility", "hidden");
         return;
       }
       const [x, y] = canvasPoint(event);
+      // A press that grows a region or picks a value acts on one voxel: a point, not a disc.
+      const point = mode === "grow" || Boolean(picking);
       circle.setAttribute("cx", String(x));
       circle.setAttribute("cy", String(y));
-      circle.setAttribute("r", String(now.tool.size / 2 / axesOf(view).mm));
-      circle.setAttribute("stroke", now.tool.mode === "eraser" ? "#ffffff" : now.tool.color);
-      circle.setAttribute("stroke-dasharray", now.tool.mode === "eraser" ? "4 3" : "none");
+      circle.setAttribute("r", String(point ? 3 : now.tool.size / 2 / axesOf(view).mm));
+      circle.setAttribute("stroke", mode === "eraser" || picking ? "#ffffff" : now.tool.color);
+      circle.setAttribute("fill", point && !picking ? now.tool.color : "none");
+      circle.setAttribute("stroke-dasharray", mode === "eraser" ? "4 3" : "none");
+      circle.setAttribute("data-cursor", picking ? "pick" : point ? "point" : "brush");
       circle.setAttribute("visibility", "visible");
+    };
+    /** Tells the layer the image's value under the pointer (null: none). */
+    const showValue = (event: PointerEvent | null) => {
+      const now = current.current();
+      const pointer = now?.layer.pointer;
+      if (!pointer) return;
+      const { mode, picking } = now.tool;
+      const value =
+        event && (mode === "brush" || mode === "grow" || picking)
+          ? now.probe(worldAt(event))
+          : undefined;
+      pointer.set(
+        value === undefined || !Number.isFinite(value)
+          ? null
+          : { value, hounsfield: now.hounsfield() },
+      );
     };
     /** Paints from `from` to `to`: discs at most a quarter diameter apart. */
     const segment = (brush: Brush, edit: LabelmapEdit, from: Vec3, to: Vec3, size: number) => {
@@ -679,8 +717,14 @@ function useBrush(
       event.preventDefault();
       event.stopPropagation();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const { mode, picking } = now.tool;
+      if (picking) {
+        // The value under the press sets the bound; outside the image, nothing happens.
+        const value = now.probe(worldAt(event));
+        if (value !== undefined && Number.isFinite(value)) now.layer.pick?.(picking, value);
+        return;
+      }
       element.setPointerCapture?.(event.pointerId);
-      const { mode } = now.tool;
       if (isFillMode(mode)) {
         drawn = { points: [canvasPoint(event)], mode, brush: now };
         showOutline();
@@ -698,6 +742,7 @@ function useBrush(
     };
     const move = (event: PointerEvent) => {
       showCursor(event);
+      if (event.isPrimary !== false && event.pointerType !== "touch") showValue(event);
       if (drawn && event.isPrimary !== false) {
         const point = canvasPoint(event);
         const last = drawn.points.at(-1);
@@ -752,7 +797,10 @@ function useBrush(
       brush.layer.stroke(key, diff);
       brush.end?.(edit.labelmap, diff);
     };
-    const leave = () => showCursor(null);
+    const leave = () => {
+      showCursor(null);
+      showValue(null);
+    };
     element.addEventListener("pointerdown", down, { capture: true });
     element.addEventListener("pointermove", move);
     element.addEventListener("pointerup", up, { capture: true });
@@ -768,10 +816,15 @@ function useBrush(
   }, [element, view, cursor, outline]);
 }
 
-/** The voxel a mask's value is painted only where, in threshold mode, the image's value lies. */
-function inRange(tool: SegmentationTool, found: number | undefined): boolean {
-  const { lower = Number.NEGATIVE_INFINITY, upper = Number.POSITIVE_INFINITY } = tool.range;
+/** Whether image value `found` lies in `range` (either bound may be open). */
+function inRange(range: ValueRange, found: number | undefined): boolean {
+  const { lower = Number.NEGATIVE_INFINITY, upper = Number.POSITIVE_INFINITY } = range;
   return found !== undefined && found >= lower && found <= upper;
+}
+
+/** The range a brush stroke keeps to: the tool's, when it paints and has one bounding anything. */
+function brushRange(tool: SegmentationTool): ValueRange | null {
+  return tool.mode === "brush" && bounded(tool.range) ? tool.range : null;
 }
 
 /** Paints one disc of `tool` centred on `centre` in a volume view's plane. */
@@ -788,7 +841,8 @@ function volumeDab(
   const radius = tool.size / 2;
   const step = Math.min(...geometry.spacing) / 2;
   const n = Math.ceil(radius / step);
-  const threshold = tool.mode === "threshold" ? sample : null;
+  const range = brushRange(tool);
+  const limit = range ? sample : null;
   const value = tool.mode === "eraser" ? 0 : tool.value;
   const seen = new Set<number>();
   for (let a = -n; a <= n; a++) {
@@ -800,7 +854,7 @@ function volumeDab(
       const index = i + I * (j + J * k);
       if (seen.has(index)) continue;
       seen.add(index);
-      if (threshold && !inRange(tool, threshold(indexToWorld(geometry, [i, j, k])))) continue;
+      if (range && limit && !inRange(range, limit(indexToWorld(geometry, [i, j, k])))) continue;
       edit.set(index, value);
     }
   }
@@ -808,9 +862,9 @@ function volumeDab(
 
 /**
  * Grows the tool's label in a volume mask from the voxel at world position `centre` (spec §12,
- * region grow): over the voxels connected to it whose image value lies in the tool's range,
- * within the slice of index axis `axis` through it, or in 3D (`tool.grow3d`) within a cube of the
- * brush's diameter around it.
+ * region grow): over the voxels connected to it whose image value lies in `growRange` (the tool's
+ * range, else the value pressed ± its tolerance), within the slice of index axis `axis` through
+ * it, or in 3D (`tool.grow3d`) at most `tool.reach` millimetres from it along each axis.
  */
 export function volumeGrow(
   edit: LabelmapEdit,
@@ -823,9 +877,14 @@ export function volumeGrow(
   const { geometry } = edit.labelmap;
   const [I, J, K] = geometry.dimensions;
   const seed = worldToIndex(geometry, centre).map(Math.round) as [number, number, number];
+  if (seed.some((n, a) => n < 0 || n >= (geometry.dimensions[a] ?? 0))) return;
+  const pressed = sample(indexToWorld(geometry, seed));
+  if (pressed === undefined || !Number.isFinite(pressed)) return;
+  const range = growRange(tool, pressed);
   let box: IndexBox;
   if (tool.grow3d) {
-    const reach = geometry.spacing.map((s) => Math.ceil(tool.size / 2 / (s || 1)));
+    const mm = tool.reach ?? tool.size / 2;
+    const reach = geometry.spacing.map((s) => Math.ceil(mm / (s || 1)));
     box = {
       min: [0, 1, 2].map((a) => (seed[a] ?? 0) - (reach[a] ?? 0)) as [number, number, number],
       max: [0, 1, 2].map((a) => (seed[a] ?? 0) + (reach[a] ?? 0)) as [number, number, number],
@@ -841,14 +900,15 @@ export function volumeGrow(
     edit,
     seed,
     tool.value,
-    (i, j, k) => inRange(tool, sample(indexToWorld(geometry, [i, j, k]))),
+    (i, j, k) => inRange(range, sample(indexToWorld(geometry, [i, j, k]))),
     box,
   );
 }
 
 /**
  * Grows the tool's label on a 2D mask of `image` from the pixel at world position `centre`: over
- * the pixels connected to it whose image value lies in the tool's range, in the whole image.
+ * the pixels connected to it whose image value lies in `growRange` (the tool's range, else the
+ * value pressed ± its tolerance), in the whole image.
  */
 export function imageGrow(
   image: ViewImage,
@@ -860,27 +920,26 @@ export function imageGrow(
   if (!sample) return;
   const [I, J] = edit.labelmap.geometry.dimensions;
   const [x, y] = image.pixels.fromWorld(centre);
-  regionGrow(
-    edit,
-    [Math.round(x), Math.round(y), 0],
-    tool.value,
-    (i, j) => inRange(tool, sample([i, j])),
-    {
-      min: [0, 0, 0],
-      max: [I - 1, J - 1, 0],
-    },
-  );
+  const seed: [number, number] = [Math.round(x), Math.round(y)];
+  if (seed[0] < 0 || seed[1] < 0 || seed[0] >= I || seed[1] >= J) return;
+  const pressed = sample(seed);
+  if (pressed === undefined || !Number.isFinite(pressed)) return;
+  const range = growRange(tool, pressed);
+  regionGrow(edit, [seed[0], seed[1], 0], tool.value, (i, j) => inRange(range, sample([i, j])), {
+    min: [0, 0, 0],
+    max: [I - 1, J - 1, 0],
+  });
 }
 
-/** The value of pixel `[column, row]` of the image on screen, for the threshold brush. */
+/** The value of pixel `[column, row]` of the image on screen, for value ranges and growing. */
 export type PixelSampler = (pixel: readonly [number, number]) => number | undefined;
 
 /**
  * Paints one disc of `tool` centred on world position `centre` on a 2D mask of `image` (its pixel
  * grid, `volume-v1.md` §6): every pixel whose centre lies within the brush's radius, measured in
  * world units (millimetres where the image has a pixel spacing, pixels where it has none), and
- * always the pixel under the centre, so the smallest brush paints one pixel. In threshold mode
- * only pixels whose image value lies in the range.
+ * always the pixel under the centre, so the smallest brush paints one pixel. With a range, only
+ * pixels whose image value lies in it.
  */
 export function imageDab(
   image: ViewImage,
@@ -897,9 +956,10 @@ export function imageDab(
   const sy = norm(sub(pixels.toWorld([0, 1]), origin)) || 1;
   const radius = tool.size / 2;
   const value = tool.mode === "eraser" ? 0 : tool.value;
+  const range = brushRange(tool);
   const put = (i: number, j: number) => {
     if (i < 0 || j < 0 || i >= I || j >= J) return;
-    if (tool.mode === "threshold" && !inRange(tool, sample?.([i, j]))) return;
+    if (range && sample && !inRange(range, sample([i, j]))) return;
     edit.set(i + I * j, value);
   };
   for (let j = Math.ceil(cy - radius / sy); j <= Math.floor(cy + radius / sy); j++) {
@@ -969,6 +1029,13 @@ function ImageOverlay({
       dab: (edit, centre, size) => imageDab(image, edit, centre, { ...tool, size }, sample),
       grow: (edit, centre) => imageGrow(image, edit, centre, tool, sample),
       fill: (edit, shape) => imageFill(image, edit, shape, planeOf(view), tool.value),
+      probe: (centre) => {
+        const [x, y] = image.pixels.fromWorld(centre);
+        const [i, j] = [Math.round(x), Math.round(y)];
+        const [I, J] = target.labelmap?.geometry.dimensions ?? [0, 0];
+        return i < 0 || j < 0 || i >= I || j >= J ? undefined : sample?.([i, j]);
+      },
+      hounsfield: () => view.values?.()?.unit === "HU",
     };
   };
   useBrush(view, brush, cursor, outline);
@@ -1117,9 +1184,19 @@ function Overlay({
         dab: (edit, centre, size) => volumeDab(view, edit, centre, { ...now.tool, size }, sampler),
         grow: (edit, centre) => volumeGrow(edit, centre, now.tool, sampler, axisOf(now.target)),
         fill: (edit, shape) => volumeFill(edit, shape, planeOf(view), now.tool.value),
+        probe: (centre) => {
+          const { dimensions } = labelmap.geometry;
+          const index = worldToIndex(labelmap.geometry, centre).map(Math.round);
+          const outside = index.some((n, a) => n < 0 || n >= (dimensions[a] ?? 0));
+          return outside ? undefined : sampler?.(centre);
+        },
+        hounsfield: () => view.values?.()?.unit === "HU",
         begin: (painted) => {
+          // Interpolation follows the slices the label is painted across (spec §12).
           const normal = view.viewport.getCamera().viewPlaneNormal;
-          if (normal) painted.axis = axisAlong(now.target, vec(normal));
+          if (normal && now.tool.mode !== "eraser") {
+            painted.paintedAcross(now.tool.value, axisAlong(now.target, vec(normal)));
+          }
         },
         end: (painted, diff) => {
           const follow = current.current.onStroke;

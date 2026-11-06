@@ -34,6 +34,7 @@ import {
   type ShapeSketch,
   tweensAt,
   type UndoStack,
+  ViewSlices,
 } from "@yggdrasil/viewer-shell";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
@@ -195,6 +196,8 @@ export interface WorkspaceShapes {
    * image of the open series, else its slice in every view that can move there.
    */
   reveal(annotation: OpenedAnnotation): void;
+  /** Selects shape `key` (a slot key) and brings it on screen, as `reveal` does. */
+  focus(key: string): void;
   /** Places the armed shape at the centre of a view (the keyboard's way to draw). */
   place(): boolean;
   /** The reader's shapes (slot keys) still missing a required region-level answer. */
@@ -304,6 +307,7 @@ export function useWorkspaceShapes({
   const [handles] = useState(() => new Map<string, { key: string }>());
   const [placers] = useState(() => new ShapePlacers());
   const [revealers] = useState(() => new ShapeRevealers());
+  const [slices] = useState(() => new ViewSlices());
   const allSlots = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.getSnapshot(),
@@ -721,6 +725,19 @@ export function useWorkspaceShapes({
     );
   };
 
+  /**
+   * Brings a shape on screen: its image for a pixel selector on an image of the open series, else
+   * its slice in every view that can move there.
+   */
+  const show = (target: Target, selector: Selector | undefined) => {
+    if (!selector) return;
+    if (selector.space === "pixel") {
+      if (target.kind === "asset" && seriesId) onImage(seriesId, target.id);
+      return;
+    }
+    revealers.reveal(selector);
+  };
+
   const layer: ShapeLayer = {
     shapes,
     tool: armedTool,
@@ -809,6 +826,7 @@ export function useWorkspaceShapes({
     disarm: () => setTool(null),
     placers,
     revealers,
+    slices,
     image,
     onImage,
     ...(calibration && { calibration }),
@@ -867,14 +885,11 @@ export function useWorkspaceShapes({
       if (tool?.hole === key) setTool(null);
     },
     place: () => placers.place(),
-    reveal: ({ row, payload }) => {
-      const selector = selectorOf(payload);
-      if (!selector) return;
-      if (selector.space === "pixel") {
-        if (row.target.kind === "asset" && seriesId) onImage(seriesId, row.target.id);
-        return;
-      }
-      revealers.reveal(selector);
+    reveal: ({ row, payload }) => show(row.target, selectorOf(payload)),
+    focus: (key) => {
+      setSelected(key);
+      const state = session.get(key);
+      if (state) show(state.info.target, selectorOf(state.value));
     },
     addShape: (taskId, labelId, target, selector) => {
       const entry = tasks.get(taskId);

@@ -359,3 +359,51 @@ test("keyboard only: draw a point and a box, move one, pick a handle and relabel
   await saved(page);
   await expectNoViolations(page);
 });
+
+test("the shape list follows the axial slice, and a row picked brings its shape back", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await open(page);
+  const hook = volumeHook(page, seriesId);
+  const viewer = page.locator('[data-guide="workspace-viewer"]');
+  await showTask(page, "Landmark");
+  const task = page.locator('[data-guide="task-landmark"]');
+  const rows = task.locator('[data-guide="shape-item"]');
+  const before = (await shapesOf(page, "landmark")).shapes.length;
+
+  // A point on the slice through the centre: pressing the axial view makes it the current one.
+  await viewer.hover();
+  await page.keyboard.press("p");
+  await click(page, [30, 30, 0]);
+  await expect.poll(async () => (await shapesOf(page, "landmark")).shapes.length).toBe(before + 1);
+  await expect(task.getByRole("radio", { name: "This slice" })).toBeChecked();
+  await expect(rows).toHaveCount(before + 1);
+  // The tool down and nothing selected (the selected shape stays listed off its slice).
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(task.locator('[data-guide="shape-item"][data-selected]')).toHaveCount(0);
+
+  // The wheel scrolls the axial view: nothing of the task there, then a point of its own.
+  const [x, y] = await hook.clientPoint("axial", [0, 0, 0]);
+  await page.mouse.move(x, y);
+  for (let notch = 0; notch < 6; notch++) await page.mouse.wheel(0, 100);
+  await expect.poll(async () => Math.abs((await hook.focalPoint("axial"))[2])).toBeGreaterThan(10);
+  await expect(task.locator('[data-guide="slice-scope-empty"]')).toBeVisible();
+  await page.keyboard.press("p");
+  await click(page, [-30, 30, 0]);
+  await expect(rows).toHaveCount(1);
+
+  // All lists every point; a row picked selects it and moves the view back to its slice.
+  await task.getByRole("radio", { name: "All" }).click();
+  await expect(rows).toHaveCount(before + 2);
+  await viewer.hover();
+  await page.keyboard.press("Escape");
+  await rows.first().locator('[data-guide="shape-select"]').click();
+  await expect(rows.first()).toHaveAttribute("data-selected", "true");
+  await expect.poll(async () => (await hook.focalPoint("axial"))[2]).toBeCloseTo(0, 0);
+  await task.getByRole("radio", { name: "This slice" }).click();
+  await expect(rows).toHaveCount(before + 1);
+  await saved(page);
+  await expectNoViolations(page);
+});

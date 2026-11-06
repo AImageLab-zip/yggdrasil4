@@ -29,7 +29,8 @@ The Italian UI (`apps/web/src/i18n/it.json`), the emails (`ygg_api.i18n.catalog`
 | keyboard keys | printed English names (Shift, Ctrl, Alt, Esc, Tab, Enter, Delete, Page Up) | the space bar is *Spazio* |
 | known answer (gold item) | risposta nota | an admin's reference answer (spec §6) |
 | operator (of the installation) | gestore | a processor's operator: *operatore* |
-| region grow | Accresci | *Accresci regione* for the task mode |
+| region grow | Accresci | *Accresci regione* for the task mode; its *tolerance* is *tolleranza*, its 3D reach *portata in 3D* |
+| value range (brush, region grow), pick a value | intervallo di valori, prendere un valore dall’immagine | the pick button is a *contagocce* |
 | region tasks | attività per regione | |
 | site (multi-centre) | centro | |
 | slide (pathology) | vetrino | *tile* stays *tile* |

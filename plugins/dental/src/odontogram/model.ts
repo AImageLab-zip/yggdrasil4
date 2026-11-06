@@ -9,6 +9,7 @@ import type {
   ExtentPart,
   GuidelineExample,
   LabelOverlap,
+  NumberKeys,
   PayloadProblem,
 } from "@yggdrasil/plugin-api";
 import type { Name, Text } from "@yggdrasil/specs";
@@ -253,11 +254,21 @@ export const references = {
 };
 
 /** Digits 1–9 and 0 pick a status: the panel's shortcut marks every uncharted tooth with it. */
-export const numberKeys = {
-  count: (config: OdontogramConfig) => Math.min(config.statuses.length, 10),
-  pick: (config: OdontogramConfig, value: OdontogramBody | undefined, index: number) => {
+export const numberKeys: NumberKeys<OdontogramBody, OdontogramConfig> = {
+  count: (config) => Math.min(config.statuses.length, 10),
+  /**
+   * On the task panel: the status of the key for the tooth the reader last chose in the chart
+   * (plugin API 1.10.0: `context.item`), when it is one of the dentition's and may take that
+   * status; with no tooth chosen, for every uncharted tooth ("Mark the uncharted teeth").
+   */
+  pick: (config, value, index, context) => {
     const status = config.statuses[index]?.id;
-    return status === undefined ? value : fillUncharted(value, config, status);
+    if (status === undefined) return value;
+    const tooth = context?.item;
+    if (tooth === undefined || !teethOf(config.dentition).includes(tooth)) {
+      return fillUncharted(value, config, status);
+    }
+    return fits(tooth, status) ? withTooth(value, tooth, status) : value;
   },
 };
 

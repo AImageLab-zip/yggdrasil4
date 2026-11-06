@@ -6,7 +6,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Selector, Task } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
-import { type ShapeLayer, UndoStack } from "@yggdrasil/viewer-shell";
+import { PointerValue, type ShapeLayer, UndoStack } from "@yggdrasil/viewer-shell";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
@@ -59,7 +59,19 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   },
   tasks: new Map(),
   tool: null,
-  brush: { mode: "brush", size: 10, range: {}, grow3d: false, follow: true },
+  brush: {
+    mode: "brush",
+    size: 10,
+    ranged: false,
+    range: {},
+    tolerance: 100,
+    grow3d: false,
+    reach: 30,
+    follow: true,
+  },
+  picking: null,
+  setPicking: () => {},
+  pointer: new PointerValue(),
   geometry: undefined,
   geometryOf: () => undefined,
   millimetres: () => true,
@@ -83,7 +95,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   setOpacity: () => {},
   labelDisplay: () => ({ visible: true, opacity: 1 }),
   setLabelDisplay: () => {},
-  interpolate: () => false,
+  interpolate: () => undefined,
   shown: new Set(),
   toggle: () => {},
   visible: () => true,
@@ -456,4 +468,69 @@ describe("others' shapes", () => {
     expect(reviewing.layer.current?.series).toBeNull();
     session.dispose();
   });
+});
+
+describe("the list on a volume", () => {
+  it("follows the slice shown, lists all on request, and moves the view to a shape picked", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const undo = new UndoStack();
+    const { layer, container } = renderShapes(session, undo);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Spine" }));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(2)));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(3)));
+    act(() => layer.current?.select(null));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3));
+    // No region statistics: one compact row per shape.
+    expect(container.querySelector('[data-guide="shape-measurement"]')).toBeNull();
+    const [first, second] = layer.current?.shapes.map((shape) => shape.key) ?? [];
+
+    // The axial view shows the first shape: the list follows it.
+    const view = {};
+    act(() =>
+      layer.current?.slices?.report(view, {
+        seriesId,
+        view: "axial",
+        sliced: true,
+        shapes: [first ?? ""],
+      }),
+    );
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    expect(screen.getByText("Spine 1")).toBeTruthy();
+    expect(
+      (screen.getByRole("radio", { name: "This slice" }) as HTMLInputElement).checked ||
+        screen.getByRole("radio", { name: "This slice" }).getAttribute("aria-checked") === "true",
+    ).toBe(true);
+    // Scrolled to an empty slice.
+    act(() =>
+      layer.current?.slices?.report(view, { seriesId, view: "axial", sliced: true, shapes: [] }),
+    );
+    await screen.findByText("Nothing on this slice.");
+
+    // All lists them all; picking one selects it and asks the views to show it.
+    await user.click(screen.getByRole("radio", { name: "All" }));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3));
+    const revealed = vi.fn((_selector: Selector) => true);
+    const stop = layer.current?.revealers?.join(revealed);
+    await user.click(screen.getByRole("button", { name: "Spine 2" }));
+    expect(layer.current?.selected).toBe(second);
+    expect(revealed).toHaveBeenCalledWith(point(2));
+    stop?.();
+    await expectNoAxeViolations();
+
+    // Another series' view: no switch, the whole list.
+    act(() =>
+      layer.current?.slices?.report(view, {
+        seriesId: "other",
+        view: "stack",
+        sliced: true,
+        shapes: [],
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "All" })).toBeNull());
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    session.dispose();
+  }, 20_000);
 });

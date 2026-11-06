@@ -46826,10 +46826,13 @@ return errors === 0;
 validate961.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v153 = validate964;
-const schema309 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:plugin:package:1","title":"PluginPackage","description":"The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module, and what the web app checks that module against before it loads it (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`.","type":"object","required":["id","version","name","apiVersion","module","integrity","provides"],"properties":{"id":{"description":"The package's ID: a namespaced plugin ID outside the reserved `ygg` namespace, usually the reverse domain of its author (`org.example.rating`).","allOf":[{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},{"not":{"pattern":"^ygg\\."}}]},"version":{"description":"The package's version. A catalog holds one entry per ID and version.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"description":"English display name, shown in the superadmin console.","type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":1000},"author":{"description":"Who wrote and maintains the plugin.","type":"string","minLength":1,"maxLength":200},"homepage":{"type":"string","maxLength":500,"pattern":"^https://[!-~]+$(?!\\n)"},"license":{"description":"The plugin's licence, as an SPDX expression.","type":"string","minLength":1,"maxLength":100},"apiVersion":{"description":"The version of the plugin API (`@yggdrasil/plugin-api`, `PLUGIN_API_VERSION`) the plugin is built against. A web app loads it when its own plugin API has the same major and at least this minor.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"module":{"description":"The file name of the plugin's ES module in the package, for people: the catalog stores and serves the module under its own URL.","type":"string","maxLength":100,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)"},"integrity":{"description":"Subresource Integrity of the module's exact bytes: `sha384-` and the base64 SHA-384. The catalog refuses a module that does not match, and browsers refuse to run one that does not.","type":"string","pattern":"^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"},"provides":{"description":"The modality plugins and annotation types the module registers, by ref (`id@major`).","type":"object","minProperties":1,"properties":{"modalities":{"type":"array","minItems":1,"maxItems":20,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}},"annotationTypes":{"type":"array","minItems":1,"maxItems":50,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}}},"additionalProperties":false}},"additionalProperties":false};
+const schema309 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:plugin:package:1","title":"PluginPackage","description":"The package manifest of a third-party web plugin (`yggdrasil-plugin.json`, since 1.25.0): what a superadmin adds to the installation's plugin catalog beside the plugin's one ES module and, since 1.52.0, its other files (message catalogs and images), and what the web app checks them against before it loads them (spec §1 principle 3, `docs/architecture.md` §36). Rules beyond the schema: every ID the plugin provides is its own `id` or starts with `id` and a dot, and the module's default export provides exactly the plugins listed under `provides`; file names are unique; every `messages` value names a `.json` file of `files`, and every `.json` file is one of them; a message catalog is a JSON object of at most 2000 messages whose IDs start with `id` and a dot and whose texts are strings of at most 4000 characters; an image's bytes are of the type its extension says.","type":"object","required":["id","version","name","apiVersion","module","integrity","provides"],"properties":{"id":{"description":"The package's ID: a namespaced plugin ID outside the reserved `ygg` namespace, usually the reverse domain of its author (`org.example.rating`).","allOf":[{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},{"not":{"pattern":"^ygg\\."}}]},"version":{"description":"The package's version. A catalog holds one entry per ID and version.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"description":"English display name, shown in the superadmin console.","type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":1000},"author":{"description":"Who wrote and maintains the plugin.","type":"string","minLength":1,"maxLength":200},"homepage":{"type":"string","maxLength":500,"pattern":"^https://[!-~]+$(?!\\n)"},"license":{"description":"The plugin's licence, as an SPDX expression.","type":"string","minLength":1,"maxLength":100},"apiVersion":{"description":"The version of the plugin API (`@yggdrasil/plugin-api`, `PLUGIN_API_VERSION`) the plugin is built against. A web app loads it when its own plugin API has the same major and at least this minor.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"module":{"description":"The file name of the plugin's ES module in the package, for people: the catalog stores and serves the module under its own URL.","type":"string","maxLength":100,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)"},"integrity":{"description":"Subresource Integrity of the module's exact bytes: `sha384-` and the base64 SHA-384. The catalog refuses a module that does not match, and browsers refuse to run one that does not.","type":"string","pattern":"^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"},"files":{"description":"The package's other files (since 1.52.0): message catalogs (`.json`, named by `messages`) and images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`) the plugin shows, each with the Subresource Integrity of its exact bytes. The catalog stores them beside the module and serves them from the app's origin; the web app fetches each with its integrity before it loads the plugin. At most 1 MiB each and 8 MiB in all.","type":"array","maxItems":32,"items":{"type":"object","required":["name","integrity"],"properties":{"name":{"description":"The file's name in the package: no folders.","type":"string","maxLength":100,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*\\.(json|png|jpg|jpeg|webp|svg)$(?!\\n)"},"integrity":{"description":"`sha384-` and the base64 SHA-384 of the file's exact bytes.","type":"string","pattern":"^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"}},"additionalProperties":false}},"messages":{"description":"The plugin's message catalogs by language (since 1.52.0): a BCP 47 language (`en`, `it`, `pt-BR`) and the name of a `.json` file of `files`, an object of message IDs (each the package's `id`, a dot and more) and their ICU texts. The web app merges the catalog of the interface's language, over the English one, into its own, so that it translates what it shows for the plugin (type and descriptor names, de-identification choices, upload refusals) and the plugin's components format their messages with the app's React Intl.","type":"object","minProperties":1,"maxProperties":20,"propertyNames":{"pattern":"^[a-z]{2,3}(-[A-Z]{2})?$(?!\\n)"},"additionalProperties":{"type":"string","maxLength":100,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$(?!\\n)"}},"provides":{"description":"The modality plugins and annotation types the module registers, by ref (`id@major`).","type":"object","minProperties":1,"properties":{"modalities":{"type":"array","minItems":1,"maxItems":20,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}},"annotationTypes":{"type":"array","minItems":1,"maxItems":50,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}}},"additionalProperties":false}},"additionalProperties":false};
 const pattern79 = new RegExp("^ygg\\.", "u");
 const pattern81 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*\\.m?js$(?!\\n)", "u");
 const pattern82 = new RegExp("^sha384-[A-Za-z0-9+/]{64}$(?!\\n)", "u");
+const pattern83 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*\\.(json|png|jpg|jpeg|webp|svg)$(?!\\n)", "u");
+const pattern85 = new RegExp("^[a-z]{2,3}(-[A-Z]{2})?$(?!\\n)", "u");
+const pattern86 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$(?!\\n)", "u");
 
 function validate964(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:plugin:package:1" */;
@@ -47215,11 +47218,11 @@ vErrors.push(err29);
 errors++;
 }
 }
-if(data.provides !== undefined){
-let data10 = data.provides;
-if(data10 && typeof data10 == "object" && !Array.isArray(data10)){
-if(Object.keys(data10).length < 1){
-const err30 = {instancePath:instancePath+"/provides",schemaPath:"#/properties/provides/minProperties",keyword:"minProperties",params:{limit: 1},message:"must NOT have fewer than 1 properties"};
+if(data.files !== undefined){
+let data10 = data.files;
+if(Array.isArray(data10)){
+if(data10.length > 32){
+const err30 = {instancePath:instancePath+"/files",schemaPath:"#/properties/files/maxItems",keyword:"maxItems",params:{limit: 32},message:"must NOT have more than 32 items"};
 if(vErrors === null){
 vErrors = [err30];
 }
@@ -47228,9 +47231,12 @@ vErrors.push(err30);
 }
 errors++;
 }
-for(const key1 in data10){
-if(!((key1 === "modalities") || (key1 === "annotationTypes"))){
-const err31 = {instancePath:instancePath+"/provides",schemaPath:"#/properties/provides/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"};
+const len0 = data10.length;
+for(let i0=0; i0<len0; i0++){
+let data11 = data10[i0];
+if(data11 && typeof data11 == "object" && !Array.isArray(data11)){
+if(data11.name === undefined){
+const err31 = {instancePath:instancePath+"/files/" + i0,schemaPath:"#/properties/files/items/required",keyword:"required",params:{missingProperty: "name"},message:"must have required property '"+"name"+"'"};
 if(vErrors === null){
 vErrors = [err31];
 }
@@ -47239,12 +47245,8 @@ vErrors.push(err31);
 }
 errors++;
 }
-}
-if(data10.modalities !== undefined){
-let data11 = data10.modalities;
-if(Array.isArray(data11)){
-if(data11.length > 20){
-const err32 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"};
+if(data11.integrity === undefined){
+const err32 = {instancePath:instancePath+"/files/" + i0,schemaPath:"#/properties/files/items/required",keyword:"required",params:{missingProperty: "integrity"},message:"must have required property '"+"integrity"+"'"};
 if(vErrors === null){
 vErrors = [err32];
 }
@@ -47253,8 +47255,9 @@ vErrors.push(err32);
 }
 errors++;
 }
-if(data11.length < 1){
-const err33 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+for(const key1 in data11){
+if(!((key1 === "name") || (key1 === "integrity"))){
+const err33 = {instancePath:instancePath+"/files/" + i0,schemaPath:"#/properties/files/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key1},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err33];
 }
@@ -47263,21 +47266,12 @@ vErrors.push(err33);
 }
 errors++;
 }
-const len0 = data11.length;
-for(let i0=0; i0<len0; i0++){
-if(!(validate292(data11[i0], {instancePath:instancePath+"/provides/modalities/" + i0,parentData:data11,parentDataProperty:i0,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate292.errors : vErrors.concat(validate292.errors);
-errors = vErrors.length;
 }
-}
-let i1 = data11.length;
-let j0;
-if(i1 > 1){
-outer0:
-for(;i1--;){
-for(j0 = i1; j0--;){
-if(func0(data11[i1], data11[j0])){
-const err34 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/uniqueItems",keyword:"uniqueItems",params:{i: i1, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i1+" are identical)"};
+if(data11.name !== undefined){
+let data12 = data11.name;
+if(typeof data12 === "string"){
+if(func4(data12) > 100){
+const err34 = {instancePath:instancePath+"/files/" + i0+"/name",schemaPath:"#/properties/files/items/properties/name/maxLength",keyword:"maxLength",params:{limit: 100},message:"must NOT have more than 100 characters"};
 if(vErrors === null){
 vErrors = [err34];
 }
@@ -47285,14 +47279,9 @@ else {
 vErrors.push(err34);
 }
 errors++;
-break outer0;
 }
-}
-}
-}
-}
-else {
-const err35 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(!pattern83.test(data12)){
+const err35 = {instancePath:instancePath+"/files/" + i0+"/name",schemaPath:"#/properties/files/items/properties/name/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(json|png|jpg|jpeg|webp|svg)$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9][A-Za-z0-9._-]*\\.(json|png|jpg|jpeg|webp|svg)$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err35];
 }
@@ -47302,11 +47291,8 @@ vErrors.push(err35);
 errors++;
 }
 }
-if(data10.annotationTypes !== undefined){
-let data13 = data10.annotationTypes;
-if(Array.isArray(data13)){
-if(data13.length > 50){
-const err36 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/maxItems",keyword:"maxItems",params:{limit: 50},message:"must NOT have more than 50 items"};
+else {
+const err36 = {instancePath:instancePath+"/files/" + i0+"/name",schemaPath:"#/properties/files/items/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err36];
 }
@@ -47315,8 +47301,12 @@ vErrors.push(err36);
 }
 errors++;
 }
-if(data13.length < 1){
-const err37 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+}
+if(data11.integrity !== undefined){
+let data13 = data11.integrity;
+if(typeof data13 === "string"){
+if(!pattern82.test(data13)){
+const err37 = {instancePath:instancePath+"/files/" + i0+"/integrity",schemaPath:"#/properties/files/items/properties/integrity/pattern",keyword:"pattern",params:{pattern: "^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"},message:"must match pattern \""+"^sha384-[A-Za-z0-9+/]{64}$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err37];
 }
@@ -47325,21 +47315,9 @@ vErrors.push(err37);
 }
 errors++;
 }
-const len1 = data13.length;
-for(let i2=0; i2<len1; i2++){
-if(!(validate292(data13[i2], {instancePath:instancePath+"/provides/annotationTypes/" + i2,parentData:data13,parentDataProperty:i2,rootData,dynamicAnchors}))){
-vErrors = vErrors === null ? validate292.errors : vErrors.concat(validate292.errors);
-errors = vErrors.length;
 }
-}
-let i3 = data13.length;
-let j1;
-if(i3 > 1){
-outer1:
-for(;i3--;){
-for(j1 = i3; j1--;){
-if(func0(data13[i3], data13[j1])){
-const err38 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/uniqueItems",keyword:"uniqueItems",params:{i: i3, j: j1},message:"must NOT have duplicate items (items ## "+j1+" and "+i3+" are identical)"};
+else {
+const err38 = {instancePath:instancePath+"/files/" + i0+"/integrity",schemaPath:"#/properties/files/items/properties/integrity/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err38];
 }
@@ -47347,14 +47325,11 @@ else {
 vErrors.push(err38);
 }
 errors++;
-break outer1;
-}
-}
 }
 }
 }
 else {
-const err39 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/type",keyword:"type",params:{type: "array"},message:"must be array"};
+const err39 = {instancePath:instancePath+"/files/" + i0,schemaPath:"#/properties/files/items/type",keyword:"type",params:{type: "object"},message:"must be object"};
 if(vErrors === null){
 vErrors = [err39];
 }
@@ -47366,7 +47341,7 @@ errors++;
 }
 }
 else {
-const err40 = {instancePath:instancePath+"/provides",schemaPath:"#/properties/provides/type",keyword:"type",params:{type: "object"},message:"must be object"};
+const err40 = {instancePath:instancePath+"/files",schemaPath:"#/properties/files/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err40];
 }
@@ -47376,14 +47351,271 @@ vErrors.push(err40);
 errors++;
 }
 }
-}
-else {
-const err41 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.messages !== undefined){
+let data14 = data.messages;
+if(data14 && typeof data14 == "object" && !Array.isArray(data14)){
+if(Object.keys(data14).length > 20){
+const err41 = {instancePath:instancePath+"/messages",schemaPath:"#/properties/messages/maxProperties",keyword:"maxProperties",params:{limit: 20},message:"must NOT have more than 20 properties"};
 if(vErrors === null){
 vErrors = [err41];
 }
 else {
 vErrors.push(err41);
+}
+errors++;
+}
+if(Object.keys(data14).length < 1){
+const err42 = {instancePath:instancePath+"/messages",schemaPath:"#/properties/messages/minProperties",keyword:"minProperties",params:{limit: 1},message:"must NOT have fewer than 1 properties"};
+if(vErrors === null){
+vErrors = [err42];
+}
+else {
+vErrors.push(err42);
+}
+errors++;
+}
+for(const key2 in data14){
+const _errs34 = errors;
+if(typeof key2 === "string"){
+if(!pattern85.test(key2)){
+const err43 = {instancePath:instancePath+"/messages",schemaPath:"#/properties/messages/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z]{2,3}(-[A-Z]{2})?$(?!\\n)"},message:"must match pattern \""+"^[a-z]{2,3}(-[A-Z]{2})?$(?!\\n)"+"\"",propertyName:key2};
+if(vErrors === null){
+vErrors = [err43];
+}
+else {
+vErrors.push(err43);
+}
+errors++;
+}
+}
+var valid6 = _errs34 === errors;
+if(!valid6){
+const err44 = {instancePath:instancePath+"/messages",schemaPath:"#/properties/messages/propertyNames",keyword:"propertyNames",params:{propertyName: key2},message:"property name must be valid"};
+if(vErrors === null){
+vErrors = [err44];
+}
+else {
+vErrors.push(err44);
+}
+errors++;
+}
+}
+for(const key3 in data14){
+let data15 = data14[key3];
+if(typeof data15 === "string"){
+if(func4(data15) > 100){
+const err45 = {instancePath:instancePath+"/messages/" + key3.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/messages/additionalProperties/maxLength",keyword:"maxLength",params:{limit: 100},message:"must NOT have more than 100 characters"};
+if(vErrors === null){
+vErrors = [err45];
+}
+else {
+vErrors.push(err45);
+}
+errors++;
+}
+if(!pattern86.test(data15)){
+const err46 = {instancePath:instancePath+"/messages/" + key3.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/messages/additionalProperties/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$(?!\\n)"+"\""};
+if(vErrors === null){
+vErrors = [err46];
+}
+else {
+vErrors.push(err46);
+}
+errors++;
+}
+}
+else {
+const err47 = {instancePath:instancePath+"/messages/" + key3.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/messages/additionalProperties/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(vErrors === null){
+vErrors = [err47];
+}
+else {
+vErrors.push(err47);
+}
+errors++;
+}
+}
+}
+else {
+const err48 = {instancePath:instancePath+"/messages",schemaPath:"#/properties/messages/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err48];
+}
+else {
+vErrors.push(err48);
+}
+errors++;
+}
+}
+if(data.provides !== undefined){
+let data16 = data.provides;
+if(data16 && typeof data16 == "object" && !Array.isArray(data16)){
+if(Object.keys(data16).length < 1){
+const err49 = {instancePath:instancePath+"/provides",schemaPath:"#/properties/provides/minProperties",keyword:"minProperties",params:{limit: 1},message:"must NOT have fewer than 1 properties"};
+if(vErrors === null){
+vErrors = [err49];
+}
+else {
+vErrors.push(err49);
+}
+errors++;
+}
+for(const key4 in data16){
+if(!((key4 === "modalities") || (key4 === "annotationTypes"))){
+const err50 = {instancePath:instancePath+"/provides",schemaPath:"#/properties/provides/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key4},message:"must NOT have additional properties"};
+if(vErrors === null){
+vErrors = [err50];
+}
+else {
+vErrors.push(err50);
+}
+errors++;
+}
+}
+if(data16.modalities !== undefined){
+let data17 = data16.modalities;
+if(Array.isArray(data17)){
+if(data17.length > 20){
+const err51 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"};
+if(vErrors === null){
+vErrors = [err51];
+}
+else {
+vErrors.push(err51);
+}
+errors++;
+}
+if(data17.length < 1){
+const err52 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(vErrors === null){
+vErrors = [err52];
+}
+else {
+vErrors.push(err52);
+}
+errors++;
+}
+const len1 = data17.length;
+for(let i1=0; i1<len1; i1++){
+if(!(validate292(data17[i1], {instancePath:instancePath+"/provides/modalities/" + i1,parentData:data17,parentDataProperty:i1,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate292.errors : vErrors.concat(validate292.errors);
+errors = vErrors.length;
+}
+}
+let i2 = data17.length;
+let j0;
+if(i2 > 1){
+outer0:
+for(;i2--;){
+for(j0 = i2; j0--;){
+if(func0(data17[i2], data17[j0])){
+const err53 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/uniqueItems",keyword:"uniqueItems",params:{i: i2, j: j0},message:"must NOT have duplicate items (items ## "+j0+" and "+i2+" are identical)"};
+if(vErrors === null){
+vErrors = [err53];
+}
+else {
+vErrors.push(err53);
+}
+errors++;
+break outer0;
+}
+}
+}
+}
+}
+else {
+const err54 = {instancePath:instancePath+"/provides/modalities",schemaPath:"#/properties/provides/properties/modalities/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err54];
+}
+else {
+vErrors.push(err54);
+}
+errors++;
+}
+}
+if(data16.annotationTypes !== undefined){
+let data19 = data16.annotationTypes;
+if(Array.isArray(data19)){
+if(data19.length > 50){
+const err55 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/maxItems",keyword:"maxItems",params:{limit: 50},message:"must NOT have more than 50 items"};
+if(vErrors === null){
+vErrors = [err55];
+}
+else {
+vErrors.push(err55);
+}
+errors++;
+}
+if(data19.length < 1){
+const err56 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(vErrors === null){
+vErrors = [err56];
+}
+else {
+vErrors.push(err56);
+}
+errors++;
+}
+const len2 = data19.length;
+for(let i3=0; i3<len2; i3++){
+if(!(validate292(data19[i3], {instancePath:instancePath+"/provides/annotationTypes/" + i3,parentData:data19,parentDataProperty:i3,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate292.errors : vErrors.concat(validate292.errors);
+errors = vErrors.length;
+}
+}
+let i4 = data19.length;
+let j1;
+if(i4 > 1){
+outer1:
+for(;i4--;){
+for(j1 = i4; j1--;){
+if(func0(data19[i4], data19[j1])){
+const err57 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/uniqueItems",keyword:"uniqueItems",params:{i: i4, j: j1},message:"must NOT have duplicate items (items ## "+j1+" and "+i4+" are identical)"};
+if(vErrors === null){
+vErrors = [err57];
+}
+else {
+vErrors.push(err57);
+}
+errors++;
+break outer1;
+}
+}
+}
+}
+}
+else {
+const err58 = {instancePath:instancePath+"/provides/annotationTypes",schemaPath:"#/properties/provides/properties/annotationTypes/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err58];
+}
+else {
+vErrors.push(err58);
+}
+errors++;
+}
+}
+}
+else {
+const err59 = {instancePath:instancePath+"/provides",schemaPath:"#/properties/provides/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err59];
+}
+else {
+vErrors.push(err59);
+}
+errors++;
+}
+}
+}
+else {
+const err60 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err60];
+}
+else {
+vErrors.push(err60);
 }
 errors++;
 }
@@ -47522,7 +47754,7 @@ validate970.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v155 = validate974;
 const schema311 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:claim-registrations-response:1","title":"ClaimRegistrationsResponse","description":"Response to `POST /v1/processors/claims` (since 1.50.0).","type":"object","required":["registrations","active"],"properties":{"registrations":{"description":"A new token for each active registration of the claim's keys that `known` did not list; the token before it stopped working.","type":"array","items":{"type":"object","required":["processor","project","token"],"properties":{"processor":{"description":"The registration ID.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"project":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"token":{"$ref":"urn:ygg:schema:processor:api:registration-response:1#/$defs/token"}},"additionalProperties":false}},"active":{"description":"Every active registration of the claim's keys: a known one missing here was revoked.","type":"array","items":{"$ref":"urn:ygg:schema:common:1#/$defs/uuid"}}},"additionalProperties":false};
 const schema314 = {"title":"ProcessorToken","description":"Opaque bearer token scoped to one project and one processor. Stored hashed by the server.","type":"string","minLength":32,"maxLength":256,"pattern":"^[A-Za-z0-9_-]+$(?!\\n)"};
-const pattern83 = new RegExp("^[A-Za-z0-9_-]+$(?!\\n)", "u");
+const pattern87 = new RegExp("^[A-Za-z0-9_-]+$(?!\\n)", "u");
 
 function validate988(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -47555,7 +47787,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern83.test(data)){
+if(!pattern87.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -53700,7 +53932,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern83.test(data)){
+if(!pattern87.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -53832,7 +54064,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern83.test(data)){
+if(!pattern87.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -54709,7 +54941,7 @@ validate1134.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const v183 = validate1139;
 const schema345 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:signed-log:1","title":"SignedLogPage","description":"`GET /v1/processors/{processorId}/log?after={seq}`: the project's signed membership log, so the processor can follow admin changes from the keys it pinned at registration.","type":"object","required":["entries"],"properties":{"entries":{"type":"array","items":{"title":"SignedLogEntry","type":"object","required":["seq","type","signed","created"],"properties":{"seq":{"type":"integer","minimum":1},"type":{"description":"Record type, as named in specs/ygg1.","type":"string","pattern":"^[a-z]+(?:-[a-z]+)*$(?!\\n)"},"signed":{"$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"},"created":{"$ref":"urn:ygg:schema:common:1#/$defs/timestamp"}},"additionalProperties":false}},"next":{"description":"Pass as `after` to read the next page; absent on the last page.","type":"integer","minimum":1}},"additionalProperties":false};
-const pattern87 = new RegExp("^[a-z]+(?:-[a-z]+)*$(?!\\n)", "u");
+const pattern91 = new RegExp("^[a-z]+(?:-[a-z]+)*$(?!\\n)", "u");
 
 function validate1139(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:processor:api:signed-log:1" */;
@@ -54832,7 +55064,7 @@ errors++;
 if(data1.type !== undefined){
 let data3 = data1.type;
 if(typeof data3 === "string"){
-if(!pattern87.test(data3)){
+if(!pattern91.test(data3)){
 const err9 = {instancePath:instancePath+"/entries/" + i0+"/type",schemaPath:"#/properties/entries/items/properties/type/pattern",keyword:"pattern",params:{pattern: "^[a-z]+(?:-[a-z]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z]+(?:-[a-z]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err9];
@@ -57848,7 +58080,7 @@ validate1185.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const v196 = validate1191;
 const schema360 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.attachment.file:body:1","title":"AttachmentFileBody","description":"Annotation body of `ygg.attachment.file@1`, carried in the encrypted payload: the files a reader attached to the target. Each file is an encrypted derived asset (spec §6: dense data lives in its own asset), filed under the target (its series, or for a patient or study target that row); its name and media type live here, not in the asset's metadata.","type":"object","required":["files"],"properties":{"files":{"type":"array","minItems":1,"maxItems":100,"items":{"title":"AttachedFile","type":"object","required":["asset","name","mediaType","size"],"properties":{"asset":{"description":"ID of the encrypted asset holding the file.","$ref":"urn:ygg:schema:common:1#/$defs/uuid"},"name":{"description":"The file's name, without folders.","type":"string","minLength":1,"maxLength":255,"pattern":"^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"},"mediaType":{"description":"The file's media type (`application/octet-stream` when unknown).","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"size":{"description":"The file's size in bytes (plaintext).","type":"integer","minimum":0}},"additionalProperties":false}}},"additionalProperties":false};
-const pattern88 = new RegExp("^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
+const pattern92 = new RegExp("^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
 
 function validate1191(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.attachment.file:body:1" */;
@@ -57992,7 +58224,7 @@ vErrors.push(err10);
 }
 errors++;
 }
-if(!pattern88.test(data3)){
+if(!pattern92.test(data3)){
 const err11 = {instancePath:instancePath+"/files/" + i0+"/name",schemaPath:"#/properties/files/items/properties/name/pattern",keyword:"pattern",params:{pattern: "^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"},message:"must match pattern \""+"^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err11];
@@ -58116,7 +58348,7 @@ validate1191.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false
 
 export const v197 = validate1193;
 const schema361 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:types:ygg.attachment.file:config:1","title":"AttachmentFileConfig","description":"Task configuration of `ygg.attachment.file@1`: files (a report PDF, an archive, anything) attached to a target. Each file is stored as an encrypted derived asset like any other and is never parsed.","type":"object","properties":{"mediaTypes":{"description":"The media types readers may attach (`application/pdf`, or a whole type such as `image/*`); any file when absent.","type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)"}},"maxFiles":{"description":"How many files one reader may attach to a target (default 20).","type":"integer","minimum":1,"maximum":100}},"additionalProperties":false};
-const pattern90 = new RegExp("^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)", "u");
+const pattern94 = new RegExp("^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)", "u");
 
 function validate1193(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:types:ygg.attachment.file:config:1" */;
@@ -58169,7 +58401,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-if(!pattern90.test(data1)){
+if(!pattern94.test(data1)){
 const err3 = {instancePath:instancePath+"/mediaTypes/" + i0,schemaPath:"#/properties/mediaTypes/items/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9][a-z0-9!#$&^_.+-]*/(?:[a-z0-9][a-z0-9!#$&^_.+-]*|[*])$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err3];

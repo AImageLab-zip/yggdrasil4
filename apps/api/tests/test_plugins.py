@@ -85,6 +85,8 @@ async def test_superadmins_add_enable_and_remove_plugins(
             "provides": {"annotationTypes": ["org.example.rating@1"]},
             "integrity": integrity(MODULE),
             "url": entry["url"],
+            "files": [],
+            "messages": {},
         }
     ]
     served = await client.get(entry["url"])
@@ -174,3 +176,113 @@ async def test_invalid_packages_are_refused(superadmin: httpx2.AsyncClient) -> N
     assert problem_type(await refused(manifest(binary), binary)) == "plugin-invalid"
     missing = await superadmin.post(f"{ADMIN}/{uuid.uuid7()}/disable")
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>'
+)
+EN = json.dumps({"org.example.rating.name": "Star rating"}).encode()
+IT = json.dumps({"org.example.rating.name": "Valutazione a stelle"}).encode()
+
+
+def with_files(files: dict[str, bytes], **fields: Any) -> dict[str, Any]:
+    return manifest(
+        files=[{"name": name, "integrity": integrity(data)} for name, data in files.items()],
+        **fields,
+    )
+
+
+async def add_files(
+    superadmin: httpx2.AsyncClient, document: dict[str, Any], files: dict[str, bytes]
+) -> httpx2.Response:
+    return await superadmin.post(
+        ADMIN,
+        json={
+            "manifestBytes": b64(json.dumps(document).encode()),
+            "moduleBytes": b64(MODULE),
+            "files": [{"name": name, "bytes": b64(data)} for name, data in files.items()],
+        },
+    )
+
+
+async def test_packages_carry_message_catalogs_and_images(
+    superadmin: httpx2.AsyncClient, client: httpx2.AsyncClient
+) -> None:
+    files = {"messages.en.json": EN, "messages.it.json": IT, "stars.png": PNG, "chart.svg": SVG}
+    document = with_files(files, messages={"en": "messages.en.json", "it": "messages.it.json"})
+    response = await add_files(superadmin, document, files)
+    assert response.status_code == 201, response.text
+    entry = response.json()
+    assert entry["files"] == [
+        {"name": "chart.svg", "contentType": "image/svg+xml", "size": len(SVG)},
+        {"name": "messages.en.json", "contentType": "application/json", "size": len(EN)},
+        {"name": "messages.it.json", "contentType": "application/json", "size": len(IT)},
+        {"name": "stars.png", "contentType": "image/png", "size": len(PNG)},
+    ]
+    url = f"/v1/plugins/{entry['id']}/files/stars.png"
+    # Disabled: nothing is served.
+    assert (await client.get(url)).status_code == 404
+    assert (await superadmin.post(f"{ADMIN}/{entry['id']}/enable")).status_code == 200
+
+    [listed] = (await client.get("/v1/plugins")).json()
+    assert listed["messages"] == {"en": "messages.en.json", "it": "messages.it.json"}
+    assert [(item["name"], item["kind"]) for item in listed["files"]] == [
+        ("chart.svg", "image"),
+        ("messages.en.json", "messages"),
+        ("messages.it.json", "messages"),
+        ("stars.png", "image"),
+    ]
+    assert all(item["integrity"] == integrity(files[item["name"]]) for item in listed["files"])
+
+    png = await client.get(url)
+    assert (png.status_code, png.content, png.headers["content-type"]) == (200, PNG, "image/png")
+    assert "immutable" in png.headers["cache-control"]
+    svg = await client.get(f"/v1/plugins/{entry['id']}/files/chart.svg")
+    assert svg.headers["content-type"] == "image/svg+xml"
+    # Opened by itself, an SVG runs nothing on this origin.
+    assert "sandbox" in svg.headers["content-security-policy"]
+    assert svg.headers["x-content-type-options"] == "nosniff"
+    catalog = await client.get(f"/v1/plugins/{entry['id']}/files/messages.it.json")
+    assert catalog.json() == {"org.example.rating.name": "Valutazione a stelle"}
+    assert (await client.get(f"/v1/plugins/{entry['id']}/files/other.png")).status_code == 404
+
+    # Removing the entry removes its files.
+    assert (await superadmin.post(f"{ADMIN}/{entry['id']}/disable")).status_code == 200
+    assert (await superadmin.delete(f"{ADMIN}/{entry['id']}")).status_code == 204
+
+
+async def test_package_files_are_checked(superadmin: httpx2.AsyncClient) -> None:
+    async def refused(
+        document: dict[str, Any], files: dict[str, bytes], slug: str = "plugin-invalid"
+    ) -> list[dict[str, str]]:
+        response = await add_files(superadmin, document, files)
+        assert (response.status_code, problem_type(response)) == (422, slug), response.text
+        errors: list[dict[str, str]] = response.json()["errors"]
+        return errors
+
+    # Exactly the listed files.
+    listed = with_files({"stars.png": PNG})
+    assert (await refused(listed, {}))[0]["code"] == "missing"
+    assert (await refused(listed, {"stars.png": PNG, "more.png": PNG}))[0]["code"] == "extra"
+    # Each matching its integrity and its type.
+    assert (await refused(listed, {"stars.png": PNG + b"!"}, "plugin-integrity"))[0][
+        "pointer"
+    ] == "/body/files/stars.png"
+    jpeg = with_files({"stars.jpg": PNG})
+    assert (await refused(jpeg, {"stars.jpg": PNG}))[0]["code"] == "image"
+    script = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    handler = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'
+    for svg in (script, handler):
+        assert (await refused(with_files({"x.svg": svg}), {"x.svg": svg}))[0]["code"] == "svg"
+    # Message catalogs: named by `messages`, objects of strings under the package's ID.
+    unnamed = with_files({"messages.en.json": EN})
+    assert (await refused(unnamed, {"messages.en.json": EN}))[0]["code"] == "files"
+    unlisted = manifest(messages={"en": "messages.en.json"})
+    assert (await refused(unlisted, {}))[0]["code"] == "files"
+    outside = json.dumps({"org.other.name": "Other"}).encode()
+    named = with_files({"messages.en.json": outside}, messages={"en": "messages.en.json"})
+    assert (await refused(named, {"messages.en.json": outside}))[0]["code"] == "plugin-namespace"
+    numbers = json.dumps({"org.example.rating.count": 3}).encode()
+    named = with_files({"messages.en.json": numbers}, messages={"en": "messages.en.json"})
+    assert (await refused(named, {"messages.en.json": numbers}))[0]["code"] == "type"

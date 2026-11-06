@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { EmptyState, Spinner } from "@yggdrasil/ui";
+import { EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -36,6 +36,7 @@ import {
 import { ArrowLeft, BookOpen, History, Info, ListChecks, MessagesSquare } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { formatBytes } from "../admin/format.ts";
 import {
   type NextItem,
   type OpenedAnnotation,
@@ -95,11 +96,11 @@ import { useChaining } from "../processors/useChaining.ts";
 import { isVisitor, type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { DemoBanner } from "../projects/demo.tsx";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { EncryptionBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { DerivedFrom, useDerivedNames } from "../workspace/DerivedFrom.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
+import { loadCounter } from "../workspace/loadProgress.ts";
 import { SeriesThumbnail } from "../workspace/SeriesThumbnail.tsx";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate } from "../workspace/worklist.ts";
@@ -122,7 +123,10 @@ const messages = defineMessages({
     id: "workspace.noViewer",
     defaultMessage: "This version of the app has no viewer for this series.",
   },
-  decryptingSeries: { id: "workspace.decryptingSeries", defaultMessage: "Loading the series…" },
+  decryptingSeries: {
+    id: "workspace.openingSeries",
+    defaultMessage: "Decrypting the series records…",
+  },
   item: { id: "workspace.item", defaultMessage: "Open item" },
   patient: { id: "workspace.patient", defaultMessage: "Patient" },
   study: { id: "workspace.study", defaultMessage: "Study" },
@@ -151,6 +155,10 @@ const unreadableAssets = defineMessage<{ count: number }>({
   id: "workspace.unreadableAssets",
   defaultMessage:
     "{count, plural, one {# image} other {# images}} of this series could not be decrypted and are not shown.",
+});
+const bytesRead = defineMessage<{ loaded: string; total: string }>({
+  id: "workspace.bytesRead",
+  defaultMessage: "{loaded} of {total} downloaded and decrypted",
 });
 const unknownPlugin = defineMessage<{ plugin: string }>({
   id: "workspace.unknownPlugin",
@@ -354,33 +362,48 @@ function SeriesViewer({
   onVolume?: (volume: number) => void;
 }) {
   const intl = useIntl();
+  const intlRef = useRef(intl);
+  intlRef.current = intl;
   const query = useQuery(seriesAssetsQuery(projectId, seriesId));
-  const data = useMemo((): ViewerData | undefined => {
+  const loading = useMemo(() => {
     if (!query.data) return undefined;
     const rows = new Map(query.data.assets.map(({ row }) => [row.id, row]));
     const loader = assetLoader(projectId);
-    return {
-      assets: query.data.assets.map(({ row, meta }) => ({
-        id: row.id,
-        meta,
-        ...plaintextSize(row),
-      })),
-      read: (assetId, start, end) => {
+    const assets = query.data.assets.map(({ row, meta }) => ({
+      id: row.id,
+      meta,
+      ...plaintextSize(row),
+    }));
+    // The viewer's loading tree shows the bytes read of the whole series.
+    const total = assets.reduce((sum, asset) => sum + (asset.size ?? 0), 0);
+    const counter = loadCounter(total, ({ loaded, total }) =>
+      intlRef.current.formatMessage(bytesRead, {
+        loaded: formatBytes(intlRef.current, loaded),
+        total: formatBytes(intlRef.current, total),
+      }),
+    );
+    const data: ViewerData = {
+      assets,
+      read: async (assetId, start, end) => {
         const row = rows.get(assetId);
-        if (!row) return Promise.reject(new Error(`asset ${assetId} is not in this series`));
-        return loader.read(row, start, end);
+        if (!row) throw new Error(`asset ${assetId} is not in this series`);
+        const bytes = await loader.read(row, start, end);
+        counter.add(bytes.length);
+        return bytes;
       },
     };
+    return { data, counter };
   }, [projectId, query.data]);
   if (query.isError) {
     return <CanvasNote alert>{errorMessage(intl, query.error)}</CanvasNote>;
   }
-  if (!data) {
+  if (!loading) {
     return <Spinner label={intl.formatMessage(messages.decryptingSeries)} className="h-full p-6" />;
   }
+  const { data, counter } = loading;
   const unreadable = query.data?.unreadable.length ?? 0;
   return (
-    <>
+    <LoadProgressContext.Provider value={counter}>
       {unreadable > 0 && (
         <p
           role="alert"
@@ -403,7 +426,7 @@ function SeriesViewer({
           </CanvasNote>
         }
       />
-    </>
+    </LoadProgressContext.Provider>
   );
 }
 
@@ -512,9 +535,6 @@ function TopBar({
           collapsed={crowded}
         />
       )}
-      <span className="contents max-lg:hidden">
-        <EncryptionBadge project={project} />
-      </span>
       {!isVisitor(project) && <FullAccessBadges project={project} />}
       <div className="flex-1" />
       {sync}
@@ -1188,10 +1208,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           active: annotating,
                           onChange: setAnnotating,
                           tool: annotationTool,
-                          // Escape discards a smart segment prompt or puts the tool or the brush
-                          // down before it leaves annotation mode.
+                          // Escape discards a smart segment prompt, cancels picking a value from
+                          // the image, or puts the tool or the brush down before it leaves
+                          // annotation mode.
                           cancel: () => {
                             if (assist.cancel()) return true;
+                            if (labelmaps.picking !== null) {
+                              labelmaps.setPicking(null);
+                              return true;
+                            }
                             if (labelmaps.tool === null) return false;
                             labelmaps.disarm();
                             return true;

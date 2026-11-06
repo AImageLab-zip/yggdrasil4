@@ -71,13 +71,26 @@ export interface ToolActionProps extends Omit<RACButtonProps, "children" | "aria
   label: string;
   /** Its key, shown in the tooltip. */
   keys?: string;
+  /** One line under its name in the tooltip: what it does, or why it cannot be used now. */
+  note?: string;
   "data-guide"?: string;
 }
 
 /** An action of the viewer toolbar (undo, pop out, interpolate): a `ToolButton` that does not stay pressed. */
-export function ToolAction({ icon: Icon, label, keys, className, ...props }: ToolActionProps) {
+export function ToolAction({
+  icon: Icon,
+  label,
+  keys,
+  note,
+  className,
+  ...props
+}: ToolActionProps) {
   return (
-    <Tooltip content={<ToolTip label={label} keys={keys} />} placement="bottom" delay={300}>
+    <Tooltip
+      content={<ToolTip label={label} keys={keys} note={note} />}
+      placement="bottom"
+      delay={300}
+    >
       <RACButton
         {...props}
         aria-label={label}

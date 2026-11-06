@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { Schemas } from "../api/client.ts";
-import type { PatientEntry } from "../data/projectIndex.ts";
 import type { Project } from "./data.ts";
-import { filterProjects, patientCounts, primaryAction, projectPages } from "./home.ts";
+import { filterProjects, primaryAction, projectPages } from "./home.ts";
+import { progressRows, type TaskProgress } from "./progress.ts";
 
 type Permission = Schemas["Permission"];
 
@@ -43,11 +43,12 @@ const ADMIN: Permission[] = [
 ];
 
 describe("the project's home", () => {
-  test("an admin of an active project sees every page but key changes", () => {
+  test("an admin of an active project sees every page", () => {
     expect(projectPages(project({ manifestVersion: 2 }, ADMIN))).toEqual([
       "upload",
       "statistics",
       "members",
+      "keyChanges",
       "processors",
       "export",
       "snapshots",
@@ -72,23 +73,44 @@ describe("the project's home", () => {
     expect(pages).toContain("export");
   });
 
-  test("before setup, admins set the project up and others have nothing to open", () => {
+  test("before setup, admins set the project up and others only read key changes", () => {
     expect(primaryAction(project({ status: "shell", manifestVersion: null }, ADMIN))).toBe("setup");
     expect(primaryAction(project({ status: "keyed", manifestVersion: null }, []))).toBeNull();
     expect(projectPages(project({ status: "shell", manifestVersion: null, epoch: 0 }, []))).toEqual(
-      [],
+      ["keyChanges"],
     );
+    expect(projectPages(project({ membership: null }))).toEqual(["statistics", "processors"]);
+  });
+});
+
+describe("the project's annotation progress", () => {
+  const entry = (task: string, required: boolean, completed: number, targets: number | null) =>
+    ({ task, required, completed, targets, level: "series", readers: 1 }) as TaskProgress;
+  const manifest = {
+    tasks: [
+      { id: "grade", name: "Grade" },
+      { id: "lesion", name: "Lesion", showIf: { task: "grade", equals: "high" } },
+      { id: "note", name: "Note" },
+    ],
+  } as unknown as Parameters<typeof progressRows>[1];
+
+  test("the required tasks, named from the manifest, with the server's counts", () => {
+    const rows = progressRows(
+      [entry("grade", true, 3, 10), entry("lesion", true, 2, 10), entry("note", false, 0, 10)],
+      manifest,
+    );
+    expect(rows).toEqual([
+      { id: "grade", name: "Grade", done: 3, total: 10 },
+      // A show-if task's targets are no denominator: only clients know where it applies.
+      { id: "lesion", name: "Lesion", done: 2, total: null },
+    ]);
   });
 
-  test("patients count as complete, started or not started from their flags", () => {
-    const entry = (completion: Record<string, boolean>) => ({ completion }) as PatientEntry;
-    const patients = new Map([
-      ["a", entry({ t1: true, t2: true })],
-      ["b", entry({ t1: true, t2: false })],
-      ["c", entry({ t1: false })],
-      ["d", entry({})],
+  test("every task when none is required; IDs while the manifest is closed", () => {
+    expect(progressRows([entry("note", false, 1, 4)], undefined)).toEqual([
+      { id: "note", name: "note", done: 1, total: 4 },
     ]);
-    expect(patientCounts({ patients })).toEqual({ done: 1, started: 1, todo: 2, total: 4 });
+    expect(progressRows([], manifest)).toEqual([]);
   });
 });
 

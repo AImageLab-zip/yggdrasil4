@@ -559,6 +559,8 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           },
         }),
         half: () => half,
+        // A stack of several images, not a video's or a cine loop's frames.
+        sliced: images.length > 1 && timing.size === 0,
         volume: () => volume,
         // Positions and orientations make world space the patient's; pictures have neither.
         patient: placedSeries,

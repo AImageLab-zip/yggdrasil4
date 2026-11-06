@@ -21,7 +21,13 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { useDocsLink } from "../api/instance.ts";
 import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
@@ -33,6 +39,7 @@ import { useGuideRunning, usePageGuide } from "../guides/GuideContext.tsx";
 import { uploadTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
+import { pluginMessage } from "../pluginText.ts";
 import { waitingText } from "../processors/stacking.tsx";
 import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
@@ -364,19 +371,45 @@ const rejectMessages = {
   }),
 } satisfies Record<RejectReason, unknown>;
 
+const pluginRejectMessage = defineMessage<{ count: number; reason: string; names: string }>({
+  id: "upload.rejectedPlugin",
+  defaultMessage:
+    "{count, plural, one {# file is} other {# files are}} left out. {reason}: {names}",
+});
+
 const REASON_ORDER = Object.keys(rejectMessages) as RejectReason[];
 
-/** The files the scan leaves out, grouped by reason, in {@link REASON_ORDER}. */
-function rejections(scan: HostScan): { reason: RejectReason; files: File[] }[] {
+/** Files left out for one reason: the app's, or one a plugin gave (plugin API 1.10.0). */
+type Rejection =
+  | { readonly reason: RejectReason; readonly files: File[] }
+  | { readonly reason: "plugin"; readonly text: string; readonly files: File[] };
+
+/**
+ * The files the scan leaves out, grouped by reason: the app's in {@link REASON_ORDER}, then those
+ * a plugin explained, by the reason's text. A plugin's code the app does not know, given no
+ * reason, reads as unreadable.
+ */
+function rejections(intl: IntlShape, scan: HostScan): Rejection[] {
   const byReason = new Map<RejectReason, File[]>();
+  const byText = new Map<string, File[]>();
   const add = (reason: RejectReason, file: File) =>
     byReason.set(reason, [...(byReason.get(reason) ?? []), file]);
   for (const file of scan.unrecognized) add("format", file);
-  for (const { file, code } of scan.rejected) add(REASONS[code] ?? "unreadable", file);
-  return REASON_ORDER.flatMap((reason) => {
-    const files = byReason.get(reason);
-    return files ? [{ reason, files }] : [];
-  });
+  for (const { file, code, reason } of scan.rejected) {
+    const known = REASONS[code];
+    if (known || !reason) add(known ?? "unreadable", file);
+    else {
+      const text = pluginMessage(intl, reason);
+      byText.set(text, [...(byText.get(text) ?? []), file]);
+    }
+  }
+  return [
+    ...REASON_ORDER.flatMap((reason) => {
+      const files = byReason.get(reason);
+      return files ? [{ reason, files }] : [];
+    }),
+    ...[...byText].map(([text, files]) => ({ reason: "plugin" as const, text, files })),
+  ];
 }
 const mappingErrorMessage = defineMessage<{ line: number }>({
   id: "upload.mappingError",
@@ -978,7 +1011,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   }
 
   const fileCount = files.length;
-  const rejected = scan ? rejections(scan) : [];
+  const rejected = scan ? rejections(intl, scan) : [];
   const seriesCount = scan?.series.length ?? 0;
   const editing = phase === "edit";
   const reviewing = phase === "review";
@@ -1092,12 +1125,26 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
               </p>
               {rejected.length > 0 && (
                 <ul className="flex flex-col gap-1 text-warn-fg" data-guide="upload-rejected">
-                  {rejected.map(({ reason, files: left }) => (
-                    <li key={reason} data-guide="upload-rejected-reason" data-reason={reason}>
-                      {intl.formatMessage(rejectMessages[reason], {
-                        count: left.length,
-                        names: names(left),
-                      })}
+                  {rejected.map((rejection) => (
+                    <li
+                      key={
+                        rejection.reason === "plugin"
+                          ? `plugin:${rejection.text}`
+                          : rejection.reason
+                      }
+                      data-guide="upload-rejected-reason"
+                      data-reason={rejection.reason}
+                    >
+                      {rejection.reason === "plugin"
+                        ? intl.formatMessage(pluginRejectMessage, {
+                            count: rejection.files.length,
+                            reason: rejection.text,
+                            names: names(rejection.files),
+                          })
+                        : intl.formatMessage(rejectMessages[rejection.reason], {
+                            count: rejection.files.length,
+                            names: names(rejection.files),
+                          })}
                     </li>
                   ))}
                 </ul>

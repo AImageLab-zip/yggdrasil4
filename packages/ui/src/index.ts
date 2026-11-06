@@ -71,7 +71,13 @@ export {
 } from "./components/Select.tsx";
 export { Sheet, type SheetProps } from "./components/Sheet.tsx";
 export { Slider, type SliderProps } from "./components/Slider.tsx";
-export { Spinner, type SpinnerProps } from "./components/Spinner.tsx";
+export {
+  type LoadProgress,
+  LoadProgressContext,
+  type LoadProgressSource,
+  Spinner,
+  type SpinnerProps,
+} from "./components/Spinner.tsx";
 export {
   Cell,
   type CellProps,

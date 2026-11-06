@@ -152,6 +152,12 @@ export function taskSteps(
               { within, title },
             ),
       )
+      .concat(
+        // On a volume the list follows the slice shown.
+        labels.length === 0 || onMesh || task.level !== "series"
+          ? []
+          : step("slice-scope", [message("task.sliceScope")], { within }),
+      )
       .concat(geometry === "polygon" ? smart() : []);
   }
   if (type?.labelmap) {
@@ -188,7 +194,6 @@ export function taskSteps(
       ...step("palette-tools", [
         message("task.brushModes", {
           brush: MODE_KEYS.brush.toUpperCase(),
-          threshold: MODE_KEYS.threshold.toUpperCase(),
           eraser: MODE_KEYS.eraser.toUpperCase(),
           grow: MODE_KEYS.grow.toUpperCase(),
           lasso: keyText(MODE_KEYS.lasso),
@@ -200,6 +205,8 @@ export function taskSteps(
         within,
       }),
       ...(image ? [] : step("labelmap-range", [message("task.brushOptions")], { within })),
+      // On a volume the labels painted follow the slice shown.
+      ...(image ? [] : step("slice-scope", [message("task.sliceScope")], { within })),
       ...(image
         ? []
         : step("palette-interpolate", [

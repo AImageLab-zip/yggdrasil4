@@ -110,7 +110,7 @@ describe("generated tours", () => {
     ]);
     // Then how to change shapes without dragging.
     expect(lines.filter((line) => line.startsWith("shape-labels"))).toEqual([
-      "shape-labels (in task-b) | B | To change a shape, select it: click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+      "shape-labels (in task-b) | B | The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
     ]);
     const both = readable(workspaceTour({ ...options, manifest }));
     expect(both.filter((line) => line.startsWith("shape-label-"))).toEqual([
@@ -127,8 +127,9 @@ describe("generated tours", () => {
     expect(lines[at]).toBe(
       "task-landmarks | Mental foramina: region tasks | Each shape or mask of Mental foramina has its own answers: select one, and answer Visibility and Note under it. | A dot marks a shape still missing a required answer. Next item counts them as open work.",
     );
-    expect(lines[at - 2]).toMatch(/^shape-label-foramen-right/);
-    expect(lines[at - 1]).toMatch(/^shape-labels \(in task-landmarks\)/);
+    expect(lines[at - 3]).toMatch(/^shape-label-foramen-right/);
+    expect(lines[at - 2]).toMatch(/^shape-labels \(in task-landmarks\)/);
+    expect(lines[at - 1]).toMatch(/^slice-scope \(in task-landmarks\)/);
     // The region tasks have no step of their own, and the on-screen tasks give the same step.
     expect(lines.some((line) => /task-(visibility|note)\b/.test(line))).toBe(false);
     const onScreen = manifest.tasks.filter((task) => task.level !== "region");

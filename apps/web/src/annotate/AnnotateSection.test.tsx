@@ -7,6 +7,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
+import { PointerValue } from "@yggdrasil/viewer-shell";
 import { useSyncExternalStore } from "react";
 import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -73,7 +74,19 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   },
   tasks: new Map(),
   tool: null,
-  brush: { mode: "brush", size: 10, range: {}, grow3d: false, follow: true },
+  brush: {
+    mode: "brush",
+    size: 10,
+    ranged: false,
+    range: {},
+    tolerance: 100,
+    grow3d: false,
+    reach: 30,
+    follow: true,
+  },
+  picking: null,
+  setPicking: () => {},
+  pointer: new PointerValue(),
   geometry: undefined,
   geometryOf: () => undefined,
   millimetres: () => true,
@@ -97,7 +110,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   setOpacity: () => {},
   labelDisplay: () => ({ visible: true, opacity: 1 }),
   setLabelDisplay: () => {},
-  interpolate: () => false,
+  interpolate: () => undefined,
   shown: new Set(),
   toggle: () => {},
   visible: () => true,
@@ -162,6 +175,7 @@ const noShapes: WorkspaceShapes = {
   cutHole: () => {},
   resolve: () => {},
   reveal: () => {},
+  focus: () => {},
   place: () => false,
   pending: new Set(),
   taken: new Set(),

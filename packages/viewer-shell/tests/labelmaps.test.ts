@@ -2,13 +2,17 @@ import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import {
   applyDiff,
+  bounded,
+  DEFAULT_TOLERANCE,
   fillShape,
   GROW_LIMIT,
+  growRange,
   interpolateMasks,
   interpolateSlices,
   isFillMode,
   Labelmap,
   LabelmapEdit,
+  PointerValue,
   regionGrow,
 } from "../src/labelmaps.ts";
 
@@ -88,8 +92,9 @@ describe("interpolateSlices", () => {
     const map = Labelmap.empty(geometry([64, 64, 11], [0.5, 0.5, 2]));
     disc(map, 0, 16, 16, 5, 1);
     disc(map, 10, 16, 16, 10, 1);
-    const diff = interpolateSlices(map, 1, 2);
-    expect(diff).not.toBeNull();
+    const done = interpolateSlices(map, 1, 2);
+    expect(done).toMatchObject({ filled: 9, from: 0, to: 10 });
+    const diff = done?.diff;
     // Halfway, a disc of radius 7.5 mm.
     expect(area(map, 5, 1) / (Math.PI * 7.5 ** 2)).toBeCloseTo(1, 1);
     for (let k = 1; k < 10; k++) {
@@ -114,6 +119,64 @@ describe("interpolateSlices", () => {
     expect(map.voxels[index([4, 4, 4], [I, J])]).toBe(1);
     expect(map.voxels[index([4, 1, 1], [I, J])]).toBe(0);
     expect(interpolateSlices(map, 3, 0)).toBeNull();
+    // Done already: nothing more to fill.
+    expect(interpolateSlices(map, 2, 0)).toBeNull();
+  });
+
+  it("fills nothing without empty slices between painted ones", () => {
+    const map = Labelmap.empty(geometry([8, 8, 4], [1, 1, 1]));
+    disc(map, 1, 4, 4, 2, 1);
+    expect(interpolateSlices(map, 1, 2)).toBeNull();
+    disc(map, 2, 4, 4, 2, 1);
+    expect(interpolateSlices(map, 1, 2)).toBeNull();
+  });
+});
+
+describe("the axis a label is painted across", () => {
+  it("is the acquisition axis until painted, then the last one per label", () => {
+    const map = Labelmap.empty(geometry([4, 4, 4], [1, 1, 1]));
+    expect(map.axisOf(1)).toBe(2);
+    map.paintedAcross(1, 0);
+    map.paintedAcross(2, 1);
+    map.paintedAcross(0, 1);
+    expect(map.axisOf(1)).toBe(0);
+    expect(map.axisOf(2)).toBe(1);
+    expect(map.axisOf(3)).toBe(2);
+  });
+});
+
+describe("growRange", () => {
+  it("is the tool's range when it bounds anything, else the value pressed ± the tolerance", () => {
+    expect(growRange({ range: { lower: 10, upper: 20 } }, 99)).toEqual({ lower: 10, upper: 20 });
+    expect(growRange({ range: { lower: 10 } }, 99)).toEqual({
+      lower: 10,
+      upper: Number.POSITIVE_INFINITY,
+    });
+    // No range, or one open at both ends: never everything connected.
+    expect(growRange({ range: {}, tolerance: 5 }, 40)).toEqual({ lower: 35, upper: 45 });
+    expect(growRange({ range: null }, 0)).toEqual({
+      lower: -DEFAULT_TOLERANCE,
+      upper: DEFAULT_TOLERANCE,
+    });
+    expect(bounded({ lower: Number.NaN })).toBe(false);
+    expect(bounded({ upper: 0 })).toBe(true);
+  });
+});
+
+describe("PointerValue", () => {
+  it("tells its listeners when the value under the pointer changes", () => {
+    const pointer = new PointerValue();
+    let calls = 0;
+    const leave = pointer.subscribe(() => calls++);
+    pointer.set({ value: 3, hounsfield: true });
+    pointer.set({ value: 3, hounsfield: true });
+    expect(calls).toBe(1);
+    expect(pointer.get()).toEqual({ value: 3, hounsfield: true });
+    pointer.set(null);
+    expect(calls).toBe(2);
+    leave();
+    pointer.set({ value: 4, hounsfield: false });
+    expect(calls).toBe(2);
   });
 });
 
@@ -310,8 +373,6 @@ describe("fill shapes", () => {
 
   it("tells fill modes from the brush's others", () => {
     expect(["lasso", "rectangle", "circle"].every((m) => isFillMode(m as never))).toBe(true);
-    expect(["brush", "threshold", "eraser", "grow"].some((m) => isFillMode(m as never))).toBe(
-      false,
-    );
+    expect(["brush", "eraser", "grow"].some((m) => isFillMode(m as never))).toBe(false);
   });
 });

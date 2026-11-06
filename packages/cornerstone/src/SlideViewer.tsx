@@ -781,6 +781,8 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
         <Spinner
           label={intl.formatMessage(messages.loading)}
           className="pointer-events-none absolute inset-0"
+          // A slide reads the tiles it shows, never the whole file: no byte bar.
+          showProgress={false}
         />
       )}
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}

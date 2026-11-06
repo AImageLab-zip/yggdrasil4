@@ -150,7 +150,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
 
   // The declarations are in the audit chain.
   await page.getByRole("link", { name: "Open the project" }).click();
-  await page.getByRole("tab", { name: "Audit" }).click();
+  await page.locator('[data-guide="project-key-changes"]').click();
   const events = page.getByRole("grid", { name: "Audit events" });
   await expect(events.getByRole("row").filter({ hasText: "project.declare" })).toContainText("You");
 });
@@ -175,9 +175,7 @@ test("a project made open before its key is open for good, and says so", async (
     "not end-to-end encrypted",
   );
   await expect(page.getByRole("checkbox", { name: open })).toHaveCount(0);
-  await expect(page.locator('[data-guide="project-encryption"]')).toHaveText(
-    "Not end-to-end encrypted — public data",
-  );
+  await expect(page.locator('[data-guide="project-encryption"]')).toHaveText("Server encrypted");
   await expectNoViolations(page);
   // The choice is the signed log's: an escrow record before epoch 1, and the server's signing
   // key, with which it admits invitees itself (YGG1 1.11).

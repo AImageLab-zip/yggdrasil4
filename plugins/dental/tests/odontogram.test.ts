@@ -155,6 +155,22 @@ describe("the odontogram's answers", () => {
     );
   });
 
+  test("on the panel, a digit sets the tooth the reader chose (plugin API 1.10.0)", () => {
+    const keys = odontogram.numberKeys;
+    // The key 3: implant.
+    expect(keys?.pick(DEFAULT_CONFIG, a, 2, { item: "46" })).toEqual(
+      body({ "11": "present", "18": "missing", "36": "implant", "46": "implant" }),
+    );
+    // A status the tooth cannot take changes nothing; a tooth outside the dentition, or none,
+    // marks the uncharted teeth.
+    const deciduous = { ...DEFAULT_CONFIG, dentition: "mixed" as const };
+    expect(keys?.pick(deciduous, a, 2, { item: "55" })).toBe(a);
+    expect(Object.keys(keys?.pick(DEFAULT_CONFIG, a, 0, { item: "55" })?.teeth ?? {})).toHaveLength(
+      32,
+    );
+    expect(Object.keys(keys?.pick(DEFAULT_CONFIG, a, 0, {})?.teeth ?? {})).toHaveLength(32);
+  });
+
   test("number keys mark the uncharted teeth", () => {
     const keys = odontogram.numberKeys;
     expect(keys?.count(DEFAULT_CONFIG)).toBe(7);

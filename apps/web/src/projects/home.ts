@@ -1,11 +1,8 @@
 /**
  * The project page's landing and the projects list: which pages a member may open from a
- * project's home, where its patients stand, and the list's search. Pure, so tests read them
- * without rendering.
+ * project's home, and the list's search. Pure, so tests read them without rendering.
  */
 import type { Schemas } from "../api/client.ts";
-import type { ProjectIndex } from "../data/projectIndex.ts";
-import { patientStatus } from "../workspace/worklist.ts";
 import type { Project } from "./data.ts";
 
 /** The pages a project's home links to, in the order their tiles show. */
@@ -52,7 +49,8 @@ export function projectPages(project: Project): ProjectPageKey[] {
       can(project, "data.upload"),
     statistics: data && manifest > 0,
     members: can(project, "members.manage"),
-    keyChanges: !can(project, "members.manage") && project.epoch > 0,
+    // The signed key history and the audit log, for every member.
+    keyChanges: !!project.membership,
     processors: data && manifest > 0,
     export: data && can(project, "data.export"),
     snapshots: data && can(project, "data.export") && manifest > 0,
@@ -61,26 +59,6 @@ export function projectPages(project: Project): ProjectPageKey[] {
     archive: data && manifest > 1,
   };
   return (Object.keys(shown) as ProjectPageKey[]).filter((key) => shown[key]);
-}
-
-/** Where the index's patients stand, from their plaintext completion flags. */
-export interface PatientCounts {
-  readonly done: number;
-  readonly started: number;
-  readonly todo: number;
-  readonly total: number;
-}
-
-export function patientCounts(index: Pick<ProjectIndex, "patients">): PatientCounts {
-  let done = 0;
-  let started = 0;
-  for (const patient of index.patients.values()) {
-    const status = patientStatus(patient.completion);
-    if (status === "done") done += 1;
-    else if (status === "started") started += 1;
-  }
-  const total = index.patients.size;
-  return { done, started, todo: total - done - started, total };
 }
 
 /** From this many projects on, the list offers a search box. */

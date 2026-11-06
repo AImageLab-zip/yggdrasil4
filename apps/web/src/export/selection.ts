@@ -1,6 +1,6 @@
 /**
  * What an export takes from the decrypted index (spec §14, architecture §18): patients, studies
- * and series found by the index's filters (site, modality, a clinical field, completion) and
+ * and series found by the index's filters (site, modality, a clinical field, uploaded series) and
  * chosen in a tree. Choosing a row takes it with its ancestors (their metadata names the folders)
  * and the descendants the filters show; un-choosing one drops it with its descendants, and an
  * ancestor left with no chosen child.
@@ -9,7 +9,18 @@
  * hold (deleted since, or unreadable) is ignored, so the server's listings never widen it.
  */
 import type { PatientEntry, ProjectIndex, SeriesEntry, StudyEntry } from "../data/projectIndex.ts";
-import { type PatientStatus, patientStatus } from "../workspace/worklist.ts";
+
+/**
+ * Whether a patient's required series are uploaded, from its plaintext completion flags (set by
+ * the upload, `completionFlags`): every flag set, some, or none. They say nothing of annotations.
+ */
+export type PatientStatus = "done" | "started" | "todo";
+
+export function patientStatus(completion: Readonly<Record<string, boolean>>): PatientStatus {
+  const flags = Object.values(completion);
+  if (flags.length > 0 && flags.every(Boolean)) return "done";
+  return flags.some(Boolean) ? "started" : "todo";
+}
 
 export interface Filters {
   /** Part of a pseudonym. */

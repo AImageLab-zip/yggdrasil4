@@ -44,7 +44,8 @@ const messages = defineMessages({
   add: { id: "admin.plugins.add", defaultMessage: "Add a plugin package" },
   addHelp: {
     id: "admin.plugins.addHelp",
-    defaultMessage: "Pick both files of the package: yggdrasil-plugin.json and the module (.js).",
+    defaultMessage:
+      "Pick every file of the package together: yggdrasil-plugin.json, the module (.js) and the message catalogs and images it lists.",
   },
   loading: { id: "admin.plugins.loading", defaultMessage: "Loading the plugins…" },
   none: { id: "admin.plugins.none", defaultMessage: "No plugins." },
@@ -56,7 +57,7 @@ const messages = defineMessages({
   files: {
     id: "admin.plugins.problem.files",
     defaultMessage:
-      "Pick exactly two files: the package manifest (.json) and the plugin's module (.js or .mjs).",
+      "Pick the package manifest (yggdrasil-plugin.json), exactly one module (.js or .mjs) and the files the manifest lists.",
   },
   json: {
     id: "admin.plugins.problem.json",
@@ -118,6 +119,7 @@ const messages = defineMessages({
   types: { id: "admin.plugins.types", defaultMessage: "Annotation types" },
   api: { id: "admin.plugins.api", defaultMessage: "Plugin API" },
   module: { id: "admin.plugins.module", defaultMessage: "Module" },
+  packageFiles: { id: "admin.plugins.files", defaultMessage: "Files" },
   integrityTerm: { id: "admin.plugins.integrityTerm", defaultMessage: "Integrity" },
 });
 
@@ -147,6 +149,19 @@ const versionMessage = defineMessage<{ name: string; version: string }>({
 const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
   id: "admin.plugins.problem.invalid",
   defaultMessage: "Not a plugin package manifest: {pointer} {detail}",
+});
+const missingMessage = defineMessage<{ name: string }>({
+  id: "admin.plugins.problem.missing",
+  defaultMessage: "The manifest lists {name}: pick it too.",
+});
+const extraMessage = defineMessage<{ name: string }>({
+  id: "admin.plugins.problem.extra",
+  defaultMessage: "The manifest does not list {name}: leave it out.",
+});
+const fileIntegrityMessage = defineMessage<{ name: string }>({
+  id: "admin.plugins.problem.fileIntegrity",
+  defaultMessage:
+    "{name} does not match the manifest's integrity: the files do not belong together.",
 });
 const namespaceMessage = defineMessage<{ ref: string }>({
   id: "admin.plugins.problem.namespace",
@@ -179,8 +194,14 @@ function problemText(intl: ReturnType<typeof useIntl>, problem: PackageProblem):
       return intl.formatMessage(invalidMessage, problem);
     case "namespace":
       return intl.formatMessage(namespaceMessage, problem);
+    case "missing":
+      return intl.formatMessage(missingMessage, problem);
+    case "extra":
+      return intl.formatMessage(extraMessage, problem);
     case "integrity":
-      return intl.formatMessage(messages.integrity);
+      return problem.name === undefined
+        ? intl.formatMessage(messages.integrity)
+        : intl.formatMessage(fileIntegrityMessage, { name: problem.name });
   }
 }
 
@@ -193,8 +214,16 @@ function Item({ term, children }: { term: ReactNode; children: ReactNode }) {
   );
 }
 
-/** What a package manifest says. */
-function PackageDetails({ manifest, size }: { manifest: PluginPackage; size: number }) {
+/** What a package manifest says, with the sizes of the module and the other files. */
+function PackageDetails({
+  manifest,
+  size,
+  files,
+}: {
+  manifest: PluginPackage;
+  size: number;
+  files: readonly { readonly name: string; readonly size: number }[];
+}) {
   const intl = useIntl();
   const { modalities, annotationTypes } = manifest.provides;
   return (
@@ -242,6 +271,17 @@ function PackageDetails({ manifest, size }: { manifest: PluginPackage; size: num
       <Item term={<FormattedMessage {...messages.module} />}>
         {intl.formatMessage(sizeMessage, { name: manifest.module, kib: size / 1024 })}
       </Item>
+      {files.length > 0 && (
+        <Item term={<FormattedMessage {...messages.packageFiles} />}>
+          <ul data-guide="plugin-files">
+            {files.map((file) => (
+              <li key={file.name}>
+                {intl.formatMessage(sizeMessage, { name: file.name, kib: file.size / 1024 })}
+              </li>
+            ))}
+          </ul>
+        </Item>
+      )}
       <Item term={<FormattedMessage {...messages.integrityTerm} />}>
         <span className="font-mono text-xs break-all" data-guide="plugin-integrity">
           {manifest.integrity}
@@ -255,7 +295,7 @@ function AddDialog({ parsed, close }: { parsed: ParsedPackage; close: () => void
   const intl = useIntl();
   const queryClient = useQueryClient();
   const add = useMutation({
-    mutationFn: () => addPlugin(queryClient, parsed.manifestBytes, parsed.module),
+    mutationFn: () => addPlugin(queryClient, parsed.manifestBytes, parsed.module, parsed.files),
     onSuccess: () => {
       toasts.add({ title: intl.formatMessage(messages.added), tone: "ok" }, { timeout: 5000 });
       close();
@@ -269,7 +309,11 @@ function AddDialog({ parsed, close }: { parsed: ParsedPackage; close: () => void
       guide="plugin-add-dialog"
       className="max-h-[90dvh] max-w-2xl overflow-y-auto"
     >
-      <PackageDetails manifest={parsed.manifest} size={parsed.module.byteLength} />
+      <PackageDetails
+        manifest={parsed.manifest}
+        size={parsed.module.byteLength}
+        files={parsed.files.map((file) => ({ name: file.name, size: file.bytes.byteLength }))}
+      />
       <Failure error={add.error} />
       <Footer close={close}>
         <Button
@@ -450,7 +494,7 @@ function EntryCard({
         )}
       </div>
       <DetailsDisclosure>
-        <PackageDetails manifest={manifest} size={entry.moduleSize} />
+        <PackageDetails manifest={manifest} size={entry.moduleSize} files={entry.files} />
       </DetailsDisclosure>
     </li>
   );
@@ -494,7 +538,18 @@ export function AdminPluginsPage() {
         </h2>
         <FileTrigger
           allowsMultiple
-          acceptedFileTypes={["application/json", ".json", "text/javascript", ".js", ".mjs"]}
+          acceptedFileTypes={[
+            "application/json",
+            ".json",
+            "text/javascript",
+            ".js",
+            ".mjs",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp",
+            ".svg",
+          ]}
           onSelect={(list) => void pick(list)}
         >
           <Button variant="primary" data-guide="console-plugins-add">
