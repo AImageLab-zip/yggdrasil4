@@ -749,6 +749,7 @@ export function AnnotateSection({
                 <ShapeTaskField
                   projectId={projectId}
                   task={task}
+                  target={section.target}
                   entry={entry}
                   states={shapesOf(task)}
                   shapes={shapes}

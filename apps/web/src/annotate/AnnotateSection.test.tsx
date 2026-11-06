@@ -162,6 +162,7 @@ const noShapes: WorkspaceShapes = {
   cutHole: () => {},
   resolve: () => {},
   reveal: () => {},
+  focus: () => {},
   place: () => false,
   pending: new Set(),
   taken: new Set(),

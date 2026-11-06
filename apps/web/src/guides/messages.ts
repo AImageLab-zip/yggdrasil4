@@ -1080,7 +1080,12 @@ const generated = defineMessages({
   "guide.task.shapeEdit": {
     id: "guide.task.shapeEdit",
     defaultMessage:
-      "To change a shape, select it: click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+      "The panel lists the shapes in a compact list: click one to select it and move the view to it, or its bin to delete it; a mark says it still needs an answer. To change the selected shape, click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+  },
+  "guide.task.sliceScope": {
+    id: "guide.task.sliceScope",
+    defaultMessage:
+      "On a volume, the list shows what lies on the slice of the view you last clicked or scrolled, and follows it as you scroll. All lists everything.",
   },
   "guide.task.hole": {
     id: "guide.task.hole",
@@ -1240,7 +1245,7 @@ const generated = defineMessages({
   "guide.workspace.guidelines": {
     id: "guide.workspace.guidelines",
     defaultMessage:
-      "Guidelines shows the written guidance of the tasks on screen, the current one first, with each label's examples.",
+      "Guidelines shows the written guidance of the tasks on screen, one section per task, with each label's examples. The task open in the panel is unfolded; click a task's name to unfold or fold it.",
   },
   "guide.workspace.history": {
     id: "guide.workspace.history",

@@ -1315,12 +1315,6 @@ export function TaskPanel({
   const part = (id: string, node: ReactNode) =>
     compact ? node : <RailPanel id={id}>{node}</RailPanel>;
   const onScreenTasks = sections.flatMap((section) => section.tasks);
-  const guidelineTasks = page?.taskId
-    ? [
-        ...onScreenTasks.filter((task) => task.id === page.taskId),
-        ...onScreenTasks.filter((task) => task.id !== page.taskId),
-      ]
-    : onScreenTasks;
   const history = onPreview &&
     !visitor &&
     manifest &&
@@ -1420,7 +1414,8 @@ export function TaskPanel({
             "guidelines",
             <TaskGuidelines
               manifest={manifest}
-              tasks={guidelineTasks}
+              tasks={onScreenTasks}
+              current={drawing ? page?.taskId : undefined}
               registry={registry}
               projectId={project.id}
               taskName={(task) => nameOf(task.name, placeholder)}

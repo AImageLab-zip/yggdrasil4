@@ -214,6 +214,22 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await page.keyboard.press("Control+Shift+z");
     await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(100);
     await expectSynced(page);
+
+    // The labels painted follow the slice of the view pressed last (the axial one): the core's
+    // area on it (4 × 4 pixels of 4 mm), none a few slices on, its volume under All.
+    const painted = tumour.locator('[data-guide="labelmap-painted"]');
+    const core = painted.locator('li[data-label="core"]');
+    await expect(core).toContainText("256 mm²");
+    await page.mouse.move(x, y);
+    const z = (await hook.focalPoint("axial"))[2];
+    for (let notch = 0; notch < 8; notch++) await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await hook.focalPoint("axial"))[2]).not.toBeCloseTo(z, 0);
+    await expect(painted.locator('[data-guide="slice-scope-empty"]')).toBeVisible();
+    await painted.getByRole("radio", { name: "All" }).click();
+    await expect(core).toContainText(/mm³|cm³/);
+    await painted.getByRole("radio", { name: "This slice" }).click();
+    for (let notch = 0; notch < 8; notch++) await page.mouse.wheel(0, -100);
+    await expect(core).toContainText("256 mm²");
   });
 
   await test.step("a label's colour chosen on this device, and the project's back", async () => {

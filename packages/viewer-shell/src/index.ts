@@ -93,6 +93,14 @@ export {
   useSignalLayer,
 } from "./signal.ts";
 export {
+  maskSlice,
+  sameSlice,
+  sliceCounts,
+  useViewSlice,
+  type ViewSlice,
+  ViewSlices,
+} from "./slices.ts";
+export {
   SidePanel,
   type SidePanelProps,
   ToolbarGroup,

@@ -1091,11 +1091,25 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   expect(texts.some((text) => text.includes("click its corners"))).toBe(false);
   expect(steps.at(-1)?.anchor).toBe("guide-button");
 
-  // Guideline cards, the side bar's: the task's guideline and the option's, under its name.
+  // Guideline cards, the side bar's: the task's guideline and the option's, under its name. One
+  // folding section per task: in view mode the first is unfolded, the others folded.
   const guidelines = await openPanel(page, "guidelines");
   const finding = guidelines
     .locator('[data-guide="task-guidelines"]')
     .filter({ hasText: "Finding" });
+  await expect(finding.locator('[data-guide="task-guidelines-toggle"]')).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  const landmarks = guidelines
+    .locator('[data-guide="task-guidelines"]')
+    .filter({ hasText: "Landmarks" });
+  await expect(landmarks.locator('[data-guide="task-guidelines-toggle"]')).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await landmarks.locator('[data-guide="task-guidelines-toggle"]').click();
+  await expect(landmarks.locator('[data-guide="guideline-lesion-centre"]')).toBeVisible();
   await expect(finding.locator('[data-guide="guideline-task"]')).toHaveText(
     "This taskLook at every slice before you answer.",
   );
