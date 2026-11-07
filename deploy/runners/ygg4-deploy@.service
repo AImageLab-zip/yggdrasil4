@@ -12,7 +12,7 @@ Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/ygg4-runners/deploy-g
 UMask=0007
 WorkingDirectory=/var/lib/ygg4-deploy/%i
 ExecStart=/var/lib/ygg4-deploy/%i/run.sh
-KillMode=process
+KillMode=control-group
 KillSignal=SIGINT
 TimeoutStopSec=90
 Restart=always
