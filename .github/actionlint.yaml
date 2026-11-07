@@ -1,0 +1,6 @@
+# The hosting server's self-hosted runners (deploy/runners/README.md).
+self-hosted-runner:
+  labels:
+    - ygg
+    - ygg-deploy-dev
+    - ygg-deploy-live
