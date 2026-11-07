@@ -28,8 +28,11 @@ new user, mount and network namespaces, the network through slirp4netns.
   and so without cgroups of its own: containers stay in the runner's cgroup, under the slice's
   limits (per-container limits in compose files are ignored).
 - **Cleaned.** `ci-cleanup.sh` (the job-completed hook) removes every container, volume,
-  network and image, the workspace and temporary files after each job, and keeps an 8 GB build
-  cache and package caches up to a size.
+  network and image, the workspace and temporary files after each job. Kept, each with a bound
+  past which it is dropped whole: the build cache (8 GB), package caches (uv 8 GB, pnpm 6 GB,
+  Playwright 3 GB, Deno 2 GB) and the tools setup actions download (3 GB); the Docker daemon's
+  log is emptied past 50 MB and the runner's own logs go after a week. A runner's worst case is
+  about 30 GB.
 
 Jobs run as the namespace's root (the runner user on the host), without `sudo`: workflows install
 Playwright's system packages only on GitHub-hosted runners (`setup.sh` installs them here) and

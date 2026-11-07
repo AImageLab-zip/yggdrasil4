@@ -11,8 +11,13 @@ docker buildx ls --format '{{.Name}}' 2>/dev/null | grep -vxE 'default|desktop-l
 	xargs -r -n1 docker buildx rm -f >/dev/null 2>&1
 [ -n "${GITHUB_WORKSPACE:-}" ] && find "$GITHUB_WORKSPACE" -mindepth 1 -delete 2>/dev/null
 [ -n "${RUNNER_TEMP:-}" ] && find "$RUNNER_TEMP" -mindepth 1 -delete 2>/dev/null
-# Package caches: dropped whole when they grow past their bound.
-for dir in "$HOME/.cache/uv:8" "$HOME/.local/share/pnpm:6" "$HOME/.cache/ms-playwright:3" "$HOME/.cache/deno:2"; do
+# Logs: the Docker daemon's emptied past 50 MB, the runner's own after a week.
+log=$HOME/dockerd.log
+[ -f "$log" ] && [ "$(stat -c %s "$log")" -gt 52428800 ] && : >"$log"
+find "$HOME/runner/_diag" -type f -mtime +7 -delete 2>/dev/null
+# Caches (packages, and the tools setup actions download): dropped whole past their bound.
+for dir in "$HOME/.cache/uv:8" "$HOME/.local/share/pnpm:6" "$HOME/.cache/ms-playwright:3" "$HOME/.cache/deno:2" \
+	"$HOME/runner/_work/_tool:3" "$HOME/setup-pnpm:1"; do
 	path=${dir%:*} max=${dir##*:}
 	[ -d "$path" ] || continue
 	[ "$(du -s --block-size=1G "$path" | cut -f1)" -le "$max" ] || rm -rf "$path"

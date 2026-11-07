@@ -20,9 +20,9 @@ LIB=/usr/local/lib/ygg4-runners
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 say() { printf '\n== %s ==\n' "$*"; }
 
-say "Packages: uidmap, slirp4netns, Playwright's Chromium dependencies"
+say "Packages: uidmap, slirp4netns, unzip, Playwright's Chromium dependencies"
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq uidmap slirp4netns >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq uidmap slirp4netns unzip >/dev/null
 
 say "Node $NODE_VERSION in /opt/ygg4-node"
 if [ "$(/opt/ygg4-node/bin/node --version 2>/dev/null)" != "$NODE_VERSION" ]; then
