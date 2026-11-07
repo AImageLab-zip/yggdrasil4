@@ -9,6 +9,7 @@ from sqlalchemy import CursorResult, delete, or_
 from ygg_api import jobs
 from ygg_api.auth.models import (
     AccessToken,
+    ActivityHour,
     DeviceApproval,
     OtpChallenge,
     OtpGuard,
@@ -23,6 +24,9 @@ from ygg_api.settings import get_settings
 
 # Revoked and expired sessions stay listed nowhere, but are kept a while for investigations.
 SESSION_RETENTION = timedelta(days=30)
+# Hours in which accounts were active (`GET /v1/admin/activity`): eight weeks show the weekly
+# pattern a superadmin needs to pick a time for maintenance.
+ACTIVITY_RETENTION = timedelta(days=56)
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +35,7 @@ logger = logging.getLogger(__name__)
 @jobs.app.task(name="auth.cleanup", queueing_lock="auth.cleanup")
 async def cleanup(timestamp: int) -> None:
     """Delete expired codes, past days' failure counts, ceremonies, rate-limit windows, access
-    tokens, spent sign-up proofs and old sessions."""
+    tokens, spent sign-up proofs, old sessions and activity hours."""
     del timestamp  # the scheduled time; cleanup is relative to now
     settings = get_settings()
     current = now()
@@ -62,6 +66,9 @@ async def cleanup(timestamp: int) -> None:
                 Session.expires_at < current - SESSION_RETENTION,
                 Session.revoked_at < current - SESSION_RETENTION,
             ),
+        ),
+        "activity_hours": delete(ActivityHour).where(
+            ActivityHour.hour < current - ACTIVITY_RETENTION
         ),
     }
     async with jobs.session() as db:

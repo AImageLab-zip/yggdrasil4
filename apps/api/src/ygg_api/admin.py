@@ -4,8 +4,9 @@ import argparse
 import asyncio
 import logging
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -25,7 +26,7 @@ from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
 from ygg_api.exports import sweep as export_sweep
 from ygg_api.garage import GarageAdmin
-from ygg_api.instance import users
+from ygg_api.instance import maintenance, users
 from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
 from ygg_api.projects.routes import CreateProject, create_shell
@@ -301,6 +302,61 @@ def _restore_keys(settings: Settings, args: argparse.Namespace) -> None:
         sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
 
 
+async def maintenance_command(
+    settings: Settings, args: argparse.Namespace
+) -> maintenance.MaintenanceRecord:
+    """Run one `ygg-admin maintenance …` subcommand and return the window it acted on.
+
+    Schedule and cancel are audited without an actor (the deploy, not a person); begin and
+    finish are not audited (`instance.maintenance.begin`)."""
+
+    async def run(session: AsyncSession) -> maintenance.MaintenanceRecord:
+        match args.action:
+            case "schedule":
+                starts_at = args.at or datetime.now(UTC) + timedelta(minutes=args.lead)
+                window = await maintenance.schedule(
+                    session,
+                    starts_at=starts_at,
+                    duration_minutes=args.duration,
+                    reason=args.reason,
+                    actor_id=None,
+                    replace=args.replace,
+                )
+            case "show":
+                window = await maintenance.get(session, args.id)
+            case "begin":
+                window = await maintenance.begin(session, args.id)
+            case "finish":
+                window = await maintenance.finish(session, args.id, failed=args.failed)
+            case "cancel":
+                window = await maintenance.cancel(session, args.id, actor_id=None)
+            case _:
+                raise ValueError(f"Unknown maintenance action {args.action}")
+        record = maintenance.MaintenanceRecord.of(window)
+        await session.commit()
+        return record
+
+    return await _in_session(settings, run)
+
+
+def _maintenance(settings: Settings, args: argparse.Namespace) -> None:
+    try:
+        record = asyncio.run(maintenance_command(settings, args))
+    except ProblemError as exc:
+        sys.exit(f"ygg-admin: maintenance {args.action}: {exc.slug}: {exc.detail}")
+    print(record.model_dump_json())
+
+
+def _instant(value: str) -> datetime:
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not an ISO 8601 time: {value!r}") from exc
+    if moment.tzinfo is None:
+        raise argparse.ArgumentTypeError(f"{value!r} needs a time zone offset (Z, +01:00, …)")
+    return moment
+
+
 def _email(value: str) -> str:
     try:
         return normalize_email(value)
@@ -308,7 +364,59 @@ def _email(value: str) -> str:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def main(argv: list[str] | None = None) -> None:
+def _add_maintenance(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    command = commands.add_parser(
+        "maintenance",
+        help="Schedule and report maintenance windows (a deploy), which the web app announces "
+        "to every user. Each subcommand prints the window as one JSON object.",
+    )
+    command.set_defaults(run=_maintenance)
+    actions = command.add_subparsers(dest="action", required=True, metavar="ACTION")
+    schedule = actions.add_parser(
+        "schedule",
+        help="Schedule a window (refused while one is scheduled or in progress, unless --replace).",
+    )
+    when = schedule.add_mutually_exclusive_group()
+    when.add_argument(
+        "--in",
+        dest="lead",
+        type=int,
+        default=maintenance.DEFAULT_LEAD_MINUTES,
+        metavar="MINUTES",
+        help=f"Start this many minutes from now (default {maintenance.DEFAULT_LEAD_MINUTES}).",
+    )
+    when.add_argument(
+        "--at", type=_instant, metavar="ISO8601", help="Start at this time (with an offset)."
+    )
+    schedule.add_argument(
+        "--duration",
+        type=int,
+        default=maintenance.DEFAULT_DURATION_MINUTES,
+        metavar="MINUTES",
+        help=f"Expected length, 1 to 240 minutes (default {maintenance.DEFAULT_DURATION_MINUTES}).",
+    )
+    schedule.add_argument(
+        "--reason", default="", help="For operators (never shown to users), up to 500 chars."
+    )
+    schedule.add_argument(
+        "--replace",
+        action="store_true",
+        help="Cancel the open window first, if it is still scheduled (never one in progress).",
+    )
+    for name, help_text in (
+        ("show", "Print a window."),
+        ("begin", "Mark a scheduled window in progress (the deploy is taking the site down)."),
+        ("finish", "Mark an open window done (or failed)."),
+        ("cancel", "Cancel a scheduled window."),
+    ):
+        action = actions.add_parser(name, help=help_text)
+        action.add_argument("id", type=uuid.UUID)
+        if name == "finish":
+            action.add_argument("--failed", action="store_true", help="The maintenance failed.")
+
+
+def parser() -> argparse.ArgumentParser:
+    """The command line's parser."""
     parser = argparse.ArgumentParser(prog="ygg-admin", description="Yggdrasil operator commands.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     commands.add_parser(
@@ -435,7 +543,12 @@ def main(argv: list[str] | None = None) -> None:
     restore.add_argument("email", type=_email)
     restore.set_defaults(run=_restore_keys)
 
-    args = parser.parse_args(argv)
+    _add_maintenance(commands)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parser().parse_args(argv)
     settings = get_settings()
     configure_logging(settings.log_level)
     args.run(settings, args)
