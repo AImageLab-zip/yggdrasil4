@@ -1,7 +1,8 @@
 #!/bin/bash
 # After every CI job: remove what it left in the sandbox's Docker, its workspace and
 # temporary files; keep a bounded build cache and package caches.
-set -u
+# The runner runs this hook under `bash -e`, and a failing hook fails the job: nothing here may.
+set +e -u
 docker ps -aq | xargs -r docker rm -f >/dev/null 2>&1
 docker volume ls -q | xargs -r docker volume rm -f >/dev/null 2>&1
 docker network prune -f >/dev/null 2>&1
