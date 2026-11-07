@@ -17,6 +17,11 @@ on:
       minutes:
         description: "main: minutes until the maintenance window (0: now)"
         default: "30"
+      announce:
+        description: "main: schedule a maintenance window (false: upgrade at once, unannounced; only
+          when the live API predates maintenance windows)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -91,6 +96,7 @@ jobs:
           fi
       - name: Schedule the maintenance window
         id: schedule
+        if: inputs.announce != false
         env:
           MINUTES: ${{ inputs.minutes || '30' }}
           TITLE: ${{ steps.ci.outputs.title }}
@@ -108,6 +114,7 @@ jobs:
           echo "$window" | jq .
           echo "window=$(echo "$window" | jq -r .id)" >>"$GITHUB_OUTPUT"
       - name: Wait for the window
+        if: inputs.announce != false
         env:
           WINDOW: ${{ steps.schedule.outputs.window }}
         run: |
@@ -156,4 +163,4 @@ jobs:
         working-directory: /srv/yggdrasil4
         env:
           WINDOW: ${{ needs.live-window.outputs.window }}
-        run: deploy/upgrade.sh --window "$WINDOW"
+        run: deploy/upgrade.sh ${WINDOW:+--window "$WINDOW"}
