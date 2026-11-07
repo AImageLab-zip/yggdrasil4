@@ -49,6 +49,35 @@ Both run as `ygg4-deploy` (groups `docker`, `ygg4-ops`), which owns the live che
 run on) the runner's own branch: `dev` for `ygg4-deploy@dev`, `main` for `ygg4-deploy@live`.
 Pull requests never run there, whatever their workflows say.
 
+## Deployment
+
+| Stack | Checkout | Reached at | Updated by |
+| --- | --- | --- | --- |
+| live | `/srv/yggdrasil4` (`ygg4-deploy`) | `https://app.yggdrasil4.unimore.it` (through `caddy-proxy`) | a push to `main` |
+| dev mirror | `/srv/yggdrasil4-dev` (`ygg4-deploy`) | `https://app.ygg-dev.localhost:9443`, Mailpit on `:9025` (127.0.0.1 only: `ssh -L 9443:127.0.0.1:9443 -L 9025:127.0.0.1:9025`) | a push to `dev` |
+
+Each checkout's `deploy/.env` names its stack (compose project, image names `<name>:local`,
+compose files, rehearsal on or off; `deploy/upgrade.sh`). `.github/workflows/cd.yml` checks out
+the pushed commit there and runs `deploy/upgrade.sh`:
+
+- **dev**: at once, without a rehearsal.
+- **main**: only when every check on the merged `dev` commit passed; it schedules a maintenance
+  window 30 minutes ahead (users see a banner; a superadmin may start, move or cancel it under
+  Console → Maintenance), waits for it, and upgrades at its start. A newer push cancels a
+  window still waiting; an upgrade in progress is never cancelled. To deploy sooner, start the
+  window from the console, or run the workflow by hand on `main` with `minutes: 0`.
+
+By hand (as `ygg4-deploy`, or a member of `ygg4-ops` with the `docker` group):
+
+```bash
+cd /srv/yggdrasil4 && deploy/upgrade.sh --rehearse-only   # what the next upgrade would do, live unchanged
+cd /srv/yggdrasil4 && deploy/upgrade.sh --rollback        # previous images and the database before the last upgrade
+deploy/upgrade.sh --admin maintenance show <id>           # ygg-admin in the running API
+```
+
+`caddy-proxy` (`/srv/caddy/Caddyfile`) answers for the live stack while it restarts with a page
+saying maintenance is in progress (503, `Retry-After`), which the web app recognizes.
+
 ## Logs
 
 ```bash

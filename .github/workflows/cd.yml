@@ -1,0 +1,159 @@
+name: cd
+
+# Continuous deployment on the hosting server's deploy runners (deploy/runners/README.md), whose
+# guard admits this workflow alone, on its own branch:
+#
+# - dev:  every push upgrades the dev mirror (/srv/yggdrasil4-dev) at once.
+# - main: every push (a merged PR from dev) needs green CI on the commit it brings, schedules a
+#   maintenance window (default 30 minutes ahead; users see it coming), waits for it — a
+#   superadmin may start it sooner, move it or cancel it in the console — and upgrades the live
+#   stack (/srv/yggdrasil4) at its start. A newer push to main cancels a window still waiting
+#   and schedules its own; an upgrade in progress is never cancelled.
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "main: minutes until the maintenance window (0: now)"
+        default: "30"
+
+permissions:
+  contents: read
+
+env:
+  REPO_URL: https://github.com/${{ github.repository }}.git
+
+jobs:
+  dev:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: [ygg-deploy-dev]
+    timeout-minutes: 90
+    concurrency:
+      group: cd-dev
+      cancel-in-progress: false
+    environment:
+      name: dev
+    steps:
+      - name: Check out ${{ github.sha }}
+        working-directory: /srv/yggdrasil4-dev
+        run: |
+          [ -d .git ] || { git init -q && git remote add origin "$REPO_URL"; }
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth=50 origin "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          git log -1 --format='%h %s'
+        env:
+          TOKEN: ${{ github.token }}
+      - name: Upgrade the dev mirror
+        working-directory: /srv/yggdrasil4-dev
+        run: deploy/upgrade.sh
+
+  # Green CI on what main now holds, a window scheduled and waited for.
+  live-window:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [ygg-deploy-live]
+    # Self-hosted jobs may run up to 5 days; a window moved further away fails this run (and is
+    # cancelled with it): start a new one from the Actions tab when the time comes.
+    timeout-minutes: 4320
+    concurrency:
+      group: cd-live-window
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      window: ${{ steps.schedule.outputs.window }}
+    defaults:
+      run:
+        working-directory: /srv/yggdrasil4
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: CI is green on the merged commits
+        id: ci
+        run: |
+          # A merged PR from dev: its head's checks; a push without one: the commit's own.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // empty')
+          head=$(echo "$pr" | jq -r '.head.sha // empty')
+          head=${head:-$GITHUB_SHA}
+          title=$(echo "$pr" | jq -r '.title // empty')
+          echo "title=${title:-$(git log -1 --format=%s "$GITHUB_SHA" 2>/dev/null)}" >>"$GITHUB_OUTPUT"
+          echo "Checks of $head:"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?per_page=100" \
+            --jq '.check_runs[] | [.status, (.conclusion // "-"), .name] | @tsv' | sort -u | tee checks.tsv
+          bad=$(awk -F'\t' '$1 != "completed" || $2 !~ /^(success|skipped|neutral)$/' checks.tsv)
+          rm -f checks.tsv
+          if [ -n "$bad" ]; then
+            echo "::error::CI is not green on $head: nothing is scheduled."
+            exit 1
+          fi
+      - name: Schedule the maintenance window
+        id: schedule
+        env:
+          MINUTES: ${{ inputs.minutes || '30' }}
+          TITLE: ${{ steps.ci.outputs.title }}
+        run: |
+          reason="Update to ${GITHUB_SHA::7}${TITLE:+: $TITLE}"
+          # While an upgrade is in progress (its window open), scheduling waits for it to end.
+          for attempt in $(seq 240); do
+            if window=$(deploy/upgrade.sh --admin maintenance schedule --in "$MINUTES" \
+              --duration 15 --reason "${reason::500}" --replace); then
+              break
+            fi
+            [ "$attempt" = 240 ] && exit 1
+            sleep 30
+          done
+          echo "$window" | jq .
+          echo "window=$(echo "$window" | jq -r .id)" >>"$GITHUB_OUTPUT"
+      - name: Wait for the window
+        env:
+          WINDOW: ${{ steps.schedule.outputs.window }}
+        run: |
+          while :; do
+            window=$(deploy/upgrade.sh --admin maintenance show "$WINDOW")
+            state=$(echo "$window" | jq -r .state)
+            starts=$(echo "$window" | jq -r .startsAt)
+            case "$state" in
+            scheduled) ;;
+            *) echo "::error::The window is $state: no upgrade."; exit 1 ;;
+            esac
+            if [ "$(date +%s)" -ge "$(date -d "$starts" +%s)" ]; then
+              echo "The window starts ($starts)."
+              break
+            fi
+            sleep 15
+          done
+      - name: Cancel the window
+        if: (failure() || cancelled()) && steps.schedule.outputs.window
+        env:
+          WINDOW: ${{ steps.schedule.outputs.window }}
+        run: deploy/upgrade.sh --admin maintenance cancel "$WINDOW" || true
+
+  live:
+    needs: live-window
+    runs-on: [ygg-deploy-live]
+    timeout-minutes: 120
+    concurrency:
+      group: cd-live
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://app.yggdrasil4.unimore.it
+    steps:
+      - name: Check out ${{ github.sha }}
+        working-directory: /srv/yggdrasil4
+        run: |
+          [ -d .git ] || { git init -q && git remote add origin "$REPO_URL"; }
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth=50 origin "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          git log -1 --format='%h %s'
+        env:
+          TOKEN: ${{ github.token }}
+      - name: Upgrade the live stack
+        working-directory: /srv/yggdrasil4
+        env:
+          WINDOW: ${{ needs.live-window.outputs.window }}
+        run: deploy/upgrade.sh --window "$WINDOW"

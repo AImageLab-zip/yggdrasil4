@@ -26,7 +26,7 @@ A change is one branch off `dev`, `make check` (and the E2E specs it touches), a
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK |
 | `examples/plugin-template` | The template catalog plugin (`org.example.rating@1`): one ES module built against the published plugin API (`packages/plugin-api`, versioned on its own) |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
-| `deploy/` | `compose.dev.yml` (Postgres, RustFS, Mailpit; Garage in profile `garage`, SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.garage.yml` (Garage instead of RustFS), `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh`; `runners/` (this repository's self-hosted runners: sandboxed CI, guarded deploy) |
+| `deploy/` | `compose.dev.yml` (Postgres, RustFS, Mailpit; Garage in profile `garage`, SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.garage.yml` (Garage instead of RustFS), `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh`, `upgrade.sh` (backup, rehearsal, go live, recovery; the CD workflow's), `compose.mirror.yml` (the dev mirror: Mailpit instead of SMTP); `runners/` (this repository's self-hosted runners: sandboxed CI, guarded deploy) |
 | `docs/` | Spec, architecture decisions, security review, spikes |
 
 ## Commands
@@ -70,6 +70,7 @@ docker compose -f deploy/compose.dev.yml --profile otel up -d otel-collector   #
 make test-s3    # the API's tests against SeaweedFS instead of RustFS (compose.dev.yml profile s3-compat; after dev-up)
 make test-garage   # the API's tests against Garage instead of RustFS (profile garage, its admin API included; after dev-up)
 deploy/restore-drill.sh   # backup, destroy, restore into a fresh stack; a member opens an image and an annotation (same ports as smoke)
+deploy/upgrade.sh [--rehearse-only|--window <id>|--rollback|--drill]   # upgrade a stack (its checkout's deploy/.env) to the checked-out commit; .github/workflows/cd.yml runs it on the dev mirror for every push to dev and live in a maintenance window for every push to main (deploy/runners/README.md)
 deploy/reproducible.sh [api|web|export-worker]   # build each image twice without cache and compare digests (lists differing files)
 uv run ygg-admin sweep-exports   # the export sweep now (after a restore: ends ready exports whose archives are gone)
 uv run ygg-admin backup <dir> [--prune]   # database dump + bucket objects without exports/ + manifest.json, incremental (production: docker compose … run --rm --no-deps -v /srv/backup:/backup api ygg-admin backup /backup; pg_dump/pg_restore 17 on PATH)
