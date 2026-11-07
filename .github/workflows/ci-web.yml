@@ -22,7 +22,7 @@ on:
       - ".node-version"
       - ".github/workflows/ci-web.yml"
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "apps/web/**"
       - "apps/api/**"

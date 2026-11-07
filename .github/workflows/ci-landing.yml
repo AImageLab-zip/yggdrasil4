@@ -17,7 +17,7 @@ on:
       - ".node-version"
       - ".github/workflows/ci-landing.yml"
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "apps/landing/**"
       - "packages/ui/**"
@@ -56,6 +56,7 @@ jobs:
       - run: pnpm --filter @yggdrasil/landing typecheck
       # astro build, then the link checker over dist/.
       - run: pnpm --filter @yggdrasil/landing test
-      - run: pnpm --filter @yggdrasil/landing exec playwright install --with-deps chromium
+      # Self-hosted runners have the system packages already and no sudo.
+      - run: pnpm --filter @yggdrasil/landing exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       # axe on every built page: light, dark and phone width.
       - run: pnpm --filter @yggdrasil/landing a11y

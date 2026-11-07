@@ -1,0 +1,47 @@
+# Self-hosted runners
+
+The hosting server runs this repository's GitHub Actions runners: three sandboxed CI runners
+(label `ygg`, which `vars.RUNNER` selects) and two deploy runners, one per stack (labels
+`ygg-deploy-dev` and `ygg-deploy-live`). `setup.sh` installs or updates all of them.
+
+```bash
+sudo deploy/runners/setup.sh <token-file>   # tokens: Settings → Actions → Runners → New runner (valid 1 h)
+sudo systemctl restart 'ygg4-ci@*'          # after changing a script here: run setup.sh again
+```
+
+## CI runners (`ygg4-ci@1..3`)
+
+Each runs as its own unprivileged user (`ygg4-ci1..3`) inside RootlessKit (`ci-sandbox.sh`):
+new user, mount and network namespaces, the network through slirp4netns.
+
+- **Its own Docker.** `ci-inside.sh` starts a rootless Docker daemon in the sandbox; jobs never
+  see the host's daemon (its socket is removed from the sandbox's view, and the runner user is
+  not in the `docker` group), so they cannot touch the live stacks, their volumes or secrets.
+- **Its own loopback.** Ports jobs publish (`make dev-up`, the smoke stack, E2E) bind in the
+  sandbox only, so the runners never collide with each other or with the host, and
+  `--disable-host-loopback` keeps the host's own 127.0.0.1 services out of reach.
+- **No home directories.** `ProtectHome=yes`; `/srv/yggdrasil4*` is closed to them by group.
+- **Bounded.** `ygg4-ci.slice` caps all three together (5 cores, 24 GB, low CPU and I/O weight),
+  so the live platform wins under contention.
+- **Cleaned.** `ci-cleanup.sh` (the job-completed hook) removes every container, volume,
+  network and image, the workspace and temporary files after each job, and keeps an 8 GB build
+  cache and package caches up to a size.
+
+Jobs run as the namespace's root (the runner user on the host), without `sudo`: workflows install
+Playwright's system packages only on GitHub-hosted runners (`setup.sh` installs them here) and
+skip adding `*.ygg.localhost` to `/etc/hosts` when the sandbox has them already.
+
+## Deploy runners (`ygg4-deploy@dev`, `ygg4-deploy@live`)
+
+Both run as `ygg4-deploy` (groups `docker`, `ygg4-ops`), which owns the live checkout
+(`/srv/yggdrasil4`) and the dev mirror (`/srv/yggdrasil4-dev`). Their job-started hook
+(`deploy-guard.sh`) refuses every job but `.github/workflows/cd.yml` on a push to (or a manual
+run on) the runner's own branch: `dev` for `ygg4-deploy@dev`, `main` for `ygg4-deploy@live`.
+Pull requests never run there, whatever their workflows say.
+
+## Logs
+
+```bash
+journalctl -u ygg4-ci@1 -f                  # a runner (group systemd-journal)
+sudo tail -f /var/lib/ygg4-ci/1/dockerd.log # its Docker daemon
+```

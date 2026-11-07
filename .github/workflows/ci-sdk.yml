@@ -21,7 +21,7 @@ on:
       - "pnpm-lock.yaml"
       - ".github/workflows/ci-sdk.yml"
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "sdk/**"
       - "packages/crypto/**"

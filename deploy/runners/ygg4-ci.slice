@@ -1,0 +1,12 @@
+# Every sandboxed CI runner shares these limits, so tests never starve the live platform.
+[Unit]
+Description=Yggdrasil 4 CI runners (sandboxed)
+
+[Slice]
+CPUWeight=20
+CPUQuota=500%
+IOWeight=20
+MemoryHigh=20G
+MemoryMax=24G
+MemorySwapMax=2G
+TasksMax=16384
