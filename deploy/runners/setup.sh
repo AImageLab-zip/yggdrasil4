@@ -2,13 +2,18 @@
 # Install or update this repository's self-hosted runners on a Linux host (run as root; see
 # README.md). Idempotent: registered runners are kept, scripts and units are reinstalled.
 #
-#   deploy/runners/setup.sh <token-file>    one registration token per line (or one for all),
-#                                           from Settings → Actions → Runners → New runner
+#   deploy/runners/setup.sh [token-file]    one registration token per line (or one for all),
+#                                           for runners not registered yet (Settings → Actions →
+#                                           Runners → New runner)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO_URL=https://github.com/AImageLab-zip/yggdrasil4
 RUNNER_VERSION=2.338.2
 PLAYWRIGHT_VERSION=1.63.0
+# The CI runners' own Node (/opt/ygg4-node), as GitHub's images have one: actions such as
+# pnpm/action-setup run before setup-node, and the distribution's is too old for them.
+NODE_VERSION=v26.13.0
+NODE_SHA256=d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997
 CI_RUNNERS="1 2 3"
 SUBID_BASE=600000
 LIB=/usr/local/lib/ygg4-runners
@@ -18,7 +23,16 @@ say() { printf '\n== %s ==\n' "$*"; }
 say "Packages: uidmap, slirp4netns, Playwright's Chromium dependencies"
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq uidmap slirp4netns >/dev/null
-npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium >/dev/null
+
+say "Node $NODE_VERSION in /opt/ygg4-node"
+if [ "$(/opt/ygg4-node/bin/node --version 2>/dev/null)" != "$NODE_VERSION" ]; then
+	archive=/var/cache/node-$NODE_VERSION-linux-x64.tar.xz
+	curl -fsSL -o "$archive" "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-x64.tar.xz"
+	echo "$NODE_SHA256  $archive" | sha256sum -c --quiet
+	rm -rf /opt/ygg4-node && mkdir /opt/ygg4-node
+	tar -xJf "$archive" -C /opt/ygg4-node --strip-components=1 --no-same-owner
+fi
+PATH=/opt/ygg4-node/bin:$PATH npx -y "playwright@$PLAYWRIGHT_VERSION" install-deps chromium >/dev/null
 
 say "Users"
 getent group ygg4-ops >/dev/null || groupadd --system ygg4-ops
@@ -46,7 +60,7 @@ say "Runners ($RUNNER_VERSION)"
 tarball=/var/cache/actions-runner-$RUNNER_VERSION.tar.gz
 [ -s "$tarball" ] || curl -fsSL -o "$tarball" \
 	"https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
-mapfile -t tokens <"${1:?a token file}"
+mapfile -t tokens <"${1:-/dev/null}"
 i=0
 register() { # user dir name labels
 	local user=$1 dir=$2 name=$3 labels=$4 token

@@ -19,6 +19,7 @@ rm -f /run/docker.sock
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
 _DOCKERD_ROOTLESS_CHILD=1 DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false \
 	dockerd-rootless.sh --host "$DOCKER_HOST" --data-root "$HOME/docker" \
+	--exec-opt native.cgroupdriver=cgroupfs \
 	--exec-root "$XDG_RUNTIME_DIR/docker-exec" --pidfile "$XDG_RUNTIME_DIR/docker.pid" \
 	>"$HOME/dockerd.log" 2>&1 &
 dockerd=$!
@@ -26,6 +27,9 @@ trap 'kill "$dockerd" 2>/dev/null || true; wait "$dockerd" || true' EXIT
 for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 docker info >/dev/null
 
+# Jobs take PATH from the runner's .path file: the runners' own Node first (setup.sh).
+export PATH=/opt/ygg4-node/bin:$PATH
+echo "$PATH" >.path
 export RUNNER_ALLOW_RUNASROOT=1
 export ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/lib/ygg4-runners/ci-cleanup.sh
 ./run.sh &
