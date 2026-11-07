@@ -1338,7 +1338,28 @@ export function useWorkspaceLabelmaps({
   const [pointer] = useState(() => new PointerValue());
   const [opacity, setOpacityState] = useState(storedOpacity);
   useEffect(() => storeOpacity(opacity), [opacity]);
-  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  // Masks the reader showed or hid. Otherwise processors' proposals show, as their shapes do,
+  // until the reader starts from one (in opinions mode, also then); others' masks do not.
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const taken = useMemo((): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    for (const state of slots.values()) {
+      if (!tasks.has(state.info.taskId) || state.value === undefined) continue;
+      for (const id of state.derivedFrom ?? []) ids.add(id);
+    }
+    return ids;
+  }, [slots, tasks]);
+  const shown = useMemo((): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    for (const { row } of annotations ?? []) {
+      const proposal =
+        row.provenance.actor.kind === "processor" &&
+        tasks.has(row.task.split("@")[0] ?? "") &&
+        (opinions || !taken.has(row.id));
+      if (chosen.get(row.id) ?? proposal) ids.add(row.id);
+    }
+    return ids;
+  }, [annotations, tasks, taken, chosen, opinions]);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   // Labels drawn otherwise than fully, by `taskId|labelId`.
   const [displays, setDisplays] = useState<ReadonlyMap<string, LabelDisplay>>(new Map());
@@ -1864,12 +1885,7 @@ export function useWorkspaceLabelmaps({
       return loaded && "error" in loaded ? loaded.error : undefined;
     },
     toggle: (annotationId) =>
-      setShown((previous) => {
-        const next = new Set(previous);
-        if (next.has(annotationId)) next.delete(annotationId);
-        else next.add(annotationId);
-        return next;
-      }),
+      setChosen((previous) => new Map(previous).set(annotationId, !shown.has(annotationId))),
     start: async (key, from) => {
       const state = session.get(key);
       const entry = state && tasks.get(state.info.taskId);

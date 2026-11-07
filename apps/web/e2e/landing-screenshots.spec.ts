@@ -509,7 +509,10 @@ test("the landing page's pictures", async ({ page }, testInfo) => {
       .poll(async () => (await hook.focalPoint("sagittal"))[0])
       .toBeCloseTo(target[0], -1);
     const proposal = page.locator('[data-guide="task-lungs"] [data-guide="proposal"]');
-    await proposal.locator('[data-guide="labelmap-proposal-show"]').click();
+    await expect(proposal.locator('[data-guide="labelmap-proposal-show"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.mouse.move(0, 0);
     await page.waitForTimeout(1500);
     await picture(page, "ct-mpr", dir, { clip: (await viewer.boundingBox()) ?? undefined });

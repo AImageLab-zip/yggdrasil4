@@ -15,7 +15,7 @@
  * reader's, edited and submitted; and a 2D stroke survives a closed tab, a crash, going offline
  * and a Lock (the autosave matrix).
  */
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import {
   pixelGeometry,
   readLabelmap,
@@ -122,6 +122,14 @@ const viewerState = (page: Page) =>
     timeout: 30_000,
   });
 /** Pixels of the picture: its red marker (top left), its blue one (top right), the middle. */
+/** Hides a processor's proposal, which shows by default. */
+async function hideProposal(proposal: Locator): Promise<void> {
+  const show = proposal.locator('[data-guide="labelmap-proposal-show"]');
+  await expect(show).toHaveAttribute("aria-pressed", "true");
+  await show.click();
+  await expect(show).toHaveAttribute("aria-pressed", "false");
+}
+
 const RED: [number, number] = [4, 3];
 const BLUE: [number, number] = [width - 5, 3];
 const MIDDLE: [number, number] = [width / 2, height / 2];
@@ -256,13 +264,16 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     await expect(field.locator('[data-guide="labelmap-label-lesion"]')).toBeEnabled();
     await expect(field.locator('[data-guide="labelmap-unavailable"]')).toHaveCount(0);
     await expect(proposals).toHaveCount(1);
-    await expectMask(page, series, RED, null);
   });
 
   const first = field.locator(`[data-proposal="${proposal.annotationId}"]`);
   await test.step("a processor's 2D mask shows on its pixels with its segments", async () => {
     await expect(first).toHaveCount(1);
-    await first.locator('[data-guide="labelmap-proposal-show"]').click();
+    // Shown at once, as every processor's proposal.
+    await expect(first.locator('[data-guide="labelmap-proposal-show"]')).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     const segments = first.locator('[data-guide="labelmap-proposal-segments"] li');
     await expect(segments).toHaveText(["Lesion", "Scar"]);
     // Others' masks: 0.55 × 0.8 of full opacity.
@@ -294,7 +305,6 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     const other = page
       .locator('[data-guide="task-outline"]')
       .locator(`[data-proposal="${turned.annotationId}"]`);
-    await other.locator('[data-guide="labelmap-proposal-show"]').click();
     await expect(other.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
       "The saved mask cannot be read (geometry).",
     );
@@ -320,8 +330,10 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     await page.reload();
     await unlockHere(page);
     await viewerState(page);
-    // A reload opens the first task not done; the mask's is.
+    // A reload opens the first task not done; the mask's is. The processor's proposal shows
+    // again after the reload: hidden here, to see the reader's own mask alone.
     await showTask(page, "Lesion mask");
+    await hideProposal(first);
     await expect(field.locator('[data-guide="labelmap-painted"] li')).toHaveAttribute(
       "data-label",
       "scar",
@@ -485,6 +497,12 @@ test("2D labelmaps: paint, within a range, erase, undo, reload; start from a pro
   });
 
   await test.step("the brush within a value range paints only where the image's value lies in it", async () => {
+    // The outline task's proposal covers these pixels: hidden, to see the reader's strokes alone.
+    await showTask(page, "Outline");
+    await hideProposal(
+      page.locator(`[data-guide="task-outline"] [data-proposal="${proposal.annotationId}"]`),
+    );
+    await showTask(page, "Lesion mask");
     // Grey background (luma 128), not the red marker (87).
     await arm(page, "lesion", "scar");
     const range = lesion.locator('[data-guide="labelmap-range"]');

@@ -145,6 +145,28 @@ const messages = defineMessages({
     defaultMessage: "Which files can I upload?",
   },
   formatsLink: { id: "upload.formatsLink", defaultMessage: "Supported formats" },
+  layoutTitle: { id: "upload.layout.title", defaultMessage: "How to arrange a folder" },
+  layoutDicom: {
+    id: "upload.layout.dicom",
+    defaultMessage:
+      "DICOM: any layout. Patients, studies and series come from the files' own tags; pick the folder as the scanner or PACS wrote it.",
+  },
+  layoutOther: {
+    id: "upload.layout.other",
+    defaultMessage:
+      "Other formats (NIfTI, NRRD, photos, videos…): one folder per patient, named with the patient's ID, the files directly inside. Each file is one series; a word of its name picks the sequence (P001_t1ce.nii.gz is T1c).",
+  },
+  layoutVisits: {
+    id: "upload.layout.visits",
+    defaultMessage:
+      "Several visits: one folder per visit, each holding the same patient folders (baseline/P001, follow-up/P001).",
+  },
+  layoutCheck: {
+    id: "upload.layout.check",
+    defaultMessage:
+      "Nothing is sent before you press Upload: check each patient below and fix what the page guessed.",
+  },
+  layoutLink: { id: "upload.layout.link", defaultMessage: "Preparing data for upload" },
   newTab: { id: "upload.newTab", defaultMessage: "(opens in a new tab)" },
   renumbered: {
     id: "upload.renumbered",
@@ -620,6 +642,7 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const membership = project.membership;
   const fixedSite = membership?.siteId ?? undefined;
   const formatsUrl = useDocsLink("formats/");
+  const layoutUrl = useDocsLink("upload/");
   // An upload a Lock interrupted in this tab resumes here (`upload/interrupted.ts`).
   const [restored] = useState(() => interruptedUpload(project.id));
   // Otherwise an upload a reload or a crash stopped continues once its files are picked again.
@@ -1088,6 +1111,40 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
             <p className="text-sm text-fg-muted" data-guide="upload-no-ingest">
               <FormattedMessage {...messages.noIngest} />
             </p>
+          )}
+          {host.acceptsFiles && (
+            <details className="text-sm" data-guide="upload-layout">
+              <summary className="w-fit cursor-pointer rounded-control font-medium outline-none focus-visible:focus-ring">
+                <FormattedMessage {...messages.layoutTitle} />
+              </summary>
+              <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-fg-muted">
+                <li>
+                  <FormattedMessage {...messages.layoutDicom} />
+                </li>
+                <li>
+                  <FormattedMessage {...messages.layoutOther} />
+                </li>
+                {(structure?.timepoints?.length ?? 0) > 1 && (
+                  <li>
+                    <FormattedMessage {...messages.layoutVisits} />
+                  </li>
+                )}
+                <li>
+                  <FormattedMessage {...messages.layoutCheck} />
+                </li>
+              </ul>
+              {layoutUrl && (
+                <a
+                  href={layoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-block rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                >
+                  <FormattedMessage {...messages.layoutLink} />
+                  <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
+                </a>
+              )}
+            </details>
           )}
           {host.acceptsFiles && formatsUrl && (
             <p className="text-sm text-fg-muted" data-guide="upload-formats">
