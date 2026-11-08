@@ -35,4 +35,11 @@ export ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/lib/ygg4-runners/ci-cleanup.
 ./run.sh &
 runner=$!
 trap 'kill -INT "$runner" 2>/dev/null || true; wait "$runner" || true; kill "$dockerd" 2>/dev/null || true; wait "$dockerd" || true' EXIT INT TERM
-wait "$runner"
+# Whichever ends first ends the sandbox, and systemd starts it again: a runner whose Docker
+# daemon died would fail every job it took.
+wait -n "$runner" "$dockerd" || true
+if ! kill -0 "$dockerd" 2>/dev/null; then
+	echo "ci-inside: the Docker daemon exited; restarting the sandbox ($HOME/dockerd.log)" >&2
+	tail -n 20 "$HOME/dockerd.log" >&2
+fi
+exit 1
