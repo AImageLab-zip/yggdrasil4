@@ -53,8 +53,12 @@ say "Scripts and units"
 install -d $LIB
 install -m 755 "$HERE"/*.sh $LIB/
 rm -f $LIB/setup.sh
-install -m 644 "$HERE"/ygg4-ci.slice "$HERE"/ygg4-ci@.service "$HERE"/ygg4-deploy@.service /etc/systemd/system/
+install -m 644 "$HERE"/ygg4-ci.slice "$HERE"/ygg4-ci@.service "$HERE"/ygg4-ci-limits.service \
+	"$HERE"/ygg4-deploy@.service /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable ygg4-ci-limits.service
+systemctl restart ygg4-ci-limits.service
+journalctl -u ygg4-ci-limits.service -n 1 --no-pager -o cat
 
 say "Runners ($RUNNER_VERSION)"
 tarball=/var/cache/actions-runner-$RUNNER_VERSION.tar.gz

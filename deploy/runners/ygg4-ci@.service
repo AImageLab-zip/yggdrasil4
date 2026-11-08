@@ -2,8 +2,8 @@
 # namespace (no access to the host's Docker, to 127.0.0.1 on the host, or to /home).
 [Unit]
 Description=Yggdrasil 4 CI runner %i (sandboxed)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target ygg4-ci-limits.service
+Wants=network-online.target ygg4-ci-limits.service
 
 [Service]
 User=ygg4-ci%i

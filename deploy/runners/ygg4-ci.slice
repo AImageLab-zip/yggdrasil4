@@ -1,4 +1,5 @@
-# Every sandboxed CI runner shares these limits, so tests never starve the live platform.
+# Every sandboxed CI runner shares these limits, so tests never starve the live platform. The CPU
+# and memory caps here are a fallback: ygg4-ci-limits.service sets them from the machine's size.
 [Unit]
 Description=Yggdrasil 4 CI runners (sandboxed)
 

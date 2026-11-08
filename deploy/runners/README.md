@@ -23,8 +23,11 @@ new user, mount and network namespaces, the network through slirp4netns.
 - **No home directories.** `ProtectHome=yes`; `/srv/yggdrasil4*` is closed to them by group.
 - **Its own Node.** `setup.sh` installs Node (`/opt/ygg4-node`), first on the runners' PATH, as
   GitHub's images have one: actions run before `setup-node` (pnpm/action-setup) need a recent one.
-- **Bounded.** `ygg4-ci.slice` caps all three together (5 cores, 32 GB with throttling from 28 GB, low CPU and I/O weight),
-  so the live platform wins under contention. Rootless Docker runs with the `cgroupfs` driver
+- **Bounded.** `ygg4-ci.slice` caps all three together, from the machine's size at every boot
+  (`ci-limits.sh`, run by `ygg4-ci-limits.service`): every core but one, and the memory but 30 GB
+  kept for the live platform (throttled 4 GB below that cap; 8 cores and 62 GB: 7 cores, 32 GB).
+  Low CPU and I/O weights make the live platform win whenever both want the same resource, so
+  the CPU cap only keeps one core free. A resized VM gets new limits when it restarts. Rootless Docker runs with the `cgroupfs` driver
   and so without cgroups of its own: containers stay in the runner's cgroup, under the slice's
   limits (per-container limits in compose files are ignored).
 - **Cleaned.** `ci-cleanup.sh` (the job-completed hook) removes every container, volume,
