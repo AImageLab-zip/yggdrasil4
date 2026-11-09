@@ -158,6 +158,8 @@ export function volumeHook(page: Page, id: string) {
     /** The labelmap layer's red, green, blue and alpha at a world position on `plane`. */
     labelmapSample: (plane: string, world: Point3) =>
       call<[number, number, number, number]>("labelmapSample", plane, world),
+    /** How many label surfaces the volume rendering draws. */
+    surfaces: () => call<number>("surfaces"),
   };
 }
 

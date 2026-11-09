@@ -95,7 +95,8 @@ import {
   type WindowPreset,
   windowPresets,
 } from "./stack.ts";
-import { exposeVolume } from "./testHooks.ts";
+import { exposeRenderingSurfaces, exposeVolume } from "./testHooks.ts";
+import { showGrey, showScan, useRenderingSurfaces } from "./volumeRendering.ts";
 import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
 import {
   appliedPreset,
@@ -117,6 +118,11 @@ const messages = defineMessages({
   zoomNote: { id: "volumeViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
   planes: { id: "volumeViewer.planes", defaultMessage: "Plane" },
   rendering: { id: "volumeViewer.rendering", defaultMessage: "3D" },
+  scan: { id: "volumeViewer.scan", defaultMessage: "Scan" },
+  scanHelp: {
+    id: "volumeViewer.scanHelp",
+    defaultMessage: "Show the scan in the 3D view; hidden, only the masks show",
+  },
   reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "volumeViewer.previous", defaultMessage: "Previous slice" },
   next: { id: "volumeViewer.next", defaultMessage: "Next slice" },
@@ -562,6 +568,10 @@ function VolumeViews({
   /** Image values for the threshold brush, once the volume is in. */
   const [sampler, setSampler] = useState<Sampler | null>(null);
   const labelmaps = useLabelmapLayer();
+  /** The volume rendering, once it shows the volume; the masks' surfaces go on it. */
+  const [renderingView, setRenderingView] = useState<Types.IVolumeViewport | null>(null);
+  /** The scan shows in the rendering; hidden, only the masks' surfaces do. */
+  const [scanShown, setScanShown] = useState(true);
   const labelmapLayer = useRef(labelmaps);
   labelmapLayer.current = labelmaps;
   // A DICOM volume's slices are its images: the acquisition view publishes the one it shows (the
@@ -648,8 +658,6 @@ function VolumeViews({
       );
       if (closed) return;
       if (rendering) {
-        // Cornerstone's presets are transfer functions of the values: CT's are in Hounsfield units.
-        rendering.setProperties({ preset: volume.hounsfield ? "CT-Bone" : "MR-Default" });
         const renderingTools = ToolGroupManager.createToolGroup(renderingToolsId);
         if (!renderingTools) throw new Error(`tool group ${renderingToolsId} exists`);
         for (const name of ["TrackballRotate", "Pan", "Zoom"]) renderingTools.addTool(name);
@@ -686,6 +694,44 @@ function VolumeViews({
         // fully opaque (the slice shows dimmer, by how the clipping planes fall); its maximum is
         // the slice's value itself.
         viewport.setBlendMode(Enums.BlendModes.MAXIMUM_INTENSITY_BLEND);
+      }
+      if (rendering) {
+        // The scan in grey, in the slices' window (the owner's review of 9 November 2026: no
+        // colour preset): it follows the window the reader sets on the planes. Alone (layout
+        // `3d`), the file's range, a CT's bone window, else Cornerstone's own default.
+        const view = rendering;
+        const first = viewports.values().next().value;
+        const bone = windowPresets("CT").find(({ id }) => id === "bone");
+        const fallback =
+          range ??
+          (volume.hounsfield && bone
+            ? utilities.windowLevel.toLowHighRange(bone.width, bone.center)
+            : undefined);
+        const grey = () => {
+          const window =
+            first?.getProperties()?.voiRange ?? fallback ?? view.getProperties()?.voiRange;
+          if (window) showGrey(view, window);
+        };
+        grey();
+        let frame = 0;
+        if (first) {
+          listen(first.element, Enums.Events.VOI_MODIFIED, () => {
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+              frame = 0;
+              grey();
+              view.render();
+            });
+          });
+        }
+        unfollow.push(() => cancelAnimationFrame(frame));
+        // A DICOM volume's own window is known once its slices are in.
+        void volume.loaded.then(() => {
+          if (closed) return;
+          grey();
+          view.render();
+        });
+        setRenderingView(view);
       }
       session.current = { volume, viewports, rendering, toolGroupId, current: keys[0] ?? "plane" };
 
@@ -922,6 +968,7 @@ function VolumeViews({
       }
       setShapeViews(new Map());
       setSampler(null);
+      setRenderingView(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
       leave();
       for (const stop of unfollow) stop();
@@ -948,6 +995,16 @@ function VolumeViews({
   }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
+
+  // The rendering shows the shown masks of the series as surfaces, with or without the scan.
+  useRenderingSurfaces(renderingView, target.id, labelmaps, (surfaces) =>
+    exposeRenderingSurfaces(target.id, surfaces && (() => surfaces.drawn)),
+  );
+  useEffect(() => {
+    if (!renderingView) return;
+    showScan(renderingView, scanShown);
+    renderingView.render();
+  }, [renderingView, scanShown]);
   const controls = ready && active;
 
   // The workspace asks for an image of the open series (the task panel's choice): show its slice.
@@ -1338,6 +1395,18 @@ function VolumeViews({
             <p className="pointer-events-none absolute end-2 top-2 font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]">
               {intl.formatMessage(messages.rendering)}
             </p>
+          )}
+          {ready && (
+            <ToggleButton
+              isSelected={scanShown}
+              onChange={setScanShown}
+              className="absolute start-2 top-2 px-2 text-xs"
+              data-guide="volume-3d-scan"
+            >
+              <span title={intl.formatMessage(messages.scanHelp)}>
+                {intl.formatMessage(messages.scan)}
+              </span>
+            </ToggleButton>
           )}
         </section>
       )}
