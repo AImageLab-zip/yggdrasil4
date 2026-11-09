@@ -3,7 +3,8 @@
 # copy of its database and automatic recovery. Run from the stack's checkout, whose deploy/.env
 # names it; the working tree must be clean.
 #
-#   deploy/upgrade.sh                    build, back up, rehearse, go live; recovers on failure
+#   deploy/upgrade.sh                    build, back up, rehearse, go live; recovers on failure (a
+#                                        stack never started: built and started)
 #   deploy/upgrade.sh --window <id>      the same within a maintenance window: marked started
 #                                        just before going live, finished (or failed) after
 #   deploy/upgrade.sh --rehearse-only    build, back up, rehearse; the stack is not changed
@@ -215,7 +216,16 @@ say "Upgrading $PROJECT to $(git log -1 --format='%h %s')"
 	echo "The working tree has local changes: commit them, or check out a clean commit."
 	exit 1
 }
-"${STACK[@]}" ps --status running -q postgres | grep -q . || { echo "The database is not running."; exit 1; }
+# A stack never started (no container at all) is installed: built and started, nothing to back
+# up, rehearse or recover.
+FRESH=0
+if [ -z "$("${STACK[@]}" ps -aq)" ]; then
+	[ "$MODE" = deploy ] || { echo "The stack was never started: nothing to $MODE."; exit 1; }
+	FRESH=1
+elif ! "${STACK[@]}" ps --status running -q postgres | grep -q .; then
+	echo "The database is not running."
+	exit 1
+fi
 
 # --- 1. Build --------------------------------------------------------------------------------
 say "Building ${REPOS[*]} :$SHA"
@@ -224,6 +234,19 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 export YGG_VERSION="0.0.0+$SHA" YGG_COMMIT SOURCE_DATE_EPOCH
 YGG_API_IMAGE=$API_REPO:$SHA YGG_WEB_IMAGE=$WEB_REPO:$SHA YGG_EXPORT_WORKER_IMAGE=$EXPORT_REPO:$SHA \
 	"${STACK[@]}" build
+
+if [ "$FRESH" = 1 ]; then
+	say "Installing (first start)"
+	retag "$SHA" local
+	"${STACK[@]}" up -d --wait --wait-timeout 300 || {
+		"${STACK[@]}" ps -a
+		"${STACK[@]}" logs --tail=60 migrate api caddy || true
+		exit 1
+	}
+	verify || exit 1
+	say "Installed: $(git log -1 --format='%h %s')  (log: $LOG)"
+	exit 0
+fi
 
 # --- 2. Back up ------------------------------------------------------------------------------
 say "Backing up the database"
