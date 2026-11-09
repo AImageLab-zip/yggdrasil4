@@ -1,0 +1,22 @@
+# A deploy runner (dev or live). It deploys with the host's Docker, so its guard refuses every
+# job but the CD workflow on a push to its own branch.
+[Unit]
+Description=Yggdrasil 4 deploy runner (%i)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=ygg4-deploy
+Environment=HOME=/var/lib/ygg4-deploy YGG_RUNNER_STACK=%i
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/ygg4-runners/deploy-guard.sh
+UMask=0007
+WorkingDirectory=/var/lib/ygg4-deploy/%i
+ExecStart=/var/lib/ygg4-deploy/%i/run.sh
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=90
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

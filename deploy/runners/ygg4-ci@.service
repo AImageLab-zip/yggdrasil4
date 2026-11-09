@@ -1,0 +1,25 @@
+# A sandboxed CI runner: its own user, its own rootless Docker daemon and its own network
+# namespace (no access to the host's Docker, to 127.0.0.1 on the host, or to /home).
+[Unit]
+Description=Yggdrasil 4 CI runner %i (sandboxed)
+After=network-online.target ygg4-ci-limits.service
+Wants=network-online.target ygg4-ci-limits.service
+
+[Service]
+User=ygg4-ci%i
+Slice=ygg4-ci.slice
+Environment=HOME=/var/lib/ygg4-ci/%i XDG_RUNTIME_DIR=/run/ygg4-ci%i
+RuntimeDirectory=ygg4-ci%i
+RuntimeDirectoryMode=0700
+WorkingDirectory=/var/lib/ygg4-ci/%i/runner
+ExecStart=/usr/local/lib/ygg4-runners/ci-sandbox.sh
+ProtectHome=yes
+PrivateTmp=yes
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=90
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
