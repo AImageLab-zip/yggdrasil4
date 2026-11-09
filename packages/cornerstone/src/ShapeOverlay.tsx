@@ -521,6 +521,16 @@ function pixelsFor(
   return assets.length === 1 && assets[0]?.id === image.assetId ? image.pixels : null;
 }
 
+/** A wheel event's legacy `wheelDeltaX`/`wheelDeltaY` (not in the DOM typings), where it has them. */
+function legacyWheelDeltas(event: WheelEvent): { wheelDeltaX?: number; wheelDeltaY?: number } {
+  const x: unknown = Reflect.get(event, "wheelDeltaX");
+  const y: unknown = Reflect.get(event, "wheelDeltaY");
+  return {
+    ...(typeof x === "number" && { wheelDeltaX: x }),
+    ...(typeof y === "number" && { wheelDeltaY: y }),
+  };
+}
+
 export function ShapeOverlay({
   view,
   seriesId,
@@ -609,6 +619,40 @@ function Overlay({
       slices.leave(token);
     };
   }, [slices, element, token]);
+
+  // Shapes take presses, so a wheel over one lands on this overlay, a sibling of the viewport's
+  // element, and never reached the viewer's tools: hand it to the element, so the wheel scrolls
+  // (and Ctrl+wheel zooms) over a shape as anywhere else on the image.
+  const overlay = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const svg = overlay.current;
+    if (!svg) return;
+    const forward = (event: WheelEvent) => {
+      const copy = new WheelEvent("wheel", {
+        // Cornerstone reads the direction from the legacy `wheelDeltaY`, which a constructed
+        // event otherwise derives with the opposite sign of a real one (Chrome's init accepts it).
+        ...legacyWheelDeltas(event),
+        cancelable: true,
+        detail: event.detail,
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        deltaZ: event.deltaZ,
+        deltaMode: event.deltaMode,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        screenX: event.screenX,
+        screenY: event.screenY,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+      });
+      if (!element.dispatchEvent(copy)) event.preventDefault();
+    };
+    svg.addEventListener("wheel", forward, { passive: false });
+    return () => svg.removeEventListener("wheel", forward);
+  }, [element]);
+
   useEffect(() => {
     slices?.report(token, {
       seriesId,
@@ -1351,6 +1395,7 @@ function Overlay({
   return (
     <>
       <svg
+        ref={overlay}
         aria-hidden
         className="pointer-events-none absolute inset-0 size-full overflow-visible"
         data-guide="shape-overlay"
