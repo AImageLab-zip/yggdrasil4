@@ -31,7 +31,7 @@ export interface Volume {
   readonly modality?: string;
   /**
    * The values are Hounsfield units: a DICOM CT series, or a NIfTI or NRRD file whose voxels read
-   * as such (`voxelRange`). CT window presets and the CT 3D rendering apply.
+   * as such (`voxelRange`). CT window presets and the 3D view's bone window apply.
    */
   readonly hounsfield: boolean;
   /** The value range of a NIfTI or NRRD file, its initial window (DICOM has its own). */
