@@ -239,6 +239,19 @@ export interface RunDeps {
    * Without it, such a re-upload makes new series.
    */
   readonly storedAssets?: (seriesId: string) => Promise<readonly SealedMeta[]>;
+  /**
+   * Keep each non-DICOM file's name, without its extension, as its series' description (inside
+   * the sealed metadata; `--name-series`): what tells a patient's series apart afterwards, for
+   * example to an importer of the dataset's annotations. DICOM series keep their own.
+   */
+  readonly nameSeries?: boolean;
+}
+
+/** A file's name without its extension (`.nii.gz` counts as one), as a series description. */
+export function seriesName(label: string): string | undefined {
+  const name = label.replace(/\.(nii|tar|img|hdr)\.gz$/i, "").replace(/\.[^.]*$/, "");
+  const trimmed = (name || label).trim().slice(0, 2000);
+  return trimmed || undefined;
 }
 
 function isSlug(error: unknown, ...slugs: string[]): error is ApiError {
@@ -492,7 +505,14 @@ export async function runUpload(
     }
     const seriesKey = `series:${series.key}`;
     if (!run.written.has(seriesKey)) await adoptStored(series, owner.id, context);
-    const described = await host.describe(series, context);
+    const found = await host.describe(series, context);
+    const described =
+      deps.nameSeries && !found.meta.description
+        ? {
+            ...found,
+            meta: { ...found.meta, description: seriesName(series.scanned.label) },
+          }
+        : found;
     const seriesId = run.id(seriesKey);
     const adopted = run.adopted.has(series.key);
     const studyId =

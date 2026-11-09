@@ -66,6 +66,14 @@ formats = [
     "pydicom>=3.0",
 ]
 
+# `yggdrasil_processor.importer`: posts a dataset's own annotation files (masks as NIfTI or
+# PNG, shapes as GeoJSON or LabelMe, labels from CSV, reports from text files).
+import = [
+    "nibabel>=5.3",
+    "numpy>=1.26",
+    "pillow>=10",
+]
+
 [project.scripts]
 ygg-processor = "yggdrasil_processor.cli:main"
 ygg-export-worker = "yggdrasil_processor.export.cli:main"

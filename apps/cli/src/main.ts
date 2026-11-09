@@ -55,6 +55,8 @@ Upload options:
   --restart            forget what earlier uploads of this folder stored and start over
                        (DICOM instances the project holds are still not sent again)
   --batch <n>          assets sealed and sent per batch (default 32)
+  --name-series        keep each file's name (without its extension) as its series' description,
+                       encrypted like the rest (DICOM series keep their own)
 
 Common options:
   --server <url>       the Yggdrasil web address (default: the last one signed in to)
@@ -78,6 +80,7 @@ const OPTIONS = {
   "dry-run": { type: "boolean" },
   restart: { type: "boolean" },
   batch: { type: "string" },
+  "name-series": { type: "boolean" },
   forget: { type: "boolean" },
   verbose: { type: "boolean" },
   help: { type: "boolean", short: "h" },
@@ -492,6 +495,7 @@ async function upload(folder: string | undefined, values: Values, out: Terminal)
         save,
         ...(batch ? { batchAssets: batch } : {}),
         storedAssets: (seriesId) => project.storedAssets(seriesId),
+        ...(values["name-series"] ? { nameSeries: true } : {}),
       },
       {
         progress: (item, complete, total) => {
