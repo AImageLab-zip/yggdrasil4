@@ -10,14 +10,16 @@ uploads and posts them once the function returns.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from .crypto import uuid7
 from .labelmap import Geometry, Labelmap, read_labelmap
 from .payloads import validate_payload
+
+F = TypeVar("F", bound=Callable[..., Any])
 
 __all__ = [
     "Annotation",
@@ -84,6 +86,18 @@ def pixel_grid(meta: Mapping[str, Any] | None) -> Geometry | None:
     return None
 
 
+METADATA_ONLY = "__ygg_metadata_only__"
+
+
+def metadata_only(function: F) -> F:
+    """Marks a processor function that reads its inputs' metadata only (geometry, pixel size,
+    pseudonyms), never their files: the runner then downloads and decrypts no asset, and an
+    asset's :meth:`Asset.read_bytes` raises. An importer of existing annotations, which needs
+    the series' geometry but not its voxels, is one."""
+    setattr(function, METADATA_ONLY, True)
+    return function
+
+
 class JobCancelled(Exception):
     """The job was cancelled, or its lease lost, while the function ran."""
 
@@ -127,6 +141,8 @@ class Asset:
     """``AssetMeta`` (format, media type, DICOM placement); None for a processor's output."""
     data: bytes | None = field(default=None, repr=False)
     """The plaintext in memory: the export worker writes no plaintext to disk."""
+    downloaded: bool = True
+    """False for a :func:`metadata_only` function's job: its metadata only, never its bytes."""
 
     @property
     def format(self) -> str | None:
@@ -137,6 +153,8 @@ class Asset:
         return {"kind": "asset", "id": self.id}
 
     def read_bytes(self) -> bytes:
+        if self.data is None and not self.downloaded:
+            raise ValueError(f"asset {self.id} was not downloaded: the function is metadata_only")
         return self.data if self.data is not None else self.path.read_bytes()
 
 
@@ -563,7 +581,7 @@ class Job:
     def add_labelmap(
         self,
         output: str,
-        series: Entity,
+        series: Entity | Asset,
         labelmap: Path | bytes,
         segments: Mapping[int, str] | Iterable[tuple[int, str]],
     ) -> str:
@@ -571,9 +589,16 @@ class Job:
         NIfTI on the series' geometry (:func:`~yggdrasil_processor.labelmap.write_labelmap`) and
         ``segments`` maps its voxel values to label IDs of the bound task. Each segment carries
         how many voxels of ``labelmap`` hold its value (contracts 1.44.0 ``voxels``), so
-        statistics read its volume without reading the mask."""
-        if series.kind != "series":
-            raise ValueError("a labelmap targets a series")
+        statistics read its volume without reading the mask. ``series`` may instead be a
+        picture asset (an asset-level task), the mask then lying on its pixel grid
+        (:func:`pixel_grid`, volume-v1 §6 2D targets)."""
+        if isinstance(series, Asset):
+            if pixel_grid(series.meta) is None or (series.meta or {}).get("video"):
+                raise ValueError(
+                    "an asset-level labelmap targets a picture (videos: add_frame_mask)"
+                )
+        elif series.kind != "series":
+            raise ValueError("a labelmap targets a series or a picture")
         pairs = sorted(dict(segments).items())
         task = self.task(output)
         labels = {label.get("id") for label in task.get("config", {}).get("labels", [])}
@@ -585,7 +610,11 @@ class Job:
         counts = _voxel_counts(labelmap)
         asset = self.add_asset(series, labelmap if isinstance(labelmap, Path) else bytes(labelmap))
         body = _mask_body(asset, counts, pairs)
-        selector = {"space": "voxel", "frameOfReference": "series"}
+        selector: dict[str, Any] = (
+            {"space": "pixel"}
+            if isinstance(series, Asset)
+            else {"space": "voxel", "frameOfReference": "series"}
+        )
         return self.add_annotation(output, series, body, selector=selector, assets=[asset])
 
     def add_frame_mask(

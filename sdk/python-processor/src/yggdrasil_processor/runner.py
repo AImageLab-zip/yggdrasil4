@@ -70,6 +70,7 @@ from .crypto import (
     verify_job_statement,
 )
 from .job import (
+    METADATA_ONLY,
     Annotation,
     Asset,
     Entity,
@@ -728,6 +729,8 @@ class _Run:
         assets: dict[str, Asset] = {}
         annotations: list[Annotation] = []
         downloads: list[Coroutine[Any, Any, None]] = []
+        # A function that reads metadata only (`metadata_only`) gets no asset's bytes.
+        metadata = bool(getattr(self.runner.function, METADATA_ONLY, False))
         inputs = self.work / "inputs"
         inputs.mkdir()
         for obj in self.lease["objects"]:
@@ -776,8 +779,11 @@ class _Run:
                 check_derivation(obj, meta, derived_meta)
             if kind == "asset":
                 path = inputs / f"{obj['id']}{input_suffix(meta)}"
-                assets[obj["id"]] = Asset(obj["id"], obj["parent"], path, meta)
-                downloads.append(self.download(obj, key, path))
+                assets[obj["id"]] = Asset(
+                    obj["id"], obj["parent"], path, meta, downloaded=not metadata
+                )
+                if not metadata:
+                    downloads.append(self.download(obj, key, path))
             else:
                 entities[obj["id"]] = Entity(
                     kind, obj["id"], obj.get("parent"), meta or {}, obj.get("modality")

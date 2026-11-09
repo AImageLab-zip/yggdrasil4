@@ -44,6 +44,8 @@ import {
   TokenNotice,
   useProjectRoot,
 } from "./RegisterDialog.tsx";
+import { RunAllDialog, runAllLabel } from "./RunAllDialog.tsx";
+import type { Runnable } from "./RunDialog.tsx";
 import { ProcessorChain, waitingText } from "./stacking.tsx";
 import { chainPendingQuery, waitingFor } from "./trigger.ts";
 
@@ -359,8 +361,11 @@ export function ProcessorsPanel({
   const verifiedDescriptors = useVerifiedDescriptors(project.id);
   const [registering, setRegistering] = useState<{ entryId?: string } | null>(null);
   const [action, setAction] = useState<Action | null>(null);
+  const [runningAll, setRunningAll] = useState<Runnable | null>(null);
   const canManage =
     project.status === "active" && !!project.membership?.permissions.includes("processors.manage");
+  const canRun =
+    project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
   const entries = manifest?.processors ?? [];
   const list = processors.data ?? [];
   const active = new Set(list.filter((p) => p.status === "active").map((p) => p.processor));
@@ -441,6 +446,18 @@ export function ProcessorsPanel({
                 <Badge tone={isActive ? "ok" : "neutral"} data-guide="processor-status">
                   {intl.formatMessage(isActive ? messages.active : messages.revoked)}
                 </Badge>
+                {canRun &&
+                  isActive &&
+                  entry &&
+                  descriptor?.triggers.includes("manual") &&
+                  (processor.access === "per-job" || processor.holdsKey) && (
+                    <Button
+                      onPress={() => setRunningAll({ processor, descriptor })}
+                      data-guide="processor-run-all"
+                    >
+                      {runAllLabel(intl, descriptor)}
+                    </Button>
+                  )}
                 {canManage && isActive && (
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -537,6 +554,14 @@ export function ProcessorsPanel({
         />
       )}
       {action && <ActionDialog project={project} action={action} onClose={() => setAction(null)} />}
+      {runningAll && (
+        <RunAllDialog
+          project={project}
+          processor={runningAll.processor}
+          descriptor={runningAll.descriptor}
+          onClose={() => setRunningAll(null)}
+        />
+      )}
     </section>
   );
 }
