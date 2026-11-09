@@ -171,6 +171,28 @@ describe("ShapeOverlay, edits in progress", () => {
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(change).toHaveBeenCalledTimes(1);
   });
+
+  it("hands a wheel over a shape to the viewport's element, which may cancel it", () => {
+    const { element, container } = mount(layerWith({ shapes: [shape] }));
+    const heard: WheelEvent[] = [];
+    element.addEventListener("wheel", (event) => {
+      heard.push(event);
+      event.preventDefault();
+    });
+    const circle = container.querySelector('[data-guide="shape"] circle') as Element;
+    const wheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 100,
+      clientX: 2,
+      clientY: 3,
+      ctrlKey: true,
+    });
+    act(() => circle.dispatchEvent(wheel));
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ deltaY: 100, clientX: 2, clientY: 3, ctrlKey: true });
+    expect(wheel.defaultPrevented).toBe(true);
+  });
 });
 
 describe("ShapeOverlay, edits without dragging", () => {
