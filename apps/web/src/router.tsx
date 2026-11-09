@@ -55,7 +55,7 @@ export function safeRedirect(value: unknown): string | undefined {
 
 /**
  * Every page, signed in or not, has a guide (spec §12) and the maintenance banner above it
- * (architecture §41).
+ * (architecture §42).
  */
 function Root() {
   return (

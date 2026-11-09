@@ -1,5 +1,5 @@
 /**
- * Announced maintenance (architecture §41): every page polls `GET /v1/instance/maintenance` and
+ * Announced maintenance (architecture §42): every page polls `GET /v1/instance/maintenance` and
  * shows a banner before and during a window, and offers a reload once the API's version changes.
  * The banner's state is a pure function of the latest answers, so it is tested without a clock.
  */

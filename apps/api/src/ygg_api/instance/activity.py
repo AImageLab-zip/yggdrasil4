@@ -1,4 +1,4 @@
-"""Who is using the instance, for a superadmin choosing a time for maintenance (architecture §41).
+"""Who is using the instance, for a superadmin choosing a time for maintenance (architecture §42).
 
 `GET /v1/admin/activity` answers who is online (a session seen recently), the work in progress a
 restart would interrupt, and how many accounts were active in each hour of the last eight weeks

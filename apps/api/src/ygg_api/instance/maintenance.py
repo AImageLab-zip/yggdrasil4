@@ -1,4 +1,4 @@
-"""Maintenance windows: announced downtime for a deploy (architecture §41).
+"""Maintenance windows: announced downtime for a deploy (architecture §42).
 
 The continuous-deployment workflow schedules a window when `main` changes (`ygg-admin
 maintenance schedule`, 30 minutes ahead by default), the web app shows every user a banner from

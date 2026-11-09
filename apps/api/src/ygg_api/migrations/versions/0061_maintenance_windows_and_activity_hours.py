@@ -1,4 +1,4 @@
-"""Maintenance windows and activity hours (architecture §41)
+"""Maintenance windows and activity hours (architecture §42)
 
 `maintenance_windows` holds the announced downtime of deploys: when, how long, state, the
 operator's reason and who scheduled it. `activity_hours` records which accounts used the

@@ -47,6 +47,7 @@ ygg upload ./dataset --project my-study --mapping mapping.csv
 - **Site.** You upload to your own site; admins name one with `--site <name>` when the project has several.
 - **Timepoints.** Each new study gets the patient's next timepoint in the manifest's order.
 - **Flagged series.** Some series may show identifying text in their pixels (for example DICOM's Burned In Annotation, ultrasound, photos). The upload stops and lists them. Check them, then upload with `--include-flagged`, or leave them out with `--skip-flagged`. Masking pixels needs the upload page.
+- **Series names.** With `--name-series`, each file that is not DICOM keeps its name, without its extension, as its series' description (`IOP_Center_1.png` → `IOP_Center_1`), encrypted with the rest of the series' metadata: members see it, and it tells a patient's series apart, for example to the [importer](/docs/processor-sdk/#importing-existing-annotations) of a dataset's own annotations. Leave it off when file names may identify patients. DICOM series keep their own description.
 - `--dry-run` scans the folder and prints the plan; nothing is sent.
 
 Clinical forms are not filled by the command: new patients get an empty form, which you complete in the web app.

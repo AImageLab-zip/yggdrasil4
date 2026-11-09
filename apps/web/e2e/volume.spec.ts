@@ -316,9 +316,14 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
     await expect(viewer).toHaveAttribute("data-layout", "mpr-3d");
     await viewerReady(viewer);
     await expect(viewer.locator('[data-guide="volume-3d"]')).toBeVisible();
-    // Looking from the front through the centre, the bone preset shows the anterior marker.
+    // Looking from the front through the centre, the slices' window shows the anterior marker,
+    // in grey: no colour preset.
     const centre = await volumeHook(page, id).sampleWorld("3d", [0, 0, 0]);
     expect(Math.max(...centre.rgb), `rendered ${centre.rgb}`).toBeGreaterThan(40);
+    expect(
+      Math.max(...centre.rgb) - Math.min(...centre.rgb),
+      `grey ${centre.rgb}`,
+    ).toBeLessThanOrEqual(2);
     await expectNoViolations(page);
   });
 

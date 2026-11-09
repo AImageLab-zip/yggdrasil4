@@ -752,7 +752,7 @@ export type MaintenanceState = Schemas["MaintenanceState"];
 export type Activity = Schemas["Activity"];
 export type OnlineUser = Schemas["OnlineUser"];
 
-/** The open maintenance window and the latest ones (architecture §41). */
+/** The open maintenance window and the latest ones (architecture §42). */
 export const adminMaintenanceQuery = queryOptions({
   queryKey: ["admin", "maintenance"],
   queryFn: async () => unwrap(await api.GET("/v1/admin/maintenance")),

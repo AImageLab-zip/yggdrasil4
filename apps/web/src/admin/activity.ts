@@ -1,5 +1,5 @@
 /**
- * Who uses the instance when (architecture §41): the API counts active accounts per UTC hour;
+ * Who uses the instance when (architecture §42): the API counts active accounts per UTC hour;
  * the console averages them per weekday and hour in the viewer's time zone and picks the
  * quietest hours ahead for maintenance. Local calendar arithmetic goes through `Date`, so
  * daylight-saving changes fall where the viewer's clock puts them.
