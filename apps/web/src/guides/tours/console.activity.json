@@ -1,0 +1,37 @@
+{
+  "id": "console.activity",
+  "steps": [
+    {
+      "anchor": "console-activity-now",
+      "body": [
+        {
+          "message": "guide.console.activity.now"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-online",
+      "body": [
+        {
+          "message": "guide.console.activity.online"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-pattern",
+      "body": [
+        {
+          "message": "guide.console.activity.pattern"
+        }
+      ]
+    },
+    {
+      "anchor": "console-activity-quiet",
+      "body": [
+        {
+          "message": "guide.console.activity.quiet"
+        }
+      ]
+    }
+  ]
+}

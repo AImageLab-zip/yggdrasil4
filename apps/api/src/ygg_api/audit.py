@@ -214,6 +214,12 @@ class AuditAction(StrEnum):
     PLUGIN_REMOVE = "plugin.remove"
     INSTANCE_TERMS_NOTICE = "instance.terms-notice"
     """A superadmin emailed every project's admins that the terms of use change."""
+    MAINTENANCE_SCHEDULED = "maintenance.schedule"
+    """A superadmin, or the command line (no actor) for a deploy, scheduled a maintenance
+    window."""
+    MAINTENANCE_RESCHEDULED = "maintenance.reschedule"
+    """A maintenance window moved, or started now."""
+    MAINTENANCE_CANCELLED = "maintenance.cancel"
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")

@@ -20,9 +20,12 @@ async function newPage(browser: Browser): Promise<Page> {
   return (await browser.newContext()).newPage();
 }
 
-/** A link of the console's section nav (pages also link back to their section). */
+/** A link of the console's section nav (pages also link back to their section), by the start of
+ * its name: "Users" is not "Live users", and "Requests" may carry its unread count. */
 const consoleNav = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Console sections" }).getByRole("link", { name });
+  page
+    .getByRole("navigation", { name: "Console sections" })
+    .getByRole("link", { name: new RegExp(`^${name}\\b`) });
 
 /** The inbox filtered down to `title`, then that request's page. */
 async function openRequest(page: Page, title: string): Promise<void> {

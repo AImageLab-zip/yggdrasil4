@@ -157,6 +157,11 @@ GATES: dict[str, GateSpec] = {
     "admin_get_console_settings": Gate.SUPERADMIN,
     "admin_change_console_settings": Gate.SUPERADMIN,
     "admin_mark_requests_seen": Gate.SUPERADMIN,
+    "admin_list_maintenance": Gate.SUPERADMIN,
+    "admin_schedule_maintenance": Gate.SUPERADMIN,
+    "admin_reschedule_maintenance": Gate.SUPERADMIN,
+    "admin_cancel_maintenance": Gate.SUPERADMIN,
+    "admin_get_activity": Gate.SUPERADMIN,
     # Authentication.
     "auth_logout": Gate.PUBLIC,
     "auth_request_code": Gate.PUBLIC,
@@ -168,6 +173,7 @@ GATES: dict[str, GateSpec] = {
     "health_live": Gate.PUBLIC,
     "health_ready": Gate.PUBLIC,
     "requests_instance_info": Gate.PUBLIC,
+    "requests_maintenance_status": Gate.PUBLIC,
     "requests_submit_request": Gate.PUBLIC,
     # The account itself.
     "me_get_me": Gate.SIGNED_IN,

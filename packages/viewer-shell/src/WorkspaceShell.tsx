@@ -486,7 +486,8 @@ export function WorkspaceShell({
         ref={setRoot}
         className={cn(
           "flex flex-col overflow-hidden bg-canvas text-fg",
-          embedded ? "h-full" : "h-dvh",
+          // The viewport less the web app's maintenance banner, when one shows above.
+          embedded ? "h-full" : "h-[calc(100dvh-var(--ygg-banner-height,0px))]",
         )}
         data-guide="workspace"
         data-focus-mode={focusMode || undefined}

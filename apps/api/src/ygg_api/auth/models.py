@@ -316,6 +316,22 @@ class Session(IdMixin, Base):
     revoked_at: Mapped[datetime | None] = _ts(nullable=True)
 
 
+class ActivityHour(Base):
+    """An account that used the service in an hour (UTC): a session opened or refreshed then.
+
+    Superadmins read it to choose a quiet time for maintenance (`GET /v1/admin/activity`); it
+    says nothing about what the account did. Kept for `ACTIVITY_RETENTION`
+    (`auth.housekeeping`)."""
+
+    __tablename__ = "activity_hours"
+
+    hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    """The start of the hour, truncated in UTC."""
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
 class AccessToken(Base):
     __tablename__ = "access_tokens"
 

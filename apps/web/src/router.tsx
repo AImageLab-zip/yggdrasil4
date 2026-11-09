@@ -21,6 +21,7 @@ import { KeyGate } from "./keys/KeyGate.tsx";
 import { parseJobsSearch } from "./processors/search.ts";
 import type { ProjectStatus } from "./projects/data.ts";
 import { Layout } from "./shell/Layout.tsx";
+import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
@@ -52,10 +53,14 @@ export function safeRedirect(value: unknown): string | undefined {
   return typeof value === "string" && /^\/(?![/\\])/.test(value) ? value : undefined;
 }
 
-/** Every page, signed in or not, has a guide (spec §12). */
+/**
+ * Every page, signed in or not, has a guide (spec §12) and the maintenance banner above it
+ * (architecture §42).
+ */
 function Root() {
   return (
     <GuideProvider>
+      <MaintenanceBanner />
       <Outlet />
     </GuideProvider>
   );
@@ -332,6 +337,25 @@ const adminHealthRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/HealthPage.tsx"), "AdminHealthPage"),
 });
 
+const adminMaintenanceRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "maintenance",
+  validateSearch: (search: Record<string, unknown>): { at?: string } =>
+    typeof search.at === "string" && !Number.isNaN(Date.parse(search.at))
+      ? { at: search.at.slice(0, 40) }
+      : {},
+  component: lazyRouteComponent(
+    () => import("./admin/MaintenancePage.tsx"),
+    "AdminMaintenancePage",
+  ),
+});
+
+const adminActivityRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "activity",
+  component: lazyRouteComponent(() => import("./admin/ActivityPage.tsx"), "AdminActivityPage"),
+});
+
 const adminRequestsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "requests",
@@ -411,6 +435,8 @@ const routeTree = rootRoute.addChildren([
       adminProcessorsRoute,
       adminPluginsRoute,
       adminHealthRoute,
+      adminActivityRoute,
+      adminMaintenanceRoute,
       adminAuditRoute,
     ]),
   ]),

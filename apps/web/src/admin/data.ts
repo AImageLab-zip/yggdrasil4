@@ -746,3 +746,67 @@ export async function sendTermsNotice(body: {
 }): Promise<number> {
   return unwrap(await api.POST("/v1/admin/terms-notice", { body })).recipients;
 }
+
+export type AdminMaintenanceWindow = Schemas["AdminMaintenanceWindow"];
+export type MaintenanceState = Schemas["MaintenanceState"];
+export type Activity = Schemas["Activity"];
+export type OnlineUser = Schemas["OnlineUser"];
+
+/** The open maintenance window and the latest ones (architecture §42). */
+export const adminMaintenanceQuery = queryOptions({
+  queryKey: ["admin", "maintenance"],
+  queryFn: async () => unwrap(await api.GET("/v1/admin/maintenance")),
+  refetchInterval: 15_000,
+});
+
+/** Who is online, the work a restart interrupts, and active accounts per hour. */
+export const activityQuery = queryOptions({
+  queryKey: ["admin", "activity"],
+  queryFn: async () => unwrap(await api.GET("/v1/admin/activity")),
+  refetchInterval: 30_000,
+});
+
+/** The console's list and every page's banner show the change at once. */
+async function maintenanceChanged(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: adminMaintenanceQuery.queryKey }),
+    queryClient.invalidateQueries({ queryKey: ["instance", "maintenance"] }),
+  ]);
+}
+
+export async function scheduleMaintenance(
+  queryClient: QueryClient,
+  body: Schemas["ScheduleMaintenance"],
+): Promise<AdminMaintenanceWindow> {
+  const window = unwrap(await api.POST("/v1/admin/maintenance", { body }));
+  await maintenanceChanged(queryClient);
+  return window;
+}
+
+export async function rescheduleMaintenance(
+  queryClient: QueryClient,
+  windowId: string,
+  body: Schemas["RescheduleMaintenance"],
+): Promise<AdminMaintenanceWindow> {
+  const window = unwrap(
+    await api.PATCH("/v1/admin/maintenance/{window_id}", {
+      params: { path: { window_id: windowId } },
+      body,
+    }),
+  );
+  await maintenanceChanged(queryClient);
+  return window;
+}
+
+export async function cancelMaintenance(
+  queryClient: QueryClient,
+  windowId: string,
+): Promise<AdminMaintenanceWindow> {
+  const window = unwrap(
+    await api.POST("/v1/admin/maintenance/{window_id}/cancel", {
+      params: { path: { window_id: windowId } },
+    }),
+  );
+  await maintenanceChanged(queryClient);
+  return window;
+}

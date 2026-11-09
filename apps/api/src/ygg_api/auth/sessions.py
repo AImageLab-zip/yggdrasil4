@@ -22,10 +22,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.auth.cookies import ACCESS_COOKIE, COOKIE_PATH, REFRESH_COOKIE, clear_cookies
-from ygg_api.auth.models import AccessToken, Passkey, SignInMethod, User, UserStatus
+from ygg_api.auth.models import (
+    AccessToken,
+    ActivityHour,
+    Passkey,
+    SignInMethod,
+    User,
+    UserStatus,
+)
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.users import Me
 from ygg_api.db import Session
@@ -38,6 +46,15 @@ MAX_USER_AGENT = 512
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+async def record_activity(db: AsyncSession, user_id: uuid.UUID, at: datetime) -> None:
+    """Count the account as active in the hour of ``at`` (UTC; once per hour): what
+    `GET /v1/admin/activity` charts so superadmins pick a quiet time for maintenance."""
+    hour = at.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    await db.execute(
+        insert(ActivityHour).values(hour=hour, user_id=user_id).on_conflict_do_nothing()
+    )
 
 
 def new_token() -> str:
@@ -153,6 +170,7 @@ async def start_session(
     _issue_access_token(db, response, row.id, settings)
     _set_refresh_cookie(response, refresh, settings)
     user.last_sign_in_at = timestamp
+    await record_activity(db, user.id, timestamp)
     return Me.of(user, passkey_required=passkey_required(user, method))
 
 
@@ -281,6 +299,7 @@ async def refresh(request: Request, db: Session, settings: AppSettings) -> Respo
     session.expires_at = timestamp + timedelta(seconds=settings.session_idle_ttl_seconds)
     session.last_seen_at = timestamp
     session.ip_prefix = ip_prefix(request)
+    await record_activity(db, user.id, timestamp)
     _issue_access_token(db, response, session.id, settings)
     await db.commit()
     return response

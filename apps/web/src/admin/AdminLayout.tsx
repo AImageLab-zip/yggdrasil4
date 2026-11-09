@@ -1,6 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { Activity, Cpu, FolderKanban, Inbox, Puzzle, ScrollText, Users } from "lucide-react";
+import {
+  Activity,
+  Cpu,
+  FolderKanban,
+  Inbox,
+  Puzzle,
+  Radio,
+  ScrollText,
+  Users,
+  Wrench,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { consoleSettingsQuery } from "./data.ts";
@@ -19,6 +29,8 @@ const messages = defineMessages({
   processors: { id: "admin.nav.processors", defaultMessage: "Processors" },
   plugins: { id: "admin.nav.plugins", defaultMessage: "Plugins" },
   health: { id: "admin.nav.health", defaultMessage: "Instance health" },
+  activity: { id: "admin.nav.activity", defaultMessage: "Live users" },
+  maintenance: { id: "admin.nav.maintenance", defaultMessage: "Maintenance" },
   audit: { id: "admin.nav.audit", defaultMessage: "Audit log" },
 });
 
@@ -56,6 +68,8 @@ function NavLink({
     | "/admin/processors"
     | "/admin/plugins"
     | "/admin/health"
+    | "/admin/activity"
+    | "/admin/maintenance"
     | "/admin/audit";
   guide: string;
   children: ReactNode;
@@ -112,6 +126,14 @@ export function AdminLayout() {
         <NavLink to="/admin/health" guide="console-nav-health">
           <Activity aria-hidden />
           <FormattedMessage {...messages.health} />
+        </NavLink>
+        <NavLink to="/admin/activity" guide="console-nav-activity">
+          <Radio aria-hidden />
+          <FormattedMessage {...messages.activity} />
+        </NavLink>
+        <NavLink to="/admin/maintenance" guide="console-nav-maintenance">
+          <Wrench aria-hidden />
+          <FormattedMessage {...messages.maintenance} />
         </NavLink>
         <NavLink to="/admin/audit" guide="console-nav-audit">
           <ScrollText aria-hidden />

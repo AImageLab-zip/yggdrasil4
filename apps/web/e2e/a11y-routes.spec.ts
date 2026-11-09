@@ -84,6 +84,8 @@ const ROUTES = [
   "admin",
   "projects",
   "health",
+  "maintenance",
+  "activity",
   "requests",
   "requests/$requestId",
   "users",
@@ -273,6 +275,16 @@ for (const language of LANGUAGES) {
         page,
         "/admin/health",
         page.getByRole("heading", { name: t("admin.health.heading") }),
+      );
+      await visit(
+        page,
+        "/admin/maintenance",
+        page.getByRole("heading", { name: t("admin.maintenance.heading"), level: 2 }),
+      );
+      await visit(
+        page,
+        "/admin/activity",
+        page.getByRole("heading", { name: t("admin.activity.heading"), level: 2 }),
       );
       await visit(
         page,
