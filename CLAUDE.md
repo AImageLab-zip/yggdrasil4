@@ -13,7 +13,7 @@ Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, pr
 
 ## Workflow
 
-A change is one branch off `main`, `make check` (and the E2E specs it touches), and one PR, squash-merged once CI is green. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason.
+A change is one branch off `dev`, `make check` (and the E2E specs it touches), and one PR into `dev`, squash-merged once its light checks pass (sign-off, workflows, secrets, dependencies: the full suites do not run on PRs into `dev`); `dev` deploys itself to the dev mirror. `main` is what runs live: it changes only by a PR from `dev` (a merge commit), on which the whole CI runs (API, SDK, web, landing, E2E, smoke, reproducible images); once merged, it schedules a maintenance window and deploys at its start. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason.
 
 ## Layout
 
@@ -26,7 +26,7 @@ A change is one branch off `main`, `make check` (and the E2E specs it touches), 
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK |
 | `examples/plugin-template` | The template catalog plugin (`org.example.rating@1`): one ES module built against the published plugin API (`packages/plugin-api`, versioned on its own) |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
-| `deploy/` | `compose.dev.yml` (Postgres, RustFS, Mailpit; Garage in profile `garage`, SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.garage.yml` (Garage instead of RustFS), `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
+| `deploy/` | `compose.dev.yml` (Postgres, RustFS, Mailpit; Garage in profile `garage`, SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.garage.yml` (Garage instead of RustFS), `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh`, `upgrade.sh` (backup, rehearsal, go live, recovery; the CD workflow's), `compose.mirror.yml` (the dev mirror: Mailpit instead of SMTP); `runners/` (this repository's self-hosted runners: sandboxed CI, guarded deploy) |
 | `docs/` | Spec, architecture decisions, security review, spikes |
 
 ## Commands
@@ -70,6 +70,7 @@ docker compose -f deploy/compose.dev.yml --profile otel up -d otel-collector   #
 make test-s3    # the API's tests against SeaweedFS instead of RustFS (compose.dev.yml profile s3-compat; after dev-up)
 make test-garage   # the API's tests against Garage instead of RustFS (profile garage, its admin API included; after dev-up)
 deploy/restore-drill.sh   # backup, destroy, restore into a fresh stack; a member opens an image and an annotation (same ports as smoke)
+deploy/upgrade.sh [--rehearse-only|--window <id>|--rollback|--drill]   # upgrade a stack (its checkout's deploy/.env) to the checked-out commit; .github/workflows/cd.yml runs it on the dev mirror for every push to dev and live in a maintenance window for every push to main (deploy/runners/README.md)
 deploy/reproducible.sh [api|web|export-worker]   # build each image twice without cache and compare digests (lists differing files)
 uv run ygg-admin sweep-exports   # the export sweep now (after a restore: ends ready exports whose archives are gone)
 uv run ygg-admin backup <dir> [--prune]   # database dump + bucket objects without exports/ + manifest.json, incremental (production: docker compose … run --rm --no-deps -v /srv/backup:/backup api ygg-admin backup /backup; pg_dump/pg_restore 17 on PATH)
@@ -108,7 +109,7 @@ Production: `deploy/compose.yml` with settings in `deploy/.env` and secrets in `
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 - **Visitors of demo projects are opt-in per route** (`allowed(…, visitors=True)`, reads only): never the log, members or member-identifying data. Of annotations, only what the project publishes (`annotations.published`: published ones, public tasks', processors' outputs; never drafts), each author a pseudonym, shown as the server's word, not verified against the log (architecture §4.11).
 - **Superadmin routes (`/v1/admin/…`, `Superadmin`) answer plaintext metadata only** (spec §4): never a project's ciphertext, reasons included.
-- **CI jobs run on `${{ vars.RUNNER || 'ubuntu-latest' }}`** (the repository variable `RUNNER=ygg` selects the self-hosted runners; `release.yml` and the QEMU-emulated `ci-arm64.yml`, run by releases and by hand, stay on GitHub: never register binfmt handlers on the self-hosted machine). **Image stages for the target platform only copy:** programs run in `--platform=$BUILDPLATFORM` stages, so linux/arm64 images build without emulation (`deploy/reproducible.sh` checks every ELF file's architecture).
+- **CI jobs run on `${{ vars.RUNNER || 'ubuntu-latest' }}`** (the repository variable `RUNNER=ygg` selects the self-hosted runners, sandboxed with their own rootless Docker and no `sudo` (`deploy/runners/README.md`); `release.yml` and the QEMU-emulated `ci-arm64.yml`, run by releases and by hand, stay on GitHub: never register binfmt handlers on the self-hosted machine). **Image stages for the target platform only copy:** programs run in `--platform=$BUILDPLATFORM` stages, so linux/arm64 images build without emulation (`deploy/reproducible.sh` checks every ELF file's architecture).
 - **Workflows pin every action by commit SHA** (release in a comment), images by digest, with top-level `permissions: contents: read` (`scripts/check-workflows.ts`, part of `make lint`). **Production secrets are files** (`deploy/secrets/`, `YGG_*_FILE`), never container environment variables.
 - **Project routes authorize with `allowed(Permission.X)`** (or `require()`, `ygg_api.projects.authz`), never ad hoc role checks. Record what they change with `audit.append(...)` in the same transaction.
 - **Every API operation has a reviewed gate** in `apps/api/tests/test_authz_sweep.py` (`GATES`), and every web route is in `apps/web/e2e/a11y-routes.spec.ts` (`ROUTES`); both tests fail until a new one is listed.

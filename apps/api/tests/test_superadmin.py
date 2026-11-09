@@ -126,6 +126,8 @@ async def test_console_is_for_superadmins_with_a_passkey_session(
         ("POST", f"{base}/status", {"status": "archived"}),
         ("DELETE", f"{base}?confirm={slug}", None),
         ("GET", "/v1/admin/health", None),
+        ("GET", "/v1/admin/activity", None),
+        ("GET", "/v1/admin/maintenance", None),
         ("GET", "/v1/admin/audit/export", None),
         ("GET", f"/v1/admin/audit/export?project={setup.id}", None),
     ]

@@ -21,7 +21,7 @@ import httpx2
 import pytest
 from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
 
-from yggdrasil_processor import Job, Runner
+from yggdrasil_processor import Job, Runner, metadata_only
 from yggdrasil_processor.crypto import (
     HEADER_BYTES,
     AnnotationSignature,
@@ -291,6 +291,23 @@ def test_async_functions_are_awaited(tmp_path: Path) -> None:
 
     run(runner(fake, function, tmp_path).run(max_jobs=1))
     assert fake.status[job] == "succeeded"
+
+
+def test_a_metadata_only_function_downloads_no_asset(tmp_path: Path) -> None:
+    fake = FakeApi()
+    job = fake.add_job(b"abc")
+    seen: list[tuple[bool, bool]] = []
+
+    @metadata_only
+    def function(job: Job) -> None:
+        for asset in job.assets.values():
+            seen.append((asset.downloaded, asset.path.exists()))
+        job.log("metadata")
+
+    run(runner(fake, function, tmp_path).run(max_jobs=1))
+    assert fake.status[job] == "succeeded"
+    assert seen and all(entry == (False, False) for entry in seen)
+    assert fake.ranges == []
 
 
 def test_a_failing_function_fails_the_job(tmp_path: Path) -> None:

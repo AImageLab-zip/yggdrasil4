@@ -16,6 +16,7 @@ name: sdk-release
 on:
   workflow_dispatch:
   pull_request:
+    branches: [main]
     paths:
       - "sdk/python-processor/**"
       - "specs/annotation/**"

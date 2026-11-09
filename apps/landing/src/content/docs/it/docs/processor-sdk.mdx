@@ -101,6 +101,8 @@ ygg-processor run threshold:process
 
 Il runner prende in carico job finché non viene fermato; `--once` termina dopo un job. `--jobs N` esegue fino a N job contemporaneamente in un solo processo (1 per default), e `--transfers N` imposta quanti download o caricamenti un job esegue contemporaneamente (4 per default). Un download interrotto a metà riprende da dove si era fermato. Il primo SIGINT o SIGTERM lascia terminare i job in corso; un secondo ferma tutto subito e i job tornano in coda quando i loro lease scadono.
 
+I membri avviano un processore manuale sull'elemento aperto nell'area di lavoro (**Esegui un processore**), oppure su ogni paziente, studio o serie del progetto che contiene una serie che legge, dalla pagina Processori (**Esegui su ogni paziente**): job di al massimo 100 elementi ciascuno, ognuno in un solo centro, che il runner poi prende in carico.
+
 Prima di decifrare o sigillare qualsiasi cosa, l'SDK riesegue il log firmato del progetto, verifica che la sua radice sia quella configurata, la fissa insieme alla testa più avanzata vista, e verifica che la registrazione indichi queste chiavi e esattamente questo descrittore. Le chiavi concesse al processore sono legate alla radice del progetto, quindi si aprono solo con la storia reale. Ogni output scritto dall'SDK (maschere, risultati, righe di log, dettagli dei fallimenti) è firmato con la chiave del processore; i browser dei membri verificano quella firma rispetto alla registrazione prima di mostrare o accettare l'output, e concedono a un job solo input che hanno verificato essere all'interno del suo target. Conserva lo stato di fiducia (`--state`) su uno storage persistente, per esempio un volume Docker. Gli input decifrati vengono scritti in una directory di lavoro che viene eliminata al termine del job, quindi esegui i processori su macchine ritenute affidabili per i dati del progetto.
 
 ## Nuove serie
@@ -159,6 +161,37 @@ def process(job: Job) -> None:
 ```
 
 Entrambi girano al caricamento, e il classificatore aspetta: una nuova CBCT avvia il segmentatore, un membro corregge o conferma la sua segmentazione (o l'attività prende i suoi risultati così come sono), e allora il browser di un membro che può eseguire processori avvia il classificatore su quella serie, una volta. La pagina di caricamento e la finestra di esecuzione dicono cosa aspetta un processore automatico, e la pagina Processori mostra ogni catena in una riga, "CBCT → Segmentazione denti (Segmentatore denti) → Carie (Classificatore carie)". Una modifica successiva della segmentazione non riesegue il classificatore: eseguilo a mano. <a href={sourceFile("sdk/python-processor/examples/classify-from-segmentation/")}>examples/classify-from-segmentation</a> è questo classificatore.
+
+## Importare annotazioni esistenti
+
+Un dataset pubblico distribuisce le sue annotazioni accanto alle immagini: maschere di segmentazione, poligoni e riquadri, etichette per caso in una tabella, referti. Carica le immagini, poi lascia che l'**importatore** dell'SDK pubblichi le annotazioni: è un processore come gli altri (i suoi risultati sono cifrati, firmati e mostrati come sue proposte, o inviati quando il compito le accetta automaticamente), guidato da un **piano di importazione** invece che da un modello. Niente è specifico di un dataset:
+
+```json
+{
+  "name": "Liver dataset labels",
+  "root": "/data/liver",
+  "level": "patient",
+  "modalities": ["ygg.volume@1"],
+  "outputs": [
+    { "id": "anatomy", "type": "ygg.segmentation.labelmap@1", "file": "labelsTr/{patient}.nii.gz", "labels": { "1": "liver", "2": "tumour" } },
+    { "id": "grade", "type": "ygg.classification.single@1", "table": "grades.csv", "key": "case", "column": "grade", "choices": { "1": "low", "2": "high" } },
+    { "id": "report", "type": "ygg.value.text@1", "file": "reports/{patient}.txt" }
+  ]
+}
+```
+
+- `file` indica il file di ogni destinazione sotto `root`: `{patient}` è lo pseudonimo del paziente, `{study}` e `{series}` le descrizioni dello studio e della serie (`ygg upload --name-series` conserva il nome di ogni file come descrizione della sua serie), e `*` corrisponde come in una shell.
+- Le **maschere** sono file NIfTI sui voxel della serie, in qualunque ordine degli indici (una maschera salvata con un altro ordine o verso degli assi viene riportata sulla serie), o maschere PNG di immagini. `labels` associa i valori del file agli ID delle etichette del compito.
+- **Poligoni e riquadri** vengono da file GeoJSON (anche l'esportazione di QuPath) o LabelMe, in pixel dell'immagine o pixel del livello 0 di un vetrino. **Classificazioni, numeri e testi** vengono da una tabella CSV, i **referti** da file di testo.
+- L'importatore legge la geometria delle serie e le dimensioni delle immagini dai loro metadati e non scarica nessuna immagine (`@metadata_only`).
+
+```bash
+pip install "yggdrasil-processor[import]"
+python -m yggdrasil_processor.importer descriptor plan.json > descriptor.json   # registra questo descrittore
+YGG_IMPORT_PLAN=plan.json ygg-processor run yggdrasil_processor.importer:run --root <radice del progetto>
+```
+
+Registra il descrittore, collega ogni output al suo compito, poi esegui il processore su tutti i pazienti dalla pagina Processori. Pubblicare due volte gli stessi file li pubblica due volte: eseguilo una volta per paziente. Il <a href={sourceFile("sdk/python-processor/src/yggdrasil_processor/importer.py")}>sorgente dell'importatore</a> elenca tutte le opzioni.
 
 ## Altro
 

@@ -60,6 +60,8 @@ export interface VolumeHook {
   voi(plane: string): { lower: number; upper: number } | undefined;
   /** Red, green, blue and alpha of the labelmap layer at a world position on a viewport. */
   labelmapSample(plane: string, world: [number, number, number]): [number, number, number, number];
+  /** How many label surfaces the volume rendering draws (0 without a rendering). */
+  surfaces(): number;
 }
 
 declare global {
@@ -68,6 +70,16 @@ declare global {
 
 /** The labelmap canvases of open views, by series ID and view (plane key, or `stack`). */
 const labelmapCanvases = new Map<string, HTMLCanvasElement>();
+
+/** The label surface counts of open volume renderings, by series ID. */
+const renderingSurfaces = new Map<string, () => number>();
+
+/** Registers (or forgets) how many label surfaces a series' volume rendering draws. */
+export function exposeRenderingSurfaces(seriesId: string, count: (() => number) | null): void {
+  if (!globalThis.__yggViewers) return;
+  if (count) renderingSurfaces.set(seriesId, count);
+  else renderingSurfaces.delete(seriesId);
+}
 
 /** Registers (or forgets) the labelmap layer of a view, for `labelmapSample`. */
 export function exposeLabelmapCanvas(
@@ -245,5 +257,6 @@ export function exposeVolume(
       ).data;
       return [r, g, b, a];
     },
+    surfaces: () => renderingSurfaces.get(id)?.() ?? 0,
   };
 }

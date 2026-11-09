@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 
 ARG YGG_VERSION=0.0.0
 ARG YGG_COMMIT=unknown
-ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+ARG YGG_SOURCE_URL=https://github.com/AImageLab-zip/yggdrasil4
 ARG SOURCE_DATE_EPOCH=0
 RUN YGG_VERSION="${YGG_VERSION}" YGG_COMMIT="${YGG_COMMIT}" YGG_SOURCE_URL="${YGG_SOURCE_URL}" \
     pnpm --filter @yggdrasil/web build \
@@ -95,6 +95,10 @@ RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="
     SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
     pnpm --filter @yggdrasil/landing build \
     && node apps/landing/scripts/csp-hashes.ts apps/landing/dist > apps/landing/csp-script-hashes
+# Readable by the image's user whatever the build checkout's modes (the deploy checkouts are
+# group-only, umask 0007): COPY keeps them, and the user is not the files' owner.
+RUN chmod -R a+rX apps/web/dist apps/landing/dist apps/web/csp-script-hashes apps/web/SHA256SUMS \
+      apps/landing/csp-script-hashes
 
 # The image's own platform: the Caddy binary, and the stage the image is (no RUN there, so an image
 # for another platform needs no emulation).
@@ -126,7 +130,7 @@ ARG YGG_VERSION=0.0.0
 # The labels release.yml publishes, from the build arguments, so a rebuild with the release's
 # arguments gives the same image configuration.
 ARG YGG_COMMIT=unknown
-ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+ARG YGG_SOURCE_URL=https://github.com/AImageLab-zip/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil web" \
       org.opencontainers.image.source="${YGG_SOURCE_URL}" \
       org.opencontainers.image.revision="${YGG_COMMIT}" \
@@ -137,7 +141,7 @@ COPY --from=build /src/apps/web/csp-script-hashes /etc/caddy/app-script-hashes
 COPY --from=build /src/apps/web/SHA256SUMS /etc/caddy/app-SHA256SUMS
 COPY --from=build /src/apps/landing/dist /srv/site
 COPY --from=build /src/apps/landing/csp-script-hashes /etc/caddy/site-script-hashes
-COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy deploy/caddy/s3.caddy deploy/caddy/trusted-proxies.caddy /etc/caddy/
+COPY --chmod=0644 deploy/caddy/Caddyfile deploy/caddy/site.caddy deploy/caddy/s3.caddy deploy/caddy/trusted-proxies.caddy /etc/caddy/
 COPY --chmod=0755 deploy/caddy/entrypoint.sh /usr/local/bin/ygg-caddy
 COPY --from=accounts /out/ /
 USER 10002:10002

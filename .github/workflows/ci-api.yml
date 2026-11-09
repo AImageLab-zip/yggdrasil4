@@ -3,20 +3,6 @@ name: api
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "apps/api/**"
-      - "sdk/**"
-      - "specs/**"
-      - "plugins/modality-*/**"
-      - "deploy/**"
-      - "scripts/**"
-      - "packages/crypto/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".python-version"
-      - "Makefile"
-      - ".github/workflows/ci-api.yml"
-  push:
     branches: [main]
     paths:
       - "apps/api/**"

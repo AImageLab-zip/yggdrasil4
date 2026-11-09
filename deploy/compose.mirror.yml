@@ -1,0 +1,21 @@
+# A mirror of the production stack for testing (the hosting server's dev mirror): the same images
+# and compose.yml, its own database and bundled RustFS, and Mailpit instead of a real SMTP server,
+# so nothing it sends leaves the host. Settings in its own deploy/.env (YGG_SMTP_HOST=mailpit,
+# YGG_SMTP_PORT=1025, YGG_SMTP_SECURITY=none, *.localhost addresses, YGG_BIND_ADDRESS=127.0.0.1).
+services:
+  mailpit:
+    image: axllent/mailpit:v1.31.4@sha256:b68349e3a014b90c5610bfb26b2ae36f3892d7b8cf25ee140c6c71c98d2fcf48
+    restart: unless-stopped
+    networks: [egress]
+    ports:
+      - "127.0.0.1:${YGG_MIRROR_MAILPIT_PORT:-9025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    depends_on:
+      mailpit:
+        condition: service_healthy

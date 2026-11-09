@@ -6,8 +6,10 @@
 import type { Tour } from "@yggdrasil/specs";
 import app from "./tours/app.json";
 import archive from "./tours/archive.json";
+import consoleActivity from "./tours/console.activity.json";
 import consoleAudit from "./tours/console.audit.json";
 import consoleHealth from "./tours/console.health.json";
+import consoleMaintenance from "./tours/console.maintenance.json";
 import consolePlugins from "./tours/console.plugins.json";
 import consoleProcessors from "./tours/console.processors.json";
 import consoleProject from "./tours/console.project.json";
@@ -58,8 +60,10 @@ import whatsNewStatistics from "./tours/whats-new.statistics.json";
 /** Every built-in tour, by ID. */
 export const TOURS = {
   app: app as Tour,
+  "console.activity": consoleActivity as Tour,
   "console.audit": consoleAudit as Tour,
   "console.health": consoleHealth as Tour,
+  "console.maintenance": consoleMaintenance as Tour,
   "console.processors": consoleProcessors as Tour,
   "console.plugins": consolePlugins as Tour,
   "console.project": consoleProject as Tour,

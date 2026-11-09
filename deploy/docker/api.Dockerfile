@@ -68,6 +68,9 @@ RUN if [ "$TARGETARCH" = "$BUILDARCH" ]; then \
       .venv/bin/python -c "from ygg_api import contracts; contracts.validator(contracts.MANIFEST); \
 assert contracts.modality_descriptors()"; \
     fi
+# Readable by the image's user whatever the build checkout's modes (the deploy checkouts are
+# group-only, umask 0007): COPY keeps them, and the user is not the files' owner.
+RUN chmod -R a+rX /app
 
 # Only copied from, for the target platform: pg_dump, pg_restore and the libraries they need (by
 # soname) that PYTHON_IMAGE lacks (libpq and its Kerberos, LDAP and SASL dependencies), found
@@ -79,7 +82,7 @@ ARG YGG_VERSION=0.0.0
 # The labels release.yml publishes, from the build arguments, so a rebuild with the release's
 # arguments gives the same image configuration.
 ARG YGG_COMMIT=unknown
-ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+ARG YGG_SOURCE_URL=https://github.com/AImageLab-zip/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil API" \
       org.opencontainers.image.source="${YGG_SOURCE_URL}" \
       org.opencontainers.image.revision="${YGG_COMMIT}" \

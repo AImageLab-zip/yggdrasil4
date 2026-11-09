@@ -680,6 +680,42 @@ const pageTours = defineMessages({
     id: "guide.console.health.queue",
     defaultMessage: "Background jobs: due, running and failed.",
   },
+  "guide.console.maintenance.open": {
+    id: "guide.console.maintenance.open",
+    defaultMessage:
+      "The scheduled or running window. Start it now, move it or cancel it while it is scheduled; every user's banner follows.",
+  },
+  "guide.console.maintenance.schedule": {
+    id: "guide.console.maintenance.schedule",
+    defaultMessage:
+      "Schedule a window when none is open. Users see a banner at once; they cannot dismiss it in the last 10 minutes.",
+  },
+  "guide.console.maintenance.now": {
+    id: "guide.console.maintenance.now",
+    defaultMessage: "Who is online and the work a restart would interrupt now.",
+  },
+  "guide.console.maintenance.history": {
+    id: "guide.console.maintenance.history",
+    defaultMessage: "The latest windows, with when they began and ended and who scheduled them.",
+  },
+  "guide.console.activity.now": {
+    id: "guide.console.activity.now",
+    defaultMessage: "Accounts online and the work in progress that a restart interrupts.",
+  },
+  "guide.console.activity.online": {
+    id: "guide.console.activity.online",
+    defaultMessage: "Accounts with a session seen in the last 15 minutes.",
+  },
+  "guide.console.activity.pattern": {
+    id: "guide.console.activity.pattern",
+    defaultMessage:
+      "Average active accounts per weekday and hour over the last eight weeks, in your time zone. Hover or use the arrow keys to read a slot.",
+  },
+  "guide.console.activity.quiet": {
+    id: "guide.console.activity.quiet",
+    defaultMessage:
+      "The quietest hours ahead. Schedule then opens the maintenance form at that time.",
+  },
   "guide.console.audit.chain": {
     id: "guide.console.audit.chain",
     defaultMessage: "The instance's audit chain: every superadmin action.",

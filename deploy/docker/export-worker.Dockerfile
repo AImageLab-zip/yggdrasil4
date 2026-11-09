@@ -60,13 +60,16 @@ RUN if [ "$TARGETARCH" = "$BUILDARCH" ]; then \
       && .venv/bin/python -c "from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR; \
 BUNDLED_DESCRIPTOR.read_bytes()"; \
     fi
+# Readable by the image's user whatever the build checkout's modes (the deploy checkouts are
+# group-only, umask 0007): COPY keeps them, and the user is not the files' owner.
+RUN chmod -R a+rX /app/.venv
 
 FROM ${PYTHON_IMAGE}
 ARG YGG_VERSION=0.0.0
 # The labels release.yml publishes, from the build arguments, so a rebuild with the release's
 # arguments gives the same image configuration.
 ARG YGG_COMMIT=unknown
-ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+ARG YGG_SOURCE_URL=https://github.com/AImageLab-zip/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil export worker" \
       org.opencontainers.image.source="${YGG_SOURCE_URL}" \
       org.opencontainers.image.revision="${YGG_COMMIT}" \

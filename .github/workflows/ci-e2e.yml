@@ -3,28 +3,6 @@ name: e2e
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "apps/web/**"
-      - "apps/api/**"
-      - "apps/cli/**"
-      - "packages/**"
-      - "plugins/**"
-      - "specs/**"
-      - "sdk/**"
-      - "scripts/**"
-      - "deploy/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "patches/**"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.base.json"
-      - ".node-version"
-      - ".python-version"
-      - "Makefile"
-      - ".github/workflows/ci-e2e.yml"
-  push:
     branches: [main]
     paths:
       - "apps/web/**"
@@ -59,7 +37,7 @@ jobs:
   playwright:
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     # The serial suite (52 tests) takes about 15 minutes after about 5 of setup.
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -72,7 +50,8 @@ jobs:
       - run: uv sync --all-packages --locked
       # Postgres, RustFS and Mailpit, as in local development.
       - run: make dev-up
-      - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
+      # Self-hosted runners have the system packages already and no sudo.
+      - run: pnpm --filter @yggdrasil/web exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       # The `ygg` command line's spec (e2e/cli.spec.ts) runs the compiled binary.
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:

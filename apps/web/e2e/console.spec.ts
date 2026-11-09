@@ -437,3 +437,52 @@ test("the projects table pages on the server", async ({ page }) => {
   );
   await expect(page.getByText(/^1–/)).toBeVisible();
 });
+
+test("a scheduled maintenance window shows every user a banner until it is cancelled", async ({
+  page,
+  browser,
+}) => {
+  await signInAsSuperadmin(page);
+  await page.goto("/admin/maintenance");
+  const form = page.locator('[data-guide="console-maintenance-schedule"]');
+  await expect(form).toBeVisible();
+  // Tomorrow, so the banner is dismissible and other tests running meanwhile are not held up.
+  const at = new Date(Date.now() + 26 * 3_600_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const local = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:00`;
+  await form.getByLabel("Start").fill(local);
+  await form.getByLabel("Reason").fill("E2E rehearsal");
+  await form.getByRole("button", { name: "Schedule", exact: true }).click();
+
+  const open = page.locator('[data-guide="console-maintenance-open"]');
+  await expect(open).toContainText("E2E rehearsal");
+  await expect(open.locator('[data-guide="console-maintenance-state"]')).toHaveText("Scheduled");
+  const banner = page.locator('[data-guide="maintenance-banner"]');
+  await expect(banner).toHaveAttribute("data-state", "scheduled");
+  await expect(banner).toContainText(/Maintenance (tomorrow|on \w+day).*about 10 minutes/);
+
+  // Someone signed out sees it too.
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/sign-in");
+  const theirs = visitor.locator('[data-guide="maintenance-banner"]');
+  await expect(theirs).toHaveAttribute("data-state", "scheduled");
+  await expect(visitor.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  // Dismissed for this tab.
+  await theirs.getByRole("button", { name: "Dismiss" }).click();
+  await expect(theirs).toHaveAttribute("data-state", "none");
+
+  await open.getByRole("button", { name: "Cancel window" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cancel this window?" });
+  await dialog.getByRole("button", { name: "Cancel window" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(form).toBeVisible();
+  await expect(banner).toHaveAttribute("data-state", "none");
+  await expect(
+    page
+      .locator(
+        '[data-guide="console-maintenance-history"] [data-guide="console-maintenance-state"]',
+      )
+      .first(),
+  ).toHaveText("Cancelled");
+  await expectNoViolations(page);
+});

@@ -101,6 +101,8 @@ ygg-processor run threshold:process
 
 The runner claims jobs until it is stopped; `--once` exits after one job. `--jobs N` runs up to N jobs at once in one process (1 by default), and `--transfers N` sets how many downloads or uploads one job runs at once (4 by default). A download cut off midway resumes where it stopped. The first SIGINT or SIGTERM lets the current jobs finish; a second one stops at once and the jobs return to the queue when their leases expire.
 
+Members start a manual processor on the item open in the workspace (**Run a processor**), or on every patient, study or series of the project that holds a series it reads from the Processors page (**Run on every patient**): jobs of up to 100 items each, in one site each, which the runner then claims.
+
 Before decrypting or sealing anything, the SDK replays the project's signed log, checks that its root is the configured one, pins it with the furthest head seen, and checks that the registration names these keys and the exact descriptor. Keys granted to the processor are bound to the project root, so they open only under the real history. Every output the SDK writes (masks, results, log lines, failure details) is signed with the processor's key; members' browsers check that signature against the registration before showing or accepting the output, and grant a job only inputs they verified to lie inside its target. Keep the trust state (`--state`) on persistent storage, such as a Docker volume. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
 
 ## New series
@@ -159,6 +161,37 @@ def process(job: Job) -> None:
 ```
 
 Both run on upload, and the classifier waits: a new CBCT starts the segmenter, a member corrects or confirms its segmentation (or the task takes its results as they are), and then the browser of a member allowed to run processors starts the classifier on that series, once. The upload page and the run dialog say what an automatic processor waits for, and the Processors page shows each chain in one line, "CBCT → Tooth segmentation (Tooth segmenter) → Caries (Caries classifier)". A later change to the segmentation does not run the classifier again: run it by hand. <a href={sourceFile("sdk/python-processor/examples/classify-from-segmentation/")}>examples/classify-from-segmentation</a> is this classifier.
+
+## Importing existing annotations
+
+A public dataset ships its annotations beside its images: segmentation masks, polygons and boxes, per-case labels in a table, reports. Upload the images, then let the SDK's **importer** post the annotations: a processor like any other (its results are sealed, signed and shown as its proposals, or submitted when the task auto-accepts), driven by an **import plan** instead of a model. Nothing in it is specific to a dataset:
+
+```json
+{
+  "name": "Liver dataset labels",
+  "root": "/data/liver",
+  "level": "patient",
+  "modalities": ["ygg.volume@1"],
+  "outputs": [
+    { "id": "anatomy", "type": "ygg.segmentation.labelmap@1", "file": "labelsTr/{patient}.nii.gz", "labels": { "1": "liver", "2": "tumour" } },
+    { "id": "grade", "type": "ygg.classification.single@1", "table": "grades.csv", "key": "case", "column": "grade", "choices": { "1": "low", "2": "high" } },
+    { "id": "report", "type": "ygg.value.text@1", "file": "reports/{patient}.txt" }
+  ]
+}
+```
+
+- `file` names each target's file under `root`: `{patient}` is the patient's pseudonym, `{study}` and `{series}` the study's and the series' descriptions (`ygg upload --name-series` keeps each file's name as its series' description), and `*` matches as in a shell.
+- **Masks** are NIfTI files on the series' voxels, in any index order (a mask stored in another axis order or direction is turned onto the series), or PNG masks of pictures. `labels` maps the file's values to the task's label IDs.
+- **Polygons and boxes** come from GeoJSON (QuPath's export among them) or LabelMe files, in pixels of the picture or level-0 pixels of a slide. **Classifications, numbers and text** come from a CSV table, and **reports** from text files.
+- The importer reads the series' geometry and the pictures' sizes from their metadata and downloads no image (`@metadata_only`).
+
+```bash
+pip install "yggdrasil-processor[import]"
+python -m yggdrasil_processor.importer descriptor plan.json > descriptor.json   # register this descriptor
+YGG_IMPORT_PLAN=plan.json ygg-processor run yggdrasil_processor.importer:run --root <project root>
+```
+
+Register the descriptor, bind each output to its task, then run the processor on every patient from the Processors page. Posting the same files twice posts them twice: run it once per patient. The <a href={sourceFile("sdk/python-processor/src/yggdrasil_processor/importer.py")}>importer's source</a> lists every option.
 
 ## More
 

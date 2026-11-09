@@ -3,25 +3,6 @@ name: web
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "apps/web/**"
-      - "apps/api/**"
-      - "apps/cli/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "packages/**"
-      - "plugins/**"
-      - "specs/**"
-      - "scripts/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "patches/**"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.base.json"
-      - "biome.json"
-      - ".node-version"
-      - ".github/workflows/ci-web.yml"
-  push:
     branches: [main]
     paths:
       - "apps/web/**"

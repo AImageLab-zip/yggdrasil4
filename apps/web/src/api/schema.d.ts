@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/v1/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Activity
+         * @description Who is online, what is in progress, and active accounts per hour over eight weeks: for
+         *     choosing a quiet time for maintenance.
+         */
+        get: operations["admin_get_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -60,6 +81,72 @@ export interface paths {
         get: operations["admin_instance_health"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Maintenance
+         * @description The open maintenance window and the latest ones, with their reasons.
+         */
+        get: operations["admin_list_maintenance"];
+        put?: never;
+        /**
+         * Schedule Maintenance
+         * @description Schedule a maintenance window; refused (409 `maintenance-open`) while one is open.
+         *     Audited `maintenance.scheduled`.
+         */
+        post: operations["admin_schedule_maintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/maintenance/{window_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Reschedule Maintenance
+         * @description Move a scheduled window or change its duration; a start in the past starts it now.
+         *     Audited `maintenance.rescheduled`.
+         */
+        patch: operations["admin_reschedule_maintenance"];
+        trace?: never;
+    };
+    "/v1/admin/maintenance/{window_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Maintenance
+         * @description Cancel a scheduled window. Audited `maintenance.cancelled`.
+         */
+        post: operations["admin_cancel_maintenance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -970,6 +1057,29 @@ export interface paths {
          * @description Public facts about this instance.
          */
         get: operations["requests_instance_info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/instance/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Maintenance Status
+         * @description The scheduled or in-progress maintenance window, and the API's version (no sign-in).
+         *
+         *     The web app polls it to show a banner before and during maintenance, and to offer a reload
+         *     once the version changes.
+         */
+        get: operations["requests_maintenance_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4144,6 +4254,20 @@ export interface components {
          * @enum {string}
          */
         AccountTier: "standard" | "demo";
+        /** ActiveHour */
+        ActiveHour: {
+            /**
+             * Hour
+             * Format: date-time
+             * @description The start of the hour (UTC).
+             */
+            hour: string;
+            /**
+             * Users
+             * @description Accounts that opened or refreshed a session in it.
+             */
+            users: number;
+        };
         /** ActiveUsers */
         ActiveUsers: {
             /**
@@ -4159,6 +4283,21 @@ export interface components {
              * @description Active members who signed in or refreshed a session in the window.
              */
             seen: number;
+        };
+        /** Activity */
+        Activity: {
+            /**
+             * Hours
+             * @description Active accounts per hour over the last 56 days, oldest first; hours without any are
+             *     left out.
+             */
+            hours: components["schemas"]["ActiveHour"][];
+            inProgress: components["schemas"]["InProgress"];
+            /**
+             * Online
+             * @description Accounts with an open session seen in the last 15 minutes, latest first (at most 200).
+             */
+            online: components["schemas"]["OnlineUser"][];
         };
         /**
          * ActivityDay
@@ -4272,6 +4411,43 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+        };
+        /** AdminMaintenanceWindow */
+        AdminMaintenanceWindow: {
+            /** Beganat */
+            beganAt: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Createdby
+             * @description The superadmin who scheduled it; null when the command line (a deploy) did.
+             */
+            createdBy: string | null;
+            /** Createdbyemail */
+            createdByEmail: string | null;
+            /** Durationminutes */
+            durationMinutes: number;
+            /** Endedat */
+            endedAt: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason
+             * @description For operators only; never shown to users.
+             */
+            reason: string;
+            /**
+             * Startsat
+             * Format: date-time
+             */
+            startsAt: string;
+            state: components["schemas"]["MaintenanceState"];
         };
         /** AdminMember */
         AdminMember: {
@@ -5389,7 +5565,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.open" | "project.escrow-signer" | "project.demo" | "project.public-tasks" | "join.request" | "join.dismiss" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "project.end-notice" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "manifest.voice-audio" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "patient.migrate" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "series.chain" | "asset.upload" | "asset.delete" | "example.upload" | "example.delete" | "banner.upload" | "banner.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "annotation.undelete" | "annotation.publish" | "annotation.archive" | "annotation.migrate" | "annotation-session.start" | "annotation-session.end" | "annotation-session.discard" | "task.assign" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "processor.claim" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "snapshot.create" | "snapshot.delete" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.superadmin-grant" | "user.superadmin-revoke" | "user.sessions-revoke" | "user.passkey-remove" | "user.purge" | "user.delete" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw" | "processor-catalog.delete" | "plugin.add" | "plugin.enable" | "plugin.disable" | "plugin.remove" | "instance.terms-notice" | "maintenance.schedule" | "maintenance.reschedule" | "maintenance.cancel";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -7002,6 +7178,42 @@ export interface components {
             removePasskeys: boolean;
         };
         /**
+         * InProgress
+         * @description Work a restart would interrupt (clients retry, but people notice).
+         */
+        InProgress: {
+            /**
+             * Annotationsessions
+             * @description Open annotation sessions seen in the last 15 minutes.
+             */
+            annotationSessions: number;
+            /**
+             * Backgroundjobs
+             * @description Background tasks running now (emails, purges, sweeps).
+             */
+            backgroundJobs: number;
+            /**
+             * Exports
+             * @description Exports a worker is packaging (claimed, running or uploading).
+             */
+            exports: number;
+            /**
+             * Processorjobs
+             * @description Processor jobs a processor holds (claimed, running or uploading).
+             */
+            processorJobs: number;
+            /**
+             * Uploaders
+             * @description The accounts uploading them.
+             */
+            uploaders: number;
+            /**
+             * Uploads
+             * @description Assets whose upload slot was issued in the last 30 minutes and not completed.
+             */
+            uploads: number;
+        };
+        /**
          * InputKind
          * @enum {string}
          */
@@ -7937,6 +8149,57 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * MaintenanceNotice
+         * @description The open window, as every user sees it.
+         */
+        MaintenanceNotice: {
+            /**
+             * Durationminutes
+             * @description The expected length, an estimate.
+             */
+            durationMinutes: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Startsat
+             * Format: date-time
+             */
+            startsAt: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "scheduled" | "in-progress";
+        };
+        /**
+         * MaintenanceState
+         * @enum {string}
+         */
+        MaintenanceState: "scheduled" | "in-progress" | "done" | "failed" | "cancelled";
+        /** MaintenanceStatus */
+        MaintenanceStatus: {
+            /**
+             * Version
+             * @description The API's version: a web app loaded under another version offers to reload.
+             */
+            version: string;
+            /** @description The scheduled or in-progress maintenance window, if any. */
+            window: components["schemas"]["MaintenanceNotice"] | null;
+        };
+        /** MaintenanceWindows */
+        MaintenanceWindows: {
+            /** @description The scheduled or in-progress window, if any. */
+            open: components["schemas"]["AdminMaintenanceWindow"] | null;
+            /**
+             * Windows
+             * @description The latest windows, newest first.
+             */
+            windows: components["schemas"]["AdminMaintenanceWindow"][];
+        };
         /** Manifest */
         Manifest: {
             /**
@@ -8334,6 +8597,32 @@ export interface components {
              * @description How many people the notice is emailed to.
              */
             recipients: number;
+        };
+        /** OnlineUser */
+        OnlineUser: {
+            /**
+             * Demo
+             * @description A demo account (signed up on its own).
+             */
+            demo: boolean;
+            /**
+             * Displayname
+             * @description Given and family name from the profile, when the account gave them.
+             */
+            displayName: string | null;
+            /** Email */
+            email: string;
+            /**
+             * Lastseenat
+             * Format: date-time
+             * @description The latest refresh of any of its sessions.
+             */
+            lastSeenAt: string;
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
         };
         /**
          * OtpPurpose
@@ -9571,6 +9860,19 @@ export interface components {
             text: string;
             usage: components["schemas"]["Usage"];
         };
+        /**
+         * RescheduleMaintenance
+         * @description Members present are changed.
+         */
+        RescheduleMaintenance: {
+            /** Durationminutes */
+            durationMinutes?: number | null;
+            /**
+             * Startsat
+             * @description A time in the past starts the window now.
+             */
+            startsAt?: string | null;
+        };
         /** ResultAnnotation */
         ResultAnnotation: {
             /**
@@ -9758,6 +10060,23 @@ export interface components {
              * @description One per member and per full-project processor of the replayed log, no more.
              */
             wraps: components["schemas"]["Wrap"][];
+        };
+        /** ScheduleMaintenance */
+        ScheduleMaintenance: {
+            /** Durationminutes */
+            durationMinutes: number;
+            /**
+             * Reason
+             * @description For operators (what the maintenance is for); never shown to users.
+             * @default
+             */
+            reason: string;
+            /**
+             * Startsat
+             * Format: date-time
+             * @description A time in the past starts the window now.
+             */
+            startsAt: string;
         };
         /** SealedKey */
         SealedKey: {
@@ -11289,6 +11608,44 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_get_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_list_instance_chain: {
         parameters: {
             query?: {
@@ -11392,6 +11749,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceHealth"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_list_maintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindows"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_schedule_maintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleMaintenance"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMaintenanceWindow"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_reschedule_maintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                window_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleMaintenance"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMaintenanceWindow"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_cancel_maintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                window_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMaintenanceWindow"];
                 };
             };
             /** @description Client error */
@@ -13427,6 +13948,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceInfo"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requests_maintenance_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceStatus"];
                 };
             };
             /** @description Client error */

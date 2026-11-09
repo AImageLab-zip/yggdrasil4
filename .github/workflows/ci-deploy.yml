@@ -7,24 +7,6 @@ on:
   workflow_dispatch:
   workflow_call:
   pull_request:
-    paths:
-      - "apps/**"
-      - "packages/**"
-      - "plugins/**"
-      - "specs/**"
-      - "sdk/**"
-      - "scripts/**"
-      - "deploy/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "patches/**"
-      - "pnpm-workspace.yaml"
-      - ".dockerignore"
-      - "Makefile"
-      - ".github/workflows/ci-deploy.yml"
-  push:
     branches: [main]
     paths:
       - "apps/**"
@@ -74,9 +56,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
+      # Self-hosted runners have the system packages already and no sudo.
+      - run: pnpm --filter @yggdrasil/web exec playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       # The stack's names, for Node as well as the browser.
-      - run: echo "127.0.0.1 app.ygg.localhost ygg-data.localhost www.ygg.localhost" | sudo tee -a /etc/hosts
+      - run: grep -q app.ygg.localhost /etc/hosts || echo "127.0.0.1 app.ygg.localhost ygg-data.localhost www.ygg.localhost" | sudo tee -a /etc/hosts
       # Builds both images, starts the stack, runs the suite and tears everything down.
       - run: deploy/smoke.sh
         env:

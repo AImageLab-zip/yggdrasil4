@@ -3173,6 +3173,11 @@ formats = [
     { name = "numpy" },
     { name = "pydicom" },
 ]
+import = [
+    { name = "nibabel" },
+    { name = "numpy" },
+    { name = "pillow" },
+]
 otel = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -3193,12 +3198,15 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2.13" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "nibabel", marker = "extra == 'formats'", specifier = ">=5.3" },
+    { name = "nibabel", marker = "extra == 'import'", specifier = ">=5.3" },
     { name = "nibabel", marker = "extra == 'volumes'", specifier = ">=5.3" },
     { name = "numpy", marker = "extra == 'formats'", specifier = ">=1.26" },
+    { name = "numpy", marker = "extra == 'import'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'volumes'", specifier = ">=1.26" },
     { name = "opentelemetry-api", specifier = ">=1.27" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.27" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.27" },
+    { name = "pillow", marker = "extra == 'import'", specifier = ">=10" },
     { name = "pyarrow", marker = "extra == 'parquet'", specifier = ">=21" },
     { name = "pydicom", marker = "extra == 'formats'", specifier = ">=3.0" },
     { name = "pydicom", marker = "extra == 'volumes'", specifier = ">=3.0" },
@@ -3206,4 +3214,4 @@ requires-dist = [
     { name = "referencing", specifier = ">=0.36" },
     { name = "websockets", specifier = ">=13" },
 ]
-provides-extras = ["volumes", "otel", "export", "parquet", "formats"]
+provides-extras = ["volumes", "otel", "export", "parquet", "formats", "import"]

@@ -1,0 +1,12 @@
+# The CI runners' limits from this machine's size (ci-limits.sh), before any runner starts.
+[Unit]
+Description=Yggdrasil 4 CI runners' limits from this machine's size
+Before=ygg4-ci@1.service ygg4-ci@2.service ygg4-ci@3.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/ygg4-runners/ci-limits.sh
+
+[Install]
+WantedBy=multi-user.target

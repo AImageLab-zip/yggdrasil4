@@ -20,7 +20,7 @@ VIDEO = {
     "deid": {"profile": "strip-metadata"},
     "layout": "player",
 }
-FRAMES = {
+FRAMES: dict[str, Any] = {
     "id": "instruments",
     "name": "Instruments",
     "type": "ygg.segmentation.labelmap@1",

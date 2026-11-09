@@ -1,0 +1,37 @@
+{
+  "id": "console.maintenance",
+  "steps": [
+    {
+      "anchor": "console-maintenance-open",
+      "body": [
+        {
+          "message": "guide.console.maintenance.open"
+        }
+      ]
+    },
+    {
+      "anchor": "console-maintenance-schedule",
+      "body": [
+        {
+          "message": "guide.console.maintenance.schedule"
+        }
+      ]
+    },
+    {
+      "anchor": "console-maintenance-now",
+      "body": [
+        {
+          "message": "guide.console.maintenance.now"
+        }
+      ]
+    },
+    {
+      "anchor": "console-maintenance-history",
+      "body": [
+        {
+          "message": "guide.console.maintenance.history"
+        }
+      ]
+    }
+  ]
+}
