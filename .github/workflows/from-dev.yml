@@ -1,0 +1,23 @@
+name: from-dev
+
+# main is what runs live: it takes changes only from dev (a required check on main).
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  from-dev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: The pull request comes from dev
+        env:
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD" != dev ]; then
+            echo "::error::Pull requests into main come from dev (this one: $HEAD)."
+            exit 1
+          fi

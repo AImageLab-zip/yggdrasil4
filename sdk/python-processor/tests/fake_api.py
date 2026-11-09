@@ -65,7 +65,7 @@ DESCRIPTOR: dict[str, Any] = {
     "access": "per-job",
 }
 DESCRIPTOR_BYTES = json.dumps(DESCRIPTOR).encode()
-TASKS = [
+TASKS: list[dict[str, Any]] = [
     {
         "id": "mask",
         "name": "Mask",
