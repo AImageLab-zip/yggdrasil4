@@ -19,7 +19,7 @@ A development database from before RustFS (October 2026) lists objects the new, 
 ## Workflow
 
 - One change is one branch and one pull request.
-- A pull request merges (squash) only when CI is green. Never merge a red build.
+- A pull request into `dev` merges (squash) once its light checks pass (sign-off, workflows, secrets, dependencies); run `make check` and the E2E specs it touches first. The whole CI runs on the pull request from `dev` to `main`, which merges only when it is green. Never merge a red build.
 - Keep pull requests focused. A change to a decision in `docs/architecture.md` edits it in the same pull request, with the reason.
 
 ## Developer Certificate of Origin

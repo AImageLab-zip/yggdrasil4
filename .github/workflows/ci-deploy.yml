@@ -7,25 +7,7 @@ on:
   workflow_dispatch:
   workflow_call:
   pull_request:
-    paths:
-      - "apps/**"
-      - "packages/**"
-      - "plugins/**"
-      - "specs/**"
-      - "sdk/**"
-      - "scripts/**"
-      - "deploy/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "patches/**"
-      - "pnpm-workspace.yaml"
-      - ".dockerignore"
-      - "Makefile"
-      - ".github/workflows/ci-deploy.yml"
-  push:
-    branches: [main, dev]
+    branches: [main]
     paths:
       - "apps/**"
       - "packages/**"

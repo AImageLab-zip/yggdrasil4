@@ -3,21 +3,7 @@ name: landing
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "apps/landing/**"
-      - "packages/ui/**"
-      - "docs/brand/**"
-      - "SECURITY.md"
-      - "CITATION.cff"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.base.json"
-      - "biome.json"
-      - ".node-version"
-      - ".github/workflows/ci-landing.yml"
-  push:
-    branches: [main, dev]
+    branches: [main]
     paths:
       - "apps/landing/**"
       - "packages/ui/**"

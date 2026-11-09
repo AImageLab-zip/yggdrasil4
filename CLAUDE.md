@@ -13,7 +13,7 @@ Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, pr
 
 ## Workflow
 
-A change is one branch off `dev`, `make check` (and the E2E specs it touches), and one PR into `dev`, squash-merged once CI is green; `dev` deploys itself to the dev mirror. `main` is what runs live: it changes only by a PR from `dev` (a merge commit), which schedules a maintenance window and deploys at its start. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason.
+A change is one branch off `dev`, `make check` (and the E2E specs it touches), and one PR into `dev`, squash-merged once its light checks pass (sign-off, workflows, secrets, dependencies: the full suites do not run on PRs into `dev`); `dev` deploys itself to the dev mirror. `main` is what runs live: it changes only by a PR from `dev` (a merge commit), on which the whole CI runs (API, SDK, web, landing, E2E, smoke, reproducible images); once merged, it schedules a maintenance window and deploys at its start. A change to a decision in `docs/architecture.md` edits it in the same PR, with the reason.
 
 ## Layout
 

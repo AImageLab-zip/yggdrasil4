@@ -3,25 +3,7 @@ name: sdk
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "sdk/**"
-      - "packages/crypto/**"
-      - "packages/cornerstone/src/labelmapFile.ts"
-      - "packages/cornerstone/src/volumeFile.ts"
-      - "packages/cornerstone/src/geometry.ts"
-      - "packages/cornerstone/scripts/**"
-      - "specs/ygg1/**"
-      - "specs/geometry/**"
-      - "specs/export/**"
-      - "specs/annotation/**"
-      - "specs/common/**"
-      - "specs/types/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/ci-sdk.yml"
-  push:
-    branches: [main, dev]
+    branches: [main]
     paths:
       - "sdk/**"
       - "packages/crypto/**"
