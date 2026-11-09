@@ -325,6 +325,39 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expectSynced(page);
   });
 
+  await test.step("the 3D view shows the scan in grey and the mask as a surface in its colour", async () => {
+    const layouts = page.locator('[data-guide="viewer-layouts"]');
+    const viewer = page.locator('[data-guide="volume-viewer"]');
+    await layouts.getByRole("radio", { name: "Three planes and 3D" }).click();
+    await expect(viewer).toHaveAttribute("data-layout", "mpr-3d");
+    await volumeLoaded(page);
+    const hook = volumeHook(page, seriesId);
+    await expect
+      .poll(() => hook.surfaces(), { message: "the core label's surface" })
+      .toBeGreaterThanOrEqual(1);
+    // Looking from the front through the centre: the anterior marker, in grey.
+    const centre = (await hook.sampleWorld("3d", [0, 0, 0])).rgb;
+    expect(Math.max(...centre) - Math.min(...centre), `rendered ${centre}`).toBeLessThanOrEqual(2);
+    // Without the scan, the painted marker shows in the core's red.
+    const scan = viewer.locator('[data-guide="volume-3d-scan"]');
+    await scan.click();
+    await expect(scan).toHaveAttribute("aria-pressed", "false");
+    await expect
+      .poll(
+        async () => {
+          const [r, g, b] = (await hook.sampleWorld("3d", RIGHT)).rgb;
+          return r - Math.max(g, b);
+        },
+        { message: "the core colour where the marker was painted" },
+      )
+      .toBeGreaterThan(60);
+    await expectNoViolations(page);
+    await scan.click();
+    await layouts.getByRole("radio", { name: "Three planes", exact: true }).click();
+    await expect(viewer).toHaveAttribute("data-layout", "mpr");
+    await volumeLoaded(page);
+  });
+
   let proposal = "";
   await test.step("a processor proposal is shown and taken as the reader's start", async () => {
     // The proposal marks the anterior marker on the same slice, on the series' geometry.
