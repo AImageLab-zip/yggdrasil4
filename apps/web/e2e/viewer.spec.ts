@@ -147,7 +147,12 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-guide="upload-choose-files"]').click();
     await (await chooser).setFiles(paths);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("18 files");
+    // Two plugins scan in turn (DICOM, then the pictures), each first starting its pool of
+    // ingest workers, which the dev server feeds module by module: on a loaded runner that alone
+    // can outlast the default 10 s.
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("18 files", {
+      timeout: 60_000,
+    });
     const cards = page.locator('[data-guide="upload-patient"]');
     await expect(cards).toHaveCount(2);
     for (const [index, card] of (await cards.all()).entries()) {
