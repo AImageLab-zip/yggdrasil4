@@ -96,7 +96,7 @@ jobs:
           fi
       - name: Schedule the maintenance window
         id: schedule
-        if: inputs.announce != false
+        if: github.event_name != 'workflow_dispatch' || inputs.announce
         env:
           MINUTES: ${{ inputs.minutes || '30' }}
           TITLE: ${{ steps.ci.outputs.title }}
@@ -114,7 +114,7 @@ jobs:
           echo "$window" | jq .
           echo "window=$(echo "$window" | jq -r .id)" >>"$GITHUB_OUTPUT"
       - name: Wait for the window
-        if: inputs.announce != false
+        if: github.event_name != 'workflow_dispatch' || inputs.announce
         env:
           WINDOW: ${{ steps.schedule.outputs.window }}
         run: |
