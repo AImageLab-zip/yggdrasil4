@@ -1,0 +1,30 @@
+[project]
+name = "ygg-agent-reader"
+version = "0.1.0"
+description = "An AI agent as an annotator of Yggdrasil 4: it segments named structures by prompting nnInteractive"
+license = "AGPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = [
+    # The tool server this one extends (Apache-2.0, see NOTICE), pinned to the commit it was written against.
+    "nninteractive-agent @ git+https://github.com/MIC-DKFZ/nninteractive-agent@8fe94bda678d0c09c7c8363261e82bd984802984",
+    "numpy",
+    "SimpleITK",
+]
+
+[project.optional-dependencies]
+local = ["nnInteractive>=2.6.0"]  # inference in this process (PyTorch)
+dev = ["pytest>=8"]
+
+[project.scripts]
+ygg-agent-reader = "ygg_agent_reader.cli:main"
+ygg-agent-reader-mcp = "ygg_agent_reader.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
