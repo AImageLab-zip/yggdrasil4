@@ -269,7 +269,7 @@ const compareMessage = defineMessage<{ email: string }>({
 const twoAdminsMessage = defineMessage<{ holding: number }>({
   id: "members.twoAdmins",
   defaultMessage:
-    "The project becomes active when two admins hold its key; {holding, plural, =0 {none does} one {# does} other {# do}} now. Invite a second admin: their app gets the key once they set up keys and an admin's app opens.",
+    "This end-to-end encrypted project becomes active when two admins hold its key; {holding, plural, =0 {none does} one {# does} other {# do}} now. Invite a second admin: their app gets the key once they set up keys and an admin's app opens.",
 });
 
 const removeMessage = defineMessage<{ email: string }>({
@@ -1044,7 +1044,10 @@ function Access({ projectId, member }: { projectId: string; member: Member }) {
   );
 }
 
-/** Explains why a keyed project is not active yet (spec §8: two admins hold the key). */
+/**
+ * Explains why a keyed project is not active yet (spec §8: two admins hold the key). An open
+ * project is active once keyed, its one admin being enough: nothing to explain there.
+ */
 function ActivationNotice({ project, members }: { project: Project; members: Member[] }) {
   if (project.status === "shell") {
     return (
@@ -1053,7 +1056,7 @@ function ActivationNotice({ project, members }: { project: Project; members: Mem
       </p>
     );
   }
-  if (project.status !== "keyed") return null;
+  if (project.status !== "keyed" || project.open) return null;
   const holding = members.filter((m) => m.role === "admin" && m.state === "active").length;
   return (
     <p

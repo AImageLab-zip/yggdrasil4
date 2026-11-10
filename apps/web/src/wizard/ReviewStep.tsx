@@ -85,6 +85,11 @@ const messages = defineMessages({
     defaultMessage:
       "The project becomes active once two admins hold its key. Invite a second admin in the members step.",
   },
+  waitingOpen: {
+    id: "wizard.review.waitingOpen",
+    defaultMessage:
+      "The project becomes active once its key exists: the server keeps a copy, so one admin is enough.",
+  },
   toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
   toProcessors: { id: "wizard.review.toProcessors", defaultMessage: "Go to processors" },
   unchanged: {
@@ -587,7 +592,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
         ) : (
           <div className="flex flex-col items-start gap-2">
             <Notice tone="warn" guide="project-waiting">
-              <FormattedMessage {...messages.waiting} />
+              <FormattedMessage {...(project.open ? messages.waitingOpen : messages.waiting)} />
             </Notice>
             <Link
               to="/projects/$projectId/setup"
