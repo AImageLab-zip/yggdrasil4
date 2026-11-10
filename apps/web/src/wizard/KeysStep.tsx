@@ -31,7 +31,7 @@ const messages = defineMessages({
   unrecoverable: {
     id: "wizard.keys.unrecoverable",
     defaultMessage:
-      "I understand that if every admin of this project loses access to their keys, nobody can recover the data, including the operator and AImageLab. The project needs at least two admins.",
+      "I understand that if every admin of this project loses access to their keys and the project is end-to-end encrypted, nobody can recover the data, including the operator and AImageLab, so it needs at least two admins. If the project is open, the server keeps a copy of its key: the data stays recoverable and one admin is enough.",
   },
   record: { id: "wizard.keys.record", defaultMessage: "Record declarations" },
   keysTitle: { id: "wizard.keys.keysTitle", defaultMessage: "Project key" },

@@ -1,7 +1,8 @@
 /**
  * Why a project is not active yet (spec §8, architecture §4: it becomes active once two admins
- * of its log hold the current epoch's key), as a checklist on the project home: the manifest,
- * a site, the project key and a second admin, each with its state and the step that does it.
+ * of its log hold the current epoch's key, or one in an open project, whose key the server's
+ * escrow keeps), as a checklist on the project home: the manifest, a site, the project key and,
+ * unless the project is open, a second admin, each with its state and the step that does it.
  * The project home shows it while the project is `shell` or `keyed`.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,11 @@ const messages = defineMessages({
     id: "activation.text",
     defaultMessage:
       "Members can upload and annotate once the project is active: when two admins hold its key.",
+  },
+  textOpen: {
+    id: "activation.textOpen",
+    defaultMessage:
+      "Members can upload and annotate once the project is active: when its key exists. The server keeps a copy of the key, so one admin is enough.",
   },
   manifest: { id: "activation.manifest", defaultMessage: "Manifest published" },
   manifestTodo: { id: "activation.manifestTodo", defaultMessage: "Review and publish" },
@@ -95,7 +101,7 @@ export function ActivationChecklist({ project }: { project: Project }) {
         <FormattedMessage {...messages.title} />
       </h2>
       <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.text} />
+        <FormattedMessage {...(project.open ? messages.textOpen : messages.text)} />
       </p>
       <ul className="flex flex-col gap-1.5">
         <Item
@@ -116,17 +122,19 @@ export function ActivationChecklist({ project }: { project: Project }) {
           label={<FormattedMessage {...messages.keys} />}
           link={step("keys", <FormattedMessage {...messages.keysTodo} />)}
         />
-        <Item
-          guide="activation-admin"
-          done={false}
-          label={<FormattedMessage {...messages.admin} />}
-          detail={
-            members.data && project.epoch > 0 ? (
-              <FormattedMessage {...holdingMessage} values={{ holding }} />
-            ) : undefined
-          }
-          link={step("members", <FormattedMessage {...messages.adminTodo} />)}
-        />
+        {!project.open && (
+          <Item
+            guide="activation-admin"
+            done={false}
+            label={<FormattedMessage {...messages.admin} />}
+            detail={
+              members.data && project.epoch > 0 ? (
+                <FormattedMessage {...holdingMessage} values={{ holding }} />
+              ) : undefined
+            }
+            link={step("members", <FormattedMessage {...messages.adminTodo} />)}
+          />
+        )}
       </ul>
     </section>
   );

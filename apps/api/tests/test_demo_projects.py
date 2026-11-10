@@ -21,7 +21,7 @@ from test_research import propose
 from ygg_api import jobs
 from ygg_api.auth.models import AccountTier
 from ygg_api.auth.sessions import get_app_settings
-from ygg_api.projects.models import Project, ProjectStatus
+from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import ChainEntry, EpochWrap, open_epoch_chain
 
@@ -39,16 +39,12 @@ async def visitor(
 async def demo_ring(
     new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> Keyring:
-    """An open, keyed project made active (as a second admin's key would), then a demo."""
+    """An open project, active once its one admin keys it, then a demo."""
     ring = Keyring(await new_project())
     key = await make_open(ring)
     response = await ring.admin.post(f"{ring.url}/epochs", json=await escrowed(ring, key))
     assert response.status_code == 201, response.text
-    async with sessionmaker() as db:
-        await db.execute(
-            update(Project).where(Project.id == ring.setup.id).values(status=ProjectStatus.ACTIVE)
-        )
-        await db.commit()
+    assert (await ring.project())["status"] == "active"
     made = await ring.admin.put(f"{ring.url}/demo", json={"demo": True})
     assert made.status_code == 200, made.text
     assert made.json()["demo"] is True
