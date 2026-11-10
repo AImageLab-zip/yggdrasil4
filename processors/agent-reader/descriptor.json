@@ -1,0 +1,60 @@
+{
+  "id": "it.unimore.aimagelab.agent-reader",
+  "version": "0.1.0",
+  "name": "Agent reader (nnInteractive)",
+  "description": "An AI agent annotates the scan as a reader does: for each label of the bound task it reads the label's name and guideline, finds the structure, prompts nnInteractive (points, boxes, scribbles), checks the 3D result and corrects it, and posts one labelmap proposal. It sends rendered views of the images (slices, projections, 3D renderings of its masks) and the task's label names and guidelines to the agent's model provider: run it only on data that may be sent there. Non-commercial nnInteractive weights (CC BY-NC-SA 4.0).",
+  "homepage": "https://github.com/AImageLab-zip/yggdrasil4/tree/main/processors/agent-reader",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "structures",
+      "type": "ygg.segmentation.labelmap@1",
+      "description": "One labelmap of the task's structures the agent segmented."
+    },
+    {
+      "id": "trace",
+      "type": "ygg.attachment.file@1",
+      "description": "The run's trace (JSON): model, cost, minutes, tool calls, and prompts, views and confidence per structure."
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "sendViews": {
+        "type": "boolean",
+        "title": "Send views to the model provider",
+        "description": "Confirm that rendered views of these images may be sent to the agent's model provider. The run is refused without it.",
+        "default": false
+      },
+      "model": {
+        "type": "string",
+        "title": "Model",
+        "description": "The agent's model, as its command line names it.",
+        "default": "opus"
+      },
+      "effort": { "enum": ["low", "medium", "high"], "title": "Reasoning effort", "default": "medium" },
+      "mode": {
+        "enum": ["parity", "python"],
+        "title": "Tools",
+        "description": "parity: views and prompts only, what a reader has in the viewer. python: also a Python interpreter on the image.",
+        "default": "parity"
+      },
+      "labels": {
+        "type": "array",
+        "items": { "type": "string" },
+        "title": "Labels",
+        "description": "IDs of the task's labels to annotate; empty for all.",
+        "default": []
+      },
+      "guidelines": { "type": "boolean", "title": "Give the labels' guidelines", "default": true },
+      "views3d": { "type": "boolean", "title": "3D renderings", "default": true },
+      "budgetUsd": { "type": "number", "title": "Spending cap per scan (USD)", "minimum": 0.5, "default": 4 },
+      "maxMinutes": { "type": "number", "title": "Time limit per scan (minutes)", "minimum": 1, "default": 45 }
+    },
+    "required": ["sendViews"],
+    "additionalProperties": false
+  },
+  "triggers": ["manual"],
+  "access": "per-job"
+}
