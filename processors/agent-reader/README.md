@@ -16,8 +16,28 @@ It builds on DKFZ's [nninteractive-agent](https://github.com/MIC-DKFZ/nninteract
 | A spending cap over a batch (`--budget`), and a cap per run | cost control without a provider-side limit |
 | `trace.json` per run, with effort per target | cost and effort beside the annotations |
 
-**State:** the file-based runner below works. The platform processor (jobs in, proposals and the
-trace out, the data-egress opt-in) is not written yet.
+## As a processor of a project
+
+`descriptor.json` describes it: series of volumes in; `structures`, a labelmap proposal on the
+bound task (one segment per label the agent segmented); and, where bound, `trace`, the run's trace
+as a JSON attachment on the series. A member starts it by hand (trigger `manual`).
+
+- **Targets are the task's labels**, in the task's order, with each label's name and guideline.
+  The `labels` parameter keeps only the label IDs it lists. The agent is told a structure may be
+  absent and then leaves it out.
+- **Consent to send views.** The run is refused, before anything is decrypted, unless its
+  `sendViews` parameter is confirmed. This check is the processor's own: the platform does not
+  yet enforce it.
+- **One voxel, one label.** Where the agent's masks overlap, the smaller structure keeps the
+  voxel (a tumour inside the liver).
+- **Spending.** `budgetUsd` caps one scan; `YGG_AGENT_BUDGET_USD` caps the machine, over all
+  projects, in `/state/ledger.jsonl`. A job that finds the cap reached fails with that message.
+- **Runs are kept** under `/state/runs/<job>/<series>` (request, transcript, tool log, masks,
+  trace), whether or not `trace` is bound.
+
+`compose.yaml` runs it on a GPU machine beside the processors of yggdrasil4models: keys from
+`ygg-processor keygen`, the provider's API key in a file, and `--claim`, so that it collects its
+registrations itself once a superadmin has put its public keys on the catalog entry.
 
 ## What leaves the machine
 
@@ -45,8 +65,8 @@ counted at its cap. The total can pass `--budget` by nothing: the last run's cap
 
 ```bash
 docker build --build-arg BASE=yggdrasil4models-nninteractive-segmentation:latest -t ygg-agent-reader .
-docker run --rm --gpus device=<GPU UUID> -v <state>:/state -v <data>:/data:ro -v <secrets>:/secrets:ro \
-    ygg-agent-reader run --cases /data/cases.json --out /state/runs/pilot --budget 50 --key-file /secrets/anthropic-key
+docker run --rm --entrypoint ygg-agent-reader --gpus device=<GPU UUID> -v <state>:/state -v <data>:/data:ro \
+    -v <secrets>:/secrets:ro ygg-agent-reader run --cases /data/cases.json --out /state/runs/pilot --budget 50 --key-file /secrets/anthropic-key
 ```
 
 The reference masks of a study must not be mounted: the agent's tools read files it is given paths to.

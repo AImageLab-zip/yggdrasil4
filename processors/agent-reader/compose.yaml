@@ -1,0 +1,26 @@
+# The agent reader as a processor of an installation, on a GPU machine. Next to this file, a .env:
+#   YGG_URL=https://<the installation>      BASE=<image with PyTorch and nnInteractive>
+#   YGG_GPU=<GPU UUID from nvidia-smi -L>   YGG_AGENT_BUDGET_USD=<spending cap of this machine>
+#   RUN_AS=<uid:gid that owns ./secrets and ./state>
+# ./secrets holds processor-keys.json (ygg-processor keygen) and anthropic-key (the API key).
+services:
+  agent-reader:
+    build:
+      context: .
+      args: { BASE: "${BASE:?set BASE in .env}" }
+    image: ygg-agent-reader
+    restart: unless-stopped
+    user: "${RUN_AS:?set RUN_AS in .env}"
+    environment:
+      YGG_PROCESSOR_URL: ${YGG_URL:?set YGG_URL in .env}
+      YGG_PROCESSOR_CLAIM: "1"
+      YGG_PROCESSOR_WORK_DIR: /state/work
+      YGG_AGENT_KEY_FILE: /secrets/anthropic-key
+      YGG_AGENT_BUDGET_USD: ${YGG_AGENT_BUDGET_USD:?set YGG_AGENT_BUDGET_USD in .env}
+    volumes:
+      - ./secrets:/secrets:ro
+      - ./state:/state
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, device_ids: ["${YGG_GPU:?set YGG_GPU in .env}"], capabilities: [gpu] }]

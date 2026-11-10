@@ -88,3 +88,41 @@ def test_transcript_cost_and_tools(tmp_path):
     assert t["cost_usd"] == 1.25 and t["turns"] == 7 and t["tool_calls"] == {"view": 1}
     assert t["tokens"]["cache_read_input_tokens"] == 100
     assert run.read_transcript(tmp_path / "missing.jsonl")["cost_usd"] is None
+
+
+def test_label_volume_keeps_the_smaller_structure(tmp_path):
+    import numpy as np
+
+    from ygg_agent_reader.processor import label_volume, targets_of
+
+    liver = np.zeros((4, 4, 4), bool)
+    liver[:3] = True
+    tumour = np.zeros((4, 4, 4), bool)
+    tumour[1, 1:3, 1:3] = True
+    empty = np.zeros((4, 4, 4), bool)
+    volume, segments = label_volume({"tumour": tumour, "liver": liver, "vein": empty}, ["liver", "tumour", "vein", "absent"], (4, 4, 4))
+    assert segments == {1: "liver", 2: "tumour"}
+    assert (volume == 2).sum() == 4 and (volume == 1).sum() == 48 - 4 and volume[3].sum() == 0
+    # A structure wholly covered by smaller ones gets no segment.
+    volume, segments = label_volume({"a": tumour, "b": tumour.copy()}, ["a", "b"], (4, 4, 4))
+    assert len(segments) == 1
+
+    task = {"id": "seg", "config": {"labels": [{"id": "liver", "name": "Liver", "guideline": "Whole organ."},
+                                               {"id": "tumour", "name": "Tumour"}]}}
+    assert targets_of(task, None)[0] == {"id": "liver", "name": "Liver", "guideline": "Whole organ."}
+    assert [t["id"] for t in targets_of(task, ["tumour"])] == ["tumour"]
+    with pytest.raises(ValueError):
+        targets_of(task, ["spleen"])
+
+
+def test_processor_refuses_without_consent():
+    from ygg_agent_reader.processor import process
+
+    class Job:
+        parameters = {"sendViews": False}
+
+        def targets_as(self, kind):
+            raise AssertionError("nothing may be read before the consent check")
+
+    with pytest.raises(ValueError, match="sendViews"):
+        process(Job())

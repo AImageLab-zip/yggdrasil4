@@ -125,13 +125,13 @@ def read_transcript(path: Path) -> dict:
 def annotate(image: Path, targets: list[dict], out_dir: Path, *, model: str = "opus", effort: str = "medium",
              mode: str = "parity", views3d: bool = True, guidelines: bool = True, description: str = "",
              budget_usd: float | None = None, max_minutes: float = 45, server: str = "local",
-             key_file: Path | None = None) -> dict:  # fmt: skip
+             key_file: Path | None = None, may_be_absent: bool = False) -> dict:  # fmt: skip
     """Run the agent on one image. Returns the trace (also written to out_dir/trace.json)."""
     import SimpleITK as sitk
 
     out_dir.mkdir(parents=True, exist_ok=True)
     ws = out_dir / "ws"
-    prompt = request.build(image, targets, description, guidelines)
+    prompt = request.build(image, targets, description, guidelines, may_be_absent)
     (out_dir / "request.txt").write_text(prompt + "\n")
     plugin_dir = plugin.build(out_dir / "plugin")
 
