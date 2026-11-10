@@ -10,8 +10,10 @@ the wraps go to exactly those recipients. It cannot open any of them.
 In an open project (``escrow``) every epoch also comes with its key sealed to the server's
 escrow key, which the server checks and keeps.
 
-Epoch 1 keys the project (`shell → keyed`). A keyed project becomes `active` once at least two
-admins hold wraps of the current epoch (spec §8): until then no data can be written.
+Epoch 1 keys the project (`shell → keyed`). A keyed project becomes `active` once enough admins
+hold wraps of the current epoch (spec §8): two, so the key survives one admin losing access, or
+one in an open project, whose escrow copy already keeps the key (decided 10 November 2026). Until
+then no data can be written.
 """
 
 import uuid
@@ -35,7 +37,10 @@ from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import SEALED_KEY_BYTES, LogState
 
 MIN_ADMINS = 2
-"""Admins who must hold the current epoch's key before the project accepts data."""
+"""Admins who must hold the current epoch's key before the project accepts data, so that the key
+survives one admin losing access."""
+MIN_ADMINS_OPEN = 1
+"""The same in an open project: the server's escrow copy already keeps the key."""
 MAX_WRAPS = 10_000
 
 SealedKey = Annotated[Base64Bytes, byte_length(SEALED_KEY_BYTES, SEALED_KEY_BYTES)]
@@ -165,7 +170,8 @@ async def rotate(
 async def activate_if_ready(
     db: AsyncSession, project: Project, state: LogState, actor_id: uuid.UUID
 ) -> None:
-    """Move a keyed project to `active` once enough admins of ``state`` hold current wraps."""
+    """Move a keyed project to `active` once enough admins of ``state`` hold current wraps:
+    `MIN_ADMINS`, or `MIN_ADMINS_OPEN` when the log has the ``escrow`` record."""
     if project.status is not ProjectStatus.KEYED:
         return
     admins = [uuid.UUID(user_id) for user_id, m in state.members.items() if m.role == Role.ADMIN]
@@ -178,7 +184,8 @@ async def activate_if_ready(
             KeyWrap.recipient_id.in_(admins),
         )
     )
-    if (holding or 0) >= MIN_ADMINS:
+    required = MIN_ADMINS_OPEN if state.escrow is not None else MIN_ADMINS
+    if (holding or 0) >= required:
         await status.set_status(
             db, project, ProjectStatus.ACTIVE, actor_id=actor_id, instance=False
         )

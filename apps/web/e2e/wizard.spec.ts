@@ -186,9 +186,12 @@ test("a project made open before its key is open for good, and says so", async (
   const read = (await (await page.request.get(`/v1/projects/${project.id}`)).json()) as {
     open: boolean;
     demo: boolean;
+    status: string;
   };
   expect(read.open).toBe(true);
   expect(read.demo).toBe(false);
+  // The server's escrow keeps the key, so its one admin is enough: active once keyed.
+  expect(read.status).toBe("active");
   // An open project may become a demo project (spec §9), applied as it is ticked.
   const demo = /Demo project: anyone with a demo account/;
   await expect(page.getByRole("checkbox", { name: demo })).not.toBeChecked();
