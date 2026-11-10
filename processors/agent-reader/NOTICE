@@ -1,0 +1,10 @@
+ygg-agent-reader builds on nninteractive-agent (https://github.com/MIC-DKFZ/nninteractive-agent),
+Copyright German Cancer Research Center (DKFZ), Division of Medical Image Computing, licensed under
+the Apache License 2.0. It is installed as a dependency, unmodified; this package changes its tool
+set at start-up (ygg_agent_reader/tools.py) and adds to its skill (ygg_agent_reader/plugin.py):
+
+- `commit` requires a confidence from 1 to 5, recorded per object;
+- the `python` tool is off unless the run asks for it; `render3d` can be switched off;
+- the request is built from the task's targets and guidelines.
+
+nnInteractive's weights are licensed CC BY-NC-SA 4.0 (non-commercial).
