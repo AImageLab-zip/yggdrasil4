@@ -48,7 +48,7 @@ import {
   registrationProblems,
   requiredInputs,
 } from "./descriptor.ts";
-import { installationProcessorFor } from "./installation.ts";
+import { installationProcessorFor, offersFor } from "./installation.ts";
 import {
   forgetDescriptor,
   hexOf,
@@ -383,15 +383,13 @@ export function RegisterDialog({
           (d) => entryProblems(d.descriptor, chosenEntry, tasks, modalities).length === 0,
         )
       : undefined;
-  // Else a descriptor the installation's catalog offers that fits the entry: picked in
-  // the wizard on another device, or registered again. Its bytes are hashed like a file's.
+  // Else the one descriptor the installation's catalog offers for the entry (`offersFor`: the
+  // ones that fit, those named like the entry first): picked in the wizard on another device, or
+  // registered again. Its bytes are hashed like a file's. Several left: the admin chooses the file.
   const catalog = useQuery(offeredProcessorsQuery);
-  const catalogOffer =
-    !offered && chosenEntry && catalog.data
-      ? catalog.data.find(
-          (o) => entryProblems(o.parsed.descriptor, chosenEntry, tasks, modalities).length === 0,
-        )
-      : undefined;
+  const offers =
+    !offered && chosenEntry && catalog.data ? offersFor(chosenEntry, manifest, catalog.data) : [];
+  const catalogOffer = offers.length === 1 ? offers[0] : undefined;
   const suggestion: KeptDescriptor | OfferedProcessor | undefined = offered ?? catalogOffer;
   const [fromWizard, setFromWizard] = useState<KeptDescriptor | OfferedProcessor | null>(null);
   const [ownChoice, setOwnChoice] = useState(false);
