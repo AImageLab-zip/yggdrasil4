@@ -3589,7 +3589,7 @@
   "wizard.keys.keysTitle": "Project key",
   "wizard.keys.open": "Not end-to-end encrypted: public data only. The server keeps the project key and gives it to members itself, so the operator can read everything in this project. Data is still de-identified in the browser. This cannot be changed once the key exists.",
   "wizard.keys.record": "Record declarations",
-  "wizard.keys.unrecoverable": "I understand that if every admin of this project loses access to their keys, nobody can recover the data, including the operator and AImageLab. Unless the project is open, it needs at least two admins.",
+  "wizard.keys.unrecoverable": "I understand that if every admin of this project loses access to their keys and the project is end-to-end encrypted, nobody can recover the data, including the operator and AImageLab, so it needs at least two admins. If the project is open, the server keeps a copy of its key: the data stays recoverable and one admin is enough.",
   "wizard.keys.you": "you",
   "wizard.level.asset": "Image",
   "wizard.level.patient": "Patient",

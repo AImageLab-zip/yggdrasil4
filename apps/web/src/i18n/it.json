@@ -3589,7 +3589,7 @@
   "wizard.keys.keysTitle": "Chiave del progetto",
   "wizard.keys.open": "Senza cifratura end-to-end: solo dati pubblici. Il server conserva la chiave del progetto e la consegna da sé ai membri, quindi il gestore può leggere tutto ciò che il progetto contiene. I dati vengono comunque de-identificati nel browser. Non si può cambiare dopo che la chiave esiste.",
   "wizard.keys.record": "Registra le dichiarazioni",
-  "wizard.keys.unrecoverable": "Comprendo che se ogni amministratore di questo progetto perde l’accesso alle proprie chiavi, nessuno può recuperare i dati, compresi il gestore e AImageLab. Se il progetto non è aperto, richiede almeno due amministratori.",
+  "wizard.keys.unrecoverable": "Comprendo che se ogni amministratore di questo progetto perde l’accesso alle proprie chiavi e il progetto è cifrato end-to-end, nessuno può recuperare i dati, compresi il gestore e AImageLab, quindi richiede almeno due amministratori. Se il progetto è aperto, il server conserva una copia della sua chiave: i dati restano recuperabili e basta un amministratore.",
   "wizard.keys.you": "te",
   "wizard.level.asset": "Immagine",
   "wizard.level.patient": "Paziente",
