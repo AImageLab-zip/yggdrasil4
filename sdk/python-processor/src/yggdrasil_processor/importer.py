@@ -90,6 +90,12 @@ TYPES = (LABELMAP, POLYGON, BOX, SINGLE, MULTI, ORDINAL, BOOLEAN, NUMBER, TEXT)
 TABLE_TYPES = (SINGLE, MULTI, ORDINAL, BOOLEAN, NUMBER, TEXT)
 
 _PLACEHOLDER = re.compile(r"\{(patient|study|series)\}")
+# The placeholders a target of each level fills: itself and the levels under it.
+KNOWN_PLACEHOLDERS = {
+    "patient": ("patient", "study", "series"),
+    "study": ("study", "series"),
+    "series": ("series",),
+}
 _MAX_TEXT = 20000
 
 
@@ -161,6 +167,19 @@ class Plan:
                 raise PlanError(f"output {output.id!r} names a file or a table")
             if output.type == LABELMAP and not output.mapping("labels"):
                 raise PlanError(f"output {output.id!r}: labels maps the file's values to label IDs")
+            # A job's target holds itself and what is under it, never what is above: a
+            # series-level job has no patient to name (its inputs are the series alone).
+            known = KNOWN_PLACEHOLDERS[level]
+            templates = [output.file] if "table" not in entry else []
+            if "table" in entry:
+                templates.append(str(entry.get("match", "{patient}")))
+            for template in filter(None, templates):
+                for name in _PLACEHOLDER.findall(template):
+                    if name not in known:
+                        raise PlanError(
+                            f"output {output.id!r}: {{{name}}} has no value at level {level}"
+                            f" (a {level} target knows {', '.join(f'{{{k}}}' for k in known)})"
+                        )
             outputs.append(output)
         if not outputs:
             raise PlanError("the plan has no outputs")
