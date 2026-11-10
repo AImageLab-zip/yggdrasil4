@@ -40,7 +40,8 @@ def _replace(*, deferred: bool) -> None:
             "annotation_sessions",
             [column],
             ["id"],
-            **({"deferrable": True, "initially": "DEFERRED"} if deferred else {}),
+            deferrable=True if deferred else None,
+            initially="DEFERRED" if deferred else None,
         )
 
 
