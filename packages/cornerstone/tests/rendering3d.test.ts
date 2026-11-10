@@ -35,7 +35,8 @@ describe("surfaceOpacity", () => {
     expect(surfaceOpacity(0.5, 0)).toBe(0);
     expect(surfaceOpacity(0.5)).toBe(1);
     expect(surfaceOpacity(0.05)).toBe(MIN_SURFACE);
-    expect(surfaceOpacity(0.5, 1, false)).toBeCloseTo(0.8);
+    expect(surfaceOpacity(0.5, 1, false)).toBe(1);
+    expect(surfaceOpacity(0.3, 1, false)).toBeCloseTo((0.3 * 0.9) / 0.35);
   });
 
   it("reads colours as fractions", () => {

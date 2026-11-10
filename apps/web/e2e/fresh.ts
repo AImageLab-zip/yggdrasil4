@@ -197,7 +197,10 @@ export class FreshProject {
     this.admin = admin;
   }
 
-  /** A keyed project; `open`: made open first (not end-to-end encrypted, YGG1 1.10). */
+  /**
+   * A keyed project; `open`: made open first (not end-to-end encrypted, YGG1 1.10), which its one
+   * admin's key already makes active (the server's escrow keeps the key).
+   */
   static async create(label: string, { open = false } = {}): Promise<FreshProject> {
     const project = await FreshProject.createShell(label);
     await project.key({ open });

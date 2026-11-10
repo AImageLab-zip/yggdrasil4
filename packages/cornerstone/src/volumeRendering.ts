@@ -16,7 +16,14 @@ import vtkMapper from "@kitware/vtk.js/Rendering/Core/Mapper";
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import type { Labelmap, LabelmapLayer, ShownLabelmap } from "@yggdrasil/viewer-shell";
 import { useEffect, useMemo, useRef } from "react";
-import { greyRamp, rgbOf, surfaceOpacity, type ValueWindow } from "./rendering3d.ts";
+import {
+  greyRamp,
+  rgbOf,
+  SCAN_UNIT_DISTANCE,
+  SURFACE_LIGHT,
+  surfaceOpacity,
+  type ValueWindow,
+} from "./rendering3d.ts";
 import type { LabelSurface } from "./surfaces.ts";
 
 /** What `surface.worker.ts` is asked: a copy of a mask's voxels (transferred) and its labels. */
@@ -48,6 +55,7 @@ export function showGrey(rendering: Types.IVolumeViewport, window: ValueWindow):
     setRGBTransferFunction(index: number, fn: unknown): void;
     setScalarOpacity(index: number, fn: unknown): void;
     setUseGradientOpacity(index: number, use: boolean): void;
+    setScalarOpacityUnitDistance(index: number, distance: number): void;
     setShade(shade: boolean): void;
     setAmbient(value: number): void;
     setDiffuse(value: number): void;
@@ -64,19 +72,15 @@ export function showGrey(rendering: Types.IVolumeViewport, window: ValueWindow):
   property.setRGBTransferFunction(0, grey);
   property.setScalarOpacity(0, opacity);
   property.setUseGradientOpacity(0, false);
+  // The ramp's opacity per this many millimetres, not vtk's 1: per millimetre, a few millimetres
+  // of bone or enamel were opaque and hid the masks drawn on them (the owner's review of 10
+  // November 2026); per 25 mm the scan is glass around the masks' colours.
+  property.setScalarOpacityUnitDistance(0, SCAN_UNIT_DISTANCE);
   // Shading gives depth; white light keeps the grey grey.
   property.setShade(true);
   property.setAmbient(0.3);
   property.setDiffuse(0.7);
   property.setSpecular(0.1);
-}
-
-/** Shows or hides the scan of rendering `rendering`, leaving the surfaces. */
-export function showScan(rendering: Types.IVolumeViewport, shown: boolean): void {
-  const actor = rendering.getDefaultActor()?.actor as
-    | { setVisibility?: (visible: boolean) => void; isA?: (name: string) => boolean }
-    | undefined;
-  if (actor?.isA?.("vtkVolume")) actor.setVisibility?.(shown);
 }
 
 interface Built {
@@ -241,11 +245,12 @@ function surfaceActor({ points, normals, triangles }: LabelSurface) {
   mapper.setScalarVisibility(false);
   const actor = vtkActor.newInstance();
   actor.setMapper(mapper);
+  // Bright on every side (the owner's review of 10 November 2026: the masks read too dark).
   const property = actor.getProperty();
-  property.setAmbient(0.25);
-  property.setDiffuse(0.75);
-  property.setSpecular(0.15);
-  property.setSpecularPower(20);
+  property.setAmbient(SURFACE_LIGHT.ambient);
+  property.setDiffuse(SURFACE_LIGHT.diffuse);
+  property.setSpecular(SURFACE_LIGHT.specular);
+  property.setSpecularPower(SURFACE_LIGHT.specularPower);
   return actor;
 }
 

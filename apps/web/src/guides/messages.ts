@@ -100,7 +100,7 @@ const pageTours = defineMessages({
   "guide.project.activation": {
     id: "guide.project.activation",
     defaultMessage:
-      "What the project still needs before it is active, each with the setup step that does it. It goes away once two admins hold the project key.",
+      "What the project still needs before it is active, each with the setup step that does it. It goes away once two admins hold the project key, or once the key exists in an open project.",
   },
   "guide.project.logAlert": {
     id: "guide.project.logAlert",
@@ -144,7 +144,7 @@ const pageTours = defineMessages({
   "guide.members.admins": {
     id: "guide.members.admins",
     defaultMessage:
-      "Keep at least two admins: if every admin loses access, the data cannot be recovered.",
+      "Keep at least two admins in an end-to-end encrypted project: if every admin loses access, the data cannot be recovered.",
   },
   "guide.members.keyChanges": {
     id: "guide.members.keyChanges",
@@ -852,7 +852,8 @@ const pageTours = defineMessages({
   },
   "guide.setup.members.admins": {
     id: "guide.setup.members.admins",
-    defaultMessage: "Invite a second admin: with one, the data is lost if that admin loses access.",
+    defaultMessage:
+      "Invite a second admin: in an end-to-end encrypted project with one, the data is lost if that admin loses access.",
   },
   "guide.setup.members.split": {
     id: "guide.setup.members.split",

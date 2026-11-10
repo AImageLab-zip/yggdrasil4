@@ -140,6 +140,20 @@ async def test_an_end_to_end_project_stays_so(new_project: NewProject) -> None:
     assert (await ring.state()).escrow is None
 
 
+async def test_one_admin_activates_an_open_project(new_project: NewProject) -> None:
+    """The escrow copy keeps an open project's key, so its one admin's key activates it; an
+    end-to-end encrypted project waits for a second admin (spec §8)."""
+    ring = Keyring(await new_project())
+    key = await make_open(ring)
+    response = await ring.admin.post(f"{ring.url}/epochs", json=await escrowed(ring, key))
+    assert response.status_code == 201, response.text
+    assert (await ring.project())["status"] == "active"
+
+    sealed = Keyring(await new_project())
+    await sealed.rotate()
+    assert (await sealed.project())["status"] == "keyed"
+
+
 async def test_the_server_wraps_the_key_to_members_of_an_open_project(
     new_project: NewProject, sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:

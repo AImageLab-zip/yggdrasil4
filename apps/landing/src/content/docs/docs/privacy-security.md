@@ -49,7 +49,7 @@ Only project admins export. An **export worker** the project registered decrypts
 
 ## Open projects are not end-to-end encrypted
 
-A project admin can make a project **open** when it is set up, before its key exists: for public data only. The server then holds the project key and gives it to members itself, so the operator can read everything in that project. It also lets invitees in as soon as they set up keys, without waiting for an admin to open the app: it can admit only people an admin invited, never as admins, and never change a member's keys. Removing a member of an open project does not change its key. Data is still de-identified on your device and encrypted at rest, and the choice is signed into the project's history, where every member's browser sees it; it can never be undone, and a project keyed end-to-end can never be made open. Every open project shows the badge **Server encrypted**: its data is stored encrypted, but the server holds its key. Every other project shows **E2E encrypted**: only members' browsers hold its key.
+A project admin can make a project **open** when it is set up, before its key exists: for public data only. The server then holds the project key and gives it to members itself, so the operator can read everything in that project. It also lets invitees in as soon as they set up keys, without waiting for an admin to open the app: it can admit only people an admin invited, never as admins, and never change a member's keys. Removing a member of an open project does not change its key, and one admin is enough to start it: its key cannot be lost. Data is still de-identified on your device and encrypted at rest, and the choice is signed into the project's history, where every member's browser sees it; it can never be undone, and a project keyed end-to-end can never be made open. Every open project shows the badge **Server encrypted**: its data is stored encrypted, but the server holds its key. Every other project shows **E2E encrypted**: only members' browsers hold its key.
 
 ## What the operator can see
 
@@ -75,7 +75,7 @@ Clinical values, pseudonyms, descriptions, images, annotation content and proces
 - **An approved device gets your keys.** Approve only your own devices, and only when both screens show the same code.
 - **Open projects** are readable by the operator, by design (above).
 - **Export archives are not encrypted.** Until it expires, an archive on the server can be read by whoever holds its link (and its code, when the link has one), by the operator, and by anyone with access to the server's storage.
-- **Lost keys mean lost data.** If every admin of a project loses access to their keys, nobody can recover the data, including the operator. Projects need at least two admins, and members should keep a second trusted device or a passkey.
+- **Lost keys mean lost data.** If every admin of a project loses access to their keys, nobody can recover the data, including the operator. End-to-end encrypted projects need at least two admins, and members should keep a second trusted device or a passkey.
 
 ## Reporting a vulnerability
 
