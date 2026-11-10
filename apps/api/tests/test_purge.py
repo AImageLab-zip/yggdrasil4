@@ -9,17 +9,29 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import CodeReader, NewProject
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_annotations import Lab, lab  # noqa: F401
+from test_data import (
+    _bucket_configured,  # noqa: F401 (a session fixture)
+    data,  # noqa: F401 (a fixture)
+)
 from test_members import Keyring, new_email
 from test_requests_users import submit
 
 from ygg_api import mail
+from ygg_api.annotations.models import (
+    Annotation,
+    AnnotationDeletion,
+    AnnotationRevision,
+    AnnotationSession,
+)
 from ygg_api.audit import AuditEvent
 from ygg_api.instance import purge
 from ygg_api.instance import requests as project_requests
 from ygg_api.instance.models import ProjectRequest
 from ygg_api.projects import notify
+from ygg_api.projects.models import Project
 from ygg_api.storage import Storage
 
 
@@ -48,6 +60,81 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     monkeypatch.setattr(mail, "send", send)
     return outbox
+
+
+async def test_a_project_whose_annotations_name_its_sessions_is_deleted(
+    lab: Lab,  # noqa: F811
+    superadmin: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """Revisions and deletion records name the annotation session they were written in: the
+    project's deletion cascades to both, in an order of Postgres's choosing, and the references
+    are checked once all of it has run (migration 0062; before it, a 500)."""
+    tree = await lab.tree()
+    written = await lab.annotate(lab.annotator.http, "mask", "series", tree.series[0], assets=[])
+    project_id = lab.data.ring.setup.id
+    session_id = uuid.uuid7()
+    now = datetime.now(UTC)
+    async with sessionmaker() as db:
+        # Postgres cascades in the order the foreign keys were made. A migrated database made the
+        # annotations' long before the sessions', so their rows go first and nothing is left to
+        # refuse; one restored from a dump (live was) makes them by name, sessions first. Made
+        # again here, the annotations' cascade runs last, as there.
+        await db.execute(
+            text(
+                "ALTER TABLE annotations DROP CONSTRAINT fk_annotations_project_id_projects;"
+                " ALTER TABLE annotations ADD CONSTRAINT fk_annotations_project_id_projects"
+                " FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE"
+            )
+        )
+        db.add(
+            AnnotationSession(
+                id=session_id,
+                project_id=project_id,
+                user_id=lab.annotator.id,
+                started_at=now,
+                last_seen_at=now,
+            )
+        )
+        await db.flush()
+        annotation_id = uuid.UUID(written["id"])
+        # Revisions are immutable: the session's is the next one, as the revision route adds it.
+        first = await db.get_one(AnnotationRevision, (annotation_id, 1))
+        db.add(
+            AnnotationRevision(
+                annotation_id=annotation_id,
+                revision=2,
+                project_id=first.project_id,
+                task_version=first.task_version,
+                status=first.status,
+                method=first.method,
+                derived_from=[],
+                assets=[],
+                payload=first.payload,
+                epoch=first.epoch,
+                key_mode=first.key_mode,
+                session_id=session_id,
+                reverts_session_id=session_id,
+            )
+        )
+        await db.execute(
+            update(Annotation).where(Annotation.id == annotation_id).values(revision=2)
+        )
+        db.add(
+            AnnotationDeletion(
+                annotation_id=annotation_id,
+                revision=2,
+                user_id=lab.annotator.id,
+                session_id=session_id,
+                deleted_at=now,
+            )
+        )
+        await db.commit()
+
+    await shred(superadmin, project_id, lab.data.ring.setup.body["slug"])
+    async with sessionmaker() as db:
+        assert await db.get(Project, project_id) is None
+        assert await db.get(AnnotationSession, session_id) is None
 
 
 async def test_the_reconciler_removes_a_deleted_projects_leftovers(
