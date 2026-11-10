@@ -13,13 +13,40 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Manifest, ManifestProcessor } from "@yggdrasil/specs";
 import { processorsQuery, register } from "./api.ts";
 import { type OfferedProcessor, offeredProcessorsQuery, sameBytes } from "./catalog.ts";
-import { entryProblems, type ParsedDescriptor, type PublicKeys } from "./descriptor.ts";
+import { entryIdOf, entryProblems, type ParsedDescriptor, type PublicKeys } from "./descriptor.ts";
 import { forgetDescriptor, keptDescriptorsQuery, keptFor } from "./keptDescriptors.ts";
 
 /** A catalog entry run by this installation: its descriptor and the keys it is run with. */
 export interface InstallationProcessor {
   readonly descriptor: ParsedDescriptor;
   readonly keys: PublicKeys;
+}
+
+/**
+ * The catalog entries that fit manifest entry `entry` (its outputs, inputs, trigger and access).
+ * When several do, those whose descriptor gives the entry its ID, as the wizard names an entry
+ * it adds (`entryIdOf`: the descriptor ID's last part, then `-2`, `-3`…): two interactive volume
+ * segmenters both fit an entry `nninteractive-segmentation`, but only nnInteractive is named so.
+ */
+export function offersFor(
+  entry: ManifestProcessor,
+  manifest: Manifest,
+  offered: readonly OfferedProcessor[],
+): OfferedProcessor[] {
+  const tasks = manifest.tasks ?? [];
+  const modalities = manifest.modalities.map((m) => ({ id: m.id, plugin: m.plugin }));
+  const fit = offered.filter(
+    (o) => entryProblems(o.parsed.descriptor, entry, tasks, modalities).length === 0,
+  );
+  const named = fit.filter((o) => namesEntry(o.parsed, entry.id));
+  return named.length > 0 ? named : fit;
+}
+
+function namesEntry(parsed: ParsedDescriptor, id: string): boolean {
+  const base = entryIdOf(parsed.descriptor, []);
+  if (id === base) return true;
+  const suffix = id.startsWith(`${base}-`) ? id.slice(base.length + 1) : "";
+  return /^[0-9]+$/.test(suffix);
 }
 
 /**
@@ -34,12 +61,9 @@ export function installationProcessorFor(
   offered: readonly OfferedProcessor[],
   kept?: ParsedDescriptor,
 ): InstallationProcessor | undefined {
-  const tasks = manifest.tasks ?? [];
-  const modalities = manifest.modalities.map((m) => ({ id: m.id, plugin: m.plugin }));
-  const fits = (d: ParsedDescriptor) =>
-    d.descriptor.access === "per-job" &&
-    entryProblems(d.descriptor, entry, tasks, modalities).length === 0;
-  const run = offered.filter((o) => o.publicKeys !== null && fits(o.parsed));
+  const run = offersFor(entry, manifest, offered).filter(
+    (o) => o.publicKeys !== null && o.parsed.descriptor.access === "per-job",
+  );
   const chosen = kept ? run.filter((o) => sameBytes(o.parsed.sha256, kept.sha256)) : run;
   const only = chosen.length === 1 ? chosen[0] : undefined;
   return only?.publicKeys ? { descriptor: only.parsed, keys: only.publicKeys } : undefined;
