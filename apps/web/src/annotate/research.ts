@@ -2,8 +2,9 @@
  * Research options of a task (manifest 1.38.0, spec §6), as the workspace applies them:
  *
  * - **Randomised AI help** (`randomAssist`): on a seeded share of a task's items its interactive
- *   tools (smart segment) are offered, and withheld on the others; the server hides processors'
- *   annotations of the task on those (`ygg_api.annotations.research`, the same hash).
+ *   tools (smart segment) are offered, and withheld on the others unless the task keeps them
+ *   (`tools` `kept`, `withholdsTools`); the server hides processors' annotations of the task on
+ *   those (`ygg_api.annotations.research`, the same hash).
  * - **Known answers** (`knownAnswers`): an admin's annotation of the task, unless the admin is one
  *   of its assignees, is a known answer (`row.reference`), which annotators never see.
  * - **Self-rated confidence** (`confidenceOf`): a task of its own, an ordinal scale shown with the
@@ -41,6 +42,14 @@ export async function assistOffered(
   for (const byte of digest.subarray(0, 8)) head = (head << 8n) | BigInt(byte);
   return head < (BigInt(options.percent) * SPAN) / 100n;
 }
+
+/**
+ * Whether a randomised task withholds its interactive tools on the items without AI help (the
+ * default); with `tools` `kept` (manifest 1.53.0) only processors' annotations are withheld there,
+ * which the server does.
+ */
+export const withholdsTools = (task: Pick<Task, "randomAssist">): boolean =>
+  task.randomAssist !== undefined && task.randomAssist.tools !== "kept";
 
 /** The tasks of `manifest` whose AI help is randomised. */
 export function randomisedTasks(manifest: Manifest | undefined): Task[] {
