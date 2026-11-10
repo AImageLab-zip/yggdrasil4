@@ -331,7 +331,7 @@ class AnnotationDeletion(Base):
     """The annotation's revision when it was deleted: bringing it back writes the next one."""
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("annotation_sessions.id"), index=True
+        ForeignKey("annotation_sessions.id", deferrable=True, initially="DEFERRED"), index=True
     )
     """The member's annotation session it was deleted in; null outside one."""
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -421,13 +421,13 @@ class AnnotationRevision(Base):
     """For a revision an admin's client wrote while publishing a manifest version that renamed
     or merged IDs its body names (provenance `migratedBy`): that admin."""
     session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("annotation_sessions.id"), index=True
+        ForeignKey("annotation_sessions.id", deferrable=True, initially="DEFERRED"), index=True
     )
     """The member's annotation session it was written in (plaintext, spec §4); null for
     processors' revisions, those written outside annotation mode (drafts kept on the device,
     synced later) and those written before sessions existed."""
     reverts_session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("annotation_sessions.id")
+        ForeignKey("annotation_sessions.id", deferrable=True, initially="DEFERRED")
     )
     """For a revision that puts back the state from before a session its writer deleted ("Delete
     this session"): that session (plaintext, spec §4). Such revisions, and those of discarded
