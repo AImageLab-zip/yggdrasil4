@@ -33,7 +33,11 @@
         "description": "The agent's model, as its command line names it.",
         "default": "opus"
       },
-      "effort": { "enum": ["low", "medium", "high"], "title": "Reasoning effort", "default": "medium" },
+      "effort": {
+        "enum": ["low", "medium", "high"],
+        "title": "Reasoning effort",
+        "default": "medium"
+      },
       "mode": {
         "enum": ["parity", "python"],
         "title": "Tools",
@@ -49,8 +53,18 @@
       },
       "guidelines": { "type": "boolean", "title": "Give the labels' guidelines", "default": true },
       "views3d": { "type": "boolean", "title": "3D renderings", "default": true },
-      "budgetUsd": { "type": "number", "title": "Spending cap per scan (USD)", "minimum": 0.5, "default": 4 },
-      "maxMinutes": { "type": "number", "title": "Time limit per scan (minutes)", "minimum": 1, "default": 45 }
+      "budgetUsd": {
+        "type": "number",
+        "title": "Spending cap per scan (USD)",
+        "minimum": 0.5,
+        "default": 4
+      },
+      "maxMinutes": {
+        "type": "number",
+        "title": "Time limit per scan (minutes)",
+        "minimum": 1,
+        "default": 45
+      }
     },
     "required": ["sendViews"],
     "additionalProperties": false
