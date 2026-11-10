@@ -96,7 +96,7 @@ import {
   windowPresets,
 } from "./stack.ts";
 import { exposeRenderingSurfaces, exposeVolume } from "./testHooks.ts";
-import { showGrey, showScan, useRenderingSurfaces } from "./volumeRendering.ts";
+import { showGrey, useRenderingSurfaces } from "./volumeRendering.ts";
 import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
 import {
   appliedPreset,
@@ -118,11 +118,6 @@ const messages = defineMessages({
   zoomNote: { id: "volumeViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
   planes: { id: "volumeViewer.planes", defaultMessage: "Plane" },
   rendering: { id: "volumeViewer.rendering", defaultMessage: "3D" },
-  scan: { id: "volumeViewer.scan", defaultMessage: "Scan" },
-  scanHelp: {
-    id: "volumeViewer.scanHelp",
-    defaultMessage: "Show the scan in the 3D view; hidden, only the masks show",
-  },
   reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "volumeViewer.previous", defaultMessage: "Previous slice" },
   next: { id: "volumeViewer.next", defaultMessage: "Next slice" },
@@ -570,8 +565,6 @@ function VolumeViews({
   const labelmaps = useLabelmapLayer();
   /** The volume rendering, once it shows the volume; the masks' surfaces go on it. */
   const [renderingView, setRenderingView] = useState<Types.IVolumeViewport | null>(null);
-  /** The scan shows in the rendering; hidden, only the masks' surfaces do. */
-  const [scanShown, setScanShown] = useState(true);
   const labelmapLayer = useRef(labelmaps);
   labelmapLayer.current = labelmaps;
   // A DICOM volume's slices are its images: the acquisition view publishes the one it shows (the
@@ -996,15 +989,11 @@ function VolumeViews({
 
   const ready = status.kind === "ready";
 
-  // The rendering shows the shown masks of the series as surfaces, with or without the scan.
+  // The rendering shows the scan in grey and the shown masks of the series as surfaces (the
+  // owner's review of 10 November 2026: the scan always shows, there is no toggle).
   useRenderingSurfaces(renderingView, target.id, labelmaps, (surfaces) =>
     exposeRenderingSurfaces(target.id, surfaces && (() => surfaces.drawn)),
   );
-  useEffect(() => {
-    if (!renderingView) return;
-    showScan(renderingView, scanShown);
-    renderingView.render();
-  }, [renderingView, scanShown]);
   const controls = ready && active;
 
   // The workspace asks for an image of the open series (the task panel's choice): show its slice.
@@ -1395,18 +1384,6 @@ function VolumeViews({
             <p className="pointer-events-none absolute end-2 top-2 font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]">
               {intl.formatMessage(messages.rendering)}
             </p>
-          )}
-          {ready && (
-            <ToggleButton
-              isSelected={scanShown}
-              onChange={setScanShown}
-              className="absolute start-2 top-2 px-2 text-xs"
-              data-guide="volume-3d-scan"
-            >
-              <span title={intl.formatMessage(messages.scanHelp)}>
-                {intl.formatMessage(messages.scan)}
-              </span>
-            </ToggleButton>
           )}
         </section>
       )}

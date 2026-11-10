@@ -338,10 +338,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     // Looking from the front through the centre: the anterior marker, in grey.
     const centre = (await hook.sampleWorld("3d", [0, 0, 0])).rgb;
     expect(Math.max(...centre) - Math.min(...centre), `rendered ${centre}`).toBeLessThanOrEqual(2);
-    // Without the scan, the painted marker shows in the core's red.
-    const scan = viewer.locator('[data-guide="volume-3d-scan"]');
-    await scan.click();
-    await expect(scan).toHaveAttribute("aria-pressed", "false");
+    // The scan always shows, and the painted marker shows through it in the core's red.
+    await expect(viewer.locator('[data-guide="volume-3d-scan"]')).toHaveCount(0);
     await expect
       .poll(
         async () => {
@@ -352,7 +350,6 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       )
       .toBeGreaterThan(60);
     await expectNoViolations(page);
-    await scan.click();
     await layouts.getByRole("radio", { name: "Three planes", exact: true }).click();
     await expect(viewer).toHaveAttribute("data-layout", "mpr");
     await volumeLoaded(page);
