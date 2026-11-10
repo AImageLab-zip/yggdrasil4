@@ -206,6 +206,11 @@ const assistSentence = defineMessage<{ percent: number; seed: number }>({
   defaultMessage:
     "AI help was offered on a random {percent}% of the items (seed {seed}) and withheld on the others.",
 });
+const assistKeptSentence = defineMessage<{ percent: number; seed: number }>({
+  id: "stats.methods.assistKept",
+  defaultMessage:
+    "Processors' answers were shown on a random {percent}% of the items (seed {seed}) and withheld on the others; the interactive tools were available on every item.",
+});
 const confidenceSentence = defineMessage<{ name: string }>({
   id: "stats.methods.confidence",
   defaultMessage: "Readers rated their confidence in each answer ({name}).",
@@ -307,7 +312,7 @@ export function taskSentences(intl: IntlShape, facts: MethodsFacts, entry: Metho
   }
   if (task.randomAssist) {
     out.push(
-      intl.formatMessage(assistSentence, {
+      intl.formatMessage(task.randomAssist.tools === "kept" ? assistKeptSentence : assistSentence, {
         percent: task.randomAssist.percent,
         seed: task.randomAssist.seed ?? 0,
       }),

@@ -51,7 +51,7 @@ import { isVisitor, type Project } from "../projects/data.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { maskOutline } from "./outline.ts";
 import { logProcess } from "./processLog.ts";
-import { assistOffered, randomisedTasks } from "./research.ts";
+import { assistOffered, randomisedTasks, withholdsTools } from "./research.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import { interactiveTasks, refuseVisitor } from "./visitorTools.ts";
 
@@ -396,7 +396,8 @@ export function useVerifiedProcessors(
 const NONE: readonly Processor[] = [];
 
 /**
- * The randomised tasks whose AI help is withheld on the open item: a series-level task's arm is
+ * The randomised tasks whose interactive tools are withheld on the open item (none of a task that
+ * keeps its tools): a series-level task's arm is
  * the series', an image-level task's the open image's (withheld while none is open), and other
  * levels' tools do not run on a series.
  */
@@ -407,7 +408,7 @@ async function withheldTasks(
   assetId: string | undefined,
 ): Promise<Set<string>> {
   const withheld = new Set<string>();
-  for (const task of randomisedTasks(manifest)) {
+  for (const task of randomisedTasks(manifest).filter(withholdsTools)) {
     const target =
       task.level === "series" ? seriesId : task.level === "asset" ? assetId : undefined;
     if (target === undefined || !(await assistOffered(projectId, task, target))) {

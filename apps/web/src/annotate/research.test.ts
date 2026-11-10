@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { OpenedAnnotation } from "./api.ts";
-import { assistOffered, inReading, slotInReading } from "./research.ts";
+import { assistOffered, inReading, slotInReading, withholdsTools } from "./research.ts";
 
 const PROJECT = "0192f0c4-0000-7000-8000-000000000001";
 const TARGETS = Array.from(
   { length: 8 },
   (_, i) => `0192f0c4-0000-7000-8000-${(i + 1).toString(16).padStart(12, "0")}`,
 );
+
+describe("withholdsTools", () => {
+  it("withholds the tools of a randomised task unless it keeps them", () => {
+    expect(withholdsTools({})).toBe(false);
+    expect(withholdsTools({ randomAssist: { percent: 50 } })).toBe(true);
+    expect(withholdsTools({ randomAssist: { percent: 50, tools: "withheld" } })).toBe(true);
+    expect(withholdsTools({ randomAssist: { percent: 50, tools: "kept" } })).toBe(false);
+  });
+});
 
 describe("assistOffered", () => {
   // The same vectors as apps/api/tests/test_research.py.
