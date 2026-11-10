@@ -1847,6 +1847,10 @@ export interface FormField {
      * Seed of the arms; another seed gives other arms of the same items.
      */
     seed?: number;
+    /**
+     * Since 1.53.0: what the items without AI help lack. `withheld` (the default): the task's interactive tools and processors' annotations of it, as before 1.53.0. `kept`: only processors' annotations; the interactive tools stay on every item, for comparing readings made with and without a processor's proposal when every reading uses the tool.
+     */
+    tools?: "withheld" | "kept";
   };
   /**
    * Since 1.38.0, a research option (gold items): an admin's annotation of this task, unless the admin is one of the task's assignees, is a known answer to its item (the envelope's `reference`), against which statistics measure the readers. Annotators never see known answers, and known answers count as no reader.
@@ -1946,6 +1950,10 @@ export interface Task {
      * Seed of the arms; another seed gives other arms of the same items.
      */
     seed?: number;
+    /**
+     * Since 1.53.0: what the items without AI help lack. `withheld` (the default): the task's interactive tools and processors' annotations of it, as before 1.53.0. `kept`: only processors' annotations; the interactive tools stay on every item, for comparing readings made with and without a processor's proposal when every reading uses the tool.
+     */
+    tools?: "withheld" | "kept";
   };
   /**
    * Since 1.38.0, a research option (gold items): an admin's annotation of this task, unless the admin is one of the task's assignees, is a known answer to its item (the envelope's `reference`), against which statistics measure the readers. Annotators never see known answers, and known answers count as no reader.

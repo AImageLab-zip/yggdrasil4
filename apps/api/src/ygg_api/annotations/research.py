@@ -6,7 +6,8 @@
   target, so the server, clients and anyone holding the manifest compute the same arms (`offered`
   here, `withheld` as SQL). On a withheld item an annotator sees no processor's annotation of the
   task until they have submitted their own (`independence.visible_to`); clients do not offer the
-  task's interactive tools there.
+  task's interactive tools there, unless the task keeps them (`tools` `kept`, since 1.53.0), which
+  changes nothing here.
 - **Known answers** (`knownAnswers`): an admin's annotation of such a task, unless the admin is
   one of the task's assignees, is a known answer (`Annotation.reference`), flagged when it is
   created. It is no reader's and annotators never see it.

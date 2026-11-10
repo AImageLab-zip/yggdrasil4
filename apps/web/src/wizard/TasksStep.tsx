@@ -160,6 +160,10 @@ const messages = defineMessages({
       "Randomise AI help per item: offer smart segment and processors' answers on some items only",
   },
   assistPercent: { id: "wizard.tasks.assistPercent", defaultMessage: "Items with AI help (%)" },
+  assistKeepTools: {
+    id: "wizard.tasks.assistKeepTools",
+    defaultMessage: "Keep smart segment on every item: only processors' answers are withheld",
+  },
   repeat: {
     id: "wizard.tasks.repeat",
     defaultMessage:
@@ -1000,6 +1004,19 @@ function TaskFields({
                   step={1}
                   className="w-32"
                 />
+                <Checkbox
+                  isSelected={task.randomAssist.tools === "kept"}
+                  onChange={(on) =>
+                    update((t) => {
+                      if (!t.randomAssist) return;
+                      if (on) t.randomAssist.tools = "kept";
+                      else delete t.randomAssist.tools;
+                    })
+                  }
+                  data-guide="task-random-assist-tools"
+                >
+                  <FormattedMessage {...messages.assistKeepTools} />
+                </Checkbox>
               </>
             )}
           </div>
