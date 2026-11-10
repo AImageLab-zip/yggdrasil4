@@ -374,6 +374,28 @@ def test_plans_are_checked_and_give_their_descriptor(
         plan(tmp_path, {"id": "x", "type": "ygg.segmentation.labelmap@1", "file": "x"})
     with pytest.raises(PlanError, match="column"):
         plan(tmp_path, {"id": "x", "type": "ygg.value.text@1", "table": "t.csv"})
+
+    # A target fills its own level's placeholder and those under it, never one above: a
+    # series-level job holds the series alone, so {patient} would fail in every job.
+    def at(level: str, output: dict[str, Any]) -> Plan:
+        return Plan.parse(
+            {
+                "root": str(tmp_path),
+                "level": level,
+                "modalities": ["ygg.volume@1"],
+                "outputs": [output],
+            }
+        )
+
+    with pytest.raises(PlanError, match=r"\{patient\} has no value at level series"):
+        at("series", {**LABELMAP, "file": "labels/{patient}.nii.gz"})
+    assert at("series", {**LABELMAP, "file": "labels/{series}.nii.gz"}).level == "series"
+    assert at("patient", {**LABELMAP, "file": "{patient}/{study}/{series}.nii.gz"}).outputs
+    # A table's key column is matched against {patient} unless the plan says otherwise.
+    text = {"id": "x", "type": "ygg.value.text@1", "table": "t.csv", "column": "c"}
+    with pytest.raises(PlanError, match=r"\{patient\} has no value at level study"):
+        at("study", text)
+    assert at("study", {**text, "match": "{study}"}).outputs
     document = {
         "name": "My dataset labels",
         "root": ".",

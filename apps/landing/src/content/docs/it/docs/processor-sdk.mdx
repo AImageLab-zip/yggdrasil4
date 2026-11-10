@@ -180,7 +180,7 @@ Un dataset pubblico distribuisce le sue annotazioni accanto alle immagini: masch
 }
 ```
 
-- `file` indica il file di ogni destinazione sotto `root`: `{patient}` è lo pseudonimo del paziente, `{study}` e `{series}` le descrizioni dello studio e della serie (`ygg upload --name-series` conserva il nome di ogni file come descrizione della sua serie), e `*` corrisponde come in una shell.
+- `file` indica il file di ogni destinazione sotto `root`: `{patient}` è lo pseudonimo del paziente, `{study}` e `{series}` le descrizioni dello studio e della serie (`ygg upload --name-series` conserva il nome di ogni file come descrizione della sua serie), e `*` corrisponde come in una shell. Una destinazione conosce il proprio livello e quelli sotto di esso: un piano `series` può usare solo `{series}`, quindi per nominare i file per paziente si usa `"level": "patient"`.
 - Le **maschere** sono file NIfTI sui voxel della serie, in qualunque ordine degli indici (una maschera salvata con un altro ordine o verso degli assi viene riportata sulla serie), o maschere PNG di immagini. `labels` associa i valori del file agli ID delle etichette del compito.
 - **Poligoni e riquadri** vengono da file GeoJSON (anche l'esportazione di QuPath) o LabelMe, in pixel dell'immagine o pixel del livello 0 di un vetrino. **Classificazioni, numeri e testi** vengono da una tabella CSV, i **referti** da file di testo.
 - L'importatore legge la geometria delle serie e le dimensioni delle immagini dai loro metadati e non scarica nessuna immagine (`@metadata_only`).

@@ -180,7 +180,7 @@ A public dataset ships its annotations beside its images: segmentation masks, po
 }
 ```
 
-- `file` names each target's file under `root`: `{patient}` is the patient's pseudonym, `{study}` and `{series}` the study's and the series' descriptions (`ygg upload --name-series` keeps each file's name as its series' description), and `*` matches as in a shell.
+- `file` names each target's file under `root`: `{patient}` is the patient's pseudonym, `{study}` and `{series}` the study's and the series' descriptions (`ygg upload --name-series` keeps each file's name as its series' description), and `*` matches as in a shell. A target knows its own level and those under it: a `series` plan can name `{series}` only, so name files by patient with `"level": "patient"`.
 - **Masks** are NIfTI files on the series' voxels, in any index order (a mask stored in another axis order or direction is turned onto the series), or PNG masks of pictures. `labels` maps the file's values to the task's label IDs.
 - **Polygons and boxes** come from GeoJSON (QuPath's export among them) or LabelMe files, in pixels of the picture or level-0 pixels of a slide. **Classifications, numbers and text** come from a CSV table, and **reports** from text files.
 - The importer reads the series' geometry and the pictures' sizes from their metadata and downloads no image (`@metadata_only`).
