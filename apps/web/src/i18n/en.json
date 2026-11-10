@@ -3356,8 +3356,6 @@
   "volumeViewer.rendering": "3D",
   "volumeViewer.reset": "Reset the view",
   "volumeViewer.scale": "{mm} mm",
-  "volumeViewer.scan": "Scan",
-  "volumeViewer.scanHelp": "Show the scan in the 3D view; hidden, only the masks show",
   "volumeViewer.sheared": "The axes of this volume are not orthogonal, so it cannot be shown.",
   "volumeViewer.someFailed": "Some slices of this volume could not be loaded.",
   "volumeViewer.streaming": "Loading the other slices…",

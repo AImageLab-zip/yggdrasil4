@@ -3356,8 +3356,6 @@
   "volumeViewer.rendering": "3D",
   "volumeViewer.reset": "Reimposta la vista",
   "volumeViewer.scale": "{mm} mm",
-  "volumeViewer.scan": "Scansione",
-  "volumeViewer.scanHelp": "Mostra la scansione nella vista 3D; nascosta, si vedono solo le maschere",
   "volumeViewer.sheared": "Gli assi di questo volume non sono ortogonali, quindi non può essere mostrato.",
   "volumeViewer.someFailed": "Alcune slice di questo volume non sono state caricate.",
   "volumeViewer.streaming": "Caricamento delle altre slice…",
