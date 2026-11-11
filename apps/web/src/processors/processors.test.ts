@@ -18,7 +18,7 @@ import {
 } from "./descriptor.ts";
 import { keptFor } from "./keptDescriptors.ts";
 import { proposerName } from "./names.tsx";
-import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+import { initialValues, parameterForm, parameterProblems, parseStrings } from "./parameters.ts";
 import { inputText, waitingText } from "./stacking.tsx";
 import { targetParts } from "./targets.ts";
 import { onUploadProcessors, uploadTargets, waitingFor } from "./trigger.ts";
@@ -33,6 +33,11 @@ const CLASSIFIER = new URL(
 );
 const TOTALSEG = new URL(
   "../../../../sdk/python-processor/examples/totalsegmentator/descriptor.json",
+  import.meta.url,
+);
+
+const AGENT_READER = new URL(
+  "../../../../processors/agent-reader/descriptor.json",
   import.meta.url,
 );
 
@@ -227,6 +232,73 @@ describe("parameters", () => {
     expect(nested).toEqual({ kind: "json", required: ["roi"] });
     expect(parameterProblems(nested, {})).toEqual(new Map([["roi", "required"]]));
     expect(parameterForm(undefined)).toEqual({ kind: "form", fields: [] });
+  });
+
+  it("renders the agent reader's schema as a form, its labels a list of strings", async () => {
+    const form = parameterForm((await descriptor(AGENT_READER)).parameters);
+    if (form.kind !== "form") throw new Error("a form");
+    expect(form.fields.find((f) => f.key === "labels")).toEqual({
+      key: "labels",
+      kind: "strings",
+      label: "Labels",
+      description: "IDs of the task's labels to annotate; empty for all.",
+      required: false,
+      default: [],
+    });
+    expect(initialValues(form)).toMatchObject({ labels: [], model: "opus" });
+    expect(parameterProblems(form, { sendViews: true, labels: ["liver", "spleen"] }).size).toBe(0);
+    expect(parameterProblems(form, { sendViews: true, labels: "liver" })).toEqual(
+      new Map([["labels", "type"]]),
+    );
+  });
+
+  it("checks lists of strings: options, counts and repeats; other arrays are edited as JSON", () => {
+    const form = parameterForm({
+      type: "object",
+      properties: {
+        organs: {
+          type: "array",
+          items: { type: "string", enum: ["liver", "spleen", "kidney"] },
+          minItems: 1,
+          maxItems: 2,
+          uniqueItems: true,
+        },
+        tags: { type: "array", items: { type: "string" } },
+      },
+    });
+    if (form.kind !== "form") throw new Error("a form");
+    expect(form.fields[0]).toMatchObject({
+      kind: "strings",
+      itemOptions: ["liver", "spleen", "kidney"],
+      minItems: 1,
+      maxItems: 2,
+      uniqueItems: true,
+    });
+    expect(form.fields[1]).toMatchObject({ kind: "strings" });
+    expect(form.fields[1]?.itemOptions).toBeUndefined();
+    const problems = (organs: unknown) => parameterProblems(form, { organs }).get("organs");
+    expect(problems(["liver"])).toBeUndefined();
+    expect(problems(["lung"])).toBe("option");
+    expect(problems([])).toBe("tooFew");
+    expect(problems(["liver", "spleen", "kidney"])).toBe("tooMany");
+    expect(problems(["liver", "liver"])).toBe("duplicate");
+    expect(problems([1])).toBe("type");
+    expect(parameterProblems(form, { tags: ["a", "a"] }).size).toBe(0);
+
+    for (const property of [
+      { type: "array", items: { type: "string", pattern: "^a" } },
+      { type: "array", items: { type: "string", enum: [1, 2] } },
+      { type: "array", items: { type: "string" }, contains: { const: "a" } },
+      { type: "array", items: { type: "string" }, default: "a" },
+      { type: "array" },
+    ]) {
+      expect(parameterForm({ type: "object", properties: { list: property } }).kind).toBe("json");
+    }
+  });
+
+  it("reads a list typed with commas", () => {
+    expect(parseStrings("")).toEqual([]);
+    expect(parseStrings(" liver, spleen ,, ")).toEqual(["liver", "spleen"]);
   });
 });
 

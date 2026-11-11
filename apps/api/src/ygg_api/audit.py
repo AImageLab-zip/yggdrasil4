@@ -153,6 +153,8 @@ class AuditAction(StrEnum):
     PROCESSOR_CLAIM = "processor.claim"
     """A processor collected its registration's token with a signed claim (the registration is
     the actor), which rotated the token."""
+    PROCESSOR_OFFER = "processor.offer"
+    """An admin chose which of a processor's runs annotators are offered proposals of."""
     JOB_CREATE = "job.create"
     JOB_GRANT = "job.grant"
     JOB_CANCEL = "job.cancel"

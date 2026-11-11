@@ -15,10 +15,10 @@
  * manifest in the setup wizard's Processors step.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Manifest } from "@yggdrasil/specs";
-import { Badge, Button, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
+import { Badge, Button, Dialog, EmptyState, Modal, Select, SelectItem } from "@yggdrasil/ui";
 import { Plus, ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -26,8 +26,12 @@ import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import {
   descriptorCheckQuery,
+  jobIdParametersQuery,
+  offerProposalRun,
   type Processor,
+  type ProcessorProposalRuns,
   processorsQuery,
+  proposalRunsQuery,
   removeProcessor,
   revoke,
   rotateToken,
@@ -38,6 +42,7 @@ import { offeredProcessorsQuery } from "./catalog.ts";
 import { entryProblems, requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
 import { AccessBadge, TriggerBadge } from "./ProcessorBadges.tsx";
+import { changedParameters, parseParameters, shortHash } from "./proposalRuns.ts";
 import {
   entryProblemText,
   RegisterDialog,
@@ -134,6 +139,28 @@ const entryMessage = defineMessage<{ id: string }>({
 const titleMessage = defineMessage<{ action: string; name: string }>({
   id: "processors.panel.actionTitle",
   defaultMessage: "{action}: {name}",
+});
+
+const runMessages = defineMessages({
+  label: { id: "processors.runs.label", defaultMessage: "Proposals offered to readers" },
+  help: {
+    id: "processors.runs.help",
+    defaultMessage:
+      "Readers who annotate are offered this run's proposals only; admins, statistics and exports read every run.",
+  },
+  defaultParameters: {
+    id: "processors.runs.defaultParameters",
+    defaultMessage: "Default parameters",
+  },
+});
+const runMessage = defineMessage<{ parameters: string; proposals: number }>({
+  id: "processors.runs.run",
+  defaultMessage: "{parameters} ({proposals, plural, one {# proposal} other {# proposals}})",
+});
+const firstRunMessage = defineMessage<{ parameters: string; proposals: number }>({
+  id: "processors.runs.firstRun",
+  defaultMessage:
+    "{parameters}, first run ({proposals, plural, one {# proposal} other {# proposals}})",
 });
 
 type Action = { kind: "token" | "revoke" | "remove"; processor: Processor };
@@ -279,6 +306,81 @@ function ActionDialog({
   );
 }
 
+/** The select's key of the untagged run (jobs created without a run tag), whose tag is empty. */
+const UNTAGGED = "untagged";
+const keyOf = (run: string) => run || UNTAGGED;
+
+/**
+ * Which of a processor's runs (the parameters it wrote results with) readers are offered the
+ * proposals of, for admins; nothing for fewer than two runs. Each run is named by its parameters,
+ * opened from its latest job, that differ from the descriptor's defaults.
+ */
+function ProposalRuns({
+  project,
+  runs,
+  schema,
+}: {
+  project: Project;
+  runs: ProcessorProposalRuns;
+  schema: Readonly<Record<string, unknown>> | undefined;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const opened = useQueries({
+    queries: runs.runs.map((run) => ({
+      ...jobIdParametersQuery(project.id, run.job ?? ""),
+      enabled: run.job !== null,
+    })),
+  });
+  const offer = useMutation({
+    mutationFn: (hash: string | null) =>
+      offerProposalRun(queryClient, project.id, runs.entry, hash),
+  });
+  if (runs.runs.length < 2) return null;
+  const current = runs.offered ?? runs.default;
+  const items = runs.runs.map((run, i) => {
+    const text = opened[i]?.data?.text;
+    const parameters = text === undefined ? null : parseParameters(text);
+    const changed = parameters && changedParameters(schema, parameters);
+    const name = !changed
+      ? shortHash(run.run) || "–"
+      : changed.length > 0
+        ? changed.join(" · ")
+        : intl.formatMessage(runMessages.defaultParameters);
+    const values = { parameters: name, proposals: run.proposals };
+    return {
+      id: keyOf(run.run),
+      name: intl.formatMessage(run.run === runs.default ? firstRunMessage : runMessage, values),
+    };
+  });
+  return (
+    <div className="flex basis-full flex-col gap-1" data-guide="processor-proposal-runs">
+      <Select
+        label={intl.formatMessage(runMessages.label)}
+        description={intl.formatMessage(runMessages.help)}
+        items={items}
+        selectedKey={current === null ? null : keyOf(current)}
+        onSelectionChange={(key) => {
+          if (typeof key !== "string") return;
+          const run = key === UNTAGGED ? "" : key;
+          if (run === current) return;
+          // The default run is offered as the default, so it follows a change of the default.
+          offer.mutate(run === runs.default ? null : run);
+        }}
+        isDisabled={offer.isPending}
+        data-guide="processor-proposal-run"
+      >
+        {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
+      </Select>
+      {offer.error && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, offer.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Row({ children, guide }: { children: ReactNode; guide: string }) {
   return (
     <li
@@ -359,17 +461,23 @@ export function ProcessorsPanel({
   // Derived series whose on-upload processors no member's browser has started yet (§39).
   const chainPending = useQuery(chainPendingQuery(project.id));
   const verifiedDescriptors = useVerifiedDescriptors(project.id);
+  const canManage =
+    project.status === "active" && !!project.membership?.permissions.includes("processors.manage");
+  const proposalRuns = useQuery({ ...proposalRunsQuery(project.id), enabled: canManage });
   const [registering, setRegistering] = useState<{ entryId?: string } | null>(null);
   const [action, setAction] = useState<Action | null>(null);
   const [runningAll, setRunningAll] = useState<Runnable | null>(null);
-  const canManage =
-    project.status === "active" && !!project.membership?.permissions.includes("processors.manage");
   const canRun =
     project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
   const entries = manifest?.processors ?? [];
   const list = processors.data ?? [];
   const active = new Set(list.filter((p) => p.status === "active").map((p) => p.processor));
   const awaiting = entries.filter((entry) => !active.has(entry.id));
+  // Each entry's runs show on one registration: the active one, else the latest.
+  const runsShownOn = new Map<string, string>();
+  for (const p of list) {
+    if (p.status === "active" || !active.has(p.processor)) runsShownOn.set(p.processor, p.id);
+  }
 
   return (
     <section className="flex flex-col gap-3" data-guide="processors-panel">
@@ -516,6 +624,17 @@ export function ProcessorsPanel({
                       </p>
                     ))}
                 {isActive && <DescriptorCheck project={project} processor={processor} />}
+                {runsShownOn.get(processor.processor) === processor.id &&
+                  proposalRuns.data
+                    ?.filter((runs) => runs.entry === processor.processor && runs.runs.length >= 2)
+                    .map((runs) => (
+                      <ProposalRuns
+                        key={runs.entry}
+                        project={project}
+                        runs={runs}
+                        schema={descriptor?.parameters}
+                      />
+                    ))}
                 {canManage &&
                   isActive &&
                   processor.access === "full-project" &&

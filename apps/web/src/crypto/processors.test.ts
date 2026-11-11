@@ -180,6 +180,11 @@ describe("registration and grants", () => {
     ).rejects.toMatchObject({ code: "authentication-failed" });
 
     const text = new TextEncoder().encode('{"threshold":250}');
+    // A run tag: the same for the same text, another for other parameters, never the text's hash.
+    const tag = await keys.jobRunTag(log.projectId, text);
+    expect(tag).toMatch(/^[0-9a-f]{64}$/);
+    expect(await keys.jobRunTag(log.projectId, text)).toBe(tag);
+    expect(await keys.jobRunTag(log.projectId, new TextEncoder().encode("{}"))).not.toBe(tag);
     const jobId = uuidv7();
     const parameters = await keys.sealJobParameters(log.projectId, processorId, jobId, text);
     expect(parameters.epoch).toBe(1);

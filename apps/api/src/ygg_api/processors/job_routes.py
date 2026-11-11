@@ -97,6 +97,11 @@ class JobCreateRequest(ApiModel):
     session: Annotated[bool | None, Field(exclude_if=is_none)] = None
     """An interactive session (`api-v1.md` §6): the processor must be interactive and
     the job have parameters, from whose key the session key derives (YGG1 1.5 §4.4)."""
+    run_tag: Annotated[str | None, Field(pattern=r"^[0-9a-f]{64}$", exclude_if=is_none)] = None
+    """The run this job belongs to (contracts 1.54.0): 64 hex characters the client computes
+    from the parameters under a key of the project's members, the same for the processor's jobs
+    with the same parameters. The server only compares it: results of jobs with one tag replace
+    each other, those of other tags stand beside them."""
     statement: SignedStatement
     """The job statement the triggering member signed (YGG1 1.3 §6.3; review finding R1-M3):
     this ID, processor, targets, parameters and grants. The processor verifies it against the
@@ -296,6 +301,7 @@ async def create_job(
     grants = _check_grants(body.grants, needed) if body.grants is not None else {}
     await _check_statement(db, project.id, auth.user.id, body)
     job = Job(
+        run_tag=bytes.fromhex(body.run_tag) if body.run_tag else None,
         id=body.id,
         project_id=project.id,
         processor_id=processor.id,

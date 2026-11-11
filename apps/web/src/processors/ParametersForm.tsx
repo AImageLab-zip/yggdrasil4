@@ -1,8 +1,21 @@
 /** A job's parameters as a form rendered from the descriptor's JSON Schema (`parameters.ts`). */
-import { Checkbox, NumberField, Select, SelectItem, TextArea, TextField } from "@yggdrasil/ui";
+import {
+  Checkbox,
+  CheckboxGroup,
+  NumberField,
+  Select,
+  SelectItem,
+  TextArea,
+  TextField,
+} from "@yggdrasil/ui";
 import { useState } from "react";
 import { defineMessage, defineMessages, type MessageDescriptor, useIntl } from "react-intl";
-import type { ParameterField, ParameterForm, ParameterProblem } from "./parameters.ts";
+import {
+  type ParameterField,
+  type ParameterForm,
+  type ParameterProblem,
+  parseStrings,
+} from "./parameters.ts";
 
 const messages = defineMessages({
   none: { id: "processors.parameters.none", defaultMessage: "This processor takes no parameters." },
@@ -13,6 +26,7 @@ const messages = defineMessages({
   },
   notObject: { id: "processors.parameters.notObject", defaultMessage: "Enter a JSON object." },
   notSet: { id: "processors.parameters.notSet", defaultMessage: "Not set" },
+  commas: { id: "processors.parameters.commas", defaultMessage: "Separate values with commas." },
 });
 
 const problemMessages = defineMessages({
@@ -23,6 +37,9 @@ const problemMessages = defineMessages({
   maximum: { id: "processors.parameters.maximum", defaultMessage: "Too large." },
   length: { id: "processors.parameters.length", defaultMessage: "Wrong length." },
   option: { id: "processors.parameters.option", defaultMessage: "Pick one of the options." },
+  tooFew: { id: "processors.parameters.tooFew", defaultMessage: "Too few values." },
+  tooMany: { id: "processors.parameters.tooMany", defaultMessage: "Too many values." },
+  duplicate: { id: "processors.parameters.duplicate", defaultMessage: "A value is listed twice." },
 }) satisfies Record<ParameterProblem, MessageDescriptor>;
 
 const defaultMessage = defineMessage<{ value: string }>({
@@ -39,6 +56,44 @@ export interface ParametersFormProps {
   showProblems: boolean;
   /** For the JSON editor: whether its text is an object. */
   onJsonValid?: (valid: boolean) => void;
+}
+
+/**
+ * A list of free strings as one text field, its values separated by commas. The field keeps the
+ * text as typed (a trailing comma, spaces) while it still reads as the list; a list set from
+ * outside (another processor's defaults) shows as its values.
+ */
+function StringsField({
+  field,
+  value,
+  onChange,
+  description,
+  errorMessage,
+}: {
+  field: ParameterField;
+  value: readonly string[];
+  onChange: (value: string[]) => void;
+  description: string | undefined;
+  errorMessage: string | undefined;
+}) {
+  const [text, setText] = useState(() => value.join(", "));
+  const typed = parseStrings(text);
+  const current = typed.length === value.length && typed.every((item, i) => item === value[i]);
+  return (
+    <TextField
+      label={field.label}
+      description={description}
+      value={current ? text : value.join(", ")}
+      onChange={(next) => {
+        setText(next);
+        onChange(parseStrings(next));
+      }}
+      isRequired={field.required}
+      isInvalid={!!errorMessage}
+      errorMessage={errorMessage}
+      data-guide={`parameter-${field.key}`}
+    />
+  );
 }
 
 function Field({
@@ -121,6 +176,44 @@ function Field({
         >
           {(item) => <SelectItem id={item.id}>{item.name}</SelectItem>}
         </Select>
+      );
+    }
+    case "strings": {
+      const list = Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string")
+        : [];
+      const options = field.itemOptions;
+      if (!options) {
+        return (
+          <StringsField
+            field={field}
+            value={list}
+            onChange={onChange}
+            description={[description, intl.formatMessage(messages.commas)]
+              .filter(Boolean)
+              .join(" · ")}
+            errorMessage={errorMessage}
+          />
+        );
+      }
+      return (
+        <CheckboxGroup
+          label={field.label}
+          description={description}
+          value={list}
+          // In the schema's order, whatever the order of the ticks.
+          onChange={(next) => onChange(options.filter((option) => next.includes(option)))}
+          isRequired={field.required}
+          isInvalid={!!problem}
+          errorMessage={errorMessage}
+          data-guide={guide}
+        >
+          {options.map((option) => (
+            <Checkbox key={option} value={option}>
+              {option}
+            </Checkbox>
+          ))}
+        </CheckboxGroup>
       );
     }
   }

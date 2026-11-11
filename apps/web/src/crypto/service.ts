@@ -67,6 +67,7 @@ import {
   openSmallObject,
   openUnderDeviceKey,
   type ProcessorAccess,
+  parametersHash,
   projectSafetyCode,
   publicKeyOf,
   type RecordBody,
@@ -817,6 +818,8 @@ function processorOf(state: LogState, processorId: string, access?: ProcessorAcc
 
 /** The manifest entry ID of export workers (specs/export/api-v1.md). */
 const EXPORT_ENTRY = "export";
+/** The fixed object ID whose derived key tags runs (`jobRunTag`); no object has it. */
+const RUN_TAG_OBJECT = "00000000-0000-7000-8000-000000000001";
 
 /** An active processor that runs jobs: never an export worker, whose grants are export-bound. */
 function jobProcessorOf(state: LogState, processorId: string, access?: ProcessorAccess) {
@@ -2675,6 +2678,27 @@ export function createKeyService() {
         plaintext,
         (ref) => objectKey(projectId, project, ref),
       );
+    },
+
+    /**
+     * The run tag of a job (contracts 1.54.0): an HMAC of ``plaintext`` (the processor's
+     * manifest ID and the parameters' canonical JSON) under a key derived from the current
+     * epoch's secret for a fixed object ID. The same for every member and every job with the
+     * same parameters, so the server can tell which jobs are one run without reading the
+     * parameters; a key rotation starts new tags.
+     */
+    async jobRunTag(projectId: string, plaintext: Uint8Array): Promise<string> {
+      const project = requireProject(projectId);
+      const key = await objectKey(projectId, project, {
+        id: RUN_TAG_OBJECT,
+        epoch: sealingEpoch(project),
+        keyMode: "derived",
+      });
+      try {
+        return parametersHash(key, plaintext);
+      } finally {
+        key.fill(0);
+      }
     },
 
     /**
