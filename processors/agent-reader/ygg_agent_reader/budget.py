@@ -17,7 +17,11 @@ class Ledger:
     def spent(self) -> float:
         if not self.path.exists():
             return 0.0
-        return sum(float(json.loads(line)["usd"]) for line in self.path.read_text().splitlines() if line.strip())
+        return sum(
+            float(json.loads(line)["usd"])
+            for line in self.path.read_text().splitlines()
+            if line.strip()
+        )
 
     def left(self) -> float:
         return max(self.cap - self.spent(), 0.0)
@@ -31,4 +35,6 @@ class Ledger:
     def add(self, run: str, usd: float, estimated: bool = False) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a") as f:
-            f.write(json.dumps({"run": run, "usd": round(float(usd), 4), "estimated": estimated}) + "\n")
+            f.write(
+                json.dumps({"run": run, "usd": round(float(usd), 4), "estimated": estimated}) + "\n"
+            )

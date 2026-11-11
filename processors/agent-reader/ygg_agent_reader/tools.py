@@ -17,7 +17,8 @@ CONFIDENCE = {
     "type": "integer",
     "minimum": 1,
     "maximum": 5,
-    "description": "how sure you are that this mask is the requested structure and is delineated correctly: "
+    "description": "how sure you are that this mask is the requested structure and is "
+    "delineated correctly: "
     "1 very unsure, 2 unsure, 3 moderately sure, 4 sure, 5 very sure",
 }
 
@@ -25,9 +26,16 @@ CONFIDENCE = {
 def _commit(ws: AgentWorkspace, a: dict) -> Result:
     confidence = a.get("confidence")
     if isinstance(confidence, bool) or not isinstance(confidence, int) or not 1 <= confidence <= 5:
-        raise AgentError("commit needs `confidence`, an integer from 1 (very unsure) to 5 (very sure)")
+        raise AgentError(
+            "commit needs `confidence`, an integer from 1 (very unsure) to 5 (very sure)"
+        )
     name = ws.current.name if ws.current is not None else None
-    result = ws.commit(a.get("notes", ""), a.get("keep_largest", False), a.get("min_component_size", 0), a.get("overlap"))
+    result = ws.commit(
+        a.get("notes", ""),
+        a.get("keep_largest", False),
+        a.get("min_component_size", 0),
+        a.get("overlap"),
+    )
     # Written only after a commit that succeeded; a re-commit of the same object adds a line, and
     # the last line of an object is its rating.
     ws.workdir.mkdir(parents=True, exist_ok=True)
@@ -37,13 +45,15 @@ def _commit(ws: AgentWorkspace, a: dict) -> Result:
 
 
 def install(views3d: bool = True) -> None:
-    """Change the base registry: `commit` asks for a confidence; `render3d` goes when views3d is off.
+    """Change the base registry: `commit` asks for a confidence; `render3d` goes when views3d is
+    off.
     The `python` tool is the base package's own switch (its --python off)."""
     commit = base.TOOLS_BY_NAME["commit"]
     if "confidence" not in commit.properties:
         changed = dataclasses.replace(
             commit,
-            description=commit.description + " `confidence` is required: your honest rating of this object, used "
+            description=commit.description
+            + " `confidence` is required: your honest rating of this object, used "
             "to decide which masks a person reviews.",
             properties={**commit.properties, "confidence": CONFIDENCE},
             required=[*commit.required, "confidence"],
