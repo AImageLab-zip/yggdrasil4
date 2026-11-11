@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
-from sqlalchemy import Exists, Select, exists, func, select, update
+from sqlalchemy import Exists, Select, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -422,10 +422,12 @@ async def check_reader_free(
     consensus: ConsensusRule | None = None,
     frame: int | None = None,
     reading: int = FIRST_READING,
+    run: bytes = b"",
 ) -> None:
     """One live annotation per task, target, reader and reading, except for shapes
     (`tasks.several`); and one live consensus per task and target, which belongs to no reader. A
-    video's masks: one per frame of each."""
+    video's masks: one per frame of each. A processor has one per run (``run``, its job's run
+    tag), and none beside an answer of its own that the task took as it is."""
     if tasks.several(type_):
         return
     query = select(func.count()).where(
@@ -446,7 +448,10 @@ async def check_reader_free(
             Annotation.author_user_id == author.user_id, Annotation.reading == reading
         )
     else:
-        query = query.where(Annotation.author_processor == author.processor)
+        query = query.where(
+            Annotation.author_processor == author.processor,
+            or_(Annotation.run == run, Annotation.status == AnnotationStatus.SUBMITTED),
+        )
     if await db.scalar(query):
         raise ProblemError(
             409, "annotation-exists", "This reader already has an annotation of this task here."
@@ -575,10 +580,11 @@ async def insert(
     reference: bool = False,
     reading: int = FIRST_READING,
     frame: int | None = None,
+    run: bytes = b"",
 ) -> tuple[Annotation, tasks.Json]:
     """Check and add a new annotation with its first revision (flushed, not committed); with
     ``consensus``, a consensus of the readers' annotations ``content`` derives it from; with
-    ``frame``, a mask of that video frame.
+    ``frame``, a mask of that video frame; with ``run``, a processor's result of that run.
 
     Returns the row and its task. The caller has checked that the ID is new.
     """
@@ -590,7 +596,7 @@ async def insert(
     await check_derived_from(db, scope, content.derived_from)
     if consensus is not None:
         await check_consensus_inputs(db, scope, task["id"], target, content.derived_from, frame)
-    await check_reader_free(db, task["id"], type_, target, author, consensus, frame, reading)
+    await check_reader_free(db, task["id"], type_, target, author, consensus, frame, reading, run)
     row = Annotation(
         id=annotation_id,
         project_id=scope.project.id,
@@ -605,6 +611,7 @@ async def insert(
         type=type_,
         author_user_id=author.user_id,
         author_processor=author.processor,
+        run=run,
         status=content.status,
         revision=1,
         consensus=consensus,
@@ -638,6 +645,7 @@ async def insert_processor_result(
     derived_from: list[uuid.UUID] | None = None,
     site: uuid.UUID | None = None,
     frame: int | None = None,
+    run: bytes = b"",
 ) -> Annotation:
     """A processor's output (``processors.outputs`` calls it): a `proposal`, or `submitted` when
     the task takes its processors' outputs as they are (`autoAccept`). The payload's key is
@@ -673,6 +681,7 @@ async def insert_processor_result(
         author=author,
         content=content,
         frame=frame,
+        run=run,
     )
     return row
 

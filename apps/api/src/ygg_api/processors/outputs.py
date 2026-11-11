@@ -15,10 +15,12 @@ annotation results. Every route takes the job's lease, like the rest of the proc
   the server sets the provenance (the processor's manifest ID and descriptor version, the job,
   the method and the parameters hash), revision 1 and the status (`proposal`, or `submitted`
   when the task takes its processors' outputs as they are). A result references only assets
-  this job requested for its target, complete. A later run (another job, or the same job under
-  a new lease) supersedes the processor's proposals of that task on that target, which are
-  tombstoned, while a `submitted` result stays and blocks a second result of a one-per-reader
-  task (`annotation-exists`).
+  this job requested for its target, complete. A later job of the same run (the same run tag,
+  `Job.run_tag`; or the same job under a new lease) supersedes the processor's proposals of
+  that task on that target, which are tombstoned; a job of another run writes its proposal
+  beside them (``annotations.independence`` offers annotators those of one run only).
+  A `submitted` result stays and blocks a second result of a one-per-reader task
+  (`annotation-exists`).
 
 Everything is sealed to the current epoch (`epoch-mismatch` otherwise), recorded among the job's
 outputs and audited.
@@ -826,8 +828,10 @@ async def _supersede(
     task_id: str,
     target: JobTarget,
 ) -> None:
-    """Tombstone the processor's proposals of ``task_id`` on ``target`` that an earlier
-    job, or this job under an earlier lease, wrote."""
+    """Tombstone the processor's proposals of ``task_id`` on ``target`` that an earlier job of
+    the same run (`Job.run_tag`), or this job under an earlier lease, wrote. A job of another
+    run (other parameters: another model of an agent, another threshold) writes its proposal
+    beside them."""
     candidates = list(
         await db.scalars(
             select(Annotation.id).where(
@@ -838,6 +842,7 @@ async def _supersede(
                 Annotation.target_id == target.id,
                 Annotation.deleted_at.is_(None),
                 Annotation.status == AnnotationStatus.PROPOSAL,
+                Annotation.run == (job.run_tag or b""),
             )
         )
     )
@@ -943,6 +948,7 @@ async def post_results(
                 processor_version=str(processor.descriptor["version"]),
                 job_id=job.id,
                 parameters_hash=bytes.fromhex(item.parameters_hash),
+                run=job.run_tag or b"",
                 method=Method.SEMI_AUTOMATIC
                 if item.method == "semi-automatic"
                 else Method.AUTOMATIC,

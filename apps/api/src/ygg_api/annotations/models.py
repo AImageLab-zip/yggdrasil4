@@ -72,7 +72,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from ygg_api.data.models import KeyMode, ScopedRow
-from ygg_api.db import Base, IdMixin, enum_column, one_of
+from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
 
 SINGLE_PREDICATE = "type NOT LIKE 'ygg.geometry.%'"
 FIRST_READING = 1
@@ -218,6 +218,7 @@ class Annotation(ScopedRow, Base):
             "target_id",
             "author_processor",
             "frame",
+            "run",
             postgresql_nulls_not_distinct=True,
             unique=True,
             postgresql_where=text(
@@ -254,6 +255,10 @@ class Annotation(ScopedRow, Base):
     author_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     author_processor: Mapped[str | None] = mapped_column(String(64))
     """The processor's ID in the manifest, for processor outputs."""
+    run: Mapped[bytes] = mapped_column(LargeBinary, default=b"", server_default=text("''::bytea"))
+    """For processor outputs, the run tag of the job that wrote them (`Job.run_tag`; empty for a
+    job without one, and for members' annotations): a processor has one live annotation of a
+    task on a target per run tag, so runs with other parameters stand beside each other."""
     status: Mapped[AnnotationStatus] = mapped_column(enum_column(AnnotationStatus))
     revision: Mapped[int]
     """The newest revision."""
@@ -362,6 +367,25 @@ class AnnotationLogBatch(IdMixin, Base):
     """The epoch of the batch's key."""
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProposalOffer(TimestampMixin, Base):
+    """Which of a processor's runs annotators are offered proposals of, when an admin chose one.
+
+    A processor run with several sets of parameters leaves a proposal of each on a target.
+    Annotators are offered those of one run: this row's, or without a row the run of the
+    processor's first result in the project (`annotations.independence`)."""
+
+    __tablename__ = "proposal_offers"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    entry_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    """The processor entry of the manifest."""
+    run: Mapped[bytes] = mapped_column(LargeBinary)
+    """The run tag (`Annotation.run`); empty for the results of jobs without one."""
+    set_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
 
 
 class AnnotationRevision(Base):

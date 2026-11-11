@@ -265,9 +265,17 @@ async def put(slot: dict[str, Any], content: bytes) -> None:
             assert response.status_code == 200, response.text
 
 
-async def claimed(bench: Bench, proc: Proc, series: str, inputs: list[str]) -> Run:  # noqa: F811
-    """A job on ``series`` (reading ``inputs``), claimed and running."""
-    await bench.queued(proc, [series], inputs)
+async def claimed(
+    bench: Bench,  # noqa: F811
+    proc: Proc,
+    series: str,
+    inputs: list[str],
+    run_tag: str | None = None,
+) -> Run:
+    """A job on ``series`` (reading ``inputs``), claimed and running; of run ``run_tag``."""
+    body = bench.job(proc, [series], inputs)
+    created = await bench.create({**body, "runTag": run_tag} if run_tag else body)
+    assert created.status_code == 201, created.text
     lease = await proc.claim()
     assert lease is not None
     context = (await proc.get("/context")).json()
@@ -713,6 +721,64 @@ async def test_reruns_supersede_proposals(bench: Bench) -> None:  # noqa: F811
     assert (await retry.results(again)).status_code == 200
     live = (await bench.admin.get(f"{bench.url}/annotations", params={"targetId": series})).json()
     assert [item["id"] for item in live["items"]] == [again["id"]]
+
+
+async def test_jobs_of_other_runs_keep_their_proposals(bench: Bench) -> None:  # noqa: F811
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    target = series_target(series)
+    haiku = hashlib.sha256(b"haiku").hexdigest()
+    sonnet = hashlib.sha256(b"sonnet").hexdigest()
+
+    async def run_once(run_tag: str | None) -> str:
+        run = await claimed(bench, proc, series, [series, *assets], run_tag)
+        asset_id = await run.upload(target)
+        result = run.result(target, [asset_id])
+        posted = await run.results(result)
+        assert posted.status_code == 200, posted.text
+        await run.finish()
+        return str(result["id"])
+
+    async def live() -> set[str]:
+        listed = await bench.admin.get(f"{bench.url}/annotations", params={"targetId": series})
+        return {item["id"] for item in listed.json()["items"]}
+
+    first = await run_once(None)
+    # A job of another run: its proposal stands beside the first one.
+    second = await run_once(haiku)
+    assert await live() == {first, second}
+    # A later job replaces the proposal of its own run only (a job without a tag: the empty run).
+    third = await run_once(None)
+    assert await live() == {second, third}
+    fourth = await run_once(haiku)
+    assert await live() == {third, fourth}
+    await run_once(sonnet)
+
+    # The runs as the project's admins see them, and the choice of the one annotators get.
+    runs_url = f"{bench.url}/proposal-runs"
+    listed = (await bench.admin.get(runs_url)).json()["processors"]
+    (entry,) = [item for item in listed if item["runs"]]
+    assert (entry["offered"], entry["default"]) == (None, "")
+    assert [(run["run"], run["proposals"]) for run in entry["runs"]] == [
+        ("", 1),
+        (haiku, 1),
+        (sonnet, 1),
+    ]
+    assert all(run["job"] for run in entry["runs"])
+    chosen = await bench.admin.put(f"{runs_url}/{entry['entry']}", json={"run": haiku})
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["offered"] == haiku
+    assert "processor.offer" in await bench.actions()
+    unknown = await bench.admin.put(
+        f"{runs_url}/{entry['entry']}", json={"run": hashlib.sha256(b"x").hexdigest()}
+    )
+    assert (unknown.status_code, problem_type(unknown)) == (422, "unknown-run")
+    missing = await bench.admin.put(f"{runs_url}/no-such-entry", json={"run": None})
+    assert (missing.status_code, problem_type(missing)) == (404, "not-found")
+    back = await bench.admin.put(f"{runs_url}/{entry['entry']}", json={"run": None})
+    assert back.json()["offered"] is None
+    forbidden = await bench.lab.annotator.http.get(runs_url)
+    assert forbidden.status_code == 403
 
 
 async def test_auto_accept(bench: Bench) -> None:  # noqa: F811

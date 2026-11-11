@@ -235,6 +235,11 @@ class Job(IdMixin, TimestampMixin, Base):
     trigger_target_id: Mapped[uuid.UUID | None]
     """An on-upload job's one target, unique per processor (architecture §39)."""
 
+    run_tag: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The run tag the triggering client gave (contracts 1.54.0): the same for jobs of one
+    processor with the same parameters, opaque to the server (an HMAC under a key of the
+    project's members). The job's results carry it (`Annotation.run`)."""
+
     @property
     def statement_hash(self) -> bytes | None:
         """`H(statement)`, which the processor's version 2 output signatures bind (§6.2)."""

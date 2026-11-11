@@ -25,6 +25,7 @@ import { isVisitor, projectKeysQuery, projectQuery } from "../projects/data.ts";
 import { onLatestLog, signed } from "../projects/members.ts";
 import { verifiedManifest } from "../projects/published.ts";
 import {
+  canonicalJson,
   checkServedDescriptor,
   type DescriptorCheck,
   type ModalityRef,
@@ -207,6 +208,50 @@ export const jobParametersQuery = (projectId: string, job: JobDetail) =>
     },
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/** The parameters of `jobId`, opened as `jobParametersQuery` does, after reading the job. */
+export const jobIdParametersQuery = (projectId: string, jobId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "jobs", jobId, "parameters-of"],
+    queryFn: async ({ client }): Promise<JobParameters> => {
+      const job = await client.fetchQuery(jobQuery(projectId, jobId));
+      return client.fetchQuery(jobParametersQuery(projectId, job));
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** A run of a processor: its jobs with one run tag (`runTag`: the same parameters). */
+export type ProposalRun = Schemas["ProposalRun"];
+
+/** A manifest entry's runs, and which of them readers who annotate are offered. */
+export type ProcessorProposalRuns = Schemas["ProcessorRuns"];
+
+/** Each manifest entry's runs (admins: `processors.manage`). */
+export const proposalRunsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "proposal-runs"],
+    queryFn: async (): Promise<ProcessorProposalRuns[]> =>
+      unwrap(await api.GET("/v1/projects/{project_id}/proposal-runs", { params: path(projectId) }))
+        .processors,
+    staleTime: 30_000,
+  });
+
+/** Offers readers the proposals of the run tagged `run` (null: the default run). */
+export async function offerProposalRun(
+  queryClient: QueryClient,
+  projectId: string,
+  entry: string,
+  run: string | null,
+): Promise<ProcessorProposalRuns> {
+  const updated = unwrap(
+    await api.PUT("/v1/projects/{project_id}/proposal-runs/{entry}", {
+      params: { path: { project_id: projectId, entry } },
+      body: { run },
+    }),
+  );
+  await queryClient.invalidateQueries({ queryKey: proposalRunsQuery(projectId).queryKey });
+  return updated;
+}
 
 /**
  * Whether a job's statement verifies (YGG1 1.3 §6.3; review finding R2-I1): signed by a member of
@@ -620,6 +665,15 @@ export async function createJob(
     // cannot attach them to another job (review finding G2-L3).
     const jobId = uuidv7();
     const sealed = await worker.sealJobParameters(projectId, processor.id, jobId, text);
+    // The run the job belongs to: the same tag for this processor entry's jobs with the same
+    // parameters, which the server compares without reading them (contracts 1.54.0). A session
+    // writes no proposals of a run.
+    const runTag = session
+      ? undefined
+      : await worker.jobRunTag(
+          projectId,
+          new TextEncoder().encode(canonicalJson([processor.processor, parameters])),
+        );
     sealedRef = { id: sealed.id, epoch: sealed.epoch };
     // The member's statement of the job (YGG1 1.3 §6.3): the processor refuses a job no member
     // signed as its lease states it (review finding R1-M3).
@@ -649,6 +703,7 @@ export async function createJob(
             signature: toBase64(statement.signature),
           },
           ...(session && { session: true }),
+          ...(runTag && { runTag }),
           // One on-upload job per processor and target, kept by the server (§39).
           ...(trigger && { trigger }),
         },
