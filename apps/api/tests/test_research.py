@@ -16,7 +16,7 @@ from test_multi_annotator import ids, publish_v3, tasks_v3
 from test_projects import problem_type
 
 from ygg_api.annotations import research
-from ygg_api.annotations.models import Method
+from ygg_api.annotations.models import Method, ProposalOffer
 from ygg_api.annotations.service import Payload, Target, insert_processor_result
 from ygg_api.data.models import KeyMode
 from ygg_api.projects.models import Project
@@ -50,8 +50,9 @@ async def propose(
     sessionmaker: async_sessionmaker[AsyncSession],
     series: str,
     version: int = 3,
+    run: bytes = b"",
 ) -> str:
-    """A processor's proposal of `finding` on ``series``."""
+    """A processor's proposal of `finding` on ``series``, of the run ``run``."""
     annotation_id = uuid.uuid7()
     async with sessionmaker() as db:
         project = await db.get_one(Project, lab.data.ring.setup.id)
@@ -63,6 +64,7 @@ async def propose(
             processor_version="1.2.0",
             job_id=uuid.uuid7(),
             parameters_hash=hashlib.sha256(b"").digest(),
+            run=run,
             method=Method.AUTOMATIC,
             task_ref=f"finding@{version}",
             type_="ygg.classification.single@1",
@@ -116,6 +118,50 @@ async def test_withheld_ai_help_hides_proposals_until_one_submits(
     assert submitted.status_code == 200, submitted.text
     after = await lab.annotator.http.get(f"{lab.url}/annotations", params=listed(arms[False]))
     assert ids(after) == {mine["id"], proposals[False]}
+
+
+HAIKU = hashlib.sha256(b"haiku").digest()
+
+
+async def test_annotators_are_offered_the_proposals_of_one_run(
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    await publish_v3(lab, readers=2, independent=False)
+    series = (await lab.tree()).series[0]
+    other = (await lab.tree()).series[0]
+    opus = await propose(lab, sessionmaker, series, run=b"")
+    haiku = await propose(lab, sessionmaker, series, run=HAIKU)
+    # A target the first run never wrote on: the later run's proposal stays unoffered.
+    alone = await propose(lab, sessionmaker, other, run=HAIKU)
+
+    seen = await lab.annotator.http.get(f"{lab.url}/annotations", params={"targetId": series})
+    assert ids(seen) == {opus}
+    single = await lab.annotator.http.get(f"{lab.url}/annotations/{haiku}")
+    assert (single.status_code, problem_type(single)) == (404, "not-found")
+    elsewhere = await lab.annotator.http.get(f"{lab.url}/annotations", params={"targetId": other})
+    assert ids(elsewhere) == set()
+    # Admins read every run.
+    admin = await lab.admin.get(f"{lab.url}/annotations", params={"targetId": series})
+    assert ids(admin) == {opus, haiku}
+    admin = await lab.admin.get(f"{lab.url}/annotations", params={"targetId": other})
+    assert ids(admin) == {alone}
+
+    # An admin's choice of run replaces the default.
+    async with sessionmaker() as db:
+        db.add(
+            ProposalOffer(
+                project_id=lab.data.ring.setup.id,
+                entry_id="threshold",
+                run=HAIKU,
+                set_by=lab.annotator.id,
+            )
+        )
+        await db.commit()
+    seen = await lab.annotator.http.get(f"{lab.url}/annotations", params={"targetId": series})
+    assert ids(seen) == {haiku}
+    elsewhere = await lab.annotator.http.get(f"{lab.url}/annotations", params={"targetId": other})
+    assert ids(elsewhere) == {alone}
 
 
 async def finding(lab: Lab) -> dict[str, Any]:  # noqa: F811

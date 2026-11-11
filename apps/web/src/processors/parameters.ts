@@ -1,12 +1,12 @@
 /**
  * Job parameters from a descriptor's JSON Schema (spec §10: "rendered automatically as a form").
  * Schemas are read, never compiled (the CSP forbids `eval`): the form covers an object of
- * booleans, numbers, integers, strings and enums, each with its title, description, default and
- * bounds. A schema with any other property is edited as JSON text instead; the processor
- * validates what it receives either way.
+ * booleans, numbers, integers, strings, enums and lists of strings (free, or picked from the
+ * items' enum), each with its title, description, default and bounds. A schema with any other
+ * property is edited as JSON text instead; the processor validates what it receives either way.
  */
 
-export type ParameterKind = "boolean" | "number" | "integer" | "string" | "enum";
+export type ParameterKind = "boolean" | "number" | "integer" | "string" | "enum" | "strings";
 
 export interface ParameterField {
   readonly key: string;
@@ -22,6 +22,11 @@ export interface ParameterField {
   readonly exclusiveMaximum?: number;
   readonly minLength?: number;
   readonly maxLength?: number;
+  /** Of a list of strings: the values its items may take (the items' enum); absent: any string. */
+  readonly itemOptions?: readonly string[];
+  readonly minItems?: number;
+  readonly maxItems?: number;
+  readonly uniqueItems?: boolean;
 }
 
 /** A form over the schema's properties, or `json` when some property needs more than a form. */
@@ -41,6 +46,43 @@ function num(value: unknown): number | undefined {
 
 function str(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function isStrings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+const ARRAY_KEYS = [
+  "type",
+  "items",
+  "title",
+  "description",
+  "default",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+];
+
+/**
+ * The list-of-strings part of a field, or null for an array the form does not cover: items that
+ * are not plain strings (an enum of strings at most), or any other keyword on the array.
+ */
+function stringsOf(
+  schema: Schema,
+): Pick<ParameterField, "itemOptions" | "minItems" | "maxItems" | "uniqueItems"> | null {
+  const { items } = schema;
+  if (!Object.keys(schema).every((key) => ARRAY_KEYS.includes(key))) return null;
+  if (!isObject(items) || items.type !== "string") return null;
+  if (!Object.keys(items).every((key) => key === "type" || key === "enum")) return null;
+  if ("enum" in items && !(isStrings(items.enum) && items.enum.length > 0)) return null;
+  if ("default" in schema && !isStrings(schema.default)) return null;
+  if ("uniqueItems" in schema && typeof schema.uniqueItems !== "boolean") return null;
+  return {
+    ...(isStrings(items.enum) && { itemOptions: items.enum }),
+    ...(num(schema.minItems) !== undefined && { minItems: num(schema.minItems) }),
+    ...(num(schema.maxItems) !== undefined && { maxItems: num(schema.maxItems) }),
+    ...(schema.uniqueItems === true && { uniqueItems: true }),
+  };
 }
 
 function fieldOf(key: string, schema: Schema, required: boolean): ParameterField | null {
@@ -87,6 +129,10 @@ function fieldOf(key: string, schema: Schema, required: boolean): ParameterField
         ...(num(schema.minLength) !== undefined && { minLength: num(schema.minLength) }),
         ...(num(schema.maxLength) !== undefined && { maxLength: num(schema.maxLength) }),
       };
+    case "array": {
+      const strings = stringsOf(schema);
+      return strings && { ...base, kind: "strings", ...strings };
+    }
     default:
       return null;
   }
@@ -137,7 +183,10 @@ export type ParameterProblem =
   | "minimum"
   | "maximum"
   | "length"
-  | "option";
+  | "option"
+  | "tooFew"
+  | "tooMany"
+  | "duplicate";
 
 /** What is wrong with each field's value (absent values are fine unless required). */
 export function parameterProblems(
@@ -184,5 +233,22 @@ function valueProblem(field: ParameterField, value: unknown): ParameterProblem |
       if (field.exclusiveMaximum !== undefined && value >= field.exclusiveMaximum) return "maximum";
       return null;
     }
+    case "strings": {
+      if (!isStrings(value)) return "type";
+      const options = field.itemOptions;
+      if (options && !value.every((item) => options.includes(item))) return "option";
+      if (field.minItems !== undefined && value.length < field.minItems) return "tooFew";
+      if (field.maxItems !== undefined && value.length > field.maxItems) return "tooMany";
+      if (field.uniqueItems && new Set(value).size < value.length) return "duplicate";
+      return null;
+    }
   }
+}
+
+/** The list a text field holds: its values are separated by commas; an empty field is no value. */
+export function parseStrings(text: string): string[] {
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
 }

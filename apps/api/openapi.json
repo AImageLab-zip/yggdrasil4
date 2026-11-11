@@ -2879,6 +2879,7 @@
           "processor.revoke",
           "processor.remove",
           "processor.claim",
+          "processor.offer",
           "job.create",
           "job.grant",
           "job.cancel",
@@ -6802,6 +6803,19 @@
             "title": "Processor",
             "type": "string"
           },
+          "runTag": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run this job belongs to (contracts 1.54.0): 64 hex characters the client computes\nfrom the parameters under a key of the project's members, the same for the processor's jobs\nwith the same parameters. The server only compares it: results of jobs with one tag replace\neach other, those of other tags stand beside them.",
+            "title": "Runtag"
+          },
           "session": {
             "anyOf": [
               {
@@ -8939,6 +8953,28 @@
         "title": "NoticeSent",
         "type": "object"
       },
+      "OfferRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "anyOf": [
+              {
+                "pattern": "^([0-9a-f]{64})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "title": "OfferRequest",
+        "type": "object"
+      },
       "OnlineUser": {
         "additionalProperties": false,
         "properties": {
@@ -9969,6 +10005,57 @@
         "title": "ProcessorPublicKeys",
         "type": "object"
       },
+      "ProcessorRuns": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "pattern": "^([0-9a-f]{64})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run the processor first wrote a result with; null while it has written nothing.",
+            "title": "Default"
+          },
+          "entry": {
+            "description": "The processor entry of the manifest.",
+            "title": "Entry",
+            "type": "string"
+          },
+          "offered": {
+            "anyOf": [
+              {
+                "pattern": "^([0-9a-f]{64})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run an admin chose; null for the default.",
+            "title": "Offered"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry",
+          "offered",
+          "default",
+          "runs"
+        ],
+        "title": "ProcessorRuns",
+        "type": "object"
+      },
       "ProcessorStatus": {
         "enum": [
           "active",
@@ -10725,6 +10812,64 @@
           "lastActivityAt"
         ],
         "title": "ProjectUsage",
+        "type": "object"
+      },
+      "ProposalRun": {
+        "additionalProperties": false,
+        "properties": {
+          "firstAt": {
+            "format": "date-time",
+            "title": "Firstat",
+            "type": "string"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest job of the run that wrote a result: its sealed parameters are the run's.",
+            "title": "Job"
+          },
+          "proposals": {
+            "description": "The run's live proposals.",
+            "title": "Proposals",
+            "type": "integer"
+          },
+          "run": {
+            "pattern": "^([0-9a-f]{64})?$",
+            "title": "Run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run",
+          "job",
+          "proposals",
+          "firstAt"
+        ],
+        "title": "ProposalRun",
+        "type": "object"
+      },
+      "ProposalRuns": {
+        "additionalProperties": false,
+        "properties": {
+          "processors": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessorRuns"
+            },
+            "title": "Processors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "processors"
+        ],
+        "title": "ProposalRuns",
         "type": "object"
       },
       "Provenance": {
@@ -28169,6 +28314,133 @@
           }
         },
         "summary": "Wrap Key",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-runs": {
+      "get": {
+        "description": "The runs of each processor entry of the manifest, and which one annotators are offered.",
+        "operationId": "processors_list_proposal_runs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRuns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Proposal Runs",
+        "tags": [
+          "processors"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/proposal-runs/{entry}": {
+      "put": {
+        "description": "Choose the run annotators are offered proposals of; null returns to the default.",
+        "operationId": "processors_offer_proposal_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry",
+            "required": true,
+            "schema": {
+              "title": "Entry",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessorRuns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Offer Proposal Run",
         "tags": [
           "processors"
         ]

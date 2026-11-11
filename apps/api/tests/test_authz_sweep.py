@@ -329,6 +329,8 @@ GATES: dict[str, GateSpec] = {
     "annotations_list_splits": P.PROJECT_READ,
     "annotations_set_assignment": P.MANIFEST_EDIT,
     "processors_list_processors": P.PROJECT_READ,
+    "processors_list_proposal_runs": P.PROCESSORS_MANAGE,
+    "processors_offer_proposal_run": P.PROCESSORS_MANAGE,
     "processors_get_processor": P.PROJECT_READ,
     # Targets an automatic processor reading annotations can now run on (stacked processors).
     "processors_ready_targets": P.JOBS_RUN,

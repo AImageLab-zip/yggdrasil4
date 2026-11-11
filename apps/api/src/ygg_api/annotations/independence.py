@@ -19,12 +19,17 @@ cryptographic one (architecture §19).
 import uuid
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, exists, not_, or_
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ygg_api.annotations import correction, published, research, split, tasks
-from ygg_api.annotations.models import FIRST_READING, Annotation, AnnotationStatus
+from ygg_api.annotations.models import (
+    FIRST_READING,
+    Annotation,
+    AnnotationStatus,
+    ProposalOffer,
+)
 from ygg_api.projects.authz import Permission, ProjectAccess
 
 
@@ -71,6 +76,41 @@ def _corrector(project_id: uuid.UUID, task: tasks.Json, user_id: uuid.UUID) -> C
     return condition
 
 
+def offered_run(project_id: uuid.UUID, processor: Any) -> Any:
+    """The run annotators are offered proposals of, for the processor entry ``processor`` (a
+    column or a value): the one an admin chose (`ProposalOffer`), else the one of the
+    processor's first result in the project (tombstoned ones count: a re-run keeps the place).
+    Null while the processor has written nothing."""
+    chosen = (
+        select(ProposalOffer.run)
+        .where(ProposalOffer.project_id == project_id, ProposalOffer.entry_id == processor)
+        .scalar_subquery()
+    )
+    earliest = aliased(Annotation)
+    first = (
+        select(earliest.run)
+        .where(earliest.project_id == project_id, earliest.author_processor == processor)
+        .order_by(earliest.created_at, earliest.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.coalesce(chosen, first)
+
+
+def _other_runs(project_id: uuid.UUID) -> ColumnElement[bool]:
+    """True for a processor's proposal of another run than the one annotators are offered.
+
+    A processor run with several sets of parameters (an agent with several models) leaves a
+    proposal of each on a target; annotators are offered one run's only (`offered_run`), so
+    that what a reader may start from does not depend on which runs came later. Admins,
+    statistics and exports read them all."""
+    return and_(
+        Annotation.author_processor.is_not(None),
+        Annotation.status == AnnotationStatus.PROPOSAL,
+        Annotation.run != offered_run(project_id, Annotation.author_processor),
+    )
+
+
 async def visible_to(
     db: AsyncSession, access: ProjectAccess, user_id: uuid.UUID
 ) -> ColumnElement[bool] | None:
@@ -79,6 +119,9 @@ async def visible_to(
     Besides independence: annotators never see known answers nor the others' second readings
     (`research`), and on an item where a task's AI help is withheld (`randomAssist`) they see
     no processor's annotation of the task until they have submitted their own (`research`).
+
+    Of one processor's proposals, annotators are offered those of one run (jobs with the same
+    run tag): the one an admin chose, else the processor's first in the project (`offered_run`).
 
     A visitor of a demo project sees only what it publishes (`published`)."""
     if access.visitor:
@@ -100,6 +143,7 @@ async def visible_to(
     conditions: list[ColumnElement[bool]] = [
         Annotation.reference.is_(False),
         or_(Annotation.reading == FIRST_READING, Annotation.author_user_id == user_id),
+        not_(_other_runs(project.id)),
     ]
     for task in every_task:
         if research.random_assist(task) is not None:
