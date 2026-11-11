@@ -27,8 +27,12 @@ def build(target: Path) -> Path:
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(PLUGIN_DIR, target)
-    (target / ".mcp.json").write_text(json.dumps(
-        {"mcpServers": {"nninteractive": {"command": "ygg-agent-reader-mcp", "args": []}}}, indent=2))
+    (target / ".mcp.json").write_text(
+        json.dumps(
+            {"mcpServers": {"nninteractive": {"command": "ygg-agent-reader-mcp", "args": []}}},
+            indent=2,
+        )
+    )
     for skill in (target / "skills").glob("*/SKILL.md"):
         skill.write_text(skill.read_text().rstrip() + RULES)
     return target
