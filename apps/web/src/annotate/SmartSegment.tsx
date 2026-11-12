@@ -53,6 +53,11 @@ const previewMessage = defineMessage<{ slice: number }>({
   id: "smartSegment.preview",
   defaultMessage: "Slice {slice, number}",
 });
+const framesPreviewMessage = defineMessage<{ pixels: number; frames: number }>({
+  id: "smartSegment.previewFrames",
+  defaultMessage:
+    "{pixels, number} pixels on {frames, plural, one {# frame} other {# frames}} of the video",
+});
 const volumePreviewMessage = defineMessage<{ voxels: number }>({
   id: "smartSegment.previewVolume",
   defaultMessage: "{voxels, number} voxels in 3D",
@@ -77,7 +82,11 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
   const intl = useIntl();
   const assist = useAssist();
   const processors = assist?.processorsFor(task.id) ?? [];
-  if (!assist || !canWrite || target.kind !== "series" || !assist.offers(task.id)) return null;
+  // Series-level tasks; on a video, its per-frame mask tasks (asset level) with frame results.
+  const placed =
+    target.kind === "series" ||
+    (target.kind === "asset" && kind === "labelmap" && assist?.framesFor(task.id) === true);
+  if (!assist || !canWrite || !placed || !assist.offers(task.id)) return null;
   const on = assist.on?.taskId === task.id ? assist.on : null;
   if (!on) return null;
   const { status, proposal, result } = assist;
@@ -205,9 +214,14 @@ export function SmartSegment({ task, target, labels, kind, canWrite, text }: Sma
                 ? intl.formatMessage(messages.opening)
                 : result === "locked"
                   ? intl.formatMessage(messages.locked)
-                  : proposal.voxels !== undefined
-                    ? intl.formatMessage(volumePreviewMessage, { voxels: proposal.voxels })
-                    : intl.formatMessage(previewMessage, { slice: proposal.slice })}
+                  : proposal.frames !== undefined && proposal.voxels !== undefined
+                    ? intl.formatMessage(framesPreviewMessage, {
+                        pixels: proposal.voxels,
+                        frames: proposal.frames,
+                      })
+                    : proposal.voxels !== undefined
+                      ? intl.formatMessage(volumePreviewMessage, { voxels: proposal.voxels })
+                      : intl.formatMessage(previewMessage, { slice: proposal.slice })}
           </p>
         )}
         {(assist.canUndo || assist.prompting || (proposal && result === "preview")) && (

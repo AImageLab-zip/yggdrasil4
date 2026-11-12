@@ -1,6 +1,10 @@
-import type { VolumeGeometry } from "@yggdrasil/specs";
+import type { ProcessorDescriptor, VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, test } from "vitest";
 import {
+  type AssistProcessor,
+  answersFrames,
+  fittingProcessors,
+  frameOf,
   objectVoxels,
   planeAxes,
   proposalSelector,
@@ -130,5 +134,51 @@ describe("the reader's copy of a 3D object", () => {
     expect([...across.mask]).toEqual([0, 0, 0, 0, 0, 0, 1, 0]);
     expect([...sliceOf(object, dimensions, 2, 0).mask].some(Boolean)).toBe(false);
     expect([...objectVoxels(object)]).toEqual([2 + 4 * (1 + 3 * 1)]);
+  });
+});
+
+describe("an object through a video (frame results)", () => {
+  const processor = (id: string, result?: string): AssistProcessor =>
+    ({
+      processor: { id },
+      descriptor: { interaction: { mode: "segment", ...(result && { result }) } },
+    }) as unknown as AssistProcessor;
+
+  test("frame results go to per-frame mask tasks only, other results never there", () => {
+    const tracker = processor("tracker", "frames");
+    const sam = processor("sam");
+    const nn = processor("nn", "volume");
+    expect(answersFrames(tracker.descriptor)).toBe(true);
+    expect(answersFrames(nn.descriptor as ProcessorDescriptor)).toBe(false);
+    const fit = fittingProcessors(
+      new Map([
+        ["frames", [tracker, sam]],
+        ["organ", [tracker, nn]],
+        ["video-only", [sam]],
+      ]),
+      (taskId) => taskId !== "organ",
+    );
+    expect(fit.get("frames")?.map((p) => p.processor.id)).toEqual(["tracker"]);
+    expect(fit.get("organ")?.map((p) => p.processor.id)).toEqual(["nn"]);
+    expect(fit.has("video-only")).toBe(false);
+  });
+
+  test("a frames answer's region lands on its frames, x fastest, and each frame shares the copy", () => {
+    // 4 columns, 3 rows, 5 frames: the copy is x + W·(y + H·frame).
+    const dimensions = [4, 3, 5] as const;
+    const object = new Uint8Array(4 * 3 * 5);
+    // Columns 1–2 of row 2 on frames 3 and 4.
+    writeRegion(object, dimensions, [1, 2, 3], [2, 2, 4], new Uint8Array([1, 1, 0, 1]));
+    const third = frameOf(object, 4, 3, 3);
+    expect([...third]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
+    expect([...frameOf(object, 4, 3, 4)].filter(Boolean)).toHaveLength(1);
+    expect(frameOf(object, 4, 3, 4)[2 + 4 * 2]).toBe(1);
+    expect([...frameOf(object, 4, 3, 0)].some(Boolean)).toBe(false);
+    // The frame's mask is a view of the copy: a reset (fill 0) clears it too.
+    object.fill(0);
+    expect([...third].some(Boolean)).toBe(false);
+    // The frame on screen as a proposal's slice: across axis 2 at the frame.
+    writeRegion(object, dimensions, [0, 0, 2], [0, 0, 2], new Uint8Array([1]));
+    expect(sliceOf(object, dimensions, 2, 2).mask[0]).toBe(1);
   });
 });

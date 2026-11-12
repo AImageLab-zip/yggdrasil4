@@ -797,6 +797,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     shapes,
     canWrite: annotating,
     ...(asset !== undefined && { assetId: asset }),
+    media,
   });
   // Dictation: transcription processors on the open series' free-text tasks.
   const dictation = useDictationHost({
@@ -837,9 +838,10 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   useEffect(() => {
     if (armedKey) logProcess({ type: "tool", ...(armedRef.current ?? { tool: "none" }) });
   }, [armedKey]);
-  const labelmapLayer = assist.shownLabelmap
-    ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, assist.shownLabelmap] }
-    : labelmaps.layer;
+  const labelmapLayer =
+    assist.shownLabelmaps.length > 0
+      ? { ...labelmaps.layer, labelmaps: [...labelmaps.layer.labelmaps, ...assist.shownLabelmaps] }
+      : labelmaps.layer;
   const shapeLayer = assist.shownShape
     ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
     : shapes.layer;

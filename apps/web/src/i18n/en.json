@@ -2562,6 +2562,7 @@
   "smartSegment.opening": "Opening your mask…",
   "smartSegment.pending": "Working…",
   "smartSegment.preview": "Slice {slice, number}",
+  "smartSegment.previewFrames": "{pixels, number} pixels on {frames, plural, one {# frame} other {# frames}} of the video",
   "smartSegment.previewVolume": "{voxels, number} voxels in 3D",
   "smartSegment.processor": "Processor",
   "smartSegment.prompts": "Prompts",

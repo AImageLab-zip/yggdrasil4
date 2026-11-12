@@ -1114,6 +1114,8 @@ export interface WorkspaceLabelmaps {
    * known yet, or not on the open series).
    */
   geometryOf(target: Target): VolumeGeometry | null | undefined;
+  /** The image of the open series whose 2D masks are painted (a video's: its frames'), if any. */
+  readonly onImage: string | undefined;
   readonly store: LabelmapStore;
   arm(taskId: string, labelId?: string, mode?: BrushMode): void;
   disarm(): void;
@@ -1175,6 +1177,22 @@ export interface WorkspaceLabelmaps {
   startFrames(
     items: readonly { readonly key: string; readonly proposal: OpenedAnnotation }[],
   ): Promise<void>;
+  /**
+   * Paints label `labelId` on the reader's masks of video `assetId`'s frames for task `taskId` (a
+   * per-frame labelmap task), as one undoable change named `label`: smart segment's object through
+   * a video. Each of `frames` names a zero-based frame and its pixels (a byte per pixel, column
+   * fastest, non-zero inside); frames without a pixel inside and frames the task does not annotate
+   * (its `frameRate`) are left out, frames without a mask get one (and their slots), and a frame
+   * whose mask the reader cannot change is left as it is. `locked` when no frame could be painted
+   * for that reason, `loading` when the slots or masks did not come in time.
+   */
+  paintFrames(
+    taskId: string,
+    labelId: string,
+    assetId: string,
+    frames: readonly { readonly frame: number; readonly mask: Uint8Array }[],
+    label: string,
+  ): Promise<PaintResult>;
   /**
    * Whether the brush's size on masks of `target` is in millimetres: volumes and images with a
    * pixel spacing; on other images (pictures) it is in pixels.
@@ -1807,6 +1825,7 @@ export function useWorkspaceLabelmaps({
     pointer,
     geometry,
     geometryOf,
+    onImage,
     store,
     arm: (taskId, labelId, mode) => {
       const entry = tasks.get(taskId);
@@ -1982,6 +2001,58 @@ export function useWorkspaceLabelmaps({
           undo.push({ label, undo: () => apply("before"), redo: () => apply("after") });
         }
       }
+    },
+    paintFrames: async (taskId, labelId, assetId, frames, label) => {
+      const entry = tasks.get(taskId);
+      const target: Target = { kind: "asset", id: assetId };
+      const on = geometryOf(target);
+      if (!entry?.framed || !painting || !seriesId || !paintedOn(target)) return "locked";
+      if (!on) return "loading";
+      const [width = 0, height = 0] = on.dimensions;
+      // Only the frames the task annotates, and only those the object is on.
+      const times = media?.position()?.times;
+      const annotated = times ? new Set(annotationFrames(times, entry.task.frameRate)) : null;
+      const painted = frames.filter(
+        ({ frame, mask }) =>
+          (!annotated || annotated.has(frame)) &&
+          mask.length === width * height &&
+          mask.some((value) => value !== 0),
+      );
+      if (painted.length === 0) return "unchanged";
+      const reading =
+        repeat?.target === assetId && repeat.tasks.includes(taskId) ? (2 as const) : (1 as const);
+      const keyOf = (frame: number) => readingKey(frameKey(taskId, assetId, frame), reading);
+      store.want(painted.map(({ frame }) => ({ taskId, targetId: assetId, frame, reading })));
+      const keys = painted.map(({ frame }) => keyOf(frame));
+      if (!(await slotsFor(keys))) return "loading";
+      const value = valueOfLabel(entry, labelId);
+      const changes: { key: string; diff: LabelmapDiff }[] = [];
+      let locked = 0;
+      for (const [n, { mask }] of painted.entries()) {
+        const key = keys[n] ?? "";
+        const state = session.get(key);
+        if (!state || !editable(state)) {
+          locked++;
+          continue;
+        }
+        const labelmap = await workingOf(key, entry, on, seriesId);
+        if (!labelmap || labelmap.voxels.length !== mask.length) {
+          locked++;
+          continue;
+        }
+        const edit = new LabelmapEdit(labelmap);
+        for (let index = 0; index < mask.length; index++) {
+          if (mask[index]) edit.set(index, value);
+        }
+        const diff = edit.finish();
+        if (!diff) continue;
+        labelmap.changed();
+        changes.push({ key, diff });
+      }
+      if (changes.length === 0) return locked > 0 ? "locked" : "unchanged";
+      recordAll(changes, label, "assist");
+      for (const { key } of changes) setVisible(key, true);
+      return "painted";
     },
     copyFrame: async (key, from, label) => {
       const state = session.get(key);

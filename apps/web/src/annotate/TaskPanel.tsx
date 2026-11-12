@@ -553,6 +553,15 @@ export function TaskPanel({
   useEffect(() => setPageKind(null), [itemKey]);
   const onPage = (key: string) => page === undefined || page.keys.includes(key);
   const shows = drawing && page ? onPage : undefined;
+  /**
+   * Whether a video frame's slot `key` is on the page on another frame: the frame on screen
+   * changes the panel's key before the page lists it, and a tool armed on the task (smart segment
+   * through a video) stays up across frames.
+   */
+  const onPageAnyFrame = (key: string) => {
+    const frameless = (k: string) => k.replace(/#[^~]*/, "");
+    return key.includes("#") && (page?.keys.some((k) => frameless(k) === frameless(key)) ?? true);
+  };
   /** Another page: the tools of this one go down. */
   const turnTo = (id: string) => {
     const next = pages.find((candidate) => candidate.id === id);
@@ -1008,7 +1017,9 @@ export function TaskPanel({
         ),
       ].filter(
         ({ task, key, series }) =>
-          series && (!shows || shows(key)) && (assist?.offers(task.id) ?? false),
+          (series || (assist?.framesFor(task.id) ?? false)) &&
+          (!shows || shows(key) || onPageAnyFrame(key)) &&
+          (assist?.offers(task.id) ?? false),
       )
     : [];
   const smartTarget =

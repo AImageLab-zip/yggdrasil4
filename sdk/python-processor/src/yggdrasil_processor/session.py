@@ -23,6 +23,11 @@ a coroutine function), one message at a time, in order::
 The ``segment`` mode's messages (``prompt``, ``mask``, ``error``) have helpers here:
 :class:`Prompt`, :func:`mask_message`, :func:`encode_mask` and :func:`decode_mask`.
 
+With volume results (``interaction.result`` ``volume``) the member sends ``add``, ``undo`` and
+``reset``: :class:`Interaction`, :func:`request_of` and :func:`volume_messages`. With frame
+results (``frames``, a video's object through every frame) the same messages carry a frame:
+:class:`FrameInteraction` and :func:`frames_messages`.
+
 The ``transcribe`` mode (live dictation) has :class:`AudioChunk`, :func:`partial_message`,
 :func:`final_message` and, for most processors, :func:`transcription_handler`, which gathers each
 utterance's audio and calls a function with it: often enough for partial text while the member
@@ -53,6 +58,7 @@ __all__ = [
     "MAX_UTTERANCE_SECONDS",
     "SAMPLE_RATE",
     "AudioChunk",
+    "FrameInteraction",
     "Interaction",
     "Message",
     "Prompt",
@@ -64,6 +70,7 @@ __all__ = [
     "encode_mask",
     "error_message",
     "final_message",
+    "frames_messages",
     "mask_message",
     "partial_message",
     "request_of",
@@ -442,6 +449,82 @@ def volume_messages(
             fields["last"] = True
         messages.append(Message.of("volume", runs, **fields))
     return messages
+
+
+# --- The `segment` mode with frame results (descriptor `interaction.result` `frames`) ----------
+
+
+@dataclass(frozen=True)
+class FrameInteraction:
+    """An ``add`` of the ``segment`` mode with frame results: one point or box on one frame of a
+    video (the target series' video asset).
+
+    ``frame`` is zero-based, in presentation order (as an annotation's ``frame``); ``x`` is the
+    column and ``y`` the row of the frame's pixel grid, from its top-left pixel. ``kind`` is
+    ``point`` (:attr:`point`, ``positive`` false: a point outside the object) or ``box``
+    (:attr:`corners`, included; always positive)."""
+
+    id: int
+    frame: int
+    positive: bool
+    kind: str
+    point: tuple[int, int] | None = None
+    corners: tuple[tuple[int, int], tuple[int, int]] | None = None
+
+    @classmethod
+    def of(cls, message: Message) -> FrameInteraction:
+        header = message.header
+        if message.type != "add":
+            raise MessageError(f"a {message.type} message is not an add")
+        positive = header.get("positive", True)
+        if not isinstance(positive, bool):
+            raise MessageError("positive is a boolean")
+        request = _positive(header.get("id"), "id", 1)
+        frame = _positive(header.get("frame"), "frame", 0)
+        given = [key for key in ("point", "box") if key in header]
+        if len(given) != 1:
+            raise MessageError("an add holds exactly one of point and box")
+        if given == ["point"]:
+            point = header["point"]
+            if not isinstance(point, dict):
+                raise MessageError("point is {x, y}")
+            xy = (_positive(point.get("x"), "x", 0), _positive(point.get("y"), "y", 0))
+            return cls(request, frame, positive, "point", point=xy)
+        box = header["box"]
+        if not isinstance(box, dict):
+            raise MessageError("box is an object with min and max")
+        try:
+            (x0, y0), (x1, y1) = box["min"], box["max"]
+        except (KeyError, TypeError, ValueError):
+            raise MessageError("box has min: [x, y] and max: [x, y]") from None
+        corners = (
+            (_positive(x0, "min x", 0), _positive(y0, "min y", 0)),
+            (_positive(x1, "max x", 0), _positive(y1, "max y", 0)),
+        )
+        if corners[1][0] < corners[0][0] or corners[1][1] < corners[0][1]:
+            raise MessageError("max is at least min")
+        return cls(request, frame, True, "box", corners=corners)
+
+
+def frames_messages(
+    request: int,
+    region: bytes | bytearray | memoryview | None = None,
+    low: Corner | None = None,
+    high: Corner | None = None,
+) -> list[Message]:
+    """The ``frames`` messages answering ``request``: the object's new mask over the region from
+    ``low`` to ``high`` (``(x, y, frame)`` corners, included), or, without a region, that nothing
+    changed.
+
+    ``region`` holds one byte per pixel of the region, non-zero inside, ``x`` fastest, then
+    ``y``, then the frame: ``mask[f0:f1 + 1, y0:y1 + 1, x0:x1 + 1].tobytes()`` of a C-ordered
+    array indexed ``[frame, y, x]`` (frames by rows by columns). A region whose run lengths
+    would not fit in one message is sent as slabs of consecutive frames; the last message says
+    ``last``."""
+    return [
+        Message({**message.header, "type": "frames"}, message.body)
+        for message in volume_messages(request, region, low, high)
+    ]
 
 
 # --- The `transcribe` mode ---------------------------------------------------------------------
