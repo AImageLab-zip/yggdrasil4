@@ -35,6 +35,12 @@ export interface AssistLayer {
     readonly color: string;
     readonly box: boolean;
     readonly stroke: "scribble" | "lasso" | null;
+    /**
+     * Frame results (a video tracker): prompts go to the video's frames in the stack viewer, as
+     * `[x, y, frame]` (the column, the row and the zero-based frame) across axis 2; volume views
+     * leave them alone, and stack views leave other prompts alone.
+     */
+    readonly frames?: boolean;
   } | null;
   /** The points of the current prompt, drawn on their slice. */
   readonly points: readonly AssistPoint[];

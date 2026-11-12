@@ -1,0 +1,29 @@
+{
+  "id": "ygg.region-grow-frames",
+  "version": "1.0.0",
+  "name": "A lasso through a video",
+  "description": "Holds one object through every frame of a video, from points and boxes placed on any frame, with undo and reset: a point inside adds a square around it, a point outside takes it away, a box adds itself, on every frame alike. It reads no pixel. The interactive test processor of frame results in the end-to-end tests, standing in for a video tracker such as SAM 3.",
+  "inputs": {
+    "level": "series",
+    "modalities": ["ygg.video@1"]
+  },
+  "outputs": [
+    {
+      "id": "mask",
+      "type": "ygg.segmentation.labelmap@1"
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "triggers": ["interactive"],
+  "interaction": {
+    "mode": "segment",
+    "prompts": ["point", "lasso"],
+    "result": "frames"
+  },
+  "access": "per-job"
+}

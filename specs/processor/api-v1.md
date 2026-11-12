@@ -199,6 +199,19 @@ The member's client shows a mask as a proposal, which the member keeps (on a lab
 - **The member answers in order.** A member's client sends the next message only once the last one's answer is complete (`last`, or `error`), so each answer is about the object as the member's copy holds it.
 - The client shows the object on every slice as a proposal, which the member keeps (on a labelmap task, painted on the whole mask with the chosen label; on a polygon task, its outline on the slice of the last `add`) or discards; it sends `reset` after either.
 
+**`segment` mode with frame results** (since 1.55.0; descriptor `interaction.result` `frames`, a processor that reads videos). The processor holds **one object through every frame** of the target series' video (its one `ygg.video@1` asset), as a video tracker does: a point or box on one frame is carried forwards and backwards through the whole video. The member's client keeps its own copy of the object's masks, a byte per pixel of every frame, and the processor answers each message with the part that changed. Frames are numbered from 0 in presentation order, as an annotation's `frame` (the player's frame n + 1); on a frame, `x` is the column and `y` the row of the video's pixel grid (`video.width` × `video.height`), from the top-left pixel. The messages are those of volume results with a frame in place of the slice, and `frames` answers in place of `volume`:
+
+| Type | From | Header | Body |
+| --- | --- | --- | --- |
+| `add` | member | `id` (a positive integer, increasing, shared with `undo` and `reset`), `frame`, `positive` (false: a point outside the object, the descriptor's `negative-point`), and exactly one of `point` (`{"x", "y"}`) and `box` (`{"min": [x, y], "max": [x, y]}`, corners included; only when the descriptor's `prompts` has `box`; a box is always around the object) | none |
+| `undo` | member | `id`: take back the last `add` (one level) | none |
+| `reset` | member | `id`: forget every interaction; the object becomes empty | none |
+| `frames` | processor | `id` (the message's), `last` (`true` on the final `frames` of an answer, absent otherwise), and, when the object changed, `min` and `max` (`[x, y, frame]`, corners included): a region of the video's pixels through consecutive frames | the region's new masks as run lengths over the pixels `(x − min_x) + W·((y − min_y) + H·(frame − min_frame))`, `W` and `H` its extents along x and y, starting with background as for `mask`; none without a region |
+| `error` | processor | `id` (the message's, if any) and `message`: nothing changed | none |
+
+- Answers follow the rules of volume results: every member message gets one or more `frames` messages, the last with `last`, or one `error`; a region replaces those pixels of the member's copy; a region whose body would not fit in a message is split into regions of consecutive frames; the member sends the next message only once the last one's answer is complete.
+- The client shows the object on every frame as a proposal, which the member keeps on an asset-level labelmap task of the video (one mask per frame, `frame` in the envelope): each frame the object covers gets the object's pixels in the chosen label, in the member's mask of that frame (made when there is none), on the frames the task annotates (its `frameRate`); or discards. It sends `reset` after either.
+
 **`transcribe` mode** (since 1.18.0). The member dictates while holding push-to-talk; each press is an **utterance**, numbered from 1. Audio is 16-bit signed little-endian PCM, mono, at 16,000 samples a second, sent as it is captured (about every quarter of a second).
 
 | Type | From | Header | Body |

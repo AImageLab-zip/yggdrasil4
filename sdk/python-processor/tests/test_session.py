@@ -23,12 +23,14 @@ from yggdrasil_processor.session import (
     MAX_UTTERANCE_SECONDS,
     REGION_BYTES,
     SAMPLE_RATE,
+    FrameInteraction,
     Interaction,
     MessageError,
     decode_mask,
     encode_mask,
     error_message,
     final_message,
+    frames_messages,
     mask_message,
     partial_message,
     request_of,
@@ -147,6 +149,47 @@ def test_a_large_region_comes_in_slabs_of_k() -> None:
         rebuilt += decode_mask(message.body, slab, 1)
         expected_k = high[2] + 1
     assert expected_k == 131 and bytes(rebuilt) == region
+
+
+def test_frame_adds_are_checked() -> None:
+    base = {"type": "add", "id": 5, "frame": 7, "positive": False}
+    point = FrameInteraction.of(Message({**base, "point": {"x": 1, "y": 2}}))
+    assert (point.kind, point.frame, point.point, point.positive) == ("point", 7, (1, 2), False)
+    box = FrameInteraction.of(Message({**base, "box": {"min": [1, 2], "max": [4, 2]}}))
+    assert (box.kind, box.corners, box.positive) == ("box", ((1, 2), (4, 2)), True)
+    for change in (
+        {"point": {"x": 1, "y": 2}, "box": {"min": [0, 0], "max": [1, 1]}},
+        {},
+        {"point": {"x": -1, "y": 0}},
+        {"box": {"min": [3, 0], "max": [1, 1]}},
+        {"point": {"x": 1, "y": 1}, "frame": -1},
+        {"point": {"x": 1, "y": 1}, "frame": None},
+        {"point": {"x": 1, "y": 1}, "positive": 1},
+        {"stroke": {"kind": "lasso", "min": [0, 0], "max": [1, 1]}},
+    ):
+        with pytest.raises(MessageError):
+            FrameInteraction.of(Message({**base, **change}))
+
+
+def test_frames_answers_carry_the_region_that_changed() -> None:
+    (unchanged,) = frames_messages(3)
+    assert unchanged.header == {"type": "frames", "id": 3, "last": True} and unchanged.body == b""
+    region = bytes([0, 1, 1, 0, 0, 0, 1, 1])  # 2 frames of 2 by 2, x fastest
+    (one,) = frames_messages(4, region, (2, 3, 4), (3, 4, 5))
+    assert one.header == {
+        "type": "frames",
+        "id": 4,
+        "min": [2, 3, 4],
+        "max": [3, 4, 5],
+        "last": True,
+    }
+    assert bytes(decode_mask(one.body, 8, 1)) == region
+    width, height, frames = 64, 64, 128
+    busy = bytes([0, 1]) * (width * height * frames // 2)
+    slabs = frames_messages(7, busy, (0, 0, 10), (63, 63, 137))
+    assert len(slabs) > 1 and all(m.type == "frames" for m in slabs)
+    assert slabs[0].header["min"][2] == 10 and slabs[-1].header["max"][2] == 137
+    assert [m.header.get("last") for m in slabs] == [None] * (len(slabs) - 1) + [True]
 
 
 def test_masks_are_run_lengths() -> None:
@@ -501,6 +544,7 @@ def test_the_example_descriptors_are_interactive() -> None:
     for name, file, mode in (
         ("region-grow", "descriptor.json", "segment"),
         ("region-grow", "descriptor-volume.json", "segment"),
+        ("region-grow", "descriptor-frames.json", "segment"),
         ("scripted-captions", "descriptor.json", "transcribe"),
     ):
         descriptor = json.loads((EXAMPLES / name / file).read_text("utf-8"))
@@ -562,5 +606,50 @@ def test_region_grow_answers_in_3d() -> None:
     assert mirror.sum() == 0
     outside = region_grow.handle_volume(
         session, Message.of("add", id=7, axis=2, slice=10, positive=True, point={"x": 0, "y": 0})
+    )
+    assert outside[0].type == "error"
+
+
+def test_region_grow_answers_through_a_video() -> None:
+    """The video stand-in holds one object through every frame: adds on any frame change it on
+    all of them, undo and reset change it back, and each answer is the region that changed."""
+    np = pytest.importorskip("numpy")
+    sys.path.insert(0, str(EXAMPLES / "region-grow"))
+    try:
+        region_grow = importlib.import_module("region_grow")
+    finally:
+        sys.path.pop(0)
+    frames, height, width = 5, 48, 64
+    session = Session(job=cast(Any, None), state={"video": (frames, height, width)})
+    mirror = np.zeros((frames, height, width), dtype=np.uint8)
+
+    def send(message: Message) -> list[Message]:
+        answers: list[Message] = region_grow.handle_frames(session, message)
+        assert answers and answers[-1].header.get("last") is True
+        for answer in answers:
+            assert answer.type == "frames"
+            if "min" in answer.header:
+                (x0, y0, f0), (x1, y1, f1) = answer.header["min"], answer.header["max"]
+                shape = (f1 - f0 + 1, y1 - y0 + 1, x1 - x0 + 1)
+                region = decode_mask(answer.body, int(np.prod(shape)), 1)
+                mirror[f0 : f1 + 1, y0 : y1 + 1, x0 : x1 + 1] = np.frombuffer(
+                    bytes(region), dtype=np.uint8
+                ).reshape(shape)
+        return answers
+
+    send(Message.of("add", id=1, frame=2, positive=True, box={"min": [10, 5], "max": [19, 8]}))
+    assert mirror.sum() == frames * 10 * 4 and mirror[:, 5:9, 10:20].all()
+    send(Message.of("add", id=2, frame=0, positive=True, point={"x": 40, "y": 30}))
+    assert mirror[4, 30, 40] == 1 and mirror[0, 30, 40] == 1
+    send(Message.of("add", id=3, frame=4, positive=False, point={"x": 40, "y": 30}))
+    assert mirror[:, 30, 40].sum() == 0 and mirror[:, 5:9, 10:20].all()
+    send(Message.of("undo", id=4))
+    assert mirror[:, 30, 40].all()
+    (nothing,) = send(Message.of("undo", id=5))  # one level only
+    assert "min" not in nothing.header
+    send(Message.of("reset", id=6))
+    assert mirror.sum() == 0
+    outside = region_grow.handle_frames(
+        session, Message.of("add", id=7, frame=5, positive=True, point={"x": 0, "y": 0})
     )
     assert outside[0].type == "error"

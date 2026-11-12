@@ -1,0 +1,58 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "laparoscopy",
+      "plugin": "ygg.video@1",
+      "name": "Laparoscopic video",
+      "formats": ["mp4", "webm"],
+      "deid": { "profile": "strip-metadata" },
+      "layout": "player"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "structures",
+      "name": "Structures (every frame)",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "asset",
+      "modality": "laparoscopy",
+      "config": {
+        "labels": [
+          { "id": "liver", "name": "Liver", "color": "#C2185B" },
+          { "id": "gallbladder", "name": "Gallbladder", "color": "#30A46C" },
+          { "id": "grasper", "name": "Grasper", "color": "#0091FF" }
+        ],
+        "requiredLabels": []
+      },
+      "readers": 3,
+      "independent": true,
+      "randomAssist": { "percent": 50, "seed": 2027, "tools": "kept" }
+    },
+    {
+      "id": "confidence",
+      "name": "Confidence",
+      "type": "ygg.classification.ordinal@1",
+      "level": "asset",
+      "modality": "laparoscopy",
+      "config": {
+        "scale": [
+          { "id": "1", "name": "Very unsure" },
+          { "id": "2", "name": "Unsure" },
+          { "id": "3", "name": "Moderately sure" },
+          { "id": "4", "name": "Sure" },
+          { "id": "5", "name": "Very sure" }
+        ]
+      },
+      "confidenceOf": "structures"
+    }
+  ],
+  "processors": [
+    {
+      "id": "sam3-video",
+      "trigger": "interactive",
+      "access": "per-job",
+      "outputs": [{ "output": "mask", "task": "structures" }]
+    }
+  ]
+}

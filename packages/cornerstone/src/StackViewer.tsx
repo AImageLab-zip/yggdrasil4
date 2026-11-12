@@ -37,6 +37,7 @@ import { Contrast, Hand, RotateCcw, Search, ZoomIn } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { AssistOverlay } from "./AssistOverlay.tsx";
 import { Calibration } from "./Calibration.tsx";
 import { followSize, renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
@@ -946,6 +947,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       <CropMask view={shapeView} transformOf={transformOf} orientation={orientationOf} />{" "}
       <ImageLabelmapOverlay view={shapeView} seriesId={target.id} sample={sampler} />
       <ShapeOverlay view={shapeView} seriesId={target.id} assets={assets} drafts={drafts} />
+      <AssistOverlay view={shapeView} seriesId={target.id} frames />
       <Calibration view={shapeView} seriesId={target.id} controls={controls} />
       <PictureTools
         view={shapeView}
