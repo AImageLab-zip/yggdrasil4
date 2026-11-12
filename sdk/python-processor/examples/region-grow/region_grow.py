@@ -13,6 +13,14 @@ object across the series, grown in 3D from points, boxes and scribbles, with las
 they enclose, changed by ``add``, ``undo`` and ``reset``.
 
     ygg-processor serve region_grow:handle_volume --descriptor descriptor-volume.json …
+
+``handle_frames`` with ``descriptor-frames.json`` stands in for a video tracker (SAM 3, say)
+with frame results: one object through every frame of a video, changed by ``add`` (a point or a
+box on one frame), ``undo`` and ``reset``. It reads no pixel: a point inside the object adds a
+square around it, a point outside takes that square away and a box adds itself, on every frame
+alike, as if nothing in the video moved. The video's size comes from its asset metadata.
+
+    ygg-processor serve region_grow:handle_frames --descriptor descriptor-frames.json …
 """
 
 from __future__ import annotations
@@ -23,8 +31,10 @@ import numpy as np
 
 from yggdrasil_processor import Message, Prompt, Session
 from yggdrasil_processor.session import (
+    FrameInteraction,
     Interaction,
     error_message,
+    frames_messages,
     mask_message,
     request_of,
     volume_messages,
@@ -200,3 +210,87 @@ def handle_volume(session: Session, message: Message) -> list[Message] | None:
     after = _object(volume, interactions, float(session.job.parameters["tolerance"]))
     state["object"] = after
     return _answer(request, before, after)
+
+
+# --- Frame results (descriptor-frames.json) -----------------------------------------------------
+
+
+def _video_shape(session: Session) -> tuple[int, int, int]:
+    """The frames, rows and columns of the series' video, from its asset metadata."""
+    if "video" not in session.state:
+        (series,) = session.job.targets_as("series")
+        for asset in series.assets:
+            video = (asset.meta or {}).get("video")
+            if isinstance(video, dict):
+                frames, height, width = video["frames"], video["height"], video["width"]
+                session.state["video"] = (int(frames), int(height), int(width))
+                break
+        else:
+            raise ValueError("the series holds no video")
+    shape: tuple[int, int, int] = session.state["video"]
+    return shape
+
+
+def _object_frames(shape: tuple[int, int, int], interactions: list[FrameInteraction]) -> Any:
+    """The object the interactions describe, ``[frame, y, x]``: the same on every frame."""
+    frames, height, width = shape
+    plane = np.zeros((height, width), dtype=bool)
+    half = max(2, min(width, height) // 8)
+    for interaction in interactions:
+        if interaction.corners is not None:
+            (x0, y0), (x1, y1) = interaction.corners
+            plane[y0 : y1 + 1, x0 : x1 + 1] = True
+        elif interaction.point is not None:
+            x, y = interaction.point
+            square = (slice(max(0, y - half), y + half + 1), slice(max(0, x - half), x + half + 1))
+            plane[square] = interaction.positive
+    return np.broadcast_to(plane, (frames, height, width))
+
+
+def _frames_answer(request: int, before: Any, after: Any) -> list[Message]:
+    """``frames`` messages carrying the bounding box of what changed, ``(x, y, frame)``."""
+    changed = np.argwhere(before != after)
+    if len(changed) == 0:
+        return frames_messages(request)
+    (f0, y0, x0), (f1, y1, x1) = changed.min(axis=0), changed.max(axis=0)
+    region = np.ascontiguousarray(after[f0 : f1 + 1, y0 : y1 + 1, x0 : x1 + 1])
+    return frames_messages(
+        request,
+        region.astype(np.uint8).tobytes(),
+        (int(x0), int(y0), int(f0)),
+        (int(x1), int(y1), int(f1)),
+    )
+
+
+def handle_frames(session: Session, message: Message) -> list[Message] | None:
+    """The video variant (``descriptor-frames.json``): one object through every frame, changed by
+    ``add``, ``undo`` and ``reset``; each answer is the region of the object that changed."""
+    if message.type not in ("add", "undo", "reset"):
+        return None
+    shape = _video_shape(session)
+    state = session.state
+    interactions: list[FrameInteraction] = state.setdefault("interactions", [])
+    before = state.get("object")
+    if before is None:
+        before = np.zeros(shape, dtype=bool)
+    if message.type == "add":
+        interaction = FrameInteraction.of(message)
+        request = interaction.id
+        frames, height, width = shape
+        corner = interaction.point or (interaction.corners[1] if interaction.corners else (0, 0))
+        if interaction.frame >= frames or corner[0] >= width or corner[1] >= height:
+            return [error_message("the prompt is outside the video", request)]
+        interactions.append(interaction)
+        state["undone"] = False
+    elif message.type == "undo":
+        request = request_of(message)
+        if not interactions or state.get("undone"):
+            return frames_messages(request)
+        interactions.pop()
+        state["undone"] = True
+    else:
+        request = request_of(message)
+        interactions.clear()
+    after = _object_frames(shape, interactions)
+    state["object"] = after
+    return _frames_answer(request, before, after)

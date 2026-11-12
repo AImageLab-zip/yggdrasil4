@@ -7,6 +7,11 @@
  * around the background). The overlay converts the pointer into voxels of the series' canonical
  * geometry (the index axis across the view gives the slice) and draws the points and the box
  * placed on the slice on screen, and a stroke while it is drawn.
+ *
+ * Over a video's frames (the stack viewer, `frames`), it works when the tool is armed for frame
+ * results: positions are pixels of the frame on screen, as `[x, y, frame]` (`x` the column, `y`
+ * the row, the frame zero-based) across axis 2, and the points and box placed on that frame are
+ * drawn.
  */
 import { Enums, type Types } from "@cornerstonejs/core";
 import { type AssistLayer, useAssistLayer } from "@yggdrasil/viewer-shell";
@@ -32,10 +37,31 @@ export function axisAcross(direction: readonly (readonly number[])[], normal: Ve
   return best;
 }
 
-export function AssistOverlay({ view, seriesId }: { view: ShapeView | null; seriesId: string }) {
+export function AssistOverlay({
+  view,
+  seriesId,
+  frames = false,
+}: {
+  view: ShapeView | null;
+  seriesId: string;
+  /** Over a video's frames (the stack viewer): prompts on pixels of the frame on screen. */
+  frames?: boolean;
+}) {
   const layer = useAssistLayer();
   if (!layer || !view) return null;
-  return <Assist layer={layer} view={view} seriesId={seriesId} />;
+  return <Assist layer={layer} view={view} seriesId={seriesId} frames={frames} />;
+}
+
+/** A pixel (column, row) of the frame on screen and its frame, or null off the image. */
+function framePixel(view: ShapeView, world: Vec3, clamp: boolean): [number, number, number] | null {
+  const image = view.image();
+  if (!image) return null;
+  const [x, y] = image.pixels.fromWorld(world).map(Math.round) as [number, number];
+  const [width, height] = image.size ?? [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  if (clamp) {
+    return [Math.min(width - 1, Math.max(0, x)), Math.min(height - 1, Math.max(0, y)), image.frame];
+  }
+  return x < 0 || y < 0 || x >= width || y >= height ? null : [x, y, image.frame];
 }
 
 interface Press {
@@ -53,15 +79,20 @@ function Assist({
   layer,
   view,
   seriesId,
+  frames,
 }: {
   layer: AssistLayer;
   view: ShapeView;
   seriesId: string;
+  frames: boolean;
 }) {
   const element = view.viewport.element;
   const current = useRef(layer);
   current.current = layer;
-  const on = () => current.current.active?.seriesId === seriesId;
+  const on = () => {
+    const active = current.current.active;
+    return active?.seriesId === seriesId && (active.frames ?? false) === frames;
+  };
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** The box being dragged, in the viewport's CSS pixels. */
   const [dragging, setDragging] = useState<{
@@ -93,12 +124,17 @@ function Assist({
     let drawn: string[] = [];
     /** The voxel under the pointer, clamped into the volume, on the pressed slice. */
     const voxelAt = (event: PointerEvent, clamp: Press | null) => {
-      const geometry = view.volume?.() ?? null;
-      if (!geometry) return null;
       const box = element.getBoundingClientRect();
       const world = vec(
         view.viewport.canvasToWorld([event.clientX - box.left, event.clientY - box.top]),
       );
+      if (frames) {
+        const pixel = framePixel(view, world, clamp !== null);
+        if (pixel && clamp) pixel[2] = clamp.index[2];
+        return pixel;
+      }
+      const geometry = view.volume?.() ?? null;
+      if (!geometry) return null;
       const index = worldToIndex(geometry, world).map(Math.round) as [number, number, number];
       if (!clamp) return index;
       for (const axis of [0, 1, 2] as const) {
@@ -110,16 +146,17 @@ function Assist({
     };
     const down = (event: PointerEvent) => {
       if (!on() || (event.button !== 0 && event.button !== 2) || event.isPrimary === false) return;
-      const geometry = view.volume?.() ?? null;
+      const geometry = frames ? null : (view.volume?.() ?? null);
       const normal = view.viewport.getCamera().viewPlaneNormal;
-      if (!geometry || !normal) return;
+      if ((!frames && !geometry) || !normal) return;
       // Before Cornerstone's tools, the brush and the shape tools see it.
       event.preventDefault();
       event.stopImmediatePropagation();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const index = voxelAt(event, null);
       if (!index) return;
-      const inside = index.every((n, axis) => n >= 0 && n < (geometry.dimensions[axis] ?? 0));
+      const inside =
+        !geometry || index.every((n, axis) => n >= 0 && n < (geometry.dimensions[axis] ?? 0));
       if (!inside) return;
       const box = element.getBoundingClientRect();
       press = {
@@ -127,7 +164,7 @@ function Assist({
         x: event.clientX - box.left,
         y: event.clientY - box.top,
         index,
-        axis: axisAcross(geometry.direction, vec(normal)),
+        axis: geometry ? axisAcross(geometry.direction, vec(normal)) : 2,
         negative: event.button === 2 || event.altKey || event.shiftKey,
         stroke: current.current.active?.stroke ?? null,
       };
@@ -205,14 +242,38 @@ function Assist({
       element.removeEventListener("pointercancel", cancel, { capture: true });
       element.removeEventListener("contextmenu", menu, { capture: true });
     };
-  }, [element, view, seriesId]);
+  }, [element, view, seriesId, frames]);
 
-  const active = layer.active?.seriesId === seriesId ? layer.active : null;
-  const geometry = active ? (view.volume?.() ?? null) : null;
+  const active =
+    layer.active?.seriesId === seriesId && (layer.active.frames ?? false) === frames
+      ? layer.active
+      : null;
+  const geometry = active && !frames ? (view.volume?.() ?? null) : null;
   const normal = active ? view.viewport.getCamera().viewPlaneNormal : undefined;
   const focal = active ? view.viewport.getCamera().focalPoint : undefined;
   const marks: { x: number; y: number; positive: boolean; key: string }[] = [];
   let outline: string | null = null;
+  const image = active && frames ? view.image() : null;
+  if (image) {
+    // A video's frame: the points and the box placed on the frame on screen.
+    const toCanvas = (x: number, y: number) => {
+      const world = image.pixels.toWorld([x, y]);
+      return view.viewport.worldToCanvas([world[0], world[1], world[2]]);
+    };
+    for (const [order, point] of layer.points.entries()) {
+      if (point.index[2] !== image.frame) continue;
+      const [x, y] = toCanvas(point.index[0], point.index[1]);
+      marks.push({ x, y, positive: point.positive, key: `${order}:${point.index.join(",")}` });
+    }
+    const box = layer.box;
+    if (box && box.from[2] === image.frame) {
+      const [x0, x1] = [box.from[0], box.to[0]];
+      const [y0, y1] = [box.from[1], box.to[1]];
+      outline = [toCanvas(x0, y0), toCanvas(x1, y0), toCanvas(x1, y1), toCanvas(x0, y1)]
+        .map(([x, y]) => `${x},${y}`)
+        .join(" ");
+    }
+  }
   if (active && geometry && normal && focal) {
     const axis = axisAcross(geometry.direction, vec(normal));
     const slice = Math.round(worldToIndex(geometry, vec(focal))[axis] ?? Number.NaN);

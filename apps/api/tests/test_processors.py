@@ -451,6 +451,16 @@ async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
     assert (response.status_code, problem_type(response)) == (422, "descriptor-invalid")
     assert response.json()["errors"][0]["pointer"] == "/body/descriptor/version"
 
+    # Frame results (1.55.0) follow an object through a video: refused on a processor of volumes.
+    tracker = {
+        **THRESHOLD,
+        "triggers": ["interactive"],
+        "interaction": {"mode": "segment", "prompts": ["point", "box"], "result": "frames"},
+    }
+    body, _, _ = bench.registration("threshold", tracker)
+    response = await bench.refused(body)
+    assert (response.status_code, problem_type(response)) == (422, "descriptor-invalid")
+
     body, _, _ = bench.registration("threshold", entryId="picky")
     response = await bench.refused(body)
     assert (response.status_code, problem_type(response)) == (422, "record-rejected")

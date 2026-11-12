@@ -19,6 +19,13 @@
  * polygon task. Messages go one at a time, each after the last one's answer, and each answer
  * rewrites the region of the reader's copy of the object that changed (`api-v1.md` §6.3).
  *
+ * A processor with frame results (`frames`: a video tracker such as SAM 3) holds one object
+ * through every frame of a video in the same way, on the per-frame mask tasks of the video (asset
+ * level, `framed`): a click or a box on the frame on screen adds to it, the processor carries it
+ * through the whole video, the preview shows it on every frame, and Enter paints it into the
+ * reader's mask of every annotated frame it covers (masks made where there are none) as one
+ * undoable change. The reader's copy is a byte per pixel of every frame.
+ *
  * The session ends when the reader leaves the series, annotation mode or the workspace, locks or
  * signs out, and on the server's side after the idle time; arming the tool again opens another.
  * Its prompts and masks are sealed in the crypto worker (`processors/session.ts`); a mask lives
@@ -26,6 +33,7 @@
  */
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { indexToWorld } from "@yggdrasil/cornerstone/geometry";
+import type { MediaServices } from "@yggdrasil/plugin-api";
 import type { Manifest, ProcessorDescriptor, Selector, VolumeGeometry } from "@yggdrasil/specs";
 import {
   type AssistBox,
@@ -86,9 +94,12 @@ export interface AssistProposal {
   readonly score?: number;
   /**
    * With volume results: the object's voxels in the whole series; the slice is that of the last
-   * interaction, where a polygon task keeps its outline.
+   * interaction, where a polygon task keeps its outline. With frame results: its pixels through
+   * the video, the slice the frame of the last interaction (across axis 2).
    */
   readonly voxels?: number;
+  /** With frame results: how many frames of the video the object is on. */
+  readonly frames?: number;
 }
 
 /** A stroke the reader can draw for a processor with volume results. */
@@ -137,6 +148,13 @@ export interface WorkspaceAssist {
    * one object, and the last one can be taken back.
    */
   readonly volume: boolean;
+  /**
+   * The session's processor follows one object through a video (frame results): prompts go on
+   * the frame on screen, and the result is kept on the reader's per-frame masks.
+   */
+  readonly frames: boolean;
+  /** Whether task `taskId`'s processors answer through a video's frames (a per-frame mask task). */
+  framesFor(taskId: string): boolean;
   /** The strokes that processor takes (volume results only). */
   readonly strokes: readonly AssistStroke[];
   /** The stroke a drag draws, or null for a box. */
@@ -160,8 +178,11 @@ export interface WorkspaceAssist {
   discard(): void;
   /** Escape: discards the prompt, else puts the tool down; false when neither applies. */
   cancel(): boolean;
-  /** A result not accepted, as the labelmap layer shows it (labelmap tasks). */
-  readonly shownLabelmap: ShownLabelmap | null;
+  /**
+   * A result not accepted, as the labelmap layer shows it (labelmap tasks): one mask, or, through
+   * a video, one per frame the object covers.
+   */
+  readonly shownLabelmaps: readonly ShownLabelmap[];
   /** A result not accepted, its outline as the shape layer shows it (polygon tasks). */
   readonly shownShape: Shape | null;
 }
@@ -179,6 +200,41 @@ export interface AssistOptions {
   readonly canWrite: boolean;
   /** The image open in the series, for the arms of image-level tasks' randomised AI help. */
   readonly assetId?: string;
+  /** The open video's player: its frames, for processors with frame results. */
+  readonly media?: MediaServices;
+}
+
+/** Whether a descriptor's sessions follow one object through a video (frame results). */
+export const answersFrames = (descriptor: ProcessorDescriptor): boolean =>
+  (descriptor.interaction?.result as string | undefined) === "frames";
+
+/**
+ * The processors of `byTask` that fit their tasks: those with frame results on per-frame mask
+ * tasks of videos (`framed`), the others on every other task.
+ */
+export function fittingProcessors(
+  byTask: ReadonlyMap<string, AssistProcessor[]>,
+  framed: (taskId: string) => boolean,
+): Map<string, AssistProcessor[]> {
+  const fit = new Map<string, AssistProcessor[]>();
+  for (const [taskId, list] of byTask) {
+    const kept = list.filter(({ descriptor }) => answersFrames(descriptor) === framed(taskId));
+    if (kept.length > 0) fit.set(taskId, kept);
+  }
+  return fit;
+}
+
+/**
+ * The pixels of frame `frame` of an object through a video (a byte per pixel of every frame,
+ * `x + W·(y + H·frame)`), sharing its bytes.
+ */
+export function frameOf(
+  object: Uint8Array<ArrayBuffer>,
+  width: number,
+  height: number,
+  frame: number,
+): Uint8Array<ArrayBuffer> {
+  return object.subarray(frame * width * height, (frame + 1) * width * height);
 }
 
 /** The other two index axes of a slice across `axis`, in increasing order: its x and y. */
@@ -466,6 +522,7 @@ export function useAiAssist({
   shapes,
   canWrite,
   assetId,
+  media,
 }: AssistOptions): WorkspaceAssist {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -491,7 +548,10 @@ export function useAiAssist({
   const randomised = randomisedTasks(manifest).length > 0;
   const byTask = useMemo(() => {
     const found = canRun
-      ? interactiveByTask(processors, manifest, verified, series?.plugin, "segment")
+      ? fittingProcessors(
+          interactiveByTask(processors, manifest, verified, series?.plugin, "segment"),
+          (taskId) => labelmaps.tasks.get(taskId)?.framed ?? false,
+        )
       : new Map<string, AssistProcessor[]>();
     if (randomised) {
       // Until the arms are known, randomised tasks offer nothing.
@@ -500,18 +560,29 @@ export function useAiAssist({
       }
     }
     return found;
-  }, [canRun, processors, manifest, verifiedKey, series?.plugin, randomised, withheld.data]);
+  }, [
+    canRun,
+    processors,
+    manifest,
+    verifiedKey,
+    series?.plugin,
+    randomised,
+    withheld.data,
+    labelmaps.tasks,
+  ]);
   // The processor a session opens with when the item opens: the first bound to a task of the
   // series (series-level, of its modality entry).
   const warmProcessor = useMemo(() => {
     if (!series) return undefined;
     for (const task of manifest?.tasks ?? []) {
-      if (task.level !== "series" || task.modality !== series.modality) continue;
+      if (task.modality !== series.modality) continue;
+      // Series-level tasks, and a video's per-frame mask tasks (asset level).
+      if (task.level !== "series" && !labelmaps.tasks.get(task.id)?.framed) continue;
       const first = byTask.get(task.id)?.[0];
       if (first) return first;
     }
     return undefined;
-  }, [byTask, manifest, series?.modality]);
+  }, [byTask, manifest, series?.modality, labelmaps.tasks]);
 
   const [on, setOn] = useState<AssistTask | null>(null);
   // The task armed, for messages handled outside a render (the process log).
@@ -530,13 +601,15 @@ export function useAiAssist({
     readonly processorId: string;
     /** The processor takes a box. */
     readonly boxes: boolean;
-    /** The processor answers in 3D, and the strokes it takes. */
+    /** The processor holds one object (volume or frame results), and the strokes it takes. */
     readonly volume: boolean;
+    /** It follows the object through a video's frames (frame results). */
+    readonly frames: boolean;
     readonly strokes: readonly AssistStroke[];
   } | null>(null);
   const [stroke, setStroke] = useState<AssistStroke | null>(null);
   /** Volume results: the reader's copy of the object, a byte per voxel `i + I·(j + J·k)`. */
-  const object = useRef<Uint8Array | null>(null);
+  const object = useRef<Uint8Array<ArrayBuffer> | null>(null);
   /** Volume results: increases when the object changes, so the preview follows. */
   const [objectVersion, setObjectVersion] = useState(0);
   /** Volume results: an answer about the object arrived since it last started over. */
@@ -551,7 +624,8 @@ export function useAiAssist({
   const [busy, setBusy] = useState(false);
   /** Volume results: the latest `reset`; answers to earlier messages no longer change the copy. */
   const floor = useRef(0);
-  const geometryRef = useRef<VolumeGeometry | null | undefined>(undefined);
+  /** The object's extents: the series' dimensions, or a video's width, height and frames. */
+  const dimensionsRef = useRef<readonly [number, number, number] | null>(null);
   const nextId = useRef(1);
   const sentAt = useRef(new Map<number, number>());
   /** The latest prompt, sent once the session is ready. */
@@ -640,11 +714,11 @@ export function useAiAssist({
   const onVolume = (id: number, header: Readonly<Record<string, unknown>>, body: Uint8Array) => {
     if (id !== inflight.current) return;
     const { min, max } = header;
-    const geometry = geometryRef.current;
+    const dimensions = dimensionsRef.current;
     if (Array.isArray(min) && Array.isArray(max) && id > floor.current) {
       try {
-        if (!geometry) throw new Error("no geometry");
-        const [I, J, K] = geometry.dimensions;
+        if (!dimensions) throw new Error("no geometry");
+        const [I, J, K] = dimensions;
         if (!object.current || object.current.length !== I * J * K) {
           object.current = new Uint8Array(I * J * K);
         }
@@ -654,7 +728,7 @@ export function useAiAssist({
         );
         writeRegion(
           object.current,
-          geometry.dimensions,
+          dimensions,
           min.map(Number),
           max.map(Number),
           decodeRuns(body, Math.max(0, count)),
@@ -687,7 +761,8 @@ export function useAiAssist({
     const { header } = message;
     const id = typeof header.id === "number" ? header.id : null;
     if (session.current?.volume) {
-      if (header.type === "volume" && id !== null) {
+      const answer = session.current.frames ? "frames" : "volume";
+      if (header.type === answer && id !== null) {
         onVolume(id, header, message.body);
       } else if (header.type === "error" && id !== null && id === inflight.current) {
         inflight.current = null;
@@ -812,9 +887,10 @@ export function useAiAssist({
       },
     );
     const interaction = choice.descriptor.interaction;
-    const volume = interaction?.result === "volume";
+    const frames = answersFrames(choice.descriptor);
+    const volume = interaction?.result === "volume" || frames;
     const strokes: AssistStroke[] = [];
-    for (const prompt of volume ? (interaction?.prompts ?? []) : []) {
+    for (const prompt of volume && !frames ? (interaction?.prompts ?? []) : []) {
       if (prompt === "scribble" || prompt === "lasso") strokes.push(prompt);
     }
     session.current = {
@@ -822,6 +898,7 @@ export function useAiAssist({
       processorId: choice.processor.id,
       boxes: interaction?.prompts?.includes("box") ?? false,
       volume,
+      frames,
       strokes,
     };
     nextId.current = 1;
@@ -887,24 +964,102 @@ export function useAiAssist({
   const label = on ? labelsOf(on).find(({ id }) => id === on.labelId) : undefined;
   const labelName = label ? (typeof label.name === "string" ? label.name : "…") : "";
   const color = label?.color ?? "#ffffff";
-  geometryRef.current = geometry;
 
-  // Volume results: the object as a proposal, its slice the last interaction's.
+  // Frame results: the video (the image the panel answers) and its pixel grid and frames.
+  const frameSession = session.current?.frames ?? false;
+  const videoId = labelmaps.onImage;
+  const videoGrid = videoId ? labelmaps.geometryOf({ kind: "asset", id: videoId }) : undefined;
+  const frameCount = media?.position()?.times.length ?? 0;
+  const dimensions = useMemo((): readonly [number, number, number] | null => {
+    if (frameSession) {
+      const [width = 0, height = 0] = videoGrid?.dimensions ?? [];
+      return width > 0 && height > 0 && frameCount > 0 ? [width, height, frameCount] : null;
+    }
+    const [I = 0, J = 0, K = 0] = geometry?.dimensions ?? [];
+    return geometry ? [I, J, K] : null;
+  }, [frameSession, videoGrid, frameCount, geometry]);
+  dimensionsRef.current = dimensions;
+
+  // Volume and frame results: the object as a proposal, its slice the last interaction's.
   const volumeSession = session.current?.volume ?? false;
   const volumeProposal = useMemo((): AssistProposal | null => {
     const kept = object.current;
-    if (!volumeSession || !answered || !lastAdd || !geometry || !kept) return null;
+    if (!volumeSession || !answered || !lastAdd || !dimensions || !kept) return null;
     let voxels = 0;
     for (const value of kept) if (value) voxels++;
-    const { width, height, mask } = sliceOf(kept, geometry.dimensions, lastAdd.axis, lastAdd.slice);
-    return { id: objectVersion, ...lastAdd, width, height, mask, voxels };
-  }, [volumeSession, answered, lastAdd, geometry, objectVersion]);
+    const { width, height, mask } = sliceOf(kept, dimensions, lastAdd.axis, lastAdd.slice);
+    let frames: number | undefined;
+    if (frameSession) {
+      const [W, H, T] = dimensions;
+      frames = 0;
+      for (let frame = 0; frame < T; frame++) {
+        if (frameOf(kept, W, H, frame).some((value) => value !== 0)) frames++;
+      }
+    }
+    return {
+      id: objectVersion,
+      ...lastAdd,
+      width,
+      height,
+      mask,
+      voxels,
+      ...(frames !== undefined && { frames }),
+    };
+  }, [volumeSession, frameSession, answered, lastAdd, dimensions, objectVersion]);
   const shown = volumeSession ? volumeProposal : proposal;
 
   // The result over the volume: one scratch mask per session, its last slice cleared.
   const scratch = useRef<{ labelmap: Labelmap; painted: number[]; whole: boolean } | null>(null);
+  // Frame results: a mask per frame sharing the reader's copy of the object, made once per copy.
+  const frameMasks = useRef<{ object: Uint8Array<ArrayBuffer>; masks: Labelmap[] } | null>(null);
+  const shownFrames = useMemo((): ShownLabelmap[] => {
+    const kept = object.current;
+    if (on?.kind !== "labelmap" || !series || !frameSession || !videoId || !videoGrid) return [];
+    if (!volumeProposal || !kept || !dimensions) return [];
+    const [width, height, frames] = dimensions;
+    if (kept.length !== width * height * frames) return [];
+    if (frameMasks.current?.object !== kept) {
+      frameMasks.current = {
+        object: kept,
+        masks: Array.from(
+          { length: frames },
+          (_, frame) => new Labelmap(videoGrid, frameOf(kept, width, height, frame)),
+        ),
+      };
+    }
+    const entry = labelmaps.tasks.get(on.taskId);
+    const segments = [{ value: 1, color, label: entry ? labelName : "" }];
+    const list: ShownLabelmap[] = [];
+    for (const [frame, labelmap] of frameMasks.current.masks.entries()) {
+      labelmap.changed();
+      if (!labelmap.voxels.some((value) => value !== 0)) continue;
+      list.push({
+        key: `assist|${frame}`,
+        seriesId: series.id,
+        assetId: videoId,
+        frame,
+        labelmap,
+        segments,
+        editable: false,
+        own: false,
+      });
+    }
+    return list;
+  }, [
+    on,
+    series,
+    frameSession,
+    videoId,
+    videoGrid,
+    volumeProposal,
+    dimensions,
+    color,
+    labelName,
+    labelmaps.tasks,
+  ]);
+
   const shownLabelmap = useMemo((): ShownLabelmap | null => {
-    if (on?.kind !== "labelmap" || !series || !geometry) {
+    if (on?.kind !== "labelmap" || !series || !geometry || frameSession) {
       scratch.current = null;
       return null;
     }
@@ -948,10 +1103,11 @@ export function useAiAssist({
     color,
     labelName,
     labelmaps.tasks,
+    frameSession,
   ]);
 
   const shownShape = useMemo((): Shape | null => {
-    if (on?.kind !== "polygon" || !series || !geometry || !shown) return null;
+    if (on?.kind !== "polygon" || !series || !geometry || !shown || frameSession) return null;
     const selector = proposalSelector(shown, geometry);
     if (!selector) return null;
     return {
@@ -970,10 +1126,36 @@ export function useAiAssist({
   const empty =
     shown !== null &&
     (shown.voxels !== undefined ? shown.voxels === 0 : !shown.mask.some((value) => value !== 0));
+  /** Frame results: a paint of the object's frames is under way (it waits for their masks). */
+  const painting = useRef(false);
+  /** Frame results: paints the object into the reader's masks of its frames, then settles. */
+  const applyFrames = (task: AssistTask, undoLabel: string): "opening" | "none" => {
+    const kept = object.current;
+    if (!kept || !videoId || !dimensions) return "none";
+    if (painting.current) return "opening";
+    const [width, height, frames] = dimensions;
+    const list = Array.from({ length: frames }, (_, frame) => ({
+      frame,
+      mask: frameOf(kept, width, height, frame),
+    }));
+    painting.current = true;
+    void labelmaps
+      .paintFrames(task.taskId, task.labelId, videoId, list, undoLabel)
+      .then((painted) => {
+        painting.current = false;
+        if (painted === "painted" || painted === "unchanged") {
+          logProcess({ type: "assist", task: task.taskId, action: "accept" });
+          resetPromptRef.current();
+        } else setHeld(painted === "loading" ? "opening" : "locked");
+      });
+    return "opening";
+  };
   /** Applies the result to the reader's work, as one undoable change. */
   const apply = (): "applied" | "opening" | "locked" | "none" => {
-    if (!on || !shown || empty || !geometry || !series) return "none";
+    if (!on || !shown || empty || !series) return "none";
     const undoLabel = intl.formatMessage(applyMessage, { label: labelName });
+    if (frameSession) return on.kind === "labelmap" ? applyFrames(on, undoLabel) : "none";
+    if (!geometry) return "none";
     if (on.kind === "labelmap") {
       const kept = object.current;
       const painted = labelmaps.paint(
@@ -1005,9 +1187,12 @@ export function useAiAssist({
   };
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
-  // An accepted result waits for the mask to open: tried again on every render until it has.
+  const resetPromptRef = useRef(resetPrompt);
+  resetPromptRef.current = resetPrompt;
+  // An accepted result waits for the mask to open: tried again on every render until it has
+  // (frame results: once the paint under way, if any, settled).
   useEffect(() => {
-    if (held === "opening") acceptRef.current();
+    if (held === "opening" && !painting.current) acceptRef.current();
   });
 
   const disarm = () => {
@@ -1042,6 +1227,8 @@ export function useAiAssist({
     fields: Readonly<Record<string, unknown>>,
     body?: Uint8Array,
   ) => {
+    // Frame results: the frame stands for the slice (`[x, y, frame]` across axis 2).
+    const place = session.current?.frames ? { frame: slice } : { axis, slice };
     if (!on) return;
     const current = session.current;
     if (!current || current.session.status.kind === "ended") {
@@ -1054,7 +1241,7 @@ export function useAiAssist({
     setCanUndo(true);
     setError(null);
     setHeld(null);
-    post({ type: "add", axis, slice, ...fields }, body);
+    post({ type: "add", ...place, ...fields }, body);
   };
 
   const lastBox = [...marks].reverse().find((mark) => mark.box)?.box ?? null;
@@ -1065,7 +1252,8 @@ export function useAiAssist({
             seriesId: series.id,
             color,
             box: session.current?.boxes ?? false,
-            stroke: volumeSession ? stroke : null,
+            stroke: volumeSession && !frameSession ? stroke : null,
+            ...(frameSession && { frames: true }),
           }
         : null,
     points: volumeSession
@@ -1156,6 +1344,10 @@ export function useAiAssist({
     result: shown === null ? null : empty ? "empty" : (held ?? "preview"),
     error,
     volume: volumeSession,
+    frames: frameSession,
+    framesFor: (taskId) =>
+      (byTask.get(taskId) ?? []).some(({ descriptor }) => answersFrames(descriptor)) ||
+      (visitorTasks.has(taskId) && (labelmaps.tasks.get(taskId)?.framed ?? false)),
     strokes: session.current?.strokes ?? [],
     stroke: volumeSession ? stroke : null,
     setStroke,
@@ -1217,7 +1409,7 @@ export function useAiAssist({
       }
       return false;
     },
-    shownLabelmap,
+    shownLabelmaps: frameSession ? shownFrames : shownLabelmap ? [shownLabelmap] : [],
     shownShape,
   };
 }
