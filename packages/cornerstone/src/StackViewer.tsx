@@ -20,10 +20,11 @@ import {
 } from "@cornerstonejs/core";
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerAsset, ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Spinner } from "@yggdrasil/ui";
+import { Spinner } from "@yggdrasil/ui";
 import {
   annotationFrames,
   type PictureTransform,
+  ToolAction,
   ToolButton,
   ToolbarGroup,
   useShapeLayer,
@@ -78,6 +79,7 @@ import { decoderConfig, VideoError } from "./video.ts";
 import {
   appliedPreset,
   IMAGE_WINDOW,
+  InvertButton,
   presetName,
   type ShownWindow,
   WindowPresetButtons,
@@ -796,7 +798,18 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     );
   };
 
-  const resetView = () =>
+  // Invert: the grey scale the other way round (a reset clears it, as it clears the window).
+  const [inverted, setInverted] = useState(false);
+  const invert = (next: boolean) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.setProperties({ invert: next });
+    viewport.render();
+    setInverted(next);
+  };
+
+  const resetView = () => {
+    setInverted(false);
     change(
       intl.formatMessage(messages.reset),
       (viewport) => {
@@ -812,6 +825,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       },
       { camera: true },
     );
+  };
 
   const step = (delta: number) => {
     const viewport = viewportRef.current;
@@ -926,10 +940,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           <WindowPresetButtons
             presets={presets}
             selected={appliedPreset(presets, overlay.voi, chosen)}
+            shown={overlay.voi}
             onApply={applyPreset}
             guide="stack"
           />
-          <IconButton
+          <InvertButton inverted={inverted} onChange={invert} guide="stack" />
+          <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
             onPress={resetView}

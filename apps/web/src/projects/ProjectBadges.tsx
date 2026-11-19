@@ -53,9 +53,15 @@ const siteMessage = defineMessage<{ site: string }>({
   defaultMessage: "Site: {site}",
 });
 
-export function StatusBadge({ status }: { status: ProjectStatus }) {
+export function StatusBadge({
+  status,
+  guide = "project-status",
+}: {
+  status: ProjectStatus;
+  guide?: string;
+}) {
   return (
-    <Badge tone={statusTones[status]} data-guide="project-status">
+    <Badge tone={statusTones[status]} data-guide={guide}>
       <FormattedMessage {...statusMessages[status]} />
     </Badge>
   );
@@ -74,6 +80,20 @@ function SiteBadge({ projectId, siteId }: { projectId: string; siteId: string })
     <Badge data-guide="project-site">
       <MapPin aria-hidden />
       {name && <FormattedMessage {...siteMessage} values={{ site: name }} />}
+    </Badge>
+  );
+}
+
+/** The member's site, or "All sites" for a member of every site. */
+export function SiteBadges({ project }: { project: Project }) {
+  const { membership } = project;
+  if (!membership) return null;
+  return membership.siteId ? (
+    <SiteBadge projectId={project.id} siteId={membership.siteId} />
+  ) : (
+    <Badge data-guide="project-site">
+      <MapPin aria-hidden />
+      <FormattedMessage {...messages.allSites} />
     </Badge>
   );
 }
@@ -128,16 +148,7 @@ export function ProjectBadges({ project }: { project: Project }) {
           <RoleName role={membership.role} />
         </Badge>
       )}
-      {membership?.siteId ? (
-        <SiteBadge projectId={project.id} siteId={membership.siteId} />
-      ) : (
-        membership && (
-          <Badge data-guide="project-site">
-            <MapPin aria-hidden />
-            <FormattedMessage {...messages.allSites} />
-          </Badge>
-        )
-      )}
+      <SiteBadges project={project} />
       <DemoBadge project={project} />
       <EncryptionBadge project={project} />
       {membership && <FullAccessBadges project={project} />}

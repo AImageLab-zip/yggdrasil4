@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import {
   Badge,
   Button,
@@ -22,7 +22,6 @@ import {
   TextField,
 } from "@yggdrasil/ui";
 import {
-  ArrowLeft,
   Ellipsis,
   History,
   KeyRound,
@@ -84,7 +83,6 @@ import { toasts } from "../toasts.ts";
 const route = getRouteApi("/app/keys/projects/$projectId/members");
 
 const messages = defineMessages({
-  back: { id: "members.back", defaultMessage: "Project" },
   title: { id: "members.title", defaultMessage: "Members" },
   intro: {
     id: "members.intro",
@@ -1379,14 +1377,6 @@ export function MembersPage() {
   const data = project.data;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <header className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-1.5">
           <h1 className="text-2xl font-semibold">

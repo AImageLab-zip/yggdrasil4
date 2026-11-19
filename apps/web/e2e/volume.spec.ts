@@ -251,6 +251,7 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
       "mpr",
     );
     // The Bone preset applies to the three views (and the window is synchronized anyway).
+    await page.locator('[data-guide="volume-window"]').click();
     await page.locator('[data-guide="volume-window-bone"]').click();
     for (const plane of Object.keys(PLANES)) {
       await expect(
@@ -334,7 +335,10 @@ test("volumes in MPR with crosshairs, and a brain MRI study in its hanging proto
 
   await test.step("NIfTI phantoms, sform (LAS) and gzipped qform (RPS)", async () => {
     // Both NIfTI files are one-image series of the same folder (patient); same anatomy.
-    const rows = seriesRow("1 image");
+    // Each row's count names its images in full in its title.
+    const rows = page
+      .locator('[data-guide="worklist-series"]')
+      .filter({ has: page.locator('[title="1 image"]') });
     await expect(rows).toHaveCount(2);
     for (const [index, row] of (await rows.all()).entries()) {
       const id = await open(row);

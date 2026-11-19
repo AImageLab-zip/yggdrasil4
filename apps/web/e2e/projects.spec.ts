@@ -48,7 +48,8 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   // Six axe passes (two themes each): slow when the whole suite runs in parallel.
   test.setTimeout(60_000);
   await signInSeeded(page, CHIARA);
-  const badges = card(page).locator('[data-guide="project-badges"]');
+  // The table's row: status, role and site, and the protection.
+  const badges = card(page);
   await expect(badges).toContainText("Active");
   await expect(badges).toContainText("Annotator");
   await expect(badges).toContainText("Site: Bologna");
@@ -89,7 +90,7 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   await expect(audit.getByRole("row").filter({ hasText: "project.create" })).toHaveCount(1);
   await expect(audit.getByRole("row").filter({ hasText: "secret.update" })).toHaveCount(1);
   await expectNoViolations(page);
-  await page.getByRole("link", { name: "Back to the project" }).click();
+  await page.locator('[data-guide="nav-overview"]').click();
   await expect(page.locator('[data-guide="project-details"]')).toBeVisible();
   // In-app navigation: a reload would ask an untrusted browser to unlock again.
   await page.getByRole("link", { name: "Projects" }).click();
@@ -367,11 +368,8 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("3 patients");
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="rail"]')).toBeVisible();
-  // The viewer canvas is dark whatever the app theme.
-  await expect(page.locator('[data-guide="workspace-viewer"]')).toHaveAttribute(
-    "data-theme",
-    "dark",
-  );
+  // The workspace is a dark reading room whatever the app theme.
+  await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-theme", "dark");
   await expectNoViolations(page);
 
   // Site filter: Ada belongs to no single site.
@@ -442,6 +440,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await viewer.locator('[data-guide="stack-canvas"]').click();
   await page.keyboard.press("ArrowDown");
   await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 9 of 16");
+  await page.locator('[data-guide="stack-window"]').click();
   await page.locator('[data-guide="stack-window-lung"]').click();
   await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 1500 L -600");
   await expect(page.locator('[data-guide="undo"]')).toBeEnabled();
@@ -534,7 +533,9 @@ test("Ada filters the worklist by clinical form answers; a reload keeps the filt
   await expect(tree.getByRole("row")).toHaveCount(1);
   await expect(worklistRow(page, "SEED-003")).toBeVisible();
   await expect(count).toHaveText("1 of 3 patients");
-  await expect(page.locator('[data-guide="worklist-filters-toggle"]')).toHaveText("Filters (2)");
+  await expect(page.locator('[data-guide="worklist-filters-toggle"]')).toHaveAccessibleName(
+    "Filters (2)",
+  );
   await expect(page).toHaveURL(/[?&]form=/);
   await expectNoViolations(page);
 
@@ -685,7 +686,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(panel.locator('[data-guide="task-description"]')).toHaveCount(0);
   // The panel opens on what the item still requires: the questions, of four tasks.
   await expect(panel.locator('[data-guide="task-switcher"]')).toContainText("Questions");
-  await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0/4");
+  await expect(panel.locator('[data-guide="task-progress"]')).toContainText("0 / 4 done");
   await expectNoViolations(page);
 
   // Number keys pick the options of the active task from anywhere but a text field.
@@ -1053,6 +1054,7 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
   await expect(offer).toBeVisible();
   await page.locator('[data-guide="guide-button"]').click();
+  await page.locator('[data-guide="menu-guide"]').click();
   const projectSteps = await walkGuide(page);
   expect(projectSteps[0]).toEqual({
     anchor: "project-role",
@@ -1172,6 +1174,7 @@ test("guides: the upload tour on an empty page shows an example patient for its 
   await expect(page.locator('[data-guide="upload-patient"]')).toHaveCount(0);
 
   await page.locator('[data-guide="guide-button"]').click();
+  await page.locator('[data-guide="menu-guide"]').click();
   await expect(page.locator('[data-guide="upload-example"]')).toBeVisible();
   await expectNoViolations(page);
   const steps = await walkGuide(page);

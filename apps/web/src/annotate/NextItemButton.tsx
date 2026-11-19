@@ -5,7 +5,7 @@
  * first; in annotation mode, what leaving the item does (`leave`, explicit submission) runs too.
  */
 
-import { Button } from "@yggdrasil/ui";
+import { Button, cn } from "@yggdrasil/ui";
 import { useShortcut } from "@yggdrasil/viewer-shell";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
@@ -17,6 +17,7 @@ import type { AnnotationSession } from "./session.ts";
 
 const messages = defineMessages({
   next: { id: "tasks.next", defaultMessage: "Next item" },
+  submitNext: { id: "tasks.submitNext", defaultMessage: "Submit and next" },
   queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
   group: { id: "queue.group", defaultMessage: "Queue" },
 });
@@ -33,6 +34,8 @@ export interface NextItemButtonProps {
   primary?: boolean;
   /** Hidden while another way on comes first (Next task); its key still works. */
   hidden?: boolean;
+  /** Leaving the item submits its answers (explicit submission): the button says so. */
+  submits?: boolean;
 }
 
 export function NextItemButton({
@@ -43,6 +46,7 @@ export function NextItemButton({
   onOpen,
   primary = false,
   hidden = false,
+  submits = false,
 }: NextItemButtonProps) {
   const intl = useIntl();
   const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
@@ -73,14 +77,22 @@ export function NextItemButton({
       {queue.empty && (
         <p
           role="status"
-          className="min-w-0 truncate text-xs text-fg-muted"
+          className={cn(
+            "min-w-0 truncate text-xs text-fg-muted",
+            primary ? "text-center" : "max-w-40",
+          )}
+          title={intl.formatMessage(messages.queueEmpty)}
           data-guide="queue-empty"
         >
           <FormattedMessage {...messages.queueEmpty} />
         </p>
       )}
       {queue.error && (
-        <p role="alert" className="min-w-0 truncate text-xs text-error-fg" title={queue.error}>
+        <p
+          role="alert"
+          className={cn("min-w-0 truncate text-xs text-error-fg", !primary && "max-w-40")}
+          title={queue.error}
+        >
           {queue.error}
         </p>
       )}
@@ -90,11 +102,11 @@ export function NextItemButton({
         onPress={() => void next()}
         isDisabled={queue.busy}
         aria-keyshortcuts={NEXT_KEY.toUpperCase()}
-        className="shrink-0"
+        className={primary ? "shrink-0" : "h-8 shrink-0 px-3"}
         data-guide="next-item"
       >
-        <FormattedMessage {...messages.next} />
-        <ArrowRight aria-hidden />
+        <FormattedMessage {...(submits ? messages.submitNext : messages.next)} />
+        <ArrowRight aria-hidden className="rtl:rotate-180" />
       </Button>
     </>
   );

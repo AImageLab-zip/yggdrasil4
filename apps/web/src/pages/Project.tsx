@@ -1,8 +1,8 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import type { Tour } from "@yggdrasil/specs";
 import { Button, cn } from "@yggdrasil/ui";
-import { ArrowLeft, ChevronRight, ShieldCheck } from "lucide-react";
+import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
@@ -29,12 +29,23 @@ import { DecryptedText, Failure, Opened } from "../projects/Opened.tsx";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
-import { ProjectAction, ProjectTiles, WorkspaceLink } from "../projects/ProjectHome.tsx";
+import {
+  Card,
+  ProgressCard,
+  ProjectAction,
+  ProjectFigures,
+  SetUpNote,
+  WorkspaceLink,
+} from "../projects/ProjectHome.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
 
 const messages = defineMessages({
-  back: { id: "project.back", defaultMessage: "Projects" },
+  about: { id: "project.about", defaultMessage: "About" },
+  noAbout: {
+    id: "project.noAbout",
+    defaultMessage: "No protocol or notes yet. Admins add them in the setup's first step.",
+  },
   notFound: {
     id: "project.notFound",
     defaultMessage: "No such project, or you are not an active member of it.",
@@ -57,10 +68,6 @@ const messages = defineMessages({
     defaultMessage: "No signed history yet: the project's creator starts it when setting it up.",
   },
   details: { id: "project.details", defaultMessage: "Keys and signed history" },
-  detailsText: {
-    id: "project.detailsText",
-    defaultMessage: "What this browser verified and decrypted for the project.",
-  },
 });
 
 const logMessage = defineMessage<{ records: number; root: string; epoch: number; keys: number }>({
@@ -156,7 +163,7 @@ function ProjectTexts({ project, notes = true }: { project: Project; notes?: boo
   const shown = notes ? [project.protocol, project.notes] : [project.protocol];
   if (!shown.some(Boolean)) return null;
   return (
-    <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
+    <div className="flex flex-col gap-3">
       <ProjectText
         project={project}
         value={project.protocol}
@@ -274,9 +281,6 @@ function Details({ project, keys }: { project: Project; keys: UseQueryResult<Pro
         <span className="font-medium">
           <FormattedMessage {...messages.details} />
         </span>
-        <span className="hidden text-xs text-fg-muted sm:inline">
-          <FormattedMessage {...messages.detailsText} />
-        </span>
       </summary>
       <div className="flex flex-col gap-5 border-t border-line p-3">
         <Secrets projectId={project.id} />
@@ -286,24 +290,12 @@ function Details({ project, keys }: { project: Project; keys: UseQueryResult<Pro
   );
 }
 
-function BackLink() {
-  return (
-    <Link
-      to="/"
-      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-    >
-      <ArrowLeft aria-hidden className="size-4" />
-      <FormattedMessage {...messages.back} />
-    </Link>
-  );
-}
-
-/** The banner beside the title, slug, summary and badges: low, so the page fits one screen. */
-function Header({ project }: { project: Project }) {
+/** The banner beside the title, summary and badges, with the main action at the end. */
+function Header({ project, children }: { project: Project; children?: ReactNode }) {
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-      <ProjectBanner project={project} className="w-full shrink-0 sm:w-52 lg:w-60" />
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <ProjectBanner project={project} className="w-full shrink-0 sm:w-40" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <h1 className="text-2xl font-semibold">{project.title}</h1>
           <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
@@ -311,6 +303,9 @@ function Header({ project }: { project: Project }) {
         {project.summary && <p className="line-clamp-2 text-sm">{project.summary}</p>}
         <ProjectBadges project={project} />
       </div>
+      {children && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>
+      )}
     </header>
   );
 }
@@ -321,13 +316,11 @@ function Header({ project }: { project: Project }) {
  */
 function VisitorProject({ project }: { project: Project }) {
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-3">
-      <BackLink />
-      <Header project={project} />
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        {hasData(project) && <WorkspaceLink projectId={project.id} />}
+    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+      <Header project={project}>
         <JoinRequestButton project={project} />
-      </div>
+        {hasData(project) && <WorkspaceLink projectId={project.id} />}
+      </Header>
       <ProjectTexts project={project} notes={false} />
     </div>
   );
@@ -370,16 +363,33 @@ export function ProjectPage() {
   }
   const data = project.data;
   if (isVisitor(data)) return <VisitorProject project={data} />;
+  const progress = hasData(data) && !!data.membership?.permissions.includes("data.read");
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-3">
-      <BackLink />
-      <Header project={data} />
+    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+      <Header project={data}>
+        <ProjectAction project={data} />
+      </Header>
+      <SetUpNote project={data} />
       <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />
-      <ProjectAction project={data} />
-      <ProjectTiles project={data} pages={projectPages(data)} />
-      <ProjectTexts project={data} />
-      <Details project={data} keys={keys} />
+      <ProjectFigures project={data} pages={projectPages(data)} />
+      <div className="grid gap-4 lg:grid-cols-3">
+        {progress && <ProgressCard project={data} className="lg:col-span-2 lg:max-h-[60dvh]" />}
+        <Card
+          title={<FormattedMessage {...messages.about} />}
+          className={progress ? undefined : "lg:col-span-3"}
+          guide="project-about"
+        >
+          {data.protocol || data.notes ? (
+            <ProjectTexts project={data} />
+          ) : (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.noAbout} />
+            </p>
+          )}
+          <Details project={data} keys={keys} />
+        </Card>
+      </div>
     </div>
   );
 }

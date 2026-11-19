@@ -1,5 +1,7 @@
-import { Button, Dialog, Kbd, Modal } from "@yggdrasil/ui";
+import { IconButton, Kbd, Modal } from "@yggdrasil/ui";
+import { X } from "lucide-react";
 import { Fragment } from "react";
+import { Heading, Dialog as RACDialog } from "react-aria-components";
 import { defineMessages, FormattedMessage, type IntlShape, useIntl } from "react-intl";
 import { useShell, useShortcutList } from "./context.ts";
 import { type NamedKey, parseKeys, type Shortcut } from "./shortcuts.ts";
@@ -53,7 +55,7 @@ function groups(shortcuts: readonly Shortcut[]): [string, Shortcut[]][] {
   return [...byGroup];
 }
 
-/** The `?` cheat sheet: every registered shortcut, by group, in registration order. */
+/** The `?` cheat sheet: every registered shortcut, by group in columns, in registration order. */
 export function CheatSheet({
   isOpen,
   onOpenChange,
@@ -64,17 +66,25 @@ export function CheatSheet({
   const intl = useIntl();
   const { shortcuts } = useShell();
   const list = useShortcutList();
+  const title = intl.formatMessage(messages.title);
   return (
     <Modal
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       isDismissable
-      className="max-w-lg"
+      className="max-w-[58rem]"
       data-guide="shortcut-cheat-sheet"
     >
-      <Dialog title={intl.formatMessage(messages.title)}>
+      <RACDialog aria-label={title} className="flex flex-col gap-2 px-5 pt-4 pb-5 outline-none">
         {({ close }) => (
           <>
+            <div className="flex items-center gap-3">
+              <Heading slot="title" className="min-w-0 flex-1 truncate text-base font-semibold">
+                {title}
+              </Heading>
+              <Kbd aria-hidden>{intl.formatMessage(named.escape)}</Kbd>
+              <IconButton icon={X} label={intl.formatMessage(messages.close)} onPress={close} />
+            </div>
             {list.length === 0 && (
               <p className="text-sm text-fg-muted">
                 <FormattedMessage {...messages.none} />
@@ -82,27 +92,37 @@ export function CheatSheet({
             )}
             {/* A long list scrolls; keyboard users scroll it once it has the focus. */}
             <section
-              aria-label={intl.formatMessage(messages.title)}
+              aria-label={title}
               // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable.
               tabIndex={0}
-              className="flex max-h-[60dvh] flex-col gap-4 overflow-auto rounded-control outline-none focus-visible:focus-ring"
+              className="max-h-[70dvh] columns-1 gap-7 overflow-auto rounded-control outline-none focus-visible:focus-ring sm:columns-2 lg:columns-3"
             >
               {groups(list).map(([group, items]) => (
-                <section key={group} className="flex flex-col gap-1.5">
-                  <h3 className="text-xs font-semibold text-fg-muted">{group}</h3>
-                  <dl className="flex flex-col gap-1">
+                <section key={group} className="break-inside-avoid pb-3">
+                  <h3 className="flex h-8 items-end truncate pb-1.5 text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase">
+                    {group}
+                  </h3>
+                  <dl className="flex flex-col">
                     {items.map((shortcut) => (
                       <div
                         key={shortcut.id}
-                        className="flex items-center justify-between gap-4 text-sm"
+                        className="flex h-7 items-center justify-between gap-3 border-b border-line text-[0.8125rem]"
                         data-guide={`shortcut-${shortcut.id}`}
                       >
-                        <dt>{shortcut.label}</dt>
-                        <dd className="flex shrink-0 items-center gap-1 text-xs text-fg-muted">
+                        <dt className="min-w-0 truncate text-fg-muted" title={shortcut.label}>
+                          {shortcut.label}
+                        </dt>
+                        <dd className="flex shrink-0 items-center gap-0.5 text-xs text-fg-muted">
                           {keyLabels(intl, shortcut.keys, shortcuts.apple).map((label, i) => (
                             <Fragment key={label}>
-                              {i > 0 && <FormattedMessage {...messages.plus} />}
-                              <Kbd>{label}</Kbd>
+                              {i > 0 && (
+                                <span className="sr-only">
+                                  <FormattedMessage {...messages.plus} />
+                                </span>
+                              )}
+                              <Kbd className="h-[1.125rem] min-w-[1.125rem] text-[0.6875rem]">
+                                {label}
+                              </Kbd>
                             </Fragment>
                           ))}
                         </dd>
@@ -112,14 +132,9 @@ export function CheatSheet({
                 </section>
               ))}
             </section>
-            <div className="flex justify-end">
-              <Button onPress={close}>
-                <FormattedMessage {...messages.close} />
-              </Button>
-            </div>
           </>
         )}
-      </Dialog>
+      </RACDialog>
     </Modal>
   );
 }

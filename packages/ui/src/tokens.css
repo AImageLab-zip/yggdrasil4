@@ -121,9 +121,11 @@
 /*
  * Touch screens (a coarse primary pointer: tablets) get the comfortable density everywhere,
  * compact subtrees such as the task panel included, so a finger hits each control (spec §17).
+ * Themed subtrees (the workspace's dark one) declare the tokens again, so they are listed too.
  */
 @media (pointer: coarse) {
   :root,
+  [data-theme],
   [data-density="compact"] {
     --ygg-control-height: 2.5rem;
     --ygg-control-padding: 0.75rem;

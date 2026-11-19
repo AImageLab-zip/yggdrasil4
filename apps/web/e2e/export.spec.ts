@@ -472,14 +472,14 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
 
   await test.step("the audit view lists the disclosure", async () => {
     await admin.locator('[data-guide="export-page"]').waitFor();
-    await admin.getByRole("link", { name: "Back to the project" }).click();
+    await admin.locator('[data-guide="nav-overview"]').click();
     await admin.locator('[data-guide="project-key-changes"]').click();
     await expect(
       admin.locator('[data-guide="audit-table"]').getByRole("rowheader", {
         name: "export.operator-visible",
       }),
     ).toHaveCount(1);
-    await admin.getByRole("link", { name: "Back to the project" }).click();
+    await admin.locator('[data-guide="nav-overview"]').click();
     await admin.locator('[data-guide="project-export"]').click();
   });
 

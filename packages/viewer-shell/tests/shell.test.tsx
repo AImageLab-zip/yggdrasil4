@@ -162,7 +162,7 @@ describe("WorkspaceShell", () => {
     expect(zone("workspace-top-bar")?.textContent).toContain("Demo project");
     expect(screen.getByRole("complementary", { name: "Worklist" }).textContent).toBe("Patients");
     const viewer = screen.getByRole("main", { name: "Viewer" });
-    expect(viewer.getAttribute("data-theme")).toBe("dark");
+    expect(zone("workspace")?.getAttribute("data-theme")).toBe("dark");
     expect(viewer.textContent).toContain("mpr viewer of s1: 0 points");
     // Outside annotation mode the task panel shows nothing of its own: the side bar does.
     expect(screen.queryByRole("complementary", { name: "Tasks" })).toBeNull();
@@ -194,12 +194,12 @@ describe("WorkspaceShell", () => {
     localStorage.clear();
     renderShell(<Shell />);
     const edge = screen.getByRole("separator", { name: "Worklist width" });
-    expect(edge.getAttribute("aria-valuenow")).toBe("288");
+    expect(edge.getAttribute("aria-valuenow")).toBe("304");
     expect(edge.getAttribute("aria-controls")).toBe(zone("workspace-worklist")?.id);
     edge.focus();
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    expect(edge.getAttribute("aria-valuenow")).toBe("320");
-    expect(zone("worklist-place")?.style.width).toBe("320px");
+    expect(edge.getAttribute("aria-valuenow")).toBe("336");
+    expect(zone("worklist-place")?.style.width).toBe("336px");
     await userEvent.keyboard("{End}");
     expect(edge.getAttribute("aria-valuenow")).toBe(edge.getAttribute("aria-valuemax"));
     await userEvent.keyboard("{Home}");
@@ -209,8 +209,8 @@ describe("WorkspaceShell", () => {
     const panel = screen.getByRole("separator", { name: "Panel width" });
     panel.focus();
     await userEvent.keyboard("{ArrowLeft}");
-    expect(panel.getAttribute("aria-valuenow")).toBe("336");
-    expect(localStorage.getItem("ygg-workspace-tasks-width")).toBe("336");
+    expect(panel.getAttribute("aria-valuenow")).toBe("316");
+    expect(localStorage.getItem("ygg-workspace-tasks-width")).toBe("316");
 
     // Closed, a panel gives its space back to the viewer, and opens again at its width.
     await userEvent.click(screen.getByRole("button", { name: "Info" }));
@@ -218,7 +218,7 @@ describe("WorkspaceShell", () => {
     await userEvent.click(screen.getByRole("button", { name: "Hide the worklist" }));
     expect(zone("worklist-place")?.hidden).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Info" }));
-    expect(zone("rail-panel-place")?.style.width).toBe("336px");
+    expect(zone("rail-panel-place")?.style.width).toBe("316px");
     await expectNoAxeViolations();
   });
 
@@ -598,7 +598,10 @@ describe("pop-out window", () => {
     const win = fakePictureInPicture();
     renderShell(<Shell taskPanel={<Counter />} annotate={{ active: true, onChange: () => {} }} />);
     await userEvent.click(screen.getByRole("button", { name: "Count 0" }));
-    await userEvent.click(screen.getByRole("button", { name: "Pop out the task panel and tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Pop out the task panel and tools" }),
+    );
     const pip = within(win.document.body);
     // The state survived the move: the zone's nodes moved, React kept them.
     expect(pip.getByRole("button", { name: "Count 1" })).toBeDefined();
@@ -626,7 +629,10 @@ describe("pop-out window", () => {
     expect(zone("task-panel-place")?.hidden).toBe(false);
 
     // A Lock closes it (`closePopOut`), as the user closing the window does.
-    await userEvent.click(screen.getByRole("button", { name: "Pop out the task panel and tools" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Pop out the task panel and tools" }),
+    );
     expect(pip.getByRole("button", { name: "Count 1" })).toBeDefined();
     act(() => closePopOut());
     expect(screen.getByRole("button", { name: "Count 1" })).toBeDefined();
@@ -640,7 +646,8 @@ describe("pop-out window", () => {
       <Shell taskPanel={<p>No tasks.</p>} annotate={{ active: true, onChange: () => {} }} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Point" }));
-    await userEvent.click(screen.getByRole("button", { name: "Pop out the viewer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out the viewer" }));
     const pip = within(win.document.body);
     // The viewer kept its state; the page keeps the task panel and says where the viewer is.
     expect(pip.getByText("mpr viewer of s1: 1 points")).toBeDefined();
@@ -651,7 +658,7 @@ describe("pop-out window", () => {
     expect(zone("workspace-task-panel")?.hidden).toBe(false);
     expect(zone("viewer-away")?.textContent).toContain("The viewer is in the pop-out window.");
     // One window at a time: the task panel's pop-out is not offered meanwhile.
-    expect(pip.queryByRole("button", { name: "Pop out the task panel and tools" })).toBeNull();
+    expect(pip.queryByRole("menuitem", { name: "Pop out the task panel and tools" })).toBeNull();
     // React's handlers inside the viewer still work in the window (a portal zone).
     await userEvent.click(pip.getByRole("button", { name: "Point" }));
     expect(pip.getByText("mpr viewer of s1: 2 points")).toBeDefined();

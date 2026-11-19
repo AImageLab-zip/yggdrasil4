@@ -58,8 +58,11 @@ function renderList(list: Project[]) {
   );
 }
 
+/** The table's body rows: one per project shown. */
 const cards = async () =>
-  within(await screen.findByRole("list", { name: "Your projects" })).getAllByRole("listitem");
+  within(await screen.findByRole("table", { name: "Your projects" }))
+    .getAllByRole("row")
+    .slice(1);
 
 describe("the projects list", () => {
   test("a few projects: no search box, no Show more", async () => {
@@ -87,5 +90,20 @@ describe("the projects list", () => {
     await user.clear(search);
     await user.type(search, "nothing like it");
     expect(screen.getByText("No project matches the search.")).toBeTruthy();
+  });
+
+  test("sorting by a column, then the other way", async () => {
+    const user = userEvent.setup();
+    renderList(projects(3));
+    const titles = async () =>
+      (await cards()).map((card) => within(card).getByRole("link").textContent);
+    expect(await titles()).toEqual(["Study 0", "Study 1", "Study 2"]);
+    await user.click(screen.getByRole("button", { name: "Project" }));
+    expect(await titles()).toEqual(["Study 0", "Study 1", "Study 2"]);
+    expect(screen.getByRole("columnheader", { name: "Project" }).getAttribute("aria-sort")).toBe(
+      "ascending",
+    );
+    await user.click(screen.getByRole("button", { name: "Project" }));
+    expect(await titles()).toEqual(["Study 2", "Study 1", "Study 0"]);
   });
 });

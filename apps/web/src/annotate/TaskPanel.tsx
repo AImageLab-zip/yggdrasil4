@@ -21,7 +21,7 @@ import {
   type TimeAxisServices,
 } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
-import { EmptyState, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import { cn, EmptyState, Select, SelectItem, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { isTransient } from "@yggdrasil/upload/retry";
 import {
   RailPanel,
@@ -32,30 +32,7 @@ import {
   useShortcut,
   useUndo,
 } from "@yggdrasil/viewer-shell";
-import {
-  Brush,
-  CircleDashed,
-  Crosshair,
-  Ellipse,
-  Eraser,
-  Lasso,
-  Layers,
-  type LucideIcon,
-  MapPin,
-  Paintbrush,
-  PencilLine,
-  Pentagon,
-  Radius,
-  RectangleHorizontal,
-  RulerDimensionLine,
-  Slash,
-  Sprout,
-  Square,
-  SquareDashed,
-  TriangleRight,
-  WandSparkles,
-  Waypoints,
-} from "lucide-react";
+import { Layers, WandSparkles } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -81,6 +58,7 @@ import { assignmentsQuery } from "./Assignments.tsx";
 import { type OpenedAnnotation, patientAnnotationsQuery } from "./api.ts";
 import { useAssist } from "./assist.ts";
 import { serverAnnotation } from "./backend.ts";
+import { BRUSH_ICONS, BRUSH_MODE_MESSAGES } from "./brushModes.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { HistorySection } from "./HistorySection.tsx";
 import {
@@ -114,6 +92,7 @@ import {
   shapeKey,
   slotKey,
 } from "./session.ts";
+import { SHAPE_KIND_ICONS } from "./shapeKinds.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import type { DraftSync } from "./sync.ts";
 import { TaskGuidelines } from "./TaskGuidelines.tsx";
@@ -191,14 +170,7 @@ const interpolated = defineMessage<{ count: number; from: number; to: number }>(
     "Filled {count, plural, one {# slice} other {# slices}} between slices {from} and {to}.",
 });
 
-const modeMessages = defineMessages({
-  brush: { id: "tasks.mode.brush", defaultMessage: "Brush" },
-  eraser: { id: "tasks.mode.eraser", defaultMessage: "Eraser" },
-  grow: { id: "tasks.mode.grow", defaultMessage: "Region grow" },
-  lasso: { id: "tasks.mode.lasso", defaultMessage: "Lasso fill" },
-  rectangle: { id: "tasks.mode.rectangle", defaultMessage: "Rectangle fill" },
-  circle: { id: "tasks.mode.circle", defaultMessage: "Circle fill" },
-});
+const modeMessages = BRUSH_MODE_MESSAGES;
 
 const toolMessages = defineMessages({
   point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
@@ -278,7 +250,9 @@ export interface TaskPanelProps {
    * "Next item" at the foot of the panel in annotation mode, hidden while a next task comes first
    * (`TaskFooter`).
    */
-  nextItem?: (hidden: boolean) => ReactNode;
+  nextItem?: (hidden: boolean, submits: boolean) => ReactNode;
+  /** One line at the foot of the panel in annotation mode: where the reader's work stands. */
+  footerStatus?: ReactNode;
 }
 
 /**
@@ -367,6 +341,7 @@ export function TaskPanel({
   previewing = null,
   onPreview,
   nextItem,
+  footerStatus,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -1371,8 +1346,14 @@ export function TaskPanel({
   // On a desktop, what the panel shows outside its tasks is the side bar's: what is open, the
   // answers outside annotation mode, the opinions, the history and the guidelines. On a phone the
   // task sheet shows it all.
-  const part = (id: string, node: ReactNode) =>
-    compact ? node : <RailPanel id={id}>{node}</RailPanel>;
+  const part = (id: string, node: ReactNode, padded = true) =>
+    compact ? (
+      node
+    ) : (
+      <RailPanel id={id}>
+        {padded ? <div className="flex flex-col gap-3 p-3">{node}</div> : node}
+      </RailPanel>
+    );
   const onScreenTasks = sections.flatMap((section) => section.tasks);
   const history = onPreview &&
     !visitor &&
@@ -1404,9 +1385,29 @@ export function TaskPanel({
       />
     );
 
+  // Annotation mode on a desktop (or in the pop-out window): the task's sections fill the panel,
+  // edge to edge, between the switcher and the foot. Elsewhere the panel's parts are padded.
+  const panelLayout = drawing && !compact;
+  const answers = (
+    <ProcessorNamesProvider projectId={project.id}>
+      {/* In place while annotating, else the side bar's: the same node, never remounted, so a
+          section's submission on leaving annotation mode goes on. */}
+      {compact ? (
+        body
+      ) : (
+        <RailPanel id={mode === "opinions" ? "opinions" : "answers"} here={annotating}>
+          {/* One wrapper whatever the mode: a change of element would remount the sections. */}
+          <div className={panelLayout ? "flex flex-col" : "flex flex-col gap-3 p-3"}>{body}</div>
+        </RailPanel>
+      )}
+    </ProcessorNamesProvider>
+  );
   return (
     <AnnotationServicesContext.Provider value={services}>
-      <div className="flex flex-1 flex-col gap-3" data-guide="task-panel">
+      <div
+        className={cn("flex flex-col", panelLayout ? "min-h-0 flex-1" : "flex-1 gap-3 p-3")}
+        data-guide="task-panel"
+      >
         {DIGITS.slice(0, activeCount).map((digit, index) => (
           <DigitShortcut
             key={digit}
@@ -1432,10 +1433,9 @@ export function TaskPanel({
             onSmart={toggleSmart}
           />
         )}
-        {part("info", summary)}
+        {part("info", summary, false)}
         {/* Annotation mode: one task at a time, chosen here (the top bar names the item). */}
         {drawing && page && <TaskSwitcher pages={pages} current={page} onChange={turnTo} />}
-        {canWrite && <DeviceDraftsNotice device={session.device} />}
         {compact && (canDecide || opinions) && !annotating && (
           <ToggleButtonGroup
             label={intl.formatMessage(messages.mode)}
@@ -1456,18 +1456,20 @@ export function TaskPanel({
             </ToggleButton>
           </ToggleButtonGroup>
         )}
-        <ProcessorNamesProvider projectId={project.id}>
-          {/* In place while annotating, else the side bar's: the same node, never remounted, so a
-              section's submission on leaving annotation mode goes on. */}
-          {compact ? (
-            body
-          ) : (
-            <RailPanel id={mode === "opinions" ? "opinions" : "answers"} here={annotating}>
-              {body}
-            </RailPanel>
+        {/* The same elements in every mode (only their classes change): the answers below must
+            never remount when annotation mode ends, or their explicit submission would not run. */}
+        <div
+          className={panelLayout ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "contents"}
+          data-guide="task-scroll"
+        >
+          {canWrite && (
+            <div className={panelLayout ? "px-3 pt-2 empty:hidden" : "contents"}>
+              <DeviceDraftsNotice device={session.device} />
+            </div>
           )}
-        </ProcessorNamesProvider>
-        {history && part("history", history)}
+          {answers}
+        </div>
+        {history && part("history", history, false)}
         {manifest &&
           part(
             "guidelines",
@@ -1486,7 +1488,10 @@ export function TaskPanel({
             pages={pages}
             current={page}
             onNext={turnTo}
-            nextItem={nextItem ?? (() => null)}
+            nextItem={
+              nextItem ? (hidden) => nextItem(hidden, submission === "explicit") : () => null
+            }
+            status={footerStatus}
           />
         )}
       </div>
@@ -1494,30 +1499,7 @@ export function TaskPanel({
   );
 }
 
-const BRUSH_ICONS: Record<keyof typeof MODE_KEYS, LucideIcon> = {
-  brush: Paintbrush,
-  eraser: Eraser,
-  grow: Sprout,
-  lasso: Lasso,
-  rectangle: SquareDashed,
-  circle: CircleDashed,
-};
-
-const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = {
-  point: MapPin,
-  box: Square,
-  polygon: Pentagon,
-  line: Slash,
-  polyline: Waypoints,
-  angle: TriangleRight,
-  cobb: Radius,
-  bidirectional: RulerDimensionLine,
-  ellipse: Ellipse,
-  freehand: PencilLine,
-  probe: Crosshair,
-  "oriented-box": RectangleHorizontal,
-  "mesh-region": Brush,
-};
+const SHAPE_ICONS = SHAPE_KIND_ICONS;
 
 /** A key as the tooltips show it: `shift+l` is `Shift+L`. */
 const keyText = (keys: string) =>

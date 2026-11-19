@@ -42,6 +42,14 @@
       ]
     },
     {
+      "anchor": "project-figures",
+      "body": [
+        {
+          "message": "guide.project.figures"
+        }
+      ]
+    },
+    {
       "anchor": "project-join-request",
       "body": [
         {
@@ -134,6 +142,14 @@
       "body": [
         {
           "message": "guide.project.keyChanges"
+        }
+      ]
+    },
+    {
+      "anchor": "project-about",
+      "body": [
+        {
+          "message": "guide.project.about"
         }
       ]
     },

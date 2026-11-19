@@ -113,6 +113,6 @@ test("LABEL_PALETTE matches the label tokens, in order", () => {
 test("touch screens get the comfortable density, compact subtrees included", () => {
   const touch = css.slice(css.indexOf("@media (pointer: coarse)"));
   expect(touch).toMatch(
-    /:root,\s*\[data-density="compact"\]\s*\{[^}]*--ygg-control-height: 2\.5rem/,
+    /:root,\s*\[data-theme\],\s*\[data-density="compact"\]\s*\{[^}]*--ygg-control-height: 2\.5rem/,
   );
 });

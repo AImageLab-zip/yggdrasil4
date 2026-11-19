@@ -16,13 +16,14 @@
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Button } from "@yggdrasil/ui";
-import { Cpu, Crosshair, PencilLine } from "lucide-react";
+import { Cpu, Crosshair, PencilLine, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { AuthorBadge, PublishedBadge } from "./Authorship.tsx";
 import { authorUnverified, type ItemStage, type OpenedAnnotation } from "./api.ts";
+import { PanelSection } from "./PanelSection.tsx";
 
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
@@ -68,6 +69,8 @@ export interface ProposalsProps {
   actions?: (proposal: OpenedAnnotation) => ReactNode;
   /** More of what a source holds (labelmaps: its segments), in its card. */
   details?: (proposal: OpenedAnnotation) => ReactNode;
+  /** Annotation mode's panel: a section of compact cards, edge to edge with the others. */
+  compact?: boolean;
 }
 
 /**
@@ -164,10 +167,97 @@ export function Proposals({
   onShow,
   actions,
   details,
+  compact = false,
 }: ProposalsProps) {
   const intl = useIntl();
   const proposer = useProposerName();
   if (proposals.length === 0) return null;
+  if (compact) {
+    return (
+      <PanelSection
+        title={intl.formatMessage(correcting ? messages.correctTitle : messages.title)}
+        icon={correcting ? PencilLine : Sparkles}
+        className="pb-3"
+        data-guide={correcting ? "corrections" : "proposals"}
+      >
+        <ul className="flex flex-col gap-2 px-3">
+          {proposals.map((item, index) => {
+            const id = item.row.id;
+            const unreadable = item.body === undefined || (correcting && authorUnverified(item));
+            const author = correcting
+              ? intl.formatMessage(readerLabel, { n: index + 1 })
+              : proposer(item);
+            return (
+              <li
+                key={id}
+                className="flex flex-col gap-2 rounded-panel border border-line-strong/50 bg-bark-950/50 py-2 ps-2.5 pe-2"
+                data-guide="proposal"
+                data-proposal={id}
+              >
+                <div className="flex min-w-0 items-center gap-2 text-[0.8125rem] whitespace-nowrap">
+                  {correcting ? (
+                    <PencilLine aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  ) : (
+                    <Cpu aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+                  )}
+                  <span
+                    className="min-w-0 flex-1 truncate font-medium"
+                    title={author}
+                    data-guide="proposal-author"
+                  >
+                    {author}
+                  </span>
+                  {correcting && <AuthorBadge item={item} />}
+                  <PublishedBadge item={item} />
+                </div>
+                {unreadable ? (
+                  <p className="truncate text-xs text-error-fg" data-guide="proposal-unverifiable">
+                    <FormattedMessage {...messages.unreadable} />
+                  </p>
+                ) : (
+                  withBodies && (
+                    <FieldRenderer
+                      fields={[{ ...task, showIf: undefined, required: false }]}
+                      values={{ [task.id]: item.body }}
+                      onChange={() => {}}
+                      registry={registry}
+                      disabled
+                      density="compact"
+                    />
+                  )
+                )}
+                {details?.(item)}
+                {taken?.has(id) && (
+                  <p className="truncate text-xs text-fg-muted" data-guide="proposal-taken">
+                    <FormattedMessage {...messages.taken} />
+                  </p>
+                )}
+                <div className="flex flex-wrap justify-end gap-1.5 empty:hidden [&_button]:h-7 [&_button]:px-2.5 [&_button]:text-xs">
+                  {onShow && item.body !== undefined && (
+                    <Button onPress={() => onShow(item)} data-guide="proposal-show">
+                      <Crosshair aria-hidden />
+                      <FormattedMessage {...messages.show} />
+                    </Button>
+                  )}
+                  {actions?.(item)}
+                  {withBodies && canWrite && (
+                    <Button
+                      variant="primary"
+                      isDisabled={unreadable || taken?.has(id)}
+                      onPress={() => onAdopt(item)}
+                      data-guide="proposal-adopt"
+                    >
+                      <FormattedMessage {...messages.adopt} />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </PanelSection>
+    );
+  }
   return (
     <section
       className="flex flex-col gap-1.5"

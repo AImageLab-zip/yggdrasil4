@@ -10,15 +10,7 @@ import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { Button, buttonClasses, DropZone, ProgressBar, Select, SelectItem } from "@yggdrasil/ui";
 import { isAbort } from "@yggdrasil/upload/retry";
-import {
-  ArrowLeft,
-  Download,
-  FilePlus2,
-  FolderOpen,
-  ListChecks,
-  PanelsTopLeft,
-  Upload,
-} from "lucide-react";
+import { Download, FilePlus2, FolderOpen, ListChecks, PanelsTopLeft, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import {
@@ -98,7 +90,6 @@ const route = getRouteApi("/app/keys/projects/$projectId/upload");
 
 const messages = defineMessages({
   title: { id: "upload.title", defaultMessage: "Upload data" },
-  back: { id: "upload.back", defaultMessage: "Project" },
   loading: { id: "upload.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "upload.notFound",
@@ -523,14 +514,6 @@ function ProjectUpload({ project }: { project: Project }) {
 
   const header = (
     <>
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId: project.id }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />

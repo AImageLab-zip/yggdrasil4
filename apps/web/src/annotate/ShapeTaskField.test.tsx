@@ -334,11 +334,9 @@ describe("relabelling from a long label list", () => {
     const undo = new UndoStack();
     const { layer, container } = renderShapes(session, undo, { items: many });
     const user = userEvent.setup();
-    // More than five labels: one picker, not a row of buttons.
-    expect(screen.queryByRole("radio", { name: "Spleen" })).toBeNull();
-    const picker = container.querySelector('[data-guide="shape-labels"]') as HTMLElement;
-    await user.click(within(picker).getByRole("button"));
-    await user.click(screen.getByRole("option", { name: "Spleen" }));
+    // Up to twelve labels: one list, a row each.
+    const list = container.querySelector('[data-guide="shape-labels"]') as HTMLElement;
+    await user.click(within(list).getByRole("radio", { name: "Spleen" }));
     act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1), { timeout: 5000 });
     const edit = container.querySelector('[data-guide="shape-edit"]') as HTMLElement;

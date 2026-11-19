@@ -7,11 +7,10 @@
  * ID, and each annotation names the version its task ref was made under.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import type { AnnotationTypePlugin } from "@yggdrasil/plugin-api";
 import type { Name } from "@yggdrasil/specs";
 import { Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
-import { ArrowLeft } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type Annotation, openAnnotations, taskIdOf } from "../annotate/api.ts";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
@@ -32,7 +31,6 @@ import { configItems } from "../wizard/diff.ts";
 const route = getRouteApi("/app/keys/projects/$projectId/archive");
 
 const messages = defineMessages({
-  back: { id: "archive.back", defaultMessage: "Back to the project" },
   title: { id: "archive.title", defaultMessage: "Archive" },
   intro: {
     id: "archive.intro",
@@ -302,14 +300,6 @@ export function ArchivePage() {
   const { projectId } = route.useParams();
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <Page projectId={projectId} />
     </div>
   );

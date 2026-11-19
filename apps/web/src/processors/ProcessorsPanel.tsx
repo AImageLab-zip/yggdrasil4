@@ -166,7 +166,7 @@ const firstRunMessage = defineMessage<{ parameters: string; proposals: number }>
 type Action = { kind: "token" | "revoke" | "remove"; processor: Processor };
 
 /** The installation's catalog: what it offers, with a way to add it for admins. */
-function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
+export function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
   const intl = useIntl();
   const offered = useQuery(offeredProcessorsQuery);
   const entries = offered.data ?? [];
@@ -315,7 +315,7 @@ const keyOf = (run: string) => run || UNTAGGED;
  * proposals of, for admins; nothing for fewer than two runs. Each run is named by its parameters,
  * opened from its latest job, that differ from the descriptor's defaults.
  */
-function ProposalRuns({
+export function ProposalRuns({
   project,
   runs,
   schema,
@@ -393,7 +393,13 @@ function Row({ children, guide }: { children: ReactNode; guide: string }) {
 }
 
 /** The alert of a processor whose served descriptor does not check against its signed record. */
-function DescriptorCheck({ project, processor }: { project: Project; processor: Processor }) {
+export function DescriptorCheck({
+  project,
+  processor,
+}: {
+  project: Project;
+  processor: Processor;
+}) {
   const check = useQuery(descriptorCheckQuery(project.id, processor));
   const status = check.data?.status;
   if (status !== "mismatch" && status !== "unverified") return null;
@@ -411,7 +417,7 @@ function DescriptorCheck({ project, processor }: { project: Project; processor: 
   );
 }
 
-function ShareKey({ project, processor }: { project: Project; processor: Processor }) {
+export function ShareKey({ project, processor }: { project: Project; processor: Processor }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const share = useMutation({ mutationFn: () => shareKey(queryClient, project.id, processor.id) });

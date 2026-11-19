@@ -16,4 +16,12 @@ describe("the jobs list's URL filters", () => {
       }),
     ).toEqual({});
   });
+
+  it("keeps the view and the pipeline's node", () => {
+    expect(parseJobsSearch({ view: "jobs", node: "processor:seg" })).toEqual({
+      view: "jobs",
+      node: "processor:seg",
+    });
+    expect(parseJobsSearch({ view: "graph", node: "" })).toEqual({});
+  });
 });

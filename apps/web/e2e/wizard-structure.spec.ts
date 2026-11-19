@@ -20,7 +20,7 @@ async function openWizard(browser: Browser, label: string): Promise<[Page, Fresh
   const page = await (await browser.newContext()).newPage();
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  const card = page.locator("li").filter({ hasText: project.title });
+  const card = page.locator('[data-guide="project-card"]').filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   return [page, project];
@@ -197,6 +197,9 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
 
 test("the workspace preview follows the draft, on sample images only", async ({ browser }) => {
   const [page] = await openWizard(browser, "preview");
+  // The preview's four-cell protocol needs a laptop's width beside the navigation rail: at 1280px
+  // its cell labels crowd each other (axe's target-size).
+  await page.setViewportSize({ width: 1440, height: 900 });
   // What the page fetches from here on: no project data, no storage.
   const fetched: string[] = [];
   page.on("request", (request) => fetched.push(request.url()));

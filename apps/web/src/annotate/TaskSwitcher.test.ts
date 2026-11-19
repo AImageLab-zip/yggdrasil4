@@ -82,7 +82,7 @@ describe("the task switcher's list", () => {
     done,
   });
 
-  it("marks done pages with one tick, the selected one included", async () => {
+  it("marks done pages, the selected one included", async () => {
     const pages = [page("mask", true), page("outline", false)];
     render(
       createElement(
@@ -92,10 +92,10 @@ describe("the task switcher's list", () => {
       ),
     );
     await userEvent.click(screen.getByRole("button", { name: /Task 1 of 2/ }));
-    const ticks = (name: string) =>
-      screen.getByRole("option", { name }).querySelectorAll("svg").length;
-    // The selected page shows its done tick only, not the list's selection tick as well.
-    expect(ticks("mask")).toBe(1);
-    expect(ticks("outline")).toBe(0);
+    // Each row says whether its page is done; the list adds no selection tick of its own.
+    const option = (name: string) => screen.getByRole("option", { name: new RegExp(`^${name}`) });
+    expect(option("mask").textContent).toContain("done");
+    expect(option("mask").querySelectorAll("svg").length).toBe(0);
+    expect(option("outline").textContent).not.toContain("done");
   });
 });

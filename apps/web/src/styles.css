@@ -5,3 +5,10 @@
 @source "../../../plugins";
 /* A catalog plugin, not built in: it gets only the classes the app uses itself, like any other. */
 @source not "../../../plugins/dental";
+
+/* The processor pipeline's Live edges (processors/PipelineView.tsx), under motion-safe only. */
+@keyframes pipeline-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}

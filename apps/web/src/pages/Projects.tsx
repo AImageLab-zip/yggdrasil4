@@ -1,23 +1,43 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, EmptyState, TextField } from "@yggdrasil/ui";
-import { ChevronDown, FolderOpen, Hourglass, Settings2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Badge, Button, buttonClasses, cn, EmptyState, Meter, TextField } from "@yggdrasil/ui";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronDown,
+  CircleCheck,
+  FolderOpen,
+  Hourglass,
+  Settings2,
+} from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Button as AriaButton } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import {
   invitationLogQuery,
   invitationsQuery,
   type Project,
   projectsQuery,
 } from "../projects/data.ts";
-import { filterProjects, LIST_PAGE, SEARCH_FROM } from "../projects/home.ts";
-import { ProjectBadges, RoleName } from "../projects/ProjectBadges.tsx";
+import { DemoBadge } from "../projects/demo.tsx";
+import {
+  filterProjects,
+  hasData,
+  LIST_PAGE,
+  type ProjectSort,
+  SEARCH_FROM,
+  sortProjects,
+} from "../projects/home.ts";
+import { EncryptionBadge, RoleName, SiteBadges, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
+import { progressQuery } from "../projects/progress.ts";
 
 const messages = defineMessages({
   title: { id: "projects.title", defaultMessage: "Projects" },
@@ -38,6 +58,15 @@ const messages = defineMessages({
   noMatch: { id: "projects.noMatch", defaultMessage: "No project matches the search." },
   setUp: { id: "projects.setUp", defaultMessage: "Set up" },
   invitationsTitle: { id: "projects.invitationsTitle", defaultMessage: "Invitations" },
+  needsYou: { id: "projects.needsYou", defaultMessage: "Needs you" },
+  nothing: { id: "projects.nothing", defaultMessage: "Nothing is waiting for you." },
+  finishSetUp: { id: "projects.finishSetUp", defaultMessage: "Finish setting up" },
+  columnProject: { id: "projects.column.project", defaultMessage: "Project" },
+  columnStatus: { id: "projects.column.status", defaultMessage: "Status" },
+  columnRole: { id: "projects.column.role", defaultMessage: "Your role" },
+  columnProtection: { id: "projects.column.protection", defaultMessage: "Protection" },
+  columnProgress: { id: "projects.column.progress", defaultMessage: "Required tasks" },
+  columnAction: { id: "projects.column.action", defaultMessage: "Next step" },
   invited: { id: "projects.invited", defaultMessage: "Invited" },
   awaitingKey: { id: "projects.awaitingKey", defaultMessage: "Awaiting key" },
   invitedText: {
@@ -45,9 +74,9 @@ const messages = defineMessages({
     defaultMessage: "Set up your keys so that an admin can share the project key with you.",
   },
   awaitingKeyText: {
-    id: "projects.awaitingKeyText",
+    id: "projects.awaitingKeyShort",
     defaultMessage:
-      "Your keys are ready. Only a project admin's app can share the project key with you: it does as soon as one of the admins below opens Yggdrasil, and they have been emailed that you are waiting. The project opens here by itself once it is shared.",
+      "Your keys are ready. The project opens here once an admin's app shares its key: the admins were emailed.",
   },
   safetyCodes: {
     id: "projects.safetyCodes",
@@ -60,6 +89,16 @@ const matching = defineMessage<{ count: number; total: number }>({
   id: "projects.matching",
   defaultMessage:
     "{count, plural, =0 {No projects} one {# project} other {# projects}} of {total, number} match",
+});
+
+const progressMessage = defineMessage<{ done: number; total: number }>({
+  id: "projects.progress",
+  defaultMessage: "{done, number} of {total, number}",
+});
+
+const setUpWhat = defineMessage<{ title: string }>({
+  id: "projects.setUpWhat",
+  defaultMessage: "{title} is not set up yet.",
 });
 
 const showMore = defineMessage<{ count: number }>({
@@ -121,8 +160,9 @@ function canSetUp(project: Project): boolean {
 /** While a key is awaited, how often the invitations are read again (the admins' app shares it). */
 const WAITING_POLL_MS = 15_000;
 
-function Invitations() {
-  const intl = useIntl();
+type Invitation = Schemas["PendingMembership"];
+
+function useInvitations() {
   const queryClient = useQueryClient();
   const invitations = useQuery({
     ...invitationsQuery,
@@ -137,71 +177,121 @@ function Invitations() {
     if (pending !== undefined)
       void queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
   }, [pending, queryClient]);
-  if (invitations.isError) {
-    return (
-      <p role="alert" className="text-sm text-error-fg">
-        {errorMessage(intl, invitations.error)}
-      </p>
-    );
-  }
-  if (!invitations.data?.length) return null;
+  return invitations;
+}
+
+function InvitationItem({ invitation }: { invitation: Invitation }) {
+  const awaiting = invitation.state === "awaiting_key";
   return (
-    <section className="flex flex-col gap-2" aria-labelledby="invitations-title">
-      <h2 id="invitations-title" className="text-lg font-semibold">
-        <FormattedMessage {...messages.invitationsTitle} />
+    <li
+      className="flex flex-col gap-1.5 border-b border-line py-2.5 first:pt-0 last:border-0"
+      data-guide="invitation"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="me-auto text-sm font-medium">{invitation.title}</span>
+        <Badge tone="ash">
+          <RoleName role={invitation.role} />
+        </Badge>
+        <Badge tone="warn">
+          <Hourglass aria-hidden />
+          <FormattedMessage {...(awaiting ? messages.awaitingKey : messages.invited)} />
+        </Badge>
+      </div>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...(awaiting ? messages.awaitingKeyText : messages.invitedText)} />
+      </p>
+      {awaiting && invitation.admins.length > 0 && (
+        <>
+          <p className="text-xs text-fg-muted">
+            <FormattedMessage {...messages.safetyCodes} />
+          </p>
+          <ul className="flex flex-col gap-0.5">
+            {invitation.admins.map((admin) => (
+              <SafetyCode key={admin.keys.userId} projectId={invitation.projectId} admin={admin} />
+            ))}
+          </ul>
+        </>
+      )}
+    </li>
+  );
+}
+
+/**
+ * What waits for the user: invitations (with the admins' safety codes while a key is awaited)
+ * and the projects they may finish setting up.
+ */
+function NeedsYou({ projects, className }: { projects: readonly Project[]; className?: string }) {
+  const intl = useIntl();
+  const invitations = useInvitations();
+  const setUp = projects.filter(canSetUp);
+  const count = (invitations.data?.length ?? 0) + setUp.length;
+  return (
+    <section
+      aria-labelledby="needs-you-title"
+      className={cn(
+        "flex min-h-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide="needs-you"
+    >
+      <h2 id="needs-you-title" className="flex items-center gap-2 text-sm font-semibold">
+        <FormattedMessage {...messages.needsYou} />
+        {count > 0 && (
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums">
+            {count}
+          </span>
+        )}
       </h2>
-      <ul className="flex flex-col gap-2" data-guide="invitations">
-        {invitations.data.map((invitation) => (
-          <li
-            key={invitation.projectId}
-            className="flex flex-col gap-1 rounded-panel border border-line bg-surface p-3"
-            data-guide="invitation"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{invitation.title}</span>
-              <Badge tone="ash">
-                <RoleName role={invitation.role} />
-              </Badge>
-              <Badge tone="warn">
-                <Hourglass aria-hidden />
-                <FormattedMessage
-                  {...(invitation.state === "awaiting_key"
-                    ? messages.awaitingKey
-                    : messages.invited)}
-                />
-              </Badge>
-            </div>
-            <p className="text-xs text-fg-muted">
-              <FormattedMessage
-                {...(invitation.state === "awaiting_key"
-                  ? messages.awaitingKeyText
-                  : messages.invitedText)}
-              />
-            </p>
-            {invitation.state === "awaiting_key" && invitation.admins.length > 0 && (
-              <>
-                <p className="text-xs text-fg-muted">
-                  <FormattedMessage {...messages.safetyCodes} />
-                </p>
-                <ul className="flex flex-col gap-0.5">
-                  {invitation.admins.map((admin) => (
-                    <SafetyCode
-                      key={admin.keys.userId}
-                      projectId={invitation.projectId}
-                      admin={admin}
-                    />
-                  ))}
-                </ul>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
+      {invitations.isError && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, invitations.error)}
+        </p>
+      )}
+      {count === 0 && !invitations.isPending && (
+        <p className="flex items-center gap-2 text-sm text-fg-muted" data-guide="needs-you-nothing">
+          <CircleCheck aria-hidden className="size-4 shrink-0 text-ok-fg" />
+          <FormattedMessage {...messages.nothing} />
+        </p>
+      )}
+      {count > 0 && (
+        <div className="-me-2 flex min-h-0 flex-col overflow-y-auto pe-2">
+          {!!invitations.data?.length && (
+            <ul aria-label={intl.formatMessage(messages.invitationsTitle)} data-guide="invitations">
+              {invitations.data.map((invitation) => (
+                <InvitationItem key={invitation.projectId} invitation={invitation} />
+              ))}
+            </ul>
+          )}
+          {setUp.length > 0 && (
+            <ul>
+              {setUp.map((project) => (
+                <li
+                  key={project.id}
+                  className="flex flex-col gap-2 border-b border-line py-2.5 last:border-0"
+                  data-guide="needs-setup"
+                >
+                  <span className="min-w-0 text-sm">
+                    <FormattedMessage {...setUpWhat} values={{ title: project.title }} />
+                  </span>
+                  <Link
+                    to="/projects/$projectId/setup"
+                    params={{ projectId: project.id }}
+                    className={`${buttonClasses("secondary")} self-start hover:bg-subtle focus-visible:focus-ring`}
+                  >
+                    <Settings2 aria-hidden />
+                    <FormattedMessage {...messages.finishSetUp} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
-/** The start page: the user's projects and pending invitations. */
+/** The start page: what needs the user, and their projects. */
 export function ProjectsPage() {
   usePageGuide(TOURS.projects, "projects");
   const intl = useIntl();
@@ -215,59 +305,144 @@ export function ProjectsPage() {
       .catch(() => undefined);
   }, [listed]);
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-4">
       <h1 className="text-2xl font-semibold">
         <FormattedMessage {...messages.title} />
       </h1>
-      <Invitations />
-      {projects.isPending && (
-        <p role="status" className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.loading} />
-        </p>
-      )}
-      {projects.isError && (
-        <p role="alert" className="text-sm text-error-fg">
-          {errorMessage(intl, projects.error)}
-        </p>
-      )}
-      {projects.data?.length === 0 && (
-        <EmptyState
-          icon={FolderOpen}
-          title={<FormattedMessage {...messages.empty} />}
-          description={<FormattedMessage {...messages.emptyNext} />}
-          action={
-            <Link
-              to="/request"
-              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-              data-guide="projects-request"
-            >
-              <FormattedMessage {...messages.request} />
-            </Link>
-          }
-          data-guide="projects-empty"
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1">
+        <NeedsYou
+          projects={projects.data ?? []}
+          className="lg:order-2 lg:max-h-full lg:self-start"
         />
-      )}
-      {!!projects.data?.length && <ProjectList projects={projects.data} />}
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:order-1">
+          {projects.isPending && (
+            <p role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.loading} />
+            </p>
+          )}
+          {projects.isError && (
+            <p role="alert" className="text-sm text-error-fg">
+              {errorMessage(intl, projects.error)}
+            </p>
+          )}
+          {projects.data?.length === 0 && (
+            <EmptyState
+              icon={FolderOpen}
+              title={<FormattedMessage {...messages.empty} />}
+              description={<FormattedMessage {...messages.emptyNext} />}
+              action={
+                <Link
+                  to="/request"
+                  className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+                  data-guide="projects-request"
+                >
+                  <FormattedMessage {...messages.request} />
+                </Link>
+              }
+              data-guide="projects-empty"
+            />
+          )}
+          {!!projects.data?.length && <ProjectList projects={projects.data} />}
+        </div>
+      </div>
     </div>
   );
 }
 
 /**
- * The user's projects: a search over title, slug and summary once the list is long enough to
- * need one, and the first {@link LIST_PAGE} matches with a "Show more" for the rest.
+ * The required tasks' completed targets of all their targets (every task's when none is
+ * required), from the server's counts; tasks whose targets the server cannot count are left out.
+ */
+function ProjectProgress({ project }: { project: Project }) {
+  const intl = useIntl();
+  const enabled = hasData(project) && !!project.membership?.permissions.includes("data.read");
+  const progress = useQuery({ ...progressQuery(project.id), enabled });
+  if (!enabled) return <span className="text-fg-muted">—</span>;
+  if (!progress.data) return <span className="text-fg-muted">…</span>;
+  const required = progress.data.tasks.filter((task) => task.required);
+  const counted = (required.length > 0 ? required : progress.data.tasks).filter(
+    (task) => task.targets !== null,
+  );
+  const total = counted.reduce((sum, task) => sum + (task.targets ?? 0), 0);
+  if (total === 0) return <span className="text-fg-muted">—</span>;
+  const done = counted.reduce((sum, task) => sum + Math.min(task.completed, task.targets ?? 0), 0);
+  const label = intl.formatMessage(progressMessage, { done, total });
+  return (
+    <span className="flex min-w-32 items-center gap-2" data-guide="project-card-progress">
+      <Meter
+        value={done}
+        maxValue={total}
+        aria-label={label}
+        valueLabel={label}
+        warnAt={2}
+        errorAt={2}
+        className="flex-1"
+      />
+      <span className="text-xs whitespace-nowrap text-fg-muted tabular-nums">{label}</span>
+    </span>
+  );
+}
+
+function SortHeader({
+  column,
+  sort,
+  onSort,
+  children,
+  className,
+}: {
+  column: ProjectSort["column"];
+  sort: ProjectSort | null;
+  onSort: (column: ProjectSort["column"]) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const direction = sort?.column === column ? sort.direction : null;
+  const Icon =
+    direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
+  return (
+    <th
+      scope="col"
+      aria-sort={direction ?? "none"}
+      className={cn("px-3 py-2 text-start font-medium", className)}
+    >
+      <AriaButton
+        onPress={() => onSort(column)}
+        className="inline-flex items-center gap-1 rounded-control outline-none hover:text-fg data-focus-visible:focus-ring"
+      >
+        {children}
+        <Icon aria-hidden className={cn("size-3", direction ? "text-fg" : "text-fg-muted")} />
+      </AriaButton>
+    </th>
+  );
+}
+
+/**
+ * The user's projects as a table, sortable by title, status and role: a search over title, slug
+ * and summary once the list is long enough to need one, and the first {@link LIST_PAGE} matches
+ * with a "Show more" for the rest.
  */
 export function ProjectList({ projects }: { projects: readonly Project[] }) {
   const intl = useIntl();
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(LIST_PAGE);
+  const [sort, setSort] = useState<ProjectSort | null>(null);
   const searchable = projects.length >= SEARCH_FROM;
-  const found = searchable ? filterProjects(projects, query) : [...projects];
+  const found = useMemo(() => {
+    const matched = searchable ? filterProjects(projects, query) : [...projects];
+    return sort ? sortProjects(matched, sort, intl.locale) : matched;
+  }, [projects, query, searchable, sort, intl.locale]);
   const visible = found.slice(0, shown);
   const rest = found.length - visible.length;
+  const onSort = (column: ProjectSort["column"]) =>
+    setSort((current) =>
+      current?.column === column
+        ? { column, direction: current.direction === "ascending" ? "descending" : "ascending" }
+        : { column, direction: "ascending" },
+    );
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex min-h-0 flex-1 flex-col gap-3">
       {searchable && (
-        <div className="flex flex-col gap-1" data-guide="projects-search">
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-1" data-guide="projects-search">
           <TextField
             type="search"
             label={intl.formatMessage(messages.search)}
@@ -277,9 +452,9 @@ export function ProjectList({ projects }: { projects: readonly Project[] }) {
               setQuery(value);
               setShown(LIST_PAGE);
             }}
-            className="sm:max-w-sm"
+            className="w-full sm:max-w-sm"
           />
-          <p role="status" className="text-xs text-fg-muted">
+          <p role="status" className="pb-2 text-xs text-fg-muted">
             {query.trim() &&
               intl.formatMessage(matching, { count: found.length, total: projects.length })}
           </p>
@@ -291,48 +466,43 @@ export function ProjectList({ projects }: { projects: readonly Project[] }) {
         </p>
       )}
       {found.length > 0 && (
-        <ul
-          aria-label={intl.formatMessage(messages.listLabel)}
-          className="flex flex-col gap-2"
-          data-guide="project-list"
-        >
-          {visible.map((project) => (
-            <li
-              key={project.id}
-              className="flex flex-wrap items-start gap-3 rounded-panel border border-line bg-surface p-3"
-              data-guide="project-card"
-            >
-              <ProjectBanner
-                project={project}
-                className="w-36 shrink-0"
-                guide="project-card-banner"
-              />
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Link
-                  to="/projects/$projectId"
-                  params={{ projectId: project.id }}
-                  className="self-start rounded-control text-base font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
-                >
-                  {project.title}
-                </Link>
-                <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
-                {project.summary && <p className="text-sm">{project.summary}</p>}
-                <ProjectBadges project={project} />
-              </div>
-              {canSetUp(project) && (
-                <Link
-                  to="/projects/$projectId/setup"
-                  params={{ projectId: project.id }}
-                  className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
-                  data-guide="project-setup"
-                >
-                  <Settings2 aria-hidden />
-                  <FormattedMessage {...messages.setUp} />
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="min-h-0 overflow-auto rounded-panel border border-line bg-surface">
+          <table
+            aria-label={intl.formatMessage(messages.listLabel)}
+            className="w-full text-sm"
+            data-guide="project-list"
+          >
+            <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
+              <tr>
+                <SortHeader column="title" sort={sort} onSort={onSort}>
+                  <FormattedMessage {...messages.columnProject} />
+                </SortHeader>
+                <SortHeader column="status" sort={sort} onSort={onSort}>
+                  <FormattedMessage {...messages.columnStatus} />
+                </SortHeader>
+                <SortHeader column="role" sort={sort} onSort={onSort} className="max-md:hidden">
+                  <FormattedMessage {...messages.columnRole} />
+                </SortHeader>
+                <th scope="col" className="px-3 py-2 text-start font-medium max-2xl:hidden">
+                  <FormattedMessage {...messages.columnProtection} />
+                </th>
+                <th scope="col" className="px-3 py-2 text-start font-medium max-lg:hidden">
+                  <FormattedMessage {...messages.columnProgress} />
+                </th>
+                <th scope="col" className="px-3 py-2 text-end font-medium">
+                  <span className="sr-only">
+                    <FormattedMessage {...messages.columnAction} />
+                  </span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((project) => (
+                <ProjectRow key={project.id} project={project} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {rest > 0 && (
         <div className="flex flex-wrap items-center gap-3">
@@ -349,5 +519,75 @@ export function ProjectList({ projects }: { projects: readonly Project[] }) {
         </div>
       )}
     </section>
+  );
+}
+
+function ProjectRow({ project }: { project: Project }) {
+  const { membership } = project;
+  return (
+    <tr
+      className="border-b border-line align-middle last:border-0 hover:bg-subtle"
+      data-guide="project-card"
+    >
+      <td className="px-3 py-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <ProjectBanner
+            project={project}
+            className="w-16 shrink-0 max-xl:hidden"
+            guide="project-card-banner"
+          />
+          <div className="flex min-w-40 flex-col gap-0.5 lg:min-w-52">
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: project.id }}
+              className="self-start rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+            >
+              {project.title}
+            </Link>
+            {project.summary && (
+              <span className="line-clamp-1 text-xs text-fg-muted">{project.summary}</span>
+            )}
+          </div>
+        </div>
+      </td>
+      <td className="px-3 py-2">
+        <div className="flex flex-wrap gap-1">
+          <StatusBadge status={project.status} />
+          <DemoBadge project={project} />
+        </div>
+      </td>
+      <td className="px-3 py-2 max-md:hidden">
+        {membership && (
+          <div className="flex flex-wrap gap-1">
+            <Badge tone="ash" data-guide="project-role">
+              <RoleName role={membership.role} />
+            </Badge>
+            <SiteBadges project={project} />
+          </div>
+        )}
+      </td>
+      <td className="px-3 py-2 max-2xl:hidden">
+        <div className="flex flex-wrap gap-1">
+          <EncryptionBadge project={project} />
+          {membership && <FullAccessBadges project={project} />}
+        </div>
+      </td>
+      <td className="px-3 py-2 max-lg:hidden">
+        <ProjectProgress project={project} />
+      </td>
+      <td className="px-3 py-2 text-end">
+        {canSetUp(project) && (
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: project.id }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-setup"
+          >
+            <Settings2 aria-hidden />
+            <FormattedMessage {...messages.setUp} />
+          </Link>
+        )}
+      </td>
+    </tr>
   );
 }

@@ -285,7 +285,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   });
 
   await test.step("the opacity setting redraws the mask; hiding it clears it", async () => {
-    const opacity = field.getByRole("slider", { name: "Mask opacity" });
+    const opacity = field.getByRole("slider", { name: "Opacity" });
     await opacity.fill("100");
     await opacity.press("Tab");
     await expectMask(page, series, RED, LESION, 204);
@@ -334,7 +334,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
     // again after the reload: hidden here, to see the reader's own mask alone.
     await showTask(page, "Lesion mask");
     await hideProposal(first);
-    await expect(field.locator('[data-guide="labelmap-painted"] li')).toHaveAttribute(
+    await expect(field.locator('[data-guide="labelmap-painted"] [data-painted]')).toHaveAttribute(
       "data-label",
       "scar",
     );
@@ -419,7 +419,7 @@ async function stroke(page: Page, series: string, ...pixels: [number, number][])
 async function brushSize(page: Page, task: string, size: number) {
   const input = page
     .locator(`[data-guide="task-${task}"]`)
-    .getByRole("slider", { name: "Brush diameter" });
+    .getByRole("slider", { name: "Diameter" });
   await input.fill(String(size));
   await input.press("Tab");
 }
@@ -518,9 +518,7 @@ test("2D labelmaps: paint, within a range, erase, undo, reload; start from a pro
     await expectMask(page, series, [11, 7], null);
     await expectMask(page, series, [10, 6], null);
     // The value under the pointer: a picture's, without a unit.
-    await expect(range.locator('[data-guide="labelmap-pointer-value"]')).toHaveText(
-      "Value under the pointer: 128",
-    );
+    await expect(range.locator('[data-guide="labelmap-pointer-value"]')).toHaveText("128");
     // Off again: the brush paints every pixel.
     await range.locator('[data-guide="labelmap-ranged"]').click();
     await expect(range.getByRole("textbox", { name: "From value" })).toHaveCount(0);
@@ -543,7 +541,7 @@ test("2D labelmaps: paint, within a range, erase, undo, reload; start from a pro
     await page.reload();
     await unlockHere(page);
     await viewerState(page);
-    const painted = lesion.locator('[data-guide="labelmap-painted"] li');
+    const painted = lesion.locator('[data-guide="labelmap-painted"] [data-painted]');
     await expect(painted).toHaveCount(2);
     await expect(painted.first()).toHaveAttribute("data-label", "lesion");
     await expect(painted.last()).toHaveAttribute("data-label", "scar");
@@ -641,7 +639,7 @@ test("2D labelmaps: rectangle, circle and lasso fills; each label shown or hidde
 
   await test.step("a rectangle fills the pixels between its corners", async () => {
     await arm(page, "lesion", "lesion", "rectangle");
-    await expect(lesion.getByRole("slider", { name: "Brush diameter" })).toHaveCount(0);
+    await expect(lesion.getByRole("slider", { name: "Diameter" })).toHaveCount(0);
     await drag(page, series, [20, 10], [26, 13], [30, 16]);
     for (const pixel of [
       [21, 11],

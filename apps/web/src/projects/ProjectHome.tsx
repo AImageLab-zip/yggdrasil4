@@ -1,25 +1,12 @@
 /**
- * A project's home: the main action (open the workspace, or set the project up) with the
- * annotation progress of its required tasks, and one tile per page the member's role may open,
- * each with a figure from the query that page reads too.
+ * A project's overview: the main action (open the workspace, or set the project up), the
+ * annotation progress of its tasks, and a figure per page the member's role may open, from the
+ * query that page reads too. The pages themselves are in the navigation rail.
  */
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { buttonClasses, cn, ProgressBar } from "@yggdrasil/ui";
-import {
-  Archive,
-  BarChart3,
-  Camera,
-  Cpu,
-  FileCog,
-  KeyRound,
-  type LucideIcon,
-  PackageOpen,
-  PanelsTopLeft,
-  Settings2,
-  Upload,
-  Users,
-} from "lucide-react";
+import { PanelsTopLeft, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { projectIndexQuery } from "../data/sync.ts";
@@ -44,52 +31,14 @@ const messages = defineMessages({
   progressTitle: { id: "project.home.annotationProgress", defaultMessage: "Annotation progress" },
   progressLoading: { id: "project.home.progressCounting", defaultMessage: "Counting annotations…" },
   noTasks: { id: "project.home.noTasks", defaultMessage: "The manifest has no tasks." },
-  pages: { id: "project.home.pages", defaultMessage: "Project pages" },
+  figures: { id: "project.home.pages", defaultMessage: "Project pages" },
   upload: { id: "project.upload", defaultMessage: "Upload data" },
-  uploadText: {
-    id: "project.home.uploadText",
-    defaultMessage: "De-identified and encrypted in this browser.",
-  },
-  statistics: { id: "project.statistics", defaultMessage: "Statistics" },
-  statisticsText: {
-    id: "project.home.statisticsText",
-    defaultMessage: "Progress, agreement and effort.",
-  },
   members: { id: "project.members", defaultMessage: "Members" },
-  membersText: {
-    id: "project.home.membersText",
-    defaultMessage: "Invitations, roles and the project key.",
-  },
-  keyChanges: { id: "project.keyChanges", defaultMessage: "Key changes" },
-  keyChangesText: {
-    id: "project.home.keyChangesAuditText",
-    defaultMessage: "Who holds the key, and the audit log.",
-  },
   processors: { id: "project.processors", defaultMessage: "Processors" },
-  processorsText: {
-    id: "project.home.processorsText",
-    defaultMessage: "Programs that run on the data.",
-  },
   export: { id: "project.export", defaultMessage: "Export" },
-  exportText: {
-    id: "project.home.exportText",
-    defaultMessage: "Package data for use outside the platform.",
-  },
   snapshots: { id: "project.snapshots", defaultMessage: "Snapshots" },
-  snapshotsText: {
-    id: "project.home.snapshotsText",
-    defaultMessage: "Frozen releases of the dataset.",
-  },
   manifest: { id: "project.manifest", defaultMessage: "Manifest" },
-  manifestText: {
-    id: "project.home.manifestText",
-    defaultMessage: "Tasks, labels and structure.",
-  },
-  archive: { id: "project.archive", defaultMessage: "Archive" },
-  archiveText: {
-    id: "project.home.archiveText",
-    defaultMessage: "Answers that manifest edits archived.",
-  },
+  statistics: { id: "project.statistics", defaultMessage: "Statistics" },
 });
 
 const doneOf = defineMessage<{ done: number; total: number }>({
@@ -101,14 +50,6 @@ const doneOnly = defineMessage<{ done: number }>({
   id: "project.home.doneOnly",
   defaultMessage: "{done, number} done",
 });
-
-const moreTasks = defineMessage<{ count: number }>({
-  id: "project.home.moreTasks",
-  defaultMessage: "{count, plural, one {# more task} other {# more tasks}} in Statistics",
-});
-
-/** Tasks the home lists before pointing to the Statistics page for the rest. */
-const SHOWN_TASKS = 6;
 
 const figures = {
   patients: defineMessage<{ count: number }>({
@@ -143,8 +84,39 @@ const figures = {
 
 const bigAction = cn(
   buttonClasses("primary"),
-  "h-12 w-full gap-2 px-6 text-base hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring sm:w-auto [&_svg]:size-5",
+  "h-10 gap-2 px-5 hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring",
 );
+
+/** A card of the overview: a titled panel whose body may scroll on its own. */
+export function Card({
+  title,
+  action,
+  children,
+  className,
+  guide,
+}: {
+  title: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  guide?: string;
+}) {
+  return (
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide={guide}
+    >
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
 
 /** One task's line: its name and "a of b done", over a thin bar. */
 function TaskLine({ row }: { row: ProgressRow }) {
@@ -176,8 +148,11 @@ function TaskLine({ row }: { row: ProgressRow }) {
   );
 }
 
-/** The required tasks' progress from the server's counts, within the reader's site scope. */
-function Progress({ project }: { project: Project }) {
+/**
+ * The tasks' progress from the server's counts, within the reader's site scope: the required
+ * tasks (every task when none is), in a list that scrolls when long.
+ */
+export function ProgressCard({ project, className }: { project: Project; className?: string }) {
   const intl = useIntl();
   const progress = useQuery(progressQuery(project.id));
   const manifest = usePublishedManifest(project);
@@ -196,40 +171,42 @@ function Progress({ project }: { project: Project }) {
     );
   } else {
     const rows = progressRows(progress.data.tasks, manifest);
-    const more = rows.length - SHOWN_TASKS;
     body =
       rows.length === 0 ? (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noTasks} />
         </p>
       ) : (
-        <>
-          <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">
-            {rows.slice(0, SHOWN_TASKS).map((row) => (
-              <li key={row.id} className="min-w-0">
-                <TaskLine row={row} />
-              </li>
-            ))}
-          </ul>
-          {more > 0 && (
-            <Link
-              to="/projects/$projectId/statistics"
-              params={{ projectId: project.id }}
-              className="self-start rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
-            >
-              <FormattedMessage {...moreTasks} values={{ count: more }} />
-            </Link>
-          )}
-        </>
+        <ul className="-me-2 grid min-h-0 gap-x-8 gap-y-3 overflow-y-auto pe-2 xl:grid-cols-2">
+          {rows.map((row) => (
+            <li key={row.id} className="min-w-0">
+              <TaskLine row={row} />
+            </li>
+          ))}
+        </ul>
       );
   }
+  const statistics = (manifest && (project.manifestVersion ?? 0) > 0) || false;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2" data-guide="project-progress">
-      <h2 className="text-sm font-medium text-fg-muted">
-        <FormattedMessage {...messages.progressTitle} />
-      </h2>
+    <Card
+      title={<FormattedMessage {...messages.progressTitle} />}
+      action={
+        statistics && (
+          <Link
+            to="/projects/$projectId/statistics"
+            params={{ projectId: project.id }}
+            className="rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+            data-guide="project-progress-statistics"
+          >
+            <FormattedMessage {...messages.statistics} />
+          </Link>
+        )
+      }
+      className={className}
+      guide="project-progress"
+    >
       {body}
-    </div>
+    </Card>
   );
 }
 
@@ -248,297 +225,156 @@ export function WorkspaceLink({ projectId }: { projectId: string }) {
   );
 }
 
-/**
- * The project's main action, large: the workspace with the annotation progress, or the setup
- * wizard before the project has data. Nothing when the member may take neither.
- */
+/** The project's main action for the header: the workspace, or the setup wizard before data. */
 export function ProjectAction({ project }: { project: Project }) {
   const action = primaryAction(project);
-  if (!action) return null;
-  const readable = !!project.membership?.permissions.includes("data.read");
+  if (action === "workspace") return <WorkspaceLink projectId={project.id} />;
+  if (action === "setup") {
+    return (
+      <Link
+        to="/projects/$projectId/setup"
+        params={{ projectId: project.id }}
+        className={bigAction}
+        data-guide="project-setup"
+      >
+        <Settings2 aria-hidden />
+        <FormattedMessage {...messages.setUp} />
+      </Link>
+    );
+  }
+  return null;
+}
+
+/** What the setup wizard is for, while the project has none of its data yet. */
+export function SetUpNote({ project }: { project: Project }) {
+  if (primaryAction(project) !== "setup") return null;
   return (
-    <section className="flex flex-col gap-4 rounded-panel border border-ash-200 bg-ash-50 p-4 sm:flex-row sm:items-center sm:gap-6">
-      {action === "workspace" ? (
-        <>
-          {readable ? <Progress project={project} /> : <div className="sm:flex-1" />}
-          <WorkspaceLink projectId={project.id} />
-        </>
-      ) : (
-        <>
-          <p className="min-w-0 flex-1 text-sm">
-            <FormattedMessage {...messages.setUpText} />
-          </p>
-          <Link
-            to="/projects/$projectId/setup"
-            params={{ projectId: project.id }}
-            className={bigAction}
-            data-guide="project-setup"
-          >
-            <Settings2 aria-hidden />
-            <FormattedMessage {...messages.setUp} />
-          </Link>
-        </>
-      )}
-    </section>
+    <p className="text-sm text-fg-muted" data-guide="project-setup-note">
+      <FormattedMessage {...messages.setUpText} />
+    </p>
   );
 }
 
-const tileClasses =
-  "group flex h-full items-start gap-3 rounded-panel border border-line bg-surface px-3 py-2.5 outline-none transition-colors hover:border-line-strong hover:bg-subtle focus-visible:focus-ring";
-
-function TileBody({
-  icon: Icon,
+function Figure({
+  to,
+  projectId,
+  search,
   title,
-  text,
-  figure,
+  value,
+  guide,
 }: {
-  icon: LucideIcon;
+  to: LinkProps["to"];
+  projectId: string;
+  search?: LinkProps["search"];
   title: ReactNode;
-  text: ReactNode;
-  figure?: ReactNode;
+  value: ReactNode;
+  guide: string;
 }) {
   return (
-    <>
-      <span
-        aria-hidden
-        className="grid size-8 shrink-0 place-items-center rounded-control bg-ash-50 text-ash-700"
+    <li className="min-w-0">
+      <Link
+        to={to}
+        params={{ projectId }}
+        search={search}
+        className="flex h-full flex-col gap-1 rounded-panel border border-line bg-surface px-3 py-2.5 outline-none transition-colors hover:border-line-strong hover:bg-subtle focus-visible:focus-ring"
+        data-guide={guide}
       >
-        <Icon className="size-4" />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <span className="text-sm font-semibold">{title}</span>
-          {figure && <span className="text-xs text-fg tabular-nums">{figure}</span>}
-        </span>
-        <span className="text-xs text-fg-muted">{text}</span>
-      </span>
-    </>
+        <span className="text-xs text-fg-muted">{title}</span>
+        <span className="truncate text-base font-semibold tabular-nums">{value ?? "…"}</span>
+      </Link>
+    </li>
   );
 }
 
-function usePatients(project: Project, enabled: boolean): ReactNode {
-  const index = useQuery({ ...projectIndexQuery(project.id), enabled });
-  if (!index.data) return undefined;
-  return <FormattedMessage {...figures.patients} values={{ count: index.data.patients.size }} />;
+function PatientsFigure({ project }: { project: Project }) {
+  const index = useQuery({
+    ...projectIndexQuery(project.id),
+    enabled: !!project.membership?.permissions.includes("data.read"),
+  });
+  return (
+    <Figure
+      to="/projects/$projectId/upload"
+      projectId={project.id}
+      title={<FormattedMessage {...messages.upload} />}
+      value={
+        index.data && (
+          <FormattedMessage {...figures.patients} values={{ count: index.data.patients.size }} />
+        )
+      }
+      guide="project-figure-upload"
+    />
+  );
 }
 
-function useActiveMembers(project: Project): ReactNode {
-  // The member list is admins' (usage.read); without it the tile shows no figure.
+function MembersFigure({ project }: { project: Project }) {
+  // The member list is admins' (usage.read); without it the figure stays empty.
   const members = useQuery({
     ...membersQuery(project.id),
     enabled: !!project.membership?.permissions.includes("usage.read"),
   });
-  if (!members.data) return undefined;
-  const count = members.data.filter((member) => member.state === "active").length;
-  return <FormattedMessage {...figures.members} values={{ count }} />;
-}
-
-function useActiveProcessors(projectId: string): ReactNode {
-  const processors = useQuery(processorsQuery(projectId));
-  if (!processors.data) return undefined;
-  const count = processors.data.filter((processor) => processor.status === "active").length;
-  return <FormattedMessage {...figures.processors} values={{ count }} />;
-}
-
-function useExports(projectId: string): ReactNode {
-  const exports = useQuery(exportsQuery(projectId));
-  if (!exports.data) return undefined;
-  const count = exports.data.items.length;
-  return exports.data.next ? (
-    <FormattedMessage {...figures.moreExports} values={{ count }} />
-  ) : (
-    <FormattedMessage {...figures.exports} values={{ count }} />
-  );
-}
-
-function useSealed(projectId: string): ReactNode {
-  const snapshots = useQuery(snapshotsQuery(projectId));
-  if (!snapshots.data) return undefined;
-  const count = snapshots.data.filter((row) => row.sealed !== null).length;
-  return <FormattedMessage {...figures.snapshots} values={{ count }} />;
-}
-
-function Tile({ project, page }: { project: Project; page: ProjectPageKey }) {
-  const projectId = project.id;
-  const params = { projectId };
-  switch (page) {
-    case "upload":
-      return <UploadTile project={project} />;
-    case "statistics":
-      return (
-        <Link
-          to="/projects/$projectId/statistics"
-          params={params}
-          className={tileClasses}
-          data-guide="project-statistics"
-        >
-          <TileBody
-            icon={BarChart3}
-            title={<FormattedMessage {...messages.statistics} />}
-            text={<FormattedMessage {...messages.statisticsText} />}
-          />
-        </Link>
-      );
-    case "members":
-      return <MembersTile project={project} />;
-    case "keyChanges":
-      return (
-        <Link
-          to="/projects/$projectId/key-changes"
-          params={params}
-          className={tileClasses}
-          data-guide="project-key-changes"
-        >
-          <TileBody
-            icon={KeyRound}
-            title={<FormattedMessage {...messages.keyChanges} />}
-            text={<FormattedMessage {...messages.keyChangesText} />}
-          />
-        </Link>
-      );
-    case "processors":
-      return <ProcessorsTile projectId={projectId} />;
-    case "export":
-      return <ExportTile projectId={projectId} />;
-    case "snapshots":
-      return <SnapshotsTile projectId={projectId} />;
-    case "manifest":
-      return (
-        <Link
-          to="/projects/$projectId/setup"
-          params={params}
-          search={{ step: "review" }}
-          className={tileClasses}
-          data-guide="project-manifest"
-        >
-          <TileBody
-            icon={FileCog}
-            title={<FormattedMessage {...messages.manifest} />}
-            text={<FormattedMessage {...messages.manifestText} />}
-            figure={
-              <FormattedMessage
-                {...figures.version}
-                values={{ version: project.manifestVersion ?? 0 }}
-              />
-            }
-          />
-        </Link>
-      );
-    case "archive":
-      return (
-        <Link
-          to="/projects/$projectId/archive"
-          params={params}
-          className={tileClasses}
-          data-guide="project-archive"
-        >
-          <TileBody
-            icon={Archive}
-            title={<FormattedMessage {...messages.archive} />}
-            text={<FormattedMessage {...messages.archiveText} />}
-          />
-        </Link>
-      );
-  }
-}
-
-function UploadTile({ project }: { project: Project }) {
-  const figure = usePatients(project, !!project.membership?.permissions.includes("data.read"));
+  const count = members.data?.filter((member) => member.state === "active").length;
   return (
-    <Link
-      to="/projects/$projectId/upload"
-      params={{ projectId: project.id }}
-      className={tileClasses}
-      data-guide="project-upload"
-    >
-      <TileBody
-        icon={Upload}
-        title={<FormattedMessage {...messages.upload} />}
-        text={<FormattedMessage {...messages.uploadText} />}
-        figure={figure}
-      />
-    </Link>
-  );
-}
-
-function MembersTile({ project }: { project: Project }) {
-  const figure = useActiveMembers(project);
-  return (
-    <Link
+    <Figure
       to="/projects/$projectId/members"
-      params={{ projectId: project.id }}
-      className={tileClasses}
-      data-guide="project-members"
-    >
-      <TileBody
-        icon={Users}
-        title={<FormattedMessage {...messages.members} />}
-        text={<FormattedMessage {...messages.membersText} />}
-        figure={figure}
-      />
-    </Link>
+      projectId={project.id}
+      title={<FormattedMessage {...messages.members} />}
+      value={count !== undefined && <FormattedMessage {...figures.members} values={{ count }} />}
+      guide="project-figure-members"
+    />
   );
 }
 
-function ProcessorsTile({ projectId }: { projectId: string }) {
-  const figure = useActiveProcessors(projectId);
+function ProcessorsFigure({ projectId }: { projectId: string }) {
+  const processors = useQuery(processorsQuery(projectId));
+  const count = processors.data?.filter((processor) => processor.status === "active").length;
   return (
-    <Link
+    <Figure
       to="/projects/$projectId/processors"
-      params={{ projectId }}
-      className={tileClasses}
-      data-guide="project-processors"
-    >
-      <TileBody
-        icon={Cpu}
-        title={<FormattedMessage {...messages.processors} />}
-        text={<FormattedMessage {...messages.processorsText} />}
-        figure={figure}
-      />
-    </Link>
+      projectId={projectId}
+      title={<FormattedMessage {...messages.processors} />}
+      value={count !== undefined && <FormattedMessage {...figures.processors} values={{ count }} />}
+      guide="project-figure-processors"
+    />
   );
 }
 
-function ExportTile({ projectId }: { projectId: string }) {
-  const figure = useExports(projectId);
+function ExportsFigure({ projectId }: { projectId: string }) {
+  const exports = useQuery(exportsQuery(projectId));
+  const count = exports.data?.items.length ?? 0;
   return (
-    <Link
+    <Figure
       to="/projects/$projectId/export"
-      params={{ projectId }}
-      className={tileClasses}
-      data-guide="project-export"
-    >
-      <TileBody
-        icon={PackageOpen}
-        title={<FormattedMessage {...messages.export} />}
-        text={<FormattedMessage {...messages.exportText} />}
-        figure={figure}
-      />
-    </Link>
+      projectId={projectId}
+      title={<FormattedMessage {...messages.export} />}
+      value={
+        exports.data && (
+          <FormattedMessage
+            {...(exports.data.next ? figures.moreExports : figures.exports)}
+            values={{ count }}
+          />
+        )
+      }
+      guide="project-figure-export"
+    />
   );
 }
 
-function SnapshotsTile({ projectId }: { projectId: string }) {
-  const figure = useSealed(projectId);
+function SnapshotsFigure({ projectId }: { projectId: string }) {
+  const snapshots = useQuery(snapshotsQuery(projectId));
+  const count = snapshots.data?.filter((row) => row.sealed !== null).length;
   return (
-    <Link
+    <Figure
       to="/projects/$projectId/snapshots"
-      params={{ projectId }}
-      className={tileClasses}
-      data-guide="project-snapshots"
-    >
-      <TileBody
-        icon={Camera}
-        title={<FormattedMessage {...messages.snapshots} />}
-        text={<FormattedMessage {...messages.snapshotsText} />}
-        figure={figure}
-      />
-    </Link>
+      projectId={projectId}
+      title={<FormattedMessage {...messages.snapshots} />}
+      value={count !== undefined && <FormattedMessage {...figures.snapshots} values={{ count }} />}
+      guide="project-figure-snapshots"
+    />
   );
 }
 
-/** One tile per page the member may open; nothing when there is none. */
-export function ProjectTiles({
+/** A figure per page the member may open and that has one; nothing when there is none. */
+export function ProjectFigures({
   project,
   pages,
 }: {
@@ -546,16 +382,37 @@ export function ProjectTiles({
   pages: readonly ProjectPageKey[];
 }) {
   const intl = useIntl();
-  if (pages.length === 0) return null;
+  const shown = (page: ProjectPageKey) => pages.includes(page);
+  const any = (
+    ["upload", "members", "processors", "export", "snapshots", "manifest"] as const
+  ).some(shown);
+  if (!any) return null;
   return (
-    <nav aria-label={intl.formatMessage(messages.pages)} data-guide="project-pages">
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {pages.map((page) => (
-          <li key={page} className="min-w-0">
-            <Tile project={project} page={page} />
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <ul
+      aria-label={intl.formatMessage(messages.figures)}
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
+      data-guide="project-figures"
+    >
+      {shown("upload") && <PatientsFigure project={project} />}
+      {shown("members") && <MembersFigure project={project} />}
+      {shown("processors") && <ProcessorsFigure projectId={project.id} />}
+      {shown("export") && <ExportsFigure projectId={project.id} />}
+      {shown("snapshots") && <SnapshotsFigure projectId={project.id} />}
+      {shown("manifest") && (
+        <Figure
+          to="/projects/$projectId/setup"
+          projectId={project.id}
+          search={{ step: "review" }}
+          title={<FormattedMessage {...messages.manifest} />}
+          value={
+            <FormattedMessage
+              {...figures.version}
+              values={{ version: project.manifestVersion ?? 0 }}
+            />
+          }
+          guide="project-figure-manifest"
+        />
+      )}
+    </ul>
   );
 }

@@ -23,10 +23,11 @@ import vtkOpenGLRenderWindow from "@kitware/vtk.js/Rendering/OpenGL/RenderWindow
 import { type Mesh, type MeshFormat, readMesh } from "@yggdrasil/deid/mesh";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { MeshAssetStructure, Selector, Target } from "@yggdrasil/specs";
-import { IconButton, Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
   type Shape,
   ShapeLayerContext,
+  ToolAction,
   ToolbarGroup,
   useShapeLayer,
   useShortcut,
@@ -937,19 +938,19 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
     <div className="absolute inset-0" data-guide="mesh-viewer" data-state={status.kind}>
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="mesh-tools">
-          <IconButton
+          <ToolAction
             icon={ZoomIn}
             label={intl.formatMessage(messages.zoomIn)}
             onPress={() => view?.zoomBy(STEP)}
             data-guide="mesh-zoom-in"
           />
-          <IconButton
+          <ToolAction
             icon={ZoomOut}
             label={intl.formatMessage(messages.zoomOut)}
             onPress={() => view?.zoomBy(1 / STEP)}
             data-guide="mesh-zoom-out"
           />
-          <IconButton
+          <ToolAction
             icon={Maximize}
             label={intl.formatMessage(messages.fit)}
             onPress={() => view?.fit()}
@@ -959,7 +960,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
       )}
       {controls && regionTool && radius !== null && (
         <ToolbarGroup label={intl.formatMessage(messages.brush)} data-guide="mesh-brush">
-          <IconButton
+          <ToolAction
             icon={Minus}
             label={intl.formatMessage(messages.smaller)}
             onPress={resize(0.8)}
@@ -968,7 +969,7 @@ export default function MeshViewer({ target, assets, read }: ViewerProps) {
           <span className="px-1 font-mono text-xs tabular-nums" data-guide="mesh-brush-size">
             {intl.formatMessage(brushMessage, { size: number(radius) })}
           </span>
-          <IconButton
+          <ToolAction
             icon={Plus}
             label={intl.formatMessage(messages.larger)}
             onPress={resize(1.25)}

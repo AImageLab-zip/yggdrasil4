@@ -303,7 +303,7 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
 
   // The removed member has no wrap of any epoch; the project is at epoch 2.
   expect((await wrapOf()).response.status).toBe(404);
-  await admin.getByRole("link", { name: "Project", exact: true }).click();
+  await admin.locator('[data-guide="nav-overview"]').click();
   await expect(admin.locator('[data-guide="log-status"]')).toContainText(
     "Key epoch 2; your app holds 2 keys.",
   );

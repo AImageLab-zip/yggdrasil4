@@ -4,8 +4,7 @@
  * `data.export` get the not-found page (and no navigation entry), as the server refuses them.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { getRouteApi } from "@tanstack/react-router";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
@@ -23,7 +22,6 @@ import { NotFoundInLayout } from "../shell/RouteStates.tsx";
 const route = getRouteApi("/app/keys/projects/$projectId/export");
 
 const messages = defineMessages({
-  back: { id: "exportPage.back", defaultMessage: "Back to the project" },
   title: { id: "exportPage.title", defaultMessage: "Export" },
   intro: {
     id: "exportPage.intro",
@@ -62,14 +60,6 @@ function Page({ projectId, snapshot }: { projectId: string; snapshot: string | u
   if (!project.data.membership?.permissions.includes("data.export")) return <NotFoundInLayout />;
   return (
     <>
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <header className="flex flex-col gap-1.5" data-guide="export-page">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />

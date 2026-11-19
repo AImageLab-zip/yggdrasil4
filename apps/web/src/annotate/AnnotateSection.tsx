@@ -576,10 +576,22 @@ export function AnnotateSection({
    */
   const taskCard = (isActive: boolean) =>
     shows
-      ? // One task at a time (the switcher): the panel is its card.
-        "relative flex flex-col gap-3"
+      ? // One task at a time (the switcher): the panel is its card, its sections edge to edge.
+        "relative flex flex-col"
       : cn(
           "relative flex flex-col gap-2 rounded-panel border bg-surface p-3",
+          isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
+        );
+
+  /**
+   * A drawn task's card (shapes, a mask): its sections edge to edge, the task named in the first
+   * one's heading; with the switcher, the panel itself.
+   */
+  const drawnCard = (isActive: boolean) =>
+    shows
+      ? "relative flex flex-col"
+      : cn(
+          "relative flex flex-col overflow-hidden rounded-panel border bg-surface [&>*:last-child]:border-b-0",
           isActive ? "border-ash-500 ring-1 ring-ash-500" : "border-line",
         );
 
@@ -605,7 +617,10 @@ export function AnnotateSection({
                 "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
                 active === key ? "border-ash-500" : "border-transparent",
               )
-            : taskCard(active === key)
+            : shows
+              ? // A question of the page: padded, ruled off from the next.
+                "relative flex flex-col gap-2 border-b border-line px-3 py-3"
+              : taskCard(active === key)
         }
         data-guide={`task-${task.id}`}
         data-active={active === key || undefined}
@@ -641,6 +656,7 @@ export function AnnotateSection({
           withBodies
           canWrite={writable}
           onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
+          compact={shows !== undefined && !nested}
         />
         {!nested && (
           <Proposals
@@ -658,6 +674,7 @@ export function AnnotateSection({
             correcting
             canWrite={writable}
             onAdopt={(reading) => onChange(key, task, reading.body, [reading.row.id])}
+            compact={shows !== undefined}
           />
         )}
         {state?.conflict && (
@@ -707,18 +724,25 @@ export function AnnotateSection({
       <section
         hidden={sectionHidden}
         className={cn(
-          "flex flex-col gap-4",
-          !shows && "border-t border-line pt-3 first:border-t-0 first:pt-0",
+          "flex flex-col",
+          shows ? "empty:hidden" : "gap-4 border-t border-line pt-3 first:border-t-0 first:pt-0",
         )}
         data-guide={`task-section-${section.level}`}
       >
         {/* The switcher names the task; an image's section still says which image it is. */}
-        {(!shows || section.level === "asset") && (
-          <h3 className="text-sm font-semibold">{heading}</h3>
+        {!shows && <h3 className="text-sm font-semibold">{heading}</h3>}
+        {shows && section.level === "asset" && (
+          <h3 className="flex h-8.5 items-center truncate border-b border-line px-3 text-[0.8125rem] font-semibold">
+            {heading}
+          </h3>
         )}
         {children}
         {recovered && (
-          <p role="status" className="text-sm text-info-fg" data-guide="draft-recovered">
+          <p
+            role="status"
+            className={shows ? "truncate px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"}
+            data-guide="draft-recovered"
+          >
             <FormattedMessage {...messages.recovered} />
           </p>
         )}
@@ -728,7 +752,18 @@ export function AnnotateSection({
           </p>
         )}
         {canWrite && knownTasks.length > 0 && (
-          <p className="text-sm text-info-fg" data-guide="known-answers">
+          <p
+            className={shows ? "truncate px-3 py-1.5 text-xs text-info-fg" : "text-sm text-info-fg"}
+            title={intl.formatMessage(knownAnswersMessage, {
+              tasks: intl.formatList(
+                knownTasks.map((task) => taskName(task)),
+                {
+                  type: "conjunction",
+                },
+              ),
+            })}
+            data-guide="known-answers"
+          >
             {intl.formatMessage(knownAnswersMessage, {
               tasks: intl.formatList(
                 knownTasks.map((task) => taskName(task)),
@@ -748,7 +783,7 @@ export function AnnotateSection({
               <div
                 key={key}
                 hidden={hide(key)}
-                className={taskCard(active === key)}
+                className={drawnCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
@@ -767,7 +802,8 @@ export function AnnotateSection({
                   active={active === key}
                   text={(name) => (typeof name === "string" ? name : "…")}
                   region={regionBlock(regionOfTask(task))}
-                  compact={shows !== undefined}
+                  compact
+                  {...(!shows && { heading: taskName(task) })}
                 />
                 {entry.type.shape.geometry === "Polygon" && (
                   <SmartSegment
@@ -776,6 +812,7 @@ export function AnnotateSection({
                     labels={entry.labels}
                     kind="polygon"
                     canWrite={canWrite}
+                    compact
                     text={(name) => (typeof name === "string" ? name : "…")}
                   />
                 )}
@@ -788,6 +825,7 @@ export function AnnotateSection({
                   onAdopt={(proposal) => shapes.adopt(proposal)}
                   onShow={(proposal) => shapes.reveal(proposal)}
                   taken={shapes.taken}
+                  compact
                 />
               </div>
             );
@@ -815,7 +853,7 @@ export function AnnotateSection({
               <div
                 key={key}
                 hidden={hide(key)}
-                className={taskCard(active === key)}
+                className={drawnCard(active === key)}
                 data-guide={`task-${task.id}`}
                 data-active={active === key || undefined}
                 onFocusCapture={() => onActivate(key)}
@@ -843,6 +881,7 @@ export function AnnotateSection({
                         withBodies={false}
                         canWrite={canWrite}
                         onAdopt={() => {}}
+                        compact
                         {...extra}
                       />
                       <Proposals
@@ -853,12 +892,14 @@ export function AnnotateSection({
                         correcting
                         canWrite={canWrite}
                         onAdopt={() => {}}
+                        compact
                         {...extra}
                       />
                     </>
                   )}
                   text={(name) => (typeof name === "string" ? name : "…")}
-                  compact={shows !== undefined}
+                  compact
+                  {...(!shows && { heading: taskName(task) })}
                   {...(isFramed(task) && {
                     // A propagation's other frames the reader has no mask of yet: its masks
                     // there start theirs (never one they have).
@@ -896,6 +937,7 @@ export function AnnotateSection({
                   labels={mask.labels}
                   kind="labelmap"
                   canWrite={canWrite}
+                  compact
                   text={(name) => (typeof name === "string" ? name : "…")}
                 />
                 {regionBlock(regionOfTask(task))}
@@ -905,7 +947,11 @@ export function AnnotateSection({
           return fieldBlock(key, task, values, context, section.target.id);
         })}
         {submitError && (
-          <p role="alert" className="text-sm text-error-fg" data-guide="submit-error">
+          <p
+            role="alert"
+            className={shows ? "px-3 py-1.5 text-xs text-error-fg" : "text-sm text-error-fg"}
+            data-guide="submit-error"
+          >
             {submitError}
           </p>
         )}

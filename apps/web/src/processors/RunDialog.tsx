@@ -15,6 +15,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import { Button, Dialog, Modal, Select, SelectItem } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
 import { Cpu, Play } from "lucide-react";
 import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -365,10 +366,13 @@ export function RunProcessorButton({
   project,
   manifest,
   located,
+  iconOnly = false,
 }: {
   project: Project;
   manifest: Manifest | undefined;
   located: Located;
+  /** An icon, its name in a tooltip (the workspace's top bar). */
+  iconOnly?: boolean;
 }) {
   const intl = useIntl();
   const canRun =
@@ -392,16 +396,25 @@ export function RunProcessorButton({
   if (!canRun || runnable.length === 0) return null;
   return (
     <>
-      <Button
-        onPress={() => setOpen(true)}
-        data-guide="run-processor-open"
-        aria-label={intl.formatMessage(messages.open)}
-      >
-        <Cpu aria-hidden />
-        <span className="max-md:hidden">
-          <FormattedMessage {...messages.open} />
-        </span>
-      </Button>
+      {iconOnly ? (
+        <ToolAction
+          icon={Cpu}
+          label={intl.formatMessage(messages.open)}
+          onPress={() => setOpen(true)}
+          data-guide="run-processor-open"
+        />
+      ) : (
+        <Button
+          onPress={() => setOpen(true)}
+          data-guide="run-processor-open"
+          aria-label={intl.formatMessage(messages.open)}
+        >
+          <Cpu aria-hidden />
+          <span className="max-md:hidden">
+            <FormattedMessage {...messages.open} />
+          </span>
+        </Button>
+      )}
       {open && (
         <RunDialog
           project={project}

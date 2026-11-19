@@ -37,7 +37,7 @@ const LAYOUT_ICONS: Record<keyof typeof layoutNames, LucideIcon> = {
 const isKnownLayout = (id: string): id is keyof typeof layoutNames => id in layoutNames;
 
 export interface ToolbarGroupProps {
-  /** Names the group, as its caption under the controls and for assistive technology. */
+  /** Names the group for assistive technology (the toolbar shows no captions). */
   label: string;
   /**
    * Where in the toolbar the group goes. Every project shows its sections in this one order:
@@ -51,7 +51,7 @@ export interface ToolbarGroupProps {
 
 /**
  * A group of controls in the viewer toolbar, or in the floating tool palette in focus mode: a
- * row of controls with its caption under it. Groups follow the undo and redo buttons by section,
+ * row of controls after a separator. Groups follow the undo and redo buttons by section,
  * in the order they mount within one; the toolbar wraps onto more rows rather than scrolling, and
  * arrow keys move between all its controls.
  */
@@ -61,28 +61,23 @@ export function ToolbarGroup({
   children,
   "data-guide": guide,
 }: ToolbarGroupProps) {
-  const { toolbar, focusMode } = useShell();
+  const { toolbar } = useShell();
   const slot = toolbar[section];
   if (!slot) return null;
   return createPortal(
-    <Group
-      aria-label={label}
-      data-guide={guide}
-      className="flex flex-col items-center border-s border-line px-2"
-    >
-      <div className="flex h-9 items-center gap-0.5">{children}</div>
-      {!focusMode && (
-        <span
-          aria-hidden
-          className="max-w-full truncate text-[0.625rem] leading-3 tracking-wide text-fg-muted uppercase"
-        >
-          {label}
-        </span>
-      )}
+    <Group aria-label={label} data-guide={guide} className={TOOLBAR_GROUP_CLASSES}>
+      {children}
     </Group>,
     slot,
   );
 }
+
+/**
+ * A toolbar group: one row of 32 px controls, set apart from the group before it by a short
+ * separator. Its name is for assistive technology and the tooltips; the toolbar shows no captions.
+ */
+export const TOOLBAR_GROUP_CLASSES =
+  "relative flex h-8 shrink-0 items-center gap-0.5 ps-2.5 pe-1 before:absolute before:start-0 before:top-1/2 before:h-5 before:w-px before:-translate-y-1/2 before:bg-line first:ps-1 first:before:hidden";
 
 export interface SidePanelProps {
   /** The panel's heading (localized by the plugin). */
@@ -90,6 +85,10 @@ export interface SidePanelProps {
   "data-guide"?: string;
   children: ReactNode;
 }
+
+/** A panel section's heading: small capitals, muted, one line (the side panels', the drawers'). */
+export const SECTION_HEADING_CLASSES =
+  "flex h-8.5 min-w-0 items-center gap-1.5 truncate text-[0.6875rem] font-semibold tracking-wider whitespace-nowrap text-fg-muted uppercase";
 
 /** A titled section below the task panel: layers, presets, measurements. */
 export function SidePanel({ title, children, "data-guide": guide }: SidePanelProps) {
@@ -100,9 +99,9 @@ export function SidePanel({ title, children, "data-guide": guide }: SidePanelPro
     <section
       aria-labelledby={id}
       data-guide={guide}
-      className="flex flex-col gap-2 border-t border-line p-3"
+      className="flex flex-col gap-2 border-t border-line px-3 pb-3"
     >
-      <h2 id={id} className="text-sm font-semibold">
+      <h2 id={id} className={SECTION_HEADING_CLASSES}>
         {title}
       </h2>
       {children}

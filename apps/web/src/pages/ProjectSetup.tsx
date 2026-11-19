@@ -56,7 +56,6 @@ import {
 const route = getRouteApi("/app/keys/projects/$projectId/setup");
 
 const messages = defineMessages({
-  back: { id: "projectSetup.back", defaultMessage: "Back to the project" },
   loading: { id: "projectSetup.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "projectSetup.notFound",
@@ -374,14 +373,6 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     draft.data !== undefined && (!published || (exact !== undefined && !opened.isPending));
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId: project.id }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <header className="flex flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-1.5">
           <h1 className="text-2xl font-semibold">

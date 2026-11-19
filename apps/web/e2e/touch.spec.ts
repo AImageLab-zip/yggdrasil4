@@ -260,7 +260,7 @@ test("touch on a tablet: taps draw a polygon, a finger paints and grows a mask, 
     // One task at a time: the mask's page.
     await showTask(page, "Lesion mask");
     await lesion.locator('[data-guide="labelmap-label-lesion"]').tap();
-    const size = lesion.getByRole("slider", { name: "Brush diameter" });
+    const size = lesion.getByRole("slider", { name: "Diameter" });
     await size.fill("3");
     await size.press("Tab");
     await fingers.stroke(await at([36, 28]), await at([50, 28]));

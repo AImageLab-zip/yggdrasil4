@@ -21,7 +21,8 @@ test("devices page and About dialog have no axe violations", async ({ page }) =>
   await expect(page.getByText("This device")).toBeVisible();
   await expectNoViolations(page);
 
-  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Help" }).click();
+  await page.getByRole("menuitem", { name: "About Yggdrasil" }).click();
   const about = page.getByRole("dialog", { name: "About Yggdrasil" });
   await expect(about.getByRole("link", { name: /^[0-9a-f]{12}$/ })).toHaveAttribute(
     "href",

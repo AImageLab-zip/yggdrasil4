@@ -30,8 +30,9 @@ import {
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
-import { IconButton, Spinner, ToggleButton } from "@yggdrasil/ui";
+import { Spinner, ToggleButton } from "@yggdrasil/ui";
 import {
+  ToolAction,
   ToolButton,
   ToolbarGroup,
   useLabelmapLayer,
@@ -101,6 +102,7 @@ import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "
 import {
   appliedPreset,
   IMAGE_WINDOW,
+  InvertButton,
   presetName,
   type ShownWindow,
   WindowPresetButtons,
@@ -392,7 +394,7 @@ function VolumeSelector({
   const label = intl.formatMessage(messages.volume);
   return (
     <ToolbarGroup label={label} data-guide="volume-volumes">
-      <IconButton
+      <ToolAction
         icon={ChevronLeft}
         label={intl.formatMessage(messages.previousVolume)}
         isDisabled={selected <= 0}
@@ -428,7 +430,7 @@ function VolumeSelector({
           </ListBox>
         </Popover>
       </RACSelect>
-      <IconButton
+      <ToolAction
         icon={ChevronRight}
         label={intl.formatMessage(messages.nextVolume)}
         isDisabled={selected >= last}
@@ -1127,7 +1129,20 @@ function VolumeViews({
     );
   };
 
-  const resetView = () =>
+  // Invert: the grey scale the other way round in every plane (not a 3D rendering's colours).
+  const [inverted, setInverted] = useState(false);
+  const invert = (next: boolean) => {
+    const current = session.current;
+    if (!current) return;
+    for (const viewport of current.viewports.values()) {
+      viewport.setProperties({ invert: next });
+      viewport.render();
+    }
+    setInverted(next);
+  };
+
+  const resetView = () => {
+    if (inverted) invert(false);
     change(
       intl.formatMessage(messages.reset),
       (viewport) => {
@@ -1138,6 +1153,7 @@ function VolumeViews({
       },
       { camera: true, toRendering: (rendering) => rendering.resetCamera() },
     );
+  };
 
   /** A stroke in view `painted`: the other planes move through it, so they show it. */
   const followStroke = (centre: Vec3, painted: string) => {
@@ -1314,14 +1330,18 @@ function VolumeViews({
           data-guide="volume-image"
         >
           {slices && (
-            <WindowPresetButtons
-              presets={presets}
-              selected={appliedPreset(presets, shownWindow, chosen)}
-              onApply={applyPreset}
-              guide="volume"
-            />
+            <>
+              <WindowPresetButtons
+                presets={presets}
+                selected={appliedPreset(presets, shownWindow, chosen)}
+                shown={shownWindow}
+                onApply={applyPreset}
+                guide="volume"
+              />
+              <InvertButton inverted={inverted} onChange={invert} guide="volume" />
+            </>
           )}
-          <IconButton
+          <ToolAction
             icon={RotateCcw}
             label={intl.formatMessage(messages.reset)}
             onPress={resetView}

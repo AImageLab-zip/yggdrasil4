@@ -13,7 +13,7 @@ export function SeriesThumbnail({ projectId, seriesId }: { projectId: string; se
     <PictureCanvas
       picture={data}
       maxSide={128}
-      className="size-8 shrink-0 rounded-sm border border-line bg-black object-contain"
+      className="size-6 shrink-0 rounded-sm border border-line bg-black object-contain"
       data-guide="worklist-thumbnail"
     />
   );

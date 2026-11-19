@@ -9,7 +9,8 @@ import { defineMessage, defineMessages, type MessageDescriptor } from "react-int
 const pageTours = defineMessages({
   "guide.app.guide": {
     id: "guide.app.guide",
-    defaultMessage: "Guide walks you through the page you are on, one element at a time.",
+    defaultMessage:
+      "Help: the guide to the page you are on, the assistant where the installation has one, what's new and About.",
   },
   "guide.app.account": {
     id: "guide.app.account",
@@ -18,7 +19,8 @@ const pageTours = defineMessages({
   },
   "guide.app.about": {
     id: "guide.app.about",
-    defaultMessage: "The version, the licence and the exact source of this build.",
+    defaultMessage:
+      "About: the version, the licence, the exact source of this build, the terms of use and the privacy notice.",
   },
   "guide.projects.list": {
     id: "guide.projects.list",
@@ -43,7 +45,7 @@ const pageTours = defineMessages({
   },
   "guide.projects.guide": {
     id: "guide.projects.guide",
-    defaultMessage: "Open this guide again on any page.",
+    defaultMessage: "Open this guide again on any page, from Help.",
   },
   "guide.project.badges": {
     id: "guide.project.badges",
@@ -61,7 +63,18 @@ const pageTours = defineMessages({
   },
   "guide.project.pages": {
     id: "guide.project.pages",
-    defaultMessage: "The project's other pages your role may open, each with a figure at a glance.",
+    defaultMessage:
+      "The project's pages your role may open. The menu stays on every page of the project.",
+  },
+  "guide.project.figures": {
+    id: "guide.project.figures",
+    defaultMessage:
+      "A figure per page at a glance: patients, active members, processors, exports, sealed snapshots and the manifest version. Each opens its page.",
+  },
+  "guide.project.about": {
+    id: "guide.project.about",
+    defaultMessage:
+      "The protocol and notes the admins wrote, and below them the keys and signed history this browser verified.",
   },
   "guide.project.details": {
     id: "guide.project.details",
@@ -150,6 +163,30 @@ const pageTours = defineMessages({
     id: "guide.members.keyChanges",
     defaultMessage:
       "Every key change in the signed history, with the admin who signed it. Check that each one was expected.",
+  },
+  "guide.processors.views": {
+    id: "guide.processors.views",
+    defaultMessage:
+      "Pipeline shows how the processors connect, Jobs lists what they ran, Connections holds their registrations and tokens.",
+  },
+  "guide.processors.pipeline": {
+    id: "guide.processors.pipeline",
+    defaultMessage:
+      "Read it left to right: what starts each processor, the tasks and series it writes into, then the processors that read those. Arrow keys move between cards.",
+  },
+  "guide.processors.inspector": {
+    id: "guide.processors.inspector",
+    defaultMessage:
+      "The selected card in words: its trigger, what it reads and writes, its settings, the proposals readers see, its recent jobs and its actions.",
+  },
+  "guide.processors.live": {
+    id: "guide.processors.live",
+    defaultMessage: "Shows each processor's open jobs and its failures of the last 7 days.",
+  },
+  "guide.processors.pipelineEmpty": {
+    id: "guide.processors.pipelineEmpty",
+    defaultMessage:
+      "No processor yet: add one in the setup, from the catalog or from a descriptor file, then register it.",
   },
   "guide.processors.panel": {
     id: "guide.processors.panel",
@@ -527,6 +564,11 @@ const pageTours = defineMessages({
   "guide.request.form": {
     id: "guide.request.form",
     defaultMessage: "Tell the instance's operators about the project you lead.",
+  },
+  "guide.request.next": {
+    id: "guide.request.next",
+    defaultMessage:
+      "What happens after you send the request: the operators reply by email, and once it is approved you are invited to set the project up.",
   },
   "guide.request.email": {
     id: "guide.request.email",

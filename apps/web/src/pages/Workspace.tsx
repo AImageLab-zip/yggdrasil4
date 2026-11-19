@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
+import { cn, EmptyState, LoadProgressContext, Spinner } from "@yggdrasil/ui";
 import {
   AssistLayerContext,
   COMPACT_QUERY,
@@ -33,7 +33,15 @@ import {
   ViewerSlot,
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
-import { ArrowLeft, BookOpen, History, Info, ListChecks, MessagesSquare } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronRight,
+  History,
+  Info,
+  ListChecks,
+  MessagesSquare,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
@@ -63,7 +71,7 @@ import {
 import { logFrame, logProcess, useProcessLog, word } from "../annotate/processLog.ts";
 import { apiRecorderIo, SessionRecorder, useSessionRecorder } from "../annotate/recorder.ts";
 import { inReading, withRatings } from "../annotate/research.ts";
-import { SyncIndicator, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
+import { SyncIndicator, SyncLine, UnsavedBoard } from "../annotate/SyncIndicator.tsx";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { useWorkspaceSignals } from "../annotate/signals.ts";
@@ -114,6 +122,7 @@ const messages = defineMessages({
     defaultMessage: "No such project, or you are not an active member of it.",
   },
   back: { id: "workspace.back", defaultMessage: "Projects" },
+  breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
   decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting the project index…" },
   selectSeries: {
     id: "workspace.selectSeries",
@@ -132,6 +141,7 @@ const messages = defineMessages({
   study: { id: "workspace.study", defaultMessage: "Study" },
   series: { id: "workspace.series", defaultMessage: "Series" },
   modality: { id: "workspace.modality", defaultMessage: "Modality" },
+  images: { id: "workspace.imageCount", defaultMessage: "Images" },
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
@@ -141,15 +151,11 @@ const messages = defineMessages({
 
 /** The side bar's items (spec §12). */
 const railMessages = defineMessages({
-  info: { id: "workspace.rail.info", defaultMessage: "Open item" },
+  info: { id: "workspace.rail.info", defaultMessage: "Item details" },
   answers: { id: "workspace.rail.answers", defaultMessage: "Answers" },
   opinions: { id: "workspace.rail.opinions", defaultMessage: "Opinions" },
   guidelines: { id: "workspace.rail.guidelines", defaultMessage: "Guidelines" },
   history: { id: "workspace.rail.history", defaultMessage: "History" },
-});
-const imagesMessage = defineMessage<{ count: number }>({
-  id: "workspace.images",
-  defaultMessage: "{count, plural, one {# image} other {# images}}",
 });
 const unreadableAssets = defineMessage<{ count: number }>({
   id: "workspace.unreadableAssets",
@@ -430,7 +436,7 @@ function SeriesViewer({
   );
 }
 
-/** What is open, above the tasks. */
+/** What is open, above the tasks: one row per fact, each on one line. */
 function ItemSummary({ located }: { located: Located }) {
   const intl = useIntl();
   // On a desktop the side bar's panel names it.
@@ -446,39 +452,42 @@ function ItemSummary({ located }: { located: Located }) {
       />
     );
   }
-  const rows: [string, ReactNode][] = [
-    [intl.formatMessage(messages.patient), patient.meta.pseudonym],
+  const rows: [string, string, boolean][] = [
+    [intl.formatMessage(messages.patient), patient.meta.pseudonym, true],
   ];
   if (study) {
     const { label, timepoint, date } = study.meta;
     rows.push([
       intl.formatMessage(messages.study),
       [label ?? timepoint, date].filter(Boolean).join(" · ") || "—",
+      false,
     ]);
   }
   if (series) {
-    rows.push([intl.formatMessage(messages.series), series.meta.description ?? "—"]);
-    rows.push([
-      intl.formatMessage(messages.modality),
-      <>
-        <span className="font-mono">{series.modality}</span>
-        {" · "}
-        <FormattedMessage {...imagesMessage} values={{ count: series.assetCount }} />
-      </>,
-    ]);
+    rows.push([intl.formatMessage(messages.series), series.meta.description ?? "—", false]);
+    rows.push([intl.formatMessage(messages.modality), series.modality, true]);
+    rows.push([intl.formatMessage(messages.images), intl.formatNumber(series.assetCount), true]);
   }
   return (
-    <section className="flex flex-col gap-2" data-guide="item-summary">
+    <section className="flex flex-col" data-guide="item-summary">
       {compact && (
-        <h2 className="text-sm font-semibold">
+        <h2 className="px-3 pb-1 text-sm font-semibold">
           <FormattedMessage {...messages.item} />
         </h2>
       )}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        {rows.map(([term, value]) => (
-          <div key={term} className="contents">
-            <dt className="text-fg-muted">{term}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
+      <dl className="flex flex-col">
+        {rows.map(([term, value, mono]) => (
+          <div
+            key={term}
+            className="flex h-7.5 items-center gap-2 border-b border-line px-3 text-[0.8125rem]"
+          >
+            <dt className="w-21 shrink-0 truncate text-fg-muted">{term}</dt>
+            <dd
+              className={cn("min-w-0 flex-1 truncate", mono && "font-mono text-xs tabular-nums")}
+              title={value}
+            >
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -503,47 +512,80 @@ function TopBar({
   /** The sync cloud: where the reader's work stands. */
   sync: ReactNode;
 }) {
+  const intl = useIntl();
   const me = useQuery(meQuery);
   // Below 1440px the provenance of a derived series yields its words first (to a popover), so the
   // project, the pseudonym and every control keep their room.
   const crowded = useMediaQuery(CROWDED_QUERY);
+  const { patient, study, series } = located;
+  // What is open under the patient, in words: the study, then the series.
+  const context = [
+    study && [study.meta.label ?? study.meta.timepoint, study.meta.date].filter(Boolean).join(" "),
+    series?.meta.description,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId: project.id }}
-        className="min-w-6 shrink truncate rounded-control text-sm leading-6 font-semibold outline-none hover:underline focus-visible:focus-ring"
-        data-guide="workspace-project"
+      <nav
+        aria-label={intl.formatMessage(messages.breadcrumb)}
+        // Its parts are the top bar's own: each shrinks on its own terms (the project link to
+        // 24 px, the study and series to nothing), the pseudonym never.
+        className="contents whitespace-nowrap"
       >
-        {project.title}
-      </Link>
-      {located.patient && (
-        <span
-          className="max-w-48 shrink-0 truncate font-mono text-sm"
-          title={located.patient.meta.pseudonym}
-          data-guide="workspace-patient"
+        <Link
+          to="/projects/$projectId"
+          params={{ projectId: project.id }}
+          className="block h-6 min-w-6 shrink truncate rounded-control text-[0.8125rem] leading-6 text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+          title={project.title}
+          data-guide="workspace-project"
         >
-          {located.patient.meta.pseudonym}
-        </span>
-      )}
-      {index && located.series?.meta.derivedFrom && (
+          {project.title}
+        </Link>
+        {patient && (
+          <>
+            <ChevronRight aria-hidden className="size-3.5 shrink-0 text-fg-muted rtl:rotate-180" />
+            <span
+              className="max-w-48 shrink-0 truncate font-mono text-sm font-semibold"
+              title={patient.meta.pseudonym}
+              data-guide="workspace-patient"
+            >
+              {patient.meta.pseudonym}
+            </span>
+          </>
+        )}
+        {context && (
+          <span
+            className="min-w-0 shrink-[2] truncate text-[0.8125rem] text-fg-muted max-md:hidden"
+            title={context}
+            data-guide="workspace-context"
+          >
+            {context}
+          </span>
+        )}
+      </nav>
+      {index && series?.meta.derivedFrom && (
         <DerivedFrom
           projectId={project.id}
           index={index}
-          entry={located.series}
+          entry={series}
           visitor={isVisitor(project)}
           collapsed={crowded}
         />
       )}
       {!isVisitor(project) && <FullAccessBadges project={project} />}
-      <div className="flex-1" />
+      <div className="min-w-2 flex-1" />
       {sync}
-      <RunProcessorButton project={project} manifest={manifest} located={located} />
+      <RunProcessorButton project={project} manifest={manifest} located={located} iconOnly />
+      <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
       <ModeSwitch />
       {next}
-      <GuideOffer compact />
-      <HelpButton me={me.data} compact guide="workspace-help" />
-      <AccountMenu compact />
+      <GuideOffer compact iconOnly />
+      {/* The app's own buttons, at the top bar's height. */}
+      <div className="flex shrink-0 items-center [&>button]:h-8 [&>button]:min-w-8 [&>button]:text-fg-muted">
+        <HelpButton me={me.data} compact guide="workspace-help" />
+        <AccountMenu compact />
+      </div>
     </>
   );
 }
@@ -1182,7 +1224,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           onPreview={(id, states) => setPreview(id ? { id, states } : null)}
                           {...(canWrite && !visitor && manifest !== undefined
                             ? {
-                                nextItem: (hidden: boolean) => (
+                                nextItem: (hidden: boolean, submits: boolean) => (
                                   <NextItemButton
                                     projectId={project.id}
                                     session={session}
@@ -1195,6 +1237,15 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     onOpen={openQueued}
                                     primary
                                     hidden={hidden}
+                                    submits={submits}
+                                  />
+                                ),
+                                footerStatus: (
+                                  <SyncLine
+                                    session={session}
+                                    masks={labelmaps.store}
+                                    sync={sync}
+                                    unsaved={unsaved}
                                   />
                                 ),
                               }

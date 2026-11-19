@@ -19,7 +19,7 @@ async function openWizard(browser: Browser, project: FreshProject): Promise<Page
   const page = await newPage(browser);
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  const card = page.locator("li").filter({ hasText: project.title });
+  const card = page.locator('[data-guide="project-card"]').filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   return page;
