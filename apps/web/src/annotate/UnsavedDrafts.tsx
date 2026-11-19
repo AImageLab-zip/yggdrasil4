@@ -18,22 +18,22 @@ import type { Target } from "./api.ts";
 import type { DraftProblem } from "./sync.ts";
 
 const messages = defineMessages({
-  title: { id: "unsavedDrafts.title", defaultMessage: "Drafts not saved" },
+  title: { id: "unsavedDrafts.title", defaultMessage: "Unsynced drafts" },
   intro: {
     id: "unsavedDrafts.intro",
-    defaultMessage: "Kept on this device only. Each one says why it is not on the server.",
+    defaultMessage: "On this device only.",
   },
   taskRemoved: {
     id: "unsavedDrafts.taskRemoved",
-    defaultMessage: "Its task is no longer in the project's manifest.",
+    defaultMessage: "Task no longer in the manifest.",
   },
   mask: {
     id: "unsavedDrafts.mask",
-    defaultMessage: "Mask strokes kept on this device: open the series to save them.",
+    defaultMessage: "Local mask strokes: open the series to sync.",
   },
   conflict: {
     id: "unsavedDrafts.conflict",
-    defaultMessage: "Changed elsewhere since: open the item to choose which version to keep.",
+    defaultMessage: "Changed elsewhere: open the item to choose.",
   },
   open: { id: "unsavedDrafts.open", defaultMessage: "Open" },
   copy: { id: "unsavedDrafts.copy", defaultMessage: "Copy" },
@@ -49,12 +49,11 @@ const messages = defineMessages({
 
 const unreadable = defineMessage<{ code: string }>({
   id: "unsavedDrafts.unreadable",
-  defaultMessage:
-    "It cannot be opened ({code}): the project key it was kept under is not available here.",
+  defaultMessage: "Cannot open ({code}): project key not available here.",
 });
 const refused = defineMessage<{ code: string }>({
   id: "unsavedDrafts.refused",
-  defaultMessage: "The server refused it ({code}). Change it in its item, retry, or discard it.",
+  defaultMessage: "Refused ({code}). Edit, retry or discard.",
 });
 const savedAtMessage = defineMessage<{ time: Date }>({
   id: "unsavedDrafts.savedAt",

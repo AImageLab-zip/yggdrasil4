@@ -1,14 +1,16 @@
 /**
- * Templates (spec §11): start the draft from a starter template, import a manifest JSON file
- * (refused unless it is a schema-valid manifest), or export the draft as a reusable template.
- * Import and export keep the exact text, so a manifest round-trips byte for byte.
+ * Templates (spec §11), in the page's header: the buttons join the header's row (a fragment), and
+ * a refused import's problems take a row of their own below it. Start the draft from a starter
+ * template, import a manifest file in YAML or JSON (refused unless it is a schema-valid manifest),
+ * or export the draft as YAML or as its exact JSON. JSON import and export keep the exact text,
+ * so a JSON manifest round-trips byte for byte; YAML is converted to the canonical JSON.
  *
  * The manifest is not patient data, so exporting it through a Blob URL is allowed (architecture
  * §4.7 forbids that for plaintext patient data). With the project's encrypted-text switch on, the
  * names and guidelines are content the project chose to keep from the server: the export then
  * says that the file holds them in plaintext and waits for a confirmation (review finding I2).
  */
-import { Button, Dialog, Menu, MenuItem, MenuTrigger, Modal } from "@yggdrasil/ui";
+import { Button, Dialog, IconButton, Menu, MenuItem, MenuTrigger, Modal } from "@yggdrasil/ui";
 import { Download, FileUp, LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
@@ -20,11 +22,19 @@ import { checkManifest, type DraftProblem } from "./manifest.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import type { WizardState } from "./parts.tsx";
 import { STARTER_TEMPLATES } from "./templates.ts";
+import { importedManifest, manifestYaml } from "./yaml.ts";
+
+type Format = "yaml" | "json";
 
 const messages = defineMessages({
   start: { id: "wizard.templates.start", defaultMessage: "Start from a template" },
   import: { id: "wizard.templates.import", defaultMessage: "Import manifest" },
+  importShort: { id: "wizard.templates.importShort", defaultMessage: "Import" },
+  template: { id: "wizard.templates.template", defaultMessage: "Template" },
+  startFrom: { id: "wizard.templates.startFrom", defaultMessage: "Start from" },
   export: { id: "wizard.templates.export", defaultMessage: "Export template" },
+  exportYaml: { id: "wizard.templates.exportYaml", defaultMessage: "YAML" },
+  exportJson: { id: "wizard.templates.exportJson", defaultMessage: "JSON (exact)" },
   imported: { id: "wizard.templates.imported", defaultMessage: "Manifest imported into the draft" },
   refused: {
     id: "wizard.templates.refused",
@@ -69,8 +79,8 @@ export const templateNames: Readonly<Record<string, MessageDescriptor>> = define
 });
 
 /** Saves `text` as a file the user downloads. */
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+function download(name: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -81,8 +91,11 @@ function download(name: string, text: string): void {
 export function TemplateActions({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const [refused, setRefused] = useState<DraftProblem[] | "unreadable" | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // The format waiting for the plaintext confirmation, if any.
+  const [confirming, setConfirming] = useState<Format | null>(null);
   const { project } = wizard;
+  // Settings' header holds more: its buttons are icons with tooltips.
+  const compact = wizard.published;
   const context = { latestVersion: project.manifestVersion ?? 0, epoch: project.epoch };
 
   const use = (text: string) => {
@@ -99,31 +112,50 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
   const importFile = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
+    let text: string;
     try {
-      use(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+      text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
     } catch {
       setRefused("unreadable");
+      return;
     }
+    // JSON as it is; YAML converted to the canonical JSON the draft keeps.
+    use(importedManifest(text) ?? text);
   };
 
-  const exportText = () => download(`${project.slug}.manifest.json`, wizard.text);
+  const exportText = (format: Format) =>
+    format === "yaml"
+      ? download(
+          `${project.slug}.manifest.yaml`,
+          `${manifestYaml(wizard.text)}\n`,
+          "application/yaml",
+        )
+      : download(`${project.slug}.manifest.json`, wizard.text, "application/json");
+  const exportAs = (format: Format) =>
+    wizard.encryptText ? setConfirming(format) : exportText(format);
 
   return (
-    <div className="flex flex-col items-end gap-2">
-      <Modal isOpen={confirming} onOpenChange={setConfirming} data-guide="wizard-export-plaintext">
+    <>
+      <Modal
+        isOpen={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        data-guide="wizard-export-plaintext"
+      >
         <Dialog title={intl.formatMessage(messages.plaintextTitle)} role="alertdialog">
           <p className="text-sm">
             <FormattedMessage {...messages.plaintextBody} />
           </p>
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onPress={() => setConfirming(false)}>
+            <Button variant="ghost" onPress={() => setConfirming(null)}>
               <FormattedMessage {...messages.cancel} />
             </Button>
             <Button
               variant="primary"
               onPress={() => {
-                setConfirming(false);
-                exportText();
+                if (confirming) exportText(confirming);
+                setConfirming(null);
               }}
             >
               <FormattedMessage {...messages.plaintextConfirm} />
@@ -131,51 +163,86 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
           </div>
         </Dialog>
       </Modal>
-      <div className="flex flex-wrap justify-end gap-2">
-        {!wizard.readOnly && (
-          <>
-            <DescribeButton wizard={wizard} />
-            <AssistantMenu wizard={wizard} />
-            <MenuTrigger>
-              <Button data-guide="wizard-start-template">
-                <LayoutTemplate aria-hidden />
-                <FormattedMessage {...messages.start} />
-              </Button>
-              <Menu
-                placement="bottom end"
-                onAction={(key) => {
-                  const template = STARTER_TEMPLATES.find((t) => t.id === key);
-                  if (template) use(template.text);
-                }}
+      {!wizard.readOnly && (
+        <>
+          {!wizard.published && (
+            <span className="hidden whitespace-nowrap text-sm text-fg-muted xl:inline">
+              <FormattedMessage {...messages.startFrom} />
+            </span>
+          )}
+          <MenuTrigger>
+            {compact ? (
+              <IconButton
+                icon={LayoutTemplate}
+                label={intl.formatMessage(messages.start)}
+                variant="secondary"
+                data-guide="wizard-start-template"
+              />
+            ) : (
+              <Button
+                data-guide="wizard-start-template"
+                aria-label={intl.formatMessage(messages.start)}
               >
-                {STARTER_TEMPLATES.map((template) => {
-                  const name = templateNames[template.id];
-                  return (
-                    <MenuItem key={template.id} id={template.id}>
-                      {name ? intl.formatMessage(name) : template.id}
-                    </MenuItem>
-                  );
-                })}
-              </Menu>
-            </MenuTrigger>
-            <FileTrigger acceptedFileTypes={["application/json", ".json"]} onSelect={importFile}>
-              <Button data-guide="wizard-import">
-                <FileUp aria-hidden />
-                <FormattedMessage {...messages.import} />
+                <LayoutTemplate aria-hidden />
+                <FormattedMessage {...messages.template} />
               </Button>
-            </FileTrigger>
-          </>
-        )}
-        <Button
+            )}
+            <Menu
+              placement="bottom end"
+              onAction={(key) => {
+                const template = STARTER_TEMPLATES.find((t) => t.id === key);
+                if (template) use(template.text);
+              }}
+            >
+              {STARTER_TEMPLATES.map((template) => {
+                const name = templateNames[template.id];
+                return (
+                  <MenuItem key={template.id} id={template.id}>
+                    {name ? intl.formatMessage(name) : template.id}
+                  </MenuItem>
+                );
+              })}
+            </Menu>
+          </MenuTrigger>
+          <FileTrigger
+            acceptedFileTypes={["application/json", ".json", "application/yaml", ".yaml", ".yml"]}
+            onSelect={importFile}
+          >
+            {compact ? (
+              <IconButton
+                icon={FileUp}
+                label={intl.formatMessage(messages.import)}
+                variant="secondary"
+                data-guide="wizard-import"
+              />
+            ) : (
+              <Button data-guide="wizard-import" aria-label={intl.formatMessage(messages.import)}>
+                <FileUp aria-hidden />
+                <FormattedMessage {...messages.importShort} />
+              </Button>
+            )}
+          </FileTrigger>
+          <DescribeButton wizard={wizard} compact={compact} />
+          <AssistantMenu wizard={wizard} compact={compact} />
+        </>
+      )}
+      <MenuTrigger>
+        <IconButton
+          icon={Download}
+          label={intl.formatMessage(messages.export)}
           data-guide="wizard-export"
-          onPress={() => (wizard.encryptText ? setConfirming(true) : exportText())}
-        >
-          <Download aria-hidden />
-          <FormattedMessage {...messages.export} />
-        </Button>
-      </div>
+        />
+        <Menu placement="bottom end" onAction={(key) => exportAs(key === "json" ? "json" : "yaml")}>
+          <MenuItem id="yaml">
+            <FormattedMessage {...messages.exportYaml} />
+          </MenuItem>
+          <MenuItem id="json">
+            <FormattedMessage {...messages.exportJson} />
+          </MenuItem>
+        </Menu>
+      </MenuTrigger>
       {refused && (
-        <div className="flex max-w-xl flex-col gap-1" role="alert">
+        <div className="order-last flex basis-full flex-col gap-1" role="alert">
           <p className="text-sm text-error-fg">
             <FormattedMessage
               {...(refused === "unreadable" ? messages.unreadable : messages.refused)}
@@ -184,6 +251,6 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
           {refused !== "unreadable" && <ProblemList problems={refused.slice(0, 20)} />}
         </div>
       )}
-    </div>
+    </>
   );
 }

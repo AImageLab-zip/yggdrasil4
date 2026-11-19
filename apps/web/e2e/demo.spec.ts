@@ -271,7 +271,7 @@ test("a visitor sees what a demo project publishes, and its own work stays in th
   await expect(proposal.locator('[data-guide="proposal-unverifiable"]')).toHaveCount(0);
   // The series has no image: the viewer says so, legibly in both themes.
   await expect(page.locator('[data-guide="volume-viewer"]').getByRole("alert")).toHaveText(
-    "The volume could not be shown.",
+    "Volume failed to load.",
     { timeout: 30_000 },
   );
   await expectNoViolations(page);

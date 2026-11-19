@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Button, NumberField, TextArea, TextField } from "@yggdrasil/ui";
-import { ArrowLeft, Check, MessageSquare, X } from "lucide-react";
+import { Check, MessageSquare, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -15,6 +15,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
+import { ConsolePage, Panel } from "./ConsolePage.tsx";
 import {
   actorQuery,
   adminRequestQuery,
@@ -29,7 +30,7 @@ import {
 import { formatWhen, GIB } from "./format.ts";
 import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 import { RequestSummary } from "./RequestSummary.tsx";
-import { RequestStatusBadge, supportMessages } from "./RequestsPage.tsx";
+import { RequestStatusBadge, supportMessages } from "./requestStatus.tsx";
 
 const route = getRouteApi("/app/admin/requests/$requestId");
 
@@ -54,7 +55,7 @@ const messages = defineMessages({
   project: { id: "admin.request.project", defaultMessage: "Project" },
   openProject: { id: "admin.request.openProject", defaultMessage: "Open in the console" },
   projectDeleted: { id: "admin.request.projectDeleted", defaultMessage: "Deleted" },
-  details: { id: "admin.request.details", defaultMessage: "Request details" },
+  details: { id: "admin.request.details", defaultMessage: "What they need" },
   ethicsApproved: { id: "admin.request.ethics.approved", defaultMessage: "Approved" },
   ethicsPending: { id: "admin.request.ethics.pending", defaultMessage: "Under review" },
   ethicsNotRequired: { id: "admin.request.ethics.notRequired", defaultMessage: "Not required" },
@@ -63,23 +64,22 @@ const messages = defineMessages({
   approveTitle: { id: "admin.request.approveTitle", defaultMessage: "Approve this request?" },
   approveText: {
     id: "admin.request.approveText",
-    defaultMessage:
-      "This creates the project shell with the requester as its first admin and emails them the invitation. They write the public summary and set the project up in the wizard.",
+    defaultMessage: "Creates an empty project and invites the requester as its admin.",
   },
   slug: { id: "admin.request.slug", defaultMessage: "Slug" },
   slugHelp: {
     id: "admin.request.slugHelp",
-    defaultMessage: "Lowercase letters, digits and inner hyphens; up to 63 characters.",
+    defaultMessage: "a–z, 0–9, inner hyphens; max 63",
   },
   slugInvalid: {
     id: "admin.request.slugInvalid",
-    defaultMessage: "Use lowercase letters, digits and inner hyphens only.",
+    defaultMessage: "Lowercase letters, digits and inner hyphens only.",
   },
   title: { id: "admin.request.title", defaultMessage: "Project title" },
   publicSummary: { id: "admin.request.publicSummary", defaultMessage: "Public summary" },
   publicSummaryHelp: {
     id: "admin.request.publicSummaryHelp",
-    defaultMessage: "Optional. Members see it; the request's summary stays in this inbox.",
+    defaultMessage: "Optional. Visible to members.",
   },
   storage: { id: "admin.request.storage", defaultMessage: "Storage quota" },
   members: { id: "admin.request.members", defaultMessage: "Member quota" },
@@ -87,14 +87,14 @@ const messages = defineMessages({
   approveConfirm: { id: "admin.request.approveConfirm", defaultMessage: "Approve and invite" },
   approved: {
     id: "admin.request.approved",
-    defaultMessage: "Approved. The requester is invited as the project's first admin.",
+    defaultMessage: "Approved. Requester invited as admin.",
   },
   ask: { id: "admin.request.ask", defaultMessage: "Ask for details" },
+  askShort: { id: "admin.request.askShort", defaultMessage: "Ask" },
   askTitle: { id: "admin.request.askTitle", defaultMessage: "Ask for details" },
   askText: {
     id: "admin.request.askText",
-    defaultMessage:
-      "The message is emailed to the requester, who answers by replying to it. The request stays open.",
+    defaultMessage: "Emailed to the requester. The request stays open.",
   },
   message: { id: "admin.request.message", defaultMessage: "Message" },
   askConfirm: { id: "admin.request.askConfirm", defaultMessage: "Send message" },
@@ -103,12 +103,16 @@ const messages = defineMessages({
   declineTitle: { id: "admin.request.declineTitle", defaultMessage: "Decline this request?" },
   declineText: {
     id: "admin.request.declineText",
-    defaultMessage:
-      "The requester is emailed the decision, with your message if you write one. A declined request cannot be reopened.",
+    defaultMessage: "The requester is emailed. Cannot be reopened.",
   },
   declineMessage: { id: "admin.request.declineMessage", defaultMessage: "Message (optional)" },
   declineConfirm: { id: "admin.request.declineConfirm", defaultMessage: "Decline request" },
   declined: { id: "admin.request.declined", defaultMessage: "Request declined." },
+});
+
+const fromMessage = defineMessage<{ name: string; institution: string; when: string }>({
+  id: "admin.request.from",
+  defaultMessage: "From {name}, {institution}, received {when}",
 });
 
 const handledBy = defineMessage<{ when: string; who: string }>({
@@ -119,13 +123,13 @@ const handledBy = defineMessage<{ when: string; who: string }>({
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-4">
-      <dt className="shrink-0 text-sm text-fg-muted sm:w-44">{label}</dt>
+      <dt className="shrink-0 text-sm text-fg-muted sm:w-36">{label}</dt>
       <dd className="min-w-0 text-sm break-words">{children}</dd>
     </div>
   );
 }
 
-function ApproveDialog({ request, close }: { request: ProjectRequest; close: () => void }) {
+export function ApproveDialog({ request, close }: { request: ProjectRequest; close: () => void }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const [slug, setSlug] = useState(() => slugify(request.projectTitle));
@@ -229,7 +233,7 @@ function ApproveDialog({ request, close }: { request: ProjectRequest; close: () 
   );
 }
 
-function MessageDialog({
+export function MessageDialog({
   request,
   kind,
   close,
@@ -296,23 +300,67 @@ function MessageDialog({
   );
 }
 
-function RequestActions({ request }: { request: ProjectRequest }) {
+/**
+ * Approve, ask for details or decline. `compact` (a table row): the buttons name the request for
+ * screen readers, and Ask and Decline are quieter.
+ */
+export function RequestActions({
+  request,
+  compact = false,
+}: {
+  request: ProjectRequest;
+  compact?: boolean;
+}) {
   const [open, setOpen] = useState<"approve" | "ask" | "decline" | null>(null);
   const close = () => setOpen(null);
+  const which = compact ? <span className="sr-only">: {request.projectTitle}</span> : null;
   return (
-    <div className="flex flex-wrap gap-2" data-guide="console-request-actions">
-      <Button variant="primary" onPress={() => setOpen("approve")} data-guide="console-approve">
-        <Check aria-hidden />
-        <FormattedMessage {...messages.approve} />
-      </Button>
-      <Button onPress={() => setOpen("ask")} data-guide="console-ask">
-        <MessageSquare aria-hidden />
-        <FormattedMessage {...messages.ask} />
-      </Button>
-      <Button variant="danger" onPress={() => setOpen("decline")} data-guide="console-decline">
-        <X aria-hidden />
-        <FormattedMessage {...messages.decline} />
-      </Button>
+    <div
+      className={compact ? "flex justify-end gap-1" : "flex flex-wrap gap-2"}
+      data-guide={compact ? "console-request-row-actions" : "console-request-actions"}
+    >
+      {compact ? (
+        <>
+          <Button variant="ghost" onPress={() => setOpen("ask")} data-guide="console-row-ask">
+            <MessageSquare aria-hidden />
+            <FormattedMessage {...messages.askShort} />
+            {which}
+          </Button>
+          <Button
+            variant="ghost"
+            onPress={() => setOpen("decline")}
+            data-guide="console-row-decline"
+          >
+            <X aria-hidden />
+            <FormattedMessage {...messages.decline} />
+            {which}
+          </Button>
+          <Button
+            variant="primary"
+            onPress={() => setOpen("approve")}
+            data-guide="console-row-approve"
+          >
+            <Check aria-hidden />
+            <FormattedMessage {...messages.approve} />
+            {which}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button variant="primary" onPress={() => setOpen("approve")} data-guide="console-approve">
+            <Check aria-hidden />
+            <FormattedMessage {...messages.approve} />
+          </Button>
+          <Button onPress={() => setOpen("ask")} data-guide="console-ask">
+            <MessageSquare aria-hidden />
+            <FormattedMessage {...messages.ask} />
+          </Button>
+          <Button variant="danger" onPress={() => setOpen("decline")} data-guide="console-decline">
+            <X aria-hidden />
+            <FormattedMessage {...messages.decline} />
+          </Button>
+        </>
+      )}
       {open === "approve" && <ApproveDialog request={request} close={close} />}
       {(open === "ask" || open === "decline") && (
         <MessageDialog request={request} kind={open} close={close} />
@@ -334,19 +382,10 @@ export function AdminRequestPage() {
   const detail = useQuery(adminRequestQuery(requestId));
   const handler = detail.data?.handledBy;
   const actor = useQuery({ ...actorQuery(handler ?? ""), enabled: !!handler });
-  const back = (
-    <Link
-      to="/admin/requests"
-      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-    >
-      <ArrowLeft aria-hidden className="size-4" />
-      <FormattedMessage {...messages.back} />
-    </Link>
-  );
+  const back = { to: "/admin/requests" as const, label: <FormattedMessage {...messages.back} /> };
   if (detail.isError) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <ConsolePage title={<FormattedMessage {...messages.back} />} back={back}>
         <p role="alert" className="text-sm text-error-fg">
           {detail.error instanceof ApiError && detail.error.status === 404 ? (
             <FormattedMessage {...messages.notFound} />
@@ -354,7 +393,7 @@ export function AdminRequestPage() {
             errorMessage(intl, detail.error)
           )}
         </p>
-      </div>
+      </ConsolePage>
     );
   }
   const request = detail.data;
@@ -366,80 +405,101 @@ export function AdminRequestPage() {
     );
   }
   const when = (value: string | null) => formatWhen(intl, value, "");
+  const open = isOpen(request);
   return (
-    <div className="flex flex-col gap-4" data-guide="console-request">
-      {back}
-      <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-xl font-semibold">{request.projectTitle}</h2>
-        <RequestStatusBadge status={request.status} />
-      </header>
-      {isOpen(request) && <RequestActions request={request} />}
-      {isOpen(request) && <RequestSummary requestId={request.id} />}
-      <section
-        aria-label={intl.formatMessage(messages.details)}
-        className="rounded-panel border border-line bg-surface p-4"
-      >
-        <dl className="flex flex-col gap-3">
-          <Fact label={intl.formatMessage(messages.requester)}>{request.requesterName}</Fact>
-          <Fact label={intl.formatMessage(messages.institution)}>{request.institution}</Fact>
-          <Fact label={intl.formatMessage(messages.email)}>
-            <span className="font-mono" data-guide="console-request-email">
-              {request.email}
-            </span>
-          </Fact>
-          <Fact label={intl.formatMessage(messages.summary)}>
-            <span className="whitespace-pre-wrap">{request.summary}</span>
-          </Fact>
-          <Fact label={intl.formatMessage(messages.modalities)}>
-            {request.modalities.length > 0
-              ? intl.formatList(request.modalities, { type: "unit" })
-              : intl.formatMessage(messages.formsOnly)}
-          </Fact>
-          <Fact label={intl.formatMessage(messages.dataVolume)}>{request.dataVolume}</Fact>
-          <Fact label={intl.formatMessage(messages.annotators)}>
-            {intl.formatNumber(request.annotators)}
-          </Fact>
-          <Fact label={intl.formatMessage(messages.ethics)}>
-            {intl.formatMessage(ethicsLabels[request.ethics])}
-          </Fact>
-          <Fact label={intl.formatMessage(messages.duration)}>{request.duration}</Fact>
-          <Fact label={intl.formatMessage(messages.support)}>
-            {intl.formatMessage(supportMessages[request.support])}
-          </Fact>
-          <Fact label={intl.formatMessage(messages.received)}>{when(request.createdAt)}</Fact>
-          {request.handledAt && (
-            <Fact label={intl.formatMessage(messages.handled)}>
-              {request.handledBy
-                ? intl.formatMessage(handledBy, {
-                    when: when(request.handledAt),
-                    who: actor.data ?? request.handledBy.slice(0, 8),
-                  })
-                : when(request.handledAt)}
+    <ConsolePage
+      title={request.projectTitle}
+      badges={<RequestStatusBadge status={request.status} />}
+      help={intl.formatMessage(fromMessage, {
+        name: request.requesterName,
+        institution: request.institution,
+        when: when(request.createdAt),
+      })}
+      back={back}
+      actions={open && <RequestActions request={request} />}
+      guide="console-request"
+    >
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+        <Panel
+          title={<FormattedMessage {...messages.details} />}
+          labelledBy="request-details"
+          bodyClassName="p-4"
+        >
+          <dl className="flex flex-col gap-3">
+            <Fact label={intl.formatMessage(messages.summary)}>
+              <span className="whitespace-pre-wrap">{request.summary}</span>
             </Fact>
-          )}
-          {request.reply && (
-            <Fact label={intl.formatMessage(messages.reply)}>
-              <span className="whitespace-pre-wrap">{request.reply}</span>
+            <Fact label={intl.formatMessage(messages.modalities)}>
+              {request.modalities.length > 0
+                ? intl.formatList(request.modalities, { type: "unit" })
+                : intl.formatMessage(messages.formsOnly)}
             </Fact>
-          )}
-          {request.status === "approved" && (
-            <Fact label={intl.formatMessage(messages.project)}>
-              {request.projectId ? (
-                <Link
-                  to="/admin/projects/$projectId"
-                  params={{ projectId: request.projectId }}
-                  className="rounded-control underline underline-offset-2 outline-none focus-visible:focus-ring"
-                  data-guide="console-request-project"
-                >
-                  <FormattedMessage {...messages.openProject} />
-                </Link>
-              ) : (
-                intl.formatMessage(messages.projectDeleted)
+            <Fact label={intl.formatMessage(messages.dataVolume)}>{request.dataVolume}</Fact>
+            <Fact label={intl.formatMessage(messages.annotators)}>
+              {intl.formatNumber(request.annotators)}
+            </Fact>
+            <Fact label={intl.formatMessage(messages.ethics)}>
+              {intl.formatMessage(ethicsLabels[request.ethics])}
+            </Fact>
+            <Fact label={intl.formatMessage(messages.duration)}>{request.duration}</Fact>
+            <Fact label={intl.formatMessage(messages.support)}>
+              {intl.formatMessage(supportMessages[request.support])}
+            </Fact>
+          </dl>
+        </Panel>
+        <div className="flex min-h-0 flex-col gap-3 overflow-auto">
+          <section
+            aria-labelledby="request-requester"
+            className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
+          >
+            <h2 id="request-requester" className="text-sm font-semibold">
+              <FormattedMessage {...messages.requester} />
+            </h2>
+            <dl className="flex flex-col gap-2">
+              <Fact label={intl.formatMessage(messages.requester)}>{request.requesterName}</Fact>
+              <Fact label={intl.formatMessage(messages.institution)}>{request.institution}</Fact>
+              <Fact label={intl.formatMessage(messages.email)}>
+                <span className="break-all" data-guide="console-request-email">
+                  {request.email}
+                </span>
+              </Fact>
+              <Fact label={intl.formatMessage(messages.received)}>{when(request.createdAt)}</Fact>
+              {request.handledAt && (
+                <Fact label={intl.formatMessage(messages.handled)}>
+                  {request.handledBy
+                    ? intl.formatMessage(handledBy, {
+                        when: when(request.handledAt),
+                        who: actor.data ?? request.handledBy.slice(0, 8),
+                      })
+                    : when(request.handledAt)}
+                </Fact>
               )}
-            </Fact>
-          )}
-        </dl>
-      </section>
-    </div>
+              {request.reply && (
+                <Fact label={intl.formatMessage(messages.reply)}>
+                  <span className="whitespace-pre-wrap">{request.reply}</span>
+                </Fact>
+              )}
+              {request.status === "approved" && (
+                <Fact label={intl.formatMessage(messages.project)}>
+                  {request.projectId ? (
+                    <Link
+                      to="/admin/projects/$projectId"
+                      params={{ projectId: request.projectId }}
+                      className="rounded-control underline underline-offset-2 outline-none focus-visible:focus-ring"
+                      data-guide="console-request-project"
+                    >
+                      <FormattedMessage {...messages.openProject} />
+                    </Link>
+                  ) : (
+                    intl.formatMessage(messages.projectDeleted)
+                  )}
+                </Fact>
+              )}
+            </dl>
+          </section>
+          {open && <RequestSummary requestId={request.id} />}
+        </div>
+      </div>
+    </ConsolePage>
   );
 }

@@ -37,11 +37,10 @@ import {
 
 const messages = defineMessages({
   group: { id: "pictureEdit.group", defaultMessage: "Picture" },
-  edit: { id: "pictureEdit.edit", defaultMessage: "Crop, mirror and rotate the picture" },
+  edit: { id: "pictureEdit.edit", defaultMessage: "Crop, mirror, rotate" },
   hint: {
     id: "pictureEdit.hint",
-    defaultMessage:
-      "Changes apply to every reader's view and are stored at once. The stored image is unchanged; shapes keep their place on it.",
+    defaultMessage: "Applies to all readers. Original image unchanged.",
   },
   rotateLeft: { id: "pictureEdit.rotateLeft", defaultMessage: "Rotate 90° left" },
   rotateRight: { id: "pictureEdit.rotateRight", defaultMessage: "Rotate 90° right" },
@@ -51,14 +50,14 @@ const messages = defineMessages({
   crop: { id: "pictureEdit.crop", defaultMessage: "Crop" },
   cropHint: {
     id: "pictureEdit.cropHint",
-    defaultMessage: "Drag a rectangle over the part of the picture to keep.",
+    defaultMessage: "Drag the area to keep.",
   },
   uncrop: { id: "pictureEdit.uncrop", defaultMessage: "Remove the crop" },
-  reset: { id: "pictureEdit.reset", defaultMessage: "Show the original picture" },
+  reset: { id: "pictureEdit.reset", defaultMessage: "Show original" },
   close: { id: "pictureEdit.close", defaultMessage: "Close" },
   failed: {
     id: "pictureEdit.failed",
-    defaultMessage: "The change could not be stored. Try again.",
+    defaultMessage: "Change failed. Try again.",
   },
 });
 

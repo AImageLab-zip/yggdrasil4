@@ -18,7 +18,7 @@ import type { AnnotationSession } from "./session.ts";
 const messages = defineMessages({
   next: { id: "tasks.next", defaultMessage: "Next item" },
   submitNext: { id: "tasks.submitNext", defaultMessage: "Submit and next" },
-  queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
+  queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Queue empty" },
   group: { id: "queue.group", defaultMessage: "Queue" },
 });
 

@@ -63,24 +63,22 @@ const messages = defineMessages({
   title: { id: "processors.register.title", defaultMessage: "Register a processor" },
   chooseFile: {
     id: "processors.register.chooseFile",
-    defaultMessage: "Choose the descriptor file",
+    defaultMessage: "Choose descriptor",
   },
   descriptor: { id: "processors.register.descriptor", defaultMessage: "Descriptor (JSON)" },
   descriptorHelp: {
     id: "processors.register.descriptorHelp",
-    defaultMessage:
-      "The registration commits to these exact bytes, and the processor refuses to run with a different file: choose the file it runs with.",
+    defaultMessage: "Must be the exact file the processor runs.",
   },
   keys: { id: "processors.register.keys", defaultMessage: "Public keys" },
   keysHelp: {
     id: "processors.register.keysHelp",
-    defaultMessage: "What `ygg-processor public-keys` prints on the operator's machine.",
+    defaultMessage: "Output of `ygg-processor public-keys`.",
   },
   entry: { id: "processors.register.entry", defaultMessage: "Manifest entry" },
   noEntry: {
     id: "processors.register.noEntry",
-    defaultMessage:
-      "Every processor entry of the manifest is registered. Add an entry in the setup wizard's Processors step first.",
+    defaultMessage: "All entries registered. Add one in Settings first.",
   },
   openWizard: { id: "processors.register.openWizard", defaultMessage: "Open the Processors step" },
   register: { id: "processors.register.submit", defaultMessage: "Sign and register" },
@@ -88,52 +86,48 @@ const messages = defineMessages({
   notJson: { id: "processors.register.notJson", defaultMessage: "Not JSON text." },
   badKeys: {
     id: "processors.register.badKeys",
-    defaultMessage: "Expected an object with two different base64 keys, x25519 and ed25519.",
+    defaultMessage: "Expected two different base64 keys: x25519, ed25519.",
   },
   fullAccess: {
     id: "processors.register.fullAccess",
-    defaultMessage:
-      "This processor asks for full-project access: it receives the project key like a member, and every member sees a badge.",
+    defaultMessage: "Requests full project access (project key).",
   },
   perJob: {
     id: "processors.register.perJob",
-    defaultMessage: "Per-job access: each job grants only the keys of its inputs.",
+    defaultMessage: "Per job: only its inputs' keys.",
   },
   notInManifest: {
     id: "processors.problem.notInManifest",
-    defaultMessage: "The manifest has no such processor entry.",
+    defaultMessage: "Not in the manifest.",
   },
   accessMismatch: {
     id: "processors.problem.accessMismatch",
-    defaultMessage: "The entry and the descriptor name different access.",
+    defaultMessage: "Entry and descriptor differ in access.",
   },
   unsupportedTrigger: {
     id: "processors.problem.unsupportedTrigger",
-    defaultMessage: "The descriptor does not support the entry's trigger.",
+    defaultMessage: "Trigger not supported by the descriptor.",
   },
   voice: {
     id: "processors.register.voice",
     defaultMessage:
-      "A transcription processor receives readers' voices while they dictate, and none of the project's data. It declares that it keeps no audio; register only one whose operator you trust with voices.",
+      "Receives readers' voices, no project data. Register only if you trust its operator.",
   },
   confirmFull: {
     id: "processors.register.confirmFull",
-    defaultMessage:
-      "I give this processor the project key: it can decrypt all of the project's data, and every member sees a badge for it.",
+    defaultMessage: "Give it the project key (decrypts all data; members see a badge).",
   },
   tokenTitle: { id: "processors.token.title", defaultMessage: "Processor token" },
   tokenOnce: {
     id: "processors.token.once",
-    defaultMessage:
-      "Shown once: the server keeps only its hash. Give the registration ID, the token and the project root to the processor's operator, through a channel you trust.",
+    defaultMessage: "Shown once. Give ID, token and root to the operator securely.",
   },
   registrationId: { id: "processors.token.registrationId", defaultMessage: "Registration ID" },
   token: { id: "processors.token.token", defaultMessage: "Token" },
   root: { id: "processors.token.root", defaultMessage: "Project root" },
   rootHelp: {
     id: "processors.token.rootHelp",
-    defaultMessage:
-      "The processor's trust anchor (YGG_PROCESSOR_ROOT): it refuses a project history with another root, so the server cannot show it a forged one.",
+    defaultMessage: "YGG_PROCESSOR_ROOT: blocks forged histories.",
   },
   copy: { id: "processors.token.copy", defaultMessage: "Copy the settings" },
   copied: { id: "processors.token.copied", defaultMessage: "Copied." },
@@ -142,49 +136,44 @@ const messages = defineMessages({
 
 const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
   id: "processors.register.invalid",
-  defaultMessage: "Not a processor descriptor: {pointer} {detail}",
+  defaultMessage: "Invalid descriptor: {pointer} {detail}",
 });
 
 const keptMessage = defineMessage<{ sha256: string }>({
   id: "processors.register.kept",
-  defaultMessage:
-    "The descriptor file chosen in the setup wizard, kept encrypted on this device (SHA-256 {sha256}…). Choose another file to replace it.",
+  defaultMessage: "From Settings (SHA-256 {sha256}…). Choose another file to replace.",
 });
 
 const catalogMessage = defineMessage<{ institution: string; sha256: string }>({
   id: "processors.register.catalog",
   defaultMessage:
-    "The descriptor offered by {institution} (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
+    "From {institution} (SHA-256 {sha256}…), unverified. Must match the file it runs.",
 });
 
 const catalogHereMessage = defineMessage<{ sha256: string }>({
   id: "processors.register.catalogHere",
   defaultMessage:
-    "The descriptor offered by this installation (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
+    "From this installation (SHA-256 {sha256}…), unverified. Must match the file it runs.",
 });
 
 const runByMessage = defineMessage<{ institution: string; fingerprint: string }>({
   id: "processors.register.runBy",
-  defaultMessage:
-    "{institution} runs this processor: its public keys are filled in (fingerprint {fingerprint}). It collects its registration by itself, with no token to copy.",
+  defaultMessage: "Run by {institution} (fingerprint {fingerprint}). No token needed.",
 });
 
 const runHereMessage = defineMessage<{ fingerprint: string }>({
   id: "processors.register.runHere",
-  defaultMessage:
-    "This installation runs this processor: its public keys are filled in (fingerprint {fingerprint}). It collects its registration by itself, with no token to copy.",
+  defaultMessage: "Run by this installation (fingerprint {fingerprint}). No token needed.",
 });
 
 const collectsMessage = defineMessage<{ institution: string }>({
   id: "processors.register.collects",
-  defaultMessage:
-    "Registered. The processor {institution} runs collects its registration by itself within a minute: there is nothing to copy.",
+  defaultMessage: "Registered. {institution}'s processor connects within a minute.",
 });
 
 const collectsHereMessage = defineMessage({
   id: "processors.register.collectsHere",
-  defaultMessage:
-    "Registered. The processor this installation runs collects its registration by itself within a minute: there is nothing to copy.",
+  defaultMessage: "Registered. It connects within a minute.",
 });
 
 /** A short fingerprint of a processor's public keys: SHA-256 of both, 16 hex digits. */
@@ -201,20 +190,17 @@ const describedMessage = defineMessage<{ name: string; id: string; version: stri
 
 const bindingMessage = defineMessage<{ output: string; task: string }>({
   id: "processors.problem.invalidBinding",
-  defaultMessage:
-    "The entry binds output {output} to task {task}, which the descriptor does not fit.",
+  defaultMessage: "Output {output} doesn't fit task {task}.",
 });
 
 const missingLabelsMessage = defineMessage<{ output: string; task: string; labels: string }>({
   id: "processors.problem.missingLabels",
-  defaultMessage:
-    "Output {output} writes labels that task {task} lacks: {labels}. Add them to the task in the project's setup, or bind the output to a task that has them.",
+  defaultMessage: "Task {task} lacks labels for {output}: {labels}. Add them in Settings.",
 });
 
 const inputBindingMessage = defineMessage<{ input: string; task: string }>({
   id: "processors.problem.invalidInputBinding",
-  defaultMessage:
-    "The entry binds input {input} to task {task}, which the descriptor does not fit.",
+  defaultMessage: "Input {input} doesn't fit task {task}.",
 });
 
 const needsMessage = defineMessage<{ input: string; from: string }>({

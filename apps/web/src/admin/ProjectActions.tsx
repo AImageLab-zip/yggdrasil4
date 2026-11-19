@@ -35,20 +35,19 @@ const messages = defineMessages({
   quotasTitle: { id: "admin.actions.quotasTitle", defaultMessage: "Change quotas" },
   quotasText: {
     id: "admin.actions.quotasText",
-    defaultMessage:
-      "A quota below the current usage refuses new writes only; nothing stored is removed.",
+    defaultMessage: "A lower quota blocks new writes only.",
   },
   storage: { id: "admin.actions.storage", defaultMessage: "Storage" },
   members: { id: "admin.actions.members", defaultMessage: "Members" },
   processors: { id: "admin.actions.processors", defaultMessage: "Processors" },
-  save: { id: "admin.actions.save", defaultMessage: "Save quotas" },
-  saved: { id: "admin.actions.saved", defaultMessage: "Quotas saved." },
+  save: { id: "admin.actions.apply", defaultMessage: "Apply quotas" },
+  saved: { id: "admin.actions.changed", defaultMessage: "Quotas changed." },
   delete: { id: "admin.actions.delete", defaultMessage: "Delete" },
   deleteTitle: { id: "admin.actions.deleteTitle", defaultMessage: "Delete this project?" },
   deleteText: {
     id: "admin.actions.deleteText",
     defaultMessage:
-      "Deletion is crypto-shredding: every wrapped key, signed record, sealed key and encrypted text of the project is destroyed at once, so its stored data can never be decrypted again. The objects are then purged from storage. Only the audit chains remain. This cannot be undone.",
+      "All project keys are destroyed: its data can never be decrypted again. Cannot be undone.",
   },
   deleteConfirm: { id: "admin.actions.deleteConfirm", defaultMessage: "Delete project" },
   deleted: { id: "admin.actions.deleted", defaultMessage: "Project deleted." },
@@ -73,11 +72,10 @@ const statusCopy = {
     icon: Lock,
     ...defineMessages({
       button: { id: "admin.actions.readOnly", defaultMessage: "Set read-only" },
-      title: { id: "admin.actions.readOnlyTitle", defaultMessage: "Set this project read-only?" },
+      title: { id: "admin.actions.readOnlyTitle", defaultMessage: "Make read-only?" },
       text: {
         id: "admin.actions.readOnlyText",
-        defaultMessage:
-          "Members keep reading the project, but nobody can upload, annotate or run processors until it is made active again.",
+        defaultMessage: "Members can read but not upload, annotate or run processors.",
       },
       confirm: { id: "admin.actions.readOnlyConfirm", defaultMessage: "Set read-only" },
     }),
@@ -89,8 +87,7 @@ const statusCopy = {
       title: { id: "admin.actions.activateTitle", defaultMessage: "Allow writes again?" },
       text: {
         id: "admin.actions.activateText",
-        defaultMessage:
-          "Members with the permissions can upload, annotate and run processors again.",
+        defaultMessage: "Uploads, annotation and processors resume.",
       },
       confirm: { id: "admin.actions.activateConfirm", defaultMessage: "Make active" },
     }),
@@ -102,8 +99,7 @@ const statusCopy = {
       title: { id: "admin.actions.archiveTitle", defaultMessage: "Archive this project?" },
       text: {
         id: "admin.actions.archiveText",
-        defaultMessage:
-          "Members can only read: no data, annotation, member or manifest changes. An archived project can later be made read-only.",
+        defaultMessage: "The project becomes read-only for members.",
       },
       confirm: { id: "admin.actions.archiveConfirm", defaultMessage: "Archive" },
     }),
@@ -115,8 +111,7 @@ const statusCopy = {
       title: { id: "admin.actions.suspendTitle", defaultMessage: "Suspend this project?" },
       text: {
         id: "admin.actions.suspendText",
-        defaultMessage:
-          "Nobody can open, read or write the project until it is resumed. Resuming restores the status it has now.",
+        defaultMessage: "Nobody can open the project until it is resumed.",
       },
       confirm: { id: "admin.actions.suspendConfirm", defaultMessage: "Suspend" },
     }),
@@ -128,7 +123,7 @@ const statusCopy = {
       title: { id: "admin.actions.resumeTitle", defaultMessage: "Resume this project?" },
       text: {
         id: "admin.actions.resumeText",
-        defaultMessage: "The project returns to the status it had when it was suspended:",
+        defaultMessage: "The project returns to:",
       },
       confirm: { id: "admin.actions.resumeConfirm", defaultMessage: "Resume" },
     }),
@@ -370,11 +365,11 @@ type Open =
 
 const endMessages = defineMessages({
   button: { id: "admin.actions.endNotice", defaultMessage: "Announce the end" },
-  title: { id: "admin.actions.endTitle", defaultMessage: "Announce the project's end" },
+  title: { id: "admin.actions.endTitle", defaultMessage: "Announce end" },
   text: {
     id: "admin.actions.endText",
     defaultMessage:
-      "Emails the project's admins that the project ends on this day and its data is then deleted, so that they can export what they need first, as the terms of use promise. Deleting the project stays a separate step.",
+      "Emails the admins the end date so they can export first. Deletion stays separate.",
   },
   date: { id: "admin.actions.endDate", defaultMessage: "The project ends on" },
   send: { id: "admin.actions.endSend", defaultMessage: "Email the admins" },

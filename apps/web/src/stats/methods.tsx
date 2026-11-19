@@ -91,8 +91,7 @@ const text = defineMessages({
   title: { id: "stats.methods.title", defaultMessage: "Methods and dataset card" },
   note: {
     id: "stats.methods.note",
-    defaultMessage:
-      "Written from the figures on this page by templates, in the interface's language: check it before use.",
+    defaultMessage: "Generated text: check before use.",
   },
   copy: { id: "stats.methods.copy", defaultMessage: "Copy paragraph" },
   copied: { id: "stats.methods.copied", defaultMessage: "Copied." },

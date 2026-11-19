@@ -26,7 +26,7 @@ const messages = defineMessages({
   reset: { id: "labelColours.reset", defaultMessage: "Project colour" },
   device: {
     id: "labelColours.device",
-    defaultMessage: "Only on this device: other members see the project's colours.",
+    defaultMessage: "This device only.",
   },
 });
 

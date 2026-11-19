@@ -19,6 +19,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { StatusBadge, statusMessages } from "../projects/ProjectBadges.tsx";
+import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import {
   type AdminProject,
   adminProjectsQuery,
@@ -27,11 +28,14 @@ import {
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
 import { Pager, usePageSize } from "./Pager.tsx";
-import { TermsNotice } from "./TermsNotice.tsx";
 import { useSettled } from "./UsersPage.tsx";
 
 const messages = defineMessages({
   heading: { id: "admin.projects.heading", defaultMessage: "Projects" },
+  help: {
+    id: "admin.projects.help",
+    defaultMessage: "All projects and their usage.",
+  },
   loading: { id: "admin.projects.loading", defaultMessage: "Loading projects…" },
   filter: { id: "admin.projects.filter", defaultMessage: "Filter by title or slug" },
   status: { id: "admin.projects.status", defaultMessage: "Status" },
@@ -135,16 +139,11 @@ export function AdminProjectsPage() {
   const number = (value: number) => intl.formatNumber(value);
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="admin-projects">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="admin-projects" className="text-lg font-semibold">
-          <FormattedMessage {...messages.heading} />
-        </h2>
-        <div className="ms-auto">
-          <TermsNotice />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
+    <ConsolePage
+      title={<FormattedMessage {...messages.heading} />}
+      help={<FormattedMessage {...messages.help} />}
+    >
+      <Toolbar>
         <TextField
           label={intl.formatMessage(messages.filter)}
           value={text}
@@ -168,7 +167,7 @@ export function AdminProjectsPage() {
           ))}
         </Select>
         {projects.data && (
-          <p className="ms-auto text-xs text-fg-muted" aria-live="polite">
+          <p className="ms-auto pb-2 text-xs text-fg-muted" aria-live="polite">
             <FormattedMessage
               {...rangeShown}
               values={{
@@ -179,7 +178,7 @@ export function AdminProjectsPage() {
             />
           </p>
         )}
-      </div>
+      </Toolbar>
       {projects.isPending && (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -191,14 +190,14 @@ export function AdminProjectsPage() {
         </p>
       )}
       {projects.data && (
-        <div className="overflow-x-auto">
+        <Panel className="flex-1" bodyClassName="px-3 pb-2">
           <Table
             aria-label={intl.formatMessage(messages.tableLabel)}
             sortDescriptor={sort}
             onSortChange={setSort}
             data-guide="console-projects"
           >
-            <TableHeader>
+            <TableHeader className={STICKY_HEADER}>
               <Column id="title" isRowHeader allowsSorting>
                 {intl.formatMessage(messages.project)}
               </Column>
@@ -281,7 +280,7 @@ export function AdminProjectsPage() {
               )}
             </TableBody>
           </Table>
-        </div>
+        </Panel>
       )}
       {projects.data && (
         <Pager
@@ -295,6 +294,6 @@ export function AdminProjectsPage() {
           guide="console-projects-pages"
         />
       )}
-    </section>
+    </ConsolePage>
   );
 }

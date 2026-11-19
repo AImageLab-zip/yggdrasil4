@@ -83,14 +83,14 @@ const messages = defineMessages({
     defaultMessage: "Exit annotation mode",
   },
   enterAnnotate: { id: "viewerShell.enterAnnotate", defaultMessage: "Enter annotation mode" },
-  popOut: { id: "viewerShell.popOut", defaultMessage: "Pop out the task panel and tools" },
-  popIn: { id: "viewerShell.popIn", defaultMessage: "Put the task panel and tools back" },
+  popOut: { id: "viewerShell.popOut", defaultMessage: "Pop out panel" },
+  popIn: { id: "viewerShell.popIn", defaultMessage: "Dock panel" },
   popOutTitle: { id: "viewerShell.popOutTitle", defaultMessage: "Tasks and tools" },
   popOutViewer: { id: "viewerShell.popOutViewer", defaultMessage: "Pop out the viewer" },
   popInViewer: { id: "viewerShell.popInViewer", defaultMessage: "Put the viewer back" },
   viewerAway: {
     id: "viewerShell.viewerAway",
-    defaultMessage: "The viewer is in the pop-out window.",
+    defaultMessage: "Viewer is in the pop-out window.",
   },
 });
 

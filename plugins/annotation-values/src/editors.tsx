@@ -8,7 +8,7 @@ const messages = defineMessages({
   unit: { id: "values.unit", defaultMessage: "Unit" },
   unitHelp: {
     id: "values.unitHelp",
-    defaultMessage: "UCUM code, for example mm, mL, kg or a (years). Empty for none.",
+    defaultMessage: "UCUM code (mm, mL, kg). Empty for none.",
   },
   minimum: { id: "values.minimum", defaultMessage: "Minimum" },
   maximum: { id: "values.maximum", defaultMessage: "Maximum" },
@@ -19,18 +19,17 @@ const messages = defineMessages({
   voice: { id: "values.voice", defaultMessage: "Dictation" },
   voiceHelp: {
     id: "values.voiceHelp",
-    defaultMessage:
-      "When a transcription processor is bound to this task, readers may dictate the text.",
+    defaultMessage: "Readers may dictate if a transcription processor is bound.",
   },
   transcript: { id: "values.voice.transcript", defaultMessage: "Keep the transcript only" },
   transcriptAndAudio: {
     id: "values.voice.transcriptAndAudio",
-    defaultMessage: "Keep the transcript and the recording",
+    defaultMessage: "Keep transcript and audio",
   },
   voiceWarning: {
     id: "values.voice.warning",
     defaultMessage:
-      "Readers' voices are personal data. Each kept dictation's recording is stored encrypted with the answer and exported with it; readers are told before they record, and the change is audited. Turning this off later deletes no recording.",
+      "Voices are personal data: recordings are kept encrypted and exported. Readers are told first.",
   },
 });
 

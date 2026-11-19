@@ -38,7 +38,7 @@ export function formatCode(code: string): string {
 
 /** The link the new device's QR code carries: the trusted device's Security page, with the code. */
 export function approvalLink(code: string): string {
-  return `${window.location.origin}/security?approve=${encodeURIComponent(code)}`;
+  return `${window.location.origin}/account/security?approve=${encodeURIComponent(code)}`;
 }
 
 export async function createApproval(id: string, commitment: Uint8Array): Promise<Approval> {

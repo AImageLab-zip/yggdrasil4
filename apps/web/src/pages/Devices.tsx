@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Badge, Button } from "@yggdrasil/ui";
+import { Badge, Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
+import { LogOut } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { browserName } from "../account/browser.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { sessionsQuery, signOut } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
@@ -13,12 +15,10 @@ const messages = defineMessages({
   title: { id: "devices.title", defaultMessage: "Devices" },
   intro: {
     id: "devices.intro",
-    defaultMessage:
-      "Browsers signed in to this account. Revoking one signs it out at its next request.",
+    defaultMessage: "Signed-in browsers.",
   },
   listLabel: { id: "devices.listLabel", defaultMessage: "Signed-in devices" },
   thisDevice: { id: "devices.thisDevice", defaultMessage: "This device" },
-  unknownBrowser: { id: "devices.unknownBrowser", defaultMessage: "Unknown browser" },
   methodOtp: { id: "devices.methodOtp", defaultMessage: "Email code" },
   methodPasskey: { id: "devices.methodPasskey", defaultMessage: "Passkey" },
   unknownNetwork: { id: "devices.unknownNetwork", defaultMessage: "unknown" },
@@ -26,15 +26,31 @@ const messages = defineMessages({
   revoked: { id: "devices.revoked", defaultMessage: "Device signed out" },
   signOut: { id: "devices.signOut", defaultMessage: "Sign out" },
   loading: { id: "devices.loading", defaultMessage: "Loading devices…" },
+  device: { id: "devices.device", defaultMessage: "Device" },
+  method: { id: "devices.method", defaultMessage: "Signed in with" },
+  signedIn: { id: "devices.signedIn", defaultMessage: "Signed in" },
+  lastActive: { id: "devices.lastActive", defaultMessage: "Last active" },
+  network: { id: "devices.network", defaultMessage: "Network" },
+  actions: { id: "devices.actions", defaultMessage: "Actions" },
+  signOutOthers: { id: "devices.signOutOthers", defaultMessage: "Sign out everywhere else" },
+  signedOutOthers: {
+    id: "devices.signedOutOthers",
+    defaultMessage: "Other sessions signed out",
+  },
 });
 
-const detailsMessage = defineMessage<{ created: string; lastSeen: string; network: string }>({
-  id: "devices.details",
-  defaultMessage: "Signed in {created} · last active {lastSeen} · network {network}",
+const deviceMessage = defineMessage<{ browser: string; system: string }>({
+  id: "devices.name",
+  defaultMessage:
+    "{browser, select, unknown {Unknown browser} other {{browser}}}{system, select, unknown {} other { on {system}}}",
 });
 
 type DeviceSession = Schemas["DeviceSession"];
 
+/**
+ * The browsers signed in to the account (spec §9): which one, how it signed in, when, from which
+ * network; revoking one signs it out at its next request, and every other one at once.
+ */
 export function DevicesPage() {
   usePageGuide(TOURS.devices);
   const intl = useIntl();
@@ -53,6 +69,17 @@ export function DevicesPage() {
     },
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
   });
+  const signOutOthers = useMutation({
+    mutationFn: async () => unwrap(await api.POST("/v1/me/sessions/sign-out-others")),
+    onSuccess: async () => {
+      toasts.add(
+        { title: intl.formatMessage(messages.signedOutOthers), tone: "ok" },
+        { timeout: 5000 },
+      );
+      await queryClient.invalidateQueries({ queryKey: sessionsQuery.queryKey });
+    },
+    onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
+  });
   const leave = async () => {
     await signOut(queryClient);
     await navigate({ to: "/sign-in" });
@@ -60,85 +87,118 @@ export function DevicesPage() {
 
   const when = (value: string) =>
     intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
-
-  const describe = (session: DeviceSession) =>
-    intl.formatMessage(detailsMessage, {
-      created: when(session.createdAt),
-      lastSeen: when(session.lastSeenAt),
-      network: session.ipPrefix ?? intl.formatMessage(messages.unknownNetwork),
+  const name = (session: DeviceSession) => {
+    const { browser, system } = browserName(session.userAgent);
+    return intl.formatMessage(deviceMessage, {
+      browser: browser ?? "unknown",
+      system: system ?? "unknown",
     });
+  };
+  const others = (sessions.data ?? []).filter((session) => !session.current).length;
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </div>
+    <section
+      className="flex max-h-full min-h-0 flex-col rounded-panel border border-line bg-surface"
+      aria-labelledby="devices-title"
+    >
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-4 pb-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 id="devices-title" className="text-sm font-semibold">
+            <FormattedMessage {...messages.title} />
+          </h2>
+          <p className="text-xs text-fg-muted">
+            <FormattedMessage {...messages.intro} />
+          </p>
+        </div>
+        <Button
+          onPress={() => signOutOthers.mutate()}
+          isPending={signOutOthers.isPending}
+          isDisabled={others === 0}
+          data-guide="security-sign-out-others"
+        >
+          <LogOut aria-hidden />
+          <FormattedMessage {...messages.signOutOthers} />
+        </Button>
+      </header>
       {sessions.isPending && (
-        <p className="text-sm text-fg-muted">
+        <p className="px-4 pb-4 text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
       )}
       {sessions.isError && (
-        <p role="alert" className="text-sm text-error-fg">
+        <p role="alert" className="px-4 pb-4 text-sm text-error-fg">
           {errorMessage(intl, sessions.error)}
         </p>
       )}
       {sessions.data && (
-        <ul
-          aria-label={intl.formatMessage(messages.listLabel)}
-          className="flex flex-col divide-y divide-line rounded-panel border border-line bg-surface"
-          data-guide="devices-list"
-        >
-          {sessions.data.map((session) => (
-            <li
-              key={session.id}
-              className="flex flex-wrap items-center gap-3 p-3"
-              data-guide="device"
-              data-current={session.current || undefined}
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium">
-                    {session.userAgent ?? intl.formatMessage(messages.unknownBrowser)}
-                  </span>
-                  {session.current && (
-                    <Badge tone="ash">
-                      <FormattedMessage {...messages.thisDevice} />
-                    </Badge>
-                  )}
-                  <Badge>
+        <div className="min-h-0 overflow-auto border-t border-line" data-guide="devices-list">
+          <Table aria-label={intl.formatMessage(messages.listLabel)}>
+            <TableHeader className="sticky top-0 z-10 bg-surface">
+              <Column isRowHeader className="ps-4">
+                {intl.formatMessage(messages.device)}
+              </Column>
+              <Column>{intl.formatMessage(messages.method)}</Column>
+              <Column className="max-lg:hidden">{intl.formatMessage(messages.signedIn)}</Column>
+              <Column>{intl.formatMessage(messages.lastActive)}</Column>
+              <Column className="max-xl:hidden">{intl.formatMessage(messages.network)}</Column>
+              <Column>
+                <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+              </Column>
+            </TableHeader>
+            <TableBody items={sessions.data}>
+              {(session) => (
+                <Row data-guide="device" data-current={session.current || undefined}>
+                  <Cell className="py-2 ps-4 align-middle">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="font-medium" title={session.userAgent ?? undefined}>
+                        {name(session)}
+                      </span>
+                      {session.current && (
+                        <Badge tone="ok">
+                          <FormattedMessage {...messages.thisDevice} />
+                        </Badge>
+                      )}
+                    </span>
+                  </Cell>
+                  <Cell className="py-2 align-middle whitespace-nowrap">
                     <FormattedMessage
                       {...(session.method === "passkey"
                         ? messages.methodPasskey
                         : messages.methodOtp)}
                     />
-                  </Badge>
-                </div>
-                <span className="text-xs text-fg-muted">{describe(session)}</span>
-              </div>
-              {session.current ? (
-                <Button onPress={() => void leave()}>
-                  <FormattedMessage {...messages.signOut} />
-                </Button>
-              ) : (
-                <Button
-                  variant="danger"
-                  onPress={() => revoke.mutate(session.id)}
-                  isPending={revoke.isPending && revoke.variables === session.id}
-                  data-guide="device-revoke"
-                >
-                  <FormattedMessage {...messages.revoke} />
-                </Button>
+                  </Cell>
+                  <Cell className="py-2 align-middle whitespace-nowrap max-lg:hidden">
+                    {when(session.createdAt)}
+                  </Cell>
+                  <Cell className="py-2 align-middle whitespace-nowrap">
+                    {when(session.lastSeenAt)}
+                  </Cell>
+                  <Cell className="py-2 align-middle font-mono text-xs max-xl:hidden">
+                    {session.ipPrefix ?? intl.formatMessage(messages.unknownNetwork)}
+                  </Cell>
+                  <Cell className="py-2 pe-3 text-end align-middle">
+                    {session.current ? (
+                      <Button onPress={() => void leave()} className="h-7 px-2 text-xs">
+                        <FormattedMessage {...messages.signOut} />
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="danger"
+                        onPress={() => revoke.mutate(session.id)}
+                        isPending={revoke.isPending && revoke.variables === session.id}
+                        className="h-7 px-2 text-xs"
+                        data-guide="device-revoke"
+                      >
+                        <FormattedMessage {...messages.revoke} />
+                      </Button>
+                    )}
+                  </Cell>
+                </Row>
               )}
-            </li>
-          ))}
-        </ul>
+            </TableBody>
+          </Table>
+        </div>
       )}
-    </div>
+    </section>
   );
 }

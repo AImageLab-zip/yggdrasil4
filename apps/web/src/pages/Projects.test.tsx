@@ -89,7 +89,7 @@ describe("the projects list", () => {
     expect(screen.getByRole("status").textContent).toBe(`1 project of ${LIST_PAGE + 5} match`);
     await user.clear(search);
     await user.type(search, "nothing like it");
-    expect(screen.getByText("No project matches the search.")).toBeTruthy();
+    expect(screen.getByText("No matches")).toBeTruthy();
   });
 
   test("sorting by a column, then the other way", async () => {

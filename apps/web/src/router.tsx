@@ -18,11 +18,14 @@ import type { RepeatReading } from "./annotate/tasks.ts";
 import { meQuery } from "./auth/session.ts";
 import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
+import { parsePeopleSearch } from "./people/search.ts";
 import { parseJobsSearch } from "./processors/search.ts";
 import type { ProjectStatus } from "./projects/data.ts";
+import { parseReleasesSearch } from "./releases/search.ts";
 import { Layout } from "./shell/Layout.tsx";
 import { MaintenanceBanner } from "./shell/MaintenanceBanner.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
+import { parseStatsSearch } from "./stats/tabs.ts";
 import { isStep, type StepId } from "./wizard/steps.ts";
 import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
 
@@ -127,8 +130,8 @@ const appRoute = createRoute({
     if (!me) {
       throw redirect({ to: "/sign-in", search: { redirect: location.href } });
     }
-    if (me.passkeyRequired && location.pathname !== "/passkeys") {
-      throw redirect({ to: "/passkeys" });
+    if (me.passkeyRequired && location.pathname !== "/account/passkeys") {
+      throw redirect({ to: "/account/passkeys" });
     }
   },
   component: Layout,
@@ -153,10 +156,21 @@ const projectRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Project.tsx"), "ProjectPage"),
 });
 
+/** A project's people (spec §8), for its admins; `view` picks the tab. */
+const peopleRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/people",
+  validateSearch: parsePeopleSearch,
+  component: lazyRouteComponent(() => import("./pages/People.tsx"), "PeoplePage"),
+});
+
+/** The People page's former address. */
 const membersRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/members",
-  component: lazyRouteComponent(() => import("./pages/Members.tsx"), "MembersPage"),
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/projects/$projectId/people", params });
+  },
 });
 
 /** A project's processors and jobs (spec §10). */
@@ -168,26 +182,52 @@ const processorsRoute = createRoute({
   component: gatedPage(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
 });
 
-/** A project's exports, for admins (spec §14); `snapshot` opens a new export of one. */
+/**
+ * A project's releases (spec §14): new exports and their list, the export workers, the dataset
+ * snapshots and the archive, in views kept in the URL (`view`); `snapshot` opens a new release
+ * of one.
+ */
+const releasesRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/releases",
+  validateSearch: parseReleasesSearch,
+  component: gatedPage(() => import("./pages/Releases.tsx"), "ReleasesPage"),
+});
+
+/** The former Export page's address: the Releases page. */
 const exportRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/export",
-  validateSearch: (search: Record<string, unknown>): { snapshot?: string } =>
-    typeof search.snapshot === "string" ? { snapshot: search.snapshot } : {},
-  component: gatedPage(() => import("./pages/Export.tsx"), "ExportPage"),
+  beforeLoad: ({ params, search }) => {
+    const { snapshot } = parseReleasesSearch(search as Record<string, unknown>);
+    throw redirect({
+      to: "/projects/$projectId/releases",
+      params,
+      search: snapshot ? { snapshot } : {},
+      replace: true,
+    });
+  },
 });
 
-/** A project's dataset snapshots, for admins. */
+/** The former Snapshots page's address: the Releases page's snapshots. */
 const snapshotsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/snapshots",
-  component: gatedPage(() => import("./pages/Snapshots.tsx"), "SnapshotsPage"),
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/projects/$projectId/releases",
+      params,
+      search: { view: "snapshots" },
+      replace: true,
+    });
+  },
 });
 
 /** A project's statistics, computed in the browser. */
 const statisticsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/statistics",
+  validateSearch: parseStatsSearch,
   component: gatedPage(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
 });
 
@@ -198,11 +238,18 @@ const keyChangesRoute = createRoute({
   component: gatedPage(() => import("./pages/KeyChanges.tsx"), "KeyChangesPage", SHELL),
 });
 
-/** Annotations and answers manifest edits archived. */
+/** The former Archive page's address: the Releases page's archive. */
 const archiveRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/archive",
-  component: gatedPage(() => import("./pages/Archive.tsx"), "ArchivePage"),
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/projects/$projectId/releases",
+      params,
+      search: { view: "archive" },
+      replace: true,
+    });
+  },
 });
 
 /**
@@ -269,32 +316,94 @@ const projectSetupRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/ProjectSetup.tsx"), "ProjectSetupPage"),
 });
 
-const devicesRoute = createRoute({
+/**
+ * The account: profile and preferences, passkeys, signed-in devices and, with the keys unlocked,
+ * the ways to unlock them and the approval of a new device (spec §9).
+ */
+const accountRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "devices",
-  component: lazyRouteComponent(() => import("./pages/Devices.tsx"), "DevicesPage"),
+  path: "account",
+  component: lazyRouteComponent(() => import("./account/AccountLayout.tsx"), "AccountLayout"),
 });
 
-/** The account's profile and the research-use terms it accepted (spec §9). */
+const accountIndexRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/account/profile" });
+  },
+});
+
+/** The account's profile, the research-use terms it accepted, language and theme. */
 const profileRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => accountRoute,
   path: "profile",
   component: lazyRouteComponent(() => import("./pages/Profile.tsx"), "ProfilePage"),
 });
 
 const passkeysRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => accountRoute,
   path: "passkeys",
   component: lazyRouteComponent(() => import("./pages/Passkeys.tsx"), "PasskeysPage"),
 });
 
+const devicesRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: "devices",
+  component: lazyRouteComponent(() => import("./pages/Devices.tsx"), "DevicesPage"),
+});
+
+/** The account's tabs that need the keys: setup or unlock first, inside the account's frame. */
+const accountKeysRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  id: "account-keys",
+  component: KeyGate,
+});
+
+/** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */
+function parseApprove(search: Record<string, unknown>): { approve?: string } {
+  return typeof search.approve === "string" ? { approve: search.approve.slice(0, 32) } : {};
+}
+
 const securityRoute = createRoute({
-  getParentRoute: () => keysRoute,
+  getParentRoute: () => accountKeysRoute,
   path: "security",
-  /** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */
-  validateSearch: (search: Record<string, unknown>): { approve?: string } =>
-    typeof search.approve === "string" ? { approve: search.approve.slice(0, 32) } : {},
+  validateSearch: parseApprove,
   component: lazyRouteComponent(() => import("./pages/Security.tsx"), "SecurityPage"),
+});
+
+/** The account pages' former addresses (a device approval's link among them). */
+const oldProfileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "profile",
+  beforeLoad: () => {
+    throw redirect({ to: "/account/profile" });
+  },
+});
+
+const oldPasskeysRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "passkeys",
+  beforeLoad: () => {
+    throw redirect({ to: "/account/passkeys" });
+  },
+});
+
+const oldDevicesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "devices",
+  beforeLoad: () => {
+    throw redirect({ to: "/account/devices" });
+  },
+});
+
+const oldSecurityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "security",
+  validateSearch: parseApprove,
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/account/security", search });
+  },
 });
 
 /**
@@ -311,12 +420,11 @@ const adminRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/AdminLayout.tsx"), "AdminLayout"),
 });
 
+/** The console's start page: what needs a superadmin now. */
 const adminIndexRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "/",
-  beforeLoad: () => {
-    throw redirect({ to: "/admin/projects" });
-  },
+  component: lazyRouteComponent(() => import("./admin/OverviewPage.tsx"), "AdminOverviewPage"),
 });
 
 const adminProjectsRoute = createRoute({
@@ -331,29 +439,52 @@ const adminProjectRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/ProjectPage.tsx"), "AdminProjectPage"),
 });
 
+/** What the Status page opens with: a proposed maintenance start, the audit log unfolded. */
+export interface StatusSearch {
+  at?: string;
+  audit?: boolean;
+}
+
+function statusSearch(search: Record<string, unknown>): StatusSearch {
+  return {
+    ...(typeof search.at === "string" &&
+      !Number.isNaN(Date.parse(search.at)) && { at: search.at.slice(0, 40) }),
+    ...(search.audit === true && { audit: true }),
+  };
+}
+
+/** Health, live users, maintenance windows and the instance audit chain, on one page. */
+const adminStatusRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "status",
+  validateSearch: statusSearch,
+  component: lazyRouteComponent(() => import("./admin/StatusPage.tsx"), "AdminStatusPage"),
+});
+
+// The pages the Status page replaced keep their addresses (links in emails and bookmarks).
 const adminHealthRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "health",
-  component: lazyRouteComponent(() => import("./admin/HealthPage.tsx"), "AdminHealthPage"),
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/status" });
+  },
 });
 
 const adminMaintenanceRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "maintenance",
-  validateSearch: (search: Record<string, unknown>): { at?: string } =>
-    typeof search.at === "string" && !Number.isNaN(Date.parse(search.at))
-      ? { at: search.at.slice(0, 40) }
-      : {},
-  component: lazyRouteComponent(
-    () => import("./admin/MaintenancePage.tsx"),
-    "AdminMaintenancePage",
-  ),
+  validateSearch: statusSearch,
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/admin/status", search: search.at ? { at: search.at } : {} });
+  },
 });
 
 const adminActivityRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "activity",
-  component: lazyRouteComponent(() => import("./admin/ActivityPage.tsx"), "AdminActivityPage"),
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/status" });
+  },
 });
 
 const adminRequestsRoute = createRoute({
@@ -366,6 +497,12 @@ const adminRequestRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "requests/$requestId",
   component: lazyRouteComponent(() => import("./admin/RequestPage.tsx"), "AdminRequestPage"),
+});
+
+const adminFeedbackRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "feedback",
+  component: lazyRouteComponent(() => import("./admin/FeedbackPage.tsx"), "AdminFeedbackPage"),
 });
 
 const adminUsersRoute = createRoute({
@@ -383,7 +520,9 @@ const adminUserRoute = createRoute({
 const adminAuditRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "audit",
-  component: lazyRouteComponent(() => import("./admin/AuditPage.tsx"), "AdminAuditPage"),
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/status", search: { audit: true } });
+  },
 });
 
 /** The installation's processor catalog. */
@@ -409,8 +548,10 @@ const routeTree = rootRoute.addChildren([
     keysRoute.addChildren([
       projectsRoute,
       projectRoute,
+      peopleRoute,
       membersRoute,
       processorsRoute,
+      releasesRoute,
       exportRoute,
       snapshotsRoute,
       statisticsRoute,
@@ -419,21 +560,30 @@ const routeTree = rootRoute.addChildren([
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,
-      securityRoute,
     ]),
-    devicesRoute,
-    profileRoute,
-    passkeysRoute,
+    accountRoute.addChildren([
+      accountIndexRoute,
+      profileRoute,
+      passkeysRoute,
+      devicesRoute,
+      accountKeysRoute.addChildren([securityRoute]),
+    ]),
+    oldProfileRoute,
+    oldPasskeysRoute,
+    oldDevicesRoute,
+    oldSecurityRoute,
     adminRoute.addChildren([
       adminIndexRoute,
       adminProjectsRoute,
       adminProjectRoute,
       adminRequestsRoute,
       adminRequestRoute,
+      adminFeedbackRoute,
       adminUsersRoute,
       adminUserRoute,
       adminProcessorsRoute,
       adminPluginsRoute,
+      adminStatusRoute,
       adminHealthRoute,
       adminActivityRoute,
       adminMaintenanceRoute,

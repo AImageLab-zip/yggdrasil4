@@ -118,8 +118,7 @@ import { problemEntry, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 const messages = defineMessages({
   offline: {
     id: "tasks.offline",
-    defaultMessage:
-      "Offline: answers saved earlier on this item are not shown. What you answer is kept on this device and saved when the connection is back.",
+    defaultMessage: "Offline: earlier answers hidden. New ones sync later.",
   },
   tasks: { id: "tasks.title", defaultMessage: "Tasks" },
   mode: { id: "tasks.mode", defaultMessage: "Show" },
@@ -131,34 +130,32 @@ const messages = defineMessages({
   noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
   noTasksNext: {
     id: "tasks.noTasksNext",
-    defaultMessage:
-      "Tasks belong to a level and a modality: open a patient, a study or a series of another modality.",
+    defaultMessage: "No tasks at this level or modality.",
   },
-  noManifest: { id: "tasks.noManifest", defaultMessage: "The project has no published manifest." },
-  loading: { id: "tasks.loading", defaultMessage: "Decrypting the annotations…" },
+  noManifest: { id: "tasks.noManifest", defaultMessage: "No published manifest." },
+  loading: { id: "tasks.loading", defaultMessage: "Decrypting…" },
   patient: { id: "tasks.level.patient", defaultMessage: "Patient" },
   study: { id: "tasks.level.study", defaultMessage: "Study" },
   series: { id: "tasks.level.series", defaultMessage: "Series" },
   image: { id: "tasks.image", defaultMessage: "Image" },
   chooseImage: {
     id: "tasks.chooseImage",
-    defaultMessage: "Choose an image to answer its tasks.",
+    defaultMessage: "Select an image.",
   },
   shortcutGroup: { id: "tasks.shortcutGroup", defaultMessage: "Tasks" },
   encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
   drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
   segmentationGroup: { id: "tasks.segmentationGroup", defaultMessage: "Segmentation" },
-  smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept the smart segment result" },
-  smartUndo: { id: "tasks.smartUndo", defaultMessage: "Take back the last smart segment prompt" },
+  smartAccept: { id: "tasks.smartAccept", defaultMessage: "Accept result" },
+  smartUndo: { id: "tasks.smartUndo", defaultMessage: "Undo last smart segment" },
   interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
   interpolateNote: {
     id: "tasks.interpolateNote",
-    defaultMessage: "Fills the slices between two painted slices of the current label.",
+    defaultMessage: "Fills slices between two painted slices.",
   },
   nothingToInterpolate: {
     id: "tasks.nothingToInterpolate",
-    defaultMessage:
-      "Nothing to interpolate: paint the label on two slices with empty slices between them.",
+    defaultMessage: "Paint two slices with a gap first.",
   },
   smaller: { id: "tasks.brushSmaller", defaultMessage: "Smaller brush" },
   larger: { id: "tasks.brushLarger", defaultMessage: "Larger brush" },
@@ -166,8 +163,7 @@ const messages = defineMessages({
 
 const interpolated = defineMessage<{ count: number; from: number; to: number }>({
   id: "tasks.interpolated",
-  defaultMessage:
-    "Filled {count, plural, one {# slice} other {# slices}} between slices {from} and {to}.",
+  defaultMessage: "Filled {count, plural, one {# slice} other {# slices}} ({from}–{to}).",
 });
 
 const modeMessages = BRUSH_MODE_MESSAGES;
@@ -186,7 +182,7 @@ const toolMessages = defineMessages({
   probe: { id: "tasks.tool.probe", defaultMessage: "Probe tool" },
   "oriented-box": { id: "tasks.tool.orientedBox", defaultMessage: "Oriented box tool" },
   "mesh-region": { id: "tasks.tool.meshRegion", defaultMessage: "Mesh region brush" },
-  hole: { id: "tasks.tool.hole", defaultMessage: "Cut a hole in the selected polygon" },
+  hole: { id: "tasks.tool.hole", defaultMessage: "Cut hole" },
 });
 
 /** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */

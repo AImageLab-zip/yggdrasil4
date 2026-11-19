@@ -24,7 +24,7 @@ async function newPage(browser: Browser): Promise<Page> {
  * its name: "Users" is not "Live users", and "Requests" may carry its unread count. */
 const consoleNav = (page: Page, name: string) =>
   page
-    .getByRole("navigation", { name: "Console sections" })
+    .getByRole("region", { name: "Console sections" })
     .getByRole("link", { name: new RegExp(`^${name}\\b`) });
 
 /** The inbox filtered down to `title`, then that request's page. */
@@ -75,18 +75,18 @@ test("a request is approved and its requester sets the project up", async ({ bro
     .getByText("A project hosted on this instance")
     .click();
   await expect(requester.locator('[data-guide="request-responsibility"]')).toContainText(
-    "responsible for the data they upload",
+    "responsible for their data",
   );
   // Next to it: sending accepts the terms of use; both legal texts are linked.
   const terms = requester.locator('[data-guide="request-terms"]');
-  await expect(terms).toContainText("Sending this request accepts the terms of use");
+  await expect(terms).toContainText("Sending accepts the terms of use");
   await expectLegalLinks(terms);
   await expectLegalLinks(requester.locator("footer"));
   await expectNoViolations(requester);
 
   const asked = new Date(Date.now() - 1000);
-  await requester.getByRole("button", { name: "Verify email and continue" }).click();
-  await expect(requester.getByText(`An 8-digit code is on its way to ${email}`)).toBeVisible();
+  await requester.getByRole("button", { name: "Verify and continue" }).click();
+  await expect(requester.getByText(`Code sent to ${email}`)).toBeVisible();
   await expectNoViolations(requester);
   await requester.getByRole("textbox", { name: "Code" }).fill(await readOtp(email, asked));
   await expect(requester.getByRole("heading", { name: "Request sent" })).toBeVisible();
@@ -120,7 +120,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(
     page.locator('[data-guide="console-project"] [data-guide="project-status"]'),
-  ).toHaveText("Shell");
+  ).toHaveText("New");
 
   // The requester is invited, signs in, sets up keys and opens the wizard.
   const invitation = await readMail(email, /^Invitation to /, asked);
@@ -189,10 +189,13 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await page.getByRole("searchbox", { name: "Search by email" }).fill(email);
   const row = page.locator('[data-guide="console-user-row"]');
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText("Set (identity 1)");
+  await expect(row).toContainText("Set up");
   await expectNoViolations(page);
   await row.getByRole("link", { name: email }).click();
   await expect(page.getByRole("heading", { name: email })).toBeVisible();
+  // Which identity the keys are on stays behind Details, for verification.
+  await page.locator('[data-guide="console-user-details"] summary').click();
+  await expect(page.locator('[data-guide="console-user-details"]')).toContainText("Identity 1");
   const status = page.locator('[data-guide="console-user"] [data-guide="user-status"]');
   await expect(status).toHaveText("Active");
   await expect(page.locator('[data-guide="console-user-project"]')).toContainText(project.title);
@@ -226,7 +229,7 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await session.signIn(email); // the suspension ended its session
   const role = page.locator('[data-guide="console-user-superadmin"]');
   await role.click();
-  const grant = page.getByRole("alertdialog", { name: "Make this account a superadmin?" });
+  const grant = page.getByRole("alertdialog", { name: "Make superadmin?" });
   await expectNoViolations(page);
   await grant.getByRole("button", { name: "Make superadmin" }).click();
   await expect(grant).toBeHidden();
@@ -234,27 +237,25 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   expect((await session.api.GET("/v1/me")).data?.passkeyRequired).toBe(true);
   await role.click();
   await page
-    .getByRole("alertdialog", { name: "Stop this account being a superadmin?" })
+    .getByRole("alertdialog", { name: "Remove superadmin?" })
     .getByRole("button", { name: "Remove superadmin" })
     .click();
   await expect(role).toHaveText("Make superadmin");
 
   // The identity reset explains the re-share, then the membership waits for the key.
   await page.getByRole("button", { name: "Reset identity" }).click();
-  const reset = page.getByRole("alertdialog", { name: "Reset this account's identity?" });
+  const reset = page.getByRole("alertdialog", { name: "Reset identity?" });
   await expect(reset.locator('[data-guide="console-reset-reshare"]')).toContainText(
-    "Their membership of 1 project then waits for the key",
+    "1 project needs an admin to re-share the key.",
   );
   await expectNoViolations(page);
   // The project's only admin: nobody could confirm the new keys, so the reset is refused.
   await reset.getByRole("button", { name: "Reset identity" }).click();
-  await expect(reset.getByRole("alert")).toContainText(
-    "This account is the only admin of a project",
-  );
+  await expect(reset.getByRole("alert")).toContainText("Sole admin of a project");
   await project.admit(await Account.create(uniqueEmail("users-admin2")), "admin");
   await reset.getByRole("button", { name: "Reset identity" }).click();
   await expect(reset).toBeHidden();
-  await expect(page.locator('[data-guide="console-user-keys"]')).toHaveText("Not set");
+  await expect(page.locator('[data-guide="console-user-keys"]')).toHaveText("Not set up");
   await page.getByRole("tab", { name: "Projects" }).click();
   await expect(page.locator('[data-guide="console-user-project"]')).toContainText(
     "Waiting for the key",

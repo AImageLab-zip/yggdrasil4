@@ -17,11 +17,10 @@ const messages = defineMessages({
   title: { id: "setup.title", defaultMessage: "Setting up your keys" },
   intro: {
     id: "setup.intro",
-    defaultMessage:
-      "Your keys encrypt and decrypt project data in this browser, which now unlocks them. The server stores them only in encrypted form and cannot read them.",
+    defaultMessage: "Your keys stay in this browser. The server only stores them encrypted.",
   },
   working: { id: "setup.working", defaultMessage: "Creating your keys…" },
-  saveFailed: { id: "setup.saveFailed", defaultMessage: "The keys could not be stored." },
+  saveFailed: { id: "setup.saveFailed", defaultMessage: "Keys not stored. Try again." },
   retry: { id: "setup.retry", defaultMessage: "Try again" },
 });
 

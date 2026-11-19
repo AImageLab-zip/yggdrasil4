@@ -181,7 +181,7 @@ async function signIn(browser: Browser, account: Account, instrument = false): P
 
 async function openExportPage(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
   await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
 }
 
@@ -285,7 +285,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await page.locator('[data-guide="export-register-bundled-open"]').click();
     const dialog = page.locator('[data-guide="export-register-bundled"]');
     await expect(dialog.locator('[data-guide="export-bundled-disclosure"]')).toContainText(
-      "the operator of this server can see the exported data while it is packaged",
+      "who can see exported data while packaging",
     );
     await expect(dialog.locator('[data-guide="export-register-record"]')).toContainText(
       "Descriptor SHA-256",
@@ -317,13 +317,13 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
 
   await test.step("the disclosure, then Confirm naming the counts", async () => {
     await expect(page.locator('[data-guide="export-disclosure-decrypts"]')).toHaveText(
-      "The hosting server's export worker decrypts this export. The operator of this server can see the exported data while it is packaged.",
+      "The server's worker decrypts it: the operator can see the data while packaging.",
     );
     await expect(page.locator('[data-guide="export-disclosure-stored"]')).toContainText(
-      "Stored unencrypted on this server until",
+      "Unencrypted on this server until",
     );
     await expect(page.locator('[data-guide="export-disclosure-stored"]')).toContainText(
-      "Anyone with the link, the server's operator and anyone with access to its storage can read it until then.",
+      "link holders and the operator can read it.",
     );
     await page
       .getByRole("button", {
@@ -331,7 +331,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
       })
       .click();
     await expect(page.locator('[data-guide="export-started"]')).toContainText(
-      "The export continues without the browser",
+      "Runs on the server; you can close this page.",
       { timeout: 60_000 },
     );
     expect(await leaks(page)).toEqual([]);
@@ -440,13 +440,13 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await choosePatients(admin, ["EXP-003"]);
     await admin
       .locator('[data-guide="export-destination"]')
-      .getByText("The export worker's storage", { exact: true })
+      .getByText("Worker storage", { exact: true })
       .click();
     await expect(admin.locator('[data-guide="export-disclosure-decrypts"]')).toHaveText(
-      /^Export worker .+, registered as run by your institution, decrypts this export\. Its signed registration is not this server's worker\.$/,
+      /^Decrypted by .+, run by your institution\.$/,
     );
     await expect(admin.locator('[data-guide="export-disclosure-stored"]')).toHaveText(
-      "Stored on the export worker's own storage. This server keeps no copy.",
+      "Stored by the worker. No copy on this server.",
     );
     await admin.locator('[data-guide="export-confirm"]').click();
     await expect(admin.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
@@ -474,13 +474,14 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await admin.locator('[data-guide="export-page"]').waitFor();
     await admin.locator('[data-guide="nav-overview"]').click();
     await admin.locator('[data-guide="project-key-changes"]').click();
+    await admin.locator('[data-guide="audit-log"] summary').click();
     await expect(
       admin.locator('[data-guide="audit-table"]').getByRole("rowheader", {
         name: "export.operator-visible",
       }),
     ).toHaveCount(1);
     await admin.locator('[data-guide="nav-overview"]').click();
-    await admin.locator('[data-guide="project-export"]').click();
+    await admin.locator('[data-guide="project-releases"]').click();
   });
 
   let protectedToken = "";
@@ -490,7 +491,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
     await row.locator('[data-guide="export-replace-link"]').click();
     const replace = admin.locator('[data-guide="export-replace-dialog"]');
-    await replace.getByText("Protect the new link with a code", { exact: true }).click();
+    await replace.getByText("Require a code", { exact: true }).click();
     await admin.locator('[data-guide="export-replace-confirm"]').click();
     const field = admin.locator('[data-guide="export-link-value"] input');
     await expect(field).toHaveValue(/\/x\/ygx_[A-Za-z0-9_-]{43}$/);
@@ -528,7 +529,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await code.fill("ABCDE-FGHJK-MNPQR-STVWX");
     await anyone.getByRole("button", { name: "Open" }).click();
     await expect(state).toHaveAttribute("data-state", "codeWrong");
-    await expect(state).toHaveText("Wrong code. Check it and try again.");
+    await expect(state).toHaveText("Wrong code.");
     await expect(anyone.locator('[data-guide="download-summary"]')).toHaveCount(0);
     // The right code, typed in lower case: the parts, the SHA-256 and a working download.
     await code.fill(protectedCode.toLowerCase());
@@ -556,7 +557,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
     await row.locator('[data-guide="export-revoke"]').click();
     await expect(admin.locator('[data-guide="export-revoke-dialog"]')).toContainText(
-      "the archive's files are deleted",
+      "files are deleted",
     );
     await admin.locator('[data-guide="export-revoke-confirm"]').click();
     await expect(row).toHaveAttribute("data-status", "revoked");
@@ -565,7 +566,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await anyone.getByRole("textbox", { name: "Code" }).fill(protectedCode);
     await anyone.getByRole("button", { name: "Open" }).click();
     await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
-      "This link was revoked: the archive's files are deleted.",
+      "Link revoked; files deleted.",
     );
     await expect.poll(() => storedParts(project.id, first), { timeout: 60_000 }).toEqual([]);
   });
@@ -591,11 +592,11 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     ]);
     await anyone.goto(expiring.replace(/^https?:\/\/[^/]+/, WEB_URL));
     await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
-      "This link expired: the archive's files are deleted.",
+      "Link expired; files deleted.",
     );
     await anyone.goto(`${WEB_URL}/x/ygx_${"A".repeat(43)}`);
     await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
-      "This link is not known. Check that it was copied whole.",
+      "Unknown link. Check it was copied whole.",
     );
   });
 });
@@ -618,7 +619,7 @@ test("export: annotators and viewers see nothing of it", async ({ browser }) => 
     const page = await signIn(browser, member);
     await page.getByRole("link", { name: project.title }).click();
     await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
-    await expect(page.locator('[data-guide="project-export"]')).toHaveCount(0);
+    await expect(page.locator('[data-guide="project-releases"]')).toHaveCount(0);
     await page.goto(`/projects/${project.id}/export`);
     await unlockHere(page);
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
@@ -671,13 +672,13 @@ test("export: the readers' process log, when the admin asks for it", async ({
   });
   await choosePatients(page, ["LOG-001"]);
   // Off by default.
-  const processLog = page.getByRole("checkbox", { name: /the readers' process log/ });
+  const processLog = page.getByRole("checkbox", { name: /process log/ });
   await expect(processLog).not.toBeChecked();
   await page.locator('[data-guide="export-process-log"]').click();
   await expect(processLog).toBeChecked();
   await page.locator('[data-guide="export-confirm"]').click();
   await expect(page.locator('[data-guide="export-started"]')).toContainText(
-    "The export continues without the browser",
+    "Runs on the server; you can close this page.",
     { timeout: 60_000 },
   );
   const exportId = await newestExport(project);

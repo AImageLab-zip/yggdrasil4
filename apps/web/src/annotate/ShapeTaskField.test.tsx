@@ -414,7 +414,7 @@ describe("a hole in progress", () => {
     act(() => layer.current?.change(key, ring(12)));
     const saved = await screen.findByRole(
       "button",
-      { name: "Use the saved one" },
+      { name: "Use server version" },
       { timeout: 5000 },
     );
     expect(container.querySelector('[data-guide="annotation-conflict"]')).toBeTruthy();

@@ -10,8 +10,7 @@ const messages = defineMessages({
   title: { id: "about.title", defaultMessage: "About Yggdrasil" },
   summary: {
     id: "about.summary",
-    defaultMessage:
-      "A zero-knowledge platform to collect, view, annotate and process medical images. Browsers de-identify and encrypt; the server stores ciphertext.",
+    defaultMessage: "Collect, view, annotate and process medical images. Encrypted in the browser.",
   },
   version: { id: "about.version", defaultMessage: "Version" },
   source: { id: "about.source", defaultMessage: "Source" },
@@ -20,8 +19,7 @@ const messages = defineMessages({
   licenceName: { id: "about.licenceName", defaultMessage: "GNU AGPL v3.0 only" },
   licenceNote: {
     id: "about.licenceNote",
-    defaultMessage:
-      "Free software: you may use, study, change and share it under the AGPL. The source link above is the exact code of this version.",
+    defaultMessage: "Free software under the AGPL. The source link is this exact version.",
   },
   credits: { id: "about.credits", defaultMessage: "Credits" },
   creditsText: {

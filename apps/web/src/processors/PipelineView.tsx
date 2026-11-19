@@ -74,20 +74,18 @@ const messages = defineMessages({
   label: { id: "processors.pipeline.label", defaultMessage: "Pipeline" },
   intro: {
     id: "processors.pipeline.intro",
-    defaultMessage:
-      "What starts each processor, what it writes, and the processors that read it. Select a card to see what it does.",
+    defaultMessage: "Select a card for details.",
   },
   live: { id: "processors.pipeline.live", defaultMessage: "Live" },
   loading: { id: "processors.pipeline.loading", defaultMessage: "Loading the pipeline…" },
   empty: { id: "processors.pipeline.empty", defaultMessage: "No processors yet" },
   emptyNext: {
     id: "processors.pipeline.emptyNext",
-    defaultMessage:
-      "A processor joins the pipeline once the manifest has an entry for it: add one in the setup wizard, from this installation's catalog or from a descriptor file. Then register it with its operator's keys.",
+    defaultMessage: "Add a processor in Settings, then register it.",
   },
   emptyMember: {
     id: "processors.pipeline.emptyMember",
-    defaultMessage: "An admin adds processors in the project's setup.",
+    defaultMessage: "No processors yet.",
   },
   addInSetup: { id: "processors.pipeline.addInSetup", defaultMessage: "Add in the setup" },
   attention: { id: "processors.pipeline.attention", defaultMessage: "Needs attention" },
@@ -144,20 +142,19 @@ const toMessage = defineMessage<{ names: string }>({
 });
 const unregisteredAttention = defineMessage<{ name: string }>({
   id: "processors.pipeline.attention.unregistered",
-  defaultMessage: "{name} is in the manifest but not registered: it never runs.",
+  defaultMessage: "{name} not registered: never runs.",
 });
 const revokedAttention = defineMessage<{ name: string }>({
   id: "processors.pipeline.attention.revoked",
-  defaultMessage: "{name} is revoked: register it again to run it.",
+  defaultMessage: "{name} revoked: register again.",
 });
 const untrustedAttention = defineMessage<{ name: string }>({
   id: "processors.pipeline.attention.untrusted",
-  defaultMessage:
-    "{name}: its descriptor does not check against the signed record, so it cannot run.",
+  defaultMessage: "{name}: descriptor not verified, can't run.",
 });
 const needsKeyAttention = defineMessage<{ name: string }>({
   id: "processors.pipeline.attention.needsKey",
-  defaultMessage: "{name} holds no key of the current epoch, so its jobs are refused.",
+  defaultMessage: "{name} lacks the current key: jobs refused.",
 });
 const attentionMessages: Partial<Record<ProcessorState, typeof needsKeyAttention>> = {
   unregistered: unregisteredAttention,
@@ -167,8 +164,7 @@ const attentionMessages: Partial<Record<ProcessorState, typeof needsKeyAttention
 };
 const failedAttention = defineMessage<{ name: string; count: number }>({
   id: "processors.pipeline.attention.failed",
-  defaultMessage:
-    "{name}: {count, plural, one {# job failed} other {# jobs failed}} in the last 7 days.",
+  defaultMessage: "{name}: {count, plural, one {# job failed} other {# jobs failed}} (7 days).",
 });
 const showMessage = defineMessage({ id: "processors.pipeline.show", defaultMessage: "Show" });
 

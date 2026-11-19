@@ -66,7 +66,7 @@ test("a superadmin sets a project read-only and its members can no longer upload
   await openProject(page, project.title);
   await expect(page.locator('[data-guide="console-counts"]')).toContainText("Patients1");
   await page.getByRole("button", { name: "Set read-only" }).click();
-  const dialog = page.getByRole("dialog", { name: "Set this project read-only?" });
+  const dialog = page.getByRole("dialog", { name: "Make read-only?" });
   await dialog.getByRole("button", { name: "Set read-only" }).click();
   await expect(dialog).toBeHidden();
   await expect(
@@ -82,7 +82,7 @@ test("a superadmin sets a project read-only and its members can no longer upload
   await expect(member.locator('[data-guide="project-status"]')).toHaveText("Read-only");
   await expect(member.locator('[data-guide="project-upload"]')).toHaveCount(0);
   await member.goto(`/projects/${project.id}/upload`);
-  await expect(member.getByText("You cannot upload to this project")).toBeVisible();
+  await expect(member.getByText("Upload not allowed.")).toBeVisible();
 
   // The change is in the project's audit chain, by the superadmin.
   await page.getByRole("tab", { name: "Audit log" }).click();
@@ -149,6 +149,8 @@ test("console pages have no axe violations", async ({ page }) => {
   const { project, sites } = await FreshProject.createActive("console", MANIFEST, ["Modena"]);
   await project.createSeries(sites.get("Modena") ?? "", "E2E-A11Y-1", "ct", "ygg.volume@1");
   await signInAsSuperadmin(page);
+  await expectNoViolations(page);
+  await page.goto("/admin/projects");
   await expect(page.locator('[data-guide="console-project-row"]').first()).toBeVisible();
   // The E2E database holds every earlier run's projects: check a short table.
   await expect(await findProject(page, project.title)).toHaveCount(1);
@@ -176,11 +178,15 @@ test("console pages have no axe violations", async ({ page }) => {
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Cancel" }).click();
 
-  await page.getByRole("link", { name: "Instance health" }).click();
+  await page
+    .getByRole("region", { name: "Console sections" })
+    .getByRole("link", { name: "Status" })
+    .click();
   await expect(page.locator('[data-guide="console-health-status"]')).toBeVisible();
+  await expect(page.locator('[data-guide="console-activity-online"]')).toBeVisible();
   await expectNoViolations(page);
 
-  await page.getByRole("link", { name: "Audit log" }).click();
+  await page.getByRole("button", { name: "Show the events" }).click();
   await expect(page.locator('[data-guide="console-audit-row"]').first()).toBeVisible();
   await expectNoViolations(page);
 });
@@ -192,7 +198,7 @@ test("quotas change from the console", async ({ page }) => {
   await page.getByRole("button", { name: "Quotas" }).click();
   const dialog = page.getByRole("dialog", { name: "Change quotas" });
   await dialog.getByRole("textbox", { name: "Members" }).fill("3");
-  await dialog.getByRole("button", { name: "Save quotas" }).click();
+  await dialog.getByRole("button", { name: "Apply quotas" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('[data-guide="console-quotas-usage"]')).toContainText("1 of 3");
 });
@@ -202,7 +208,7 @@ test("a project's end and a terms change are announced to admins by email", asyn
   await signInAsSuperadmin(page);
   await openProject(page, project.title);
   await page.getByRole("button", { name: "Announce the end" }).click();
-  const dialog = page.getByRole("dialog", { name: "Announce the project's end" });
+  const dialog = page.getByRole("dialog", { name: "Announce end" });
   const ends = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
   await dialog.getByLabel("The project ends on").fill(ends);
   await expectNoViolations(page);
@@ -212,9 +218,9 @@ test("a project's end and a terms change are announced to admins by email", asyn
     .poll(async () => (await subjectsTo(project.admin.email, "Your project ends on")).length)
     .toBeGreaterThan(0);
 
-  await page.goto("/admin/projects");
+  await page.goto("/admin/users");
   await page.getByRole("button", { name: "Announce a terms change" }).click();
-  const terms = page.getByRole("dialog", { name: "Announce a change to the terms of use" });
+  const terms = page.getByRole("dialog", { name: "Announce terms change" });
   await expect(terms).toBeVisible();
   await expectNoViolations(page);
   await terms.getByRole("button", { name: "Cancel" }).click();
@@ -265,15 +271,13 @@ test("a new request raises the unread count and emails the superadmin once", asy
   const root = await signInAsSuperadmin(page);
   // Earlier tests' pending requests count as unread for a new superadmin: open the inbox first.
   await page
-    .getByRole("navigation", { name: "Console sections" })
+    .getByRole("region", { name: "Console sections" })
     .getByRole("link", {
       name: "Requests",
     })
     .click();
   await expect(page.getByRole("heading", { name: "Project requests" })).toBeVisible();
-  await expect(
-    page.getByRole("checkbox", { name: "Email me when a new request arrives" }),
-  ).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Email me new requests" })).toBeChecked();
   await expect(unreadBadge(page)).toHaveCount(0);
   await page.goto("/admin/projects");
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
@@ -294,7 +298,7 @@ test("a new request raises the unread count and emails the superadmin once", asy
 
   // Opening the inbox reads it.
   await page
-    .getByRole("navigation", { name: "Console sections" })
+    .getByRole("region", { name: "Console sections" })
     .getByRole("link", {
       name: "Requests",
     })
@@ -306,16 +310,12 @@ test("a new request raises the unread count and emails the superadmin once", asy
   await expectNoViolations(page);
 
   // Opting out stops the emails.
-  await page.getByText("Email me when a new request arrives").click();
-  await expect(
-    page.getByRole("checkbox", { name: "Email me when a new request arrives" }),
-  ).not.toBeChecked();
+  await page.getByText("Email me new requests").click();
+  await expect(page.getByRole("checkbox", { name: "Email me new requests" })).not.toBeChecked();
   const quiet = `E2E quiet ${letters()}`;
   await submitRequest(uniqueEmail("requester"), quiet);
   await page.reload();
-  await expect(
-    page.getByRole("checkbox", { name: "Email me when a new request arrives" }),
-  ).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Email me new requests" })).not.toBeChecked();
   await page.waitForTimeout(3000);
   expect(await mailCount(root, `${NOTICE_SUBJECT}${quiet}`)).toBe(0);
 });
@@ -332,11 +332,11 @@ test("signing out all of a user's sessions ends them in their browser", async ({
   await signInAsSuperadmin(page);
   await openUser(page, email);
   await page.getByRole("button", { name: "Sign out all sessions" }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Sign out every session of this account?" });
+  const dialog = page.getByRole("alertdialog", { name: "Sign out all sessions?" });
   await expectNoViolations(page);
   await dialog.getByRole("button", { name: "Sign out all sessions" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Every session of the account ended.")).toBeVisible();
+  await expect(page.getByText("All sessions ended.")).toBeVisible();
   // Still active: no suspension.
   await expect(page.getByRole("button", { name: "Suspend" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out all sessions" })).toBeDisabled();
@@ -376,7 +376,7 @@ test("a removed passkey no longer signs in", async ({ page, browser }) => {
   await user.reload();
   await expect(user).toHaveURL(/\/sign-in/);
   await user.getByRole("button", { name: "Sign in with passkey" }).click();
-  await expect(user.getByText("The passkey was not accepted. Try again.")).toBeVisible();
+  await expect(user.getByText("Passkey not accepted. Try again.")).toBeVisible();
   await expect(user).toHaveURL(/\/sign-in/);
   await user.context().close();
 });
@@ -391,7 +391,7 @@ test("an account never used is deleted, one that signed in is not", async ({ pag
   await signInAsSuperadmin(page);
   await openUser(page, used);
   await expect(page.getByRole("button", { name: "Delete account" })).toBeDisabled();
-  await expect(page.getByText(/suspend this one instead/)).toBeVisible();
+  await expect(page.getByText(/Suspend instead/)).toBeVisible();
 
   await openUser(page, mistaken);
   await page.getByRole("button", { name: "Delete account" }).click();
@@ -413,6 +413,7 @@ test("an account never used is deleted, one that signed in is not", async ({ pag
 
 test("the projects table pages on the server", async ({ page }) => {
   await signInAsSuperadmin(page);
+  await page.goto("/admin/projects");
   await expect(page.locator('[data-guide="console-project-row"]').first()).toBeVisible();
   const range = page.getByText(/^\d[\d,]*–\d[\d,]* of [\d,]+ projects?$/);
   await expect(range).toBeVisible();
@@ -459,7 +460,7 @@ test("a scheduled maintenance window shows every user a banner until it is cance
   await expect(open.locator('[data-guide="console-maintenance-state"]')).toHaveText("Scheduled");
   const banner = page.locator('[data-guide="maintenance-banner"]');
   await expect(banner).toHaveAttribute("data-state", "scheduled");
-  await expect(banner).toContainText(/Maintenance (tomorrow|on \w+day).*about 10 minutes/);
+  await expect(banner).toContainText(/Maintenance (tomorrow|on \w+day).*~10 minutes/);
 
   // Someone signed out sees it too.
   const visitor = await (await browser.newContext()).newPage();

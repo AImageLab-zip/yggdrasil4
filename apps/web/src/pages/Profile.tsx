@@ -1,10 +1,13 @@
 /**
- * The account's profile and the research-use terms it accepted (spec §9). Changes go to the
- * server a moment after typing stops, and when a field is left: there is nothing to press.
+ * The account's profile, its language and theme, and the research-use terms it accepted (spec
+ * §9). Profile changes go to the server a moment after typing stops, and when a field is left:
+ * there is nothing to press.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { useEffect, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Card } from "../account/Card.tsx";
 import {
   completeProfile,
   draftOf,
@@ -19,28 +22,30 @@ import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { LOCALE_NAMES, LOCALES, useLocale } from "../i18n/index.ts";
+import { useChooseLocale } from "../i18n/LocaleSwitch.tsx";
+import { themeNames } from "../shell/AccountMenu.tsx";
+import { chooseTheme, THEMES, useTheme } from "../theme.ts";
 
 /** How long typing pauses before a change goes to the server. */
 const PAUSE_MS = 800;
 
 const messages = defineMessages({
   title: { id: "profilePage.title", defaultMessage: "Profile" },
-  intro: {
-    id: "profilePage.intro",
-    defaultMessage:
-      "Who you are, for the operators of this instance. Changes are kept as you type.",
-  },
   incomplete: {
     id: "profilePage.incomplete",
-    defaultMessage: "Every field is needed: changes are kept once all are filled in.",
+    defaultMessage: "All fields required.",
   },
   sending: { id: "profilePage.sending", defaultMessage: "Sending…" },
+  preferences: { id: "profilePage.preferences", defaultMessage: "Preferences" },
+  language: { id: "profilePage.language", defaultMessage: "Language" },
+  theme: { id: "profilePage.theme", defaultMessage: "Theme" },
   upToDate: { id: "profilePage.upToDate", defaultMessage: "Up to date" },
 });
 
 const acceptedOn = defineMessage<{ when: string }>({
   id: "profilePage.acceptedOn",
-  defaultMessage: "You accepted these terms on {when}.",
+  defaultMessage: "Accepted {when}.",
 });
 
 export function ProfilePage() {
@@ -84,35 +89,86 @@ export function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
+    <div className="grid min-h-0 gap-4 lg:grid-cols-2 lg:items-start">
+      <Card title={<FormattedMessage {...messages.title} />} guide="profile-card">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: blur bubbles from the fields. */}
+        <div onBlur={flush}>
+          <ProfileFields draft={draft} onChange={setDraft} />
+        </div>
+        <p role="status" className="text-xs text-fg-muted" data-guide="profile-state">
+          {state}
         </p>
+        {send.error && !send.isPending && (
+          <p role="alert" className="text-sm text-error-fg">
+            {errorMessage(intl, send.error)}
+          </p>
+        )}
+      </Card>
+      <div className="flex min-w-0 flex-col gap-4">
+        <Preferences />
+        <TermsText>
+          {me?.termsAcceptedAt && (
+            <span data-guide="terms-accepted">
+              {intl.formatMessage(acceptedOn, {
+                when: intl.formatDate(me.termsAcceptedAt, {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                }),
+              })}
+            </span>
+          )}
+        </TermsText>
       </div>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: blur bubbles from the fields. */}
-      <div onBlur={flush}>
-        <ProfileFields draft={draft} onChange={setDraft} />
-      </div>
-      <p role="status" className="text-sm text-fg-muted" data-guide="profile-state">
-        {state}
-      </p>
-      {send.error && !send.isPending && (
-        <p role="alert" className="text-sm text-error-fg">
-          {errorMessage(intl, send.error)}
-        </p>
-      )}
-      <TermsText />
-      {me?.termsAcceptedAt && (
-        <p className="text-sm text-fg-muted" data-guide="terms-accepted">
-          {intl.formatMessage(acceptedOn, {
-            when: intl.formatDate(me.termsAcceptedAt, { dateStyle: "long", timeStyle: "short" }),
-          })}
-        </p>
-      )}
     </div>
+  );
+}
+
+/** The interface language and the theme: the account menu's quick switches, at rest here. */
+function Preferences() {
+  const intl = useIntl();
+  const locale = useLocale();
+  const chooseLocale = useChooseLocale();
+  const theme = useTheme();
+  return (
+    <Card title={<FormattedMessage {...messages.preferences} />} guide="profile-preferences">
+      <div className="flex flex-wrap gap-x-8 gap-y-3">
+        <ToggleButtonGroup
+          label={intl.formatMessage(messages.language)}
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[locale]}
+          onSelectionChange={(keys) => {
+            const [key] = [...keys];
+            const next = LOCALES.find((id) => id === key);
+            if (next) chooseLocale(next);
+          }}
+          data-guide="profile-language"
+        >
+          {LOCALES.map((id) => (
+            <ToggleButton key={id} id={id} lang={id}>
+              {LOCALE_NAMES[id]}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <ToggleButtonGroup
+          label={intl.formatMessage(messages.theme)}
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[theme]}
+          onSelectionChange={(keys) => {
+            const [key] = [...keys];
+            const next = THEMES.find((id) => id === key);
+            if (next) chooseTheme(next);
+          }}
+          data-guide="profile-theme"
+        >
+          {THEMES.map((id) => (
+            <ToggleButton key={id} id={id}>
+              <FormattedMessage {...themeNames[id]} />
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </div>
+    </Card>
   );
 }

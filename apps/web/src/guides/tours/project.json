@@ -42,6 +42,14 @@
       ]
     },
     {
+      "anchor": "project-readers",
+      "body": [
+        {
+          "message": "guide.project.readers"
+        }
+      ]
+    },
+    {
       "anchor": "project-figures",
       "body": [
         {
@@ -122,18 +130,10 @@
       ]
     },
     {
-      "anchor": "project-export",
+      "anchor": "project-releases",
       "body": [
         {
-          "message": "guide.project.export"
-        }
-      ]
-    },
-    {
-      "anchor": "project-snapshots",
-      "body": [
-        {
-          "message": "guide.project.snapshots"
+          "message": "guide.project.releases"
         }
       ]
     },

@@ -35,33 +35,33 @@ export const assistantQuery = queryOptions({
 const messages = defineMessages({
   encryptedTitle: {
     id: "assistant.encryptedTitle",
-    defaultMessage: "This project encrypts its manifest's names and guidelines",
+    defaultMessage: "Send encrypted names and guidelines?",
   },
-  off: { id: "assistant.off", defaultMessage: "The assistant is off on this instance." },
+  off: { id: "assistant.off", defaultMessage: "Assistant unavailable." },
   timeout: {
     id: "assistant.timeout",
-    defaultMessage: "The language model did not answer in time. Try again.",
+    defaultMessage: "No answer in time. Try again.",
   },
   busy: {
     id: "assistant.busy",
-    defaultMessage: "The language model is busy or over its quota. Try again later.",
+    defaultMessage: "Assistant busy. Try later.",
   },
   failed: {
     id: "assistant.failed",
-    defaultMessage: "The language model call failed. If it keeps failing, tell the operator.",
+    defaultMessage: "Request failed. Tell the operator if it persists.",
   },
   tooManyTurns: {
     id: "assistant.tooManyTurns",
-    defaultMessage: "The assistant took too many steps. Ask a narrower question.",
+    defaultMessage: "Too many steps. Ask a narrower question.",
   },
   maxTokens: {
     id: "assistant.maxTokens",
-    defaultMessage: "The assistant's answer was cut off.",
+    defaultMessage: "Answer cut off.",
   },
   refusal: { id: "assistant.refusal", defaultMessage: "The provider declined the request." },
   rateLimited: {
     id: "assistant.rateLimited",
-    defaultMessage: "You reached today's limit of assistant requests. Try again tomorrow.",
+    defaultMessage: "Daily limit reached. Try tomorrow.",
   },
   stopped: { id: "assistant.stopped", defaultMessage: "Stopped." },
   working: { id: "assistant.working", defaultMessage: "Working…" },
@@ -82,8 +82,7 @@ const TERMS_SECTION = "#5-acceptable-use";
 
 const encryptedBodyMessage = defineMessage<{ host: string }>({
   id: "assistant.encryptedBody",
-  defaultMessage:
-    "The server never sees them, but the assistant needs them: this sends them to {host} in plaintext.",
+  defaultMessage: "Sending them to {host} in plaintext.",
 });
 
 const encryptedConfirmMessage = defineMessage<{ host: string }>({
@@ -93,7 +92,7 @@ const encryptedConfirmMessage = defineMessage<{ host: string }>({
 
 const usageMessage = defineMessage<{ input: number; output: number }>({
   id: "assistant.usage",
-  defaultMessage: "Tokens used: {input, number} in, {output, number} out.",
+  defaultMessage: "Tokens: {input, number} in, {output, number} out",
 });
 
 export const assistantMessages = messages;

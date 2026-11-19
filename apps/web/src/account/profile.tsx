@@ -4,6 +4,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { Radio, RadioGroup, TextField } from "@yggdrasil/ui";
+import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
@@ -22,7 +23,7 @@ const messages = defineMessages({
   institution: { id: "profile.institution", defaultMessage: "Institution" },
   institutionHelp: {
     id: "profile.institutionHelp",
-    defaultMessage: "The university, hospital, institute or company.",
+    defaultMessage: "University, hospital or company.",
   },
   fullTerms: { id: "profile.fullTerms", defaultMessage: "The full terms of use" },
 });
@@ -150,18 +151,25 @@ export function ProfileFields({
 }
 
 /** The research-use terms in force, with their version and a link to the full terms of use. */
-export function TermsText({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
+export function TermsText({
+  headingLevel = 2,
+  children,
+}: {
+  headingLevel?: 2 | 3;
+  /** More to say under the version, such as when the account accepted them. */
+  children?: ReactNode;
+}) {
   const intl = useIntl();
   const legal = useLegalLinks();
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
     <section
-      className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4"
+      className="flex min-w-0 flex-col gap-2 rounded-panel border border-line bg-surface p-4"
       aria-labelledby="terms-title"
       data-guide="terms-text"
       data-version={TERMS_VERSION}
     >
-      <Heading id="terms-title" className="text-base font-semibold">
+      <Heading id="terms-title" className="text-sm font-semibold">
         <FormattedMessage {...termsMessages.title} />
       </Heading>
       <ul className="list-disc ps-5 text-sm">
@@ -178,6 +186,7 @@ export function TermsText({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
             <FormattedMessage {...messages.fullTerms} />
           </LegalLink>
         )}
+        {children}
       </p>
     </section>
   );

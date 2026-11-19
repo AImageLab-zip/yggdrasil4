@@ -105,15 +105,14 @@ const group = (scope: Locator, name: string) => scope.getByRole("group", { name,
 async function exported(page: Page): Promise<unknown> {
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export template" }).click();
+  await page.getByRole("menuitem", { name: "JSON (exact)" }).click();
   return JSON.parse(readFileSync(await (await download).path(), "utf8"));
 }
 
 /** The draft has no problems left, and exports as `expected`. */
 async function expectDraft(page: Page, expected: unknown): Promise<void> {
   await goToStep(page, "review", "Review and publish");
-  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText(
-    "The draft passes the checks",
-  );
+  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText("No problems found");
   expect(await exported(page)).toEqual(expected);
 }
 
@@ -175,11 +174,7 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
   ]);
   await toggle(seg, "Required", true);
   await fillNumber(seg, "Readers per item", "2");
-  await toggle(
-    seg,
-    "Correction stage: once an item's readers submit, another annotator corrects their annotations",
-    true,
-  );
+  await toggle(seg, "Correction stage (another annotator corrects submitted items)", true);
   await seg
     .getByRole("textbox", { name: "Annotation guideline" })
     .fill("Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim.");

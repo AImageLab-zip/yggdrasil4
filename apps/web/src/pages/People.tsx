@@ -1,0 +1,218 @@
+/**
+ * A project's people, for its admins: who has access, with what role, sites and permissions, in
+ * one table, what needs the admin (a changed key to confirm) above it, and inviting in the side
+ * panel. Tabs keep the readers of assigned and split tasks, a demo project's requests to join and
+ * the access history (the signed key changes). The tab is in the URL (`view`).
+ */
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import { Badge, Button, cn, Dialog, Modal, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { useMediaQuery } from "@yggdrasil/viewer-shell";
+import { History, ListChecks, UserPlus, UserRoundPlus, Users } from "lucide-react";
+import { useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { ApiError } from "../api/client.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
+import { Failure, InviteForm } from "../people/dialogs.tsx";
+import { messages } from "../people/messages.ts";
+import {
+  ActivationNotice,
+  JoinRequests,
+  KeyChanges,
+  PeopleBoard,
+  Readers,
+  RolesLegend,
+  useCurrentMembers,
+  useKeysAndShares,
+} from "../people/panels.tsx";
+import { PEOPLE_VIEWS, type PeopleView } from "../people/search.ts";
+import { type Project, projectQuery } from "../projects/data.ts";
+import { joinRequestsQuery } from "../projects/demo.tsx";
+import { KeyNotice } from "../projects/KeyNotice.tsx";
+import { StatusBadge } from "../projects/ProjectBadges.tsx";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+
+const route = getRouteApi("/app/keys/projects/$projectId/people");
+
+/** Wide enough for the side panel next to the table; narrower, inviting opens a dialog. */
+const WIDE_QUERY = "(min-width: 90rem)";
+
+const panel = "min-h-0 overflow-auto rounded-panel border border-line bg-surface p-4";
+
+function RequestsCount({ projectId }: { projectId: string }) {
+  const requests = useQuery(joinRequestsQuery(projectId));
+  const count = requests.data?.length ?? 0;
+  if (count === 0) return null;
+  return <Badge tone="warn">{count}</Badge>;
+}
+
+function Board({ project }: { project: Project }) {
+  const intl = useIntl();
+  const projectId = project.id;
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const view: PeopleView = search.view ?? "people";
+  const [inviting, setInviting] = useState(false);
+  const members = useCurrentMembers(projectId);
+  const { keys, error } = useKeysAndShares(projectId);
+  const current = members.current;
+  const show = (next: PeopleView) =>
+    void navigate({
+      search: (previous) => ({ ...previous, view: next === "people" ? undefined : next }),
+    });
+  const wide = useMediaQuery(WIDE_QUERY);
+  const inviteForm = (
+    <InviteForm projectId={projectId} open={project.open} onDone={() => setInviting(false)} />
+  );
+  const invite = () => {
+    show("people");
+    setInviting(true);
+  };
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h1 className="text-2xl font-semibold">
+            <FormattedMessage {...messages.title} />
+          </h1>
+          <div className="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
+            <span className="truncate">{project.title}</span>
+            <StatusBadge status={project.status} />
+          </div>
+        </div>
+        <Button
+          variant="primary"
+          onPress={invite}
+          isDisabled={inviting && view === "people"}
+          data-guide="members-invite"
+        >
+          <UserPlus aria-hidden />
+          <FormattedMessage {...messages.invitePeople} />
+        </Button>
+      </header>
+      <KeyNotice projectId={projectId} keys={keys.data} />
+      <Failure error={error ?? members.error} />
+      <Tabs
+        selectedKey={view}
+        onSelectionChange={(key) => {
+          const next = PEOPLE_VIEWS.find((v) => v === key);
+          if (next) show(next);
+        }}
+        className="min-h-0 flex-1"
+      >
+        <TabList aria-label={intl.formatMessage(messages.views)} data-guide="members-views">
+          <Tab id="people" data-guide="members-view-people">
+            <Users aria-hidden />
+            <FormattedMessage {...messages.viewPeople} />
+            {current && (
+              <span className="text-xs text-fg-muted tabular-nums">{current.length}</span>
+            )}
+          </Tab>
+          <Tab id="readers" data-guide="members-view-readers">
+            <ListChecks aria-hidden />
+            <FormattedMessage {...messages.viewReaders} />
+          </Tab>
+          {project.demo && (
+            <Tab id="requests" data-guide="members-view-requests">
+              <UserRoundPlus aria-hidden />
+              <FormattedMessage {...messages.viewRequests} />
+              <RequestsCount projectId={projectId} />
+            </Tab>
+          )}
+          <Tab id="history" data-guide="members-view-history">
+            <History aria-hidden />
+            <FormattedMessage {...messages.viewHistory} />
+          </Tab>
+        </TabList>
+        <TabPanel
+          id="people"
+          className="grid min-h-0 flex-1 gap-4 pt-4 pb-0 min-[90rem]:grid-cols-[minmax(0,1fr)_22rem]"
+        >
+          <div className="flex min-h-0 min-w-0 flex-col gap-3">
+            {current && <ActivationNotice project={project} members={current} />}
+            {!current && !members.isError && (
+              <p role="status" className="text-sm text-fg-muted">
+                {intl.formatMessage(messages.loading)}
+              </p>
+            )}
+            {current && <PeopleBoard project={project} members={current} keys={keys.data} scroll />}
+          </div>
+          {wide && (
+            <aside
+              className={cn(panel, "self-start max-h-full")}
+              aria-label={intl.formatMessage(
+                inviting ? messages.invitePeople : messages.rolesTitle,
+              )}
+            >
+              {inviting ? (
+                <div className="flex flex-col gap-3">
+                  <h2 className="text-sm font-semibold">
+                    <FormattedMessage {...messages.invitePeople} />
+                  </h2>
+                  {inviteForm}
+                </div>
+              ) : (
+                <RolesLegend project={project} />
+              )}
+            </aside>
+          )}
+          {!wide && (
+            <Modal isOpen={inviting} onOpenChange={(open) => !open && setInviting(false)}>
+              <Dialog title={intl.formatMessage(messages.invitePeople)}>{inviteForm}</Dialog>
+            </Modal>
+          )}
+        </TabPanel>
+        <TabPanel id="readers" className={cn(panel, "mt-4 flex-1 py-4")}>
+          {current && <Readers project={project} members={current} />}
+        </TabPanel>
+        {project.demo && (
+          <TabPanel id="requests" className="min-h-0 flex-1 overflow-auto pt-4 pb-0">
+            <JoinRequests projectId={projectId} />
+          </TabPanel>
+        )}
+        <TabPanel id="history" className={cn(panel, "mt-4 flex-1 py-4")}>
+          <KeyChanges projectId={projectId} keys={keys.data} />
+        </TabPanel>
+      </Tabs>
+    </>
+  );
+}
+
+/** A project's people, for its admins: invite, roles, permissions and sites, removal, access. */
+export function PeoplePage() {
+  usePageGuide(TOURS.members);
+  const { projectId } = route.useParams();
+  const project = useQuery(projectQuery(projectId));
+  const manages = !!project.data?.membership?.permissions.includes("members.manage");
+
+  if (project.error instanceof ApiError && project.error.status === 404) {
+    return (
+      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <p role="alert" className="text-sm">
+          <FormattedMessage {...messages.notAdmin} />
+        </p>
+        <ProjectForgotten projectId={projectId} />
+      </div>
+    );
+  }
+  if (project.isError) return <Failure error={project.error} />;
+  if (!project.data) {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.loading} />
+      </p>
+    );
+  }
+  return (
+    <div className="mx-auto flex h-full w-full max-w-[110rem] flex-col gap-4">
+      {manages ? (
+        <Board project={project.data} />
+      ) : (
+        <p role="alert" className="text-sm">
+          <FormattedMessage {...messages.notAdmin} />
+        </p>
+      )}
+    </div>
+  );
+}

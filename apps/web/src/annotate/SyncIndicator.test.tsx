@@ -83,7 +83,7 @@ describe("the sync cloud", () => {
   it("says the work is saved, then saving while an answer is on its way", async () => {
     const { session } = setUp();
     expect(cloud().getAttribute("data-state")).toBe("synced");
-    expect(screen.getByRole("button", { name: "All changes saved." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All changes synced." })).toBeTruthy();
     act(() => session.change(slotKey("note", patient.id), { text: "typed" }));
     expect(cloud().getAttribute("data-state")).toBe("syncing");
     expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
@@ -109,9 +109,9 @@ describe("the sync cloud", () => {
     );
     expect(cloud().getAttribute("data-state")).toBe("problem");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Some changes are not saved." }));
+    await user.click(screen.getByRole("button", { name: "Some changes not synced." }));
     const details = await screen.findByRole("dialog", { name: "Sync" });
-    expect(details.textContent).toContain("The server refused it (invalid-body).");
+    expect(details.textContent).toContain("Refused (invalid-body).");
     await expectNoAxeViolations();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledOnce();

@@ -205,7 +205,7 @@ test("derived series: a processor writes a picture series next to a CT", async (
     await page.locator('[data-guide="upload-start"]').click();
     await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-      "Volume projection: 1 job started on the new data.",
+      "Volume projection: 1 job started.",
     );
   });
 

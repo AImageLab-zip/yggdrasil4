@@ -43,31 +43,30 @@ import { keyOf, type RegionParent, type RegionSection, readingIn, type Section }
 const messages = defineMessages({
   recovered: {
     id: "annotate.recovered",
-    defaultMessage: "Recovered unsaved changes from this device.",
+    defaultMessage: "Recovered unsynced changes.",
   },
   missing: { id: "annotate.missing", defaultMessage: "Answer the required tasks first." },
   readOnly: {
     id: "annotate.readOnly",
-    defaultMessage: "You can view these tasks but not answer them.",
+    defaultMessage: "View only.",
   },
   conflictChanged: {
     id: "annotate.conflict.changed",
-    defaultMessage: "This answer was changed in another tab or on another device.",
+    defaultMessage: "Changed elsewhere.",
   },
   conflictDeleted: {
     id: "annotate.conflict.deleted",
-    defaultMessage: "This answer was deleted in another tab or on another device.",
+    defaultMessage: "Deleted elsewhere.",
   },
   keepMine: { id: "annotate.keepMine", defaultMessage: "Keep my answer" },
-  useSaved: { id: "annotate.useSaved", defaultMessage: "Use the saved answer" },
-  savedVersion: { id: "annotate.savedVersion", defaultMessage: "Saved answer" },
-  noSavedValue: { id: "annotate.noSavedValue", defaultMessage: "No saved answer." },
+  useSaved: { id: "annotate.useSaved", defaultMessage: "Use server version" },
+  savedVersion: { id: "annotate.savedVersion", defaultMessage: "Server version" },
+  noSavedValue: { id: "annotate.noSavedValue", defaultMessage: "No server version." },
 });
 
 const knownAnswersMessage = defineMessage<{ tasks: string }>({
   id: "annotate.knownAnswers",
-  defaultMessage:
-    "Your answers to {tasks} are known answers: annotators never see them, and statistics measure the readers against them.",
+  defaultMessage: "Known answers for {tasks}: hidden from annotators, used as reference.",
 });
 
 /** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */
@@ -88,7 +87,7 @@ const regionHeading = defineMessage<{ name: string }>({
 
 const saveError = defineMessage<{ code: string }>({
   id: "annotate.saveError",
-  defaultMessage: "Not saved ({code}).",
+  defaultMessage: "Not synced ({code}).",
 });
 
 interface ConflictProps {

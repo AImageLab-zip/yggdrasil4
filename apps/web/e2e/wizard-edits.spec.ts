@@ -50,7 +50,7 @@ const MANIFEST = `${JSON.stringify(
 async function openManifest(page: Page, project: FreshProject): Promise<void> {
   await page.goto(`/projects/${project.id}`);
   await page.locator('[data-guide="project-manifest"]').click();
-  await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
 async function goToStep(page: Page, step: string, heading: string): Promise<void> {
@@ -100,6 +100,10 @@ test("published manifests are edited as the next version and checked for orphans
   await goToStep(page, "tasks", "Annotation tasks");
   await expect(page.locator('[data-guide="manifest-edit"]')).toContainText("Version 1");
   await expect(card(page, "Lesions").getByRole("button", { name: "Remove Nodule" })).toBeDisabled();
+  // Its help stays open to read.
+  await page.getByRole("button", { name: "About Tasks" }).click();
+  await expect(page.getByRole("dialog", { name: "Tasks" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await startEditing(page);
 
   // Removing a label in use opens the migration dialog with the count; cancelling it publishes

@@ -1,0 +1,633 @@
+/**
+ * The pieces of the People page, which the setup wizard's members step shows too: the "needs you"
+ * items (a changed key to confirm with its safety code), the people table with its row menu and
+ * dialogs, the roles legend, requests to join a demo project, the readers of assigned and split
+ * tasks, and the project's access history (its key changes).
+ */
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Badge,
+  Button,
+  Cell,
+  Column,
+  cn,
+  EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Row,
+  Table,
+  TableBody,
+  TableHeader,
+} from "@yggdrasil/ui";
+import {
+  Ellipsis,
+  History,
+  KeyRound,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserMinus,
+  UserRoundCog,
+} from "lucide-react";
+import { useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { TaskAssignments } from "../annotate/Assignments.tsx";
+import { meQuery } from "../auth/session.ts";
+import { type Project, type ProjectKeys, projectKeysQuery } from "../projects/data.ts";
+import { dismissJoinRequest, joinRequestsQuery } from "../projects/demo.tsx";
+import { KeyHistory } from "../projects/KeyHistory.tsx";
+import { KeyNotice } from "../projects/KeyNotice.tsx";
+import { autoAdmitQuery, keyReviewQuery, type Member, membersQuery } from "../projects/members.ts";
+import { RoleName } from "../projects/ProjectBadges.tsx";
+import { initials } from "../shell/AccountMenu.tsx";
+import {
+  AccessDialog,
+  ConfirmKeyDialog,
+  Failure,
+  HistoryDialog,
+  InviteDialog,
+  RemoveDialog,
+  RoleDialog,
+  SafetyCodeDialog,
+  useNames,
+  useSites,
+} from "./dialogs.tsx";
+import {
+  actionsLabel,
+  type ConfirmReview,
+  type DialogState,
+  FLAGS,
+  flagMessages,
+  messages,
+  needsKeyMessage,
+  roleTexts,
+  twoAdminsMessage,
+} from "./messages.ts";
+
+/** The people who are still members or invited: removed ones stay in the access history. */
+export function useCurrentMembers(projectId: string) {
+  const members = useQuery(membersQuery(projectId));
+  return {
+    ...members,
+    current: members.data?.filter((member) => member.state !== "removed"),
+  };
+}
+
+/**
+ * The project's keys, and the share an admin's app makes by itself whenever the people are on
+ * screen: the key goes to invitees whose keys are new to it.
+ */
+export function useKeysAndShares(projectId: string) {
+  const keys = useQuery(projectKeysQuery(projectId));
+  const shared = useQuery({
+    ...autoAdmitQuery(projectId),
+    enabled: keys.isSuccess,
+    refetchOnMount: "always",
+  });
+  return { keys, error: keys.error ?? shared.error };
+}
+
+/** Members whose new keys wait for the admin, each with the verdict of the admin's app. */
+function useReviews(projectId: string, members: readonly Member[]) {
+  const waiting = members.filter((member) => member.state === "awaiting_key" && !!member.keys);
+  const reviews = useQueries({
+    queries: waiting.map((member) => keyReviewQuery(projectId, member)),
+  });
+  return waiting.flatMap((member, i) => {
+    const review = reviews[i]?.data;
+    return review?.kind === "confirm" ? [{ member, review }] : [];
+  });
+}
+
+/** Where a membership stands, and the confirmation a changed key waits for. */
+function MemberState({
+  projectId,
+  member,
+  onConfirm,
+}: {
+  projectId: string;
+  member: Member;
+  onConfirm: (review: ConfirmReview) => void;
+}) {
+  const intl = useIntl();
+  const waiting = member.state === "awaiting_key" && !!member.keys;
+  const review = useQuery({ ...keyReviewQuery(projectId, member), enabled: waiting });
+  if (member.state === "active") {
+    return (
+      <Badge tone="ok">
+        <FormattedMessage {...messages.stateActive} />
+      </Badge>
+    );
+  }
+  if (member.state === "invited") {
+    return (
+      <Badge>
+        <FormattedMessage {...messages.stateInvited} />
+      </Badge>
+    );
+  }
+  if (!member.keys) {
+    return (
+      <Badge tone="info">
+        <FormattedMessage {...messages.stateNoKeys} />
+      </Badge>
+    );
+  }
+  if (review.isError) return <Failure error={review.error} />;
+  const verdict = review.data;
+  if (verdict?.kind === "confirm") {
+    return (
+      <span className="inline-flex" data-guide="member-needs-confirmation">
+        <Button
+          onPress={() => onConfirm(verdict)}
+          className="h-7 border-warn/50 bg-warn/10 px-2 text-xs text-warn-fg hover:bg-warn/20"
+          data-guide="member-confirm-key"
+        >
+          <KeyRound aria-hidden />
+          <FormattedMessage {...messages.confirmKey} />
+        </Button>
+      </span>
+    );
+  }
+  if (verdict?.kind === "unknown") {
+    return (
+      <Badge tone="error">
+        <FormattedMessage {...messages.stateUnknown} />
+      </Badge>
+    );
+  }
+  return (
+    <span role="status" className="text-xs text-fg-muted">
+      {intl.formatMessage(messages.stateSharing)}
+    </span>
+  );
+}
+
+function SiteName({ projectId, member }: { projectId: string; member: Member }) {
+  const sites = useSites(projectId);
+  const site = member.siteId ? sites.find((s) => s.id === member.siteId)?.name : null;
+  return <span>{site ?? <FormattedMessage {...messages.allSites} />}</span>;
+}
+
+function Permissions({ member }: { member: Member }) {
+  const flags = FLAGS.filter((flag) => member.flags[flag]);
+  if (flags.length === 0) {
+    return (
+      <span className="text-fg-muted">
+        <FormattedMessage {...messages.none} />
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-wrap gap-1">
+      {flags.map((flag) => (
+        <Badge key={flag} tone="ash">
+          <FormattedMessage {...flagMessages[flag]} />
+        </Badge>
+      ))}
+    </span>
+  );
+}
+
+function Person({ member, isMe }: { member: Member; isMe: boolean }) {
+  const intl = useIntl();
+  const pending = member.state === "invited";
+  return (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold",
+          pending ? "bg-subtle text-fg-muted" : "bg-ash-100 text-ash-800",
+        )}
+      >
+        {initials({ profile: null, email: member.email })}
+      </span>
+      <span className="min-w-0 truncate font-medium" title={member.email}>
+        {member.email}
+      </span>
+      {isMe && <span className="shrink-0 text-fg-muted">{intl.formatMessage(messages.you)}</span>}
+    </span>
+  );
+}
+
+/**
+ * A changed key waiting for the admin, as a "needs you" item above the table: who, why, and
+ * the comparison of the safety code that gives them access.
+ */
+function NeedsYou({
+  items,
+  onConfirm,
+}: {
+  items: readonly { member: Member; review: ConfirmReview }[];
+  onConfirm: (member: Member, review: ConfirmReview) => void;
+}) {
+  const intl = useIntl();
+  if (items.length === 0) return null;
+  return (
+    <ul
+      aria-label={intl.formatMessage(messages.needsYouTitle)}
+      className="flex shrink-0 flex-col gap-2"
+      data-guide="members-needs-you"
+    >
+      {items.map(({ member, review }) => (
+        <li
+          key={member.userId}
+          className="flex flex-wrap items-center gap-3 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3"
+          data-guide="needs-you-item"
+        >
+          <KeyRound aria-hidden className="size-5 shrink-0 text-warn-fg" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-sm font-medium" title={member.email}>
+              {intl.formatMessage(needsKeyMessage, { email: member.email })}
+            </span>
+            <span className="text-xs text-fg-muted">
+              <FormattedMessage {...messages.needsYouText} />
+            </span>
+          </div>
+          <Button variant="primary" onPress={() => onConfirm(member, review)}>
+            <ShieldCheck aria-hidden />
+            <FormattedMessage {...messages.compareCode} />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Explains why a project with its first key is not active yet (spec §8: two admins hold the key).
+ * An open project is active with its one admin: nothing to explain there.
+ */
+export function ActivationNotice({ project, members }: { project: Project; members: Member[] }) {
+  if (project.status === "shell") {
+    return (
+      <p role="status" className="rounded-panel border border-line bg-subtle px-4 py-3 text-sm">
+        <FormattedMessage {...messages.notKeyed} />
+      </p>
+    );
+  }
+  if (project.status !== "keyed" || project.open) return null;
+  const holding = members.filter((m) => m.role === "admin" && m.state === "active").length;
+  return (
+    <p
+      role="status"
+      className="rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn-fg"
+      data-guide="two-admins"
+    >
+      <FormattedMessage {...twoAdminsMessage} values={{ holding }} />
+    </p>
+  );
+}
+
+/**
+ * The people table with what needs the admin above it, and the dialogs of its rows. `scroll`
+ * bounds the table to the space it is given (the People page); the wizard lets it grow.
+ */
+export function PeopleBoard({
+  project,
+  members,
+  keys,
+  scroll = false,
+}: {
+  project: Project;
+  members: Member[];
+  keys: ProjectKeys | undefined;
+  scroll?: boolean;
+}) {
+  const intl = useIntl();
+  const { data: me } = useQuery(meQuery);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const close = () => setDialog(null);
+  const log = keys?.log;
+  const inLog = (member: Member) => log?.alert === null && log.members.includes(member.userId);
+  // React Aria caches rendered rows per item: rows carry what they show besides the member.
+  const rows = members.map((member) => ({
+    id: member.userId,
+    member,
+    inLog: inLog(member),
+    isMe: member.userId === me?.id,
+  }));
+  const names = useNames(project.id, keys);
+  const needsYou = useReviews(project.id, members);
+  const onAction = (member: Member, key: string) => {
+    if (
+      key === "role" ||
+      key === "access" ||
+      key === "remove" ||
+      key === "code" ||
+      key === "history"
+    ) {
+      setDialog({ kind: key, member });
+    }
+  };
+  return (
+    <>
+      <NeedsYou
+        items={needsYou}
+        onConfirm={(member, review) => setDialog({ kind: "confirm", member, review })}
+      />
+      <div
+        className={cn(
+          "rounded-panel border border-line bg-surface",
+          scroll && "min-h-0 flex-1 overflow-auto",
+        )}
+      >
+        <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="members-table">
+          <TableHeader className="sticky top-0 z-10 bg-surface">
+            <Column isRowHeader className="ps-4">
+              {intl.formatMessage(messages.person)}
+            </Column>
+            <Column>{intl.formatMessage(messages.role)}</Column>
+            <Column>{intl.formatMessage(messages.sites)}</Column>
+            <Column>{intl.formatMessage(messages.permissions)}</Column>
+            <Column>{intl.formatMessage(messages.access)}</Column>
+            <Column className="max-xl:hidden">{intl.formatMessage(messages.added)}</Column>
+            <Column className="w-12">
+              <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+            </Column>
+          </TableHeader>
+          <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
+            {({ member, inLog, isMe }) => (
+              <Row data-guide="member-row">
+                <Cell className="max-w-80 py-2 ps-4 align-middle">
+                  <Person member={member} isMe={isMe} />
+                </Cell>
+                <Cell className="py-2 align-middle whitespace-nowrap">
+                  <RoleName role={member.role} />
+                </Cell>
+                <Cell className="py-2 align-middle whitespace-nowrap">
+                  <SiteName projectId={project.id} member={member} />
+                </Cell>
+                <Cell className="py-2 align-middle">
+                  <Permissions member={member} />
+                </Cell>
+                <Cell className="py-2 align-middle">
+                  <MemberState
+                    projectId={project.id}
+                    member={member}
+                    onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
+                  />
+                </Cell>
+                <Cell className="py-2 align-middle whitespace-nowrap text-fg-muted max-xl:hidden">
+                  {intl.formatDate(member.createdAt, { dateStyle: "medium" })}
+                </Cell>
+                <Cell className="py-2 pe-2 text-end align-middle">
+                  <MenuTrigger>
+                    <IconButton
+                      icon={Ellipsis}
+                      label={intl.formatMessage(actionsLabel, { email: member.email })}
+                      data-guide="member-actions"
+                    />
+                    <Menu placement="bottom end" onAction={(key) => onAction(member, String(key))}>
+                      {inLog ? (
+                        <MenuItem id="role">
+                          <UserRoundCog aria-hidden />
+                          {intl.formatMessage(messages.changeRole)}
+                        </MenuItem>
+                      ) : null}
+                      <MenuItem id="access">
+                        <SlidersHorizontal aria-hidden />
+                        {intl.formatMessage(messages.editAccess)}
+                      </MenuItem>
+                      {inLog && !isMe ? (
+                        <MenuItem id="code">
+                          <ShieldCheck aria-hidden />
+                          {intl.formatMessage(messages.showSafetyCode)}
+                        </MenuItem>
+                      ) : null}
+                      <MenuItem id="history">
+                        <History aria-hidden />
+                        {intl.formatMessage(messages.showHistory)}
+                      </MenuItem>
+                      <MenuItem id="remove">
+                        <UserMinus aria-hidden />
+                        {intl.formatMessage(
+                          inLog ? messages.removeMember : messages.revokeInvitation,
+                        )}
+                      </MenuItem>
+                    </Menu>
+                  </MenuTrigger>
+                </Cell>
+              </Row>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      <p className="shrink-0 text-xs text-fg-muted" data-guide="members-auto-access">
+        <FormattedMessage {...messages.autoAccess} />
+      </p>
+      {dialog?.kind === "role" && (
+        <RoleDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "access" && (
+        <AccessDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "remove" && (
+        <RemoveDialog
+          projectId={project.id}
+          member={dialog.member}
+          holdsKey={inLog(dialog.member)}
+          open={log?.alert === null && log.open}
+          close={close}
+        />
+      )}
+      {dialog?.kind === "code" && (
+        <SafetyCodeDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "history" && (
+        <HistoryDialog projectId={project.id} member={dialog.member} names={names} close={close} />
+      )}
+      {dialog?.kind === "confirm" && (
+        <ConfirmKeyDialog
+          projectId={project.id}
+          member={dialog.member}
+          review={dialog.review}
+          close={close}
+        />
+      )}
+    </>
+  );
+}
+
+/** What each role may do, and how the project protects its data: the side panel at rest. */
+export function RolesLegend({ project }: { project: Project }) {
+  return (
+    <div className="flex flex-col gap-4" data-guide="members-roles">
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">
+          <FormattedMessage {...messages.rolesTitle} />
+        </h2>
+        <dl className="flex flex-col gap-1.5 text-sm">
+          {(["admin", "annotator", "viewer"] as const).map((role) => (
+            <div key={role} className="flex flex-wrap gap-x-1.5">
+              <dt className="font-medium">
+                <RoleName role={role} />
+              </dt>
+              <dd className="text-fg-muted">
+                <FormattedMessage {...roleTexts[role]} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">
+          <FormattedMessage {...messages.protectionTitle} />
+        </h2>
+        <p className="text-sm text-fg-muted" data-guide="members-protection">
+          <FormattedMessage
+            {...(project.open ? messages.protectionOpen : messages.protectionE2e)}
+          />
+        </p>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * The members of a project the user manages, as the setup wizard's members step shows them:
+ * notices, what needs the admin, the table and its dialogs, requests to join, readers and the
+ * access history. The invite button is the caller's (`InviteDialog`).
+ */
+export function MembersPanel({ project }: { project: Project }) {
+  const intl = useIntl();
+  const projectId = project.id;
+  const members = useCurrentMembers(projectId);
+  const { keys, error } = useKeysAndShares(projectId);
+  const current = members.current;
+  return (
+    <>
+      <KeyNotice projectId={projectId} keys={keys.data} />
+      <Failure error={error ?? members.error} />
+      {current && <ActivationNotice project={project} members={current} />}
+      {!current && !members.isError && (
+        <p role="status" className="text-sm text-fg-muted">
+          {intl.formatMessage(messages.loading)}
+        </p>
+      )}
+      {current && <PeopleBoard project={project} members={current} keys={keys.data} />}
+      {project.demo && <JoinRequests projectId={projectId} />}
+      {current && <TaskAssignments project={project} members={current} />}
+      <KeyChanges projectId={projectId} keys={keys.data} />
+    </>
+  );
+}
+
+/** The readers of assigned and split tasks, or why there is nothing to show. */
+export function Readers({ project, members }: { project: Project; members: Member[] }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <TaskAssignments project={project} members={members} />
+      <div className="hidden only:block">
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.readersNone} />}
+          data-guide="readers-none"
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Demo accounts that asked to join this demo project (spec §9): invite one (an invitation as any
+ * other, which ends the request) or dismiss the request.
+ */
+export function JoinRequests({ projectId }: { projectId: string }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const requests = useQuery(joinRequestsQuery(projectId));
+  const dismiss = useMutation({
+    mutationFn: (userId: string) => dismissJoinRequest(projectId, userId),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: joinRequestsQuery(projectId).queryKey }),
+  });
+  const rows = requests.data ?? [];
+  return (
+    <section className="flex flex-col gap-2" data-guide="join-requests">
+      <h2 className="text-sm font-semibold">{intl.formatMessage(messages.joinTitle)}</h2>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.joinText} />
+      </p>
+      <Failure error={requests.error ?? dismiss.error} />
+      <div className="rounded-panel border border-line bg-surface">
+        <Table aria-label={intl.formatMessage(messages.joinTitle)}>
+          <TableHeader>
+            <Column isRowHeader className="ps-4">
+              {intl.formatMessage(messages.joinPerson)}
+            </Column>
+            <Column>{intl.formatMessage(messages.email)}</Column>
+            <Column>{intl.formatMessage(messages.joinAsked)}</Column>
+            <Column>
+              <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+            </Column>
+          </TableHeader>
+          <TableBody
+            items={rows.map((row) => ({ ...row, id: row.userId }))}
+            renderEmptyState={() => (
+              <p className="p-4 text-sm">{intl.formatMessage(messages.joinNone)}</p>
+            )}
+          >
+            {(row) => (
+              <Row data-guide="join-request-row">
+                <Cell className="ps-4 align-middle">
+                  {row.givenName && row.familyName
+                    ? `${row.givenName} ${row.familyName}`
+                    : intl.formatMessage(messages.joinNoProfile)}
+                  {row.institution && (
+                    <span className="block text-xs text-fg-muted">{row.institution}</span>
+                  )}
+                </Cell>
+                <Cell className="align-middle">{row.email}</Cell>
+                <Cell className="align-middle whitespace-nowrap">
+                  {intl.formatDate(row.requestedAt, { dateStyle: "medium" })}
+                </Cell>
+                <Cell className="align-middle">
+                  <div className="flex flex-wrap justify-end gap-1">
+                    <InviteDialog
+                      projectId={projectId}
+                      initialEmail={row.email}
+                      guide="join-request-invite"
+                      variant="secondary"
+                    />
+                    <Button
+                      variant="ghost"
+                      isPending={dismiss.isPending && dismiss.variables === row.userId}
+                      onPress={() => dismiss.mutate(row.userId)}
+                      data-guide="join-request-dismiss"
+                    >
+                      <FormattedMessage {...messages.joinDismiss} />
+                    </Button>
+                  </div>
+                </Cell>
+              </Row>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+}
+
+/** The project's key changes, with their signers. */
+export function KeyChanges({
+  projectId,
+  keys,
+}: {
+  projectId: string;
+  keys: ProjectKeys | undefined;
+}) {
+  const intl = useIntl();
+  const names = useNames(projectId, keys);
+  return (
+    <section className="flex flex-col gap-2" data-guide="key-changes">
+      <h2 className="text-sm font-semibold">{intl.formatMessage(messages.changesTitle)}</h2>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.changesText} />
+      </p>
+      <KeyHistory projectId={projectId} names={names} />
+    </section>
+  );
+}

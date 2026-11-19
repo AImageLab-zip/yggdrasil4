@@ -16,17 +16,16 @@ const messages = defineMessages({
   code: { id: "export.link.code", defaultMessage: "Code" },
   codeHelp: {
     id: "export.link.codeHelp",
-    defaultMessage:
-      "Downloads need this code too. Send it by another channel than the link, for example by phone.",
+    defaultMessage: "Send the code separately (e.g. by phone).",
   },
   curl: { id: "export.link.curl", defaultMessage: "Download with curl" },
   curlHelp: {
     id: "export.link.curlHelp",
-    defaultMessage: "Resumable; run it again to continue an interrupted download.",
+    defaultMessage: "Resumable: rerun to continue.",
   },
   curlParts: {
     id: "export.link.curlParts",
-    defaultMessage: "Saves every part under its own file name in the current folder.",
+    defaultMessage: "Writes each part to the current folder.",
   },
   copy: { id: "export.link.copy", defaultMessage: "Copy the link" },
   copyCode: { id: "export.link.copyCode", defaultMessage: "Copy the code" },

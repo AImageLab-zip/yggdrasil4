@@ -150,7 +150,7 @@ test("uploads make thumbnails, and guideline cards show example images", async (
   await test.step("an admin adds an example image to a guideline", async () => {
     await page.goto(`/projects/${project.id}`);
     await page.locator('[data-guide="project-manifest"]').click();
-    await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     await page.locator('[data-guide="manifest-start-edit"]').click();
     await expect(page.locator('[data-guide="manifest-discard"]')).toBeVisible();
     await goToStep(page, "guides", "Guides");

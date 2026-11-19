@@ -27,21 +27,19 @@ const messages = defineMessages({
   asking: { id: "askApproval.asking", defaultMessage: "Asking…" },
   scan: {
     id: "askApproval.scan",
-    defaultMessage:
-      "On a device where your keys are unlocked, scan this QR code, or open Security and type the code.",
+    defaultMessage: "Scan on an unlocked device, or enter the code in Security.",
   },
   qrLabel: { id: "askApproval.qrLabel", defaultMessage: "QR code of the approval link" },
   codeLabel: { id: "askApproval.codeLabel", defaultMessage: "Code to type" },
   compare: {
     id: "askApproval.compare",
-    defaultMessage:
-      "Check that the other device shows the same verification code, then confirm there.",
+    defaultMessage: "Check the codes match, then confirm there.",
   },
   verificationLabel: { id: "askApproval.verificationLabel", defaultMessage: "Verification code" },
   finishing: { id: "askApproval.finishing", defaultMessage: "Unlocking…" },
   expired: {
     id: "askApproval.expired",
-    defaultMessage: "The request expired or was cancelled.",
+    defaultMessage: "Request expired or cancelled.",
   },
   again: { id: "askApproval.again", defaultMessage: "Ask again" },
   cancel: { id: "askApproval.cancel", defaultMessage: "Cancel" },

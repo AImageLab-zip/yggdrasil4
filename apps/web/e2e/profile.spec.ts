@@ -23,14 +23,14 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   await page.getByLabel("Code").fill(await readOtp(email, requested));
 
   // Whatever the address, the welcome form comes first.
-  await expect(page).toHaveURL("/devices");
+  await expect(page).toHaveURL("/account/devices");
   const form = page.locator('[data-guide="welcome"]');
   await expect(form.getByRole("heading", { name: "About you" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Devices" })).toHaveCount(0);
   const terms = form.locator('[data-guide="terms-text"]');
   await expect(terms).not.toContainText("Draft");
-  await expect(terms).toContainText("It is not for commercial use.");
-  await expect(terms).toContainText("Your activity while you annotate is recorded for research.");
+  await expect(terms).toContainText("Not for commercial use.");
+  await expect(terms).toContainText("Annotation activity is recorded for research.");
   await expect(terms).toContainText("The platform is not a medical device.");
   await expectNoViolations(page);
 
@@ -41,7 +41,7 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   await form.getByRole("textbox", { name: "Institution" }).fill("Policlinico di Modena");
   // Nothing goes without the terms accepted.
   await expect(accept).toBeDisabled();
-  await form.getByText("I accept the research-use terms", { exact: true }).click();
+  await form.getByText("I accept the terms", { exact: true }).click();
   await accept.click();
 
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
@@ -50,10 +50,8 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   // The profile page: changes go to the server as they are typed.
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Profile" }).click();
-  await expect(page).toHaveURL("/profile");
-  await expect(page.locator('[data-guide="terms-accepted"]')).toContainText(
-    "You accepted these terms on",
-  );
+  await expect(page).toHaveURL("/account/profile");
+  await expect(page.locator('[data-guide="terms-accepted"]')).toContainText("Accepted ");
   const sent = page.waitForResponse(
     (response) => response.url().endsWith("/v1/me/profile") && response.status() === 200,
   );
@@ -61,9 +59,7 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   await sent;
   await expect(page.locator('[data-guide="profile-state"]')).toHaveText("Up to date");
   await page.getByRole("textbox", { name: "Institution" }).fill("");
-  await expect(page.locator('[data-guide="profile-state"]')).toHaveText(
-    "Every field is needed: changes are kept once all are filled in.",
-  );
+  await expect(page.locator('[data-guide="profile-state"]')).toHaveText("All fields required.");
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Institution" })).toHaveValue(
     "University of Modena",
@@ -82,9 +78,9 @@ test("a new version of the terms asks again, the profile kept", async ({ page })
   await page.reload();
 
   const form = page.locator('[data-guide="welcome"]');
-  await expect(form.getByText("The research-use terms changed.")).toBeVisible();
+  await expect(form.getByText("The terms changed.")).toBeVisible();
   await expect(form.getByRole("textbox", { name: "Given name" })).toHaveValue("Erika");
-  await form.getByText("I accept the research-use terms", { exact: true }).click();
+  await form.getByText("I accept the terms", { exact: true }).click();
   await form.getByRole("button", { name: "Accept and continue" }).click();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 });

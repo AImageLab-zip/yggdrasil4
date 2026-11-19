@@ -71,13 +71,13 @@ test("a superadmin adds and enables the template plugin; the app loads it", asyn
   await consolePage.locator('[data-guide="console-plugins-add"]').click();
   await (await chooser).setFiles([`${DIST}plugin.js`]);
   await expect(consolePage.locator('[data-guide="console-plugins-problem"]')).toContainText(
-    "Pick the package manifest",
+    "Select the manifest",
   );
   chooser = consolePage.waitForEvent("filechooser");
   await consolePage.locator('[data-guide="console-plugins-add"]').click();
   await (await chooser).setFiles([`${DIST}yggdrasil-plugin.json`, `${DIST}plugin.js`]);
   await expect(consolePage.locator('[data-guide="console-plugins-problem"]')).toContainText(
-    "The manifest lists messages.en.json: pick it too.",
+    "Missing messages.en.json: select it too.",
   );
   chooser = consolePage.waitForEvent("filechooser");
   await consolePage.locator('[data-guide="console-plugins-add"]').click();

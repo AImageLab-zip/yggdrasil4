@@ -13,6 +13,7 @@ import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { Card } from "./Card.tsx";
 import {
   acceptTerms,
   completeProfile,
@@ -27,14 +28,14 @@ const messages = defineMessages({
   title: { id: "welcome.title", defaultMessage: "About you" },
   intro: {
     id: "welcome.intro",
-    defaultMessage:
-      "Before you start: who you are, for the operators of this research platform, and the terms of its use.",
+    defaultMessage: "Your details and the terms of use.",
   },
   newTerms: {
     id: "welcome.newTerms",
-    defaultMessage: "The research-use terms changed. Read and accept them to continue.",
+    defaultMessage: "The terms changed. Accept them to continue.",
   },
-  accept: { id: "welcome.accept", defaultMessage: "I accept the research-use terms" },
+  profileTitle: { id: "welcome.profileTitle", defaultMessage: "Who you are" },
+  accept: { id: "welcome.accept", defaultMessage: "I accept the terms" },
   continue: { id: "welcome.continue", defaultMessage: "Accept and continue" },
 });
 
@@ -59,7 +60,7 @@ export function Welcome() {
   };
   const termsOnly = !!me?.profile;
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4" data-guide="welcome">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4" data-guide="welcome">
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
@@ -68,26 +69,30 @@ export function Welcome() {
           <FormattedMessage {...(termsOnly ? messages.newTerms : messages.intro)} />
         </p>
       </div>
-      <Form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <ProfileFields draft={draft} onChange={setDraft} />
-        <TermsText />
-        <Checkbox isSelected={accepted} onChange={setAccepted} data-guide="terms-accept">
-          {intl.formatMessage(messages.accept)}
-        </Checkbox>
-        {send.error && (
-          <p role="alert" className="text-sm text-error-fg">
-            {errorMessage(intl, send.error)}
-          </p>
-        )}
-        <div>
-          <Button
-            type="submit"
-            variant="primary"
-            isDisabled={!profile || !accepted}
-            isPending={send.isPending}
-          >
-            <FormattedMessage {...messages.continue} />
-          </Button>
+      <Form onSubmit={onSubmit} className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <Card title={<FormattedMessage {...messages.profileTitle} />}>
+          <ProfileFields draft={draft} onChange={setDraft} />
+        </Card>
+        <div className="flex min-w-0 flex-col gap-4">
+          <TermsText />
+          <Checkbox isSelected={accepted} onChange={setAccepted} data-guide="terms-accept">
+            {intl.formatMessage(messages.accept)}
+          </Checkbox>
+          {send.error && (
+            <p role="alert" className="text-sm text-error-fg">
+              {errorMessage(intl, send.error)}
+            </p>
+          )}
+          <div>
+            <Button
+              type="submit"
+              variant="primary"
+              isDisabled={!profile || !accepted}
+              isPending={send.isPending}
+            >
+              <FormattedMessage {...messages.continue} />
+            </Button>
+          </div>
         </div>
       </Form>
     </div>

@@ -362,7 +362,7 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
   expect(link).toMatch(/\/security\?approve=[0-9A-Z]{8}$/);
   await trusted.goto(link);
   const panel = trusted.locator('[data-guide="approve-device"]');
-  await expect(panel.getByRole("textbox", { name: "Code shown on the new device" })).toHaveValue(
+  await expect(panel.getByRole("textbox", { name: "Code on new device" })).toHaveValue(
     link.slice(-8),
   );
   await panel.getByRole("button", { name: "Continue" }).click();
@@ -372,7 +372,9 @@ export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
     (await theirs.textContent()) ?? "",
   );
   await panel.getByRole("button", { name: "The codes match" }).click();
-  await expect(trusted.getByText("The new device can now unlock your keys")).toBeVisible();
+  await expect(trusted.getByText("Device approved")).toBeVisible();
+  // `fresh` takes the key at its next poll: leaving its page before then would drop the request.
+  await expect(theirs).toHaveCount(0);
 }
 
 /**
@@ -389,18 +391,18 @@ export async function accountMenu(page: Page, email: string, item: string): Prom
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-/** A new superadmin with a passkey session, on the console's projects table. Returns the email. */
+/** A new superadmin with a passkey session, on the console's overview. Returns the email. */
 export async function signInAsSuperadmin(page: Page): Promise<string> {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail("root"), { superadmin: true });
   await signInWithOtp(page, email);
-  await expect(page).toHaveURL("/passkeys");
+  await expect(page).toHaveURL("/account/passkeys");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
-  await expect(page).toHaveURL("/admin/projects");
+  await expect(page).toHaveURL("/admin");
   await completeWelcome(page);
-  await expect(page.getByRole("heading", { name: "Console" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   return email;
 }
 

@@ -1,0 +1,45 @@
+{
+  "id": "console.overview",
+  "steps": [
+    {
+      "anchor": "console-overview-figures",
+      "body": [
+        {
+          "message": "guide.console.overview.figures"
+        }
+      ]
+    },
+    {
+      "anchor": "console-overview-requests",
+      "body": [
+        {
+          "message": "guide.console.projects.requests"
+        }
+      ]
+    },
+    {
+      "anchor": "console-overview-status",
+      "body": [
+        {
+          "message": "guide.console.projects.health"
+        }
+      ]
+    },
+    {
+      "anchor": "console-overview-maintenance",
+      "body": [
+        {
+          "message": "guide.console.overview.maintenance"
+        }
+      ]
+    },
+    {
+      "anchor": "console-sections",
+      "body": [
+        {
+          "message": "guide.console.overview.sections"
+        }
+      ]
+    }
+  ]
+}

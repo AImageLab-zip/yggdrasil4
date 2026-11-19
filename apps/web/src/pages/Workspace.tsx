@@ -119,22 +119,22 @@ const messages = defineMessages({
   loading: { id: "workspace.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "workspace.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
+    defaultMessage: "Project not found or no access.",
   },
   back: { id: "workspace.back", defaultMessage: "Projects" },
   breadcrumb: { id: "workspace.breadcrumb", defaultMessage: "Open item" },
-  decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting the project index…" },
+  decrypting: { id: "workspace.decrypting", defaultMessage: "Decrypting index…" },
   selectSeries: {
     id: "workspace.selectSeries",
-    defaultMessage: "Select a study or a series in the worklist.",
+    defaultMessage: "Select a study or series.",
   },
   noViewer: {
     id: "workspace.noViewer",
-    defaultMessage: "This version of the app has no viewer for this series.",
+    defaultMessage: "No viewer for this series.",
   },
   decryptingSeries: {
     id: "workspace.openingSeries",
-    defaultMessage: "Decrypting the series records…",
+    defaultMessage: "Decrypting series…",
   },
   item: { id: "workspace.item", defaultMessage: "Open item" },
   patient: { id: "workspace.patient", defaultMessage: "Patient" },
@@ -145,7 +145,7 @@ const messages = defineMessages({
   noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
   noItemNext: {
     id: "workspace.noItemNext",
-    defaultMessage: "Pick a patient, study or series in the worklist, or use Next item.",
+    defaultMessage: "Pick an item in the worklist.",
   },
 });
 
@@ -159,16 +159,15 @@ const railMessages = defineMessages({
 });
 const unreadableAssets = defineMessage<{ count: number }>({
   id: "workspace.unreadableAssets",
-  defaultMessage:
-    "{count, plural, one {# image} other {# images}} of this series could not be decrypted and are not shown.",
+  defaultMessage: "{count, plural, one {# image} other {# images}} could not be decrypted.",
 });
 const bytesRead = defineMessage<{ loaded: string; total: string }>({
   id: "workspace.bytesRead",
-  defaultMessage: "{loaded} of {total} downloaded and decrypted",
+  defaultMessage: "{loaded} of {total}",
 });
 const unknownPlugin = defineMessage<{ plugin: string }>({
   id: "workspace.unknownPlugin",
-  defaultMessage: "This app has no modality plugin {plugin}.",
+  defaultMessage: "Missing modality plugin {plugin}.",
 });
 
 /**

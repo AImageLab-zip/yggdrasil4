@@ -14,7 +14,7 @@ import { GuidelineCards, guidelineItems } from "../guides/GuidelineCards.tsx";
 import { logProcess } from "./processLog.ts";
 
 const messages = defineMessages({
-  none: { id: "tasks.guidelines.none", defaultMessage: "No guidelines for the tasks on screen." },
+  none: { id: "tasks.guidelines.none", defaultMessage: "No guidelines" },
 });
 
 const opened = (name: unknown) => (typeof name === "string" ? name : "…");

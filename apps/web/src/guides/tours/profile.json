@@ -2,6 +2,14 @@
   "id": "profile",
   "steps": [
     {
+      "anchor": "account-tabs",
+      "body": [
+        {
+          "message": "guide.account.tabs"
+        }
+      ]
+    },
+    {
       "anchor": "profile-fields",
       "body": [
         {
@@ -14,6 +22,14 @@
       "body": [
         {
           "message": "guide.profile.state"
+        }
+      ]
+    },
+    {
+      "anchor": "profile-preferences",
+      "body": [
+        {
+          "message": "guide.profile.preferences"
         }
       ]
     },

@@ -6,32 +6,27 @@ import { ProcessorTrustError } from "./processors/descriptor.ts";
 const messages = defineMessages({
   registrationRefused: {
     id: "errors.processorRegistrationRefused",
-    defaultMessage:
-      "The manifest entry does not fit the descriptor file (access, trigger or outputs). Nothing was signed.",
+    defaultMessage: "Manifest entry doesn't fit the descriptor. Nothing signed.",
   },
   confirmationRequired: {
     id: "errors.processorConfirmationRequired",
-    defaultMessage: "Confirm that this processor receives the project key first.",
+    defaultMessage: "Confirm the processor gets the project key.",
   },
   servedMismatch: {
     id: "errors.processorServedMismatch",
-    defaultMessage:
-      "The server's copy of the registration is not the one signed. No key was shared; remove the processor.",
+    defaultMessage: "Registration mismatch. No key shared; remove the processor.",
   },
   descriptorUnverified: {
     id: "errors.processorDescriptorUnverified",
-    defaultMessage:
-      "This processor's descriptor does not match the one an admin signed, or cannot be checked. It cannot run.",
+    defaultMessage: "Descriptor not verified. Cannot run.",
   },
   targetRefused: {
     id: "errors.processorTargetRefused",
-    defaultMessage:
-      "The processor's signed descriptor does not take this item (its level or modality). Nothing was granted.",
+    defaultMessage: "Processor doesn't accept this item. Nothing granted.",
   },
   otpInvalid: {
     id: "errors.otpInvalid",
-    defaultMessage:
-      "Wrong or expired code. Codes last 10 minutes and allow 5 attempts; request a new one if needed.",
+    defaultMessage: "Wrong or expired code. Request a new one.",
   },
   rateLimitedNoDelay: {
     id: "errors.rateLimitedNoDelay",
@@ -44,7 +39,7 @@ const messages = defineMessages({
   },
   passkeyInvalid: {
     id: "errors.passkeyInvalid",
-    defaultMessage: "The passkey was not accepted. Try again.",
+    defaultMessage: "Passkey not accepted. Try again.",
   },
   passkeyExists: {
     id: "errors.passkeyExists",
@@ -52,102 +47,97 @@ const messages = defineMessages({
   },
   passkeySessionRequired: {
     id: "errors.passkeySessionRequired",
-    defaultMessage: "Sign in with a passkey that unlocks your keys to delete passkeys.",
+    defaultMessage: "Sign in with an unlocking passkey to delete passkeys.",
   },
   passkeyCancelled: {
     id: "errors.passkeyCancelled",
-    defaultMessage: "The passkey prompt was cancelled or timed out.",
+    defaultMessage: "Passkey cancelled or timed out.",
   },
   manifestMismatch: {
     id: "errors.manifestMismatch",
-    defaultMessage:
-      "The server's manifest is not the version the project's log records. Reload the page; if this persists, tell the project admin.",
+    defaultMessage: "Manifest version mismatch. Reload; tell an admin if it persists.",
   },
   keysLocked: {
     id: "errors.keysLocked",
-    defaultMessage: "Your keys are locked. Unlock them and try again.",
+    defaultMessage: "Keys locked. Unlock and retry.",
   },
   passkeyCannotUnlock: {
     id: "errors.passkeyCannotUnlock",
-    defaultMessage: "This passkey does not unlock your keys.",
+    defaultMessage: "This passkey can't unlock your keys.",
   },
   logAlert: {
     id: "errors.logAlert",
-    defaultMessage:
-      "This project's signed history changed in a way this browser does not accept. Its keys stay blocked here.",
+    defaultMessage: "Project history failed verification. Keys blocked here.",
   },
   verification: {
     id: "errors.verification",
-    defaultMessage:
-      "Verification failed: the data does not match this project's signed history or keys.",
+    defaultMessage: "Verification failed: data doesn't match the project's history.",
   },
   epochBehind: {
     id: "errors.epochBehind",
     defaultMessage:
-      "This project's key changed, but the server has not shown this browser the change yet. Nothing is saved to the server under the old key; your work stays on this device until the change arrives.",
+      "The project key changed; waiting for the update. Work stays on this device until then.",
   },
   rotationPending: {
     id: "errors.rotationPending",
-    defaultMessage:
-      "This project's signed history shows a removal without the key rotation it requires, so nothing new is encrypted. Tell a project admin.",
+    defaultMessage: "Key rotation pending: nothing new is encrypted. Tell an admin.",
   },
   noEpochKey: {
     id: "errors.noEpochKey",
-    defaultMessage: "Your app holds no project key for this data yet.",
+    defaultMessage: "No project key for this data yet.",
   },
   confirmationMismatch: {
     id: "errors.confirmationMismatch",
-    defaultMessage: "The typed slug does not match the project's.",
+    defaultMessage: "Slug does not match.",
   },
   statusTransition: {
     id: "errors.statusTransition",
-    defaultMessage: "The project's status changed meanwhile; this change no longer applies.",
+    defaultMessage: "Status changed meanwhile. Reload.",
   },
   verificationInvalid: {
     id: "errors.verificationInvalid",
-    defaultMessage: "The email verification expired or was already used. Verify the address again.",
+    defaultMessage: "Verification expired or used. Verify again.",
   },
   requestsClosed: {
     id: "errors.requestsClosed",
-    defaultMessage: "This instance does not take project requests.",
+    defaultMessage: "Project requests are closed.",
   },
   signUpClosed: {
     id: "errors.signUpClosed",
-    defaultMessage: "This instance does not take sign-ups.",
+    defaultMessage: "Sign-ups are closed.",
   },
   proofInvalid: {
     id: "errors.proofInvalid",
-    defaultMessage: "The browser check expired or failed. Send the code again.",
+    defaultMessage: "Browser check failed. Send the code again.",
   },
   slugTaken: { id: "errors.slugTaken", defaultMessage: "Another project uses this slug." },
   termsOutdated: {
     id: "errors.termsOutdated",
-    defaultMessage: "The research-use terms changed meanwhile. Reload the page to read them.",
+    defaultMessage: "Terms changed. Reload to read them.",
   },
   requesterSuspended: {
     id: "errors.requesterSuspended",
-    defaultMessage: "The requester's account is suspended. Reinstate it first.",
+    defaultMessage: "Requester suspended. Reinstate first.",
   },
   requestClosed: {
     id: "errors.requestClosed",
-    defaultMessage: "This request was already approved or declined.",
+    defaultMessage: "Already approved or declined.",
   },
   ownAccount: {
     id: "errors.ownAccount",
-    defaultMessage: "You cannot change the status of your own account.",
+    defaultMessage: "Can't change your own status.",
   },
   lastAdmin: {
     id: "errors.lastAdmin",
-    defaultMessage:
-      "This account is the only admin of a project. Add another admin to it first: nobody else could confirm the new keys.",
+    defaultMessage: "Sole admin of a project. Add another admin first.",
   },
   keysChanged: {
     id: "errors.keysChanged",
-    defaultMessage: "Your keys changed in another tab or device meanwhile. Try again.",
+    defaultMessage: "Keys changed elsewhere. Try again.",
   },
   network: {
     id: "errors.network",
-    defaultMessage: "The server is unreachable. Check the connection.",
+    defaultMessage: "Server unreachable. Check the connection.",
   },
 });
 
@@ -160,11 +150,11 @@ const rateLimitedMessage = defineMessage<{ minutes: number }>({
 const catalogMessages = defineMessages({
   duplicate: {
     id: "errors.catalogDuplicate",
-    defaultMessage: "The catalog already offers this descriptor file.",
+    defaultMessage: "Already in the catalog.",
   },
   withdrawn: {
     id: "errors.catalogWithdrawn",
-    defaultMessage: "This entry is withdrawn and can no longer change.",
+    defaultMessage: "Withdrawn: can't change.",
   },
   descriptorInvalid: {
     id: "errors.descriptorInvalid",
@@ -176,15 +166,15 @@ const pluginMessages = defineMessages({
   invalid: { id: "errors.pluginInvalid", defaultMessage: "Not a valid plugin package." },
   integrity: {
     id: "errors.pluginIntegrity",
-    defaultMessage: "The module does not match the package manifest's integrity.",
+    defaultMessage: "Module fails the integrity check.",
   },
   duplicate: {
     id: "errors.pluginDuplicate",
-    defaultMessage: "The catalog already holds this version of the plugin.",
+    defaultMessage: "This version is already in the catalog.",
   },
   conflict: {
     id: "errors.pluginConflict",
-    defaultMessage: "Another enabled plugin already provides one of its plugins.",
+    defaultMessage: "Conflicts with an enabled plugin.",
   },
   enabled: {
     id: "errors.pluginEnabled",
@@ -195,8 +185,7 @@ const pluginMessages = defineMessages({
 const pixelMessages = defineMessages({
   mask: {
     id: "errors.pixelMask",
-    defaultMessage:
-      "The masks cannot be applied to these files without converting them. Convert the files, or remove the series' masks.",
+    defaultMessage: "Masks need converted files. Convert, or remove the masks.",
   },
 });
 

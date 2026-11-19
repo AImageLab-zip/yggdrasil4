@@ -24,7 +24,7 @@ const messages = defineMessages({
   title: { id: "unlock.title", defaultMessage: "Unlock your keys" },
   intro: {
     id: "unlock.intro",
-    defaultMessage: "Your keys are locked in this browser. Unlock them to open project data.",
+    defaultMessage: "Unlock to open project data.",
   },
   unlocking: { id: "unlock.unlocking", defaultMessage: "Unlocking…" },
   withDevice: { id: "unlock.withDevice", defaultMessage: "Unlock with this device" },
@@ -32,8 +32,7 @@ const messages = defineMessages({
   otherDeviceTitle: { id: "unlock.otherDeviceTitle", defaultMessage: "Use another device" },
   otherDeviceText: {
     id: "unlock.otherDeviceText",
-    defaultMessage:
-      "A device where your keys are unlocked can approve this one: it shows the same verification code as this browser.",
+    defaultMessage: "Approve from an unlocked device; codes must match.",
   },
   withOtherDevice: {
     id: "unlock.withOtherDevice",
@@ -41,24 +40,21 @@ const messages = defineMessages({
   },
   passkeyCannotUnlock: {
     id: "unlock.passkeyCannotUnlock",
-    defaultMessage: "This passkey does not unlock your keys. Try another one or another device.",
+    defaultMessage: "This passkey can't unlock. Try another.",
   },
   deviceFailed: {
     id: "unlock.deviceFailed",
-    defaultMessage:
-      "This device's key did not unlock your keys. It is kept; use a passkey or another device, and forget this device only if it stays so.",
+    defaultMessage: "Device key failed. Use a passkey or another device.",
   },
   deviceStale: {
     id: "unlock.deviceStale",
-    defaultMessage:
-      "This browser holds a device key that your keys no longer list. Forget it if this device was removed.",
+    defaultMessage: "This device was removed. Forget it.",
   },
   forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget this device" },
   trustTitle: { id: "unlock.trustTitle", defaultMessage: "Trust this device?" },
   trustText: {
     id: "unlock.trustText",
-    defaultMessage:
-      "A trusted device unlocks your keys automatically in this browser. Do not trust shared or public computers.",
+    defaultMessage: "Unlocks automatically here. Not for shared computers.",
   },
   trust: { id: "unlock.trust", defaultMessage: "Trust this device" },
   notNow: { id: "unlock.notNow", defaultMessage: "Not now" },

@@ -111,9 +111,7 @@ describe("attachment input", () => {
     const input = document.querySelector("input[type=file]") as HTMLInputElement;
     await user.upload(input, [new File(["x"], "notes.txt", { type: "text/plain" })]);
     expect(
-      await screen.findByText(
-        "notes.txt was not attached (This task does not take files of this type.).",
-      ),
+      await screen.findByText("notes.txt was not attached (File type not accepted.)."),
     ).toBeTruthy();
     await user.upload(input, [new File(["x"], "scan.png", { type: "image/png" })]);
     expect(await screen.findByText("scan.png was not attached (offline).")).toBeTruthy();

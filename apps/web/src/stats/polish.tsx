@@ -28,18 +28,17 @@ import { manifestQuery } from "../projects/published.ts";
 import { hasEncryptedText } from "../wizard/text.ts";
 
 const messages = defineMessages({
-  polish: { id: "stats.polish.run", defaultMessage: "Polish with the assistant" },
+  polish: { id: "stats.polish.run", defaultMessage: "Polish" },
   stop: { id: "stats.polish.stop", defaultMessage: "Stop" },
   title: { id: "stats.polish.title", defaultMessage: "Polished paragraph" },
   copy: { id: "stats.polish.copy", defaultMessage: "Copy polished paragraph" },
   copied: { id: "stats.polish.copied", defaultMessage: "Copied." },
-  empty: { id: "stats.polish.empty", defaultMessage: "The assistant wrote nothing. Try again." },
+  empty: { id: "stats.polish.empty", defaultMessage: "No output. Try again." },
 });
 
 const missingMessage = defineMessage<{ figures: string }>({
   id: "stats.polish.missing",
-  defaultMessage:
-    "The polished text drops or changes figures of the original ({figures}): use the generated paragraph, or polish again.",
+  defaultMessage: "Polished text changed figures ({figures}). Use the original or retry.",
 });
 
 const FIGURE = /\d+(?:[.,]\d+)*/g;

@@ -110,6 +110,10 @@ GATES: dict[str, GateSpec] = {
     "admin_approve_request": Gate.SUPERADMIN,
     "admin_ask_for_details": Gate.SUPERADMIN,
     "admin_decline_request": Gate.SUPERADMIN,
+    # Feedback from the Help menu: any account sends it, superadmins read and close it.
+    "feedback_submit_feedback": Gate.USER,
+    "admin_list_feedback": Gate.SUPERADMIN,
+    "admin_update_feedback": Gate.SUPERADMIN,
     "admin_list_admin_projects": Gate.SUPERADMIN,
     "admin_create_project": Gate.SUPERADMIN,
     "admin_delete_project": Gate.SUPERADMIN,

@@ -35,7 +35,7 @@ import type { AnnotationSession } from "./session.ts";
 const messages = defineMessages({
   title: { id: "history.title", defaultMessage: "History" },
   loading: { id: "history.loading", defaultMessage: "Loading the history…" },
-  empty: { id: "history.empty", defaultMessage: "No annotation sessions changed this item yet." },
+  empty: { id: "history.empty", defaultMessage: "No sessions yet" },
   you: { id: "history.you", defaultMessage: "You" },
   someone: { id: "history.someone", defaultMessage: "Another member" },
   open: { id: "history.open", defaultMessage: "In progress" },
@@ -44,21 +44,20 @@ const messages = defineMessages({
   hidePreview: { id: "history.hidePreview", defaultMessage: "Hide preview" },
   previewNote: {
     id: "history.previewNote",
-    defaultMessage: "The viewer shows this session's masks and shapes as they were at its end.",
+    defaultMessage: "Shows this session's final state.",
   },
-  answers: { id: "history.answers", defaultMessage: "Answers at the end of this session" },
+  answers: { id: "history.answers", defaultMessage: "Final answers" },
   restore: { id: "history.restore", defaultMessage: "Restore" },
   delete: { id: "history.delete", defaultMessage: "Delete this session" },
   deleteTitle: { id: "history.deleteTitle", defaultMessage: "Delete this session?" },
   deleteText: {
     id: "history.deleteText",
-    defaultMessage:
-      "Every annotation it changed, on every item, goes back to its state before the session: the ones it created are deleted, the ones it deleted come back, and its masks are deleted. The session stays in the history, marked deleted.",
+    defaultMessage: "Reverts every change this session made, on all items.",
   },
   keep: { id: "history.keep", defaultMessage: "Keep it" },
   superseded: {
     id: "history.superseded",
-    defaultMessage: "Changed again since: delete the later sessions first.",
+    defaultMessage: "Changed since: delete later sessions first.",
   },
 });
 /** A row's own small icon button. */

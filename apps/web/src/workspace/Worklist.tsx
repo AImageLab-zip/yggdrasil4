@@ -35,7 +35,7 @@ const messages = defineMessages({
   empty: { id: "workspace.worklist.empty", defaultMessage: "No patients yet." },
   emptyNext: {
     id: "workspace.worklist.emptyNext",
-    defaultMessage: "Uploaders add patients from the project's upload page.",
+    defaultMessage: "Add patients from Upload.",
   },
   noMatch: { id: "workspace.worklist.noMatch", defaultMessage: "No patient matches." },
   noImages: { id: "workspace.worklist.noImages", defaultMessage: "No images" },
@@ -81,8 +81,7 @@ const imagesMessage = defineMessage<{ count: number }>({
 });
 const unreadableMessage = defineMessage<{ count: number }>({
   id: "workspace.worklist.unreadable",
-  defaultMessage:
-    "{count, plural, one {# record could not be decrypted or verified and is not listed.} other {# records could not be decrypted or verified and are not listed.}}",
+  defaultMessage: "{count, plural, one {# record} other {# records}} hidden (unverified).",
 });
 
 const NO_CONTROLS: readonly FormFilterControl[] = [];

@@ -24,12 +24,11 @@ const messages = defineMessages({
   counting: { id: "processors.runAll.counting", defaultMessage: "Counting the items…" },
   nothing: {
     id: "processors.runAll.nothing",
-    defaultMessage: "No item of the project holds a series this processor reads.",
+    defaultMessage: "No matching series.",
   },
   again: {
     id: "processors.runAll.again",
-    defaultMessage:
-      "Items it already ran on get its results again, which replace its earlier proposals.",
+    defaultMessage: "Re-runs replace earlier proposals.",
   },
   missing: { id: "processors.runAll.missing", defaultMessage: "Fix the parameters first." },
   run: { id: "processors.runAll.submit", defaultMessage: "Run" },
@@ -59,13 +58,11 @@ const progressMessage = defineMessage<{ done: number; jobs: number }>({
 });
 const doneMessage = defineMessage<{ jobs: number }>({
   id: "processors.runAll.done",
-  defaultMessage:
-    "{jobs, plural, one {# job} other {# jobs}} queued. Follow them in the jobs list; the results appear once the processor finishes.",
+  defaultMessage: "{jobs, plural, one {# job} other {# jobs}} queued.",
 });
 const failedMessage = defineMessage<{ at: number; jobs: number; error: string }>({
   id: "processors.runAll.failed",
-  defaultMessage:
-    "Job {at} of {jobs} could not be queued: {error}. The jobs before it are queued; run again to queue them all.",
+  defaultMessage: "Job {at} of {jobs} failed: {error}. Run again to queue the rest.",
 });
 
 type State =

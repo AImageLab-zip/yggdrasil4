@@ -26,6 +26,7 @@ from ygg_api.exports import routes as export_routes
 from ygg_api.exports import workers as export_workers
 from ygg_api.hardening import HardeningMiddleware
 from ygg_api.instance import actions, activity, audit_export, legal, maintenance, metrics, usage
+from ygg_api.instance import feedback as instance_feedback
 from ygg_api.instance import health as instance_health
 from ygg_api.instance import notices as instance_notices
 from ygg_api.instance import requests as project_requests
@@ -147,6 +148,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         maintenance.router,
         activity.router,
         project_requests.admin_router,
+        instance_feedback.router,
+        instance_feedback.admin_router,
         instance_users.router,
         instance_notices.router,
         catalog.router,

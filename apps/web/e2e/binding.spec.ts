@@ -39,7 +39,7 @@ test("a series moved to another study through the database is not shown", async 
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveText(
-    "1 record could not be decrypted or verified and is not listed.",
+    "1 record hidden (unverified).",
   );
   for (const kind of ["patient", "study"]) {
     const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);

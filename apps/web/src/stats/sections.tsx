@@ -45,8 +45,7 @@ const messages = defineMessages({
   split: { id: "stats.split", defaultMessage: "Split for training" },
   splitNote: {
     id: "stats.splitNote",
-    defaultMessage:
-      "Whole patients go to one side, so no patient is in two splits, and each site is split in the same shares. The same seed gives the same split.",
+    defaultMessage: "Patients stay in one split; sites split evenly. Same seed, same split.",
   },
   train: { id: "stats.split.train", defaultMessage: "Training" },
   validation: { id: "stats.split.validation", defaultMessage: "Validation" },
@@ -61,8 +60,7 @@ const messages = defineMessages({
   hard: { id: "stats.hard", defaultMessage: "Hard examples" },
   hardNote: {
     id: "stats.hardNote",
-    defaultMessage:
-      "Items with two or more annotators, most disagreement first: for answers 1 minus the share of the most given answer, for areas and masks 1 minus Dice, for numbers the spread, for positions the mean distance; a video's masks frame by frame. Soft labels give the share of annotators per answer.",
+    defaultMessage: "Items with 2+ annotators, most disagreement first.",
   },
   readers: { id: "stats.hard.readers", defaultMessage: "Annotators" },
   disagreement: { id: "stats.disagreement", defaultMessage: "Disagreement" },

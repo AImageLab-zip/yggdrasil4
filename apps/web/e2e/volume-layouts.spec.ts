@@ -60,5 +60,5 @@ test("a NIfTI series offers no stack layout and opens in MPR", async ({ page }) 
     )
     .toEqual(["Three planes", "One plane", "Three planes and 3D", "3D"]);
   await expect(page.locator('[data-guide="stack-viewer"]')).toHaveCount(0);
-  await expect(page.getByText(/This viewer shows DICOM/)).toHaveCount(0);
+  await expect(page.getByText(/Unsupported format/)).toHaveCount(0);
 });

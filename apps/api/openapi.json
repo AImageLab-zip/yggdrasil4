@@ -6062,6 +6062,330 @@
         "title": "FailRequest",
         "type": "object"
       },
+      "FeedbackContext": {
+        "additionalProperties": false,
+        "description": "Where the feedback was sent from, as the app attached it.",
+        "properties": {
+          "browser": {
+            "default": "",
+            "description": "The browser's user agent.",
+            "maxLength": 200,
+            "title": "Browser",
+            "type": "string"
+          },
+          "commit": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Commit",
+            "type": "string"
+          },
+          "locale": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Locale",
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "description": "The page's path; the server drops any query string or fragment.",
+            "maxLength": 500,
+            "title": "Path",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a project's pages: its slug and title."
+          },
+          "route": {
+            "default": "",
+            "description": "The route pattern, for example `/p/$slug/data`.",
+            "maxLength": 200,
+            "title": "Route",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "The page's title.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackSender"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the server; whatever the app sends here is replaced."
+          },
+          "version": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Version",
+            "type": "string"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Viewport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "FeedbackContext",
+        "type": "object"
+      },
+      "FeedbackIn": {
+        "additionalProperties": false,
+        "description": "An idea, a problem or a question. Not encrypted: never include patient data.",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/FeedbackContext"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "FeedbackIn",
+        "type": "object"
+      },
+      "FeedbackKind": {
+        "enum": [
+          "idea",
+          "problem",
+          "question"
+        ],
+        "title": "FeedbackKind",
+        "type": "string"
+      },
+      "FeedbackOut": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/FeedbackContext"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "githubIssueUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Githubissueurl"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sender's account; null once it is deleted.",
+            "title": "Userid"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "kind",
+          "text",
+          "context",
+          "status",
+          "githubIssueUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "FeedbackOut",
+        "type": "object"
+      },
+      "FeedbackPage": {
+        "additionalProperties": false,
+        "description": "One page of the inbox, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open": {
+            "description": "Open feedback, whatever the filter (the console's badge).",
+            "title": "Open",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Feedback matching the filter, on every page.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "open"
+        ],
+        "title": "FeedbackPage",
+        "type": "object"
+      },
+      "FeedbackProject": {
+        "additionalProperties": false,
+        "description": "The project of the page it was sent from.",
+        "properties": {
+          "slug": {
+            "maxLength": 200,
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "title": "FeedbackProject",
+        "type": "object"
+      },
+      "FeedbackReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "FeedbackReceipt",
+        "type": "object"
+      },
+      "FeedbackSender": {
+        "additionalProperties": false,
+        "description": "The sender as their account was when they sent it (filled by the server).",
+        "properties": {
+          "email": {
+            "maxLength": 200,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ],
+        "title": "FeedbackSender",
+        "type": "object"
+      },
+      "FeedbackStatus": {
+        "enum": [
+          "open",
+          "closed"
+        ],
+        "title": "FeedbackStatus",
+        "type": "string"
+      },
+      "FeedbackUpdate": {
+        "additionalProperties": false,
+        "description": "Fields to change; absent ones stay.",
+        "properties": {
+          "githubIssueUrl": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^(https://\\S+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The GitHub issue opened from it; an empty string clears it.",
+            "title": "Githubissueurl"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "FeedbackUpdate",
+        "type": "object"
+      },
       "GrantedKey": {
         "additionalProperties": false,
         "properties": {
@@ -14766,6 +15090,29 @@
         "title": "UserStatusChange",
         "type": "object"
       },
+      "Viewport": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "Viewport",
+        "type": "object"
+      },
       "Visit": {
         "additionalProperties": false,
         "description": "What a visitor's client holds in place of the verified log (spec \u00a79): the server's word,\nsince the project is open.",
@@ -15342,6 +15689,155 @@
           }
         },
         "summary": "Export Chain",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/feedback": {
+      "get": {
+        "description": "Feedback, newest first.",
+        "operationId": "admin_list_feedback",
+        "parameters": [
+          {
+            "description": "Only feedback in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeedbackStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only feedback in this status.",
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Feedback",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/feedback/{feedback_id}": {
+      "patch": {
+        "description": "Close or reopen feedback, or keep the GitHub issue opened from it.",
+        "operationId": "admin_update_feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Feedback",
         "tags": [
           "admin"
         ]
@@ -18390,6 +18886,58 @@
         "summary": "Claim Bundled Export",
         "tags": [
           "processor"
+        ]
+      }
+    },
+    "/v1/feedback": {
+      "post": {
+        "description": "Send an idea, a problem or a question to the instance's superadmins.",
+        "operationId": "feedback_submit_feedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Submit Feedback",
+        "tags": [
+          "feedback"
         ]
       }
     },

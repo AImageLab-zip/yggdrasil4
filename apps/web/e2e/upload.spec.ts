@@ -131,7 +131,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await expect(
     page.locator('[data-guide="upload-rejected-reason"][data-reason="format"]'),
   ).toContainText("notes.txt");
-  await expect(patientCard(page, 0)).toContainText("Real patient ID from the files: MRN-1");
+  await expect(patientCard(page, 0)).toContainText("Real ID from files: MRN-1");
   await expect(patientCard(page, 0)).toContainText("CT · 3 files");
   await expect(patientCard(page, 0)).toContainText("Clinical photo · 1 file");
 
@@ -141,19 +141,19 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
     patientCard(page, i).getByRole("textbox", { name: "Pseudonym" });
   await expect(pseudonymOf(0)).toHaveValue("MODENA-0001");
   await expect(pseudonymOf(1)).toHaveValue("MODENA-0002");
-  await expect(patientCard(page, 0)).toContainText("Generated from the project's pattern.");
+  await expect(patientCard(page, 0)).toContainText("Generated. Editable.");
   await pseudonymOf(1).fill("");
   await expect(pseudonymOf(1)).toHaveValue("");
   await page.locator('[data-guide="upload-review"]').click();
   await expect(page.locator('[data-guide="upload-status"]')).toHaveText(
-    "Fix the marked fields before uploading.",
+    "Fix the marked fields first.",
   );
   await expect(patientCard(page, 1).getByText("Enter a pseudonym.")).toBeVisible();
 
   // The mapping file fills MRN-1's pseudonym; MRN-2's is typed; a forms-only patient is added.
   await choose(page, "upload-import-mapping", [mappingIn]);
   await expect(page.locator('[data-guide="upload-notice"]')).toHaveText(
-    "Mapping file read: 2 patients.",
+    "Mapping read: 2 patients.",
   );
   await expect(patientCard(page, 0).getByRole("textbox", { name: "Pseudonym" })).toHaveValue(
     "E2E-001",
@@ -214,7 +214,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveAttribute("data-phase", "running");
   await expect(status).toHaveAttribute("data-phase", "stopped", { timeout: 60_000 });
-  await expect(status).toHaveText("Some items failed. Resume to try them again.");
+  await expect(status).toHaveText("Some items failed. Resume to retry.");
   const series = page.locator('[data-guide="upload-progress-series"]');
   await expect(series.filter({ hasText: "Chest CT" })).toHaveAttribute("data-state", "failed");
   await expect(series.filter({ hasText: "CT-B" })).toHaveAttribute("data-state", "done");
@@ -226,7 +226,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await page.locator('[data-guide="upload-resume"]').click();
   await partThreeHeld;
   await page.locator('[data-guide="upload-cancel"]').click();
-  await expect(status).toHaveText("Upload stopped. Resume to continue where it stopped.");
+  await expect(status).toHaveText("Stopped. Resume to continue.");
   releaseHeld();
 
   // Resume again: only part 3 is sent; the rest was stored before.
@@ -419,9 +419,7 @@ test("a Lock during an upload ends its ingest workers; after unlocking the files
   releaseHeld();
 
   await unlockHere(page);
-  await expect(page.locator('[data-guide="upload-notice"]')).toContainText(
-    "Locking the keys stopped this upload",
-  );
+  await expect(page.locator('[data-guide="upload-notice"]')).toContainText("Stopped by key lock.");
   await expect(status).toHaveAttribute("data-phase", "stopped");
   const resume = page.locator('[data-guide="upload-resume"]');
   await expect(resume).toBeEnabled();

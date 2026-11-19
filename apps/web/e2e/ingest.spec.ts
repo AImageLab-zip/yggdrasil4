@@ -97,7 +97,7 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
     "14 files: 7 series of 2 patients.",
   );
   const first = card(page, 0);
-  await expect(first).toContainText("Real patient ID from the files: MRN-71");
+  await expect(first).toContainText("Real ID from files: MRN-71");
   for (const [label, sequence] of [
     ["AX T1", "T1"],
     ["AX T1C POST", "T1c"],
@@ -126,7 +126,7 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   const flair = reviewed.filter({ hasText: "T2 FLAIR" });
   await expect(flair).toHaveAttribute("data-state", "unconfirmed");
   await expect(flair.locator('[data-guide="upload-review-flags"]')).toContainText(
-    "The files say text is burned into the pixels.",
+    "Burned-in text reported.",
   );
   for (const series of await reviewed.filter({ hasNotText: "T2 FLAIR" }).all()) {
     await expect(series).toHaveAttribute("data-state", "done");
@@ -141,8 +141,8 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   // Not without the confirmation.
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveAttribute("data-phase", "review");
-  await expect(status).toContainText("Confirm or leave out every flagged series");
-  await expect(flair.getByText("Confirm, or leave this series out.")).toBeVisible();
+  await expect(status).toContainText("Confirm or exclude each flagged series.");
+  await expect(flair.getByText("Confirm or exclude.")).toBeVisible();
   await flair.locator('[data-guide="upload-review-confirm"]').click();
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
@@ -288,12 +288,10 @@ test("rejects with reasons, refuses DICOM-invalid pseudonyms, merges and splits,
   );
   const reason = (name: string) =>
     page.locator(`[data-guide="upload-rejected-reason"][data-reason="${name}"]`);
-  await expect(reason("format")).toContainText("not of a format this project accepts: notes.txt");
-  await expect(reason("not-part10")).toContainText("named as DICOM but not a DICOM Part 10 file");
+  await expect(reason("format")).toContainText("in an unaccepted format: notes.txt");
+  await expect(reason("not-part10")).toContainText("not valid DICOM");
   await expect(reason("not-part10")).toContainText("junk.dcm");
-  await expect(reason("modality")).toContainText(
-    "a Modality that no modality of this project takes: xray.dcm",
-  );
+  await expect(reason("modality")).toContainText("an unaccepted Modality: xray.dcm");
   await expect(reason("duplicate")).toContainText("copy.dcm");
   await expect(page.locator('[data-guide="upload-rejected-reason"]')).toHaveCount(4);
 
@@ -301,13 +299,13 @@ test("rejects with reasons, refuses DICOM-invalid pseudonyms, merges and splits,
   const patient = card(page, 0);
   const pseudonym = patient.getByRole("textbox", { name: "Pseudonym" });
   await pseudonym.fill("Doe^Jane");
-  await expect(patient).toContainText("DICOM files take a pseudonym of at most 64 characters");
+  await expect(patient).toContainText("Max 64 characters");
   const status = page.locator('[data-guide="upload-status"]');
   await page.locator('[data-guide="upload-review"]').click();
   await expect(status).toHaveAttribute("data-phase", "edit");
-  await expect(status).toContainText("Fix the marked fields before uploading.");
+  await expect(status).toContainText("Fix the marked fields first.");
   await pseudonym.fill("REG-001");
-  await expect(patient).not.toContainText("DICOM files take a pseudonym");
+  await expect(patient).not.toContainText("Max 64 characters");
 
   // Split the two-echo series by echo, and merge the two T1 halves.
   const row = (label: string) =>

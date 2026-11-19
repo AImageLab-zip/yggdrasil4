@@ -183,7 +183,7 @@ describe("members' check of the served descriptor (limit 11)", () => {
       </IntlProvider>,
     );
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "The descriptor the server shows is not the one an admin signed for this processor.",
+      "Descriptor not the one signed. Can't run; tell an admin.",
     );
   });
 });

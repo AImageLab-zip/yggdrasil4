@@ -55,8 +55,7 @@ const messages = defineMessages({
   none: { id: "processors.jobs.none", defaultMessage: "No jobs yet." },
   noneNext: {
     id: "processors.jobs.noneNext",
-    defaultMessage:
-      "Run a processor on an item from the workspace; processors that run on upload start once data is uploaded.",
+    defaultMessage: "Run one from the workspace, or upload data.",
   },
   loading: { id: "processors.jobs.loading", defaultMessage: "Loading the jobs…" },
   details: { id: "processors.jobs.details", defaultMessage: "Details" },
@@ -67,7 +66,7 @@ const messages = defineMessages({
   failure: { id: "processors.jobs.failure", defaultMessage: "Failure" },
   unreadable: {
     id: "processors.jobs.unreadable",
-    defaultMessage: "This line cannot be decrypted.",
+    defaultMessage: "Cannot decrypt.",
   },
   decrypting: { id: "processors.jobs.decrypting", defaultMessage: "Decrypting the log…" },
   unknownProcessor: { id: "processors.jobs.unknownProcessor", defaultMessage: "Unknown processor" },
@@ -81,10 +80,10 @@ const messages = defineMessages({
   filterFrom: { id: "processors.jobs.filterFrom", defaultMessage: "Created from" },
   filterTo: { id: "processors.jobs.filterTo", defaultMessage: "Created until" },
   clearFilters: { id: "processors.jobs.clearFilters", defaultMessage: "Clear the filters" },
-  noneMatch: { id: "processors.jobs.noneMatch", defaultMessage: "No job matches the filters." },
+  noneMatch: { id: "processors.jobs.noneMatch", defaultMessage: "No matches" },
   noneMatchNext: {
     id: "processors.jobs.noneMatchNext",
-    defaultMessage: "Change or clear the filters to see other jobs.",
+    defaultMessage: "Clear filters to see more.",
   },
   older: { id: "processors.jobs.older", defaultMessage: "Show older jobs" },
 });
@@ -96,7 +95,7 @@ const processorChoiceMessage = defineMessage<{ name: string; entry: string; stat
 const unknownTargetMessage = defineMessage<{ kind: string }>({
   id: "processors.jobs.unknownTarget",
   defaultMessage:
-    "{kind, select, patient {A patient} study {A study} other {A series}} not in your worklist",
+    "{kind, select, patient {Patient} study {Study} other {Series}} not in your worklist",
 });
 const studyOrdinalMessage = defineMessage<{ ordinal: number }>({
   id: "processors.jobs.studyOrdinal",
@@ -109,20 +108,18 @@ const moreTargetsMessage = defineMessage<{ count: number }>({
 
 const parametersUnbound = defineMessage({
   id: "processors.jobs.parametersUnbound",
-  defaultMessage:
-    "These parameters predate YGG1 1.2 and are not bound to this job: the server could have taken them from another job.",
+  defaultMessage: "Legacy parameters, not bound to this job.",
 });
 
 const statementUnverified = defineMessage<{ reason: string }>({
   id: "processors.jobs.statementUnverified",
-  defaultMessage:
-    "No member's signed request matches this job ({reason}): its targets and parameters may not be what its creator asked for.",
+  defaultMessage: "No signed request matches ({reason}): targets may differ.",
 });
 
 const parametersMismatch = defineMessage<{ count: number }>({
   id: "processors.jobs.parametersMismatch",
   defaultMessage:
-    "{count, plural, one {# result states} other {# results state}} other parameters than this job's: they cannot be traced to it.",
+    "{count, plural, one {# result has} other {# results have}} different parameters: untraceable.",
 });
 
 const statusMessages = defineMessages({

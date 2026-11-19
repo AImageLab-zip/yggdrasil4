@@ -29,24 +29,22 @@ const messages = defineMessages({
   request: { id: "signIn.request", defaultMessage: "Request a project" },
   requestText: {
     id: "signIn.requestText",
-    defaultMessage: "Host your study on this installation. Tell its operators what you need.",
+    defaultMessage: "Host your study here.",
   },
   signUp: { id: "signIn.signUp", defaultMessage: "Try the demo" },
   signUpText: {
     id: "signIn.signUpText",
-    defaultMessage:
-      "Open the demo projects with just your email. What you annotate there is not kept.",
+    defaultMessage: "Try the demo with your email. Nothing is kept.",
   },
   invited: {
     id: "signIn.invited",
-    defaultMessage: "Invited to a project? Sign in with the address the invitation went to.",
+    defaultMessage: "Invited? Use the invited address.",
   },
 });
 
 const codeSentMessage = defineMessage<{ email: string }>({
   id: "signIn.codeSent",
-  defaultMessage:
-    "If {email} has an account, an 8-digit code is on its way. It is valid for 10 minutes.",
+  defaultMessage: "If {email} has an account, a code is on its way (valid 10 min).",
 });
 
 const CODE_LENGTH = 8;

@@ -8,7 +8,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { Button, buttonClasses, DropZone, ProgressBar, Select, SelectItem } from "@yggdrasil/ui";
+import {
+  Button,
+  buttonClasses,
+  cn,
+  DropZone,
+  ProgressBar,
+  Select,
+  SelectItem,
+} from "@yggdrasil/ui";
 import { isAbort } from "@yggdrasil/upload/retry";
 import { Download, FilePlus2, FolderOpen, ListChecks, PanelsTopLeft, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -93,29 +101,25 @@ const messages = defineMessages({
   loading: { id: "upload.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "upload.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
+    defaultMessage: "Project not found or no access.",
   },
   notAllowed: {
     id: "upload.notAllowed",
-    defaultMessage:
-      "You cannot upload to this project: it needs an active project and upload rights.",
+    defaultMessage: "Upload not allowed.",
   },
   intro: {
     id: "upload.intro",
-    defaultMessage:
-      "Files are de-identified and encrypted on this device. Real patient IDs never leave it.",
+    defaultMessage: "De-identified and encrypted on this device.",
   },
   site: { id: "upload.site", defaultMessage: "Site" },
-  pickSite: { id: "upload.pickSite", defaultMessage: "Choose the site this data comes from." },
+  pickSite: { id: "upload.pickSite", defaultMessage: "Choose the source site." },
   noSites: {
     id: "upload.noSites",
-    defaultMessage:
-      "The project has no site yet, and every upload names the site its data comes from. Ask a project admin to add one.",
+    defaultMessage: "No sites yet. Ask an admin to add one.",
   },
   noSitesAdmin: {
     id: "upload.noSitesAdmin",
-    defaultMessage:
-      "The project has no site yet, and every upload names the site its data comes from. Add one in the setup's Basics step; it applies at once, with no new manifest version.",
+    defaultMessage: "No sites yet. Add one in Settings › Basics.",
   },
   addSite: { id: "upload.addSite", defaultMessage: "Add a site in Basics" },
   files: { id: "upload.files", defaultMessage: "Files" },
@@ -127,8 +131,7 @@ const messages = defineMessages({
   scanning: { id: "upload.scanning", defaultMessage: "Reading the files…" },
   kept: {
     id: "upload.kept",
-    defaultMessage:
-      "An upload to this project stopped before it was complete. Choose the same files again to continue it: only what is missing is uploaded.",
+    defaultMessage: "An upload is incomplete. Select the same files to resume.",
   },
   discard: { id: "upload.discard", defaultMessage: "Discard this upload" },
   formatsHelp: {
@@ -139,113 +142,102 @@ const messages = defineMessages({
   layoutTitle: { id: "upload.layout.title", defaultMessage: "How to arrange a folder" },
   layoutDicom: {
     id: "upload.layout.dicom",
-    defaultMessage:
-      "DICOM: any layout. Patients, studies and series come from the files' own tags; pick the folder as the scanner or PACS wrote it.",
+    defaultMessage: "DICOM: any layout; tags define patients, studies and series.",
   },
   layoutOther: {
     id: "upload.layout.other",
     defaultMessage:
-      "Other formats (NIfTI, NRRD, photos, videos…): one folder per patient, named with the patient's ID, the files directly inside. Each file is one series; a word of its name picks the sequence (P001_t1ce.nii.gz is T1c).",
+      "Other formats: one folder per patient ID, files inside. Each file is a series; a word in its name picks the sequence (P001_t1ce.nii.gz → T1c).",
   },
   layoutVisits: {
     id: "upload.layout.visits",
-    defaultMessage:
-      "Several visits: one folder per visit, each holding the same patient folders (baseline/P001, follow-up/P001).",
+    defaultMessage: "Visits: one folder per visit (baseline/P001).",
   },
   layoutCheck: {
     id: "upload.layout.check",
-    defaultMessage:
-      "Nothing is sent before you press Upload: check each patient below and fix what the page guessed.",
+    defaultMessage: "Nothing is sent until Upload. Check each patient.",
   },
   layoutLink: { id: "upload.layout.link", defaultMessage: "Preparing data for upload" },
   newTab: { id: "upload.newTab", defaultMessage: "(opens in a new tab)" },
   renumbered: {
     id: "upload.renumbered",
-    defaultMessage:
-      "Another upload took some of the generated pseudonyms meanwhile. They have the next numbers now: check them, then upload again.",
+    defaultMessage: "Some pseudonyms were taken and renumbered. Check, then upload again.",
   },
   noIngest: {
     id: "upload.noIngest",
-    defaultMessage:
-      "This version of the app cannot read files of this project's modalities. You can still add patients with their clinical forms.",
+    defaultMessage: "Can't read this project's file types. Forms only.",
   },
   patients: { id: "upload.patients", defaultMessage: "Patients" },
   importMapping: { id: "upload.importMapping", defaultMessage: "Import mapping file" },
   downloadMapping: { id: "upload.downloadMapping", defaultMessage: "Download mapping file" },
   mappingFormulas: {
     id: "upload.mappingFormulas",
-    defaultMessage:
-      "Some IDs start with =, +, -, @ or a tab, which spreadsheets run as formulas. The mapping file puts an apostrophe before them so spreadsheets show them as text; importing the file removes it.",
+    defaultMessage: "Formula-like IDs are prefixed with an apostrophe.",
   },
   mappingDownloadNote: {
     id: "upload.mappingDownloadNote",
-    defaultMessage:
-      "This browser saves the file as a download and may keep it in its download history.",
+    defaultMessage: "Appears in your download history.",
   },
   mappingHelp: {
     id: "upload.mappingHelp",
-    defaultMessage:
-      "The mapping file (CSV: real_id, pseudonym) stays with the site. Import it to reuse pseudonyms; it is never uploaded.",
+    defaultMessage: "CSV: real_id, pseudonym. Never uploaded.",
   },
-  addPatient: { id: "upload.addPatient", defaultMessage: "Add a patient without files" },
+  addPatient: { id: "upload.addPatient", defaultMessage: "Add patient (no files)" },
   noPatients: {
     id: "upload.noPatients",
-    defaultMessage: "Add files, or a patient without files, to start.",
+    defaultMessage: "Add files or a patient.",
   },
   review: { id: "upload.review", defaultMessage: "Review" },
   reviewTitle: { id: "upload.reviewTitle", defaultMessage: "Review de-identification" },
   reviewIntro: {
     id: "upload.reviewIntro",
     defaultMessage:
-      "This is what de-identification removes from each file before encryption. It cannot see the pixels: check every flagged series yourself.",
+      "What de-identification removes. Pixels are not checked: review flagged series.",
   },
   backToEdit: { id: "upload.backToEdit", defaultMessage: "Back" },
   upload: { id: "upload.upload", defaultMessage: "Upload" },
   fixProblems: {
     id: "upload.fixProblems",
-    defaultMessage: "Fix the marked fields before uploading.",
+    defaultMessage: "Fix the marked fields first.",
   },
   reviewRunning: {
     id: "upload.reviewRunning",
-    defaultMessage: "Wait until every series is reviewed.",
+    defaultMessage: "Wait for the review to finish.",
   },
   reviewProblems: {
     id: "upload.reviewProblems",
-    defaultMessage:
-      "Confirm or leave out every flagged series, and leave out series that cannot be de-identified.",
+    defaultMessage: "Confirm or exclude each flagged series.",
   },
   noSecret: {
     id: "upload.noSecret",
-    defaultMessage:
-      "The project has no de-identification key yet. A project admin creates it by uploading first.",
+    defaultMessage: "No de-identification key yet. An admin must upload first.",
   },
   interrupted: {
     id: "upload.interrupted",
-    defaultMessage:
-      "Locking the keys stopped this upload and dropped its de-identified data. The files are read again from your device.",
+    defaultMessage: "Stopped by key lock. Files will be read again.",
   },
   cancel: { id: "upload.cancel", defaultMessage: "Cancel" },
   resume: { id: "upload.resume", defaultMessage: "Resume" },
   cancelled: {
     id: "upload.cancelled",
-    defaultMessage: "Upload stopped. Resume to continue where it stopped.",
+    defaultMessage: "Stopped. Resume to continue.",
   },
   failedSome: {
     id: "upload.failedSome",
-    defaultMessage: "Some items failed. Resume to try them again.",
+    defaultMessage: "Some items failed. Resume to retry.",
   },
   done: { id: "upload.done", defaultMessage: "Upload complete." },
   workspace: { id: "upload.workspace", defaultMessage: "Open the workspace" },
   more: { id: "upload.more", defaultMessage: "Upload more" },
   leave: {
     id: "upload.leave",
-    defaultMessage: "An upload is running. Leaving stops it.",
+    defaultMessage: "Upload in progress. Leaving stops it.",
   },
 });
 
 const jobsStarted = defineMessage<{ name: string; count: number }>({
   id: "upload.jobs.started",
-  defaultMessage: "{name}: {count, plural, one {# job} other {# jobs}} started on the new data.",
+  defaultMessage: "{name}: {count, plural, one {# job} other {# jobs}} started.",
 });
 const jobsFailed = defineMessage<{ name: string; error: string }>({
   id: "upload.jobs.failed",
@@ -253,16 +245,15 @@ const jobsFailed = defineMessage<{ name: string; error: string }>({
 });
 const jobsWaiting = defineMessage<{ name: string; inputs: string }>({
   id: "upload.jobs.waiting",
-  defaultMessage: "{name}: waiting for {inputs}. It starts by itself once they are there.",
+  defaultMessage: "{name}: waiting for {inputs}.",
 });
 const jobsNotAllowed = defineMessage<{ name: string }>({
   id: "upload.jobs.notAllowed",
-  defaultMessage:
-    "{name} runs on new data, but your role does not run processors: ask an admin to run it.",
+  defaultMessage: "{name} needs an admin to run it.",
 });
 const jobsUnlisted = defineMessage<{ error: string }>({
   id: "upload.jobs.unlisted",
-  defaultMessage: "Processors that run on upload were not started. {error}",
+  defaultMessage: "Upload processors not started. {error}",
 });
 
 const scanProgressMessage = defineMessage<{ done: number; total: number }>({
@@ -316,22 +307,20 @@ const rejectMessages = {
   format: defineMessage<{ count: number; names: string }>({
     id: "upload.unrecognized",
     defaultMessage:
-      "{count, plural, one {# file is} other {# files are}} not of a format this project accepts: {names}",
+      "{count, plural, one {# file} other {# files}} in an unaccepted format: {names}",
   }),
   "not-part10": defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedPart10",
-    defaultMessage:
-      "{count, plural, one {# file is} other {# files are}} named as DICOM but not a DICOM Part 10 file, nor a data set that starts with a DICOM element: {names}",
+    defaultMessage: "{count, plural, one {# file is} other {# files are}} not valid DICOM: {names}",
   }),
   modality: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedModality",
     defaultMessage:
-      "{count, plural, one {# DICOM file has} other {# DICOM files have}} a Modality that no modality of this project takes: {names}",
+      "{count, plural, one {# DICOM file has} other {# DICOM files have}} an unaccepted Modality: {names}",
   }),
   "too-large": defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedTooLarge",
-    defaultMessage:
-      "{count, plural, one {# file is} other {# files are}} larger than 2 GiB, the most this app de-identifies: {names}",
+    defaultMessage: "{count, plural, one {# file} other {# files}} over 2 GiB: {names}",
   }),
   unreadable: defineMessage<{ count: number; names: string }>({
     id: "upload.rejected",
@@ -340,47 +329,47 @@ const rejectMessages = {
   duplicate: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedDuplicate",
     defaultMessage:
-      "{count, plural, one {# file repeats} other {# files repeat}} a DICOM instance found in another file: {names}",
+      "{count, plural, one {# duplicate DICOM instance} other {# duplicate DICOM instances}}: {names}",
   }),
   partner: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedPartner",
     defaultMessage:
-      "{count, plural, one {# file lacks} other {# files lack}} its other half: an NRRD header and its data files, or a NIfTI .hdr and its .img, must be in the same folder: {names}",
+      "{count, plural, one {# file lacks} other {# files lack}} its pair (NRRD header/data, .hdr/.img): {names}",
   }),
   bzip2: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedBzip2",
     defaultMessage:
-      "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2 compression, which this app cannot read. Save the volume with raw or gzip encoding: {names}",
+      "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2. Use raw or gzip: {names}",
   }),
   avi: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedAvi",
     defaultMessage:
-      "{count, plural, one {# file is an AVI video} other {# files are AVI videos}}, which this app does not take. Convert to MP4 or WebM first (for example with FFmpeg), then upload: {names}",
+      "{count, plural, one {# AVI file} other {# AVI files}} not supported. Convert to MP4 or WebM: {names}",
   }),
   slide: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedSlide",
     defaultMessage:
-      "{count, plural, one {# slide is} other {# slides are}} of a form this app does not read (NDPI, MIRAX, TIFF tiles in JPEG 2000, DICOM slides of several focal planes or optical paths, or in a transfer syntax other than JPEG, JPEG 2000, HTJ2K or uncompressed). Convert to a pyramidal TIFF or OME-TIFF with JPEG tiles first (for example with vips or bfconvert), then upload: {names}",
+      "{count, plural, one {# slide} other {# slides}} in an unsupported form. Convert to pyramidal TIFF/OME-TIFF with JPEG tiles: {names}",
   }),
   slideLabel: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedSlideLabel",
     defaultMessage:
-      "{count, plural, one {# DICOM file is} other {# DICOM files are}} a slide's label, overview or thumbnail picture, left out: the label and the overview show the glass slide's label. The slide's levels are uploaded: {names}",
+      "{count, plural, one {# label/overview image} other {# label/overview images}} left out (may show identifiers): {names}",
   }),
   mesh: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedMesh",
     defaultMessage:
-      "{count, plural, one {# mesh file is} other {# mesh files are}} not a surface mesh this app reads: a point cloud without faces, a damaged file, or a form of STL, PLY or OBJ it does not know. Export it again as a binary STL or PLY with faces, then upload: {names}",
+      "{count, plural, one {# mesh} other {# meshes}} unreadable. Export as binary STL or PLY with faces: {names}",
   }),
   signal: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedSignal",
     defaultMessage:
-      "{count, plural, one {# recording is} other {# recordings are}} in a form this app does not read: discontinuous EDF+ (EDF+D), multi-segment WFDB records, WFDB formats other than 16, 61, 80, 160, 212, 24 and 32, or compressed DICOM waveforms. Convert to continuous EDF or WFDB format 16 first, then upload: {names}",
+      "{count, plural, one {# recording} other {# recordings}} in an unsupported form. Convert to continuous EDF or WFDB 16: {names}",
   }),
   wfdb: defineMessage<{ count: number; names: string }>({
     id: "upload.rejectedWfdb",
     defaultMessage:
-      "{count, plural, one {# WFDB file is} other {# WFDB files are}} missing its partner: a header (.hea) whose signal files are not in its folder, or a signal file (.dat) no header names. Choose the record's header and signal files together: {names}",
+      "{count, plural, one {# WFDB file lacks} other {# WFDB files lack}} its header or signal. Select them together: {names}",
   }),
 } satisfies Record<RejectReason, unknown>;
 
@@ -426,11 +415,11 @@ function rejections(intl: IntlShape, scan: HostScan): Rejection[] {
 }
 const mappingErrorMessage = defineMessage<{ line: number }>({
   id: "upload.mappingError",
-  defaultMessage: "The mapping file is not valid (line {line}). Expected CSV: real_id, pseudonym.",
+  defaultMessage: "Invalid mapping (line {line}). Expected CSV: real_id, pseudonym.",
 });
 const mappingLoadedMessage = defineMessage<{ count: number }>({
   id: "upload.mappingLoaded",
-  defaultMessage: "Mapping file read: {count, plural, one {# patient} other {# patients}}.",
+  defaultMessage: "Mapping read: {count, plural, one {# patient} other {# patients}}.",
 });
 
 type Phase = "edit" | "review" | "running" | "stopped" | "done";
@@ -514,11 +503,13 @@ function ProjectUpload({ project }: { project: Project }) {
 
   const header = (
     <>
-      <header className="flex flex-col gap-1">
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
         </h1>
-        <p className="text-sm text-fg-muted">{project.title}</p>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.intro} />
+        </p>
       </header>
     </>
   );
@@ -575,12 +566,15 @@ function ProjectUpload({ project }: { project: Project }) {
     );
   }
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4" data-guide="upload">
+    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-3" data-guide="upload">
       {header}
       {body}
     </div>
   );
 }
+
+/** A bounded panel of the upload page. */
+const PANEL = "flex min-h-0 min-w-0 flex-col rounded-panel border border-line bg-surface p-4";
 
 interface UploaderProps {
   readonly project: Project;
@@ -1025,367 +1019,378 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
   const needsFiles = phase === "stopped" && files.length === 0 && patients.some(hasSeries);
 
   return (
-    <div className="flex flex-col gap-6">
-      <p className="text-sm">
-        <FormattedMessage {...messages.intro} />
-      </p>
-
-      <section className="flex flex-col gap-2" aria-labelledby="upload-site">
-        <h2 id="upload-site" className="text-lg font-semibold">
-          <FormattedMessage {...messages.site} />
-        </h2>
-        {fixedSite ? (
-          <p className="text-sm" data-guide="upload-site">
-            {sites.find((site) => site.id === fixedSite)?.name ?? fixedSite}
-          </p>
-        ) : (
-          <Select
-            label={intl.formatMessage(messages.site)}
-            placeholder={intl.formatMessage(messages.pickSite)}
-            selectedKey={siteId ?? null}
-            onSelectionChange={(key) => setSiteId(typeof key === "string" ? key : undefined)}
-            isDisabled={!editing}
-            isRequired
-            isInvalid={showProblems && !siteId}
-            errorMessage={intl.formatMessage(messages.pickSite)}
-            data-guide="upload-site"
-          >
-            {sites.map((site) => (
-              <SelectItem key={site.id} id={site.id}>
-                {site.name}
-              </SelectItem>
-            ))}
-          </Select>
-        )}
-      </section>
-
-      {editing && <UploadProcessors project={project} manifest={manifest} />}
-
-      {(editing || needsFiles) && (
-        <section className="flex flex-col gap-2" aria-labelledby="upload-files">
-          <h2 id="upload-files" className="text-lg font-semibold">
-            <FormattedMessage {...messages.files} />
+    <div className="grid min-h-0 flex-1 gap-4 max-lg:overflow-y-auto lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
+      <aside className={cn(PANEL, "gap-5 overflow-y-auto")} data-guide="upload-sources">
+        <section className="flex flex-col gap-2" aria-labelledby="upload-site">
+          <h2 id="upload-site" className="text-sm font-semibold">
+            <FormattedMessage {...messages.site} />
           </h2>
-          {host.acceptsFiles ? (
-            <DropZone
-              aria-label={intl.formatMessage(messages.dropLabel)}
-              onFiles={(dropped) => void addFiles(dropped)}
-              data-guide="upload-drop"
-            >
-              <p>
-                <FormattedMessage {...messages.drop} />
-              </p>
-              <div className="flex flex-wrap justify-center gap-2">
-                <FileTrigger allowsMultiple onSelect={(list) => void addFiles(picked(list))}>
-                  <Button data-guide="upload-choose-files">
-                    <FilePlus2 aria-hidden />
-                    <FormattedMessage {...messages.chooseFiles} />
-                  </Button>
-                </FileTrigger>
-                <FileTrigger acceptDirectory onSelect={(list) => void addFiles(picked(list))}>
-                  <Button data-guide="upload-choose-folder">
-                    <FolderOpen aria-hidden />
-                    <FormattedMessage {...messages.chooseFolder} />
-                  </Button>
-                </FileTrigger>
-              </div>
-            </DropZone>
+          {fixedSite ? (
+            <p className="text-sm" data-guide="upload-site">
+              {sites.find((site) => site.id === fixedSite)?.name ?? fixedSite}
+            </p>
           ) : (
-            <p className="text-sm text-fg-muted" data-guide="upload-no-ingest">
-              <FormattedMessage {...messages.noIngest} />
-            </p>
-          )}
-          {host.acceptsFiles && (
-            <details className="text-sm" data-guide="upload-layout">
-              <summary className="w-fit cursor-pointer rounded-control font-medium outline-none focus-visible:focus-ring">
-                <FormattedMessage {...messages.layoutTitle} />
-              </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-fg-muted">
-                <li>
-                  <FormattedMessage {...messages.layoutDicom} />
-                </li>
-                <li>
-                  <FormattedMessage {...messages.layoutOther} />
-                </li>
-                {(structure?.timepoints?.length ?? 0) > 1 && (
-                  <li>
-                    <FormattedMessage {...messages.layoutVisits} />
-                  </li>
-                )}
-                <li>
-                  <FormattedMessage {...messages.layoutCheck} />
-                </li>
-              </ul>
-              {layoutUrl && (
-                <a
-                  href={layoutUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-2 inline-block rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
-                >
-                  <FormattedMessage {...messages.layoutLink} />
-                  <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
-                </a>
-              )}
-            </details>
-          )}
-          {host.acceptsFiles && formatsUrl && (
-            <p className="text-sm text-fg-muted" data-guide="upload-formats">
-              <FormattedMessage {...messages.formatsHelp} />{" "}
-              <a
-                href={formatsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
-              >
-                <FormattedMessage {...messages.formatsLink} />
-                <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
-              </a>
-            </p>
-          )}
-          {scanning && (
-            <ProgressBar
-              label={intl.formatMessage(messages.scanning)}
-              isIndeterminate={!scanProgress}
-              value={scanProgress?.done ?? 0}
-              maxValue={Math.max(1, scanProgress?.total ?? 1)}
-              valueLabel={scanProgress && intl.formatMessage(scanProgressMessage, scanProgress)}
-              showValue
-              data-guide="upload-scan-progress"
-            />
-          )}
-          {scan && !scanning && (
-            <div className="flex flex-col gap-1 text-sm" data-guide="upload-scan">
-              <p role="status">
-                {intl.formatMessage(summaryMessage, {
-                  files: fileCount,
-                  series: seriesCount,
-                  patients: patients.filter(hasSeries).length,
-                })}
-              </p>
-              {rejected.length > 0 && (
-                <ul className="flex flex-col gap-1 text-warn-fg" data-guide="upload-rejected">
-                  {rejected.map((rejection) => (
-                    <li
-                      key={
-                        rejection.reason === "plugin"
-                          ? `plugin:${rejection.text}`
-                          : rejection.reason
-                      }
-                      data-guide="upload-rejected-reason"
-                      data-reason={rejection.reason}
-                    >
-                      {rejection.reason === "plugin"
-                        ? intl.formatMessage(pluginRejectMessage, {
-                            count: rejection.files.length,
-                            reason: rejection.text,
-                            names: names(rejection.files),
-                          })
-                        : intl.formatMessage(rejectMessages[rejection.reason], {
-                            count: rejection.files.length,
-                            names: names(rejection.files),
-                          })}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <Button variant="ghost" className="self-start" onPress={clearFiles}>
-                <FormattedMessage {...messages.clearFiles} />
-              </Button>
-            </div>
+            <Select
+              label={intl.formatMessage(messages.site)}
+              placeholder={intl.formatMessage(messages.pickSite)}
+              selectedKey={siteId ?? null}
+              onSelectionChange={(key) => setSiteId(typeof key === "string" ? key : undefined)}
+              isDisabled={!editing}
+              isRequired
+              isInvalid={showProblems && !siteId}
+              errorMessage={intl.formatMessage(messages.pickSite)}
+              data-guide="upload-site"
+            >
+              {sites.map((site) => (
+                <SelectItem key={site.id} id={site.id}>
+                  {site.name}
+                </SelectItem>
+              ))}
+            </Select>
           )}
         </section>
-      )}
 
-      <section className="flex flex-col gap-3" aria-labelledby="upload-patients">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="upload-patients" className="me-auto text-lg font-semibold">
-            <FormattedMessage {...messages.patients} />
-          </h2>
-          {editing && (
-            <FileTrigger acceptedFileTypes={["text/csv", ".csv"]} onSelect={importMapping}>
-              <Button data-guide="upload-import-mapping">
-                <FormattedMessage {...messages.importMapping} />
-              </Button>
-            </FileTrigger>
-          )}
-          <Button
-            onPress={() =>
-              void downloadMapping(mergeMapping(mapping, patients), `${project.slug}-mapping.csv`)
-            }
-            isDisabled={mergeMapping(mapping, patients).size === 0}
-            data-guide="upload-download-mapping"
-          >
-            <Download aria-hidden />
-            <FormattedMessage {...messages.downloadMapping} />
-          </Button>
-        </div>
-        <p className="text-xs text-fg-muted">
-          <FormattedMessage {...messages.mappingHelp} />
-          {!savesThroughDialog() && (
-            <>
-              {" "}
-              <FormattedMessage {...messages.mappingDownloadNote} />
-            </>
-          )}
-        </p>
-        {[...mergeMapping(mapping, patients)].some((row) => row.some(formulaLike)) && (
-          <p className="rounded-control border border-warn/40 bg-warn/10 p-2 text-sm">
-            <FormattedMessage {...messages.mappingFormulas} />
-          </p>
-        )}
-        {notice && (
-          <p
-            role={notice.alert ? "alert" : "status"}
-            className={notice.alert ? "text-sm text-error-fg" : "text-sm"}
-            data-guide="upload-notice"
-          >
-            {notice.text}
-          </p>
-        )}
-        {editing ? (
-          <>
-            {patients.length === 0 &&
-              (guiding ? (
-                <ExamplePatient index={index} entries={entries} structure={structure} form={form} />
-              ) : (
-                <p className="text-sm text-fg-muted">
-                  <FormattedMessage {...messages.noPatients} />
+        {editing && <UploadProcessors project={project} manifest={manifest} />}
+
+        {(editing || needsFiles) && (
+          <section className="flex flex-col gap-2" aria-labelledby="upload-files">
+            <h2 id="upload-files" className="text-sm font-semibold">
+              <FormattedMessage {...messages.files} />
+            </h2>
+            {host.acceptsFiles ? (
+              <DropZone
+                aria-label={intl.formatMessage(messages.dropLabel)}
+                onFiles={(dropped) => void addFiles(dropped)}
+                data-guide="upload-drop"
+              >
+                <p>
+                  <FormattedMessage {...messages.drop} />
                 </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <FileTrigger allowsMultiple onSelect={(list) => void addFiles(picked(list))}>
+                    <Button data-guide="upload-choose-files">
+                      <FilePlus2 aria-hidden />
+                      <FormattedMessage {...messages.chooseFiles} />
+                    </Button>
+                  </FileTrigger>
+                  <FileTrigger acceptDirectory onSelect={(list) => void addFiles(picked(list))}>
+                    <Button data-guide="upload-choose-folder">
+                      <FolderOpen aria-hidden />
+                      <FormattedMessage {...messages.chooseFolder} />
+                    </Button>
+                  </FileTrigger>
+                </div>
+              </DropZone>
+            ) : (
+              <p className="text-sm text-fg-muted" data-guide="upload-no-ingest">
+                <FormattedMessage {...messages.noIngest} />
+              </p>
+            )}
+            {host.acceptsFiles && (
+              <details className="text-sm" data-guide="upload-layout">
+                <summary className="w-fit cursor-pointer rounded-control font-medium outline-none focus-visible:focus-ring">
+                  <FormattedMessage {...messages.layoutTitle} />
+                </summary>
+                <ul className="mt-2 flex list-disc flex-col gap-1 ps-5 text-fg-muted">
+                  <li>
+                    <FormattedMessage {...messages.layoutDicom} />
+                  </li>
+                  <li>
+                    <FormattedMessage {...messages.layoutOther} />
+                  </li>
+                  {(structure?.timepoints?.length ?? 0) > 1 && (
+                    <li>
+                      <FormattedMessage {...messages.layoutVisits} />
+                    </li>
+                  )}
+                  <li>
+                    <FormattedMessage {...messages.layoutCheck} />
+                  </li>
+                </ul>
+                {layoutUrl && (
+                  <a
+                    href={layoutUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-2 inline-block rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                  >
+                    <FormattedMessage {...messages.layoutLink} />
+                    <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
+                  </a>
+                )}
+              </details>
+            )}
+            {host.acceptsFiles && formatsUrl && (
+              <p className="text-sm text-fg-muted" data-guide="upload-formats">
+                <FormattedMessage {...messages.formatsHelp} />{" "}
+                <a
+                  href={formatsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                >
+                  <FormattedMessage {...messages.formatsLink} />
+                  <span className="sr-only"> {intl.formatMessage(messages.newTab)}</span>
+                </a>
+              </p>
+            )}
+            {scanning && (
+              <ProgressBar
+                label={intl.formatMessage(messages.scanning)}
+                isIndeterminate={!scanProgress}
+                value={scanProgress?.done ?? 0}
+                maxValue={Math.max(1, scanProgress?.total ?? 1)}
+                valueLabel={scanProgress && intl.formatMessage(scanProgressMessage, scanProgress)}
+                showValue
+                data-guide="upload-scan-progress"
+              />
+            )}
+            {scan && !scanning && (
+              <div className="flex flex-col gap-1 text-sm" data-guide="upload-scan">
+                <p role="status">
+                  {intl.formatMessage(summaryMessage, {
+                    files: fileCount,
+                    series: seriesCount,
+                    patients: patients.filter(hasSeries).length,
+                  })}
+                </p>
+                {rejected.length > 0 && (
+                  <ul className="flex flex-col gap-1 text-warn-fg" data-guide="upload-rejected">
+                    {rejected.map((rejection) => (
+                      <li
+                        key={
+                          rejection.reason === "plugin"
+                            ? `plugin:${rejection.text}`
+                            : rejection.reason
+                        }
+                        data-guide="upload-rejected-reason"
+                        data-reason={rejection.reason}
+                      >
+                        {rejection.reason === "plugin"
+                          ? intl.formatMessage(pluginRejectMessage, {
+                              count: rejection.files.length,
+                              reason: rejection.text,
+                              names: names(rejection.files),
+                            })
+                          : intl.formatMessage(rejectMessages[rejection.reason], {
+                              count: rejection.files.length,
+                              names: names(rejection.files),
+                            })}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button variant="ghost" className="self-start" onPress={clearFiles}>
+                  <FormattedMessage {...messages.clearFiles} />
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+      </aside>
+
+      <div className={cn(PANEL, "p-0")}>
+        <section
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
+          aria-labelledby="upload-patients"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="upload-patients" className="me-auto text-sm font-semibold">
+              <FormattedMessage {...messages.patients} />
+            </h2>
+            {editing && (
+              <FileTrigger acceptedFileTypes={["text/csv", ".csv"]} onSelect={importMapping}>
+                <Button data-guide="upload-import-mapping">
+                  <FormattedMessage {...messages.importMapping} />
+                </Button>
+              </FileTrigger>
+            )}
+            <Button
+              onPress={() =>
+                void downloadMapping(mergeMapping(mapping, patients), `${project.slug}-mapping.csv`)
+              }
+              isDisabled={mergeMapping(mapping, patients).size === 0}
+              data-guide="upload-download-mapping"
+            >
+              <Download aria-hidden />
+              <FormattedMessage {...messages.downloadMapping} />
+            </Button>
+          </div>
+          <p className="text-xs text-fg-muted">
+            <FormattedMessage {...messages.mappingHelp} />
+            {!savesThroughDialog() && (
+              <>
+                {" "}
+                <FormattedMessage {...messages.mappingDownloadNote} />
+              </>
+            )}
+          </p>
+          {[...mergeMapping(mapping, patients)].some((row) => row.some(formulaLike)) && (
+            <p className="rounded-control border border-warn/40 bg-warn/10 p-2 text-sm">
+              <FormattedMessage {...messages.mappingFormulas} />
+            </p>
+          )}
+          {notice && (
+            <p
+              role={notice.alert ? "alert" : "status"}
+              className={notice.alert ? "text-sm text-error-fg" : "text-sm"}
+              data-guide="upload-notice"
+            >
+              {notice.text}
+            </p>
+          )}
+          {editing ? (
+            <>
+              {patients.length === 0 &&
+                (guiding ? (
+                  <ExamplePatient
+                    index={index}
+                    entries={entries}
+                    structure={structure}
+                    form={form}
+                  />
+                ) : (
+                  <p className="text-sm text-fg-muted">
+                    <FormattedMessage {...messages.noPatients} />
+                  </p>
+                ))}
+              {patients.map((patient) => (
+                <PatientCard
+                  key={patient.key}
+                  patient={patient}
+                  index={index}
+                  entries={entries}
+                  structure={structure}
+                  form={form}
+                  problems={problemsOf(patient.key)}
+                  onChange={(update) =>
+                    setPatients((previous) =>
+                      previous.map((p) => (p.key === patient.key ? update(p) : p)),
+                    )
+                  }
+                  onRemove={() =>
+                    setPatients((previous) => previous.filter((p) => p.key !== patient.key))
+                  }
+                />
               ))}
-            {patients.map((patient) => (
-              <PatientCard
-                key={patient.key}
-                patient={patient}
-                index={index}
+              <Button
+                className="self-start"
+                onPress={() => setPatients((previous) => [...previous, addedPatient(previous)])}
+                data-guide="upload-add-patient"
+              >
+                <FormattedMessage {...messages.addPatient} />
+              </Button>
+            </>
+          ) : reviewing ? (
+            <>
+              <h3 className="text-base font-semibold">
+                <FormattedMessage {...messages.reviewTitle} />
+              </h3>
+              <p className="text-sm">
+                <FormattedMessage {...messages.reviewIntro} />
+              </p>
+              <ReviewView
+                patients={patients}
+                reviews={reviews}
                 entries={entries}
                 structure={structure}
-                form={form}
-                problems={problemsOf(patient.key)}
-                onChange={(update) =>
-                  setPatients((previous) =>
-                    previous.map((p) => (p.key === patient.key ? update(p) : p)),
-                  )
-                }
-                onRemove={() =>
-                  setPatients((previous) => previous.filter((p) => p.key !== patient.key))
+                showProblems={showProblems}
+                pixels={pixelServices}
+                onChange={(key, update) =>
+                  setPatients((previous) => previous.map((p) => (p.key === key ? update(p) : p)))
                 }
               />
-            ))}
-            <Button
-              className="self-start"
-              onPress={() => setPatients((previous) => [...previous, addedPatient(previous)])}
-              data-guide="upload-add-patient"
-            >
-              <FormattedMessage {...messages.addPatient} />
-            </Button>
-          </>
-        ) : reviewing ? (
-          <>
-            <h3 className="text-base font-semibold">
-              <FormattedMessage {...messages.reviewTitle} />
-            </h3>
-            <p className="text-sm">
-              <FormattedMessage {...messages.reviewIntro} />
-            </p>
-            <ReviewView
-              patients={patients}
-              reviews={reviews}
-              entries={entries}
-              structure={structure}
-              showProblems={showProblems}
-              pixels={pixelServices}
-              onChange={(key, update) =>
-                setPatients((previous) => previous.map((p) => (p.key === key ? update(p) : p)))
-              }
-            />
-          </>
-        ) : (
-          <ProgressView patients={patients} series={series} patientStates={patientStates} />
-        )}
-      </section>
+            </>
+          ) : (
+            <ProgressView patients={patients} series={series} patientStates={patientStates} />
+          )}
+        </section>
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        {editing && (
-          <Button
-            variant="primary"
-            onPress={() => void review()}
-            isDisabled={scanning || patients.length === 0}
-            data-guide="upload-review"
-          >
-            <ListChecks aria-hidden />
-            <FormattedMessage {...messages.review} />
-          </Button>
-        )}
-        {reviewing && (
-          <>
-            <Button onPress={() => setPhase("edit")} data-guide="upload-back">
-              <FormattedMessage {...messages.backToEdit} />
-            </Button>
-            <Button variant="primary" onPress={() => void start()} data-guide="upload-start">
-              <Upload aria-hidden />
-              <FormattedMessage {...messages.upload} />
-            </Button>
-          </>
-        )}
-        {phase === "running" && (
-          <Button onPress={() => controller.current?.abort()} data-guide="upload-cancel">
-            <FormattedMessage {...messages.cancel} />
-          </Button>
-        )}
-        {phase === "stopped" && (
-          <>
+        <div
+          className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3"
+          data-guide="upload-actions"
+        >
+          {editing && (
             <Button
               variant="primary"
-              onPress={() => void start()}
-              isDisabled={scanning || needsFiles}
-              data-guide="upload-resume"
+              onPress={() => void review()}
+              isDisabled={scanning || patients.length === 0}
+              data-guide="upload-review"
             >
-              <FormattedMessage {...messages.resume} />
+              <ListChecks aria-hidden />
+              <FormattedMessage {...messages.review} />
             </Button>
-            {kept && (
-              <Button onPress={() => void discard()} data-guide="upload-discard">
-                <FormattedMessage {...messages.discard} />
+          )}
+          {reviewing && (
+            <>
+              <Button onPress={() => setPhase("edit")} data-guide="upload-back">
+                <FormattedMessage {...messages.backToEdit} />
               </Button>
-            )}
-          </>
-        )}
-        {phase === "done" && (
-          <>
-            <Link
-              to="/projects/$projectId/workspace"
-              params={{ projectId: project.id }}
-              className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
-              data-guide="upload-workspace"
-            >
-              <PanelsTopLeft aria-hidden />
-              <FormattedMessage {...messages.workspace} />
-            </Link>
-            <Button onPress={reset} data-guide="upload-more">
-              <FormattedMessage {...messages.more} />
+              <Button variant="primary" onPress={() => void start()} data-guide="upload-start">
+                <Upload aria-hidden />
+                <FormattedMessage {...messages.upload} />
+              </Button>
+            </>
+          )}
+          {phase === "running" && (
+            <Button onPress={() => controller.current?.abort()} data-guide="upload-cancel">
+              <FormattedMessage {...messages.cancel} />
             </Button>
-          </>
-        )}
-        <p role="status" className="text-sm" data-guide="upload-status" data-phase={phase}>
-          {editing && showProblems && problems.length > 0 && (
-            <FormattedMessage {...messages.fixProblems} />
           )}
-          {reviewing && showProblems && reviewRunning && !reviewProblems && (
-            <FormattedMessage {...messages.reviewRunning} />
+          {phase === "stopped" && (
+            <>
+              <Button
+                variant="primary"
+                onPress={() => void start()}
+                isDisabled={scanning || needsFiles}
+                data-guide="upload-resume"
+              >
+                <FormattedMessage {...messages.resume} />
+              </Button>
+              {kept && (
+                <Button onPress={() => void discard()} data-guide="upload-discard">
+                  <FormattedMessage {...messages.discard} />
+                </Button>
+              )}
+            </>
           )}
-          {reviewing && showProblems && reviewProblems && (
-            <FormattedMessage {...messages.reviewProblems} />
+          {phase === "done" && (
+            <>
+              <Link
+                to="/projects/$projectId/workspace"
+                params={{ projectId: project.id }}
+                className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+                data-guide="upload-workspace"
+              >
+                <PanelsTopLeft aria-hidden />
+                <FormattedMessage {...messages.workspace} />
+              </Link>
+              <Button onPress={reset} data-guide="upload-more">
+                <FormattedMessage {...messages.more} />
+              </Button>
+            </>
           )}
-          {phase === "running" && <FormattedMessage {...messages.leave} />}
-          {phase === "stopped" &&
-            (failed > 0 ? (
-              <FormattedMessage {...messages.failedSome} />
-            ) : (
-              <FormattedMessage {...messages.cancelled} />
-            ))}
-          {phase === "done" && <FormattedMessage {...messages.done} />}
-        </p>
-        {jobs && <UploadJobs report={jobs} manifest={manifest} />}
+          <p role="status" className="text-sm" data-guide="upload-status" data-phase={phase}>
+            {editing && showProblems && problems.length > 0 && (
+              <FormattedMessage {...messages.fixProblems} />
+            )}
+            {reviewing && showProblems && reviewRunning && !reviewProblems && (
+              <FormattedMessage {...messages.reviewRunning} />
+            )}
+            {reviewing && showProblems && reviewProblems && (
+              <FormattedMessage {...messages.reviewProblems} />
+            )}
+            {phase === "running" && <FormattedMessage {...messages.leave} />}
+            {phase === "stopped" &&
+              (failed > 0 ? (
+                <FormattedMessage {...messages.failedSome} />
+              ) : (
+                <FormattedMessage {...messages.cancelled} />
+              ))}
+            {phase === "done" && <FormattedMessage {...messages.done} />}
+          </p>
+          {jobs && <UploadJobs report={jobs} manifest={manifest} />}
+        </div>
       </div>
     </div>
   );

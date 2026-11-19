@@ -5,6 +5,7 @@ import { KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { Card } from "../account/Card.tsx";
 import { api, unwrap } from "../api/client.ts";
 import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
 import { fromBase64, keyStatusQuery, keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
@@ -21,16 +22,15 @@ import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
   title: { id: "passkeys.title", defaultMessage: "Passkeys" },
+  addTitle: { id: "passkeys.addTitle", defaultMessage: "Add a passkey" },
   intro: {
     id: "passkeys.intro",
-    defaultMessage:
-      "Passkeys sign you in without an email code. Passkeys that support PRF can also unlock your keys.",
+    defaultMessage: "Sign in without a code; most also unlock.",
   },
-  requiredTitle: { id: "passkeys.requiredTitle", defaultMessage: "Register a passkey to continue" },
+  requiredTitle: { id: "passkeys.requiredTitle", defaultMessage: "Register a passkey" },
   requiredText: {
     id: "passkeys.requiredText",
-    defaultMessage:
-      "Superadmins sign in with a passkey. Register one, then sign in with it; until then this session can do nothing else.",
+    defaultMessage: "Superadmins need a passkey. Register one, then sign in with it.",
   },
   continueWithPasskey: {
     id: "passkeys.continueWithPasskey",
@@ -39,29 +39,28 @@ const messages = defineMessages({
   nameLabel: { id: "passkeys.nameLabel", defaultMessage: "Name (optional)" },
   nameDescription: {
     id: "passkeys.nameDescription",
-    defaultMessage: "Where the passkey lives, such as “Work laptop” or “YubiKey”.",
+    defaultMessage: "e.g. “Work laptop”, “YubiKey”",
   },
   add: { id: "passkeys.add", defaultMessage: "Add passkey" },
   added: { id: "passkeys.added", defaultMessage: "Passkey added" },
   addedUnlocks: {
     id: "passkeys.addedUnlocks",
-    defaultMessage: "Passkey added. It signs in and unlocks your keys.",
+    defaultMessage: "Passkey added. It signs in and unlocks.",
   },
   addedNoPrf: {
     id: "passkeys.addedNoPrf",
-    defaultMessage:
-      "Passkey added. It signs in, but it does not unlock your keys: the authenticator has no PRF support.",
+    defaultMessage: "Passkey added for sign-in only (no PRF support).",
   },
   addedLocked: {
     id: "passkeys.addedLocked",
     defaultMessage:
-      "Passkey added. It signs in, but it does not unlock your keys: they were locked. Unlock them, then add a passkey on the Security page.",
+      "Passkey added for sign-in only (keys were locked). Unlock, then add it in Security.",
   },
   listLabel: { id: "passkeys.listLabel", defaultMessage: "Registered passkeys" },
   empty: { id: "passkeys.empty", defaultMessage: "No passkeys yet." },
   emptyNext: {
     id: "passkeys.emptyNext",
-    defaultMessage: "Add one to sign in without a code and to unlock your keys.",
+    defaultMessage: "Add one to sign in without a code.",
   },
   unnamed: { id: "passkeys.unnamed", defaultMessage: "Unnamed passkey" },
   synced: { id: "passkeys.synced", defaultMessage: "Synced" },
@@ -70,11 +69,11 @@ const messages = defineMessages({
   addSlot: { id: "passkeys.addSlot", defaultMessage: "Unlock keys with it" },
   slotAdded: {
     id: "passkeys.slotAdded",
-    defaultMessage: "This passkey now unlocks your keys.",
+    defaultMessage: "This passkey now unlocks.",
   },
   slotNoPrf: {
     id: "passkeys.slotNoPrf",
-    defaultMessage: "The authenticator gave no PRF output: this passkey cannot unlock your keys.",
+    defaultMessage: "No PRF: this passkey can't unlock.",
   },
   delete: { id: "passkeys.delete", defaultMessage: "Delete" },
   deleteTitle: { id: "passkeys.deleteTitle", defaultMessage: "Delete this passkey?" },
@@ -83,14 +82,12 @@ const messages = defineMessages({
   loading: { id: "passkeys.loading", defaultMessage: "Loading passkeys…" },
   lockedText: {
     id: "passkeys.lockedText",
-    defaultMessage:
-      "Your keys are locked in this tab: a passkey added now signs in, but does not unlock your keys.",
+    defaultMessage: "Keys locked: a new passkey will only sign in.",
   },
   lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock your keys" },
   notRemovable: {
     id: "passkeys.notRemovable",
-    defaultMessage:
-      "To delete a passkey, sign in with a passkey that unlocks your keys. A session from an email code cannot delete passkeys.",
+    defaultMessage: "Sign in with an unlocking passkey to delete passkeys.",
   },
 });
 
@@ -110,7 +107,7 @@ const detailsMessage = defineMessage<{ created: string; lastUsed: string }>({
 const deleteTextMessage = defineMessage<{ name: string }>({
   id: "passkeys.deleteText",
   defaultMessage:
-    "{name} will no longer sign in to this account or unlock its keys, and the sessions it signed in end. Remove it from the authenticator as well.",
+    "{name} stops signing in and unlocking; its sessions end. Also remove it from the authenticator.",
 });
 
 export function PasskeysPage() {
@@ -223,48 +220,42 @@ export function PasskeysPage() {
     passkey.name ?? intl.formatMessage(messages.unnamed);
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          <FormattedMessage {...messages.title} />
-        </h1>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </div>
-
+    <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
       {required && (
         <section
-          className="flex flex-col gap-2 rounded-panel border border-warn bg-warn/10 p-4"
+          className="flex flex-wrap items-center gap-3 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 lg:col-span-2"
           data-guide="passkey-required"
         >
-          <h2 className="text-base font-semibold">
-            <FormattedMessage {...messages.requiredTitle} />
-          </h2>
-          <p className="text-sm">
-            <FormattedMessage {...messages.requiredText} />
-          </p>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 className="text-sm font-semibold">
+              <FormattedMessage {...messages.requiredTitle} />
+            </h2>
+            <p className="text-xs">
+              <FormattedMessage {...messages.requiredText} />
+            </p>
+          </div>
           {(passkeys.data?.length ?? 0) > 0 && (
-            <div>
-              <Button
-                variant="primary"
-                onPress={() => upgrade.mutate()}
-                isPending={upgrade.isPending}
-                data-guide="passkey-continue"
-              >
-                <KeyRound aria-hidden />
-                <FormattedMessage {...messages.continueWithPasskey} />
-              </Button>
-            </div>
+            <Button
+              variant="primary"
+              onPress={() => upgrade.mutate()}
+              isPending={upgrade.isPending}
+              data-guide="passkey-continue"
+            >
+              <KeyRound aria-hidden />
+              <FormattedMessage {...messages.continueWithPasskey} />
+            </Button>
           )}
         </section>
       )}
 
       {locked && (
-        <p className="text-sm" data-guide="passkeys-locked">
+        <p
+          className="rounded-panel border border-line bg-subtle px-4 py-3 text-sm lg:col-span-2"
+          data-guide="passkeys-locked"
+        >
           <FormattedMessage {...messages.lockedText} />{" "}
           <Link
-            to="/security"
+            to="/account/security"
             className="rounded-control font-medium underline outline-none focus-visible:focus-ring"
           >
             <FormattedMessage {...messages.lockedUnlock} />
@@ -272,148 +263,163 @@ export function PasskeysPage() {
         </p>
       )}
 
-      <Form
-        onSubmit={onAdd}
-        className="flex flex-wrap items-end gap-3 rounded-panel border border-line bg-surface p-4"
+      <Card
+        title={<FormattedMessage {...messages.title} />}
+        className="max-h-full lg:row-span-1"
+        guide="passkeys-card"
       >
-        <TextField
-          label={intl.formatMessage(messages.nameLabel)}
-          description={intl.formatMessage(messages.nameDescription)}
-          value={name}
-          onChange={setName}
-          maxLength={100}
-          className="min-w-60 flex-1"
-          data-guide="passkey-name"
-        />
-        <Button
-          type="submit"
-          variant="primary"
-          isPending={register.isPending}
-          data-guide="passkey-add"
-        >
-          <Plus aria-hidden />
-          <FormattedMessage {...messages.add} />
-        </Button>
-        <p role="alert" className="w-full text-xs text-error-fg empty:hidden">
-          {register.isError ? errorMessage(intl, register.error) : null}
+        <p className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.intro} />
         </p>
-      </Form>
-
-      {passkeys.isPending && (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.loading} />
-        </p>
-      )}
-      {passkeys.isError && (
-        <p role="alert" className="text-sm text-error-fg">
-          {errorMessage(intl, passkeys.error)}
-        </p>
-      )}
-      {passkeys.data?.length === 0 && (
-        <EmptyState
-          size="compact"
-          title={<FormattedMessage {...messages.empty} />}
-          description={<FormattedMessage {...messages.emptyNext} />}
-          data-guide="passkeys-empty"
-        />
-      )}
-      {!required && passkeys.data?.some((passkey) => !passkey.removable) && (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.notRemovable} />
-        </p>
-      )}
-      {passkeys.data && passkeys.data.length > 0 && (
-        <ul
-          aria-label={intl.formatMessage(messages.listLabel)}
-          className="flex flex-col divide-y divide-line rounded-panel border border-line bg-surface"
-          data-guide="passkeys-list"
-        >
-          {passkeys.data.map((passkey) => (
-            <li
-              key={passkey.id}
-              className="flex flex-wrap items-center gap-3 p-3"
-              data-guide="passkey"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium">{label(passkey)}</span>
-                  {passkey.backedUp && (
-                    <Badge>
-                      <FormattedMessage {...messages.synced} />
-                    </Badge>
-                  )}
-                  {passkey.prf && slotted.has(passkey.credentialId) && (
-                    <Badge tone="ash" data-guide="passkey-unlocks">
-                      <FormattedMessage {...messages.prf} />
-                    </Badge>
-                  )}
-                  {passkey.prf && bundle.data && !slotted.has(passkey.credentialId) && (
-                    <Badge data-guide="passkey-no-slot">
-                      <FormattedMessage {...messages.prfNoSlot} />
-                    </Badge>
-                  )}
+        {passkeys.isPending && (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.loading} />
+          </p>
+        )}
+        {passkeys.isError && (
+          <p role="alert" className="text-sm text-error-fg">
+            {errorMessage(intl, passkeys.error)}
+          </p>
+        )}
+        {passkeys.data?.length === 0 && (
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.empty} />}
+            description={<FormattedMessage {...messages.emptyNext} />}
+            data-guide="passkeys-empty"
+          />
+        )}
+        {!required && passkeys.data?.some((passkey) => !passkey.removable) && (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.notRemovable} />
+          </p>
+        )}
+        {passkeys.data && passkeys.data.length > 0 && (
+          <ul
+            aria-label={intl.formatMessage(messages.listLabel)}
+            className="-mx-4 -mb-4 flex min-h-0 flex-col divide-y divide-line overflow-y-auto border-t border-line"
+            data-guide="passkeys-list"
+          >
+            {passkeys.data.map((passkey) => (
+              <li
+                key={passkey.id}
+                className="flex flex-wrap items-center gap-2 px-4 py-2.5"
+                data-guide="passkey"
+              >
+                <KeyRound aria-hidden className="size-4 shrink-0 text-fg-muted" />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 truncate text-sm font-medium">{label(passkey)}</span>
+                    {passkey.backedUp && (
+                      <Badge>
+                        <FormattedMessage {...messages.synced} />
+                      </Badge>
+                    )}
+                    {passkey.prf && slotted.has(passkey.credentialId) && (
+                      <Badge tone="ok" data-guide="passkey-unlocks">
+                        <FormattedMessage {...messages.prf} />
+                      </Badge>
+                    )}
+                    {passkey.prf && bundle.data && !slotted.has(passkey.credentialId) && (
+                      <Badge data-guide="passkey-no-slot">
+                        <FormattedMessage {...messages.prfNoSlot} />
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="text-xs text-fg-muted">
+                    <FormattedMessage
+                      {...detailsMessage}
+                      values={{
+                        created: when(passkey.createdAt),
+                        lastUsed: passkey.lastUsedAt ? when(passkey.lastUsedAt) : "never",
+                      }}
+                    />
+                  </span>
                 </div>
-                <span className="text-xs text-fg-muted">
-                  <FormattedMessage
-                    {...detailsMessage}
-                    values={{
-                      created: when(passkey.createdAt),
-                      lastUsed: passkey.lastUsedAt ? when(passkey.lastUsedAt) : "never",
-                    }}
-                  />
-                </span>
-              </div>
-              {!required &&
-                passkey.prf &&
-                bundle.data &&
-                !locked &&
-                !slotted.has(passkey.credentialId) && (
-                  <Button
-                    variant="secondary"
-                    onPress={() => addSlot.mutate(passkey)}
-                    isPending={addSlot.isPending}
-                    data-guide="passkey-add-slot"
-                  >
-                    <FormattedMessage {...messages.addSlot} />
-                  </Button>
+                {!required &&
+                  passkey.prf &&
+                  bundle.data &&
+                  !locked &&
+                  !slotted.has(passkey.credentialId) && (
+                    <Button
+                      variant="secondary"
+                      className="h-7 px-2 text-xs"
+                      onPress={() => addSlot.mutate(passkey)}
+                      isPending={addSlot.isPending}
+                      data-guide="passkey-add-slot"
+                    >
+                      <FormattedMessage {...messages.addSlot} />
+                    </Button>
+                  )}
+                {!required && passkey.removable && (
+                  <DialogTrigger>
+                    <Button
+                      variant="secondary"
+                      className="h-7 px-2 text-xs"
+                      data-guide="passkey-delete"
+                    >
+                      <FormattedMessage {...messages.delete} />
+                    </Button>
+                    <Modal>
+                      <Dialog title={intl.formatMessage(messages.deleteTitle)} role="alertdialog">
+                        {({ close }) => (
+                          <>
+                            <p className="text-sm">
+                              <FormattedMessage
+                                {...deleteTextMessage}
+                                values={{ name: label(passkey) }}
+                              />
+                            </p>
+                            <div className="flex justify-end gap-2">
+                              <Button onPress={close} autoFocus>
+                                <FormattedMessage {...messages.cancel} />
+                              </Button>
+                              <Button
+                                variant="danger"
+                                onPress={() => remove.mutate(passkey, { onSettled: close })}
+                                isPending={remove.isPending}
+                              >
+                                <FormattedMessage {...messages.delete} />
+                              </Button>
+                            </div>
+                          </>
+                        )}
+                      </Dialog>
+                    </Modal>
+                  </DialogTrigger>
                 )}
-              {!required && passkey.removable && (
-                <DialogTrigger>
-                  <Button variant="secondary" data-guide="passkey-delete">
-                    <FormattedMessage {...messages.delete} />
-                  </Button>
-                  <Modal>
-                    <Dialog title={intl.formatMessage(messages.deleteTitle)} role="alertdialog">
-                      {({ close }) => (
-                        <>
-                          <p className="text-sm">
-                            <FormattedMessage
-                              {...deleteTextMessage}
-                              values={{ name: label(passkey) }}
-                            />
-                          </p>
-                          <div className="flex justify-end gap-2">
-                            <Button onPress={close} autoFocus>
-                              <FormattedMessage {...messages.cancel} />
-                            </Button>
-                            <Button
-                              variant="danger"
-                              onPress={() => remove.mutate(passkey, { onSettled: close })}
-                              isPending={remove.isPending}
-                            >
-                              <FormattedMessage {...messages.delete} />
-                            </Button>
-                          </div>
-                        </>
-                      )}
-                    </Dialog>
-                  </Modal>
-                </DialogTrigger>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card title={<FormattedMessage {...messages.addTitle} />} guide="passkey-add-card">
+        <Form onSubmit={onAdd} className="flex flex-col gap-3">
+          <TextField
+            label={intl.formatMessage(messages.nameLabel)}
+            description={intl.formatMessage(messages.nameDescription)}
+            value={name}
+            onChange={setName}
+            maxLength={100}
+            data-guide="passkey-name"
+          />
+          <p role="alert" className="text-xs text-error-fg empty:hidden">
+            {register.isError ? errorMessage(intl, register.error) : null}
+          </p>
+          <div>
+            <Button
+              type="submit"
+              variant="primary"
+              isPending={register.isPending}
+              data-guide="passkey-add"
+            >
+              <Plus aria-hidden />
+              <FormattedMessage {...messages.add} />
+            </Button>
+          </div>
+        </Form>
+      </Card>
     </div>
   );
 }

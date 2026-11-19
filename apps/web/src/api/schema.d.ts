@@ -67,6 +67,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Feedback
+         * @description Feedback, newest first.
+         */
+        get: operations["admin_list_feedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/feedback/{feedback_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Feedback
+         * @description Close or reopen feedback, or keep the GitHub issue opened from it.
+         */
+        patch: operations["admin_update_feedback"];
+        trace?: never;
+    };
     "/v1/admin/health": {
         parameters: {
             query?: never;
@@ -999,6 +1039,26 @@ export interface paths {
          *     and lease it, oldest first; 204 when none arrives.
          */
         post: operations["processor_claim_bundled_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Feedback
+         * @description Send an idea, a problem or a question to the instance's superadmins.
+         */
+        post: operations["feedback_submit_feedback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7114,6 +7174,169 @@ export interface components {
              */
             lease: string;
         };
+        /**
+         * FeedbackContext
+         * @description Where the feedback was sent from, as the app attached it.
+         */
+        FeedbackContext: {
+            /**
+             * Browser
+             * @description The browser's user agent.
+             * @default
+             */
+            browser: string;
+            /**
+             * Commit
+             * @default
+             */
+            commit: string;
+            /**
+             * Locale
+             * @default
+             */
+            locale: string;
+            /**
+             * Path
+             * @description The page's path; the server drops any query string or fragment.
+             * @default
+             */
+            path: string;
+            /** @description On a project's pages: its slug and title. */
+            project?: components["schemas"]["FeedbackProject"] | null;
+            /**
+             * Route
+             * @description The route pattern, for example `/p/$slug/data`.
+             * @default
+             */
+            route: string;
+            /**
+             * Title
+             * @description The page's title.
+             * @default
+             */
+            title: string;
+            /** @description Set by the server; whatever the app sends here is replaced. */
+            user?: components["schemas"]["FeedbackSender"] | null;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            viewport?: components["schemas"]["Viewport"] | null;
+        };
+        /**
+         * FeedbackIn
+         * @description An idea, a problem or a question. Not encrypted: never include patient data.
+         */
+        FeedbackIn: {
+            context?: components["schemas"]["FeedbackContext"];
+            kind: components["schemas"]["FeedbackKind"];
+            /** Text */
+            text: string;
+        };
+        /**
+         * FeedbackKind
+         * @enum {string}
+         */
+        FeedbackKind: "idea" | "problem" | "question";
+        /** FeedbackOut */
+        FeedbackOut: {
+            context: components["schemas"]["FeedbackContext"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Githubissueurl */
+            githubIssueUrl: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["FeedbackKind"];
+            status: components["schemas"]["FeedbackStatus"];
+            /** Text */
+            text: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /**
+             * Userid
+             * @description The sender's account; null once it is deleted.
+             */
+            userId: string | null;
+        };
+        /**
+         * FeedbackPage
+         * @description One page of the inbox, newest first.
+         */
+        FeedbackPage: {
+            /** Items */
+            items: components["schemas"]["FeedbackOut"][];
+            /**
+             * Open
+             * @description Open feedback, whatever the filter (the console's badge).
+             */
+            open: number;
+            /**
+             * Total
+             * @description Feedback matching the filter, on every page.
+             */
+            total: number;
+        };
+        /**
+         * FeedbackProject
+         * @description The project of the page it was sent from.
+         */
+        FeedbackProject: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
+        /** FeedbackReceipt */
+        FeedbackReceipt: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * FeedbackSender
+         * @description The sender as their account was when they sent it (filled by the server).
+         */
+        FeedbackSender: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * FeedbackStatus
+         * @enum {string}
+         */
+        FeedbackStatus: "open" | "closed";
+        /**
+         * FeedbackUpdate
+         * @description Fields to change; absent ones stay.
+         */
+        FeedbackUpdate: {
+            /**
+             * Githubissueurl
+             * @description The GitHub issue opened from it; an empty string clears it.
+             */
+            githubIssueUrl?: string | null;
+            status?: components["schemas"]["FeedbackStatus"] | null;
+        };
         /** GrantedKey */
         GrantedKey: {
             /** Epoch */
@@ -11528,6 +11751,13 @@ export interface components {
              */
             status: "active" | "suspended";
         };
+        /** Viewport */
+        Viewport: {
+            /** Height */
+            height: number;
+            /** Width */
+            width: number;
+        };
         /**
          * Visit
          * @description What a visitor's client holds in place of the verified log (spec §9): the server's word,
@@ -11809,6 +12039,93 @@ export interface operations {
                 };
                 content: {
                     "application/x-ndjson": string;
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_list_feedback: {
+        parameters: {
+            query?: {
+                /** @description Only feedback in this status. */
+                status?: components["schemas"]["FeedbackStatus"] | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_update_feedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedback_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
                 };
             };
             /** @description Client error */
@@ -13924,6 +14241,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    feedback_submit_feedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceipt"];
+                };
             };
             /** @description Client error */
             "4XX": {

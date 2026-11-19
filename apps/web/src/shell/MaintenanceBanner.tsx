@@ -22,13 +22,11 @@ import {
 const messages = defineMessages({
   starting: {
     id: "maintenance.banner.starting",
-    defaultMessage:
-      "Maintenance is starting. The platform will be unavailable for a few minutes; your work is kept.",
+    defaultMessage: "Maintenance starting. Your work is kept.",
   },
   inProgress: {
     id: "maintenance.banner.inProgress",
-    defaultMessage:
-      "Maintenance in progress. Your work is kept on this device and sent when the platform is back.",
+    defaultMessage: "Maintenance in progress. Your work syncs when back.",
   },
   newVersion: {
     id: "maintenance.banner.newVersion",
@@ -41,7 +39,7 @@ const messages = defineMessages({
 const scheduledMessage = defineMessage<{ when: string; duration: number }>({
   id: "maintenance.banner.scheduled",
   defaultMessage:
-    "Maintenance {when}, about {duration, plural, one {# minute} other {# minutes}}. The platform will be unavailable for a few minutes; your work is kept.",
+    "Maintenance {when}, ~{duration, plural, one {# minute} other {# minutes}}. Your work is kept.",
 });
 
 const inMinutes = defineMessage<{ relative: string; time: string }>({

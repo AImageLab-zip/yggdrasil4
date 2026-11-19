@@ -98,16 +98,14 @@ test("codes that differ approve nothing", async ({ browser, page }) => {
   // Typed on the Security page, in lower case.
   await accountMenu(page, email, "Security");
   const panel = page.locator('[data-guide="approve-device"]');
-  await panel
-    .getByRole("textbox", { name: "Code shown on the new device" })
-    .fill(code.toLowerCase());
+  await panel.getByRole("textbox", { name: "Code on new device" }).fill(code.toLowerCase());
   await panel.getByRole("button", { name: "Continue" }).click();
   await expect(other.locator('[data-guide="approval-verification"]')).toHaveText(/^\d{6}$/);
   await expect(panel.locator('[data-guide="approve-device-verification"]')).toHaveText(/^\d{6}$/);
   await expectNoViolations(page);
   await panel.getByRole("button", { name: "They differ" }).click();
-  await expect(panel.getByText("Not approved. The request was cancelled.")).toBeVisible();
-  await expect(other.getByText("The request expired or was cancelled.")).toBeVisible();
+  await expect(panel.getByText("Request cancelled.")).toBeVisible();
+  await expect(other.getByText("Request expired or cancelled.")).toBeVisible();
   await expect(unlockScreen(other)).toBeVisible();
   await context.close();
 });
@@ -231,7 +229,7 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
     .getByRole("button", { name: "Remove" })
     .click();
   await other
-    .getByRole("alertdialog", { name: "Remove this way to unlock?" })
+    .getByRole("alertdialog", { name: "Remove unlock method?" })
     .getByRole("button", { name: "Remove" })
     .click();
   await expect(other.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(1);
@@ -240,9 +238,7 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   // This browser no longer unlocks by itself; it says why and offers to forget its key.
   await page.reload();
   await expect(unlockScreen(page)).toBeVisible();
-  await expect(
-    page.getByText("This browser holds a device key that your keys no longer list."),
-  ).toBeVisible();
+  await expect(page.getByText("This device was removed. Forget it.")).toBeVisible();
   await page.locator('[data-guide="unlock-forget-device"]').click();
   await expect(page.locator('[data-guide="unlock-forget-device"]')).toHaveCount(0);
   // Without a device key, this browser asks another device again.
@@ -258,14 +254,15 @@ test("sign out everywhere else ends the other sessions only", async ({ browser, 
   await signInWithOtp(other, email);
   await expect(unlockScreen(other)).toBeVisible();
 
-  await accountMenu(page, email, "Security");
+  await accountMenu(page, email, "Devices");
   await page.locator('[data-guide="security-sign-out-others"]').click();
-  await expect(page.getByText("Every other session is signed out")).toBeVisible();
+  await expect(page.getByText("Other sessions signed out")).toBeVisible();
 
   await other.reload();
   await expect(other).toHaveURL(/\/sign-in/);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+  await expect(page.locator('[data-guide="device"]')).toHaveCount(1);
   await context.close();
 });
 
@@ -292,11 +289,11 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   await project.forkHead();
   await page.reload();
   const alert = page.locator('[data-guide="log-alert"]');
-  await expect(alert).toContainText("The server rewrote part of this project's signed history.");
+  await expect(alert).toContainText("The server rewrote the project's history.");
   await expectNoViolations(page);
 
-  await alert.getByRole("button", { name: "Reset trust for this project" }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Reset trust for this project" });
+  await alert.getByRole("button", { name: "Reset trust" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Reset trust" });
   await dialog.getByRole("button", { name: /Admin$/ }).click();
   await page.getByRole("option", { name: project.admin.email }).click();
   await expectNoViolations(page);
@@ -315,7 +312,7 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   // code's to clear (YGG1 1.3 §14.2, review finding R1-M1).
   await field.fill(code);
   await dialog.getByRole("button", { name: "Reset trust" }).click();
-  await expect(error).toContainText("No safety code clears that");
+  await expect(error).toContainText("Not fixable by code");
   await expectNoViolations(page);
 
   // The operator stops rewriting: the whole history holds the pinned head again.
@@ -323,7 +320,7 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   const wrong = code.replace(/\d$/, (d) => String((Number(d) + 1) % 10));
   await field.fill(wrong);
   await dialog.getByRole("button", { name: "Reset trust" }).click();
-  await expect(error).toContainText("The codes differ");
+  await expect(error).toContainText("Codes differ");
   await field.fill(code);
   await dialog.getByRole("button", { name: "Reset trust" }).click();
   await expect(dialog).toBeHidden();

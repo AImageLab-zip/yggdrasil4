@@ -31,7 +31,7 @@ async function adminPage(browser: Browser, project: FreshProject): Promise<Page>
 async function openMembers(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-members"]').click();
-  await expect(page.getByRole("heading", { name: "Members" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
   await expect(page.getByRole("grid", { name: "Project members" })).toBeVisible();
 }
 
@@ -50,13 +50,13 @@ test("an invitee gets the key from the admin's app on its next load", async ({ b
   const admin = await adminPage(browser, project);
   await openMembers(admin, project);
   // One admin holds the key of this keyed project: it is not active yet.
-  await expect(admin.locator('[data-guide="two-admins"]')).toContainText("1 does now");
+  await expect(admin.locator('[data-guide="two-admins"]')).toContainText("(1 now)");
   await expectNoViolations(admin);
 
   const email = uniqueEmail("invitee");
-  await admin.getByRole("button", { name: "Invite", exact: true }).click();
-  const dialog = admin.getByRole("dialog", { name: "Invite a member" });
-  await dialog.getByRole("textbox", { name: "Email" }).fill(email);
+  await admin.getByRole("button", { name: "Invite people" }).click();
+  const dialog = admin.getByRole("form", { name: "Invite people" });
+  await dialog.getByRole("textbox", { name: "Emails" }).fill(email);
   await dialog.getByRole("button", { name: /Role$/ }).click();
   await admin.getByRole("option", { name: "Admin" }).click();
   await expectNoViolations(admin);
@@ -79,7 +79,7 @@ test("an invitee gets the key from the admin's app on its next load", async ({ b
 
   // The admin's app opens again and shares the key: two admins hold it, the project is active.
   await admin.reload();
-  await expect(memberRow(admin, email)).toContainText("Active");
+  await expect(memberRow(admin, email)).toContainText("Has access");
   await expect(admin.locator('[data-guide="project-status"]')).toHaveText("Active");
   await expect(admin.locator('[data-guide="two-admins"]')).toHaveCount(0);
 
@@ -130,7 +130,7 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   // The admin's app admits the never-seen keys on open.
   const admin = await adminPage(browser, project);
   await openMembers(admin, project);
-  await expect(memberRow(admin, email)).toContainText("Active");
+  await expect(memberRow(admin, email)).toContainText("Has access");
 
   // A superadmin resets the member's identity, which ends their sessions; signed in again,
   // they set up new keys.
@@ -157,12 +157,12 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   const dialog = admin.getByRole("dialog", { name: "Confirm a key" });
   await expect(dialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
   await expectNoViolations(admin);
-  await dialog.getByRole("button", { name: "The codes match: share the key" }).click();
+  await dialog.getByRole("button", { name: "Codes match: share key" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row).toContainText("Active");
+  await expect(row).toContainText("Has access");
   // The old keys still open the current project key: the app offers a rotation (R1-L3).
   const rotate = admin.getByRole("dialog", { name: "Rotate the project key" });
-  await expect(rotate).toContainText("Their old keys still open the project's current key");
+  await expect(rotate).toContainText("Their old keys still open current data");
   await expectNoViolations(admin);
   await rotate.getByRole("button", { name: "Rotate project key" }).click();
   await expect(rotate).toBeHidden();
@@ -185,6 +185,8 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await expect(history.locator('[data-guide="key-change"]')).toHaveCount(2);
   await expectNoViolations(admin);
   await history.getByRole("button", { name: "Close" }).click();
+  // The project's access history lists both key epochs.
+  await admin.getByRole("tab", { name: "Access history" }).click();
   await expect(
     admin.locator('[data-guide="key-changes"] [data-guide="key-change"][data-kind="epoch"]'),
   ).toHaveCount(2);
@@ -204,7 +206,7 @@ test("a member who starts over waits for the safety code; the other session and 
   await setUpKeys(laptop);
   const admin = await adminPage(browser, project);
   await openMembers(admin, project);
-  await expect(memberRow(admin, email)).toContainText("Active");
+  await expect(memberRow(admin, email)).toContainText("Has access");
 
   // On another browser, with no way to unlock, the member starts over with the email code alone.
   const phone = await newPage(browser);
@@ -239,9 +241,9 @@ test("a member who starts over waits for the safety code; the other session and 
   await row.getByRole("button", { name: "Confirm key" }).click();
   const dialog = admin.getByRole("dialog", { name: "Confirm a key" });
   await expect(dialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
-  await dialog.getByRole("button", { name: "The codes match: share the key" }).click();
+  await dialog.getByRole("button", { name: "Codes match: share key" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row).toContainText("Active");
+  await expect(row).toContainText("Has access");
   const rotate = admin.getByRole("dialog", { name: "Rotate the project key" });
   await rotate.getByRole("button", { name: "Rotate project key" }).click();
   await expect(rotate).toBeHidden();
@@ -263,8 +265,8 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
 
   const admin = await adminPage(browser, project);
   await openMembers(admin, project);
-  await expect(memberRow(admin, stayingEmail)).toContainText("Active");
-  await expect(memberRow(admin, leaving.email)).toContainText("Active");
+  await expect(memberRow(admin, stayingEmail)).toContainText("Has access");
+  await expect(memberRow(admin, leaving.email)).toContainText("Has access");
   const wrapOf = () =>
     leaving.session.api.GET("/v1/projects/{project_id}/wrap", {
       params: { path: { project_id: project.id } },
@@ -281,8 +283,8 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   await expectNoViolations(admin);
   await role.getByRole("button", { name: "Done" }).click();
   await actions(stayingEmail).click();
-  await admin.getByRole("menuitem", { name: "Edit flags and site" }).click();
-  const access = admin.getByRole("dialog", { name: "Flags and site" });
+  await admin.getByRole("menuitem", { name: "Permissions and site" }).click();
+  const access = admin.getByRole("dialog", { name: "Permissions and site" });
   // Exporting is for admins only: no member flag grants it.
   await expect(access.getByText("Can export")).toHaveCount(0);
   await access.getByText("Can upload").click();
@@ -305,14 +307,14 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   expect((await wrapOf()).response.status).toBe(404);
   await admin.locator('[data-guide="nav-overview"]').click();
   await expect(admin.locator('[data-guide="log-status"]')).toContainText(
-    "Key epoch 2; your app holds 2 keys.",
+    "Key version 2; 2 keys held.",
   );
 
   // The remaining member opens epoch 2 and, through the chain, the secret of epoch 1.
   await staying.reload();
   await expectSecret(staying, project);
   await expect(staying.locator('[data-guide="log-status"]')).toContainText(
-    "Key epoch 2; your app holds 2 keys.",
+    "Key version 2; 2 keys held.",
   );
 });
 
@@ -337,8 +339,8 @@ test("flags and site apply as they change and survive a reload; roles follow the
 
   // Flags and site: each change applies at once; there is nothing to save.
   await actions().click();
-  await admin.getByRole("menuitem", { name: "Edit flags and site" }).click();
-  const access = admin.getByRole("dialog", { name: "Flags and site" });
+  await admin.getByRole("menuitem", { name: "Permissions and site" }).click();
+  const access = admin.getByRole("dialog", { name: "Permissions and site" });
   await expect(access.getByRole("button", { name: "Save" })).toHaveCount(0);
   await access.getByText("Can upload").click();
   await expect(row()).toContainText("Can upload");

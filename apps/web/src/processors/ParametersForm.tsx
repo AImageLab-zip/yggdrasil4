@@ -18,15 +18,15 @@ import {
 } from "./parameters.ts";
 
 const messages = defineMessages({
-  none: { id: "processors.parameters.none", defaultMessage: "This processor takes no parameters." },
+  none: { id: "processors.parameters.none", defaultMessage: "No parameters." },
   json: { id: "processors.parameters.json", defaultMessage: "Parameters (JSON)" },
   jsonHelp: {
     id: "processors.parameters.jsonHelp",
-    defaultMessage: "An object, as the processor's parameter schema defines it.",
+    defaultMessage: "JSON object per the processor's schema.",
   },
   notObject: { id: "processors.parameters.notObject", defaultMessage: "Enter a JSON object." },
   notSet: { id: "processors.parameters.notSet", defaultMessage: "Not set" },
-  commas: { id: "processors.parameters.commas", defaultMessage: "Separate values with commas." },
+  commas: { id: "processors.parameters.commas", defaultMessage: "Comma-separated" },
 });
 
 const problemMessages = defineMessages({

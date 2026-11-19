@@ -162,7 +162,7 @@ test("a draft whose task a manifest edit removed is shown with its reason and ca
   await expect(item).toContainText("extra");
   await expect(item).toContainText("orphaned text");
   await expect(item.locator('[data-guide="unsaved-draft-reason"]')).toHaveText(
-    "Its task is no longer in the project's manifest.",
+    "Task no longer in the manifest.",
   );
   await item.getByRole("button", { name: "Discard" }).click();
   await expect(list).toHaveCount(0);

@@ -377,7 +377,7 @@ describe("LabelmapStore", () => {
     await vi.waitFor(() => expect(session.get(key)?.conflict?.reason).toBe("changed"));
     expect(store.labelmap(key)?.voxels[6]).toBe(1);
     expect(io.write).not.toHaveBeenCalled();
-    // "Use the saved one": the strokes and their draft go.
+    // "Use server version": the strokes and their draft go.
     store.discard(key);
     session.resolve(key, "theirs");
     await vi.waitFor(() => expect(drafts.size).toBe(0));

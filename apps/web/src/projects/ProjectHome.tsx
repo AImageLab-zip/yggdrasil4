@@ -9,6 +9,7 @@ import { buttonClasses, cn, ProgressBar } from "@yggdrasil/ui";
 import { PanelsTopLeft, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { exportsQuery } from "../export/api.ts";
@@ -18,27 +19,51 @@ import type { Project } from "./data.ts";
 import { type ProjectPageKey, primaryAction } from "./home.ts";
 import { usePublishedManifest } from "./manifest.ts";
 import { membersQuery } from "./members.ts";
+import { RoleName } from "./ProjectBadges.tsx";
 import { type ProgressRow, progressQuery, progressRows } from "./progress.ts";
+import { type ReaderProgress, readerProgressQuery } from "./readers.ts";
 
 const messages = defineMessages({
   workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
   setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
   setUpText: {
     id: "project.home.setUpText",
-    defaultMessage:
-      "Describe the tasks, sites and structure, then publish the manifest to start collecting data.",
+    defaultMessage: "Define tasks, sites and structure, then publish.",
   },
   progressTitle: { id: "project.home.annotationProgress", defaultMessage: "Annotation progress" },
   progressLoading: { id: "project.home.progressCounting", defaultMessage: "Counting annotations…" },
   noTasks: { id: "project.home.noTasks", defaultMessage: "The manifest has no tasks." },
   figures: { id: "project.home.pages", defaultMessage: "Project pages" },
   upload: { id: "project.upload", defaultMessage: "Upload data" },
-  members: { id: "project.members", defaultMessage: "Members" },
+  members: { id: "project.members", defaultMessage: "People" },
   processors: { id: "project.processors", defaultMessage: "Processors" },
-  export: { id: "project.export", defaultMessage: "Export" },
+  export: { id: "project.export", defaultMessage: "Releases" },
   snapshots: { id: "project.snapshots", defaultMessage: "Snapshots" },
   manifest: { id: "project.manifest", defaultMessage: "Manifest" },
   statistics: { id: "project.statistics", defaultMessage: "Statistics" },
+  readers: { id: "project.home.readers", defaultMessage: "Progress by reader" },
+  readersLoading: {
+    id: "project.home.readersLoading",
+    defaultMessage: "Counting…",
+  },
+  noReaders: { id: "project.home.noReaders", defaultMessage: "No annotations yet" },
+  managePeople: { id: "project.home.managePeople", defaultMessage: "Manage people" },
+  columnReader: { id: "project.home.columnReader", defaultMessage: "Reader" },
+  columnRole: { id: "project.home.columnRole", defaultMessage: "Role" },
+  columnSubmitted: { id: "project.home.columnSubmitted", defaultMessage: "Submitted" },
+  columnDrafts: { id: "project.home.columnDrafts", defaultMessage: "Drafts" },
+  columnProposals: { id: "project.home.columnProposals", defaultMessage: "AI proposals" },
+  columnLastActive: { id: "project.home.columnLastActive", defaultMessage: "Last active" },
+  you: { id: "project.home.you", defaultMessage: "You" },
+  processor: { id: "project.home.processor", defaultMessage: "Processor" },
+  formerMember: { id: "project.home.formerMember", defaultMessage: "Former member" },
+  readersLabel: { id: "project.home.readersLabel", defaultMessage: "Progress by reader and task" },
+});
+
+const taskCell = defineMessage<{ submitted: number; drafts: number }>({
+  id: "project.home.taskCell",
+  defaultMessage:
+    "{submitted, number} submitted{drafts, plural, =0 {} one {, # draft} other {, # drafts}}",
 });
 
 const doneOf = defineMessage<{ done: number; total: number }>({
@@ -315,7 +340,7 @@ function MembersFigure({ project }: { project: Project }) {
   const count = members.data?.filter((member) => member.state === "active").length;
   return (
     <Figure
-      to="/projects/$projectId/members"
+      to="/projects/$projectId/people"
       projectId={project.id}
       title={<FormattedMessage {...messages.members} />}
       value={count !== undefined && <FormattedMessage {...figures.members} values={{ count }} />}
@@ -343,7 +368,7 @@ function ExportsFigure({ projectId }: { projectId: string }) {
   const count = exports.data?.items.length ?? 0;
   return (
     <Figure
-      to="/projects/$projectId/export"
+      to="/projects/$projectId/releases"
       projectId={projectId}
       title={<FormattedMessage {...messages.export} />}
       value={
@@ -364,8 +389,9 @@ function SnapshotsFigure({ projectId }: { projectId: string }) {
   const count = snapshots.data?.filter((row) => row.sealed !== null).length;
   return (
     <Figure
-      to="/projects/$projectId/snapshots"
+      to="/projects/$projectId/releases"
       projectId={projectId}
+      search={{ view: "snapshots" }}
       title={<FormattedMessage {...messages.snapshots} />}
       value={count !== undefined && <FormattedMessage {...figures.snapshots} values={{ count }} />}
       guide="project-figure-snapshots"
@@ -414,5 +440,180 @@ export function ProjectFigures({
         />
       )}
     </ul>
+  );
+}
+
+const TH = "px-3 py-2 text-start font-medium whitespace-nowrap";
+const TD = "px-3 py-2 whitespace-nowrap tabular-nums";
+
+/** A reader's cell for one task: submitted, and drafts when there are any. */
+function TaskCell({ reader, task }: { reader: ReaderProgress; task: string }) {
+  const intl = useIntl();
+  const counts = reader.tasks.get(task);
+  if (!counts || counts.submitted + counts.draft + counts.proposal === 0) {
+    return <span className="text-fg-muted">—</span>;
+  }
+  if (reader.kind === "processor")
+    return <>{intl.formatNumber(counts.proposal + counts.submitted)}</>;
+  return (
+    <span
+      title={intl.formatMessage(taskCell, { submitted: counts.submitted, drafts: counts.draft })}
+    >
+      {intl.formatNumber(counts.submitted)}
+      {counts.draft > 0 && (
+        <span className="text-fg-muted"> +{intl.formatNumber(counts.draft)}</span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Each reader's progress (members and processors): what they submitted, their drafts and AI
+ * proposals, per required task and in total, and when they last annotated, from the annotations'
+ * plaintext columns. For admins (it needs the member list to name people).
+ */
+export function ReadersCard({ project, className }: { project: Project; className?: string }) {
+  const intl = useIntl();
+  const readers = useQuery(readerProgressQuery(project.id));
+  const members = useQuery(membersQuery(project.id));
+  const processors = useQuery(processorsQuery(project.id));
+  const progress = useQuery(progressQuery(project.id));
+  const me = useQuery(meQuery);
+  const manifest = usePublishedManifest(project);
+  const tasks = progress.data ? progressRows(progress.data.tasks, manifest) : [];
+  const byUser = new Map(members.data?.map((member) => [member.userId, member]));
+  const byProcessor = new Map(processors.data?.map((p) => [p.id, p.processor]));
+  const canManage = !!project.membership?.permissions.includes("members.manage");
+  let body: ReactNode;
+  if (readers.isError) {
+    body = (
+      <p role="alert" className="text-sm text-error-fg">
+        {errorMessage(intl, readers.error)}
+      </p>
+    );
+  } else if (!readers.data) {
+    body = (
+      <p role="status" className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.readersLoading} />
+      </p>
+    );
+  } else if (readers.data.length === 0) {
+    body = (
+      <p className="text-sm text-fg-muted" data-guide="project-readers-empty">
+        <FormattedMessage {...messages.noReaders} />
+      </p>
+    );
+  } else {
+    const proposals = readers.data.some((reader) => reader.total.proposal > 0);
+    body = (
+      <div className="-mx-4 -mb-4 min-h-0 overflow-auto border-t border-line">
+        <table className="w-full text-sm" aria-label={intl.formatMessage(messages.readersLabel)}>
+          <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
+            <tr>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnReader} />
+              </th>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnRole} />
+              </th>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnSubmitted} />
+              </th>
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnDrafts} />
+              </th>
+              {proposals && (
+                <th scope="col" className={TH}>
+                  <FormattedMessage {...messages.columnProposals} />
+                </th>
+              )}
+              {tasks.map((task) => (
+                <th
+                  key={task.id}
+                  scope="col"
+                  className={cn(TH, "max-w-40 truncate")}
+                  title={task.name}
+                  data-task={task.id}
+                >
+                  {task.name}
+                </th>
+              ))}
+              <th scope="col" className={TH}>
+                <FormattedMessage {...messages.columnLastActive} />
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {readers.data.map((reader) => {
+              const member = reader.kind === "user" ? byUser.get(reader.id) : undefined;
+              const name =
+                reader.kind === "processor"
+                  ? (byProcessor.get(reader.id) ?? intl.formatMessage(messages.processor))
+                  : reader.id === me.data?.id
+                    ? intl.formatMessage(messages.you)
+                    : (member?.email ?? intl.formatMessage(messages.formerMember));
+              return (
+                <tr
+                  key={`${reader.kind}:${reader.id}`}
+                  className="border-b border-line last:border-0 hover:bg-subtle"
+                  data-guide="project-reader"
+                  data-kind={reader.kind}
+                >
+                  <th scope="row" className="max-w-56 truncate px-3 py-2 text-start font-medium">
+                    {name}
+                  </th>
+                  <td className={cn(TD, "text-fg-muted")}>
+                    {reader.kind === "processor" ? (
+                      <FormattedMessage {...messages.processor} />
+                    ) : member ? (
+                      <RoleName role={member.role} />
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className={TD} data-guide="project-reader-submitted">
+                    {intl.formatNumber(reader.total.submitted)}
+                  </td>
+                  <td className={TD}>{intl.formatNumber(reader.total.draft)}</td>
+                  {proposals && <td className={TD}>{intl.formatNumber(reader.total.proposal)}</td>}
+                  {tasks.map((task) => (
+                    <td key={task.id} className={TD} data-task={task.id}>
+                      <TaskCell reader={reader} task={task.id} />
+                    </td>
+                  ))}
+                  <td className={cn(TD, "text-fg-muted")}>
+                    {intl.formatDate(reader.lastActive, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return (
+    <Card
+      title={<FormattedMessage {...messages.readers} />}
+      action={
+        canManage && (
+          <Link
+            to="/projects/$projectId/members"
+            params={{ projectId: project.id }}
+            className="rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
+            data-guide="project-readers-people"
+          >
+            <FormattedMessage {...messages.managePeople} />
+          </Link>
+        )
+      }
+      className={className}
+      guide="project-readers"
+    >
+      {body}
+    </Card>
   );
 }

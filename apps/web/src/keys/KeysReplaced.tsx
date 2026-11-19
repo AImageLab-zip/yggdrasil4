@@ -10,7 +10,7 @@ const messages = defineMessages({
   text: {
     id: "keysReplaced.text",
     defaultMessage:
-      "If this was not you, tell your project admins at once, do not confirm a safety code you did not see yourself, and sign out your other sessions on the Security page.",
+      "Not you? Tell your admins, confirm no safety codes, and sign out other sessions.",
   },
   dismiss: { id: "keysReplaced.dismiss", defaultMessage: "Dismiss" },
 });

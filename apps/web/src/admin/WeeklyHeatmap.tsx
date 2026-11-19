@@ -34,7 +34,7 @@ const messages = defineMessages({
 const summaryMessage = defineMessage<{ weeks: number; zone: string }>({
   id: "admin.heatmap.summary",
   defaultMessage:
-    "Average active accounts per hour over {weeks, plural, one {# week} other {# weeks}}, in your time zone ({zone}).",
+    "Average active accounts per hour, {weeks, plural, one {# week} other {# weeks}} ({zone}).",
 });
 
 const readoutMessage = defineMessage<{ day: string; from: string; to: string; average: string }>({
@@ -83,10 +83,13 @@ export function WeeklyHeatmap({
   title,
   pattern,
   guide,
+  hideTitle = false,
 }: {
   title: string;
   pattern: WeeklyPattern;
   guide: string;
+  /** The title for screen readers only (a panel's heading already shows it). */
+  hideTitle?: boolean;
 }) {
   const intl = useIntl();
   const { direction } = useLocale();
@@ -139,7 +142,7 @@ export function WeeklyHeatmap({
   return (
     <figure className="flex min-w-0 flex-col gap-2" aria-labelledby={titleId} data-guide={guide}>
       <figcaption className="flex flex-col">
-        <span id={titleId} className="text-sm font-medium">
+        <span id={titleId} className={hideTitle ? "sr-only" : "text-sm font-medium"}>
           {title}
         </span>
         <span id={summaryId} className="text-xs text-fg-muted">

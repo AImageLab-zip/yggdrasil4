@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
+import { type E2eDescriptor, FreshProject } from "./fresh.ts";
 import {
   annotate,
   expectSynced,
@@ -14,6 +16,7 @@ import {
   syncCloud,
   uniqueEmail,
   unlockHere,
+  unlockWithDeviceKey,
 } from "./helpers.ts";
 import {
   ADA,
@@ -78,7 +81,7 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
   const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
   await expect(secret.locator("code")).toHaveText(/^[0-9a-f]{64}$/);
   await expect(page.locator('[data-guide="log-status"]')).toContainText(
-    /\d+ records verified in this browser\. Origin [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}\. Key epoch 1; your app holds 1 key\./,
+    /\d+ records verified\. Origin [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}\. Key version 1; 1 key held\./,
   );
   await expect(page.locator('[data-guide="log-alert"]')).toHaveCount(0);
 
@@ -86,6 +89,7 @@ test("a seeded member opens the project and sees its decrypted texts and secret"
 
   // The audit log is on the Key changes page.
   await page.locator('[data-guide="project-key-changes"]').click();
+  await page.locator('[data-guide="audit-log"] summary').click();
   const audit = page.getByRole("grid", { name: "Audit events" });
   await expect(audit.getByRole("row").filter({ hasText: "project.create" })).toHaveCount(1);
   await expect(audit.getByRole("row").filter({ hasText: "secret.update" })).toHaveCount(1);
@@ -107,7 +111,7 @@ test("a pending invitee sees the invitation and no project data", async ({ page 
   const invitation = page.locator('[data-guide="invitation"]').filter({ hasText: SEED_TITLE });
   await expect(invitation).toContainText("Awaiting key");
   await expect(invitation).toContainText("Viewer");
-  await expect(page.getByText("You are not a member of any project yet.")).toBeVisible();
+  await expect(page.getByText("No projects yet")).toBeVisible();
   await expect(page.locator('[data-guide="project-card"]')).toHaveCount(0);
   await expectNoViolations(page);
 
@@ -718,7 +722,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expect(syncCloud(page)).toHaveAttribute("data-state", "offline", { timeout: 15_000 });
   await syncCloud(page).click();
   await expect(page.locator('[data-guide="sync-details-state"]')).toContainText(
-    "Changes are kept on this device",
+    "Changes sync when back online",
   );
   const url = page.url();
   await page.close();
@@ -744,9 +748,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expectNoViolations(page);
   // Nothing else in her scope needs the finding.
   await page.locator('[data-guide="next-item"]').click();
-  await expect(page.locator('[data-guide="queue-empty"]')).toContainText(
-    "Nothing left in your queue.",
-  );
+  await expect(page.locator('[data-guide="queue-empty"]')).toContainText("Queue empty");
   await context.close();
 
   // Bruno, an admin, sees her answers in opinions mode, read-only: nobody accepts or rejects.
@@ -1202,4 +1204,75 @@ test("guides: the upload tour on an empty page shows an example patient for its 
   await expect(page.locator('[data-guide="upload-example"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="upload-patient"]')).toHaveCount(0);
   await context.close();
+});
+
+// --- Needs you: what waits for an admin across their projects -------------------------
+
+const root = new URL("../../..", import.meta.url).pathname;
+const THRESHOLD = JSON.parse(
+  readFileSync(`${root}sdk/python-processor/examples/threshold/descriptor.json`, "utf8"),
+) as E2eDescriptor;
+
+const JOBS_MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
+      layout: "mpr",
+    },
+  ],
+  tasks: [
+    {
+      id: "bone",
+      name: "Bone",
+      type: "ygg.segmentation.labelmap@1",
+      level: "series",
+      modality: "ct",
+      config: { labels: [{ id: "foreground", name: "Bone", color: "#E5484D" }] },
+    },
+  ],
+  processors: [
+    {
+      id: "threshold",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "mask", task: "bone" }],
+    },
+  ],
+});
+
+test("an admin sees a failed job of the week in Needs you and opens the failed jobs", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const { project, sites } = await FreshProject.createActive("needs", JOBS_MANIFEST, ["Modena"]);
+  await project.registerProcessor("threshold", THRESHOLD);
+  const series = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "NEED-001",
+    "ct",
+    "ygg.volume@1",
+  );
+  const jobId = await project.createJob(series.series);
+  // The processor gave up on it: as a worker's failure report would leave it.
+  operatorSql("UPDATE jobs SET status = 'failed' WHERE id = %s", [jobId]);
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  const needs = page.locator('[data-guide="needs-you"]');
+  const failed = needs.locator(`[data-guide="needs-jobs"][data-project="${project.id}"]`);
+  await expect(failed).toContainText("1 failed job this week");
+  await expect(failed).toContainText(project.title);
+  await expect(needs.locator('[data-guide="needs-you-nothing"]')).toHaveCount(0);
+  await expectNoViolations(page);
+
+  await failed.getByRole("link", { name: "Review" }).click();
+  await expect(page).toHaveURL(/\/processors\?.*status=failed/);
+  const rows = page.locator('[data-guide="job-row"]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-job", jobId);
 });

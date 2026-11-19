@@ -49,14 +49,14 @@ const messages = defineMessages({
   none: { id: "shapes.none", defaultMessage: "No shapes yet." },
   changed: {
     id: "shapes.conflict.changed",
-    defaultMessage: "This shape was changed in another tab or on another device.",
+    defaultMessage: "Shape changed elsewhere.",
   },
   deleted: {
     id: "shapes.conflict.deleted",
-    defaultMessage: "This shape was deleted in another tab or on another device.",
+    defaultMessage: "Shape deleted elsewhere.",
   },
   keepMine: { id: "shapes.keepMine", defaultMessage: "Keep mine" },
-  useSaved: { id: "shapes.useSaved", defaultMessage: "Use the saved one" },
+  useSaved: { id: "shapes.useSaved", defaultMessage: "Use server version" },
   pending: { id: "shapes.pending", defaultMessage: "Tasks to answer" },
   outOfView: { id: "shapes.outOfView", defaultMessage: "Out of view from here" },
   outside: { id: "shapes.outside", defaultMessage: "Out of view" },
@@ -66,7 +66,7 @@ const messages = defineMessages({
   clearTask: { id: "shapes.clearTask", defaultMessage: "Delete every shape" },
   clearTaskText: {
     id: "shapes.clearTaskText",
-    defaultMessage: "Every shape of this task on this item is deleted.",
+    defaultMessage: "Deletes every shape of this task on this item.",
   },
   labels: { id: "shapes.labels", defaultMessage: "Labels" },
   shapes: { id: "shapes.list", defaultMessage: "Shapes" },
@@ -81,7 +81,7 @@ const pendingCount = defineMessage<{ count: number }>({
 });
 const holeHint = defineMessage<{ name: string }>({
   id: "shapes.holeHint",
-  defaultMessage: "Draw the hole inside {name} as a polygon. Esc puts the tool down.",
+  defaultMessage: "Draw the hole inside {name}. Esc to stop.",
 });
 const shapeName = defineMessage<{ label: string; n: number }>({
   id: "shapes.item",
@@ -89,8 +89,7 @@ const shapeName = defineMessage<{ label: string; n: number }>({
 });
 const copyFrame = defineMessage<{ count: number; frame: number }>({
   id: "shapes.copyFrame",
-  defaultMessage:
-    "Copy {count, plural, one {the shape} other {the # shapes}} of frame {frame} here",
+  defaultMessage: "Copy {count, plural, one {shape} other {# shapes}} from frame {frame}",
 });
 const shapeCount = defineMessage<{ count: number }>({
   id: "shapes.count",

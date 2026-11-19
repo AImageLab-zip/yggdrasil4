@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import type { Project } from "./data.ts";
+import {
+  canSetUp,
+  consensusTasks,
+  draftsOf,
+  type Need,
+  needsProjects,
+  pendingConsensus,
+  readyReleases,
+  sortNeeds,
+  waitingForKey,
+  weekAgo,
+} from "./needs.ts";
+
+type Row = Parameters<typeof pendingConsensus>[0][number];
+
+const row = (reader: string, target: string, extra: Partial<Row> = {}): Row => ({
+  target: { id: target, kind: "series" },
+  frame: null,
+  status: "submitted",
+  provenance: { actor: { kind: "user", id: reader } } as Row["provenance"],
+  consensus: null,
+  correction: false,
+  reference: false,
+  reading: 1,
+  deletedAt: null,
+  ...extra,
+});
+
+const project = (
+  id: string,
+  status: Project["status"],
+  permissions: string[] | null,
+  updatedAt = "2026-11-01T00:00:00Z",
+) =>
+  ({
+    id,
+    title: id,
+    status,
+    updatedAt,
+    membership: permissions && { role: "admin", permissions },
+  }) as unknown as Project;
+
+describe("pendingConsensus", () => {
+  it("counts targets with enough readers' submitted opinions and no consensus", () => {
+    const rows = [
+      row("a", "t1"),
+      row("b", "t1"),
+      row("a", "t2"),
+      row("b", "t2"),
+      row("x", "t2", { consensus: "majority" as Row["consensus"] }),
+      row("a", "t3"),
+      row("b", "t3", { status: "draft" }),
+      row("a", "t4"),
+      row("a", "t4"),
+    ];
+    expect(pendingConsensus(rows, 2)).toEqual({
+      count: 1,
+      first: { id: "t1", kind: "series" },
+    });
+  });
+
+  it("leaves out corrections, known answers, second readings and deleted rows", () => {
+    const rows = [
+      row("a", "t1"),
+      row("b", "t1", { correction: true }),
+      row("c", "t1", { reference: true }),
+      row("d", "t1", { reading: 2 }),
+      row("e", "t1", { deletedAt: "2026-11-02T00:00:00Z" }),
+    ];
+    expect(pendingConsensus(rows, 2)).toEqual({ count: 0 });
+  });
+
+  it("keeps video frames apart, and a deleted consensus does not count", () => {
+    const rows = [
+      row("a", "v", { frame: 1 }),
+      row("b", "v", { frame: 1 }),
+      row("a", "v", { frame: 2 }),
+      row("b", "v", { frame: 2 }),
+      row("x", "v", { frame: 2, consensus: "majority" as Row["consensus"] }),
+      row("a", "w"),
+      row("b", "w"),
+      row("x", "w", {
+        consensus: "majority" as Row["consensus"],
+        deletedAt: "2026-11-02T00:00:00Z",
+      }),
+    ];
+    expect(pendingConsensus(rows, 2).count).toBe(2);
+  });
+});
+
+describe("the other items", () => {
+  it("picks members waiting with keys set up, at most twenty", () => {
+    const waiting = { state: "awaiting_key", keys: {} as never } as const;
+    expect(
+      waitingForKey([
+        waiting,
+        { state: "awaiting_key", keys: null },
+        { state: "active", keys: {} as never },
+      ]),
+    ).toEqual([waiting]);
+    expect(waitingForKey(Array.from({ length: 30 }, () => waiting))).toHaveLength(20);
+  });
+
+  it("counts ready releases nobody downloaded, with the soonest expiry", () => {
+    const now = Date.parse("2026-11-19T00:00:00Z");
+    expect(
+      readyReleases(
+        [
+          { status: "ready", downloads: 0, expires: "2026-11-25T00:00:00Z" },
+          { status: "ready", downloads: 0, expires: "2026-11-22T00:00:00Z" },
+          { status: "ready", downloads: 2, expires: "2026-11-21T00:00:00Z" },
+          { status: "ready", downloads: 0, expires: "2026-11-18T00:00:00Z" },
+          { status: "failed", downloads: 0, expires: null },
+        ],
+        now,
+      ),
+    ).toEqual({ count: 2, expires: "2026-11-22T00:00:00Z" });
+  });
+
+  it("sums the user's drafts and picks multi-reader tasks with completed targets", () => {
+    const mine = (draft: number) => ({ draft, submitted: 0, proposal: 0 });
+    expect(draftsOf([{ mine: mine(2) }, { mine: mine(3) }])).toBe(5);
+    expect(
+      consensusTasks([
+        { task: "a", readers: 2, completed: 4 },
+        { task: "b", readers: 1, completed: 9 },
+        { task: "c", readers: 3, completed: 0 },
+      ]),
+    ).toEqual([{ task: "a", readers: 2 }]);
+  });
+
+  it("asks the most recently changed member projects, not suspended ones", () => {
+    const scanned = needsProjects(
+      [
+        project("old", "active", ["data.read"], "2026-01-01T00:00:00Z"),
+        project("new", "active", ["data.read"], "2026-11-01T00:00:00Z"),
+        project("off", "suspended", ["data.read"]),
+        project("visit", "active", null),
+      ],
+      1,
+    );
+    expect(scanned.map((p) => p.id)).toEqual(["new"]);
+  });
+
+  it("offers setup to admins of shell and keyed projects", () => {
+    expect(canSetUp(project("a", "shell", ["manifest.edit"]))).toBe(true);
+    expect(canSetUp(project("b", "active", ["manifest.edit"]))).toBe(false);
+    expect(canSetUp(project("c", "keyed", ["data.read"]))).toBe(false);
+  });
+
+  it("starts the week at local midnight seven days ago", () => {
+    const { day, instant } = weekAgo(new Date(2026, 10, 19, 15, 30));
+    expect(day).toBe("2026-11-12");
+    expect(new Date(instant).getHours()).toBe(0);
+  });
+});
+
+describe("sortNeeds", () => {
+  it("orders by kind, then project title, and drops empty lines", () => {
+    const need = (kind: Need["kind"], title: string, count = 1): Need => ({
+      kind,
+      project: { id: title, title },
+      count,
+    });
+    const sorted = sortNeeds(
+      [
+        need("setup", "Zeta"),
+        need("drafts", "Alpha"),
+        need("jobs", "Beta"),
+        need("jobs", "Alpha"),
+        need("keys", "Gamma", 0),
+        need("keys", "Delta"),
+      ],
+      "en",
+    );
+    expect(sorted.map((n) => `${n.kind}:${n.project.title}`)).toEqual([
+      "keys:Delta",
+      "jobs:Alpha",
+      "jobs:Beta",
+      "drafts:Alpha",
+      "setup:Zeta",
+    ]);
+  });
+});

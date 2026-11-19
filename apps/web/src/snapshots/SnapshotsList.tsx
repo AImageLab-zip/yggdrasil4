@@ -7,7 +7,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, Button, buttonClasses, EmptyState } from "@yggdrasil/ui";
+import { Badge, Button, buttonClasses, cn, EmptyState } from "@yggdrasil/ui";
 import { PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -27,7 +27,7 @@ const messages = defineMessages({
   none: { id: "snapshots.list.none", defaultMessage: "No snapshots yet." },
   noneNext: {
     id: "snapshots.list.noneNext",
-    defaultMessage: "Snapshots you make appear here, to export or compare.",
+    defaultMessage: "Freeze one to export or compare it.",
   },
   loading: { id: "snapshots.list.loading", defaultMessage: "Loading the snapshots…" },
   draft: { id: "snapshots.list.draft", defaultMessage: "Unfinished" },
@@ -40,15 +40,14 @@ const messages = defineMessages({
   keep: { id: "snapshots.list.keep", defaultMessage: "Keep it" },
   confirmDelete: {
     id: "snapshots.list.confirmDelete",
-    defaultMessage:
-      "Delete this snapshot? Exports already made of it stay; it can no longer be exported again.",
+    defaultMessage: "Delete this snapshot? Existing exports stay.",
   },
   unnamed: { id: "snapshots.list.unnamed", defaultMessage: "Unreadable name" },
 });
 
 const sealedMessage = defineMessage<{ when: string; who: string; version: number }>({
   id: "snapshots.list.sealed",
-  defaultMessage: "Sealed {when} by {who}, manifest version {version}",
+  defaultMessage: "Sealed {when} by {who}, v{version}",
 });
 const startedMessage = defineMessage<{ when: string; who: string }>({
   id: "snapshots.list.started",
@@ -109,7 +108,7 @@ function NotesText({ project, row }: { project: Project; row: SnapshotRow }) {
   return <p className="basis-full whitespace-pre-wrap text-xs text-fg-muted">{notes.data.notes}</p>;
 }
 
-export function SnapshotsList({ project }: { project: Project }) {
+export function SnapshotsList({ project, className }: { project: Project; className?: string }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const snapshots = useQuery(snapshotsQuery(project.id));
@@ -127,8 +126,14 @@ export function SnapshotsList({ project }: { project: Project }) {
     intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
   const rows = snapshots.data ?? [];
   return (
-    <section className="flex flex-col gap-3" data-guide="snapshots-list">
-      <h2 className="text-lg font-semibold">
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-2 rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide="snapshots-list"
+    >
+      <h2 className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
       {snapshots.isError && (
@@ -141,7 +146,7 @@ export function SnapshotsList({ project }: { project: Project }) {
           <FormattedMessage {...messages.loading} />
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2">
           {rows.length === 0 && (
             <li>
               <EmptyState
@@ -156,11 +161,11 @@ export function SnapshotsList({ project }: { project: Project }) {
             return (
               <li
                 key={row.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3 text-sm"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-line px-3 py-2 text-sm"
                 data-guide="snapshots-row"
                 data-snapshot={row.id}
               >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-56 flex-1 flex-col gap-0.5">
                   <span className="font-medium" data-guide="snapshots-name-shown">
                     <SnapshotName project={project} row={row} />
                   </span>
@@ -220,7 +225,7 @@ export function SnapshotsList({ project }: { project: Project }) {
                   <div className="flex basis-full flex-wrap gap-2">
                     {row.sealed && (
                       <Link
-                        to="/projects/$projectId/export"
+                        to="/projects/$projectId/releases"
                         params={{ projectId: project.id }}
                         search={{ snapshot: row.id }}
                         className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}

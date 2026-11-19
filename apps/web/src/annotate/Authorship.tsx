@@ -12,31 +12,30 @@ const messages = defineMessages({
   badge: { id: "authorship.badge", defaultMessage: "Author not verified" },
   unsigned: {
     id: "authorship.unsigned",
-    defaultMessage: "This revision carries no signature of its author.",
+    defaultMessage: "Not signed.",
   },
   invalid: {
     id: "authorship.invalid",
-    defaultMessage: "This revision's signature does not verify against the project's key log.",
+    defaultMessage: "Signature does not verify.",
   },
   notTheWriter: {
     id: "authorship.notTheWriter",
-    defaultMessage: "This revision is signed by another member than the one shown as its author.",
+    defaultMessage: "Signed by a different member.",
   },
   excluded: {
     id: "authorship.excluded",
-    defaultMessage: "Consensus, corrections and exports leave it out.",
+    defaultMessage: "Excluded from consensus and exports.",
   },
   published: { id: "authorship.published", defaultMessage: "Published by the project" },
   publishedText: {
     id: "authorship.publishedText",
-    defaultMessage:
-      "The project published this to its visitors. It is shown as the server sends it, not verified against the project's key log, and its author is not named.",
+    defaultMessage: "Published by the project. Not verified; author not named.",
   },
   earlierKey: { id: "authorship.earlierKey", defaultMessage: "Signed with an earlier key" },
   earlierKeyText: {
     id: "authorship.earlierKeyText",
     defaultMessage:
-      "Its author signed it with keys they have since replaced or no longer hold (they started over, or left the project). It verifies for the key epoch it was written in.",
+      "Signed with keys the author has since replaced. Valid for the keys of that time.",
   },
 });
 

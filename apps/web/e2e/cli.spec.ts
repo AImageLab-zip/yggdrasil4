@@ -113,7 +113,7 @@ async function login(trusted: Page, email: string, configDir: string): Promise<v
     verification ?? "",
   );
   await panel.getByRole("button", { name: "The codes match" }).click();
-  await expect(trusted.getByText("The new device can now unlock your keys")).toBeVisible();
+  await expect(trusted.getByText("Device approved")).toBeVisible();
   expect(await ygg.code()).toBe(0);
   expect(ygg.text).toContain("This machine can now unlock your keys.");
 }

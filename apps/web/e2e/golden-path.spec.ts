@@ -164,6 +164,14 @@ async function openSeries(page: Page, projectId: string, annotating = false): Pr
   return new URL(page.url()).searchParams.get("item") ?? "";
 }
 
+/** Switches the manifest view to its exact JSON. */
+async function showJson(page: Page): Promise<void> {
+  await page
+    .locator('[data-guide="manifest-format"]')
+    .getByRole("radio", { name: "JSON", exact: true })
+    .click();
+}
+
 test("golden path: request, approve, set up, invite, upload, annotate, process", async ({
   browser,
   page,
@@ -214,7 +222,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
       .getByText("A project hosted on this instance")
       .click();
     const asked = new Date(Date.now() - 1000);
-    await requester.getByRole("button", { name: "Verify email and continue" }).click();
+    await requester.getByRole("button", { name: "Verify and continue" }).click();
     await requester
       .getByRole("textbox", { name: "Code" })
       .fill(await readOtp(requesterEmail, asked));
@@ -224,7 +232,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
   await test.step("a superadmin approves it, which invites the requester", async () => {
     await signInAsSuperadmin(page);
     await page
-      .getByRole("navigation", { name: "Console sections" })
+      .getByRole("region", { name: "Console sections" })
       .getByRole("link", { name: "Requests" })
       .click();
     await page.getByRole("searchbox", { name: "Filter by title, name or email" }).fill(title);
@@ -264,7 +272,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await requester.getByRole("button", { name: "Record declarations" }).click();
     await requester.getByRole("button", { name: "Create the project key" }).click();
     await expect(requester.locator('[data-guide="project-keyed"]')).toHaveText(
-      "The project key exists (epoch 1).",
+      "The project key exists.",
     );
   });
 
@@ -296,6 +304,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
 
   await test.step("publishes version 1 of the manifest", async () => {
     await goToStep(requester, "review", "Review and publish");
+    await showJson(requester);
     await expect(requester.locator('[data-guide="manifest-json"]')).toHaveText(MANIFEST);
     await requester.getByRole("button", { name: "Publish version 1" }).click();
     await expect(requester.locator('[data-guide="manifest-published"]')).toHaveText(

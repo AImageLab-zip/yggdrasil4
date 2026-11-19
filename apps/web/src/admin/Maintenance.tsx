@@ -1,10 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useSearch } from "@tanstack/react-router";
 import {
   Badge,
   type BadgeTone,
   Button,
-  buttonClasses,
   Cell,
   Column,
   NumberField,
@@ -14,19 +12,15 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { CalendarClock, CalendarX, Play, Radio } from "lucide-react";
+import { CalendarClock, CalendarX, Play } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
-import { usePageGuide } from "../guides/GuideContext.tsx";
-import { TOURS } from "../guides/tours.ts";
 import { formatWhen as formatWhenPhrase, useNow } from "../shell/MaintenanceBanner.tsx";
 import { toasts } from "../toasts.ts";
-import { StatTile } from "./charts.tsx";
 import {
   type AdminMaintenanceWindow,
-  activityQuery,
   adminMaintenanceQuery,
   cancelMaintenance,
   type MaintenanceState,
@@ -40,11 +34,9 @@ import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 const MAX_DURATION = 240;
 
 const messages = defineMessages({
-  heading: { id: "admin.maintenance.heading", defaultMessage: "Maintenance" },
   intro: {
     id: "admin.maintenance.intro",
-    defaultMessage:
-      "Every user sees a banner from the moment a window is scheduled. Deploys schedule their own windows.",
+    defaultMessage: "Users see a banner once a window is scheduled.",
   },
   loading: { id: "admin.maintenance.loading", defaultMessage: "Loading maintenance windows…" },
   openHeading: { id: "admin.maintenance.openHeading", defaultMessage: "Open window" },
@@ -58,7 +50,7 @@ const messages = defineMessages({
   reason: { id: "admin.maintenance.reason", defaultMessage: "Reason" },
   reasonHelp: {
     id: "admin.maintenance.reasonHelp",
-    defaultMessage: "Optional, for operators. Users never see it.",
+    defaultMessage: "Optional. Operators only.",
   },
   by: { id: "admin.maintenance.by", defaultMessage: "Scheduled by" },
   deploy: { id: "admin.maintenance.deploy", defaultMessage: "Deploy" },
@@ -86,26 +78,21 @@ const messages = defineMessages({
   cancelled: { id: "admin.maintenance.cancelledToast", defaultMessage: "Maintenance cancelled." },
   inProgressNote: {
     id: "admin.maintenance.inProgressNote",
-    defaultMessage: "The deploy marks the window done or failed when it ends.",
+    defaultMessage: "The deploy closes the window when it ends.",
   },
-  rightNow: { id: "admin.maintenance.rightNow", defaultMessage: "Right now" },
-  online: { id: "admin.maintenance.online", defaultMessage: "Online" },
-  uploads: { id: "admin.maintenance.uploads", defaultMessage: "Uploads" },
-  exports: { id: "admin.maintenance.exports", defaultMessage: "Exports" },
-  jobs: { id: "admin.maintenance.jobs", defaultMessage: "Processor jobs" },
-  sessions: { id: "admin.maintenance.sessions", defaultMessage: "Annotation sessions" },
-  liveUsers: { id: "admin.maintenance.liveUsers", defaultMessage: "Live users" },
   history: { id: "admin.maintenance.history", defaultMessage: "History" },
-  began: { id: "admin.maintenance.began", defaultMessage: "Began" },
-  ended: { id: "admin.maintenance.ended", defaultMessage: "Ended" },
   noWindows: { id: "admin.maintenance.noWindows", defaultMessage: "No maintenance windows yet." },
   invalidStart: { id: "admin.maintenance.invalidStart", defaultMessage: "Enter a date and time." },
 });
 
 const startNowText = defineMessage<{ when: string }>({
   id: "admin.maintenance.startNowText",
-  defaultMessage:
-    "Users have been told maintenance starts {when}. Starting now gives them no further warning.",
+  defaultMessage: "Users were told {when}. They get no further warning.",
+});
+
+const ranMessage = defineMessage<{ began: string; ended: string }>({
+  id: "admin.maintenance.ran",
+  defaultMessage: "Began {began} · ended {ended}",
 });
 
 const durationValue = defineMessage<{ minutes: number }>({
@@ -315,7 +302,7 @@ function OpenWindow({ window }: { window: AdminMaintenanceWindow }) {
   return (
     <section
       aria-labelledby="admin-maintenance-open"
-      className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-3"
+      className="flex flex-col gap-3 rounded-control bg-subtle p-3"
       data-guide="console-maintenance-open"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -399,87 +386,35 @@ function ScheduleForm({ at }: { at: string | undefined }) {
   return (
     <section
       aria-labelledby="admin-maintenance-schedule"
-      className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-3"
+      className="flex flex-col gap-3 rounded-control bg-subtle p-3"
       data-guide="console-maintenance-schedule"
     >
       <h3 id="admin-maintenance-schedule" className="text-sm font-semibold">
         <FormattedMessage {...messages.scheduleHeading} />
       </h3>
-      <Form onSubmit={onSubmit} className="flex max-w-md flex-col gap-3">
+      <Form onSubmit={onSubmit} className="grid gap-3 2xl:grid-cols-[minmax(0,1fr)_9rem]">
         <WhenFields start={start} onStart={setStart} duration={duration} onDuration={setDuration} />
         <TextField
+          className="2xl:col-span-2"
           label={intl.formatMessage(messages.reason)}
           description={intl.formatMessage(messages.reasonHelp)}
           value={reason}
           onChange={setReason}
           maxLength={500}
         />
-        <Failure error={schedule.error} />
+        <div className="2xl:col-span-2">
+          <Failure error={schedule.error} />
+        </div>
         <Button
           type="submit"
           variant="primary"
-          className="self-start"
+          className="justify-self-start"
           isPending={schedule.isPending}
         >
           <CalendarClock aria-hidden />
           <FormattedMessage {...messages.schedule} />
         </Button>
       </Form>
-    </section>
-  );
-}
-
-/** What a restart would interrupt now, so starting now is an informed choice. */
-function RightNow() {
-  const intl = useIntl();
-  const activity = useQuery({ ...activityQuery, refetchInterval: 15_000 });
-  const data = activity.data;
-  const count = (value: number) => intl.formatNumber(value);
-  return (
-    <section
-      aria-labelledby="admin-maintenance-now"
-      className="flex flex-col gap-2"
-      data-guide="console-maintenance-now"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 id="admin-maintenance-now" className="text-sm font-semibold">
-          <FormattedMessage {...messages.rightNow} />
-        </h3>
-        <Link
-          to="/admin/activity"
-          className={`${buttonClasses("ghost")} ms-auto focus-visible:focus-ring`}
-          data-guide="console-maintenance-live"
-        >
-          <Radio aria-hidden />
-          <FormattedMessage {...messages.liveUsers} />
-        </Link>
-      </div>
-      {activity.isError && (
-        <p role="alert" className="text-sm text-error-fg">
-          {errorMessage(intl, activity.error)}
-        </p>
-      )}
-      {data && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          <StatTile label={intl.formatMessage(messages.online)} value={count(data.online.length)} />
-          <StatTile
-            label={intl.formatMessage(messages.uploads)}
-            value={count(data.inProgress.uploads)}
-          />
-          <StatTile
-            label={intl.formatMessage(messages.exports)}
-            value={count(data.inProgress.exports)}
-          />
-          <StatTile
-            label={intl.formatMessage(messages.jobs)}
-            value={count(data.inProgress.processorJobs)}
-          />
-          <StatTile
-            label={intl.formatMessage(messages.sessions)}
-            value={count(data.inProgress.annotationSessions)}
-          />
-        </div>
-      )}
     </section>
   );
 }
@@ -501,9 +436,6 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
             <Column isRowHeader>{intl.formatMessage(messages.start)}</Column>
             <Column className="text-end">{intl.formatMessage(messages.duration)}</Column>
             <Column>{intl.formatMessage(messages.state)}</Column>
-            <Column>{intl.formatMessage(messages.reason)}</Column>
-            <Column>{intl.formatMessage(messages.began)}</Column>
-            <Column>{intl.formatMessage(messages.ended)}</Column>
             <Column>{intl.formatMessage(messages.by)}</Column>
           </TableHeader>
           <TableBody
@@ -512,8 +444,25 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
           >
             {(window) => (
               <Row id={window.id}>
-                <Cell className="whitespace-nowrap">
-                  {formatWhen(intl, window.startsAt, never)}
+                <Cell textValue={formatWhen(intl, window.startsAt, never)}>
+                  <div className="flex min-w-40 flex-col">
+                    <span className="whitespace-nowrap">
+                      {formatWhen(intl, window.startsAt, never)}
+                    </span>
+                    {window.reason && (
+                      <span className="line-clamp-1 text-xs text-fg-muted" title={window.reason}>
+                        {window.reason}
+                      </span>
+                    )}
+                    {(window.beganAt || window.endedAt) && (
+                      <span className="text-xs whitespace-nowrap text-fg-muted">
+                        {intl.formatMessage(ranMessage, {
+                          began: formatWhen(intl, window.beganAt, never),
+                          ended: formatWhen(intl, window.endedAt, never),
+                        })}
+                      </span>
+                    )}
+                  </div>
                 </Cell>
                 <Cell className="text-end whitespace-nowrap tabular-nums">
                   {intl.formatMessage(durationValue, { minutes: window.durationMinutes })}
@@ -521,12 +470,7 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
                 <Cell>
                   <StateBadge state={window.state} />
                 </Cell>
-                <Cell className="max-w-64 truncate" textValue={window.reason}>
-                  <span title={window.reason}>{window.reason || never}</span>
-                </Cell>
-                <Cell className="whitespace-nowrap">{formatWhen(intl, window.beganAt, never)}</Cell>
-                <Cell className="whitespace-nowrap">{formatWhen(intl, window.endedAt, never)}</Cell>
-                <Cell className="whitespace-nowrap">
+                <Cell className="max-w-48 truncate">
                   {window.createdByEmail ?? intl.formatMessage(messages.deploy)}
                 </Cell>
               </Row>
@@ -538,23 +482,19 @@ function History({ windows }: { windows: readonly AdminMaintenanceWindow[] }) {
   );
 }
 
-/** Maintenance windows: the open one and its actions, or a form to schedule one; the history. */
-export function AdminMaintenancePage() {
-  usePageGuide(TOURS["console.maintenance"]);
+/**
+ * Maintenance windows for the Status page: the open one and its actions, or a form to schedule
+ * one (at `at` when the quiet times proposed it); the history below.
+ */
+export function MaintenancePanel({ at }: { at: string | undefined }) {
   const intl = useIntl();
-  const { at } = useSearch({ from: "/app/admin/maintenance" });
   const maintenance = useQuery(adminMaintenanceQuery);
   const data = maintenance.data;
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="admin-maintenance">
-      <div className="flex flex-col gap-1">
-        <h2 id="admin-maintenance" className="text-lg font-semibold">
-          <FormattedMessage {...messages.heading} />
-        </h2>
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.intro} />
-        </p>
-      </div>
+    <div className="flex flex-col gap-3 p-3">
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.intro} />
+      </p>
       {maintenance.isPending && (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -571,8 +511,31 @@ export function AdminMaintenancePage() {
         ) : (
           <ScheduleForm key={at ?? ""} at={at} />
         ))}
-      <RightNow />
       {data && <History windows={data.windows} />}
-    </section>
+    </div>
+  );
+}
+
+/** The open window in one line, for the Overview; `null` while none is scheduled. */
+export function OpenWindowLine({ window }: { window: AdminMaintenanceWindow }) {
+  const intl = useIntl();
+  const now = useNow(30_000);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <StateBadge state={window.state} />
+      <span>
+        {formatWhen(intl, window.startsAt, "")}
+        {window.state === "scheduled" && (
+          <span className="text-fg-muted">
+            {" · "}
+            {formatWhenPhrase(intl, window.startsAt, new Date(now))}
+          </span>
+        )}
+        <span className="text-fg-muted">
+          {" · "}
+          {intl.formatMessage(durationValue, { minutes: window.durationMinutes })}
+        </span>
+      </span>
+    </span>
   );
 }

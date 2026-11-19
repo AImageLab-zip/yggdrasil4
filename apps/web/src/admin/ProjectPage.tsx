@@ -1,10 +1,13 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import {
   Badge,
+  Button,
   Cell,
   Column,
   Meter,
+  Popover,
+  PopoverTrigger,
   Row,
   Tab,
   TabList,
@@ -16,16 +19,18 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
-import { ArrowLeft, TriangleAlert } from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { DemoBadge } from "../projects/demo.tsx";
 import { EncryptionBadge, RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
+import { ConsolePage } from "./ConsolePage.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
 import {
   type AdminProject,
@@ -35,6 +40,7 @@ import {
 } from "./data.ts";
 import { formatBytes, formatWhen } from "./format.ts";
 import { ProjectActions } from "./ProjectActions.tsx";
+import { membershipStates } from "./UserPage.tsx";
 
 const route = getRouteApi("/app/admin/projects/$projectId");
 
@@ -43,7 +49,7 @@ const messages = defineMessages({
   loading: { id: "admin.project.loading", defaultMessage: "Loading the project…" },
   notFound: {
     id: "admin.project.notFound",
-    defaultMessage: "No such project. It may have been deleted.",
+    defaultMessage: "Project not found.",
   },
   sections: { id: "admin.project.sections", defaultMessage: "Project sections" },
   usage: { id: "admin.project.usage", defaultMessage: "Usage" },
@@ -98,14 +104,17 @@ const messages = defineMessages({
   updated: { id: "admin.project.updated", defaultMessage: "Updated" },
   expiries: { id: "admin.project.expiries", defaultMessage: "Lease expiries" },
   noJobs: { id: "admin.project.noJobs", defaultMessage: "No jobs." },
-  chain: { id: "admin.project.chain", defaultMessage: "The project's audit chain" },
+  chain: { id: "admin.project.chain", defaultMessage: "Audit chain" },
   site: { id: "admin.project.site", defaultMessage: "Site" },
   allSites: { id: "admin.project.allSites", defaultMessage: "All sites" },
+  details: { id: "admin.project.details", defaultMessage: "Details" },
+  keyVersion: { id: "admin.project.keyVersion", defaultMessage: "Project key version" },
+  projectId: { id: "admin.project.projectId", defaultMessage: "Project ID" },
 });
 
-const facts = defineMessage<{ created: string; version: string; epoch: number }>({
-  id: "admin.project.facts",
-  defaultMessage: "Created {created} · manifest {version} · key epoch {epoch, number}",
+const facts = defineMessage<{ slug: string; created: string; version: string }>({
+  id: "admin.project.summary",
+  defaultMessage: "{slug} · created {created} · settings {version}",
 });
 
 const ofQuota = defineMessage<{ used: string; quota: string }>({
@@ -120,7 +129,7 @@ const seenIn = defineMessage<{ days: number }>({
 
 const contributedIn = defineMessage<{ days: number }>({
   id: "admin.project.contributedIn",
-  defaultMessage: "Changed something, last {days, number} days",
+  defaultMessage: "Active, last {days, number} days",
 });
 
 const completion = defineMessage<{ completed: number; targets: number }>({
@@ -140,7 +149,7 @@ const taskFacts = defineMessage<{ level: string; readers: number }>({
 
 const taskById = defineMessage<{ id: string }>({
   id: "admin.project.taskById",
-  defaultMessage: "{id} (task ID; the name is encrypted)",
+  defaultMessage: "{id} (name encrypted)",
 });
 
 const jobSummary = defineMessage<{ succeeded: number; failed: number; open: number }>({
@@ -393,7 +402,11 @@ function Members({ project }: { project: AdminProjectDetail }) {
               <Cell>
                 <RoleName role={member.role} />
               </Cell>
-              <Cell className="font-mono text-xs">{member.state}</Cell>
+              <Cell>
+                <Badge tone={member.state === "awaiting_key" ? "warn" : "neutral"}>
+                  <FormattedMessage {...membershipStates[member.state]} />
+                </Badge>
+              </Cell>
               <Cell>
                 {member.siteId
                   ? (sites.get(member.siteId) ?? (
@@ -456,7 +469,9 @@ function Processors({ project }: { project: AdminProjectDetail }) {
                     </div>
                   </Cell>
                   <Cell className="font-mono text-xs">{processor.entryId}</Cell>
-                  <Cell className="font-mono text-xs">{processor.access}</Cell>
+                  <Cell>
+                    <AccessBadge access={processor.access} />
+                  </Cell>
                   <Cell>
                     <Badge tone={processor.status === "active" ? "ok" : "neutral"}>
                       {processor.status}
@@ -565,8 +580,8 @@ function Audit({ project }: { project: AdminProjectDetail }) {
 }
 
 const notKeyed = defineMessage({
-  id: "admin.projects.notKeyed",
-  defaultMessage: "Re-share: not keyed yet",
+  id: "admin.projects.notSetUp",
+  defaultMessage: "Re-share: not set up yet",
 });
 
 const recoveryMessage = defineMessage<{ count: number }>({
@@ -618,33 +633,23 @@ export function AdminProjectPage() {
     placeholderData: keepPreviousData,
   });
 
-  const back = (
-    <Link
-      to="/admin/projects"
-      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-    >
-      <ArrowLeft aria-hidden className="size-4" />
-      <FormattedMessage {...messages.back} />
-    </Link>
-  );
+  const back = { to: "/admin/projects" as const, label: <FormattedMessage {...messages.back} /> };
   if (detail.error instanceof ApiError && detail.error.status === 404) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <ConsolePage title={<FormattedMessage {...messages.back} />} back={back}>
         <p role="alert" className="text-sm" data-guide="console-project-not-found">
           <FormattedMessage {...messages.notFound} />
         </p>
-      </div>
+      </ConsolePage>
     );
   }
   if (detail.isError) {
     return (
-      <div className="flex flex-col gap-3">
-        {back}
+      <ConsolePage title={<FormattedMessage {...messages.back} />} back={back}>
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, detail.error)}
         </p>
-      </div>
+      </ConsolePage>
     );
   }
   const project = detail.data;
@@ -656,30 +661,51 @@ export function AdminProjectPage() {
     );
   }
   return (
-    <div className="flex flex-col gap-4" data-guide="console-project">
-      {back}
-      <header className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl font-semibold">{project.title}</h2>
+    <ConsolePage
+      title={project.title}
+      badges={
+        <>
           <StatusBadge status={project.status} />
           <EncryptionBadge project={project} />
           <DemoBadge project={project} />
           <RecoveryCell project={project} />
-        </div>
-        <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
-        <span className="text-xs text-fg-muted">
-          {intl.formatMessage(facts, {
-            created: intl.formatDate(project.createdAt, { dateStyle: "medium" }),
-            version:
-              project.manifestVersion === null
-                ? intl.formatMessage(unpublished)
-                : intl.formatMessage(versionLabel, { version: project.manifestVersion }),
-            epoch: project.epoch,
-          })}
-        </span>
-      </header>
-      <ProjectActions project={project} />
-      <Tabs>
+        </>
+      }
+      help={intl.formatMessage(facts, {
+        slug: project.slug,
+        created: intl.formatDate(project.createdAt, { dateStyle: "medium" }),
+        version:
+          project.manifestVersion === null
+            ? intl.formatMessage(unpublished)
+            : intl.formatMessage(versionLabel, { version: project.manifestVersion }),
+      })}
+      back={back}
+      actions={
+        <>
+          <PopoverTrigger>
+            <Button variant="ghost" data-guide="console-project-details">
+              <Info aria-hidden />
+              <FormattedMessage {...messages.details} />
+            </Button>
+            <Popover aria-label={intl.formatMessage(messages.details)} placement="bottom end">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                <dt className="text-fg-muted">
+                  <FormattedMessage {...messages.keyVersion} />
+                </dt>
+                <dd className="tabular-nums">{intl.formatNumber(project.epoch)}</dd>
+                <dt className="text-fg-muted">
+                  <FormattedMessage {...messages.projectId} />
+                </dt>
+                <dd className="font-mono break-all">{project.id}</dd>
+              </dl>
+            </Popover>
+          </PopoverTrigger>
+          <ProjectActions project={project} />
+        </>
+      }
+      guide="console-project"
+    >
+      <Tabs className="flex min-h-0 flex-1 flex-col rounded-panel border border-line bg-surface px-3 pt-1">
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="usage" data-guide="console-tab-usage">
             <FormattedMessage {...messages.usage} />
@@ -694,21 +720,21 @@ export function AdminProjectPage() {
             <FormattedMessage {...messages.audit} />
           </Tab>
         </TabList>
-        <TabPanel id="usage">
+        <TabPanel id="usage" className="min-h-0 flex-1 overflow-auto py-3">
           <div className={`flex flex-col gap-4 ${detail.isPlaceholderData ? "opacity-60" : ""}`}>
             <Usage project={project} days={days} setDays={setDays} />
           </div>
         </TabPanel>
-        <TabPanel id="members">
+        <TabPanel id="members" className="min-h-0 flex-1 overflow-auto pb-2">
           <Members project={project} />
         </TabPanel>
-        <TabPanel id="processors">
+        <TabPanel id="processors" className="min-h-0 flex-1 overflow-auto py-3">
           <Processors project={project} />
         </TabPanel>
-        <TabPanel id="audit">
+        <TabPanel id="audit" className="min-h-0 flex-1 overflow-auto py-3">
           <Audit project={project} />
         </TabPanel>
       </Tabs>
-    </div>
+    </ConsolePage>
   );
 }

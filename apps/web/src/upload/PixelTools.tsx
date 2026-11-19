@@ -19,11 +19,11 @@ import { errorMessage } from "../errors.ts";
 import { clipped, MAX_MASKS, masksOfWords, type TextBox, withMasks } from "./pixels.ts";
 
 const messages = defineMessages({
-  title: { id: "upload.pixels.title", defaultMessage: "Check pixels: find text and mask it" },
+  title: { id: "upload.pixels.title", defaultMessage: "Check pixels" },
   loading: { id: "upload.pixels.loading", defaultMessage: "Reading the pixels…" },
   noPreview: {
     id: "upload.pixels.noPreview",
-    defaultMessage: "No preview of these pixels here. Check them in another viewer.",
+    defaultMessage: "No preview. Check in another viewer.",
   },
   find: { id: "upload.pixels.find", defaultMessage: "Find text" },
   finding: { id: "upload.pixels.finding", defaultMessage: "Finding text…" },
@@ -31,18 +31,16 @@ const messages = defineMessages({
   add: { id: "upload.pixels.add", defaultMessage: "Add a mask" },
   intro: {
     id: "upload.pixels.intro",
-    defaultMessage:
-      "Masks black out their rectangles in every image of this series before it is encrypted. Drag on the picture to draw one. Text finding can miss text: check the picture yourself.",
+    defaultMessage: "Drag to draw black-out masks. Text detection can miss text: check yourself.",
   },
   compressed: {
     id: "upload.pixels.compressed",
     defaultMessage:
-      "These pixels are compressed (JPEG, HEIC or compressed DICOM): masking them would encode them again. Convert the files to PNG or uncompressed DICOM to mask them, or leave the series out.",
+      "Compressed pixels can't be masked. Convert to PNG or uncompressed DICOM, or exclude.",
   },
   layout: {
     id: "upload.pixels.layout",
-    defaultMessage:
-      "Masks do not handle this pixel layout (palette, subsampled colour, interlaced or animated PNG, fewer than 8 bits). Convert the files to mask them, or leave the series out.",
+    defaultMessage: "Pixel layout not supported for masking. Convert or exclude.",
   },
   previous: { id: "upload.pixels.previous", defaultMessage: "Previous image" },
   next: { id: "upload.pixels.next", defaultMessage: "Next image" },
@@ -53,7 +51,7 @@ const messages = defineMessages({
   height: { id: "upload.pixels.height", defaultMessage: "Height" },
   picture: {
     id: "upload.pixels.picture",
-    defaultMessage: "The image's pixels, with text found outlined and masks in black",
+    defaultMessage: "Image with detected text and masks",
   },
 });
 
@@ -68,8 +66,7 @@ const foundMessage = defineMessage<{ count: number }>({
 });
 const masksMessage = defineMessage<{ count: number; max: number }>({
   id: "upload.pixels.masks",
-  defaultMessage:
-    "{count, plural, =0 {No masks} one {# mask, in every image of the series} other {# masks, in every image of the series}} (at most {max}).",
+  defaultMessage: "{count, plural, =0 {No masks} one {# mask} other {# masks}} (max {max})",
 });
 const maskMessage = defineMessage<{ n: number }>({
   id: "upload.pixels.mask",

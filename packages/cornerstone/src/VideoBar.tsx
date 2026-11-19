@@ -36,7 +36,7 @@ const messages = defineMessages({
   goToField: { id: "video.goToField", defaultMessage: "Frame or time" },
   goToInvalid: {
     id: "video.goToInvalid",
-    defaultMessage: "Type a frame number (125) or a time (1:02.5).",
+    defaultMessage: "Frame (125) or time (1:02.5).",
   },
   rate: { id: "video.rate", defaultMessage: "Playback rate" },
   position: { id: "video.position", defaultMessage: "Position in the video" },
@@ -47,7 +47,7 @@ const where = defineMessage<{ time: string; duration: string; frame: number; fra
 });
 const annotated = defineMessage<{ rate: number }>({
   id: "video.annotated",
-  defaultMessage: "Annotating {rate} {rate, plural, one {frame} other {frames}} per second",
+  defaultMessage: "Annotating {rate} {rate, plural, one {frame} other {frames}}/s",
 });
 const rateName = defineMessage<{ rate: number }>({
   id: "video.rateValue",

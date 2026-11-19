@@ -27,10 +27,6 @@ import { ProblemList } from "./ProblemList.tsx";
 const messages = defineMessages({
   name: { id: "wizard.item.name", defaultMessage: "Name" },
   id: { id: "wizard.item.id", defaultMessage: "ID" },
-  idHelp: {
-    id: "wizard.item.idHelp",
-    defaultMessage: "Stored with the data. Letters, digits, dot, underscore and hyphen.",
-  },
   idInvalid: {
     id: "wizard.item.idInvalid",
     defaultMessage:
@@ -143,7 +139,6 @@ export function IdField({
   return (
     <TextField
       label={intl.formatMessage(messages.id)}
-      description={valid && !error ? intl.formatMessage(messages.idHelp) : undefined}
       value={value}
       onChange={onChange}
       mono

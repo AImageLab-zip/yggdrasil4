@@ -187,7 +187,7 @@ describe("phases", () => {
 
   test("without a player, say so", () => {
     renderInput(temporalPhases, config, {});
-    expect(screen.getByText("Open the video or recording to mark its phases.")).toBeTruthy();
+    expect(screen.getByText("Open the recording to mark phases.")).toBeTruthy();
   });
 });
 

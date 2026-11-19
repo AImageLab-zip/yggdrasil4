@@ -15,7 +15,7 @@ import type { PlanPatient, PlanSeries } from "./plan.ts";
 const messages = defineMessages({
   note: {
     id: "upload.example.note",
-    defaultMessage: "Example: scanned files appear like this. It goes away when the guide ends.",
+    defaultMessage: "Example only. Disappears when the guide ends.",
   },
   sourceId: { id: "upload.example.sourceId", defaultMessage: "EXAMPLE-001" },
   series: { id: "upload.example.series", defaultMessage: "Example series" },

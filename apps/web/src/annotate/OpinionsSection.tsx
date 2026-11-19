@@ -31,18 +31,17 @@ import { statusMessages, statusTones } from "./status.ts";
 import type { Section } from "./tasks.ts";
 
 const messages = defineMessages({
-  nothing: { id: "review.nothing", defaultMessage: "Nothing to show here yet." },
+  nothing: { id: "review.nothing", defaultMessage: "Nothing yet" },
   nothingNext: {
     id: "review.nothingNext",
-    defaultMessage:
-      "Answers show here once readers submit them, and processors' proposals once their jobs end.",
+    defaultMessage: "Readers' answers and processor proposals appear here.",
   },
   you: { id: "review.you", defaultMessage: "You" },
   correction: { id: "review.correction", defaultMessage: "Correction" },
   reference: { id: "review.reference", defaultMessage: "Known answer" },
   unreadable: {
     id: "review.unreadable",
-    defaultMessage: "This annotation cannot be decrypted or verified.",
+    defaultMessage: "Cannot be decrypted or verified.",
   },
   showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
   regions: { id: "review.regions", defaultMessage: "Region tasks" },

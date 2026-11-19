@@ -229,7 +229,7 @@ test("a DICOM slide: levels from its instances, label and overview left out", as
     await expect(refused).toContainText("label.dcm");
     await expect(refused).toContainText("overview.dcm");
     const reviewed = await review(page, "PATH-002");
-    await expect(reviewed).toContainText("overview pictures are removed");
+    await expect(reviewed).toContainText("Labels removed");
     await expectNoViolations(page);
     await finishUpload(page, reviewed);
   });

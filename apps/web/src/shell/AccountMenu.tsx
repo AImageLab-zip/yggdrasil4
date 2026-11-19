@@ -33,7 +33,7 @@ const messages = defineMessages({
   theme: { id: "shell.theme", defaultMessage: "Theme" },
 });
 
-const themeNames = defineMessages({
+export const themeNames = defineMessages({
   system: { id: "shell.theme.system", defaultMessage: "System" },
   light: { id: "shell.theme.light", defaultMessage: "Light" },
   dark: { id: "shell.theme.dark", defaultMessage: "Dark" },
@@ -88,10 +88,10 @@ export function AccountMenu({
 
   const onAction = async (key: Key) => {
     if (key === "language") chooseLocale(nextLocale);
-    if (key === "profile") await navigate({ to: "/profile" });
-    if (key === "devices") await navigate({ to: "/devices" });
-    if (key === "passkeys") await navigate({ to: "/passkeys" });
-    if (key === "security") await navigate({ to: "/security" });
+    if (key === "profile") await navigate({ to: "/account/profile" });
+    if (key === "devices") await navigate({ to: "/account/devices" });
+    if (key === "passkeys") await navigate({ to: "/account/passkeys" });
+    if (key === "security") await navigate({ to: "/account/security" });
     if (key === "lock") await lockKeys(queryClient, "manual");
     if (key === "sign-out") {
       await signOut(queryClient);

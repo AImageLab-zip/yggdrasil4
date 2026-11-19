@@ -22,12 +22,11 @@ const messages = defineMessages({
   effortOwn: { id: "stats.effort.own", defaultMessage: "Your annotation effort" },
   effortOwnNote: {
     id: "stats.effort.ownNote",
-    defaultMessage: "Yours only: no one else's effort is shown to you.",
+    defaultMessage: "Yours only.",
   },
   effortNote: {
     id: "stats.effort.note",
-    defaultMessage:
-      "From the process log. Active time counts while the page is visible with input in the last 60 seconds, per item visit; edits count answers and shapes added, changed or removed.",
+    defaultMessage: "From the process log. Active time: page visible, input in last 60 s.",
   },
   visits: { id: "stats.effort.visits", defaultMessage: "Item visits" },
   activeTime: { id: "stats.effort.activeTime", defaultMessage: "Active time" },
@@ -51,8 +50,7 @@ const messages = defineMessages({
   humanAi: { id: "stats.humanAi", defaultMessage: "Human–AI" },
   humanAiNote: {
     id: "stats.humanAi.note",
-    defaultMessage:
-      "How annotators changed the AI proposals they took, how processors agree with the annotators, readers against known answers and against themselves on hidden repeat items, with and without AI help and by self-rated confidence. Masks are compared once Compare masks has read them.",
+    defaultMessage: "Human vs. AI, known answers and repeat readings.",
   },
   adoption: { id: "stats.humanAi.adoption", defaultMessage: "AI proposals taken" },
   readings: { id: "stats.humanAi.readings", defaultMessage: "Readings" },
@@ -74,8 +72,7 @@ const messages = defineMessages({
 
 const failedMessage = defineMessage<{ count: number }>({
   id: "stats.effort.failed",
-  defaultMessage:
-    "{count, plural, one {# batch of the log is} other {# batches of the log are}} left out: they do not open or validate.",
+  defaultMessage: "{count, plural, one {# log batch} other {# log batches}} left out (invalid).",
 });
 const sessionsMessage = defineMessage<{ sessions: number; discarded: number }>({
   id: "stats.effort.sessionsNote",
@@ -100,8 +97,7 @@ const correctionText = defineMessages({
   title: { id: "stats.corrections", defaultMessage: "Readers against corrections" },
   note: {
     id: "stats.corrections.note",
-    defaultMessage:
-      "Each corrected item's latest correction against the readings it corrects. Masks are compared once Compare masks has read them.",
+    defaultMessage: "Latest correction vs. the readings it corrects.",
   },
   allReaders: { id: "stats.corrections.allReaders", defaultMessage: "All readers" },
   reader: { id: "stats.corrections.reader", defaultMessage: "Reader" },

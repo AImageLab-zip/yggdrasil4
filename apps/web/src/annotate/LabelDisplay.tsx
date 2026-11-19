@@ -17,7 +17,7 @@ const messages = defineMessages({
   hideAll: { id: "labelDisplay.hideAll", defaultMessage: "Hide all" },
   share: {
     id: "labelDisplay.share",
-    defaultMessage: "A share of the mask opacity, on every mask of this task, until you leave.",
+    defaultMessage: "Fraction of mask opacity, this task.",
   },
 });
 

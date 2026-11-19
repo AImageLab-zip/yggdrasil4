@@ -195,12 +195,12 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     await expect(reviewed).toHaveCount(3);
     for (const card of await reviewed.all()) {
       await expect(card).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
-      await expect(card).toContainText("Ultrasound images and cine loops often show burned-in");
+      await expect(card).toContainText("Ultrasound often has burned-in name and date.");
     }
     const hints = page.locator('[data-guide="upload-review-scan"]');
     await expect(hints).toHaveCount(2);
     await expect(hints.first()).toHaveText(
-      "The scan region covers columns 0–63 and rows 8–47 of 64 × 48 pixels. Burned-in names, dates and settings usually lie outside it. Check the 8 pixel rows above the scan region first.",
+      "Scan region: columns 0–63, rows 8–47 of 64 × 48. Burned-in text is usually outside it. Check the 8 rows above the scan region.",
     );
     await expectNoViolations(page);
     for (const card of await reviewed.all()) {
@@ -265,7 +265,7 @@ test("upload ultrasound stills and cine loops, play them, measure in the region,
     const time = page.locator('[data-guide="video-time"]');
     await expect(time).toHaveText("0:00.000 / 0:02.000 · frame 1 of 20");
     await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText(
-      "Annotating 2 frames per second",
+      "Annotating 2 frames/s",
     );
     await expect(page.locator('[data-guide="stack-regions"] polygon')).toHaveCount(1);
     await expectFrame(page, series.cine, 0);

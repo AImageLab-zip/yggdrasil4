@@ -38,17 +38,30 @@ function show(state: WizardState) {
   );
 }
 
+/** Opens the export menu and picks a format. */
+async function exportAs(format: "YAML" | "JSON (exact)") {
+  await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: format }));
+}
+
 describe("manifest export", () => {
   it("exports at once when the text is not encrypted", async () => {
     show(wizard(false));
-    await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+    await exportAs("JSON (exact)");
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("exports YAML", async () => {
+    show(wizard(false));
+    await exportAs("YAML");
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    expect(await blob?.text()).toBe("name: Lesion grade\n");
+  });
+
   it("asks before exporting encrypted text in plaintext (I2)", async () => {
     show(wizard(true));
-    await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+    await exportAs("JSON (exact)");
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("holds them in plaintext");
     expect(createObjectURL).not.toHaveBeenCalled();
@@ -57,7 +70,7 @@ describe("manifest export", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(createObjectURL).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+    await exportAs("JSON (exact)");
     await userEvent.click(await screen.findByRole("button", { name: "Export in plaintext" }));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     const blob = createObjectURL.mock.calls[0]?.[0];

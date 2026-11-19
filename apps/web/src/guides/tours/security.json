@@ -2,14 +2,6 @@
   "id": "security",
   "steps": [
     {
-      "anchor": "identity-fingerprint",
-      "body": [
-        {
-          "message": "guide.security.fingerprint"
-        }
-      ]
-    },
-    {
       "anchor": "key-slots",
       "body": [
         {
@@ -22,6 +14,14 @@
       "body": [
         {
           "message": "guide.security.approve"
+        }
+      ]
+    },
+    {
+      "anchor": "security-details",
+      "body": [
+        {
+          "message": "guide.security.fingerprint"
         }
       ]
     }

@@ -60,7 +60,7 @@ test("sign-in returns to the page that asked for it", async ({ page }) => {
   const code = await readOtp(email, requested);
   await page.getByLabel("Code").fill(`${code.slice(0, 3)} ${code.slice(3)}`);
 
-  await expect(page).toHaveURL("/devices");
+  await expect(page).toHaveURL("/account/devices");
   await completeWelcome(page);
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
 });

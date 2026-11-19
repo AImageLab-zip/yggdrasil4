@@ -148,11 +148,11 @@ async function bombMask(geometry: Parameters<typeof labelmapNifti>[0]["geometry"
 }
 
 /** Unlocks the keys again after a reload of the workspace (which stays on screen). */
-/** Arms the brush and turns "Only within a value range" on or off in `task`'s settings. */
+/** Arms the brush and turns "Value range only" on or off in `task`'s settings. */
 async function brushWithin(page: Page, task: Locator, within: boolean) {
   const brush = page.locator('[data-guide="palette-brush-brush"]');
   if ((await brush.getAttribute("aria-pressed")) !== "true") await brush.click();
-  const ranged = task.getByRole("checkbox", { name: "Only within a value range" });
+  const ranged = task.getByRole("checkbox", { name: "Value range only" });
   if ((await ranged.isChecked()) !== within)
     await task.locator('[data-guide="labelmap-ranged"]').click();
   await expect(ranged).toBeChecked({ checked: within });
@@ -481,7 +481,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     // Shown at once, as every processor's proposal.
     const item = tumour.locator('[data-guide="proposal"]');
     await expect(item.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
-      "The saved mask cannot be read (format).",
+      "Mask unreadable (format).",
       { timeout: 30_000 },
     );
     // The page survived: the viewer still draws the reader's own mask, and still paints.
@@ -613,7 +613,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
     const between: Point3 = [first + Math.sign(second - first) * 4, 0, 0];
     expect((await maskAt(page, seriesId, between))[3]).toBe(0);
     await page.keyboard.press("i");
-    await expect(page.getByText(/^Filled \d+ slices? between slices \d+ and \d+\.$/)).toBeVisible();
+    await expect(page.getByText(/^Filled \d+ slices? \(\d+–\d+\)\.$/)).toBeVisible();
     await expect.poll(async () => (await maskAt(page, seriesId, between))[2]).toBeGreaterThan(200);
     // One undo step takes it back; nothing is left to fill between strokes on adjacent slices.
     await page.keyboard.press("Control+z");
