@@ -29,6 +29,7 @@ import {
 } from "../processors/descriptor.ts";
 import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { toasts } from "../toasts.ts";
+import { ConsolePage, Toolbar } from "./ConsolePage.tsx";
 import {
   type AdminCatalogEntry,
   addCatalogEntry,
@@ -49,16 +50,14 @@ const messages = defineMessages({
   heading: { id: "admin.catalog.heading", defaultMessage: "Processors" },
   intro: {
     id: "admin.catalog.intro",
-    defaultMessage:
-      "The processors this installation offers to its projects. Project admins add an entry to their manifest, then register it with the public keys of whoever runs it. An entry is an offer, not a verification: it reaches no data until a project registers it.",
+    defaultMessage: "Offered to every project. No data access until connected.",
   },
-  add: { id: "admin.catalog.add", defaultMessage: "Add from a descriptor file" },
+  add: { id: "admin.catalog.add", defaultMessage: "Add descriptor" },
   loading: { id: "admin.catalog.loading", defaultMessage: "Loading the catalog…" },
   none: { id: "admin.catalog.none", defaultMessage: "The catalog is empty." },
   noneNext: {
     id: "admin.catalog.noneNext",
-    defaultMessage:
-      "Add a processor's descriptor file (descriptor.json) to offer it to every project of this installation.",
+    defaultMessage: "Add a descriptor.json to offer it to all projects.",
   },
   notJson: { id: "admin.catalog.notJson", defaultMessage: "The file is not JSON text." },
   withdrawn: { id: "admin.catalog.withdrawn", defaultMessage: "Withdrawn" },
@@ -73,37 +72,34 @@ const messages = defineMessages({
   image: { id: "admin.catalog.image", defaultMessage: "Container image (optional)" },
   imageHelp: {
     id: "admin.catalog.imageHelp",
-    defaultMessage: "Pinned by digest: registry/name:tag@sha256:… (64 hexadecimal digits).",
+    defaultMessage: "registry/name:tag@sha256:… (64 hex digits)",
   },
   imageInvalid: {
     id: "admin.catalog.imageInvalid",
-    defaultMessage: "Expected an image reference ending in @sha256: and 64 lowercase hex digits.",
+    defaultMessage: "Must end in @sha256: and 64 lowercase hex digits.",
   },
   note: { id: "admin.catalog.note", defaultMessage: "Note (optional)" },
   noteHelp: {
     id: "admin.catalog.noteHelp",
-    defaultMessage:
-      "Who runs it and how to get it, for example: run the image yourself, or ask us to run it for your project.",
+    defaultMessage: "Who runs it and how to get it.",
   },
   keys: {
     id: "admin.catalog.keys",
-    defaultMessage: "Run by this installation: public keys (optional)",
+    defaultMessage: "Public keys (optional)",
   },
   keysHelp: {
     id: "admin.catalog.keysHelp",
-    defaultMessage:
-      "What `ygg-processor public-keys` prints on the machine that runs it. Projects that add this entry register that processor when they publish their manifest, and it collects its registrations itself (`ygg-processor run --claim`).",
+    defaultMessage: "Output of `ygg-processor public-keys`.",
   },
   keysInvalid: {
     id: "admin.catalog.keysInvalid",
-    defaultMessage: "Expected an object with two different base64 keys, x25519 and ed25519.",
+    defaultMessage: "Expected two different base64 keys: x25519, ed25519.",
   },
   runHere: { id: "admin.catalog.runHere", defaultMessage: "Run by this installation" },
   withdrawTitle: { id: "admin.catalog.withdrawTitle", defaultMessage: "Withdraw the entry" },
   withdrawText: {
     id: "admin.catalog.withdrawText",
-    defaultMessage:
-      "Projects no longer see it in the catalog. Projects that already registered it keep it and its jobs; withdrawing is final (add the file again to offer it again).",
+    defaultMessage: "Hidden from the catalog. Projects that use it keep it. This is final.",
   },
   withdrawnToast: {
     id: "admin.catalog.withdrawnToast",
@@ -111,11 +107,10 @@ const messages = defineMessages({
   },
   unknownAuthor: { id: "admin.catalog.unknownAuthor", defaultMessage: "a deleted account" },
   delete: { id: "admin.catalog.delete", defaultMessage: "Delete" },
-  deleteTitle: { id: "admin.catalog.deleteTitle", defaultMessage: "Delete the entry for good?" },
+  deleteTitle: { id: "admin.catalog.deleteTitle", defaultMessage: "Delete entry?" },
   deleteText: {
     id: "admin.catalog.deleteText",
-    defaultMessage:
-      "It leaves this list. Projects that registered it keep their own copy of its descriptor, and the audit log keeps its ID.",
+    defaultMessage: "Removed from this list. Projects keep their own copy.",
   },
   deletedToast: { id: "admin.catalog.deletedToast", defaultMessage: "The entry was deleted." },
   search: { id: "admin.catalog.search", defaultMessage: "Search by name, version or description" },
@@ -138,7 +133,7 @@ const describedMessage = defineMessage<{ name: string; version: string }>({
 });
 const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
   id: "admin.catalog.invalid",
-  defaultMessage: "Not a processor descriptor: {pointer} {detail}",
+  defaultMessage: "Invalid descriptor: {pointer} {detail}",
 });
 const addedByMessage = defineMessage<{ when: string; who: string }>({
   id: "admin.catalog.addedBy",
@@ -485,11 +480,14 @@ export function AdminProcessorsPage() {
   };
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="admin-catalog">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="admin-catalog" className="flex-1 text-lg font-semibold">
-          <FormattedMessage {...messages.heading} />
-        </h2>
+    <ConsolePage
+      title={<FormattedMessage {...messages.heading} />}
+      help={
+        <span data-guide="console-catalog-intro">
+          <FormattedMessage {...messages.intro} />
+        </span>
+      }
+      actions={
         <FileTrigger
           acceptedFileTypes={["application/json", ".json"]}
           onSelect={(files) => void pick(files)}
@@ -499,10 +497,8 @@ export function AdminProcessorsPage() {
             <FormattedMessage {...messages.add} />
           </Button>
         </FileTrigger>
-      </div>
-      <p className="text-sm text-fg-muted" data-guide="console-catalog-intro">
-        <FormattedMessage {...messages.intro} />
-      </p>
+      }
+    >
       {problem && (
         <p role="alert" className="text-sm text-error-fg" data-guide="console-catalog-problem">
           {problem}
@@ -528,7 +524,7 @@ export function AdminProcessorsPage() {
           />
         ) : (
           <>
-            <div className="flex flex-wrap items-end gap-3">
+            <Toolbar>
               <TextField
                 label={intl.formatMessage(messages.search)}
                 value={text}
@@ -550,23 +546,25 @@ export function AdminProcessorsPage() {
                   </SelectItem>
                 ))}
               </Select>
-            </div>
+            </Toolbar>
             {shown.length === 0 ? (
               <p className="text-sm text-fg-muted" data-guide="console-catalog-no-match">
                 <FormattedMessage {...messages.noMatch} />
               </p>
             ) : (
-              <ul className="flex flex-col gap-2" data-guide="console-catalog">
-                {shown.map((entry) => (
-                  <EntryCard
-                    key={entry.id}
-                    entry={entry}
-                    onEdit={() => setDialog({ kind: "edit", entry })}
-                    onWithdraw={() => setDialog({ kind: "withdraw", entry })}
-                    onDelete={() => setDialog({ kind: "delete", entry })}
-                  />
-                ))}
-              </ul>
+              <div className="-me-2 min-h-0 flex-1 overflow-auto pe-2">
+                <ul className="flex flex-col gap-2" data-guide="console-catalog">
+                  {shown.map((entry) => (
+                    <EntryCard
+                      key={entry.id}
+                      entry={entry}
+                      onEdit={() => setDialog({ kind: "edit", entry })}
+                      onWithdraw={() => setDialog({ kind: "withdraw", entry })}
+                      onDelete={() => setDialog({ kind: "delete", entry })}
+                    />
+                  ))}
+                </ul>
+              </div>
             )}
           </>
         ))}
@@ -578,6 +576,6 @@ export function AdminProcessorsPage() {
       {dialog?.kind === "delete" && (
         <DeleteDialog entry={dialog.entry} close={() => setDialog(null)} />
       )}
-    </section>
+    </ConsolePage>
   );
 }

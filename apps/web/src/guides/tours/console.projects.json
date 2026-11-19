@@ -16,30 +16,6 @@
           "message": "guide.console.projects.filter"
         }
       ]
-    },
-    {
-      "anchor": "console-nav-requests",
-      "body": [
-        {
-          "message": "guide.console.projects.requests"
-        }
-      ]
-    },
-    {
-      "anchor": "console-nav-health",
-      "body": [
-        {
-          "message": "guide.console.projects.health"
-        }
-      ]
-    },
-    {
-      "anchor": "console-terms-notice",
-      "body": [
-        {
-          "message": "guide.console.projects.terms"
-        }
-      ]
     }
   ]
 }

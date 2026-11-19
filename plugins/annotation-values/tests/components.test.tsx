@@ -147,10 +147,10 @@ describe("text editor", () => {
     expect(
       (screen.getByRole("radio", { name: "Keep the transcript only" }) as HTMLInputElement).checked,
     ).toBe(true);
-    expect(screen.queryByText(/voices are personal data/)).toBeNull();
-    await user.click(screen.getByRole("radio", { name: "Keep the transcript and the recording" }));
+    expect(screen.queryByText(/Voices are personal data/)).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Keep transcript and audio" }));
     expect(onChange).toHaveBeenLastCalledWith({ voice: "transcript-and-audio" });
-    expect(screen.getByText(/voices are personal data/)).toBeTruthy();
+    expect(screen.getByText(/Voices are personal data/)).toBeTruthy();
     await expectNoAxeViolations();
     await user.click(screen.getByRole("radio", { name: "Keep the transcript only" }));
     expect(onChange).toHaveBeenLastCalledWith({});

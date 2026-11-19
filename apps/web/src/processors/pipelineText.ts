@@ -36,7 +36,7 @@ export const stateMessages = defineMessages<ProcessorState>({
   revoked: { id: "processors.pipeline.state.revoked", defaultMessage: "Revoked" },
   untrusted: {
     id: "processors.pipeline.state.untrusted",
-    defaultMessage: "Descriptor does not check",
+    defaultMessage: "Descriptor unverified",
   },
   "needs-key": {
     id: "processors.pipeline.state.needsKey",

@@ -599,9 +599,7 @@ describe("pop-out window", () => {
     renderShell(<Shell taskPanel={<Counter />} annotate={{ active: true, onChange: () => {} }} />);
     await userEvent.click(screen.getByRole("button", { name: "Count 0" }));
     await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
-    await userEvent.click(
-      screen.getByRole("menuitem", { name: "Pop out the task panel and tools" }),
-    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out panel" }));
     const pip = within(win.document.body);
     // The state survived the move: the zone's nodes moved, React kept them.
     expect(pip.getByRole("button", { name: "Count 1" })).toBeDefined();
@@ -623,16 +621,14 @@ describe("pop-out window", () => {
     await userEvent.keyboard("{Escape}");
 
     // The button travels with the tools: in the window, it puts them back.
-    await userEvent.click(pip.getByRole("button", { name: "Put the task panel and tools back" }));
+    await userEvent.click(pip.getByRole("button", { name: "Dock panel" }));
     expect(screen.getByRole("button", { name: "Count 1" })).toBeDefined();
     expect(win.document.body.textContent).toBe("");
     expect(zone("task-panel-place")?.hidden).toBe(false);
 
     // A Lock closes it (`closePopOut`), as the user closing the window does.
     await userEvent.click(screen.getByRole("button", { name: "Pop out" }));
-    await userEvent.click(
-      screen.getByRole("menuitem", { name: "Pop out the task panel and tools" }),
-    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Pop out panel" }));
     expect(pip.getByRole("button", { name: "Count 1" })).toBeDefined();
     act(() => closePopOut());
     expect(screen.getByRole("button", { name: "Count 1" })).toBeDefined();
@@ -656,9 +652,9 @@ describe("pop-out window", () => {
     expect(win.document.title).toBe("Viewer");
     expect(screen.queryByText(/mpr viewer of s1/)).toBeNull();
     expect(zone("workspace-task-panel")?.hidden).toBe(false);
-    expect(zone("viewer-away")?.textContent).toContain("The viewer is in the pop-out window.");
+    expect(zone("viewer-away")?.textContent).toContain("Viewer is in the pop-out window.");
     // One window at a time: the task panel's pop-out is not offered meanwhile.
-    expect(pip.queryByRole("menuitem", { name: "Pop out the task panel and tools" })).toBeNull();
+    expect(pip.queryByRole("menuitem", { name: "Pop out panel" })).toBeNull();
     // React's handlers inside the viewer still work in the window (a portal zone).
     await userEvent.click(pip.getByRole("button", { name: "Point" }));
     expect(pip.getByText("mpr viewer of s1: 2 points")).toBeDefined();

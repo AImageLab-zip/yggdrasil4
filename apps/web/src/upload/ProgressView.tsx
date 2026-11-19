@@ -19,14 +19,14 @@ const states = defineMessages<SeriesState | PatientState>({
 const messages = defineMessages({
   quota: {
     id: "upload.error.quota",
-    defaultMessage: "The project's storage quota is full.",
+    defaultMessage: "Storage quota full.",
   },
   patientForm: { id: "upload.patientForm", defaultMessage: "Patient and clinical form" },
 });
 
 const storageMessage = defineMessage<{ status: number }>({
   id: "upload.error.storage",
-  defaultMessage: "The storage refused the upload (HTTP {status}).",
+  defaultMessage: "Storage refused (HTTP {status}).",
 });
 const assetsMessage = defineMessage<{ complete: number; assets: number }>({
   id: "upload.assets",

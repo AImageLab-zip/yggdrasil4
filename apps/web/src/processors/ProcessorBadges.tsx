@@ -33,7 +33,7 @@ const triggerLooks: Record<ManifestProcessor["trigger"], { tone: BadgeTone; icon
 
 const fullMessage = defineMessage<{ name: string }>({
   id: "processors.access.fullProjectNamed",
-  defaultMessage: "Processor with full project access: {name}",
+  defaultMessage: "Full project access: {name}",
 });
 
 export function AccessBadge({ access }: { access: "per-job" | "full-project" }) {

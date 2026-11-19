@@ -49,28 +49,26 @@ const messages = defineMessages({
   title: { id: "request.title", defaultMessage: "Request a project" },
   intro: {
     id: "request.intro",
-    defaultMessage: "Describe the project only: never include patient data.",
+    defaultMessage: "Never include patient data.",
   },
   you: { id: "request.you", defaultMessage: "About you" },
   approval: { id: "request.approval", defaultMessage: "Approval and hosting" },
   heroTitle: { id: "request.hero.title", defaultMessage: "Run your imaging study on Yggdrasil" },
   heroText: {
     id: "request.hero.text",
-    defaultMessage:
-      "For research groups that collect, annotate and release medical images, with the data encrypted in the browser.",
+    defaultMessage: "Collect, annotate and release medical images, encrypted in the browser.",
   },
   heroDeid: {
     id: "request.hero.deid",
-    defaultMessage: "De-identification and encryption on the uploader's own computer",
+    defaultMessage: "De-identified and encrypted on the uploader's computer",
   },
   heroTasks: {
     id: "request.hero.tasks",
-    defaultMessage:
-      "Segmentation, measurement, form and classification tasks, with processor proposals",
+    defaultMessage: "Segmentation, measurement, forms, classification, AI proposals",
   },
   heroReaders: {
     id: "request.hero.readers",
-    defaultMessage: "Several sites and readers, consensus and agreement statistics",
+    defaultMessage: "Multi-site, multi-reader, consensus and agreement",
   },
   heroRelease: {
     id: "request.hero.release",
@@ -80,28 +78,27 @@ const messages = defineMessages({
   nextVerify: { id: "request.next.verify", defaultMessage: "Confirm your email" },
   nextVerifyText: {
     id: "request.next.verifyText",
-    defaultMessage: "A code sent to your address confirms it when you send the request.",
+    defaultMessage: "A code confirms your address.",
   },
   nextReply: { id: "request.next.reply", defaultMessage: "The operators reply" },
   nextReplyText: {
     id: "request.next.replyText",
-    defaultMessage: "By email, to agree on quotas and duration. Answer by replying.",
+    defaultMessage: "We agree on quotas and duration by email.",
   },
   nextInvite: { id: "request.next.invite", defaultMessage: "You are invited" },
   nextInviteText: {
     id: "request.next.inviteText",
-    defaultMessage:
-      "Once approved, an invitation to the project as its admin reaches the same address.",
+    defaultMessage: "Once approved, you're invited as admin.",
   },
   nextSetUp: { id: "request.next.setUp", defaultMessage: "You set it up" },
   nextSetUpText: {
     id: "request.next.setUpText",
-    defaultMessage: "Tasks, sites, structure and who takes part, in the project's setup.",
+    defaultMessage: "Tasks, sites, structure and members.",
   },
   member: { id: "request.member", defaultMessage: "Joining an existing project?" },
   memberText: {
     id: "request.memberText",
-    defaultMessage: "Ask its admin to invite you: you need no request.",
+    defaultMessage: "Ask its admin to invite you.",
   },
   tryDemo: { id: "request.tryDemo", defaultMessage: "Try the demo first" },
   tryDemoWait: { id: "request.tryDemoWait", defaultMessage: "Try the demo meanwhile" },
@@ -110,19 +107,19 @@ const messages = defineMessages({
   email: { id: "request.email", defaultMessage: "Email" },
   emailHelp: {
     id: "request.emailHelp",
-    defaultMessage: "Verified with a code. Replies and, once approved, the invitation go here.",
+    defaultMessage: "Verified with a code. Replies go here.",
   },
   project: { id: "request.project", defaultMessage: "The project" },
   projectTitle: { id: "request.projectTitle", defaultMessage: "Project title" },
   summary: { id: "request.summary", defaultMessage: "Project summary" },
   summaryHelp: {
     id: "request.summaryHelp",
-    defaultMessage: "What the project studies and what it needs from the platform.",
+    defaultMessage: "What it studies and what it needs.",
   },
   modalities: { id: "request.modalities", defaultMessage: "Imaging modalities" },
   modalitiesHelp: {
     id: "request.modalitiesHelp",
-    defaultMessage: "Leave all unchecked for a project with clinical forms only.",
+    defaultMessage: "None for forms-only projects.",
   },
   otherModalities: { id: "request.otherModalities", defaultMessage: "Other modalities or formats" },
   otherModalitiesHelp: {
@@ -132,7 +129,7 @@ const messages = defineMessages({
   dataVolume: { id: "request.dataVolume", defaultMessage: "Estimated data volume" },
   dataVolumeHelp: {
     id: "request.dataVolumeHelp",
-    defaultMessage: "For example: 300 patients, about 200 GB.",
+    defaultMessage: "e.g. 300 patients, ~200 GB",
   },
   annotators: { id: "request.annotators", defaultMessage: "Number of annotators" },
   ethics: { id: "request.ethics", defaultMessage: "Ethics approval" },
@@ -153,9 +150,9 @@ const messages = defineMessages({
   responsibility: {
     id: "request.responsibility",
     defaultMessage:
-      "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. This installation holds only the projects of the institution that runs it, which is responsible for their data.",
+      "Admins and uploaders are responsible for their data, including anonymization and legal basis.",
   },
-  verify: { id: "request.verify", defaultMessage: "Verify email and continue" },
+  verify: { id: "request.verify", defaultMessage: "Verify and continue" },
   send: { id: "request.send", defaultMessage: "Send request" },
   codeLabel: { id: "request.codeLabel", defaultMessage: "Code" },
   resend: { id: "request.resend", defaultMessage: "Send a new code" },
@@ -166,27 +163,25 @@ const messages = defineMessages({
   closedTitle: { id: "request.closedTitle", defaultMessage: "No project requests here" },
   closed: {
     id: "request.closed",
-    defaultMessage:
-      "This instance does not take project requests. Ask its operator for a project space.",
+    defaultMessage: "Project requests are closed. Contact the operator.",
   },
 });
 
 const acceptTerms = defineMessage<{ terms: MessageTag; privacy: MessageTag }>({
   id: "request.acceptTerms",
   defaultMessage:
-    "Sending this request accepts the <terms>terms of use</terms>. The <privacy>privacy notice</privacy> says how your details are handled and how long they are kept.",
+    "Sending accepts the <terms>terms of use</terms> and <privacy>privacy notice</privacy>.",
 });
 
 const codeSent = defineMessage<{ email: string }>({
   id: "request.codeSent",
-  defaultMessage:
-    "An 8-digit code is on its way to {email}. It is valid for 10 minutes. Enter it to send the request.",
+  defaultMessage: "Code sent to {email} (valid 10 min).",
 });
 
 const sentText = defineMessage<{ email: string }>({
   id: "request.sentText",
   defaultMessage:
-    "The administrators of this instance reply to {email} to agree on quotas and duration. Answer by replying to their email. Once the project is approved, an invitation to set it up follows at the same address.",
+    "We'll reply to {email} about quotas and duration. Once approved, an invitation follows.",
 });
 
 const receivedAt = defineMessage<{ when: string }>({

@@ -16,23 +16,22 @@ import { UnsavedDrafts, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 
 const messages = defineMessages({
   title: { id: "syncState.title", defaultMessage: "Sync" },
-  synced: { id: "syncState.synced", defaultMessage: "All changes saved." },
+  synced: { id: "syncState.synced", defaultMessage: "All changes synced." },
   syncing: { id: "syncState.syncing", defaultMessage: "Saving…" },
   offline: {
     id: "syncState.offline",
-    defaultMessage:
-      "Offline. Changes are kept on this device and saved when the connection returns.",
+    defaultMessage: "Offline. Changes sync when back online.",
   },
-  problem: { id: "syncState.problem", defaultMessage: "Some changes are not saved." },
+  problem: { id: "syncState.problem", defaultMessage: "Some changes not synced." },
   conflicts: {
     id: "syncState.conflicts",
-    defaultMessage: "An answer changed elsewhere: choose which version to keep in the task panel.",
+    defaultMessage: "Conflict: pick a version in the task panel.",
   },
 });
 
 const retrying = defineMessage<{ code: string }>({
   id: "syncState.retrying",
-  defaultMessage: "Not saved yet ({code}). Retrying.",
+  defaultMessage: "Not synced ({code}). Retrying.",
 });
 
 const icons: Record<SyncKind, LucideIcon> = {
@@ -43,10 +42,10 @@ const icons: Record<SyncKind, LucideIcon> = {
 };
 
 const shortMessages = defineMessages({
-  synced: { id: "syncState.short.synced", defaultMessage: "All changes saved" },
+  synced: { id: "syncState.short.synced", defaultMessage: "All changes synced" },
   syncing: { id: "syncState.short.syncing", defaultMessage: "Saving…" },
-  offline: { id: "syncState.short.offline", defaultMessage: "Offline, kept on this device" },
-  problem: { id: "syncState.short.problem", defaultMessage: "Some changes not saved" },
+  offline: { id: "syncState.short.offline", defaultMessage: "Offline (local)" },
+  problem: { id: "syncState.short.problem", defaultMessage: "Some changes not synced" },
 });
 
 const dots: Record<SyncKind, string> = {

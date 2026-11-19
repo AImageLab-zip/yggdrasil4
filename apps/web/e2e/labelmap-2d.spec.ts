@@ -306,7 +306,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
       .locator('[data-guide="task-outline"]')
       .locator(`[data-proposal="${turned.annotationId}"]`);
     await expect(other.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
-      "The saved mask cannot be read (geometry).",
+      "Mask unreadable (geometry).",
     );
     await expectMask(page, series, RED, null);
     await other.locator('[data-guide="labelmap-proposal-show"]').click();
@@ -507,7 +507,7 @@ test("2D labelmaps: paint, within a range, erase, undo, reload; start from a pro
     await arm(page, "lesion", "scar");
     const range = lesion.locator('[data-guide="labelmap-range"]');
     await range.locator('[data-guide="labelmap-ranged"]').click();
-    await expect(range.getByRole("checkbox", { name: "Only within a value range" })).toBeChecked();
+    await expect(range.getByRole("checkbox", { name: "Value range only" })).toBeChecked();
     await range.getByRole("textbox", { name: "From value" }).fill("120");
     await range.getByRole("textbox", { name: "To value" }).fill("140");
     await range.getByRole("textbox", { name: "To value" }).press("Tab");

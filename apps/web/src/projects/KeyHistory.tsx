@@ -44,11 +44,11 @@ const kindMessages: Record<KeyChange["kind"], MessageDescriptor> = {
   }),
   epoch: defineMessage<{ epoch: number }>({
     id: "keyHistory.epoch",
-    defaultMessage: "Key epoch {epoch} began",
+    defaultMessage: "Key version {epoch}",
   }),
   "processor-registered": defineMessage<{ subject: string; keys: string }>({
     id: "keyHistory.processorRegistered",
-    defaultMessage: "Processor {subject} was registered with keys {keys}",
+    defaultMessage: "Processor {subject} registered ({keys})",
   }),
   "processor-removed": defineMessage<{ subject: string }>({
     id: "keyHistory.processorRemoved",
@@ -56,17 +56,16 @@ const kindMessages: Record<KeyChange["kind"], MessageDescriptor> = {
   }),
   opened: defineMessage<{ keys: string }>({
     id: "keyHistory.opened",
-    defaultMessage:
-      "The project was made open (not end-to-end encrypted): the server holds its key, escrow key {keys}",
+    defaultMessage: "Project made open: the server holds its key ({keys})",
   }),
   "server-signer": defineMessage<{ keys: string }>({
     id: "keyHistory.serverSigner",
-    defaultMessage: "The server may now admit invitees of this open project, signing key {keys}",
+    defaultMessage: "Server may admit invitees ({keys})",
   }),
 };
 
 const messages = defineMessages({
-  none: { id: "keyHistory.none", defaultMessage: "No key changes recorded in this browser." },
+  none: { id: "keyHistory.none", defaultMessage: "No key changes recorded." },
   loading: { id: "keyHistory.loading", defaultMessage: "Reading the history…" },
 });
 
@@ -77,7 +76,7 @@ const signedMessage = defineMessage<{ seq: number; signer: string }>({
 
 const serverSignedMessage = defineMessage<{ seq: number }>({
   id: "keyHistory.serverSigned",
-  defaultMessage: "Record {seq}, signed by the server (open project)",
+  defaultMessage: "Record {seq}, server-signed",
 });
 
 const loggedMessage = defineMessage<{ date: string }>({
@@ -87,13 +86,12 @@ const loggedMessage = defineMessage<{ date: string }>({
 
 const resetMessage = defineMessage<{ date: string; admin: string; head: number }>({
   id: "keyHistory.reset",
-  defaultMessage:
-    "{date}: this browser's trust was reset after comparing safety codes with {admin}, at record {head}.",
+  defaultMessage: "{date}: trust reset with {admin}, record {head}.",
 });
 
 const resetCauseMessage = defineMessage<{ alert: string }>({
   id: "keyHistory.resetCause",
-  defaultMessage: "It cleared this alert: {alert}",
+  defaultMessage: "Cleared alert: {alert}",
 });
 
 /** The first 64 bits of a key fingerprint, in groups of four. */

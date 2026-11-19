@@ -59,12 +59,11 @@ const messages = defineMessages({
   title: { id: "assignments.title", defaultMessage: "Task assignments" },
   intro: {
     id: "assignments.intro",
-    defaultMessage:
-      "Only the members assigned to these tasks annotate them; each item still takes the task's readers.",
+    defaultMessage: "Only assigned members annotate these tasks.",
   },
   noAnnotators: {
     id: "assignments.noAnnotators",
-    defaultMessage: "No member annotates yet: invite annotators first.",
+    defaultMessage: "No annotators yet.",
   },
   saving: { id: "assignments.saving", defaultMessage: "Saving…" },
 });

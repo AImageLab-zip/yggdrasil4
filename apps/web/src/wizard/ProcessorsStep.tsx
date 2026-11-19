@@ -57,13 +57,12 @@ const messages = defineMessages({
   entriesText: {
     id: "wizard.processors.entriesText",
     defaultMessage:
-      "An entry enables one processor for the project. Its descriptor (from the processor's operator) says what it reads and writes; once the manifest is published, register it with its keys below or on the project's Processors page.",
+      "An entry enables one processor for the project; its descriptor says what it reads and writes. Register it once the manifest is published, here or on the Processors page.",
   },
   none: { id: "wizard.processors.none", defaultMessage: "No processor entry." },
   noneNext: {
     id: "wizard.processors.noneNext",
-    defaultMessage:
-      "Processors are optional. Add one from its descriptor file, now or in a later version.",
+    defaultMessage: "Optional. Add one from its descriptor file, now or later.",
   },
   add: { id: "wizard.processors.add", defaultMessage: "Add from a descriptor file" },
   notUsed: { id: "wizard.processors.notUsed", defaultMessage: "Not used" },
@@ -98,14 +97,12 @@ const messages = defineMessages({
   outputs: { id: "wizard.processors.outputs", defaultMessage: "Outputs" },
   outputsText: {
     id: "wizard.processors.outputsText",
-    defaultMessage:
-      "Each output writes proposals into a task of its type, or new series (derived from the series it ran on) into a modality entry of its plugin.",
+    defaultMessage: "Writes proposals into a task, or derived series into a modality entry.",
   },
   inputs: { id: "wizard.processors.inputs", defaultMessage: "Inputs" },
   inputsText: {
     id: "wizard.processors.inputsText",
-    defaultMessage:
-      "Each input reads the annotations of one task, for example the task another processor's output writes. A processor that runs on upload waits until each target has them, then runs once.",
+    defaultMessage: "Reads one task's annotations; on upload it waits until each target has them.",
   },
   catalogTitle: {
     id: "wizard.processors.catalogTitle",
@@ -114,7 +111,7 @@ const messages = defineMessages({
   catalogText: {
     id: "wizard.processors.catalogText",
     defaultMessage:
-      "Adding one makes an entry from its descriptor, as a descriptor file would. Its operator still gives you their public keys to register it.",
+      "Adding one makes an entry from its descriptor. Its operator still registers it with their keys.",
   },
   catalogNone: {
     id: "wizard.processors.catalogNone",
@@ -472,10 +469,11 @@ function CatalogSection({
   const offered = useQuery(offeredProcessorsQuery);
   const entries = offered.data ?? [];
   return (
-    <Section title={intl.formatMessage(messages.catalogTitle)} guide="wizard-catalog">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.catalogText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.catalogTitle)}
+      guide="wizard-catalog"
+      help={<FormattedMessage {...messages.catalogText} />}
+    >
       {offered.isSuccess && entries.length === 0 && (
         <p className="text-sm text-fg-muted" data-guide="wizard-catalog-empty">
           <FormattedMessage {...messages.catalogNone} />
@@ -662,10 +660,8 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
           guide="wizard-processors"
           pointer="/processors"
           deep={false}
+          help={<FormattedMessage {...messages.entriesText} />}
         >
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.entriesText} />
-          </p>
           {entries.length === 0 ? (
             <EmptyState
               size="compact"

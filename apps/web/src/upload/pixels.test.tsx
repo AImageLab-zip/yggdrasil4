@@ -114,7 +114,7 @@ describe("PixelTools", () => {
     const onMasks = vi.fn();
     const findText = vi.fn(async () => wordsOfTsv(TSV));
     const { container } = render(<Harness findText={findText} onMasks={onMasks} />);
-    await user.click(screen.getByText("Check pixels: find text and mask it"));
+    await user.click(screen.getByText("Check pixels"));
     await user.click(await screen.findByRole("button", { name: "Find text" }));
     await waitFor(() =>
       expect(container.querySelector('[data-guide="pixels-ocr"]')?.getAttribute("data-count")).toBe(
@@ -143,7 +143,7 @@ describe("PixelTools", () => {
     const { container } = render(
       <Harness problem="compressed" findText={async () => []} onMasks={() => {}} />,
     );
-    await user.click(screen.getByText("Check pixels: find text and mask it"));
+    await user.click(screen.getByText("Check pixels"));
     await screen.findByRole("button", { name: "Find text" });
     expect(screen.queryByRole("button", { name: "Add a mask" })).toBeNull();
     expect(

@@ -20,7 +20,7 @@ const messages = defineMessages({
   calibrate: { id: "calibration.calibrate", defaultMessage: "Calibrate the image" },
   hint: {
     id: "calibration.hint",
-    defaultMessage: "Draw a line over an object of known length: drag, or click both ends.",
+    defaultMessage: "Draw a line over a known length.",
   },
   length: { id: "calibration.length", defaultMessage: "Its length" },
   apply: { id: "calibration.apply", defaultMessage: "Set the scale" },
@@ -28,7 +28,7 @@ const messages = defineMessages({
   cancel: { id: "calibration.cancel", defaultMessage: "Cancel" },
   failed: {
     id: "calibration.failed",
-    defaultMessage: "The calibration could not be stored. Try again.",
+    defaultMessage: "Calibration failed. Try again.",
   },
 });
 const pixelsMessage = defineMessage<{ pixels: string }>({

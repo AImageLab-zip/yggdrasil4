@@ -15,16 +15,14 @@ import { type Project, sitesQuery } from "./data.ts";
 import { membersQuery } from "./members.ts";
 
 const messages = defineMessages({
-  title: { id: "activation.title", defaultMessage: "Before the project is active" },
+  title: { id: "activation.title", defaultMessage: "To activate" },
   text: {
     id: "activation.text",
-    defaultMessage:
-      "Members can upload and annotate once the project is active: when two admins hold its key.",
+    defaultMessage: "Active once two admins hold the key.",
   },
   textOpen: {
     id: "activation.textOpen",
-    defaultMessage:
-      "Members can upload and annotate once the project is active: when its key exists. The server keeps a copy of the key, so one admin is enough.",
+    defaultMessage: "Active once the key exists. One admin is enough.",
   },
   manifest: { id: "activation.manifest", defaultMessage: "Manifest published" },
   manifestTodo: { id: "activation.manifestTodo", defaultMessage: "Review and publish" },

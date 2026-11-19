@@ -48,7 +48,8 @@
     "react-dom": "catalog:",
     "react-intl": "catalog:",
     "tesseract.js-core": "catalog:",
-    "uqr": "catalog:"
+    "uqr": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

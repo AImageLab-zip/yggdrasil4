@@ -5,7 +5,7 @@ const messages = defineMessages({
   notFoundTitle: { id: "routes.notFoundTitle", defaultMessage: "Page not found" },
   home: { id: "routes.home", defaultMessage: "Go to the start page" },
   errorTitle: { id: "routes.errorTitle", defaultMessage: "This page failed to load" },
-  reload: { id: "routes.reload", defaultMessage: "Reload the page to try again." },
+  reload: { id: "routes.reload", defaultMessage: "Reload to retry." },
 });
 
 function NotFoundContent() {

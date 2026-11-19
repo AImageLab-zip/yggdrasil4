@@ -35,56 +35,54 @@ const messages = defineMessages({
   title: { id: "download.title", defaultMessage: "Export download" },
   intro: {
     id: "download.intro",
-    defaultMessage:
-      "A plain zip archive exported from a Yggdrasil project. Whoever has this link, and its code if it has one, can download it until it expires.",
+    defaultMessage: "A zip archive from a Yggdrasil project.",
   },
   loading: { id: "download.loading", defaultMessage: "Reading the link…" },
   unknown: {
     id: "download.unknown",
-    defaultMessage: "This link is not known. Check that it was copied whole.",
+    defaultMessage: "Unknown link. Check it was copied whole.",
   },
   revoked: {
     id: "download.revoked",
-    defaultMessage: "This link was revoked: the archive's files are deleted.",
+    defaultMessage: "Link revoked; files deleted.",
   },
   expired: {
     id: "download.expired",
-    defaultMessage: "This link expired: the archive's files are deleted.",
+    defaultMessage: "Link expired; files deleted.",
   },
   gone: {
     id: "download.gone",
-    defaultMessage: "This export did not finish: it has no files.",
+    defaultMessage: "Export did not finish.",
   },
   notReady: {
     id: "download.notReady",
-    defaultMessage: "This export is not ready yet. Try again later.",
+    defaultMessage: "Not ready yet. Try later.",
   },
   tooMany: {
     id: "download.tooMany",
-    defaultMessage:
-      "Too many unknown links or wrong codes from this network, or for this link. Wait a minute and try again.",
+    defaultMessage: "Too many attempts. Wait a minute.",
   },
   code: {
     id: "download.code",
-    defaultMessage: "This link is protected: enter the code you were given with it.",
+    defaultMessage: "Enter the access code.",
   },
   codeWrong: {
     id: "download.codeWrong",
-    defaultMessage: "Wrong code. Check it and try again.",
+    defaultMessage: "Wrong code.",
   },
   codeLabel: { id: "download.codeLabel", defaultMessage: "Code" },
   codeHelp: {
     id: "download.codeHelp",
-    defaultMessage: "20 letters and digits, in groups of five.",
+    defaultMessage: "20 characters, groups of five",
   },
   open: { id: "download.open", defaultMessage: "Open" },
   downloadFailed: {
     id: "download.downloadFailed",
-    defaultMessage: "The download could not start. Try again.",
+    defaultMessage: "Download failed. Try again.",
   },
   failed: {
     id: "download.failed",
-    defaultMessage: "The link could not be read. Try again later.",
+    defaultMessage: "Link unreadable. Try later.",
   },
   parts: { id: "download.parts", defaultMessage: "Files" },
   part: { id: "download.part", defaultMessage: "Part" },
@@ -93,14 +91,13 @@ const messages = defineMessages({
   download: { id: "download.download", defaultMessage: "Download" },
   checksums: {
     id: "download.checksums",
-    defaultMessage: "Check a downloaded file with `sha256sum`: it must print the SHA-256 shown.",
+    defaultMessage: "Verify with `sha256sum`.",
   },
 });
 
 const summaryMessage = defineMessage<{ size: string; parts: number; date: string }>({
   id: "download.summary",
-  defaultMessage:
-    "{size} in {parts, plural, one {# part} other {# parts}}, each a complete zip archive. Available until {date}.",
+  defaultMessage: "{size} in {parts, plural, one {# part} other {# parts}}. Until {date}.",
 });
 const partName = defineMessage<{ number: number }>({
   id: "download.partName",

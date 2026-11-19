@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-query";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import type { operations } from "../api/schema.d.ts";
+import { consoleSettingsQuery } from "./settings.ts";
 
 export type AdminProject = Schemas["AdminProject"];
 export type AdminProjectDetail = Schemas["AdminProjectDetail"];
@@ -65,6 +66,24 @@ export function adminProjectsQuery(view: ProjectTableView) {
         }),
       ),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** How many projects have one of `statuses` (all of them when empty), for the Overview. */
+export function projectCountQuery(statuses: readonly ProjectStatus[]) {
+  return queryOptions({
+    queryKey: ["admin", "projects", "table", "count", [...statuses].sort()],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/admin/projects", {
+          params: {
+            query: {
+              limit: 1,
+              ...(statuses.length > 0 && { status: [...statuses] }),
+            },
+          },
+        }),
+      ).total,
   });
 }
 
@@ -534,12 +553,7 @@ export async function deleteUser(queryClient: QueryClient, userId: string): Prom
 
 // The signed-in superadmin's own console settings.
 
-/** Whether this superadmin gets request notices, and their unread requests; polled for the nav. */
-export const consoleSettingsQuery = queryOptions({
-  queryKey: ["admin", "me"],
-  queryFn: async () => unwrap(await api.GET("/v1/admin/me")),
-  refetchInterval: 60_000,
-});
+export { consoleSettingsQuery } from "./settings.ts";
 
 /** Turns this superadmin's emails about new project requests on or off. */
 export async function setRequestNotices(queryClient: QueryClient, on: boolean): Promise<void> {

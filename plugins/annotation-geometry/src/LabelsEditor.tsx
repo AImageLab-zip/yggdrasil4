@@ -15,25 +15,22 @@ const messages = defineMessages({
   display: { id: "labels.display", defaultMessage: "Code display" },
   codeHelp: {
     id: "labels.codeHelp",
-    defaultMessage:
-      "Optional ontology code, for example system http://snomed.info/sct. Colours default to the label palette in order.",
+    defaultMessage: "Optional ontology code (e.g. http://snomed.info/sct).",
   },
   idHelp: {
     id: "labels.idHelp",
-    defaultMessage: "IDs are stored in annotations. Letters, digits, dot, underscore and hyphen.",
+    defaultMessage: "Letters, digits, . _ -",
   },
   idInvalid: {
     id: "labels.idInvalid",
-    defaultMessage:
-      "Start with a letter or digit; then letters, digits, dot, underscore or hyphen.",
+    defaultMessage: "Start with a letter or digit; then letters, digits, . _ -",
   },
   idDuplicate: { id: "labels.idDuplicate", defaultMessage: "This ID is already used." },
   add: { id: "labels.add", defaultMessage: "Add label" },
   needed: { id: "labels.needed", defaultMessage: "Needed for done" },
   neededHelp: {
     id: "labels.neededHelp",
-    defaultMessage:
-      "A mask is done once each needed label has at least one voxel; with none needed, once saved, even empty. Automatic submission submits it then.",
+    defaultMessage: "Done when each needed label has a voxel.",
   },
 });
 

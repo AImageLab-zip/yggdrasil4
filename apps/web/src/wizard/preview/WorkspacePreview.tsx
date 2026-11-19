@@ -29,8 +29,7 @@ const messages = defineMessages({
   title: { id: "wizard.preview.title", defaultMessage: "Workspace preview" },
   text: {
     id: "wizard.preview.text",
-    defaultMessage:
-      "The workspace this draft generates, on synthetic sample images: it reads no project data. Answers here are not kept.",
+    defaultMessage: "Synthetic sample images; answers are not kept.",
   },
   show: { id: "wizard.preview.show", defaultMessage: "Show the preview" },
   hide: { id: "wizard.preview.hide", defaultMessage: "Hide the preview" },

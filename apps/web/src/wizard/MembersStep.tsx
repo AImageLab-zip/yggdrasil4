@@ -5,13 +5,19 @@
  * show how their items would be shared among the annotators.
  */
 import { useQuery } from "@tanstack/react-query";
-import { defineMessage, defineMessages, FormattedMessage } from "react-intl";
-import { InviteDialog, MembersPanel } from "../pages/Members.tsx";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { InviteDialog } from "../people/dialogs.tsx";
+import { MembersPanel } from "../people/panels.tsx";
 import { membersQuery } from "../projects/members.ts";
-import { Notice, type WizardState } from "./parts.tsx";
+import { HelpTip, Notice, type WizardState } from "./parts.tsx";
 import { SplitPreview } from "./SplitPreview.tsx";
 
 const messages = defineMessages({
+  line: {
+    id: "wizard.members.line",
+    defaultMessage: "Invite now or after publishing.",
+  },
+  topic: { id: "wizard.members.topic", defaultMessage: "Admins and the project key" },
   why: {
     id: "wizard.members.why",
     defaultMessage:
@@ -34,11 +40,11 @@ const messages = defineMessages({
 
 const adminsMessage = defineMessage<{ admins: number }>({
   id: "wizard.members.admins",
-  defaultMessage:
-    "{admins, plural, one {# admin} other {# admins}} invited or holding the key; at least 2 are required.",
+  defaultMessage: "{admins, plural, one {# admin} other {# admins}} of the 2 required",
 });
 
 export function MembersStep({ wizard }: { wizard: WizardState }) {
+  const intl = useIntl();
   const { project } = wizard;
   const members = useQuery(membersQuery(project.id));
   const admins = (members.data ?? []).filter(
@@ -46,10 +52,14 @@ export function MembersStep({ wizard }: { wizard: WizardState }) {
   ).length;
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <p className="min-w-0 flex-1 text-sm text-fg-muted">
-          <FormattedMessage {...(project.open ? messages.whyOpen : messages.why)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 text-sm text-fg-muted">
+          <FormattedMessage {...messages.line} />
         </p>
+        <HelpTip topic={intl.formatMessage(messages.topic)}>
+          <FormattedMessage {...(project.open ? messages.whyOpen : messages.why)} />
+        </HelpTip>
+        <div className="flex-1" />
         <InviteDialog projectId={project.id} />
       </div>
       {project.status === "active" ? (

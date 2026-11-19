@@ -32,18 +32,18 @@ const messages = defineMessages({
   nothing: { id: "upload.review.nothing", defaultMessage: "Nothing to remove." },
   confirm: {
     id: "upload.review.confirm",
-    defaultMessage: "I checked the pixels: they show nothing that identifies the patient.",
+    defaultMessage: "Pixels checked: nothing identifies the patient.",
   },
   confirmNeeded: {
     id: "upload.review.confirmNeeded",
-    defaultMessage: "Confirm, or leave this series out.",
+    defaultMessage: "Confirm or exclude.",
   },
   exclude: { id: "upload.review.exclude", defaultMessage: "Leave this series out" },
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
-  failed: { id: "upload.review.failed", defaultMessage: "This series cannot be de-identified:" },
+  failed: { id: "upload.review.failed", defaultMessage: "Cannot be de-identified:" },
   cleaned: {
     id: "upload.review.cleaned",
-    defaultMessage: "Cleaned text that stays. Check it names no one:",
+    defaultMessage: "Remaining text. Check it names no one:",
   },
 });
 
@@ -59,39 +59,36 @@ const actionMessages: Record<AssetChange["action"], MessageDescriptor> = defineM
 const flagMessages: Record<string, MessageDescriptor> = defineMessages({
   "burned-in-annotation": {
     id: "upload.review.flag.burnedIn",
-    defaultMessage: "The files say text is burned into the pixels.",
+    defaultMessage: "Burned-in text reported.",
   },
   "recognizable-visual-features": {
     id: "upload.review.flag.recognizable",
-    defaultMessage: "The files say the images may show recognizable features, such as a face.",
+    defaultMessage: "May show recognizable features (e.g. face).",
   },
   ultrasound: {
     id: "upload.review.flag.ultrasound",
-    defaultMessage:
-      "Ultrasound images and cine loops often show burned-in text: the patient's name, the date and the scanner's settings, usually above or beside the scan region.",
+    defaultMessage: "Ultrasound often has burned-in name and date.",
   },
   "secondary-capture": {
     id: "upload.review.flag.secondaryCapture",
-    defaultMessage: "Secondary captures and screenshots often show burned-in text.",
+    defaultMessage: "Screenshots often have burned-in text.",
   },
   photo: {
     id: "upload.review.flag.photo",
-    defaultMessage: "Photos can show faces, name tags or other identifying details.",
+    defaultMessage: "Photos may show faces or name tags.",
   },
   video: {
     id: "upload.review.flag.video",
-    defaultMessage:
-      "Videos can show faces, and endoscopy towers often burn names and dates into the frames. Sound is removed.",
+    defaultMessage: "Videos may show faces or burned-in names. Sound removed.",
   },
   slide: {
     id: "upload.review.flag.slide",
-    defaultMessage:
-      "The slide's label, macro and overview pictures are removed, but handwriting or a label inside the scanned area stays in the tiles.",
+    defaultMessage: "Labels removed, but text in the scanned area stays.",
   },
   surface: {
     id: "upload.review.flag.surface",
     defaultMessage:
-      "Surface scans can show a face or other recognizable features, and colour scans the skin and its marks. The mesh's names, comments and header are removed; its shape is kept.",
+      "Surface scans may show a face or skin marks. Names, comments and header removed.",
   },
 });
 
@@ -127,12 +124,11 @@ const scanMessage = defineMessage<{
 }>({
   id: "upload.review.scan",
   defaultMessage:
-    "{count, plural, one {The scan region covers} other {The # scan regions cover}} columns {left}–{right} and rows {top}–{bottom} of {width} × {height} pixels. Burned-in names, dates and settings usually lie outside it.",
+    "Scan region: columns {left}–{right}, rows {top}–{bottom} of {width} × {height}{count, plural, one {} other { (# regions)}}. Burned-in text is usually outside it.",
 });
 const bandMessage = defineMessage<{ rows: number }>({
   id: "upload.review.scanBand",
-  defaultMessage:
-    "Check the {rows, plural, one {pixel row} other {# pixel rows}} above the scan region first.",
+  defaultMessage: "Check the {rows, plural, one {row} other {# rows}} above the scan region.",
 });
 
 /** The bounds of an image's calibrated regions together, and the image's size. */

@@ -208,6 +208,14 @@ async function registerThreshold(page: Page, project: FreshProject, publicKeys: 
   return { processorId, token, root };
 }
 
+/** Switches the manifest view to its exact JSON. */
+async function showJson(page: Page): Promise<void> {
+  await page
+    .locator('[data-guide="manifest-format"]')
+    .getByRole("radio", { name: "JSON", exact: true })
+    .click();
+}
+
 test("processors: register, run on upload and by hand, see the proposal", async ({
   page,
 }, testInfo) => {
@@ -254,7 +262,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   await test.step("the upload starts a job on the new series; cancel it", async () => {
     await uploadPhantom(page, project, paths);
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-      "Threshold segmentation: 1 job started on the new data.",
+      "Threshold segmentation: 1 job started.",
     );
     const [job] = await jobs();
     expect(job?.status).toBe("queued");
@@ -383,7 +391,7 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await dialog.locator('[data-guide="register-descriptor-file"]').click();
   await (await chooser).setFiles(descriptorFile);
   await expect(dialog.locator('[data-guide="register-described"]')).toContainText(
-    "full-project access",
+    "full project access",
   );
   await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
   // Full-project access is signed only after the admin confirms what it gives away.
@@ -397,7 +405,7 @@ test("full-project access: every member sees the badge; removing it rotates the 
   // The page shared the epoch key right after registering.
   await expect(row.locator('[data-guide="processor-share-key"]')).toHaveCount(0);
   const badge = page.locator('[data-guide="project-full-access"]');
-  await expect(badge).toHaveText("Processor with full project access: Threshold segmentation");
+  await expect(badge).toHaveText("Full project access: Threshold segmentation");
   const { api } = project.admin.session;
   const [listed] =
     (
@@ -448,6 +456,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
 
   // The draft, as the review step exports it.
   await page.locator('[data-guide="wizard-step-review"]').click();
+  await showJson(page);
   const json = page.locator('[data-guide="manifest-json"]');
   await expect(json).toBeVisible();
   const draft = JSON.parse((await json.textContent()) ?? "{}");
@@ -518,7 +527,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
   });
   await uploadPhantom(page, project, paths);
   await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-    "Threshold segmentation: 1 job started on the new data.",
+    "Threshold segmentation: 1 job started.",
   );
   const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
   await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
@@ -574,7 +583,7 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
   await test.step("upload it: the on-upload job runs on the series' geometry", async () => {
     await uploadPhantom(page, project, [path]);
     await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-      "Threshold segmentation: 1 job started on the new data.",
+      "Threshold segmentation: 1 job started.",
     );
     const { stderr } = runThreshold(testInfo, keysFile, registration);
     await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
@@ -638,7 +647,7 @@ async function offerInCatalog(
   await expect(dialog.locator('[data-guide="catalog-details"]')).toContainText(
     "ygg.threshold 1.0.0",
   );
-  await expect(dialog).toContainText("it is not verified");
+  await expect(dialog).toContainText("Unverified catalog entry");
   const image = dialog.getByRole("textbox", { name: "Container image (optional)" });
   await image.fill("ghcr.io/example/ygg-threshold:1.0.0");
   await expect(dialog.locator('[data-guide="catalog-add-submit"]')).toBeDisabled();
@@ -647,9 +656,7 @@ async function offerInCatalog(
     .getByRole("textbox", { name: "Note (optional)" })
     .fill(`Run it yourself, or ask the lab (${unique}).`);
   if (publicKeys) {
-    await dialog
-      .getByRole("textbox", { name: "Run by this installation: public keys (optional)" })
-      .fill(publicKeys);
+    await dialog.getByRole("textbox", { name: "Public keys (optional)" }).fill(publicKeys);
   }
   await expectNoViolations(page);
   await dialog.locator('[data-guide="catalog-add-submit"]').click();
@@ -798,7 +805,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
   });
   await uploadPhantom(page, project, paths);
   await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
-    "Threshold segmentation: 1 job started on the new data.",
+    "Threshold segmentation: 1 job started.",
   );
   const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root }, descriptor);
   await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });

@@ -18,8 +18,8 @@ import {
 import { DemoBadge } from "./demo.tsx";
 
 export const statusMessages = defineMessages({
-  shell: { id: "projects.status.shell", defaultMessage: "Shell" },
-  keyed: { id: "projects.status.keyed", defaultMessage: "Keyed" },
+  shell: { id: "projects.status.shell", defaultMessage: "New" },
+  keyed: { id: "projects.status.keyed", defaultMessage: "Setting up" },
   active: { id: "projects.status.active", defaultMessage: "Active" },
   "read-only": { id: "projects.status.readOnly", defaultMessage: "Read-only" },
   archived: { id: "projects.status.archived", defaultMessage: "Archived" },

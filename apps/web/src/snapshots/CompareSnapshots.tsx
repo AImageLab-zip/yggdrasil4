@@ -9,6 +9,7 @@ import type { Manifest } from "@yggdrasil/specs";
 import {
   Cell,
   Column,
+  cn,
   Row,
   Select,
   SelectItem,
@@ -33,18 +34,18 @@ const messages = defineMessages({
   title: { id: "snapshots.compare.title", defaultMessage: "Compare two snapshots" },
   help: {
     id: "snapshots.compare.help",
-    defaultMessage: "What the later snapshot added, removed or holds at another revision.",
+    defaultMessage: "Added, removed or changed since.",
   },
   before: { id: "snapshots.compare.before", defaultMessage: "Earlier snapshot" },
   after: { id: "snapshots.compare.after", defaultMessage: "Later snapshot" },
   fewer: {
     id: "snapshots.compare.fewer",
-    defaultMessage: "Make two snapshots to compare them.",
+    defaultMessage: "Needs two snapshots.",
   },
   checking: { id: "snapshots.compare.checking", defaultMessage: "Checking both snapshots…" },
   unverified: {
     id: "snapshots.compare.unverified",
-    defaultMessage: "A snapshot's signature does not verify: it is not compared.",
+    defaultMessage: "Signature invalid: not compared.",
   },
   kind: { id: "snapshots.compare.kind", defaultMessage: "Objects" },
   task: { id: "snapshots.compare.task", defaultMessage: "Task" },
@@ -182,9 +183,11 @@ function Diff({
 export function CompareSnapshots({
   project,
   manifest,
+  className,
 }: {
   project: Project;
   manifest: Manifest | undefined;
+  className?: string;
 }) {
   const intl = useIntl();
   const snapshots = useQuery(snapshotsQuery(project.id));
@@ -200,8 +203,14 @@ export function CompareSnapshots({
       </SelectItem>
     ));
   return (
-    <section className="flex flex-col gap-3" data-guide="snapshots-compare">
-      <h2 className="text-lg font-semibold">
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide="snapshots-compare"
+    >
+      <h2 className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
       {before === undefined || after === undefined ? (
@@ -210,7 +219,7 @@ export function CompareSnapshots({
         </p>
       ) : (
         <>
-          <p className="text-sm text-fg-muted">
+          <p className="text-xs text-fg-muted">
             <FormattedMessage {...messages.help} />
           </p>
           <div className="grid gap-2 sm:grid-cols-2">

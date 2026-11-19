@@ -82,7 +82,7 @@ const messages = defineMessages({
   none: { id: "wizard.tasks.none", defaultMessage: "No task yet." },
   noneNext: {
     id: "wizard.tasks.noneNext",
-    defaultMessage: "Pick a task type below and add it, or start from an example task.",
+    defaultMessage: "Pick a type below, or start from an example task.",
   },
   example: { id: "wizard.tasks.example", defaultMessage: "Start from an example" },
   examples: { id: "wizard.tasks.examples", defaultMessage: "Example tasks" },
@@ -97,35 +97,33 @@ const messages = defineMessages({
   frameRate: { id: "wizard.tasks.frameRate", defaultMessage: "Annotation frame rate" },
   frameRateText: {
     id: "wizard.tasks.frameRateText",
-    defaultMessage:
-      "Frames per second readers annotate on each video, for example 1; the player steps between them. Empty: every frame.",
+    defaultMessage: "Empty: every frame.",
   },
   readersText: {
     id: "wizard.tasks.readersText",
-    defaultMessage: "Each reader keeps their own annotation; 1 to 20.",
+    defaultMessage: "1 to 20",
   },
   assignment: { id: "wizard.tasks.assignment", defaultMessage: "Who annotates" },
   assignmentText: {
     id: "wizard.tasks.assignmentText",
-    defaultMessage: "Assigned members are chosen on the Members page once the task is published.",
+    defaultMessage: "Chosen on the Members page after publishing.",
   },
   split: { id: "wizard.tasks.split", defaultMessage: "Split items" },
   splitText: {
     id: "wizard.tasks.splitText",
-    defaultMessage:
-      "Which annotator reads which item, fixed by the seed; the Members step previews it.",
+    defaultMessage: "Fixed by the seed; previewed in Members.",
   },
   overlap: { id: "wizard.tasks.overlap", defaultMessage: "Items read twice (%)" },
   seed: { id: "wizard.tasks.seed", defaultMessage: "Seed" },
   correctors: { id: "wizard.tasks.correctors", defaultMessage: "Correctors per item" },
   correctorsText: {
     id: "wizard.tasks.correctorsText",
-    defaultMessage: "Assigned like the readers. Empty: any other annotator, first come.",
+    defaultMessage: "Empty: any other annotator.",
   },
   consensus: { id: "wizard.tasks.consensus", defaultMessage: "Consensus" },
   consensusText: {
     id: "wizard.tasks.consensusText",
-    defaultMessage: "A derived answer; the readers' own answers are kept.",
+    defaultMessage: "Derived; readers' answers are kept.",
   },
   independent: {
     id: "wizard.tasks.independent",
@@ -137,8 +135,7 @@ const messages = defineMessages({
   },
   correction: {
     id: "wizard.tasks.correction",
-    defaultMessage:
-      "Correction stage: once an item's readers submit, another annotator corrects their annotations",
+    defaultMessage: "Correction stage (another annotator corrects submitted items)",
   },
   research: { id: "wizard.tasks.research", defaultMessage: "Research options" },
   researchText: {
@@ -151,30 +148,26 @@ const messages = defineMessages({
   },
   knownAnswers: {
     id: "wizard.tasks.knownAnswers",
-    defaultMessage:
-      "Known answers: admins' answers are the reference readers are measured against; annotators never see them",
+    defaultMessage: "Known answers (admins' reference, hidden from annotators)",
   },
   randomAssist: {
     id: "wizard.tasks.randomAssist",
-    defaultMessage:
-      "Randomise AI help per item: offer smart segment and processors' answers on some items only",
+    defaultMessage: "Randomise AI help per item",
   },
   assistPercent: { id: "wizard.tasks.assistPercent", defaultMessage: "Items with AI help (%)" },
   assistKeepTools: {
     id: "wizard.tasks.assistKeepTools",
-    defaultMessage: "Keep smart segment on every item: only processors' answers are withheld",
+    defaultMessage: "Keep smart segment on every item",
   },
   repeat: {
     id: "wizard.tasks.repeat",
-    defaultMessage:
-      "Hidden repeat items: show some items again to the same reader later, without saying so, to measure how readers agree with themselves",
+    defaultMessage: "Hidden repeat items (self-agreement)",
   },
   repeatPercent: { id: "wizard.tasks.repeatPercent", defaultMessage: "Items read twice (%)" },
   repeatAfter: { id: "wizard.tasks.repeatAfter", defaultMessage: "Back after (items)" },
   confidenceOfText: {
     id: "wizard.tasks.confidenceOfText",
-    defaultMessage:
-      "Readers rate here how confident they are in their answer to this task, on the same items. It follows that task's level and modality.",
+    defaultMessage: "Same items, level and modality as that task.",
   },
   guideline: { id: "wizard.tasks.guideline", defaultMessage: "Annotation guideline" },
   guidelineText: {
@@ -1183,10 +1176,8 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           guide="wizard-task-list"
           pointer="/tasks"
           deep={false}
+          help={<FormattedMessage {...messages.tasksText} />}
         >
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.tasksText} />
-          </p>
           {draft.modalities.length === 0 && (
             <Notice>
               <FormattedMessage {...messages.noModalities} />

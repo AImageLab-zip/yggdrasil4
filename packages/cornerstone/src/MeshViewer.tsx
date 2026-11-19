@@ -67,7 +67,7 @@ const messages = defineMessages({
   tools: { id: "meshViewer.tools", defaultMessage: "Mesh tools" },
   zoomIn: { id: "meshViewer.zoomIn", defaultMessage: "Zoom in" },
   zoomOut: { id: "meshViewer.zoomOut", defaultMessage: "Zoom out" },
-  fit: { id: "meshViewer.fit", defaultMessage: "Show the whole mesh from the front" },
+  fit: { id: "meshViewer.fit", defaultMessage: "Fit (front view)" },
   left: { id: "meshViewer.left", defaultMessage: "Turn left" },
   right: { id: "meshViewer.right", defaultMessage: "Turn right" },
   up: { id: "meshViewer.up", defaultMessage: "Tip back" },
@@ -77,14 +77,14 @@ const messages = defineMessages({
   larger: { id: "meshViewer.larger", defaultMessage: "Larger brush" },
   erase: { id: "meshViewer.erase", defaultMessage: "Erase" },
   loading: { id: "meshViewer.loading", defaultMessage: "Loading the mesh…" },
-  failed: { id: "meshViewer.failed", defaultMessage: "The mesh could not be shown." },
+  failed: { id: "meshViewer.failed", defaultMessage: "Mesh failed to load." },
   notMesh: {
     id: "meshViewer.notMesh",
-    defaultMessage: "This series holds no mesh this viewer reads.",
+    defaultMessage: "No readable mesh.",
   },
   noWebgl: {
     id: "meshViewer.noWebgl",
-    defaultMessage: "This browser cannot draw in 3D (WebGL is off or unavailable).",
+    defaultMessage: "3D unavailable (WebGL off).",
   },
   shapes: { id: "meshViewer.shapes", defaultMessage: "Shapes on this mesh" },
 });

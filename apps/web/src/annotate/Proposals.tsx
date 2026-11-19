@@ -27,22 +27,21 @@ import { PanelSection } from "./PanelSection.tsx";
 
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
-  correctTitle: { id: "proposals.correctTitle", defaultMessage: "Readers' annotations to correct" },
+  correctTitle: { id: "proposals.correctTitle", defaultMessage: "To correct" },
   correctHelp: {
     id: "proposals.correctHelp",
-    defaultMessage: "Start from one and correct it; kept unchanged, your annotation confirms it.",
+    defaultMessage: "Start from one and correct it.",
   },
   previewNote: {
     id: "proposals.previewNote",
-    defaultMessage: "Correctors see the readers' annotations here once every reader submitted.",
+    defaultMessage: "Shown once every reader submits.",
   },
   adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
   show: { id: "proposals.show", defaultMessage: "Show in the view" },
-  taken: { id: "proposals.taken", defaultMessage: "Taken over as one of your shapes." },
+  taken: { id: "proposals.taken", defaultMessage: "Added to your shapes." },
   unreadable: {
     id: "proposals.unreadable",
-    defaultMessage:
-      "This annotation cannot be decrypted or verified as its author's, so it cannot be taken over.",
+    defaultMessage: "Cannot be verified: not usable.",
   },
 });
 

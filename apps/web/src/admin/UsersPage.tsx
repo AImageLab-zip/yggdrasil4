@@ -19,8 +19,10 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { ConsolePage, Panel, STICKY_HEADER, Toolbar } from "./ConsolePage.tsx";
 import { type AdminUser, adminUsersQuery, type UserStatus } from "./data.ts";
 import { formatWhen } from "./format.ts";
+import { TermsNotice } from "./TermsNotice.tsx";
 
 const messages = defineMessages({
   heading: { id: "admin.users.heading", defaultMessage: "Users" },
@@ -35,7 +37,12 @@ const messages = defineMessages({
   passkeys: { id: "admin.users.passkeys", defaultMessage: "Passkeys" },
   projects: { id: "admin.users.projects", defaultMessage: "Projects" },
   never: { id: "admin.users.never", defaultMessage: "Never" },
-  noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set" },
+  noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set up" },
+  keysSet: { id: "admin.users.keysSet", defaultMessage: "Set up" },
+  help: {
+    id: "admin.users.help",
+    defaultMessage: "All accounts.",
+  },
   superadmin: { id: "admin.users.superadmin", defaultMessage: "Superadmin" },
   demo: { id: "admin.users.demo", defaultMessage: "Demo" },
   none: { id: "admin.users.none", defaultMessage: "No accounts match." },
@@ -47,9 +54,10 @@ export const userStatusMessages = defineMessages({
   suspended: { id: "admin.users.status.suspended", defaultMessage: "Suspended" },
 });
 
-const keysSet = defineMessage<{ generation: number }>({
-  id: "admin.users.keysSet",
-  defaultMessage: "Set (identity {generation, number})",
+/** Which identity an account is on: a new one follows each reset (for the user's Details). */
+export const identityMessage = defineMessage<{ generation: number }>({
+  id: "admin.users.identity",
+  defaultMessage: "Identity {generation, number}",
 });
 
 const STATUSES: readonly UserStatus[] = ["active", "suspended"];
@@ -81,12 +89,10 @@ export function DemoBadge() {
   );
 }
 
-/** "Set (identity 2)" or "Not set": a new identity follows each reset. */
-export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys" | "keyGeneration"> }) {
+/** "Set up" or "Not set up": whether the account has keys. */
+export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys"> }) {
   const intl = useIntl();
-  return user.hasKeys
-    ? intl.formatMessage(keysSet, { generation: user.keyGeneration })
-    : intl.formatMessage(messages.noKeys);
+  return intl.formatMessage(user.hasKeys ? messages.keysSet : messages.noKeys);
 }
 
 /** `value` once it has stopped changing for `delay` ms. */
@@ -112,11 +118,12 @@ export function AdminUsersPage() {
   const number = (value: number) => intl.formatNumber(value);
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="admin-users">
-      <h2 id="admin-users" className="text-lg font-semibold">
-        <FormattedMessage {...messages.heading} />
-      </h2>
-      <div className="flex flex-wrap items-end gap-3">
+    <ConsolePage
+      title={<FormattedMessage {...messages.heading} />}
+      help={<FormattedMessage {...messages.help} />}
+      actions={<TermsNotice />}
+    >
+      <Toolbar>
         <TextField
           label={intl.formatMessage(messages.search)}
           value={text}
@@ -139,7 +146,7 @@ export function AdminUsersPage() {
             </SelectItem>
           ))}
         </Select>
-      </div>
+      </Toolbar>
       {users.isPending && (
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
@@ -151,11 +158,12 @@ export function AdminUsersPage() {
         </p>
       )}
       {users.data && (
-        <div
-          className={`overflow-x-auto ${users.isFetching && !users.isFetchingNextPage ? "opacity-60" : ""}`}
+        <Panel
+          className={`flex-1 ${users.isFetching && !users.isFetchingNextPage ? "opacity-60" : ""}`}
+          bodyClassName="px-3 pb-2"
         >
           <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="console-users">
-            <TableHeader>
+            <TableHeader className={STICKY_HEADER}>
               <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
               <Column>{intl.formatMessage(messages.status)}</Column>
               <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
@@ -188,27 +196,23 @@ export function AdminUsersPage() {
                   <Cell className="whitespace-nowrap">
                     <KeysText user={user} />
                   </Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {number(user.passkeyCount)}
-                  </Cell>
-                  <Cell className="text-end font-mono tabular-nums">
-                    {number(user.projectCount)}
-                  </Cell>
+                  <Cell className="text-end tabular-nums">{number(user.passkeyCount)}</Cell>
+                  <Cell className="text-end tabular-nums">{number(user.projectCount)}</Cell>
                 </Row>
               )}
             </TableBody>
           </Table>
-        </div>
+          {users.hasNextPage && (
+            <Button
+              className="mt-2"
+              onPress={() => void users.fetchNextPage()}
+              isPending={users.isFetchingNextPage}
+            >
+              <FormattedMessage {...messages.more} />
+            </Button>
+          )}
+        </Panel>
       )}
-      {users.hasNextPage && (
-        <Button
-          className="self-start"
-          onPress={() => void users.fetchNextPage()}
-          isPending={users.isFetchingNextPage}
-        >
-          <FormattedMessage {...messages.more} />
-        </Button>
-      )}
-    </section>
+    </ConsolePage>
   );
 }

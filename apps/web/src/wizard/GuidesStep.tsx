@@ -38,8 +38,7 @@ const messages = defineMessages({
   intro: { id: "wizard.guides.intro", defaultMessage: "Introduction for members" },
   introText: {
     id: "wizard.guides.introText",
-    defaultMessage:
-      "Shown at the start of the workspace guide: what the project is and what readers should look for.",
+    defaultMessage: "Opens the workspace guide.",
   },
   encrypted: {
     id: "wizard.guides.encrypted",
@@ -61,16 +60,14 @@ const messages = defineMessages({
   walkthroughsTitle: { id: "wizard.guides.walkthroughsTitle", defaultMessage: "Walkthroughs" },
   walkthroughsText: {
     id: "wizard.guides.walkthroughsText",
-    defaultMessage:
-      "Generated from the manifest. Each page's Guide button shows its walkthrough, one element at a time; steps for elements not on screen are skipped.",
+    defaultMessage: "Generated from the manifest: each page's Guide button shows its walkthrough.",
   },
   workspace: { id: "wizard.guides.workspace", defaultMessage: "Workspace" },
   upload: { id: "wizard.guides.upload", defaultMessage: "Upload" },
   previewTitle: { id: "wizard.guides.previewTitle", defaultMessage: "Preview" },
   previewText: {
     id: "wizard.guides.previewText",
-    defaultMessage:
-      "The upload form and the task panel this draft generates. Answers here are not saved.",
+    defaultMessage: "The upload form and task panel of this draft. Answers here are not kept.",
   },
   previewTabs: { id: "wizard.guides.previewTabs", defaultMessage: "Preview" },
   uploadForm: { id: "wizard.guides.uploadForm", defaultMessage: "Upload form" },
@@ -120,8 +117,7 @@ const exampleMessages = defineMessages({
   },
   hint: {
     id: "wizard.guides.exampleHint",
-    defaultMessage:
-      "PNG or JPEG, up to four per item. Metadata is removed and the picture is encrypted on this device.",
+    defaultMessage: "PNG or JPEG, up to 4; encrypted on this device.",
   },
 });
 const exampleLabel = defineMessage<{ name: string; number: number }>({
@@ -275,10 +271,11 @@ function TaskGuidelines({ wizard }: { wizard: WizardState }) {
     return items.length > 0 ? [{ task, guidelines, items }] : [];
   });
   return (
-    <Section title={intl.formatMessage(messages.guidelinesTitle)} guide="guides-guidelines">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.guidelinesText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.guidelinesTitle)}
+      guide="guides-guidelines"
+      help={<FormattedMessage {...messages.guidelinesText} />}
+    >
       {tasks.length === 0 && (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.noGuidelines} />
@@ -377,10 +374,11 @@ function Walkthroughs({ manifest }: { manifest: Manifest }) {
     { label: messages.upload, tour: uploadTour({ ...options, manifest }) },
   ];
   return (
-    <Section title={intl.formatMessage(messages.walkthroughsTitle)} guide="guides-walkthroughs">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.walkthroughsText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.walkthroughsTitle)}
+      guide="guides-walkthroughs"
+      help={<FormattedMessage {...messages.walkthroughsText} />}
+    >
       <div className="grid gap-4 lg:grid-cols-2">
         {tours.map(({ label, tour }) => (
           <div key={tour.id} className="flex flex-col gap-2" data-guide={`guides-tour-${tour.id}`}>
@@ -491,10 +489,11 @@ function UploadPreview({ draft }: { draft: Draft }) {
 function Preview({ draft, projectId }: { draft: Draft; projectId: string }) {
   const intl = useIntl();
   return (
-    <Section title={intl.formatMessage(messages.previewTitle)} guide="guides-preview">
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.previewText} />
-      </p>
+    <Section
+      title={intl.formatMessage(messages.previewTitle)}
+      guide="guides-preview"
+      help={<FormattedMessage {...messages.previewText} />}
+    >
       <Tabs>
         <TabList aria-label={intl.formatMessage(messages.previewTabs)}>
           <Tab id="upload" data-guide="guides-preview-tab-upload">

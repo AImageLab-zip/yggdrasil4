@@ -34,6 +34,7 @@ import {
   ProgressCard,
   ProjectAction,
   ProjectFigures,
+  ReadersCard,
   SetUpNote,
   WorkspaceLink,
 } from "../projects/ProjectHome.tsx";
@@ -44,11 +45,11 @@ const messages = defineMessages({
   about: { id: "project.about", defaultMessage: "About" },
   noAbout: {
     id: "project.noAbout",
-    defaultMessage: "No protocol or notes yet. Admins add them in the setup's first step.",
+    defaultMessage: "No protocol or notes yet.",
   },
   notFound: {
     id: "project.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
+    defaultMessage: "Project not found or no access.",
   },
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
   protocol: { id: "project.protocol", defaultMessage: "Protocol" },
@@ -58,14 +59,14 @@ const messages = defineMessages({
   secrets: { id: "project.secrets", defaultMessage: "Project secrets" },
   secretsText: {
     id: "project.secretsText",
-    defaultMessage: "Keys the project's tools share, such as the de-identification UID key.",
+    defaultMessage: "Shared tool keys, e.g. the de-identification key.",
   },
   noSecrets: { id: "project.noSecrets", defaultMessage: "No project secrets." },
   logTitle: { id: "project.logTitle", defaultMessage: "Signed history" },
-  verifying: { id: "project.verifying", defaultMessage: "Verifying the signed history…" },
+  verifying: { id: "project.verifying", defaultMessage: "Verifying history…" },
   noLog: {
     id: "project.noLog",
-    defaultMessage: "No signed history yet: the project's creator starts it when setting it up.",
+    defaultMessage: "No signed history yet.",
   },
   details: { id: "project.details", defaultMessage: "Keys and signed history" },
 });
@@ -73,7 +74,7 @@ const messages = defineMessages({
 const logMessage = defineMessage<{ records: number; root: string; epoch: number; keys: number }>({
   id: "project.log",
   defaultMessage:
-    "{records, plural, one {# record} other {# records}} verified in this browser. Origin {root}. Key epoch {epoch}; your app holds {keys, plural, =0 {no project keys} one {# key} other {# keys}}.",
+    "{records, plural, one {# record} other {# records}} verified. Origin {root}. Key version {epoch}; {keys, plural, =0 {no keys held} one {# key held} other {# keys held}}.",
 });
 
 function Section({
@@ -364,8 +365,9 @@ export function ProjectPage() {
   const data = project.data;
   if (isVisitor(data)) return <VisitorProject project={data} />;
   const progress = hasData(data) && !!data.membership?.permissions.includes("data.read");
+  const readers = progress && !!data.membership?.permissions.includes("usage.read");
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-4">
       <Header project={data}>
         <ProjectAction project={data} />
       </Header>
@@ -373,11 +375,21 @@ export function ProjectPage() {
       <ActivationChecklist project={data} />
       <KeyNotice projectId={projectId} keys={keys.data} />
       <ProjectFigures project={data} pages={projectPages(data)} />
-      <div className="grid gap-4 lg:grid-cols-3">
-        {progress && <ProgressCard project={data} className="lg:col-span-2 lg:max-h-[60dvh]" />}
+      <div
+        className={cn(
+          "grid min-h-[24rem] flex-1 gap-4 lg:grid-cols-3",
+          readers && "lg:grid-rows-[auto_minmax(0,1fr)]",
+        )}
+      >
+        {progress && (
+          <ProgressCard project={data} className={cn("lg:col-span-2", readers && "lg:max-h-72")} />
+        )}
         <Card
           title={<FormattedMessage {...messages.about} />}
-          className={progress ? undefined : "lg:col-span-3"}
+          className={cn(
+            "overflow-y-auto",
+            progress ? (readers ? "lg:row-span-2" : undefined) : "lg:col-span-3",
+          )}
           guide="project-about"
         >
           {data.protocol || data.notes ? (
@@ -389,6 +401,7 @@ export function ProjectPage() {
           )}
           <Details project={data} keys={keys} />
         </Card>
+        {readers && <ReadersCard project={data} className="lg:col-span-2" />}
       </div>
     </div>
   );

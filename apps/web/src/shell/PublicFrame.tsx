@@ -13,7 +13,7 @@ import { LegalLinks } from "./LegalLinks.tsx";
 const messages = defineMessages({
   headline: {
     id: "publicFrame.headline",
-    defaultMessage: "Medical images for research, de-identified and encrypted in your browser.",
+    defaultMessage: "Medical images for research, encrypted in your browser.",
   },
   site: { id: "publicFrame.site", defaultMessage: "About Yggdrasil" },
   newTab: { id: "publicFrame.newTab", defaultMessage: "(opens in a new tab)" },

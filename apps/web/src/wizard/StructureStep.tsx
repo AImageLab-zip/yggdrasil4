@@ -78,7 +78,7 @@ const messages = defineMessages({
   previewTitle: { id: "wizard.structure.previewTitle", defaultMessage: "Form preview" },
   previewText: {
     id: "wizard.structure.previewText",
-    defaultMessage: "Try the form as uploaders see it. Answers here are not saved.",
+    defaultMessage: "The form as uploaders see it. Answers here are not kept.",
   },
 });
 
@@ -116,10 +116,8 @@ function Timepoints({ wizard }: { wizard: WizardState }) {
       title={intl.formatMessage(messages.timepointsTitle)}
       guide="wizard-timepoints"
       pointer="/structure/timepoints"
+      help={<FormattedMessage {...messages.timepointsText} />}
     >
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.timepointsText} />
-      </p>
       <OptionsEditor
         label={intl.formatMessage(messages.timepointsTitle)}
         options={timepoints}
@@ -151,10 +149,8 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
       guide="wizard-required-series"
       pointer="/structure/requiredSeries"
       deep={false}
+      help={<FormattedMessage {...messages.seriesText} />}
     >
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.seriesText} />
-      </p>
       {required.length > 0 && (
         <ol className="flex flex-col gap-2">
           {required.map((row, index) => {
@@ -349,10 +345,8 @@ function FormFields({ wizard }: { wizard: WizardState }) {
         guide="wizard-clinical-form"
         pointer="/structure/clinicalForm"
         deep={false}
+        help={<FormattedMessage {...messages.formText} />}
       >
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.formText} />
-        </p>
         {form.length === 0 ? (
           <p className="text-sm text-fg-muted">
             <FormattedMessage {...messages.noFields} />
@@ -469,10 +463,11 @@ function FormFields({ wizard }: { wizard: WizardState }) {
         </div>
       </Section>
       {form.length > 0 && (
-        <Section title={intl.formatMessage(messages.previewTitle)} guide="wizard-form-preview">
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.previewText} />
-          </p>
+        <Section
+          title={intl.formatMessage(messages.previewTitle)}
+          guide="wizard-form-preview"
+          help={<FormattedMessage {...messages.previewText} />}
+        >
           <FieldRenderer
             fields={form}
             values={answers}
@@ -488,7 +483,7 @@ function FormFields({ wizard }: { wizard: WizardState }) {
 export function StructureStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
-      <ReadOnly wizard={wizard}>
+      <ReadOnly wizard={wizard} columns>
         <Timepoints wizard={wizard} />
         <RequiredSeries wizard={wizard} />
         <FormFields wizard={wizard} />

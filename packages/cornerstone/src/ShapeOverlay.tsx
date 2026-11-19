@@ -70,58 +70,55 @@ const messages = defineMessages({
   group: { id: "shapes.group", defaultMessage: "Drawing" },
   finish: {
     id: "shapes.finish",
-    defaultMessage: "Close the polygon, or place the armed shape at the centre of the view",
+    defaultMessage: "Close polygon or place shape",
   },
   cancel: {
     id: "shapes.cancel",
-    defaultMessage:
-      "Cancel the shape in progress, drop the picked handle, put the tool down, or deselect",
+    defaultMessage: "Cancel or deselect",
   },
   delete: {
     id: "shapes.delete",
-    defaultMessage: "Delete the picked vertex, or the selected shape",
+    defaultMessage: "Delete vertex or shape",
   },
   back: {
     id: "shapes.back",
-    defaultMessage: "Remove the last vertex, the picked vertex, or the selected shape",
+    defaultMessage: "Remove last vertex or selection",
   },
-  left: { id: "shapes.left", defaultMessage: "Move the selected shape or handle left" },
-  right: { id: "shapes.right", defaultMessage: "Move the selected shape or handle right" },
-  up: { id: "shapes.up", defaultMessage: "Move the selected shape or handle up" },
-  down: { id: "shapes.down", defaultMessage: "Move the selected shape or handle down" },
+  left: { id: "shapes.left", defaultMessage: "Move left" },
+  right: { id: "shapes.right", defaultMessage: "Move right" },
+  up: { id: "shapes.up", defaultMessage: "Move up" },
+  down: { id: "shapes.down", defaultMessage: "Move down" },
   leftFar: { id: "shapes.leftFar", defaultMessage: "Move it 10 pixels left" },
   rightFar: { id: "shapes.rightFar", defaultMessage: "Move it 10 pixels right" },
   upFar: { id: "shapes.upFar", defaultMessage: "Move it 10 pixels up" },
   downFar: { id: "shapes.downFar", defaultMessage: "Move it 10 pixels down" },
   nextHandle: {
     id: "shapes.nextHandle",
-    defaultMessage: "Pick the next handle of the selected shape",
+    defaultMessage: "Next handle",
   },
   previousHandle: {
     id: "shapes.previousHandle",
-    defaultMessage: "Pick the previous handle of the selected shape",
+    defaultMessage: "Previous handle",
   },
   holeInvalid: {
     id: "shapes.holeInvalid",
-    defaultMessage: "A hole must lie inside the shape, apart from its other holes.",
+    defaultMessage: "Hole must be inside the shape, apart from other holes.",
   },
   noBoxes: {
     id: "shapes.noBoxes",
-    defaultMessage: "Boxes follow the image or patient axes, and this view is turned off them.",
+    defaultMessage: "Boxes need an axis-aligned view.",
   },
   imageOnly: {
     id: "shapes.imageOnly",
-    defaultMessage: "This task is drawn on single images: use the stack layout.",
+    defaultMessage: "Single images only: use the stack layout.",
   },
   notAnnotated: {
     id: "shapes.notAnnotated",
-    defaultMessage:
-      "This task annotates some frames only: step to one with the player's annotation frame buttons.",
+    defaultMessage: "Go to an annotated frame.",
   },
   noSpace: {
     id: "shapes.noSpace",
-    defaultMessage:
-      "This series has several images without patient coordinates: its shapes cannot be placed.",
+    defaultMessage: "No patient coordinates: shapes can't be placed.",
   },
 });
 

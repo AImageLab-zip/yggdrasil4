@@ -21,7 +21,7 @@ const messages = defineMessages({
 
 const unavailable = defineMessage<{ name: string }>({
   id: "fields.unavailable",
-  defaultMessage: "{name}: this field type or its settings are not usable here.",
+  defaultMessage: "{name}: not available here.",
 });
 
 /** Messages for the problem codes of the built-in types; other codes read as invalid. */

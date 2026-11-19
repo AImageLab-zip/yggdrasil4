@@ -7,9 +7,15 @@ import {
   ArrowUpDown,
   ChevronDown,
   CircleCheck,
+  Download,
+  FilePen,
   FolderOpen,
   Hourglass,
+  KeyRound,
+  type LucideIcon,
+  Scale,
   Settings2,
+  TriangleAlert,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -35,6 +41,15 @@ import {
   SEARCH_FROM,
   sortProjects,
 } from "../projects/home.ts";
+import {
+  canSetUp,
+  NEEDS_SHOWN,
+  type Need,
+  type NeedKind,
+  sortNeeds,
+  useNeeds,
+  weekAgo,
+} from "../projects/needs.ts";
 import { EncryptionBadge, RoleName, SiteBadges, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { ProjectBanner } from "../projects/ProjectBanner.tsx";
 import { progressQuery } from "../projects/progress.ts";
@@ -44,23 +59,27 @@ const messages = defineMessages({
   loading: { id: "projects.loading", defaultMessage: "Loading projects…" },
   empty: {
     id: "projects.empty",
-    defaultMessage: "You are not a member of any project yet.",
+    defaultMessage: "No projects yet",
   },
   emptyNext: {
     id: "projects.emptyNext",
-    defaultMessage:
-      "Project admins invite members by email; invitations show here. To lead a study of your own, request a project.",
+    defaultMessage: "Invitations appear here. Or request a project.",
   },
   request: { id: "projects.request", defaultMessage: "Request a project" },
   listLabel: { id: "projects.listLabel", defaultMessage: "Your projects" },
   search: { id: "projects.search", defaultMessage: "Search projects" },
   searchPlaceholder: { id: "projects.searchPlaceholder", defaultMessage: "Title, slug or summary" },
-  noMatch: { id: "projects.noMatch", defaultMessage: "No project matches the search." },
+  noMatch: { id: "projects.noMatch", defaultMessage: "No matches" },
   setUp: { id: "projects.setUp", defaultMessage: "Set up" },
   invitationsTitle: { id: "projects.invitationsTitle", defaultMessage: "Invitations" },
   needsYou: { id: "projects.needsYou", defaultMessage: "Needs you" },
-  nothing: { id: "projects.nothing", defaultMessage: "Nothing is waiting for you." },
-  finishSetUp: { id: "projects.finishSetUp", defaultMessage: "Finish setting up" },
+  nothing: { id: "projects.nothing", defaultMessage: "Nothing waiting" },
+  needSetup: { id: "projects.need.setup", defaultMessage: "Setup unfinished" },
+  needsList: { id: "projects.need.list", defaultMessage: "Waiting items" },
+  actionReview: { id: "projects.need.review", defaultMessage: "Review" },
+  actionOpen: { id: "projects.need.open", defaultMessage: "Open" },
+  actionDownload: { id: "projects.need.download", defaultMessage: "Download" },
+  actionContinue: { id: "projects.need.continue", defaultMessage: "Continue" },
   columnProject: { id: "projects.column.project", defaultMessage: "Project" },
   columnStatus: { id: "projects.column.status", defaultMessage: "Status" },
   columnRole: { id: "projects.column.role", defaultMessage: "Your role" },
@@ -71,17 +90,15 @@ const messages = defineMessages({
   awaitingKey: { id: "projects.awaitingKey", defaultMessage: "Awaiting key" },
   invitedText: {
     id: "projects.invitedText",
-    defaultMessage: "Set up your keys so that an admin can share the project key with you.",
+    defaultMessage: "Set up your keys to receive the project key.",
   },
   awaitingKeyText: {
     id: "projects.awaitingKeyShort",
-    defaultMessage:
-      "Your keys are ready. The project opens here once an admin's app shares its key: the admins were emailed.",
+    defaultMessage: "Waiting for an admin to share the key. Admins were emailed.",
   },
   safetyCodes: {
     id: "projects.safetyCodes",
-    defaultMessage:
-      "If an admin calls to compare a safety code, it must match the one shown here for them:",
+    defaultMessage: "If an admin calls, their safety code must match:",
   },
 });
 
@@ -96,9 +113,41 @@ const progressMessage = defineMessage<{ done: number; total: number }>({
   defaultMessage: "{done, number} of {total, number}",
 });
 
-const setUpWhat = defineMessage<{ title: string }>({
-  id: "projects.setUpWhat",
-  defaultMessage: "{title} is not set up yet.",
+const needKeys = defineMessage<{ count: number }>({
+  id: "projects.need.keys",
+  defaultMessage:
+    "{count, plural, one {# person waits for access} other {# people wait for access}}",
+});
+
+const needJobs = defineMessage<{ count: number }>({
+  id: "projects.need.jobs",
+  defaultMessage: "{count, plural, one {# failed job} other {# failed jobs}} this week",
+});
+
+const needConsensus = defineMessage<{ count: number }>({
+  id: "projects.need.consensus",
+  defaultMessage:
+    "{count, plural, one {# item ready for consensus} other {# items ready for consensus}}",
+});
+
+const needRelease = defineMessage<{ count: number }>({
+  id: "projects.need.release",
+  defaultMessage: "{count, plural, one {Release ready} other {# releases ready}}",
+});
+
+const needDrafts = defineMessage<{ count: number }>({
+  id: "projects.need.drafts",
+  defaultMessage: "{count, plural, one {# draft to finish} other {# drafts to finish}}",
+});
+
+const expiresOn = defineMessage<{ title: string; date: Date }>({
+  id: "projects.need.expires",
+  defaultMessage: "{title} · expires {date, date, medium}",
+});
+
+const moreNeeds = defineMessage<{ count: number }>({
+  id: "projects.need.more",
+  defaultMessage: "+{count, number} more",
 });
 
 const showMore = defineMessage<{ count: number }>({
@@ -146,14 +195,6 @@ function SafetyCode({ projectId, admin }: { projectId: string; admin: ProjectAdm
         </span>
       )}
     </li>
-  );
-}
-
-/** Shell and keyed projects are set up by their admins in the wizard. */
-function canSetUp(project: Project): boolean {
-  return (
-    (project.status === "shell" || project.status === "keyed") &&
-    !!project.membership?.permissions.includes("manifest.edit")
   );
 }
 
@@ -216,15 +257,129 @@ function InvitationItem({ invitation }: { invitation: Invitation }) {
   );
 }
 
+const NEED_ICONS: Record<NeedKind, LucideIcon> = {
+  keys: KeyRound,
+  jobs: TriangleAlert,
+  consensus: Scale,
+  release: Download,
+  drafts: FilePen,
+  setup: Settings2,
+};
+
+const linkClasses = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
+
+/** The page a line's action opens, with its name. */
+function NeedAction({ need }: { need: Need }) {
+  const projectId = need.project.id;
+  switch (need.kind) {
+    case "keys":
+      return (
+        <Link to="/projects/$projectId/people" params={{ projectId }} className={linkClasses}>
+          <FormattedMessage {...messages.actionReview} />
+        </Link>
+      );
+    case "jobs":
+      return (
+        <Link
+          to="/projects/$projectId/processors"
+          params={{ projectId }}
+          search={{ view: "jobs", status: "failed", from: weekAgo().day }}
+          className={linkClasses}
+        >
+          <FormattedMessage {...messages.actionReview} />
+        </Link>
+      );
+    case "consensus":
+      return (
+        <Link
+          to="/projects/$projectId/workspace"
+          params={{ projectId }}
+          search={need.item ? { item: need.item } : {}}
+          className={linkClasses}
+        >
+          <FormattedMessage {...messages.actionOpen} />
+        </Link>
+      );
+    case "release":
+      return (
+        <Link to="/projects/$projectId/releases" params={{ projectId }} className={linkClasses}>
+          <FormattedMessage {...messages.actionDownload} />
+        </Link>
+      );
+    case "drafts":
+      return (
+        <Link to="/projects/$projectId/workspace" params={{ projectId }} className={linkClasses}>
+          <FormattedMessage {...messages.actionContinue} />
+        </Link>
+      );
+    case "setup":
+      return (
+        <Link
+          to="/projects/$projectId/setup"
+          params={{ projectId }}
+          className={linkClasses}
+          data-guide="needs-setup-continue"
+        >
+          <FormattedMessage {...messages.actionContinue} />
+        </Link>
+      );
+  }
+}
+
+function NeedItem({ need }: { need: Need }) {
+  const intl = useIntl();
+  const Icon = NEED_ICONS[need.kind];
+  const values = { count: need.count };
+  const text = {
+    keys: () => intl.formatMessage(needKeys, values),
+    jobs: () => intl.formatMessage(needJobs, values),
+    consensus: () => intl.formatMessage(needConsensus, values),
+    release: () => intl.formatMessage(needRelease, values),
+    drafts: () => intl.formatMessage(needDrafts, values),
+    setup: () => intl.formatMessage(messages.needSetup),
+  }[need.kind]();
+  const detail =
+    need.kind === "release" && need.expires
+      ? intl.formatMessage(expiresOn, { title: need.project.title, date: new Date(need.expires) })
+      : need.project.title;
+  return (
+    <li
+      className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
+      data-guide={need.kind === "setup" ? "needs-setup" : `needs-${need.kind}`}
+      data-project={need.project.id}
+    >
+      <Icon
+        aria-hidden
+        className={cn(
+          "size-4 shrink-0",
+          need.kind === "jobs" || need.kind === "keys" ? "text-warn-fg" : "text-fg-muted",
+        )}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm font-medium">{text}</span>
+        <span className="truncate text-xs text-fg-muted" title={detail}>
+          {detail}
+        </span>
+      </div>
+      <NeedAction need={need} />
+    </li>
+  );
+}
+
 /**
- * What waits for the user: invitations (with the admins' safety codes while a key is awaited)
- * and the projects they may finish setting up.
+ * What waits for the user: invitations (with the admins' safety codes while a key is awaited),
+ * then one line per project and kind (`projects/needs.ts`), the first {@link NEEDS_SHOWN} until
+ * "+N more".
  */
 function NeedsYou({ projects, className }: { projects: readonly Project[]; className?: string }) {
   const intl = useIntl();
   const invitations = useInvitations();
-  const setUp = projects.filter(canSetUp);
-  const count = (invitations.data?.length ?? 0) + setUp.length;
+  const found = useNeeds(projects);
+  const needs = useMemo(() => sortNeeds(found.needs, intl.locale), [found.needs, intl.locale]);
+  const [all, setAll] = useState(false);
+  const shown = all ? needs : needs.slice(0, NEEDS_SHOWN);
+  const rest = needs.length - shown.length;
+  const count = (invitations.data?.length ?? 0) + needs.length;
   return (
     <section
       aria-labelledby="needs-you-title"
@@ -237,7 +392,10 @@ function NeedsYou({ projects, className }: { projects: readonly Project[]; class
       <h2 id="needs-you-title" className="flex items-center gap-2 text-sm font-semibold">
         <FormattedMessage {...messages.needsYou} />
         {count > 0 && (
-          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums">
+          <span
+            className="inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums"
+            data-guide="needs-you-count"
+          >
             {count}
           </span>
         )}
@@ -247,7 +405,7 @@ function NeedsYou({ projects, className }: { projects: readonly Project[]; class
           {errorMessage(intl, invitations.error)}
         </p>
       )}
-      {count === 0 && !invitations.isPending && (
+      {count === 0 && !invitations.isPending && !found.loading && (
         <p className="flex items-center gap-2 text-sm text-fg-muted" data-guide="needs-you-nothing">
           <CircleCheck aria-hidden className="size-4 shrink-0 text-ok-fg" />
           <FormattedMessage {...messages.nothing} />
@@ -262,28 +420,22 @@ function NeedsYou({ projects, className }: { projects: readonly Project[]; class
               ))}
             </ul>
           )}
-          {setUp.length > 0 && (
-            <ul>
-              {setUp.map((project) => (
-                <li
-                  key={project.id}
-                  className="flex flex-col gap-2 border-b border-line py-2.5 last:border-0"
-                  data-guide="needs-setup"
-                >
-                  <span className="min-w-0 text-sm">
-                    <FormattedMessage {...setUpWhat} values={{ title: project.title }} />
-                  </span>
-                  <Link
-                    to="/projects/$projectId/setup"
-                    params={{ projectId: project.id }}
-                    className={`${buttonClasses("secondary")} self-start hover:bg-subtle focus-visible:focus-ring`}
-                  >
-                    <Settings2 aria-hidden />
-                    <FormattedMessage {...messages.finishSetUp} />
-                  </Link>
-                </li>
+          {shown.length > 0 && (
+            <ul aria-label={intl.formatMessage(messages.needsList)} data-guide="needs-list">
+              {shown.map((need) => (
+                <NeedItem key={`${need.kind}:${need.project.id}`} need={need} />
               ))}
             </ul>
+          )}
+          {rest > 0 && (
+            <Button
+              variant="ghost"
+              onPress={() => setAll(true)}
+              className="self-start"
+              data-guide="needs-more"
+            >
+              <FormattedMessage {...moreNeeds} values={{ count: rest }} />
+            </Button>
           )}
         </div>
       )}

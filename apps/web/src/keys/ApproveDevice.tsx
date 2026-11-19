@@ -21,24 +21,22 @@ const messages = defineMessages({
   title: { id: "approveDevice.title", defaultMessage: "Approve a new device" },
   text: {
     id: "approveDevice.text",
-    defaultMessage:
-      "A browser signed in to your account whose keys are locked can ask this one for them. Type the code it shows, or scan its QR code.",
+    defaultMessage: "Enter or scan the code shown on the locked device.",
   },
-  codeLabel: { id: "approveDevice.codeLabel", defaultMessage: "Code shown on the new device" },
+  codeLabel: { id: "approveDevice.codeLabel", defaultMessage: "Code on new device" },
   find: { id: "approveDevice.find", defaultMessage: "Continue" },
   notFound: {
     id: "approveDevice.notFound",
-    defaultMessage: "No device of your account shows this code, or it expired.",
+    defaultMessage: "Code not found or expired.",
   },
   ownRequest: {
     id: "approveDevice.ownRequest",
-    defaultMessage: "This is the code of this browser's own request. Type it on another device.",
+    defaultMessage: "That's this browser's code. Enter it on another device.",
   },
-  waiting: { id: "approveDevice.waiting", defaultMessage: "Waiting for the new device…" },
+  waiting: { id: "approveDevice.waiting", defaultMessage: "Waiting for device…" },
   compare: {
     id: "approveDevice.compare",
-    defaultMessage:
-      "Does the new device show this verification code? Approve only if both codes are the same and the device is yours: it gets your keys.",
+    defaultMessage: "Same code on the new device? Approve only if it's yours: it gets your keys.",
   },
   verificationLabel: {
     id: "approveDevice.verificationLabel",
@@ -48,11 +46,11 @@ const messages = defineMessages({
   differ: { id: "approveDevice.differ", defaultMessage: "They differ" },
   approved: {
     id: "approveDevice.approved",
-    defaultMessage: "The new device can now unlock your keys",
+    defaultMessage: "Device approved",
   },
   refused: {
     id: "approveDevice.refused",
-    defaultMessage: "Not approved. The request was cancelled.",
+    defaultMessage: "Request cancelled.",
   },
 });
 
@@ -146,10 +144,10 @@ export function ApproveDevice({ userId, initialCode }: { userId: string; initial
       className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4"
       data-guide="approve-device"
     >
-      <h2 className="text-base font-semibold">
+      <h2 className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
-      <p className="text-sm text-fg-muted">
+      <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.text} />
       </p>
       {!request && (

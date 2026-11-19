@@ -18,15 +18,14 @@ import {
 import { useLocale } from "../i18n/index.ts";
 
 const messages = defineMessages({
-  run: { id: "console.request.summarize", defaultMessage: "Summarize with the assistant" },
+  run: { id: "console.request.summarize", defaultMessage: "Summarize" },
   title: { id: "console.request.summaryTitle", defaultMessage: "The assistant's summary" },
-  empty: { id: "console.request.summaryEmpty", defaultMessage: "The assistant wrote nothing." },
+  empty: { id: "console.request.summaryEmpty", defaultMessage: "No summary returned." },
 });
 
 const noticeMessage = defineMessage<{ host: string; model: string }>({
   id: "console.request.summaryNotice",
-  defaultMessage:
-    "The request's project fields go to {host} (model {model}); the requester's name, address and institution do not.",
+  defaultMessage: "Project fields go to {host} ({model}); personal details do not.",
 });
 
 export function RequestSummary({ requestId }: { requestId: string }) {

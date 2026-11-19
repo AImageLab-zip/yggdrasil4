@@ -16,6 +16,14 @@
           "message": "guide.console.users.table"
         }
       ]
+    },
+    {
+      "anchor": "console-terms-notice",
+      "body": [
+        {
+          "message": "guide.console.projects.terms"
+        }
+      ]
     }
   ]
 }

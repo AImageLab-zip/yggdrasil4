@@ -25,14 +25,13 @@ const messages = defineMessages({
   title: { id: "signUp.title", defaultMessage: "Try the demo" },
   intro: {
     id: "signUp.intro",
-    defaultMessage:
-      "Create an account with your email: no password, a code is sent there. Next you give your name and affiliation and accept the research-use terms.",
+    defaultMessage: "No password: we email you a code.",
   },
   emailLabel: { id: "signUp.emailLabel", defaultMessage: "Email" },
   sendCode: { id: "signUp.sendCode", defaultMessage: "Send code" },
   checking: {
     id: "signUp.checking",
-    defaultMessage: "Checking this browser. It takes a few seconds.",
+    defaultMessage: "Checking this browser…",
   },
   codeLabel: { id: "signUp.codeLabel", defaultMessage: "Code" },
   submitCode: { id: "signUp.submitCode", defaultMessage: "Continue" },
@@ -41,7 +40,7 @@ const messages = defineMessages({
   otherEmail: { id: "signUp.otherEmail", defaultMessage: "Use a different email" },
   closed: {
     id: "signUp.closed",
-    defaultMessage: "This installation does not take sign-ups. Ask a project admin to invite you.",
+    defaultMessage: "Sign-ups are closed. Ask an admin to invite you.",
   },
   haveAccount: { id: "signUp.haveAccount", defaultMessage: "Already have an account?" },
   signIn: { id: "signUp.signIn", defaultMessage: "Sign in" },
@@ -49,8 +48,7 @@ const messages = defineMessages({
 
 const codeSentMessage = defineMessage<{ email: string }>({
   id: "signUp.codeSent",
-  defaultMessage:
-    "An 8-digit code is on its way to {email}. It is valid for 10 minutes. If the address already has an account, the code signs you in to it.",
+  defaultMessage: "Code sent to {email} (valid 10 min).",
 });
 
 const CODE_LENGTH = 8;

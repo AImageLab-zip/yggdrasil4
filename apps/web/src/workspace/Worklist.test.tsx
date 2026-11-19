@@ -209,9 +209,7 @@ describe("Worklist", () => {
     const patients = within(tree).getAllByRole("row");
     expect(patients.map((r) => r.textContent)).toEqual(["BO-002Bologna", "MO-001Modena"]);
     expect(screen.getByText("2 patients")).toBeDefined();
-    expect(
-      screen.getByText("1 record could not be decrypted or verified and is not listed."),
-    ).toBeDefined();
+    expect(screen.getByText("1 record hidden (unverified).")).toBeDefined();
 
     await userEvent.click(within(patients[1] as HTMLElement).getByRole("button"));
     const study = within(tree).getByRole("row", { name: /Baseline/ });

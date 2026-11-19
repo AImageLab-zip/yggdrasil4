@@ -102,9 +102,10 @@ test("removing a used option maps the answers, removing a used label archives", 
     [landmark, 2],
   ]);
 
-  // The Archive page shows it, read in this browser under its version.
+  // The Releases page's archive shows it, read in this browser under its version.
   await page.goto(`/projects/${project.id}`);
-  await page.locator('[data-guide="project-archive"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
+  await page.locator('[data-guide="releases-view-archive"]').click();
   const table = page.getByRole("grid", { name: "Archived annotations" });
   await expect(table.getByRole("row").nth(1)).toContainText("MIG-001");
   await expect(table.getByRole("row").nth(1)).toContainText("Landmarks (version 1)");

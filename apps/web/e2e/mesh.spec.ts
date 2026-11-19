@@ -199,7 +199,7 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
     const refused = page.locator('[data-guide="upload-rejected-reason"]');
     await expect(refused).toHaveCount(1);
     await expect(refused).toHaveAttribute("data-reason", "mesh");
-    await expect(refused).toContainText("a point cloud without faces");
+    await expect(refused).toContainText("Export as binary STL or PLY with faces");
     await expect(refused).toContainText("points.ply");
     await page.getByRole("textbox", { name: "Pseudonym" }).fill("PT-001");
     const status = page.locator('[data-guide="upload-status"]');
@@ -207,7 +207,7 @@ test("upload a mesh, place landmarks, paint a region, reload", async ({ page }, 
     await expect(status).toHaveAttribute("data-phase", "review");
     const reviewed = page.locator('[data-guide="upload-review-series"]');
     await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
-    await expect(reviewed).toContainText("Surface scans can show a face");
+    await expect(reviewed).toContainText("Surface scans may show a face");
     await expect(reviewed).toContainText("header");
     await expectNoViolations(page);
     await reviewed.locator('[data-guide="upload-review-confirm"]').click();
@@ -353,7 +353,7 @@ test("the export holds the STL as stored and the shapes in the task tables", asy
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
   await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
   await page.locator('[data-guide="export-register-bundled-open"]').click();
   const dialog = page.locator('[data-guide="export-register-bundled"]');
@@ -363,7 +363,7 @@ test("the export holds the STL as stored and the shapes in the task tables", asy
   await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
     timeout: 30_000,
   });
-  await page.getByRole("button", { name: "Choose every patient shown" }).click();
+  await page.getByRole("button", { name: "Select all shown" }).click();
   const tasks: Locator = page.locator('[data-guide="export-task"]');
   for (const name of ["Landmarks", "Regions"]) {
     await tasks.getByText(name, { exact: true }).click();

@@ -33,11 +33,11 @@ const messages = defineMessages({
   markCursor: { id: "signal.markCursor", defaultMessage: "Mark the cursor" },
   hint: {
     id: "signal.hint",
-    defaultMessage: "Drag across the waveform to mark an interval, or Shift+← → from the cursor.",
+    defaultMessage: "Drag or Shift+← → to mark.",
   },
   eventHint: {
     id: "signal.eventHint",
-    defaultMessage: "Click the waveform to mark an event, or press Enter at the cursor.",
+    defaultMessage: "Click or press Enter to mark.",
   },
 });
 const cursorAt = defineMessage<{ time: string }>({

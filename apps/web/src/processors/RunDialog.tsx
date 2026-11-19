@@ -37,14 +37,14 @@ const messages = defineMessages({
   processor: { id: "processors.run.processor", defaultMessage: "Processor" },
   none: {
     id: "processors.run.none",
-    defaultMessage: "No registered processor runs manually on this item.",
+    defaultMessage: "No manual processors for this item.",
   },
   run: { id: "processors.run.submit", defaultMessage: "Run" },
   cancel: { id: "processors.run.cancel", defaultMessage: "Cancel" },
   queued: { id: "processors.run.queued", defaultMessage: "Job queued" },
   queuedText: {
     id: "processors.run.queuedText",
-    defaultMessage: "Its proposals appear in the task panel once the processor finishes.",
+    defaultMessage: "Proposals appear in the task panel when done.",
   },
   missing: {
     id: "processors.run.missing",
@@ -52,11 +52,11 @@ const messages = defineMessages({
   },
   grants: {
     id: "processors.run.grants",
-    defaultMessage: "Per-job access: only the keys of these inputs are re-sealed to the processor.",
+    defaultMessage: "Per job: only these inputs' keys.",
   },
   fullAccess: {
     id: "processors.run.fullAccess",
-    defaultMessage: "This processor holds the project key (full-project access).",
+    defaultMessage: "Full project access.",
   },
 });
 
@@ -70,7 +70,7 @@ const scopeMessage = defineMessage<{ parts: string }>({
 });
 const scopeNothing = defineMessage({
   id: "processors.run.scopeNothing",
-  defaultMessage: "The job receives no inputs.",
+  defaultMessage: "No inputs.",
 });
 const scopeParts = {
   patient: defineMessage<{ count: number }>({
@@ -99,21 +99,20 @@ const SCOPE_KINDS = ["patient", "study", "series", "asset", "annotation"] as con
 
 const scopeLoading = defineMessage({
   id: "processors.run.scopeLoading",
-  defaultMessage: "Checking what the job receives…",
+  defaultMessage: "Checking inputs…",
 });
 const leftOutMessage = defineMessage<{ count: number }>({
   id: "processors.run.leftOut",
   defaultMessage:
-    "{count, plural, one {# listed object does} other {# listed objects do}} not verify as inside this item and {count, plural, one {is} other {are}} left out. The server may refuse the job.",
+    "{count, plural, one {# object} other {# objects}} failed verification and {count, plural, one {is} other {are}} left out.",
 });
 const missingAnnotationMessage = defineMessage<{ inputs: string }>({
   id: "processors.run.missingAnnotation",
-  defaultMessage: "The processor needs {inputs} here first.",
+  defaultMessage: "Needs {inputs} first.",
 });
 const waitingMessage = defineMessage<{ inputs: string }>({
   id: "processors.run.waiting",
-  defaultMessage:
-    "Waiting for: {inputs}. This processor runs automatically, so it starts by itself once they are there.",
+  defaultMessage: "Waiting for: {inputs}. Starts automatically.",
 });
 
 /**

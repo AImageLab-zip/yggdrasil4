@@ -9,12 +9,11 @@ const messages = defineMessages({
   id: { id: "classification.optionId", defaultMessage: "ID" },
   idHelp: {
     id: "classification.optionIdHelp",
-    defaultMessage: "Stored in annotations. Letters, digits, dot, underscore and hyphen.",
+    defaultMessage: "Letters, digits, . _ -",
   },
   idInvalid: {
     id: "classification.optionIdInvalid",
-    defaultMessage:
-      "Start with a letter or digit; then letters, digits, dot, underscore or hyphen.",
+    defaultMessage: "Start with a letter or digit; then letters, digits, . _ -",
   },
   idDuplicate: {
     id: "classification.optionIdDuplicate",

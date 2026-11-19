@@ -44,31 +44,31 @@ const messages = defineMessages({
   title: { id: "consensus.title", defaultMessage: "Consensus" },
   none: {
     id: "consensus.none",
-    defaultMessage: "No consensus recorded yet.",
+    defaultMessage: "No consensus yet",
   },
   computed: { id: "consensus.computed", defaultMessage: "From the opinions now" },
   tie: {
     id: "consensus.tie",
-    defaultMessage: "The opinions give no consensus by this rule (a tie).",
+    defaultMessage: "Tie: no consensus.",
   },
   adjudicate: {
     id: "consensus.adjudicate",
-    defaultMessage: "An admin picks one opinion: Use as consensus.",
+    defaultMessage: "An admin picks one opinion.",
   },
   fewer: {
     id: "consensus.fewer",
-    defaultMessage: "A consensus needs submitted opinions.",
+    defaultMessage: "Needs submitted opinions.",
   },
   record: { id: "consensus.record", defaultMessage: "Record consensus" },
   update: { id: "consensus.update", defaultMessage: "Update consensus" },
   outdated: {
     id: "consensus.outdated",
-    defaultMessage: "The opinions changed since this consensus was recorded.",
+    defaultMessage: "Opinions changed since recorded.",
   },
   showMask: { id: "consensus.showMask", defaultMessage: "Show in the viewer" },
   noGeometry: {
     id: "consensus.noGeometry",
-    defaultMessage: "Open the series in a viewer to combine its masks.",
+    defaultMessage: "Open the series to combine masks.",
   },
   pick: { id: "consensus.pick", defaultMessage: "Use as consensus" },
 });

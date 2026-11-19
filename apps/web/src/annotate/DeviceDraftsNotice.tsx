@@ -5,7 +5,7 @@ import type { DeviceDrafts } from "./deviceDrafts.ts";
 const messages = defineMessages({
   off: {
     id: "annotate.deviceDraftsOff",
-    defaultMessage: "This browser is not keeping drafts; changes are saved to the server only.",
+    defaultMessage: "No local drafts on this browser.",
   },
 });
 

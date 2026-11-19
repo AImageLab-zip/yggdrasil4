@@ -118,7 +118,7 @@ const pageTours = defineMessages({
   "guide.project.logAlert": {
     id: "guide.project.logAlert",
     defaultMessage:
-      "This browser stopped trusting the project's signed history. Reset its trust only after an admin you know reads you the safety code.",
+      "This browser stopped trusting the project's signed history. Reset its trust only after an admin you know reads you the safety code by phone or in person. The code covers the history's first record only: a history that ends early stays blocked whatever the code.",
   },
   "guide.members.invite": {
     id: "guide.members.invite",
@@ -132,7 +132,16 @@ const pageTours = defineMessages({
   "guide.members.table": {
     id: "guide.members.table",
     defaultMessage:
-      "Members with their roles and states. New members get the project key once an admin shares it.",
+      "Everyone with access, with role, sites, permissions and where their access stands. New members get access once an admin's app shares the key.",
+  },
+  "guide.members.roles": {
+    id: "guide.members.roles",
+    defaultMessage: "What each role may do, and how this project protects its data.",
+  },
+  "guide.members.readersTab": {
+    id: "guide.members.readersTab",
+    defaultMessage:
+      "Readers: who annotates the tasks that assign their readers, and how split tasks share their items.",
   },
   "guide.members.assignments": {
     id: "guide.members.assignments",
@@ -147,12 +156,12 @@ const pageTours = defineMessages({
   "guide.members.confirm": {
     id: "guide.members.confirm",
     defaultMessage:
-      "A member's key changed or is new: compare the safety code with them before you share the key.",
+      "A member's key changed or is new: compare the safety code with them by phone or in person, digit by digit, before you share the key. New keys usually mean a reset, but a server could also present keys of its own.",
   },
   "guide.members.actions": {
     id: "guide.members.actions",
     defaultMessage:
-      "Change a member's role or site, or remove them. Removing one rotates the project key. Safety code shows the code to read to a member whose browser asks for it.",
+      "Change a member's role or site, or remove them. Removing one rotates the project key; data they already decrypted stays with them. Safety code shows the code to read to a member whose browser asks for it. After a member's keys were reset because a device was lost or stolen, rotate the key: their old keys still open everything written under the current key.",
   },
   "guide.members.admins": {
     id: "guide.members.admins",
@@ -162,7 +171,7 @@ const pageTours = defineMessages({
   "guide.members.keyChanges": {
     id: "guide.members.keyChanges",
     defaultMessage:
-      "Every key change in the signed history, with the admin who signed it. Check that each one was expected.",
+      "Access history: every key change in the signed history, with the admin who signed it. Check that each one was expected.",
   },
   "guide.processors.views": {
     id: "guide.processors.views",
@@ -194,7 +203,8 @@ const pageTours = defineMessages({
   },
   "guide.processors.register": {
     id: "guide.processors.register",
-    defaultMessage: "Register a processor from its descriptor file and its operator's public keys.",
+    defaultMessage:
+      "Register a processor from its descriptor file and its operator's public keys. The registration commits to the file's exact bytes, so choose the file the processor runs with. A full-project processor receives the project key and every member sees its badge. A token is shown once: give it, with the registration ID and the project root, to the operator through a channel you trust.",
   },
   "guide.processors.access": {
     id: "guide.processors.access",
@@ -248,7 +258,8 @@ const pageTours = defineMessages({
   },
   "guide.export.disclosure": {
     id: "guide.export.disclosure",
-    defaultMessage: "Who decrypts the export and who can read the archive, before you confirm.",
+    defaultMessage:
+      "Who decrypts the export and who can read the archive, before you confirm. This server's export worker lets the server's operator see the data while it is packaged, and archives kept on this server stay unencrypted until they expire.",
   },
   "guide.export.confirm": {
     id: "guide.export.confirm",
@@ -273,10 +284,25 @@ const pageTours = defineMessages({
     id: "guide.download.curl",
     defaultMessage: "On a server, download with curl: the command resumes an interrupted download.",
   },
-  "guide.project.export": {
-    id: "guide.project.export",
+  "guide.project.releases": {
+    id: "guide.project.releases",
     defaultMessage:
-      "Export: package a chosen part of the project's data for use outside the platform.",
+      "Releases: download a chosen part of the data, freeze a version as a snapshot, and read what manifest edits archived.",
+  },
+  "guide.project.readers": {
+    id: "guide.project.readers",
+    defaultMessage:
+      "Each reader's and processor's work: submitted, drafts and AI proposals, per task, and when they last annotated.",
+  },
+  "guide.releases.views": {
+    id: "guide.releases.views",
+    defaultMessage:
+      "Releases, snapshots and the archive each have a tab. The address keeps the tab, so you can link to it.",
+  },
+  "guide.stats.tabs": {
+    id: "guide.stats.tabs",
+    defaultMessage:
+      "The figures in tabs: the dataset, its labels and hard examples, agreement between readers, effort, and the methods text.",
   },
   "guide.project.statistics": {
     id: "guide.project.statistics",
@@ -287,11 +313,6 @@ const pageTours = defineMessages({
     id: "guide.project.archive",
     defaultMessage:
       "Archive: annotations and clinical form answers that manifest edits archived, still readable.",
-  },
-  "guide.project.snapshots": {
-    id: "guide.project.snapshots",
-    defaultMessage:
-      "Snapshots: freeze a release of the dataset, with consensus applied, to export again unchanged later.",
   },
   "guide.export.source": {
     id: "guide.export.source",
@@ -357,6 +378,20 @@ const pageTours = defineMessages({
     id: "guide.console.project.end",
     defaultMessage:
       "Before a project ends, tell its admins the day, so that they can export what they need. The email goes from here; deleting the project is a separate step.",
+  },
+  "guide.console.feedback.table": {
+    id: "guide.console.feedback.table",
+    defaultMessage:
+      "What users suggest or report from the Help menu, with the page they were on. Select a row to read it.",
+  },
+  "guide.console.feedback.filter": {
+    id: "guide.console.feedback.filter",
+    defaultMessage: "Open items by default; close one once it is handled.",
+  },
+  "guide.console.feedback.github": {
+    id: "guide.console.feedback.github",
+    defaultMessage:
+      "Open it as a prefilled GitHub issue (public: the sender's email is left out), then paste the issue's address back here.",
   },
   "guide.console.requests.digest": {
     id: "guide.console.requests.digest",
@@ -497,9 +532,22 @@ const pageTours = defineMessages({
     id: "guide.profile.terms",
     defaultMessage: "The research-use terms you accepted, and when.",
   },
+  "guide.account.tabs": {
+    id: "guide.account.tabs",
+    defaultMessage:
+      "Your account in one place: profile and preferences, the ways to unlock your keys, passkeys and signed-in devices.",
+  },
+  "guide.profile.preferences": {
+    id: "guide.profile.preferences",
+    defaultMessage: "The language and theme of the app. Your account menu switches them too.",
+  },
+  "guide.devices.signOutOthers": {
+    id: "guide.devices.signOutOthers",
+    defaultMessage: "Signs out every other browser at once; this one stays signed in.",
+  },
   "guide.devices.list": {
     id: "guide.devices.list",
-    defaultMessage: "The browsers trusted to unlock your keys without asking.",
+    defaultMessage: "The browsers signed in to your account: which one, how and when.",
   },
   "guide.devices.revoke": {
     id: "guide.devices.revoke",
@@ -516,7 +564,7 @@ const pageTours = defineMessages({
   "guide.security.fingerprint": {
     id: "guide.security.fingerprint",
     defaultMessage:
-      "Your identity's fingerprint. Others compare its safety code with you before sharing a project key.",
+      "Details: your identity's fingerprint. Admins compare a safety code made from it with you before giving you access.",
   },
   "guide.security.slots": {
     id: "guide.security.slots",
@@ -624,6 +672,20 @@ const pageTours = defineMessages({
     id: "guide.console.projects.requests",
     defaultMessage: "Project requests waiting for a decision.",
   },
+  "guide.console.overview.figures": {
+    id: "guide.console.overview.figures",
+    defaultMessage:
+      "Projects, who is online, failed jobs and email delivery over the last 24 hours.",
+  },
+  "guide.console.overview.maintenance": {
+    id: "guide.console.overview.maintenance",
+    defaultMessage: "The next maintenance window. Schedule, move or cancel one on the Status page.",
+  },
+  "guide.console.overview.sections": {
+    id: "guide.console.overview.sections",
+    defaultMessage:
+      "The console's sections: requests, projects, users, the processor and plugin catalogs, and the instance's status.",
+  },
   "guide.console.projects.health": {
     id: "guide.console.projects.health",
     defaultMessage: "Database, storage, email and job queue.",
@@ -692,7 +754,7 @@ const pageTours = defineMessages({
   "guide.console.plugins.catalog": {
     id: "guide.console.plugins.catalog",
     defaultMessage:
-      "Modality plugins and annotation types from outside this installation. An enabled plugin runs in every member's app with the app's privileges: enable only code you reviewed.",
+      "Modality plugins and annotation types from outside this installation. An enabled plugin runs in every member's app with the app's privileges and sees what members open and annotate: enable only code you reviewed. Enabling one version disables the others; disabling keeps its annotations, which no app shows until it is enabled again.",
   },
   "guide.console.plugins.add": {
     id: "guide.console.plugins.add",
@@ -711,7 +773,7 @@ const pageTours = defineMessages({
   "guide.console.user.actions": {
     id: "guide.console.user.actions",
     defaultMessage:
-      "Suspend or reinstate the account, reset its identity, sign out all its sessions without suspending it, or make it a superadmin (or stop it being one). After a reset, admins share each project key again.",
+      "Suspend or reinstate the account, reset its identity, sign out all its sessions without suspending it, or make it a superadmin (or stop it being one). Reset an identity only for someone who lost every passkey and trusted device, after verifying who they are outside this app; nothing they could read is removed, and admins share each project key again.",
   },
   "guide.console.health.status": {
     id: "guide.console.health.status",
@@ -769,7 +831,7 @@ const pageTours = defineMessages({
   "guide.setup.steps": {
     id: "guide.setup.steps",
     defaultMessage:
-      "The steps of the setup. Each edits one part of the manifest; a badge counts what is left to do there. A field shows what it needs once you edit or leave it, and every step shows it all once you reach Review.",
+      "The setup in four parts: protection, data, work and publishing. Each step edits one part of the manifest; a badge counts what is left to do there. A field shows what it needs once you edit or leave it, and every step shows it all once you reach Review. Once published, the same steps are the project's settings.",
   },
   "guide.setup.template": {
     id: "guide.setup.template",
@@ -810,7 +872,7 @@ const pageTours = defineMessages({
   "guide.setup.keys.key": {
     id: "guide.setup.keys.key",
     defaultMessage:
-      "Create the project key in this browser. The server only ever holds it encrypted.",
+      "Choose who can read the data, then create the project key in this browser. An end-to-end encrypted project's key reaches the server only encrypted.",
   },
   "guide.setup.structure.timepoints": {
     id: "guide.setup.structure.timepoints",
@@ -1372,7 +1434,7 @@ const generated = defineMessages({
   "guide.upload.drop": {
     id: "guide.upload.drop",
     defaultMessage:
-      "Drop files or folders here, or choose them. Nothing is sent before you review it.",
+      "Drop files or folders here, or choose them. Nothing is sent before you review it. DICOM files can come in any layout; other formats need one folder per patient, named with the patient's ID, and a word of each file name picks the sequence (P001_t1ce.nii.gz is T1c).",
   },
   "guide.upload.scan": {
     id: "guide.upload.scan",

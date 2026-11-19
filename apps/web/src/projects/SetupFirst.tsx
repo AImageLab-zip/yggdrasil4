@@ -14,12 +14,11 @@ const messages = defineMessages({
   admin: {
     id: "setupFirst.admin",
     defaultMessage:
-      "This project is not active yet, so this page has nothing to show. Finish the setup: publish the manifest, add a site, create the project key and, unless the project is open, add a second admin.",
+      "Not active yet. Finish setup: publish, add a site, create the key, add a second admin.",
   },
   member: {
     id: "setupFirst.member",
-    defaultMessage:
-      "This project is not active yet, so this page has nothing to show. Its admins are still setting it up.",
+    defaultMessage: "Not active yet. Admins are setting it up.",
   },
   setUp: { id: "setupFirst.setUp", defaultMessage: "Set up the project" },
   home: { id: "setupFirst.home", defaultMessage: "Project home" },

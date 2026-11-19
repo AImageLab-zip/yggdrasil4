@@ -52,47 +52,45 @@ const messages = defineMessages({
   sees: { id: "processors.inspector.sees", defaultMessage: "Can read" },
   seesPerJob: {
     id: "processors.inspector.seesPerJob",
-    defaultMessage: "Only the inputs of each job",
+    defaultMessage: "Each job's inputs only",
   },
   seesFull: {
     id: "processors.inspector.seesFull",
-    defaultMessage: "The whole project: it holds the project key",
+    defaultMessage: "Whole project (project key)",
   },
   unknown: {
     id: "processors.inspector.unknown",
-    defaultMessage: "Known once its descriptor checks.",
+    defaultMessage: "Unknown until verified.",
   },
   nothing: { id: "processors.inspector.nothing", defaultMessage: "Nothing" },
   noSettings: { id: "processors.inspector.noSettings", defaultMessage: "It takes no settings." },
   jsonSettings: {
     id: "processors.inspector.jsonSettings",
-    defaultMessage: "Its settings are written as JSON when it runs.",
+    defaultMessage: "Settings sent as JSON.",
   },
   settingsHelp: {
     id: "processors.inspector.settingsHelp",
-    defaultMessage: "Chosen at each run; these are the defaults.",
+    defaultMessage: "Defaults; chosen at each run.",
   },
   noDefault: { id: "processors.inspector.noDefault", defaultMessage: "no default" },
   noProposals: {
     id: "processors.inspector.noProposals",
-    defaultMessage: "It has written no proposals yet.",
+    defaultMessage: "No proposals yet.",
   },
   changeInSetup: {
     id: "processors.inspector.changeInSetup",
-    defaultMessage: "Change trigger or bindings",
+    defaultMessage: "Edit in Settings",
   },
   changeHelp: {
     id: "processors.inspector.changeHelp",
-    defaultMessage:
-      "Triggers and bindings belong to the manifest: change them in the setup and publish a new version.",
+    defaultMessage: "Edit in Settings.",
   },
   editTask: { id: "processors.inspector.editTask", defaultMessage: "Edit tasks in the setup" },
   connection: { id: "processors.inspector.connection", defaultMessage: "Connection and token" },
   register: { id: "processors.inspector.register", defaultMessage: "Register" },
   runOne: {
     id: "processors.inspector.runOne",
-    defaultMessage:
-      "To run it on one item, open the item in the workspace and choose Run a processor.",
+    defaultMessage: "Run on one item from the workspace.",
   },
   starts: { id: "processors.inspector.starts", defaultMessage: "Starts" },
   proposalsFrom: { id: "processors.inspector.proposalsFrom", defaultMessage: "Proposals from" },
@@ -101,48 +99,45 @@ const messages = defineMessages({
   madeBy: { id: "processors.inspector.madeBy", defaultMessage: "Made by" },
   uploadText: {
     id: "processors.inspector.uploadText",
-    defaultMessage:
-      "When an upload adds matching series, the uploader's app starts these processors. An uploader not allowed to run processors leaves them for a member who is.",
+    defaultMessage: "Start when matching series are uploaded.",
   },
   manualText: {
     id: "processors.inspector.manualText",
-    defaultMessage:
-      "Members allowed to run processors start these: on one item from the workspace, or on every item from the processor's card here.",
+    defaultMessage: "Started manually, per item or for all.",
   },
   interactiveText: {
     id: "processors.inspector.interactiveText",
-    defaultMessage:
-      "Readers call these while they annotate the tasks the processors write into; each call answers at once.",
+    defaultMessage: "Called by readers while annotating.",
   },
   taskSourceText: {
     id: "processors.inspector.taskSourceText",
-    defaultMessage: "People annotate this task; the processors below read what they write.",
+    defaultMessage: "Annotated by people; read by processors below.",
   },
   taskText: {
     id: "processors.inspector.taskText",
-    defaultMessage: "Processors write proposals here; readers correct and submit them.",
+    defaultMessage: "Processors propose; readers correct.",
   },
   seriesText: {
     id: "processors.inspector.seriesText",
-    defaultMessage: "Processors add derived series of this modality to the studies they read.",
+    defaultMessage: "Derived series added to studies.",
   },
   triggerOnUpload: {
     id: "processors.inspector.trigger.onUpload",
-    defaultMessage: "Starts by itself on each upload of the data it reads.",
+    defaultMessage: "Starts on upload.",
   },
   triggerManual: {
     id: "processors.inspector.trigger.manual",
-    defaultMessage: "A member allowed to run processors starts it.",
+    defaultMessage: "Started manually.",
   },
   triggerInteractive: {
     id: "processors.inspector.trigger.interactive",
-    defaultMessage: "Readers call it as a tool while they annotate the tasks it writes into.",
+    defaultMessage: "Called by readers as a tool.",
   },
 });
 
 const waitsMessage = defineMessage<{ inputs: string }>({
   id: "processors.inspector.trigger.waits",
-  defaultMessage: "Starts by itself on each item once it has {inputs}.",
+  defaultMessage: "Starts once an item has {inputs}.",
 });
 const dataMessage = defineMessage<{ level: string; modalities: string }>({
   id: "processors.inspector.dataLevel",
@@ -159,7 +154,7 @@ const seriesWriteMessage = defineMessage<{ modality: string }>({
 });
 const unboundMessage = defineMessage<{ output: string }>({
   id: "processors.inspector.unbound",
-  defaultMessage: "{output}: not bound, its results are dropped",
+  defaultMessage: "{output}: not bound (dropped)",
 });
 const fieldMessage = defineMessage<{ label: string; value: string }>({
   id: "processors.inspector.field",
@@ -167,17 +162,16 @@ const fieldMessage = defineMessage<{ label: string; value: string }>({
 });
 const oneRunMessage = defineMessage<{ proposals: number }>({
   id: "processors.inspector.oneRun",
-  defaultMessage:
-    "Its proposals, from one run ({proposals, plural, one {# proposal} other {# proposals}}).",
+  defaultMessage: "Proposals from one run ({proposals, plural, one {#} other {#}})",
 });
 const failedMessage = defineMessage<{ count: number }>({
   id: "processors.inspector.failed",
-  defaultMessage: "{count, plural, one {# job} other {# jobs}} failed in the last 7 days.",
+  defaultMessage: "{count, plural, one {# job} other {# jobs}} failed (7 days).",
 });
 const chainPendingMessage = defineMessage<{ count: number }>({
   id: "processors.inspector.chainPending",
   defaultMessage:
-    "{count, plural, one {# derived series waits} other {# derived series wait}} for a member allowed to run processors to open the workspace.",
+    "{count, plural, one {# derived series waits} other {# derived series wait}} for an authorized member to open the workspace.",
 });
 const readMessage = defineMessage<{ name: string; statuses: string }>({
   id: "processors.inspector.read",

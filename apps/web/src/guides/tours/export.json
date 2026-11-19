@@ -10,6 +10,14 @@
       ]
     },
     {
+      "anchor": "releases-views",
+      "body": [
+        {
+          "message": "guide.releases.views"
+        }
+      ]
+    },
+    {
       "anchor": "export-workers",
       "body": [
         {

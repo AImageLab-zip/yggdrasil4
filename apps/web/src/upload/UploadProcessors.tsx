@@ -16,19 +16,17 @@ import type { Project } from "../projects/data.ts";
 
 const willRun = defineMessage<{ names: string; count: number }>({
   id: "upload.processors.willRun",
-  defaultMessage:
-    "{count, plural, one {This processor runs} other {These processors run}} on the new data once it is uploaded: {names}.",
+  defaultMessage: "Runs on upload: {names}.",
 });
 const wontRun = defineMessage<{ names: string; count: number }>({
   id: "upload.processors.wontRun",
-  defaultMessage:
-    "{names} {count, plural, one {runs} other {run}} on new data, but your role does not run processors: {count, plural, one {it does} other {they do}} not start on this upload. Ask an admin to run {count, plural, one {it} other {them}}.",
+  defaultMessage: "{names}: {count, plural, one {needs} other {need}} an admin to run.",
 });
 
 const waits = defineMessage<{ names: string; count: number }>({
   id: "upload.processors.waits",
   defaultMessage:
-    "{names} {count, plural, one {reads} other {read}} annotations of other tasks: {count, plural, one {it starts by itself on each new item once it has them} other {they start by themselves on each new item once it has them}}.",
+    "{names}: {count, plural, one {starts} other {start}} once other tasks are annotated.",
 });
 
 export function UploadProcessors({ project, manifest }: { project: Project; manifest: Manifest }) {

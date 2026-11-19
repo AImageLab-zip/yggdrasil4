@@ -204,7 +204,7 @@ test("smart segment through a video: one object on every frame, kept on each ann
       await page.mouse.up();
       await expect(page.locator('[data-guide="assist-box"]').first()).toBeVisible();
       await expect(result).toHaveAttribute("data-result", "preview", { timeout: 30_000 });
-      await expect(result).toHaveText(/pixels on 30 frames of the video$/);
+      await expect(result).toHaveText(/px on 30 frames$/);
       await expect.poll(() => maskAlpha([16, 14])).toBeGreaterThan(50);
       // Another frame, never prompted: the object is there too, and the box is not drawn.
       await showFrame(20);

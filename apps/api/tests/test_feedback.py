@@ -1,0 +1,155 @@
+"""Feedback from the Help menu and the superadmins' inbox, against the compose Postgres."""
+
+from typing import Any
+
+import httpx2
+from conftest import SignIn
+from test_projects import problem_type
+
+from ygg_api.instance import feedback
+
+
+def context(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "route": "/p/$slug/data",
+        "path": "/p/glioma/data?q=Rossi#top",
+        "title": "Data · Glioma",
+        "version": "0.1.0",
+        "commit": "unknown",
+        "locale": "en",
+        "browser": "Mozilla/5.0",
+        "viewport": {"width": 1440, "height": 900},
+        "project": {"slug": "glioma", "title": "Glioma follow-up"},
+    }
+    body.update(overrides)
+    return body
+
+
+async def send(http: httpx2.AsyncClient, **overrides: Any) -> httpx2.Response:
+    body: dict[str, Any] = {"kind": "idea", "text": "Make the table wider.", "context": context()}
+    body.update(overrides)
+    return await http.post("/v1/feedback", json=body)
+
+
+async def test_member_sends_and_superadmin_reads_and_closes(
+    sign_in: SignIn, superadmin: httpx2.AsyncClient
+) -> None:
+    http, signed = await sign_in(given_name="Ada", family_name="Rossi")
+    # Whatever the app claims about the sender is replaced by the account's.
+    sent = await send(http, context=context(user={"name": "Mallory", "email": "m@evil.example"}))
+    assert sent.status_code == 201, sent.text
+
+    listed = await superadmin.get("/v1/admin/feedback")
+    assert listed.status_code == 200, listed.text
+    page = listed.json()
+    assert page["total"] == 1
+    assert page["open"] == 1
+    [item] = page["items"]
+    assert item["id"] == sent.json()["id"]
+    assert item["userId"] == signed["user"]["id"]
+    assert item["kind"] == "idea"
+    assert item["status"] == "open"
+    assert item["githubIssueUrl"] is None
+    # No query string or fragment is stored: they can carry search text.
+    assert item["context"]["path"] == "/p/glioma/data"
+    assert item["context"]["route"] == "/p/$slug/data"
+    assert item["context"]["project"] == {"slug": "glioma", "title": "Glioma follow-up"}
+    assert item["context"]["user"] == {"name": "Ada Rossi", "email": signed["user"]["email"]}
+
+    issue = "https://github.com/AImageLab-zip/yggdrasil4/issues/123"
+    closed = await superadmin.patch(
+        f"/v1/admin/feedback/{item['id']}", json={"status": "closed", "githubIssueUrl": issue}
+    )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["status"] == "closed"
+    assert closed.json()["githubIssueUrl"] == issue
+
+    open_only = (await superadmin.get("/v1/admin/feedback", params={"status": "open"})).json()
+    assert open_only == {"items": [], "total": 0, "open": 0}
+    everything = (await superadmin.get("/v1/admin/feedback", params={"status": "closed"})).json()
+    assert everything["total"] == 1
+
+    # Reopening keeps the issue; an empty address clears it.
+    reopened = await superadmin.patch(f"/v1/admin/feedback/{item['id']}", json={"status": "open"})
+    assert reopened.json()["githubIssueUrl"] == issue
+    cleared = await superadmin.patch(
+        f"/v1/admin/feedback/{item['id']}", json={"githubIssueUrl": ""}
+    )
+    assert cleared.json()["githubIssueUrl"] is None
+    assert cleared.json()["status"] == "open"
+
+
+async def test_only_superadmins_read_the_inbox(
+    sign_in: SignIn, superadmin: httpx2.AsyncClient, client: httpx2.AsyncClient
+) -> None:
+    http, _ = await sign_in()
+    sent = (await send(http)).json()
+    assert (await http.get("/v1/admin/feedback")).status_code == 403
+    refused = await http.patch(f"/v1/admin/feedback/{sent['id']}", json={"status": "closed"})
+    assert refused.status_code == 403
+    anonymous = await client.post("/v1/feedback", json={"kind": "idea", "text": "x"})
+    assert anonymous.status_code == 401
+    missing = await superadmin.patch(
+        "/v1/admin/feedback/0190f0f0-0000-7000-8000-000000000000", json={"status": "closed"}
+    )
+    assert missing.status_code == 404
+
+
+async def test_sending_needs_the_apps_origin(sign_in: SignIn) -> None:
+    http, _ = await sign_in()
+    refused = await http.post(
+        "/v1/feedback",
+        json={"kind": "idea", "text": "x"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert refused.status_code == 403
+    assert problem_type(refused) == "origin-not-allowed"
+
+
+async def test_validation(sign_in: SignIn, superadmin: httpx2.AsyncClient) -> None:
+    http, _ = await sign_in()
+    assert (await send(http, text="   ")).status_code == 422
+    assert (await send(http, text="x" * 4001)).status_code == 422
+    assert (await send(http, text="x" * 4000)).status_code == 201
+    assert (await send(http, kind="praise")).status_code == 422
+    assert (await send(http, context=context(cookie="secret"))).status_code == 422
+    assert (await send(http, context=context(path="/" + "a" * 600))).status_code == 422
+    # Context is optional.
+    bare = await http.post("/v1/feedback", json={"kind": "question", "text": "Where is X?"})
+    assert bare.status_code == 201, bare.text
+
+    item = (await superadmin.get("/v1/admin/feedback")).json()["items"][0]
+    wrong = await superadmin.patch(
+        f"/v1/admin/feedback/{item['id']}", json={"githubIssueUrl": "javascript:alert(1)"}
+    )
+    assert wrong.status_code == 422
+    assert (
+        await superadmin.patch(f"/v1/admin/feedback/{item['id']}", json={"status": "done"})
+    ).status_code == 422
+
+
+async def test_rate_limited_per_account(sign_in: SignIn) -> None:
+    http, _ = await sign_in()
+    for _ in range(feedback.FEEDBACK_PER_DAY):
+        assert (await send(http)).status_code == 201
+    refused = await send(http)
+    assert refused.status_code == 429
+    assert problem_type(refused) == "rate-limited"
+    # Another account has its own allowance.
+    other, _ = await sign_in()
+    assert (await send(other)).status_code == 201
+
+
+async def test_inbox_pages_newest_first(sign_in: SignIn, superadmin: httpx2.AsyncClient) -> None:
+    http, _ = await sign_in()
+    ids = [(await send(http, text=f"Idea {n}")).json()["id"] for n in range(3)]
+    first = (await superadmin.get("/v1/admin/feedback", params={"limit": 2})).json()
+    assert [item["id"] for item in first["items"]] == ids[::-1][:2]
+    assert first["total"] == 3
+    rest = (await superadmin.get("/v1/admin/feedback", params={"limit": 2, "offset": 2})).json()
+    assert [item["id"] for item in rest["items"]] == [ids[0]]
+
+
+def test_without_query() -> None:
+    assert feedback.without_query("/p/x/data?q=name&page=2#frag") == "/p/x/data"
+    assert feedback.without_query("/admin/feedback") == "/admin/feedback"

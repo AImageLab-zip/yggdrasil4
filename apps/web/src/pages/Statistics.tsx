@@ -14,7 +14,6 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
-import { ProjectBadges } from "../projects/ProjectBadges.tsx";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { NotFoundInLayout } from "../shell/RouteStates.tsx";
 import { StatisticsView } from "../stats/StatisticsView.tsx";
@@ -25,13 +24,14 @@ const messages = defineMessages({
   title: { id: "statsPage.title", defaultMessage: "Statistics" },
   intro: {
     id: "statsPage.intro",
-    defaultMessage:
-      "Computed in this browser from the data you can decrypt. Nothing computed here is sent to the server or kept.",
+    defaultMessage: "Computed in this browser. Nothing is sent.",
   },
   loading: { id: "statsPage.loading", defaultMessage: "Loading the project…" },
 });
 
 function Page({ projectId }: { projectId: string }) {
+  const { tab = "dataset" } = route.useSearch();
+  const navigate = route.useNavigate();
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
   const intl = useIntl();
@@ -63,17 +63,26 @@ function Page({ projectId }: { projectId: string }) {
   }
   return (
     <>
-      <header className="flex flex-col gap-1.5" data-guide="stats-page">
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-guide="stats-page">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />
-          <span className="text-fg-muted"> · {project.data.title}</span>
         </h1>
-        <ProjectBadges project={project.data} />
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.intro} />
         </p>
       </header>
-      <StatisticsView project={project.data} manifest={manifest} userId={me.data.id} />
+      <StatisticsView
+        project={project.data}
+        manifest={manifest}
+        userId={me.data.id}
+        tab={tab}
+        onTab={(next) =>
+          void navigate({
+            search: (previous) => ({ ...previous, tab: next === "dataset" ? undefined : next }),
+            replace: true,
+          })
+        }
+      />
     </>
   );
 }
@@ -82,7 +91,7 @@ export function StatisticsPage() {
   usePageGuide(TOURS.statistics);
   const { projectId } = route.useParams();
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex h-full w-full max-w-[120rem] flex-col gap-3">
       <Page projectId={projectId} />
     </div>
   );

@@ -58,7 +58,7 @@ const messages = defineMessages({
   none: { id: "wizard.modalities.none", defaultMessage: "No modality yet." },
   noneNext: {
     id: "wizard.modalities.noneNext",
-    defaultMessage: "Add one from the catalog below; forms-only projects add Forms.",
+    defaultMessage: "Add one from the catalog; forms-only projects add Forms.",
   },
   displayName: { id: "wizard.modalities.displayName", defaultMessage: "Display name" },
   sequences: { id: "wizard.modalities.sequences", defaultMessage: "Sequences" },
@@ -66,14 +66,13 @@ const messages = defineMessages({
   formats: { id: "wizard.modalities.formats", defaultMessage: "Accepted formats" },
   formatsText: {
     id: "wizard.modalities.formatsText",
-    defaultMessage: "With every format ticked, the entry accepts all the plugin's formats.",
+    defaultMessage: "None ticked: all of the plugin's formats.",
   },
   profile: { id: "wizard.modalities.profile", defaultMessage: "De-identification profile" },
   options: { id: "wizard.modalities.options", defaultMessage: "De-identification options" },
   optionsText: {
     id: "wizard.modalities.optionsText",
-    defaultMessage:
-      "Each option keeps data the profile would otherwise remove or replace. Cleaned text loses only the words of the values the profile removes: uploaders check it on the review screen.",
+    defaultMessage: "Keep data the profile would remove; uploaders check cleaned text at review.",
   },
   layout: { id: "wizard.modalities.layout", defaultMessage: "Default layout" },
   hangingProtocol: {
@@ -332,10 +331,8 @@ function Entries({ wizard }: { wizard: WizardState }) {
       guide="wizard-modality-entries"
       pointer="/modalities"
       deep={false}
+      help={<FormattedMessage {...messages.enabledText} />}
     >
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.enabledText} />
-      </p>
       {entries.length === 0 ? (
         <EmptyState
           size="compact"

@@ -18,24 +18,22 @@ const messages = defineMessages({
   request: { id: "demo.request", defaultMessage: "Request access" },
   requested: {
     id: "demo.requested",
-    defaultMessage: "Access requested. The project's admins will invite you by email.",
+    defaultMessage: "Requested. Admins will invite you by email.",
   },
   banner: {
     id: "demo.banner",
-    defaultMessage:
-      "Demo project. What you annotate stays in this tab and is lost when you leave or reload it; nothing is sent to the server.",
+    defaultMessage: "Demo: your annotations stay in this tab and are lost on reload.",
   },
   publicTasks: { id: "demo.publicTasks", defaultMessage: "Tasks shown to visitors" },
   publicTasksHelp: {
     id: "demo.publicTasksHelp",
-    defaultMessage:
-      "Visitors see every annotation of these tasks except drafts, without their authors' names. Processors' outputs are always shown.",
+    defaultMessage: "Visitors see these annotations (not drafts), anonymously.",
   },
   encryptedName: { id: "demo.encryptedName", defaultMessage: "Encrypted name" },
   choice: {
     id: "demo.choice",
     defaultMessage:
-      "Demo project: anyone with a demo account can view its images and try the tasks, without being a member. Their annotations are never stored. Members stay hidden; visitors see processors' outputs and the annotations you publish.",
+      "Demo: anyone with a demo account can view and try tasks. Their work isn't stored.",
   },
 });
 

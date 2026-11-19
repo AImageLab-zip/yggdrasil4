@@ -69,17 +69,17 @@ const messages = defineMessages({
   up: { id: "slideViewer.up", defaultMessage: "Pan up" },
   down: { id: "slideViewer.down", defaultMessage: "Pan down" },
   loading: { id: "slideViewer.loading", defaultMessage: "Loading the slide…" },
-  failed: { id: "slideViewer.failed", defaultMessage: "The slide could not be shown." },
+  failed: { id: "slideViewer.failed", defaultMessage: "Slide failed to load." },
   someFailed: {
     id: "slideViewer.someFailed",
-    defaultMessage: "Some tiles of this slide could not be shown.",
+    defaultMessage: "Some tiles failed to load.",
   },
   planes: { id: "slideViewer.planes", defaultMessage: "Planes" },
   previousPlane: { id: "slideViewer.previousPlane", defaultMessage: "Previous plane" },
   nextPlane: { id: "slideViewer.nextPlane", defaultMessage: "Next plane" },
   notSlide: {
     id: "slideViewer.notSlide",
-    defaultMessage: "This series holds no slide this viewer reads.",
+    defaultMessage: "No readable slide.",
   },
 });
 const magnificationMessage = defineMessage<{ magnification: number }>({

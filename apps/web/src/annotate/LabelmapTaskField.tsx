@@ -55,43 +55,42 @@ const messages = defineMessages({
   size: { id: "labelmap.size", defaultMessage: "Brush diameter" },
   from: { id: "labelmap.from", defaultMessage: "From value" },
   to: { id: "labelmap.to", defaultMessage: "To value" },
-  ranged: { id: "labelmap.ranged", defaultMessage: "Only within a value range" },
-  pickFrom: { id: "labelmap.pickFrom", defaultMessage: "Pick From value on the image" },
-  pickTo: { id: "labelmap.pickTo", defaultMessage: "Pick To value on the image" },
+  ranged: { id: "labelmap.ranged", defaultMessage: "Value range only" },
+  pickFrom: { id: "labelmap.pickFrom", defaultMessage: "Pick From" },
+  pickTo: { id: "labelmap.pickTo", defaultMessage: "Pick To" },
   noPointerValue: {
     id: "labelmap.noPointerValue",
-    defaultMessage: "Point at the image to read its value.",
+    defaultMessage: "Hover to read values.",
   },
-  tolerance: { id: "labelmap.tolerance", defaultMessage: "Tolerance, ± the value clicked" },
+  tolerance: { id: "labelmap.tolerance", defaultMessage: "Tolerance (±)" },
   grow3d: { id: "labelmap.grow3dToggle", defaultMessage: "Grow in 3D" },
   reach: { id: "labelmap.reach", defaultMessage: "3D reach" },
   label: { id: "labelmap.label", defaultMessage: "Label" },
   framesInterpolated: { id: "labelmap.framesInterpolated", defaultMessage: "Frames interpolated." },
   nothingToInterpolateFrames: {
     id: "labelmap.nothingToInterpolateFrames",
-    defaultMessage:
-      "Paint the label on this frame and on the earlier one, with annotated frames between them, first.",
+    defaultMessage: "Paint this frame and an earlier one first.",
   },
   openVolume: {
     id: "labelmap.openVolume",
-    defaultMessage: "Open this series in a volume layout to paint its mask.",
+    defaultMessage: "Open in a volume layout to paint.",
   },
   notVolume: {
     id: "labelmap.notVolume",
-    defaultMessage: "This series is not one regular volume, so it cannot be segmented.",
+    defaultMessage: "Not a regular volume: cannot segment.",
   },
   sizeUnknown: {
     id: "labelmap.sizeUnknown",
-    defaultMessage: "This image's size is not known, so its masks cannot be shown.",
+    defaultMessage: "Image size unknown: cannot show masks.",
   },
   openImage: {
     id: "labelmap.openImage",
-    defaultMessage: "Open this image's series to show its masks.",
+    defaultMessage: "Open the series to show masks.",
   },
   showMine: { id: "labelmap.showMine", defaultMessage: "Show my mask" },
   offFrame: {
     id: "labelmap.offFrame",
-    defaultMessage: "Masks go on annotated frames only: step to one with Page Up or Page Down.",
+    defaultMessage: "Annotated frames only (Page Up/Down).",
   },
   frames: { id: "labelmap.frames", defaultMessage: "Frames with a mask" },
   noFrames: { id: "labelmap.noFrames", defaultMessage: "No frame has a mask yet." },
@@ -103,25 +102,25 @@ const messages = defineMessages({
   edit: { id: "labelmap.edit", defaultMessage: "Start from this" },
   changed: {
     id: "labelmap.conflict.changed",
-    defaultMessage: "This mask was changed in another tab or on another device.",
+    defaultMessage: "Mask changed elsewhere.",
   },
   reader: { id: "labelmap.reader", defaultMessage: "a reader" },
   deleted: {
     id: "labelmap.conflict.deleted",
-    defaultMessage: "This mask was deleted in another tab or on another device.",
+    defaultMessage: "Mask deleted elsewhere.",
   },
   keepMine: { id: "labelmap.keepMine", defaultMessage: "Keep mine" },
   painted: { id: "labelmap.painted", defaultMessage: "Labels painted" },
   clearTask: { id: "labelmap.clearTask", defaultMessage: "Clear the mask" },
   clearTaskText: {
     id: "labelmap.clearTaskText",
-    defaultMessage: "Every label painted on this mask is removed. Undo brings it back.",
+    defaultMessage: "Removes every label from the mask. Undo restores it.",
   },
   clearLabelText: {
     id: "labelmap.clearLabelText",
-    defaultMessage: "This label is removed from the mask. Undo brings it back.",
+    defaultMessage: "Removes this label from the mask. Undo restores it.",
   },
-  useSaved: { id: "labelmap.useSaved", defaultMessage: "Use the saved one" },
+  useSaved: { id: "labelmap.useSaved", defaultMessage: "Use server version" },
   labels: { id: "labelmap.labels", defaultMessage: "Labels" },
   opacityShort: { id: "labelmap.opacityShort", defaultMessage: "Opacity" },
   diameter: { id: "labelmap.diameter", defaultMessage: "Diameter" },
@@ -144,11 +143,11 @@ const hideLabel = defineMessage<{ name: string }>({
 });
 const unreadable = defineMessage<{ code: string }>({
   id: "labelmap.unreadable",
-  defaultMessage: "The saved mask cannot be read ({code}).",
+  defaultMessage: "Mask unreadable ({code}).",
 });
 const unreadableOffline = defineMessage({
   id: "labelmap.unreadableOffline",
-  defaultMessage: "The saved mask cannot be downloaded while offline. It is tried again.",
+  defaultMessage: "Offline: mask will load when back online.",
 });
 const onFrame = defineMessage<{ frame: number }>({
   id: "labelmap.onFrame",
@@ -160,11 +159,11 @@ const frameButton = defineMessage<{ frame: number }>({
 });
 const copyFrame = defineMessage<{ frame: number }>({
   id: "labelmap.copyFrame",
-  defaultMessage: "Copy the mask of frame {frame}",
+  defaultMessage: "Copy mask from frame {frame}",
 });
 const copiedFrame = defineMessage<{ frame: number }>({
   id: "labelmap.undo.copyFrame",
-  defaultMessage: "Copy the mask of frame {frame}",
+  defaultMessage: "Copy mask from frame {frame}",
 });
 const interpolateFrames = defineMessage<{ frame: number }>({
   id: "labelmap.interpolateFrames",
@@ -176,7 +175,7 @@ const interpolatedFrames = defineMessage<{ label: string; frame: number }>({
 });
 const startFramesMessage = defineMessage<{ count: number }>({
   id: "labelmap.startFrames",
-  defaultMessage: "Start from this job's masks on {count, plural, one {# frame} other {# frames}}",
+  defaultMessage: "Start from job masks ({count, plural, one {# frame} other {# frames}})",
 });
 const clearLabel = defineMessage<{ name: string }>({
   id: "labelmap.clearLabel",
@@ -193,12 +192,11 @@ const clearTaskTitle = defineMessage<{ task: string }>({
 const pickingMessage = defineMessage<{ bound: RangeBound }>({
   id: "labelmap.picking",
   defaultMessage:
-    "{bound, select, lower {Click the image to set From value.} other {Click the image to set To value.}} Esc cancels.",
+    "{bound, select, lower {Click to set From.} other {Click to set To.}} Esc cancels.",
 });
 const pointerValue = defineMessage<{ value: string; unit: string }>({
   id: "labelmap.pointerValue",
-  defaultMessage:
-    "{unit, select, hu {Value under the pointer: {value} HU} other {Value under the pointer: {value}}}",
+  defaultMessage: "{unit, select, hu {{value} HU} other {{value}}}",
 });
 const volumeMessage = defineMessage<{ value: number; unit: string }>({
   id: "labelmap.volume",
@@ -206,7 +204,7 @@ const volumeMessage = defineMessage<{ value: number; unit: string }>({
 });
 const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
-  defaultMessage: "Show the proposal of {name}",
+  defaultMessage: "Show {name}'s proposal",
 });
 
 /** A label's voxels as a volume (mm³, cm³ from 1000), an area on an image, or a count of pixels. */

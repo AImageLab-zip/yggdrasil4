@@ -127,9 +127,7 @@ test("jobs list: pages of older jobs, filters, and targets by pseudonym", async 
     const day = (date: Date) =>
       `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     await page.locator('[data-guide="jobs-filter-from"] input').fill(day(tomorrow));
-    await expect(page.locator('[data-guide="jobs-empty"]')).toHaveText(
-      /No job matches the filters/,
-    );
+    await expect(page.locator('[data-guide="jobs-empty"]')).toHaveText(/No matches/);
     await page.locator('[data-guide="jobs-filter-from"] input').fill(day(new Date()));
     await page.locator('[data-guide="jobs-filter-to"] input').fill(day(new Date()));
     await expect(rows).toHaveCount(25);

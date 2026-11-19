@@ -93,33 +93,31 @@ const messages = defineMessages({
   windowLevel: { id: "stackViewer.windowLevel", defaultMessage: "Window/level" },
   pan: { id: "stackViewer.pan", defaultMessage: "Pan" },
   zoom: { id: "stackViewer.zoom", defaultMessage: "Zoom" },
-  zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel zooms with any tool" },
+  zoomNote: { id: "stackViewer.zoomNote", defaultMessage: "Ctrl+wheel to zoom" },
   magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
   reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
   previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
   next: { id: "stackViewer.next", defaultMessage: "Next image" },
   loading: { id: "stackViewer.loading", defaultMessage: "Loading the images…" },
-  failed: { id: "stackViewer.failed", defaultMessage: "The images could not be shown." },
+  failed: { id: "stackViewer.failed", defaultMessage: "Images failed to load." },
   someFailed: {
     id: "stackViewer.someFailed",
-    defaultMessage: "Some images of this series could not be shown.",
+    defaultMessage: "Some images failed to load.",
   },
-  empty: { id: "stackViewer.empty", defaultMessage: "This series has no readable images." },
+  empty: { id: "stackViewer.empty", defaultMessage: "No readable images." },
   noWebcodecs: {
     id: "stackViewer.noWebcodecs",
-    defaultMessage:
-      "This browser cannot decode videos (it has no WebCodecs). Use a recent Chrome, Edge or Firefox.",
+    defaultMessage: "Video not supported. Use a recent Chrome, Edge or Firefox.",
   },
 });
 const codecMessage = defineMessage<{ codec: string }>({
   id: "stackViewer.codec",
-  defaultMessage: "This browser cannot decode this video's codec ({codec}).",
+  defaultMessage: "Codec not supported ({codec}).",
 });
 
 const unsupported = defineMessage<{ format: string }>({
   id: "stackViewer.unsupported",
-  defaultMessage:
-    "This viewer shows DICOM, PNG and JPEG images and MP4 and WebM videos, not {format}.",
+  defaultMessage: "Unsupported format: {format}.",
 });
 const position = defineMessage<{ index: number; count: number }>({
   id: "stackViewer.position",

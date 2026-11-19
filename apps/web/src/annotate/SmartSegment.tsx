@@ -29,7 +29,7 @@ const messages = defineMessages({
   clicks: { id: "smartSegment.prompts.clicks", defaultMessage: "Clicks and box" },
   scribble: { id: "smartSegment.prompts.scribble", defaultMessage: "Scribble" },
   lasso: { id: "smartSegment.prompts.lasso", defaultMessage: "Lasso" },
-  undo: { id: "smartSegment.undoPrompt", defaultMessage: "Take back the last prompt" },
+  undo: { id: "smartSegment.undoPrompt", defaultMessage: "Undo last prompt" },
   pending: { id: "smartSegment.pending", defaultMessage: "Working…" },
   empty: { id: "smartSegment.empty", defaultMessage: "Nothing found there." },
   accept: { id: "smartSegment.accept", defaultMessage: "Accept" },
@@ -37,14 +37,13 @@ const messages = defineMessages({
   opening: { id: "smartSegment.opening", defaultMessage: "Opening your mask…" },
   locked: {
     id: "smartSegment.locked",
-    defaultMessage:
-      "Not accepted: this mask cannot change now (accepted, or a version conflict to settle).",
+    defaultMessage: "Mask locked (accepted or in conflict).",
   },
 });
 const endedMessage = defineMessage<{ key: string; reason: string }>({
   id: "smartSegment.status.ended",
   defaultMessage:
-    "Ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {the processor left} leaseLost {the processor stopped} notAuthentic {a message did not verify} other {{reason}}}). Prompt again to restart.",
+    "Ended ({key, select, idle {idle} cancelled {cancelled} signedOut {signed out} processorLeft {processor left} leaseLost {processor stopped} notAuthentic {verification failed} other {{reason}}}). Prompt to restart.",
 });
 const latencyMessage = defineMessage<{ ms: number }>({
   id: "smartSegment.latency",
@@ -56,8 +55,7 @@ const previewMessage = defineMessage<{ slice: number }>({
 });
 const framesPreviewMessage = defineMessage<{ pixels: number; frames: number }>({
   id: "smartSegment.previewFrames",
-  defaultMessage:
-    "{pixels, number} pixels on {frames, plural, one {# frame} other {# frames}} of the video",
+  defaultMessage: "{pixels, number} px on {frames, plural, one {# frame} other {# frames}}",
 });
 const volumePreviewMessage = defineMessage<{ voxels: number }>({
   id: "smartSegment.previewVolume",
@@ -65,7 +63,7 @@ const volumePreviewMessage = defineMessage<{ voxels: number }>({
 });
 const errorMessage = defineMessage<{ message: string }>({
   id: "smartSegment.error",
-  defaultMessage: "The processor could not answer: {message}",
+  defaultMessage: "Processor error: {message}",
 });
 
 export interface SmartSegmentProps {

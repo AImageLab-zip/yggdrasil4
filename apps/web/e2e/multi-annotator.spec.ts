@@ -6,9 +6,9 @@
  * reader's colour, and records the consensus the majority vote gives; it names its two inputs.
  * The export (the hosting server's worker) holds the two opinions and the consensus, the
  * consensus's document and table row naming its rule and inputs. Last, with the task made
- * `assigned`, the admin assigns an annotator on the Members page (sent at once). Then the task
+ * `assigned`, the admin assigns an annotator on the People page (sent at once). Then the task
  * splits its items (balanced, one reader each): the server gives each new patient one of the two
- * annotators, the queue offers each only theirs, and the Members page lists the items per
+ * annotators, the queue offers each only theirs, and the People page lists the items per
  * annotator.
  */
 import { execFileSync } from "node:child_process";
@@ -191,7 +191,7 @@ test("the export holds both opinions and the consensus", async ({ browser }, tes
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-export"]').click();
+  await page.locator('[data-guide="project-releases"]').click();
   await page.locator('[data-guide="export-register-bundled-open"]').click();
   const dialog = page.locator('[data-guide="export-register-bundled"]');
   await dialog.locator('[data-guide="export-register-submit"]').click();
@@ -263,7 +263,7 @@ test("the export holds both opinions and the consensus", async ({ browser }, tes
   await page.context().close();
 });
 
-test("an admin assigns a task's annotators on the Members page", async ({ browser }) => {
+test("an admin assigns a task's annotators on the People page", async ({ browser }) => {
   test.setTimeout(120_000);
   const assigned = JSON.parse(MANIFEST);
   assigned.manifestVersion = 2;
@@ -274,6 +274,7 @@ test("an admin assigns a task's annotators on the Members page", async ({ browse
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-members"]').click();
+  await page.locator('[data-guide="members-view-readers"]').click();
   const task = page.locator('[data-guide="assignment-task"][data-task="grade"]');
   await expect(task).toBeVisible({ timeout: 30_000 });
   await task.getByText(first.email, { exact: true }).click();
@@ -301,7 +302,7 @@ test("an admin assigns a task's annotators on the Members page", async ({ browse
   await page.context().close();
 });
 
-test("a split task gives each item its reader, listed on the Members page", async ({ browser }) => {
+test("a split task gives each item its reader, listed on the People page", async ({ browser }) => {
   test.setTimeout(120_000);
   const split = JSON.parse(MANIFEST);
   split.manifestVersion = 3;
@@ -338,6 +339,7 @@ test("a split task gives each item its reader, listed on the Members page", asyn
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-members"]').click();
+  await page.locator('[data-guide="members-view-readers"]').click();
   const loads = page.locator('[data-guide="split-loads"][data-task="grade"]');
   await expect(loads).toBeVisible({ timeout: 30_000 });
   // READ-001 keeps both readers, who had answered it; the three new items are shared.

@@ -26,43 +26,41 @@ const messages = defineMessages({
   name: { id: "snapshots.new.name", defaultMessage: "Name" },
   nameHelp: {
     id: "snapshots.new.nameHelp",
-    defaultMessage: "For example v1.0. Encrypted: only members read it.",
+    defaultMessage: "e.g. v1.0. Encrypted.",
   },
   notes: { id: "snapshots.new.notes", defaultMessage: "Notes" },
   consensus: {
     id: "snapshots.new.consensus",
-    defaultMessage:
-      "Apply the consensus and the corrections: where one is recorded, it replaces the readers' answers",
+    defaultMessage: "Apply consensus and corrections",
   },
   scope: {
     id: "snapshots.new.scope",
-    defaultMessage:
-      "Takes every patient, study, series and image of the project, and each annotation at its current revision. Later edits do not change it.",
+    defaultMessage: "Freezes the whole project as it is now.",
   },
   loadingIndex: {
     id: "snapshots.new.loadingIndex",
-    defaultMessage: "Decrypting the project index…",
+    defaultMessage: "Decrypting index…",
   },
   make: { id: "snapshots.new.make", defaultMessage: "Make the snapshot" },
   empty: {
     id: "snapshots.new.empty",
-    defaultMessage: "The project holds nothing to snapshot yet.",
+    defaultMessage: "Nothing to snapshot yet.",
   },
-  noName: { id: "snapshots.new.noName", defaultMessage: "Give the snapshot a name." },
+  noName: { id: "snapshots.new.noName", defaultMessage: "Name required." },
 });
 
 const madeMessage = defineMessage<{ name: string; count: number }>({
   id: "snapshots.new.made",
-  defaultMessage: "Snapshot {name} sealed with {count, plural, one {# object} other {# objects}}.",
+  defaultMessage: "Snapshot {name} sealed ({count, plural, one {# object} other {# objects}}).",
 });
 const leftOutMessage = defineMessage<{ count: number }>({
   id: "snapshots.new.leftOut",
   defaultMessage:
-    "{count, plural, one {# object did not decrypt or verify and was left out.} other {# objects did not decrypt or verify and were left out.}}",
+    "{count, plural, one {# object failed verification and was left out.} other {# objects failed verification and were left out.}}",
 });
 const phaseMessages = defineMessages({
-  collect: { id: "snapshots.phase.collect", defaultMessage: "Checking the project's objects" },
-  entries: { id: "snapshots.phase.entries", defaultMessage: "Listing the snapshot's objects" },
+  collect: { id: "snapshots.phase.collect", defaultMessage: "Checking objects" },
+  entries: { id: "snapshots.phase.entries", defaultMessage: "Listing objects" },
   seal: { id: "snapshots.phase.seal", defaultMessage: "Signing the snapshot" },
 });
 
@@ -125,13 +123,13 @@ export function NewSnapshot({ project }: { project: Project }) {
   const named = form.name.trim().length > 0;
   return (
     <section
-      className="flex flex-col gap-3 rounded-control border border-line p-4"
+      className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-panel border border-line bg-surface p-4"
       data-guide="snapshots-new"
     >
-      <h2 className="text-lg font-semibold">
+      <h2 className="text-sm font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
-      <p className="text-sm text-fg-muted" data-guide="snapshots-scope">
+      <p className="text-xs text-fg-muted" data-guide="snapshots-scope">
         <FormattedMessage {...messages.scope} />
       </p>
       <TextField

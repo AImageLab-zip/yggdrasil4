@@ -16,7 +16,7 @@
  * voxel counts, so every volume shows before Compare masks; Compare masks then gives each
  * reader's Dice against the known answer and the Dice of a reading with the proposal it took.
  */
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
@@ -28,6 +28,11 @@ import {
   unlockHere,
   unlockWithDeviceKey,
 } from "./helpers.ts";
+
+/** Opens a tab of the statistics page. */
+async function openTab(page: Page, tab: "dataset" | "labels" | "agreement" | "effort" | "methods") {
+  await page.locator(`[data-guide="stats-tab-${tab}"]`).click();
+}
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -112,6 +117,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   await expect(siteTable.getByRole("row", { name: /Modena/ })).toContainText("3");
 
   // Labels: low and high each on two of the three patients; every patient annotated; a split.
+  await openTab(page, "labels");
   const prevalence = page.getByRole("grid", { name: "Label prevalence: Grade" });
   await expect(prevalence.getByRole("row", { name: /High/ })).toContainText("67%");
   const coverage = page.getByRole("grid", { name: "Annotated items by site" });
@@ -120,6 +126,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   await expect(split.getByRole("row", { name: /Training/ })).toContainText("2");
 
   // Agreement between annotators: Fleiss' kappa 0.33 over 3 items, at a glance.
+  await openTab(page, "agreement");
   const summary = page.getByRole("grid", { name: "Agreement between annotators" });
   await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("Fleiss' kappa");
   await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33");
@@ -141,6 +148,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   await expect(readers.getByRole("row")).toHaveCount(3);
 
   // The hard example: the patient graded high and low, half and half, linked to the workspace.
+  await openTab(page, "labels");
   const hard = page.getByRole("grid", { name: "Hard examples: Grade" });
   await expect(hard.getByRole("row")).toHaveCount(2);
   await expect(hard.getByRole("row").nth(1)).toContainText("STAT-003");
@@ -152,6 +160,7 @@ test("the statistics page shows the agreement of two annotators", async ({ page 
   await expectNoViolations(page);
 
   // The annotator filter keeps that annotator's own figures and the pairs they are in.
+  await openTab(page, "agreement");
   await page
     .getByRole("button", { name: /Annotator/ })
     .first()
@@ -203,10 +212,11 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
   const methods = page.locator('[data-guide="stats-methods-text"]');
 
   await test.step("the paragraph states the design and the agreement", async () => {
-    await page.goto(statistics);
+    await page.goto(`${statistics}?tab=agreement`);
     await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33", {
       timeout: 60_000,
     });
+    await openTab(page, "methods");
     await expect(methods).toContainText("from the annotations as they stood then");
     await expect(methods).toContainText(
       "Grade was annotated per patient: the first 2 annotators to open an item read it.",
@@ -219,7 +229,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
   });
 
   await test.step("seal snapshot v1.0, then revise the answer they disagreed on", async () => {
-    await page.goto(`/projects/${project.id}/snapshots`);
+    await page.goto(`/projects/${project.id}/releases?view=snapshots`);
     await page.locator('[data-guide="snapshots-new"]').getByLabel("Name").fill("v1.0");
     await page.locator('[data-guide="snapshots-make"]').click();
     await expect(page.locator('[data-guide="snapshots-made"]')).toContainText(
@@ -238,7 +248,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
   });
 
   await test.step("the figures as they stand change; the snapshot's stay", async () => {
-    await page.goto(statistics);
+    await page.goto(`${statistics}?tab=agreement`);
     await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("1.00", {
       timeout: 60_000,
     });
@@ -247,6 +257,7 @@ test("the methods paragraph, on the annotations or on a sealed snapshot", async 
     await expect(summary.getByRole("row", { name: /Grade/ })).toContainText("0.33", {
       timeout: 60_000,
     });
+    await openTab(page, "methods");
     await expect(methods).toContainText("from the dataset snapshot v1.0, sealed on");
     await expect(methods).toContainText("Fleiss' kappa 0.33");
     await expectNoViolations(page);
@@ -335,7 +346,7 @@ test("known answers, confidence and the process log give the research sections",
   });
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/statistics`);
+  await page.goto(`/projects/${project.id}/statistics?tab=agreement`);
 
   // Human–AI: each reader against the three known answers, and by the second reader's confidence.
   const humanAi = page.locator('[data-guide="stats-human-ai"]');
@@ -356,6 +367,7 @@ test("known answers, confidence and the process log give the research sections",
   ).toHaveCount(3);
 
   // The effort: the first reader's two visits, four minutes active, one undo.
+  await openTab(page, "effort");
   const effort = page.locator('[data-guide="stats-effort"]');
   await expect(effort).toBeVisible({ timeout: 60_000 });
   const byAnnotator = effort.getByRole("grid", { name: "Effort by annotator" });
@@ -412,7 +424,7 @@ test("an annotator sees their own effort from a real session, and only theirs", 
   });
 
   await test.step("their statistics page shows their effort alone", async () => {
-    await page.goto(`/projects/${project.id}/statistics`);
+    await page.goto(`/projects/${project.id}/statistics?tab=effort`);
     const effort = page.locator('[data-guide="stats-effort"]');
     await expect(effort).toBeVisible({ timeout: 60_000 });
     await expect(effort.getByRole("heading", { name: "Your annotation effort" })).toBeVisible();
@@ -423,6 +435,7 @@ test("an annotator sees their own effort from a real session, and only theirs", 
     await expect(effort).not.toContainText("10 min");
     await expect(effort.getByRole("grid", { name: "Effort by task" })).toContainText("Grade");
     // Their effort is no project's figure: the methods paragraph leaves it out.
+    await openTab(page, "methods");
     await expect(page.locator('[data-guide="stats-methods-text"]')).not.toContainText(
       "process log",
     );
@@ -434,7 +447,7 @@ test("an annotator sees their own effort from a real session, and only theirs", 
     if (!admin) throw new Error("no browser");
     await signInWithOtp(admin, project.admin.email);
     await unlockWithDeviceKey(admin, project.admin.device);
-    await admin.goto(`/projects/${project.id}/statistics`);
+    await admin.goto(`/projects/${project.id}/statistics?tab=effort`);
     const effort = admin.locator('[data-guide="stats-effort"]');
     await expect(effort).toBeVisible({ timeout: 60_000 });
     await expect(effort.getByRole("heading", { name: "Annotation effort" })).toBeVisible();
@@ -553,7 +566,7 @@ test("mask volumes from voxel counts, and Dice once Compare masks has read the m
   });
   await signInWithOtp(page, project.admin.email);
   await unlockWithDeviceKey(page, project.admin.device);
-  await page.goto(`/projects/${project.id}/statistics`);
+  await page.goto(`/projects/${project.id}/statistics?tab=labels`);
 
   await test.step("every volume shows from the counts, before Compare masks", async () => {
     const extents = page.getByRole("grid", { name: "Extent per label: Organ" });
@@ -564,6 +577,7 @@ test("mask volumes from voxel counts, and Dice once Compare masks has read the m
     await expect(row).toContainText("16");
     await expect(row).toContainText("20");
     await expect(row).toContainText("mm³");
+    await openTab(page, "agreement");
     const known = page.getByRole("grid", { name: /Readers against known answers/ });
     await expect(known).toHaveCount(0);
   });
@@ -582,6 +596,7 @@ test("mask volumes from voxel counts, and Dice once Compare masks has read the m
     const adoption = humanAi.getByRole("grid", { name: "AI proposals taken: Organ" });
     await expect(adoption.getByRole("row").nth(1)).toContainText("0.89");
     // The volumes are as they were: masks with counts are not measured twice.
+    await openTab(page, "labels");
     const row = page.getByRole("grid", { name: "Extent per label: Organ" }).getByRole("row", {
       name: /Liver/,
     });

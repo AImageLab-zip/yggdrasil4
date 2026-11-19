@@ -27,6 +27,7 @@ import { sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import { type Change, hasChanges, type ItemChange, manifestDiff } from "./diff.ts";
 import { useText } from "./items.tsx";
+import { ManifestPanel } from "./ManifestPanel.tsx";
 import { MigrationDialog } from "./MigrationDialog.tsx";
 import { blocksPublishing, type DraftProblem, parseManifest, stepOf } from "./manifest.ts";
 import { nothingToMigrate, type Survey, surveyUses } from "./migration.ts";
@@ -54,18 +55,16 @@ const messages = defineMessages({
   problemsTitle: { id: "wizard.review.problemsTitle", defaultMessage: "Problems" },
   noProblems: {
     id: "wizard.review.noProblems",
-    defaultMessage: "The draft passes the checks this app runs. The server checks it again.",
+    defaultMessage: "No problems found. The server checks again.",
   },
-  jsonTitle: { id: "wizard.review.jsonTitle", defaultMessage: "Manifest JSON" },
   jsonText: {
     id: "wizard.review.jsonText",
-    defaultMessage:
-      "Published exactly as shown, as plaintext: the server and processors read it to route work. Export it as a reusable template.",
+    defaultMessage: "Published as plaintext JSON: the server and processors read it to route work.",
   },
   jsonEncrypted: {
     id: "wizard.review.jsonEncrypted",
     defaultMessage:
-      "Published as shown, except that names and guidelines are encrypted with the project key first (step Basics). The server and processors read the rest to route work. Export the draft as a reusable template.",
+      "Published as JSON with names and guidelines encrypted (Basics); the server and processors read the rest.",
   },
   publishTitle: { id: "wizard.review.publishTitle", defaultMessage: "Publish" },
   keyFirst: {
@@ -74,7 +73,7 @@ const messages = defineMessages({
   },
   fixFirst: {
     id: "wizard.review.fixFirst",
-    defaultMessage: "Fix the problems above first.",
+    defaultMessage: "Fix the problems below first.",
   },
   activeNow: {
     id: "wizard.review.activeNow",
@@ -82,34 +81,30 @@ const messages = defineMessages({
   },
   waiting: {
     id: "wizard.review.waiting",
-    defaultMessage:
-      "The project becomes active once two admins hold its key. Invite a second admin in the members step.",
+    defaultMessage: "Active once two admins hold the key: invite a second admin in Members.",
   },
   waitingOpen: {
     id: "wizard.review.waitingOpen",
-    defaultMessage:
-      "The project becomes active once its key exists: the server keeps a copy, so one admin is enough.",
+    defaultMessage: "Active once the key exists; one admin is enough.",
   },
   toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
   toProcessors: { id: "wizard.review.toProcessors", defaultMessage: "Go to processors" },
   unchanged: {
     id: "wizard.review.unchanged",
-    defaultMessage:
-      "The draft does not change the published manifest yet. Sites are not part of it: changes to them already apply.",
+    defaultMessage: "No changes yet. Site changes apply at once.",
   },
   siteNeeded: {
     id: "wizard.review.siteNeeded",
-    defaultMessage: "Add at least one site: every upload names the site its data comes from.",
+    defaultMessage: "Add at least one site.",
   },
   siteFirst: { id: "wizard.review.siteFirst", defaultMessage: "Add a site first." },
   noEthics: {
     id: "wizard.review.noEthics",
-    defaultMessage: "No ethics approval reference. Add it if the project has one.",
+    defaultMessage: "No ethics approval reference.",
   },
   noTasks: {
     id: "wizard.review.noTasks",
-    defaultMessage:
-      "No annotation tasks: members can upload and view data, with nothing to annotate yet.",
+    defaultMessage: "No annotation tasks yet.",
   },
   checking: {
     id: "wizard.review.checking",
@@ -179,7 +174,7 @@ const contentMessage = defineMessage<{ modalities: number; tasks: number }>({
 
 const keyMessage = defineMessage<{ epoch: number }>({
   id: "wizard.review.epoch",
-  defaultMessage: "{epoch, plural, =0 {Not created} other {Epoch #}}",
+  defaultMessage: "{epoch, plural, =0 {Not created} other {Created}}",
 });
 
 const stepProblemsMessage = defineMessage<{ step: string; count: number }>({
@@ -609,31 +604,25 @@ function Publish({ wizard }: { wizard: WizardState }) {
 }
 
 export function ReviewStep({ wizard }: { wizard: WizardState }) {
-  const intl = useIntl();
   return (
-    <div className="flex flex-col gap-4">
-      <Summary wizard={wizard} />
-      {wizard.editing && wizard.base !== undefined && <Changes wizard={wizard} />}
-      {!wizard.readOnly && <Problems wizard={wizard} />}
-      <Section title={intl.formatMessage(messages.jsonTitle)} guide="wizard-json">
-        <p className="text-sm text-fg-muted">
+    <div className="grid min-h-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <Publish wizard={wizard} />
+        {!wizard.readOnly && <Problems wizard={wizard} />}
+        {wizard.editing && wizard.base !== undefined && <Changes wizard={wizard} />}
+        <Summary wizard={wizard} />
+      </div>
+      <ManifestPanel
+        wizard={wizard}
+        panel={false}
+        help={
           <FormattedMessage
             {...(wizard.encryptText && !wizard.readOnly
               ? messages.jsonEncrypted
               : messages.jsonText)}
           />
-        </p>
-        <pre
-          className="max-h-96 overflow-auto rounded-control border border-line bg-subtle p-3 font-mono text-xs"
-          data-guide="manifest-json"
-          // A scrollable region must be reachable by keyboard.
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable content
-          tabIndex={0}
-        >
-          {wizard.exact}
-        </pre>
-      </Section>
-      <Publish wizard={wizard} />
+        }
+      />
     </div>
   );
 }

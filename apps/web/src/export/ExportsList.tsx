@@ -6,7 +6,17 @@
  * Cancel while it runs, Delete for a draft whose creation was interrupted.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, type BadgeTone, Button, Checkbox, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Checkbox,
+  cn,
+  Dialog,
+  EmptyState,
+  Modal,
+} from "@yggdrasil/ui";
+import { Link2 } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -19,6 +29,7 @@ import { formatBytes } from "../admin/format.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
+import { notesQuery, type SnapshotRow, snapshotsQuery } from "../snapshots/api.ts";
 import {
   cancelExport,
   draftInProgress,
@@ -37,11 +48,22 @@ import {
 import { LinkFields } from "./LinkFields.tsx";
 
 const messages = defineMessages({
-  title: { id: "export.list.title", defaultMessage: "Exports" },
-  none: { id: "export.list.none", defaultMessage: "No exports yet." },
+  title: { id: "export.list.title", defaultMessage: "Releases" },
+  help: {
+    id: "export.list.help",
+    defaultMessage: "Runs on the server; you can close the browser.",
+  },
+  live: { id: "export.list.live", defaultMessage: "Live data" },
+  frozenUnknown: { id: "export.list.frozenUnknown", defaultMessage: "A snapshot" },
+  columnRelease: { id: "export.list.columnRelease", defaultMessage: "Release" },
+  columnContents: { id: "export.list.columnContents", defaultMessage: "Packaged" },
+  columnSize: { id: "export.list.columnSize", defaultMessage: "Size" },
+  columnStatus: { id: "export.list.columnStatus", defaultMessage: "Status" },
+  columnActions: { id: "export.list.columnActions", defaultMessage: "Actions" },
+  none: { id: "export.list.none", defaultMessage: "No releases yet." },
   noneNext: {
     id: "export.list.noneNext",
-    defaultMessage: "Exports you start appear here, with their progress and link.",
+    defaultMessage: "Progress and links appear here.",
   },
   loading: { id: "export.list.loading", defaultMessage: "Loading the exports…" },
   copyLink: { id: "export.list.copyLink", defaultMessage: "Copy link" },
@@ -60,37 +82,33 @@ const messages = defineMessages({
   linkTitle: { id: "export.link.title", defaultMessage: "Export link" },
   linkText: {
     id: "export.link.text",
-    defaultMessage:
-      "Anyone with this link downloads the archive without signing in, until it expires or is revoked. Share it only with the people who should have the data.",
+    defaultMessage: "Anyone with the link can download until it expires or is revoked.",
   },
   linkTextProtected: {
     id: "export.link.textProtected",
-    defaultMessage:
-      "Anyone with this link and its code downloads the archive without signing in, until it expires or is revoked. Share them only with the people who should have the data.",
+    defaultMessage: "Anyone with the link and code can download until it expires or is revoked.",
   },
-  protectNew: { id: "export.replace.protect", defaultMessage: "Protect the new link with a code" },
+  protectNew: { id: "export.replace.protect", defaultMessage: "Require a code" },
   protectedBadge: { id: "export.list.protected", defaultMessage: "Link with a code" },
   replaceTitle: { id: "export.replace.title", defaultMessage: "Replace the link?" },
   replaceText: {
     id: "export.replace.text",
-    defaultMessage: "The current link stops working at once. People who have it need the new one.",
+    defaultMessage: "The current link stops working now.",
   },
   revokeTitle: { id: "export.revoke.title", defaultMessage: "Revoke this export?" },
   revokeText: {
     id: "export.revoke.text",
-    defaultMessage:
-      "The link stops working at once and the archive's files are deleted. This cannot be undone.",
+    defaultMessage: "The link stops and files are deleted. Cannot be undone.",
   },
   cancelTitle: { id: "export.cancel.title", defaultMessage: "Cancel this export?" },
   cancelText: {
     id: "export.cancel.text",
-    defaultMessage: "The worker stops and the parts stored so far are deleted.",
+    defaultMessage: "Stops and deletes the parts so far.",
   },
   deleteTitle: { id: "export.delete.title", defaultMessage: "Delete this draft?" },
   deleteText: {
     id: "export.delete.text",
-    defaultMessage:
-      "Its creation was interrupted before it started. Deleting it lets you start the export again.",
+    defaultMessage: "Interrupted before starting. Delete to retry.",
   },
   failed: { id: "export.list.failedDetails", defaultMessage: "The worker reported:" },
 });
@@ -145,6 +163,10 @@ const expiresMessage = defineMessage<{ date: string }>({
 const downloadsMessage = defineMessage<{ count: number }>({
   id: "export.list.downloads",
   defaultMessage: "{count, plural, =0 {No downloads} one {# download} other {# downloads}}",
+});
+const frozenMessage = defineMessage<{ name: string }>({
+  id: "export.list.frozen",
+  defaultMessage: "Snapshot {name}",
 });
 const workerMessage = defineMessage<{ name: string }>({
   id: "export.list.worker",
@@ -269,13 +291,31 @@ function FailureDetails({ project, row }: { project: Project; row: ExportRow }) 
   const entry = details.data && "entry" in details.data ? details.data.entry : undefined;
   if (!entry) return null;
   return (
-    <p className="basis-full text-sm text-error-fg" data-guide="export-failure">
+    <p className="text-sm text-error-fg" data-guide="export-failure">
       <FormattedMessage {...messages.failed} /> {entry.message}
     </p>
   );
 }
 
-export function ExportsList({ project }: { project: Project }) {
+/** A snapshot's decrypted name. */
+function FrozenName({ project, row }: { project: Project; row: SnapshotRow }) {
+  const intl = useIntl();
+  const notes = useQuery(notesQuery(project.id, row));
+  return <>{intl.formatMessage(frozenMessage, { name: notes.data?.name ?? "…" })}</>;
+}
+
+/** What a release was made from: the live data, or a frozen version by its name. */
+function SourceName({ project, snapshot }: { project: Project; snapshot: string | null }) {
+  const snapshots = useQuery({ ...snapshotsQuery(project.id), enabled: snapshot !== null });
+  const row = snapshots.data?.find((r) => r.id === snapshot);
+  if (snapshot === null) return <FormattedMessage {...messages.live} />;
+  if (!row) return <FormattedMessage {...messages.frozenUnknown} />;
+  return <FrozenName project={project} row={row} />;
+}
+
+const TH = "px-3 py-2 text-start font-medium whitespace-nowrap";
+
+export function ExportsList({ project, className }: { project: Project; className?: string }) {
   const intl = useIntl();
   const exports = useQuery(exportsQuery(project.id));
   const workers = useQuery(exportWorkersQuery(project.id));
@@ -291,10 +331,21 @@ export function ExportsList({ project }: { project: Project }) {
   const when = (value: string | null) =>
     value ? intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" }) : "";
   return (
-    <section className="flex flex-col gap-3" data-guide="export-list">
-      <h2 className="text-lg font-semibold">
-        <FormattedMessage {...messages.title} />
-      </h2>
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-2 rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide="export-list"
+    >
+      <header className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h2>
+        <span className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.help} />
+        </span>
+      </header>
       {exports.isError && (
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, exports.error)}
@@ -304,140 +355,193 @@ export function ExportsList({ project }: { project: Project }) {
         <p role="status" className="text-sm text-fg-muted">
           <FormattedMessage {...messages.loading} />
         </p>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.none} />}
+          description={<FormattedMessage {...messages.noneNext} />}
+          data-guide="export-list-empty"
+        />
       ) : (
-        <ul className="flex flex-col gap-2">
-          {rows.length === 0 && (
-            <li>
-              <EmptyState
-                size="compact"
-                title={<FormattedMessage {...messages.none} />}
-                description={<FormattedMessage {...messages.noneNext} />}
-                data-guide="export-list-empty"
-              />
-            </li>
-          )}
-          {rows.map((row) => {
-            const unfinished = UNFINISHED.has(row.status);
-            // A draft another tab (or this one) is still filling, not an interrupted one.
-            const creating = draftInProgress(row);
-            const name = names.get(row.worker) ?? row.worker.slice(0, 8);
-            const linkable =
-              row.status === "ready" && row.destination === "host" && row.link !== null;
-            return (
-              <li
-                key={row.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3 text-sm"
-                data-guide="export-row"
-                data-export={row.id}
-                data-status={row.status}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-medium">
-                    {intl.formatMessage(startedBy, {
-                      when: when(row.created),
-                      who: emails.get(row.createdBy) ?? row.createdBy.slice(0, 8),
-                    })}
+        <div className="-mx-4 min-h-0 overflow-auto border-t border-line">
+          <table className="w-full text-sm" aria-label={intl.formatMessage(messages.title)}>
+            <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
+              <tr>
+                <th scope="col" className={TH}>
+                  <FormattedMessage {...messages.columnRelease} />
+                </th>
+                <th scope="col" className={cn(TH, "max-xl:hidden")}>
+                  <FormattedMessage {...messages.columnContents} />
+                </th>
+                <th scope="col" className={TH}>
+                  <FormattedMessage {...messages.columnSize} />
+                </th>
+                <th scope="col" className={TH}>
+                  <FormattedMessage {...messages.columnStatus} />
+                </th>
+                <th scope="col" className={cn(TH, "text-end")}>
+                  <span className="sr-only">
+                    <FormattedMessage {...messages.columnActions} />
                   </span>
-                  <span className="text-xs text-fg-muted">
-                    {intl.formatMessage(workerMessage, { name })} ·{" "}
-                    {intl.formatMessage(
-                      row.destination === "host" ? messages.host : messages.workerStorage,
-                    )}
-                  </span>
-                </div>
-                <Badge tone={creating ? "info" : TONES[row.status]} data-guide="export-status">
-                  {intl.formatMessage(creating ? creatingMessage : statusMessages[row.status])}
-                </Badge>
-                {row.operatorVisible && (
-                  <Badge tone="warn" data-guide="export-operator-visible">
-                    {intl.formatMessage(messages.operatorVisible)}
-                  </Badge>
-                )}
-                {row.linkProtected && row.destination === "host" && (
-                  <Badge tone="info" data-guide="export-link-protected">
-                    {intl.formatMessage(messages.protectedBadge)}
-                  </Badge>
-                )}
-                <div className="flex basis-full flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
-                  {row.status !== "draft" && (
-                    <span data-guide="export-progress-counts">
-                      {intl.formatMessage(progressMessage, {
-                        done: row.progress.objects,
-                        total: row.totals.objects,
-                        bytes: formatBytes(intl, row.progress.bytes),
-                        of: formatBytes(intl, row.totals.bytes),
-                      })}
-                    </span>
+                </th>
+              </tr>
+            </thead>
+            {rows.map((row) => {
+              const unfinished = UNFINISHED.has(row.status);
+              // A draft another tab (or this one) is still filling, not an interrupted one.
+              const creating = draftInProgress(row);
+              const name = names.get(row.worker) ?? row.worker.slice(0, 8);
+              const linkable =
+                row.status === "ready" && row.destination === "host" && row.link !== null;
+              return (
+                <tbody
+                  key={row.id}
+                  className="border-b border-line last:border-0 hover:bg-subtle"
+                  data-guide="export-row"
+                  data-export={row.id}
+                  data-status={row.status}
+                >
+                  <tr className="align-top">
+                    <td className="px-3 py-2">
+                      <div className="flex w-72 max-w-72 flex-col gap-0.5">
+                        <span className="font-medium">
+                          <SourceName project={project} snapshot={row.snapshot} />
+                        </span>
+                        <span className="truncate text-xs text-fg-muted">
+                          {intl.formatMessage(startedBy, {
+                            when: when(row.created),
+                            who: emails.get(row.createdBy) ?? row.createdBy.slice(0, 8),
+                          })}
+                        </span>
+                        <span className="truncate text-xs text-fg-muted">
+                          {intl.formatMessage(workerMessage, { name })} ·{" "}
+                          {intl.formatMessage(
+                            row.destination === "host" ? messages.host : messages.workerStorage,
+                          )}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-xs whitespace-nowrap text-fg-muted max-xl:hidden">
+                      {row.status !== "draft" && (
+                        <span data-guide="export-progress-counts">
+                          {intl.formatMessage(progressMessage, {
+                            done: row.progress.objects,
+                            total: row.totals.objects,
+                            bytes: formatBytes(intl, row.progress.bytes),
+                            of: formatBytes(intl, row.totals.bytes),
+                          })}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-xs whitespace-nowrap text-fg-muted">
+                      {row.parts.length > 0 ? (
+                        <span data-guide="export-size">
+                          {intl.formatMessage(sizeMessage, {
+                            size: formatBytes(intl, row.size),
+                            parts: row.parts.length,
+                          })}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-col items-start gap-1">
+                        <div className="flex flex-wrap gap-1">
+                          <Badge
+                            tone={creating ? "info" : TONES[row.status]}
+                            data-guide="export-status"
+                          >
+                            {intl.formatMessage(
+                              creating ? creatingMessage : statusMessages[row.status],
+                            )}
+                          </Badge>
+                          {row.operatorVisible && (
+                            <Badge tone="warn" data-guide="export-operator-visible">
+                              {intl.formatMessage(messages.operatorVisible)}
+                            </Badge>
+                          )}
+                          {row.linkProtected && row.destination === "host" && (
+                            <Badge tone="info" data-guide="export-link-protected">
+                              {intl.formatMessage(messages.protectedBadge)}
+                            </Badge>
+                          )}
+                        </div>
+                        <span className="flex flex-wrap gap-x-2 text-xs text-fg-muted">
+                          {row.expires && (
+                            <span data-guide="export-expires">
+                              {intl.formatMessage(expiresMessage, { date: when(row.expires) })}
+                            </span>
+                          )}
+                          {row.destination === "host" && row.ready && (
+                            <span data-guide="export-downloads">
+                              {intl.formatMessage(downloadsMessage, { count: row.downloads })}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {linkable && (
+                          <>
+                            <Button
+                              variant="primary"
+                              onPress={() => setShown({ row })}
+                              data-guide="export-copy-link"
+                            >
+                              <Link2 aria-hidden />
+                              <FormattedMessage {...messages.copyLink} />
+                            </Button>
+                            <Button
+                              onPress={() => setAction({ kind: "replace", row })}
+                              data-guide="export-replace-link"
+                            >
+                              <FormattedMessage {...messages.replaceLink} />
+                            </Button>
+                          </>
+                        )}
+                        {row.status === "ready" && (
+                          <Button
+                            variant="danger"
+                            onPress={() => setAction({ kind: "revoke", row })}
+                            data-guide="export-revoke"
+                          >
+                            <FormattedMessage {...messages.revoke} />
+                          </Button>
+                        )}
+                        {unfinished && (
+                          <Button
+                            variant="danger"
+                            onPress={() => setAction({ kind: "cancel", row })}
+                            data-guide="export-cancel"
+                          >
+                            <FormattedMessage {...messages.cancel} />
+                          </Button>
+                        )}
+                        {row.status === "draft" && !creating && (
+                          <Button
+                            onPress={() => setAction({ kind: "delete", row })}
+                            data-guide="export-delete"
+                          >
+                            <FormattedMessage {...messages.delete} />
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                  {row.status === "failed" && (
+                    <tr>
+                      <td colSpan={5} className="px-3 pb-2">
+                        <FailureDetails project={project} row={row} />
+                      </td>
+                    </tr>
                   )}
-                  {row.parts.length > 0 && (
-                    <span data-guide="export-size">
-                      {intl.formatMessage(sizeMessage, {
-                        size: formatBytes(intl, row.size),
-                        parts: row.parts.length,
-                      })}
-                    </span>
-                  )}
-                  {row.expires && (
-                    <span data-guide="export-expires">
-                      {intl.formatMessage(expiresMessage, { date: when(row.expires) })}
-                    </span>
-                  )}
-                  {row.destination === "host" && row.ready && (
-                    <span data-guide="export-downloads">
-                      {intl.formatMessage(downloadsMessage, { count: row.downloads })}
-                    </span>
-                  )}
-                </div>
-                <div className="flex basis-full flex-wrap gap-2">
-                  {linkable && (
-                    <>
-                      <Button
-                        variant="primary"
-                        onPress={() => setShown({ row })}
-                        data-guide="export-copy-link"
-                      >
-                        <FormattedMessage {...messages.copyLink} />
-                      </Button>
-                      <Button
-                        onPress={() => setAction({ kind: "replace", row })}
-                        data-guide="export-replace-link"
-                      >
-                        <FormattedMessage {...messages.replaceLink} />
-                      </Button>
-                    </>
-                  )}
-                  {row.status === "ready" && (
-                    <Button
-                      variant="danger"
-                      onPress={() => setAction({ kind: "revoke", row })}
-                      data-guide="export-revoke"
-                    >
-                      <FormattedMessage {...messages.revoke} />
-                    </Button>
-                  )}
-                  {unfinished && (
-                    <Button
-                      variant="danger"
-                      onPress={() => setAction({ kind: "cancel", row })}
-                      data-guide="export-cancel"
-                    >
-                      <FormattedMessage {...messages.cancel} />
-                    </Button>
-                  )}
-                  {row.status === "draft" && !creating && (
-                    <Button
-                      onPress={() => setAction({ kind: "delete", row })}
-                      data-guide="export-delete"
-                    >
-                      <FormattedMessage {...messages.delete} />
-                    </Button>
-                  )}
-                </div>
-                {row.status === "failed" && <FailureDetails project={project} row={row} />}
-              </li>
-            );
-          })}
-        </ul>
+                </tbody>
+              );
+            })}
+          </table>
+        </div>
       )}
       {action && (
         <ConfirmDialog

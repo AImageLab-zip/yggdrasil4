@@ -24,8 +24,7 @@ const messages = defineMessages({
   export: { id: "admin.audit.export", defaultMessage: "Export chain" },
   exportText: {
     id: "admin.audit.exportText",
-    defaultMessage:
-      "NDJSON: the chain heads, every event without its encrypted reason, and the server's verification.",
+    defaultMessage: "NDJSON: chain heads, events (no reasons) and verification.",
   },
 });
 
@@ -79,7 +78,7 @@ export function AuditTable({
     <div className="flex flex-col gap-2">
       <div className="overflow-x-auto">
         <Table aria-label={label} data-guide={guide}>
-          <TableHeader>
+          <TableHeader className="sticky top-0 z-10 bg-surface">
             <Column>{intl.formatMessage(messages.seq)}</Column>
             <Column>{intl.formatMessage(messages.when)}</Column>
             <Column isRowHeader>{intl.formatMessage(messages.action)}</Column>
@@ -133,7 +132,14 @@ export function AuditTable({
 }
 
 /** Downloads a chain's export: the instance chain without `projectId`. */
-export function ExportButton({ projectId }: { projectId?: string }) {
+export function ExportButton({
+  projectId,
+  compact = false,
+}: {
+  projectId?: string;
+  /** Leaves the format's explanation to the button's tooltip-free context (a panel's header). */
+  compact?: boolean;
+}) {
   const intl = useIntl();
   const download = useMutation({
     mutationFn: () => downloadAuditExport(projectId),
@@ -149,9 +155,11 @@ export function ExportButton({ projectId }: { projectId?: string }) {
         <Download aria-hidden />
         <FormattedMessage {...messages.export} />
       </Button>
-      <span className="text-xs text-fg-muted">
-        <FormattedMessage {...messages.exportText} />
-      </span>
+      {!compact && (
+        <span className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.exportText} />
+        </span>
+      )}
     </div>
   );
 }

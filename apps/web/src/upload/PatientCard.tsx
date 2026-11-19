@@ -23,38 +23,37 @@ const messages = defineMessages({
   realId: { id: "upload.patient.realId", defaultMessage: "Real patient ID" },
   realIdHelp: {
     id: "upload.patient.realIdHelp",
-    defaultMessage: "Stays on this device: it goes only into the mapping file.",
+    defaultMessage: "Stays on this device.",
   },
-  noRealId: { id: "upload.patient.noRealId", defaultMessage: "The files name no patient." },
+  noRealId: { id: "upload.patient.noRealId", defaultMessage: "No patient in the files." },
   pseudonym: { id: "upload.patient.pseudonym", defaultMessage: "Pseudonym" },
   generated: {
     id: "upload.patient.generated",
-    defaultMessage: "Generated from the project's pattern. You can change it.",
+    defaultMessage: "Generated. Editable.",
   },
   existing: { id: "upload.patient.existing", defaultMessage: "Existing patient" },
   new: { id: "upload.patient.new", defaultMessage: "New patient" },
-  formsOnly: { id: "upload.patient.formsOnly", defaultMessage: "No files: clinical form only." },
+  formsOnly: { id: "upload.patient.formsOnly", defaultMessage: "Clinical form only." },
   form: { id: "upload.patient.form", defaultMessage: "Clinical form" },
   remove: { id: "upload.patient.remove", defaultMessage: "Remove" },
   missing: { id: "upload.patient.missing", defaultMessage: "Enter a pseudonym." },
   duplicate: {
     id: "upload.patient.duplicate",
-    defaultMessage: "Another patient of this upload has this pseudonym.",
+    defaultMessage: "Pseudonym already used in this upload.",
   },
   otherSite: {
     id: "upload.patient.otherSite",
-    defaultMessage: "A patient of another site has this pseudonym.",
+    defaultMessage: "Pseudonym used at another site.",
   },
   dicom: {
     id: "upload.patient.dicomPseudonym",
-    defaultMessage:
-      "DICOM files take a pseudonym of at most 64 characters, without \\, ^, = or spaces at either end.",
+    defaultMessage: "Max 64 characters; no \\, ^, = or edge spaces.",
   },
 });
 
 const fromFilesMessage = defineMessage<{ id: string }>({
   id: "upload.patient.fromFiles",
-  defaultMessage: "Real patient ID from the files: {id}",
+  defaultMessage: "Real ID from files: {id}",
 });
 
 const pseudonymErrors: Partial<Record<PlanProblemCode, keyof typeof messages>> = {

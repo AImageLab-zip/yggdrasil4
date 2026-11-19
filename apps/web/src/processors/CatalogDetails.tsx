@@ -24,11 +24,11 @@ const messages = defineMessages({
   access: { id: "catalog.access", defaultMessage: "Access" },
   perJob: {
     id: "catalog.perJob",
-    defaultMessage: "Per job: each job grants only the keys of its inputs",
+    defaultMessage: "Per job: only its inputs' keys",
   },
   fullProject: {
     id: "catalog.fullProject",
-    defaultMessage: "Full project: it would hold the project key",
+    defaultMessage: "Full project access",
   },
   triggers: { id: "catalog.triggers", defaultMessage: "Triggers" },
   manual: { id: "catalog.trigger.manual", defaultMessage: "manual" },
@@ -44,8 +44,7 @@ const messages = defineMessages({
   homepage: { id: "catalog.homepage", defaultMessage: "Homepage" },
   trust: {
     id: "catalog.trust",
-    defaultMessage:
-      "The installation offers this descriptor; it is not verified. It reaches no data until a project admin registers it with the keys of whoever runs it, and the registration commits to the SHA-256 above.",
+    defaultMessage: "Unverified catalog entry. No data access until an admin registers it.",
   },
 });
 

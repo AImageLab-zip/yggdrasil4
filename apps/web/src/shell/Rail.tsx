@@ -5,29 +5,41 @@
  * drawer from the layout's top bar.
  */
 import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useParams } from "@tanstack/react-router";
+import { Link, type LinkProps, useParams, useRouterState } from "@tanstack/react-router";
 import { cn, IconButton, Lockup, Logo } from "@yggdrasil/ui";
 import {
+  Activity,
   Archive,
   BarChart3,
-  Camera,
   Cpu,
   FolderKanban,
+  Inbox,
   KeyRound,
   LayoutDashboard,
   type LucideIcon,
+  MessageSquarePlus,
   PackageOpen,
   PanelLeftClose,
   PanelLeftOpen,
   PanelsTopLeft,
+  Puzzle,
   Settings2,
   SlidersHorizontal,
   Upload,
+  UserRound,
   Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
+import { consoleSettingsQuery } from "../admin/settings.ts";
 import { meQuery } from "../auth/session.ts";
+import { openFeedbackQuery } from "../feedback/data.ts";
 import { GuideOffer } from "../guides/GuideContext.tsx";
 import { isVisitor, type Project, projectQuery } from "../projects/data.ts";
 import { hasData, type ProjectPageKey, primaryAction, projectPages } from "../projects/home.ts";
@@ -46,16 +58,29 @@ const messages = defineMessages({
   workspace: { id: "shell.nav.workspace", defaultMessage: "Workspace" },
   setUp: { id: "shell.nav.setUp", defaultMessage: "Set up" },
   upload: { id: "shell.nav.upload", defaultMessage: "Upload" },
-  members: { id: "shell.nav.members", defaultMessage: "Members" },
+  members: { id: "shell.nav.members", defaultMessage: "People" },
   processors: { id: "shell.nav.processors", defaultMessage: "Processors" },
-  export: { id: "shell.nav.export", defaultMessage: "Export" },
-  snapshots: { id: "shell.nav.snapshots", defaultMessage: "Snapshots" },
+  releases: { id: "shell.nav.releases", defaultMessage: "Releases" },
   statistics: { id: "shell.nav.statistics", defaultMessage: "Statistics" },
   archive: { id: "shell.nav.archive", defaultMessage: "Archive" },
   keyChanges: { id: "shell.nav.keyChanges", defaultMessage: "Key changes" },
   settings: { id: "shell.nav.settings", defaultMessage: "Settings" },
+  consoleSections: { id: "shell.console.sections", defaultMessage: "Console sections" },
+  consoleOverview: { id: "shell.console.overview", defaultMessage: "Overview" },
+  consoleRequests: { id: "shell.console.requests", defaultMessage: "Requests" },
+  consoleProjects: { id: "shell.console.projects", defaultMessage: "Projects" },
+  consoleFeedback: { id: "shell.console.feedback", defaultMessage: "Feedback" },
+  consoleUsers: { id: "shell.console.users", defaultMessage: "Users" },
+  consoleProcessors: { id: "shell.console.processors", defaultMessage: "Processors" },
+  consolePlugins: { id: "shell.console.plugins", defaultMessage: "Plugins" },
+  consoleStatus: { id: "shell.console.status", defaultMessage: "Status" },
   collapse: { id: "shell.rail.collapse", defaultMessage: "Collapse the menu" },
   expand: { id: "shell.rail.expand", defaultMessage: "Expand the menu" },
+});
+
+const unreadMessage = defineMessage<{ count: number }>({
+  id: "shell.console.unread",
+  defaultMessage: "{count, plural, one {# unread request} other {# unread requests}}",
 });
 
 const itemClasses =
@@ -70,6 +95,7 @@ function Item({
   label,
   guide,
   collapsed,
+  badge,
 }: {
   to: LinkProps["to"];
   params?: LinkProps["params"];
@@ -79,6 +105,8 @@ function Item({
   label: MessageDescriptor;
   guide: string;
   collapsed: boolean;
+  /** A count after the name (a dot on the icon when folded). */
+  badge?: ReactNode;
 }) {
   return (
     <li>
@@ -87,21 +115,28 @@ function Item({
         params={params}
         search={search}
         activeOptions={{ exact, includeSearch: false }}
-        className={cn(itemClasses, collapsed && "justify-center px-0")}
+        className={cn(itemClasses, "relative", collapsed && "justify-center px-0")}
         data-guide={guide}
       >
         <Icon aria-hidden />
         <span className={collapsed ? "sr-only" : "truncate"}>
           <FormattedMessage {...label} />
         </span>
+        {badge}
       </Link>
     </li>
   );
 }
 
-/** Each page of a project's rail: where it goes, its icon, its name and its anchor. */
+/**
+ * A project's rail entry: one of its pages, or Releases, which holds the export, snapshots and
+ * archive pages (the archive alone, as Archive, for members who may not export).
+ */
+type RailKey = Exclude<ProjectPageKey, "export" | "snapshots"> | "releases";
+
+/** Each entry of a project's rail: where it goes, its icon, its name and its anchor. */
 const PAGES: Record<
-  ProjectPageKey,
+  RailKey,
   { to: LinkProps["to"]; icon: LucideIcon; label: MessageDescriptor; "data-guide": string }
 > = {
   upload: {
@@ -111,7 +146,7 @@ const PAGES: Record<
     "data-guide": "project-upload",
   },
   members: {
-    to: "/projects/$projectId/members",
+    to: "/projects/$projectId/people",
     icon: Users,
     label: messages.members,
     "data-guide": "project-members",
@@ -122,29 +157,23 @@ const PAGES: Record<
     label: messages.processors,
     "data-guide": "project-processors",
   },
-  export: {
-    to: "/projects/$projectId/export",
+  releases: {
+    to: "/projects/$projectId/releases",
     icon: PackageOpen,
-    label: messages.export,
-    "data-guide": "project-export",
+    label: messages.releases,
+    "data-guide": "project-releases",
   },
-  snapshots: {
-    to: "/projects/$projectId/snapshots",
-    icon: Camera,
-    label: messages.snapshots,
-    "data-guide": "project-snapshots",
+  archive: {
+    to: "/projects/$projectId/releases",
+    icon: Archive,
+    label: messages.archive,
+    "data-guide": "project-archive",
   },
   statistics: {
     to: "/projects/$projectId/statistics",
     icon: BarChart3,
     label: messages.statistics,
     "data-guide": "project-statistics",
-  },
-  archive: {
-    to: "/projects/$projectId/archive",
-    icon: Archive,
-    label: messages.archive,
-    "data-guide": "project-archive",
   },
   keyChanges: {
     to: "/projects/$projectId/key-changes",
@@ -161,24 +190,33 @@ const PAGES: Record<
 };
 
 /** The rail's order of a project's pages. */
-const ORDER: readonly ProjectPageKey[] = [
+const ORDER: readonly RailKey[] = [
   "upload",
   "members",
   "processors",
-  "export",
-  "snapshots",
+  "releases",
   "statistics",
   "archive",
   "keyChanges",
   "manifest",
 ];
 
+/** The rail's entries for the pages the member may open. */
+function railKeys(allowed: readonly ProjectPageKey[]): RailKey[] {
+  const releases = allowed.includes("export");
+  return ORDER.filter((key) => {
+    if (key === "releases") return releases;
+    if (key === "archive") return !releases && allowed.includes("archive");
+    return allowed.includes(key);
+  });
+}
+
 function ProjectNav({ project, collapsed }: { project: Project; collapsed: boolean }) {
   const intl = useIntl();
   const params = { projectId: project.id };
   const visitor = isVisitor(project);
   const allowed = visitor ? [] : projectPages(project);
-  const pages = ORDER.filter((page) => allowed.includes(page));
+  const pages = railKeys(allowed);
   const setUp = !visitor && primaryAction(project) === "setup";
   return (
     <section
@@ -233,7 +271,7 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
               key={page}
               to={to}
               params={params}
-              search={page === "manifest" ? { step: "review" } : undefined}
+              search={page === "archive" ? { view: "archive" } : undefined}
               icon={icon}
               label={label}
               guide={guide}
@@ -241,6 +279,134 @@ function ProjectNav({ project, collapsed }: { project: Project; collapsed: boole
             />
           );
         })}
+      </ul>
+    </section>
+  );
+}
+
+/** New requests this superadmin has not seen in the inbox, polled every minute. */
+function UnreadCount({ collapsed }: { collapsed: boolean }) {
+  const intl = useIntl();
+  const settings = useQuery(consoleSettingsQuery);
+  const count = settings.data?.unreadRequests ?? 0;
+  if (!count) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums",
+        collapsed ? "absolute end-0.5 top-0.5 min-w-4 px-1 text-[0.625rem]" : "ms-auto",
+      )}
+      data-guide="console-unread"
+    >
+      <span aria-hidden>{intl.formatNumber(count)}</span>
+      <span className="sr-only">{intl.formatMessage(unreadMessage, { count })}</span>
+    </span>
+  );
+}
+
+const openFeedbackMessage = defineMessage<{ count: number }>({
+  id: "shell.console.openFeedback",
+  defaultMessage: "{count, plural, one {# open item} other {# open items}}",
+});
+
+/** Feedback still open, polled every minute. */
+function OpenFeedbackCount({ collapsed }: { collapsed: boolean }) {
+  const intl = useIntl();
+  const { data: count = 0 } = useQuery(openFeedbackQuery);
+  if (!count) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums",
+        collapsed ? "absolute end-0.5 top-0.5 min-w-4 px-1 text-[0.625rem]" : "ms-auto",
+      )}
+      data-guide="console-feedback-count"
+    >
+      <span aria-hidden>{intl.formatNumber(count)}</span>
+      <span className="sr-only">{intl.formatMessage(openFeedbackMessage, { count })}</span>
+    </span>
+  );
+}
+
+/** The console's sections, under the Console item while a console page is on screen. */
+function ConsoleNav({ collapsed }: { collapsed: boolean }) {
+  const intl = useIntl();
+  const items = [
+    {
+      to: "/admin",
+      icon: LayoutDashboard,
+      label: messages.consoleOverview,
+      guide: "console-nav-overview",
+      exact: true,
+    },
+    {
+      to: "/admin/requests",
+      icon: Inbox,
+      label: messages.consoleRequests,
+      guide: "console-nav-requests",
+    },
+    {
+      to: "/admin/feedback",
+      icon: MessageSquarePlus,
+      label: messages.consoleFeedback,
+      guide: "console-nav-feedback",
+    },
+    {
+      to: "/admin/projects",
+      icon: FolderKanban,
+      label: messages.consoleProjects,
+      guide: "console-nav-projects",
+    },
+    {
+      to: "/admin/users",
+      icon: UserRound,
+      label: messages.consoleUsers,
+      guide: "console-nav-users",
+    },
+    {
+      to: "/admin/processors",
+      icon: Cpu,
+      label: messages.consoleProcessors,
+      guide: "console-nav-processors",
+    },
+    {
+      to: "/admin/plugins",
+      icon: Puzzle,
+      label: messages.consolePlugins,
+      guide: "console-nav-plugins",
+    },
+    {
+      to: "/admin/status",
+      icon: Activity,
+      label: messages.consoleStatus,
+      guide: "console-nav-status",
+    },
+  ] as const;
+  return (
+    <section
+      aria-label={intl.formatMessage(messages.consoleSections)}
+      className="flex flex-col gap-1 border-t border-line pt-3"
+      data-guide="console-sections"
+    >
+      <ul className="flex flex-col gap-0.5">
+        {items.map((item) => (
+          <Item
+            key={item.to}
+            to={item.to}
+            exact={"exact" in item}
+            icon={item.icon}
+            label={item.label}
+            guide={item.guide}
+            collapsed={collapsed}
+            badge={
+              item.to === "/admin/requests" ? (
+                <UnreadCount collapsed={collapsed} />
+              ) : item.to === "/admin/feedback" ? (
+                <OpenFeedbackCount collapsed={collapsed} />
+              ) : undefined
+            }
+          />
+        ))}
       </ul>
     </section>
   );
@@ -270,6 +436,10 @@ export function Rail({
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const project = useCurrentProject();
+  const inConsole = useRouterState({
+    select: (router) => /^\/admin(\/|$)/.test(router.location.pathname),
+  });
+  const showConsole = inConsole && !!me?.isSuperadmin && !me.passkeyRequired;
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-2 py-3">
       <div className={cn("flex min-w-0 flex-col gap-0.5 px-1.5", collapsed && "items-center px-0")}>
@@ -305,6 +475,7 @@ export function Rail({
             />
           )}
         </ul>
+        {showConsole && <ConsoleNav collapsed={collapsed} />}
         {project && <ProjectNav project={project} collapsed={collapsed} />}
       </nav>
       <div className="flex flex-col gap-1 border-t border-line pt-2">

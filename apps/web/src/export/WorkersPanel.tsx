@@ -7,8 +7,8 @@
  * revocation and removal work as for processors.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, Dialog, EmptyState, Modal, TextArea } from "@yggdrasil/ui";
-import { FileUp, KeyRound, ServerCog, ShieldAlert } from "lucide-react";
+import { Badge, Button, cn, Dialog, EmptyState, Modal, TextArea } from "@yggdrasil/ui";
+import { FileUp, KeyRound, Plus, ServerCog, ShieldAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -42,22 +42,20 @@ const messages = defineMessages({
   title: { id: "export.workers.title", defaultMessage: "Export workers" },
   intro: {
     id: "export.workers.intro",
-    defaultMessage:
-      "An export worker decrypts and packages exports: the browser only grants it the keys of what you choose. Register the one this project trusts.",
+    defaultMessage: "Workers get only the keys you choose.",
   },
-  none: { id: "export.workers.none", defaultMessage: "No export worker is registered." },
+  none: { id: "export.workers.none", defaultMessage: "No workers yet" },
   noneNext: {
     id: "export.workers.noneNext",
-    defaultMessage:
-      "Register this server's export worker, or one your institution runs on its own machine.",
+    defaultMessage: "Register this server's worker or your institution's.",
   },
   registerBundled: {
     id: "export.workers.registerBundled",
-    defaultMessage: "Register this server's export worker",
+    defaultMessage: "Use this server's worker",
   },
   registerExternal: {
     id: "export.workers.registerExternal",
-    defaultMessage: "Register an institution's export worker",
+    defaultMessage: "Add institution worker",
   },
   bundled: { id: "export.workers.bundled", defaultMessage: "This server's worker" },
   external: { id: "export.workers.external", defaultMessage: "Run by an institution" },
@@ -65,14 +63,12 @@ const messages = defineMessages({
   revoked: { id: "export.workers.revoked", defaultMessage: "Revoked" },
   stale: {
     id: "export.workers.stale",
-    defaultMessage:
-      "This server's export worker has new keys or a new version: this registration no longer works. Register the worker again.",
+    defaultMessage: "Worker changed: register it again.",
   },
   registerAgain: { id: "export.workers.registerAgain", defaultMessage: "Register again" },
   mismatch: {
     id: "export.workers.mismatch",
-    defaultMessage:
-      "The descriptor the server shows is not the one an admin signed for this worker. It cannot be used.",
+    defaultMessage: "Descriptor not the one signed. Unusable.",
   },
   newToken: { id: "export.workers.newToken", defaultMessage: "New token" },
   revoke: { id: "export.workers.revoke", defaultMessage: "Revoke" },
@@ -81,59 +77,53 @@ const messages = defineMessages({
   done: { id: "export.workers.done", defaultMessage: "Done" },
   newTokenText: {
     id: "export.workers.newTokenText",
-    defaultMessage: "The current token stops working at once; the worker needs the new one.",
+    defaultMessage: "The current token stops working now.",
   },
   revokeText: {
     id: "export.workers.revokeText",
-    defaultMessage:
-      "The worker stops at once and its unfinished exports are cancelled. Revoking is final: register it again to use it again.",
+    defaultMessage: "Stops now and cancels unfinished exports. Final.",
   },
   removeText: {
     id: "export.workers.removeText",
-    defaultMessage:
-      "Signs its removal from the project's history, which also revokes it. Finished exports stay listed.",
+    defaultMessage: "Removes and revokes it. Finished exports stay.",
   },
-  loading: { id: "export.workers.loading", defaultMessage: "Loading the export workers…" },
+  loading: { id: "export.workers.loading", defaultMessage: "Loading…" },
   bundledTitle: {
     id: "export.register.bundledTitle",
-    defaultMessage: "Register this server's export worker",
+    defaultMessage: "Register server worker",
   },
   bundledDisclosure: {
     id: "export.register.bundledDisclosure",
     defaultMessage:
-      "This server's export worker is run by the operator of this server. It decrypts the exports you start with it: the operator of this server can see the exported data while it is packaged. Its archives are stored unencrypted on this server until they expire.",
+      "Run by the server operator, who can see exported data while packaging. Archives stay unencrypted on this server until they expire.",
   },
   bundledAlternative: {
     id: "export.register.bundledAlternative",
-    defaultMessage:
-      "To keep exports out of the operator's reach, register a worker your institution runs instead.",
+    defaultMessage: "To keep data from the operator, use your institution's worker.",
   },
   externalTitle: {
     id: "export.register.externalTitle",
-    defaultMessage: "Register an institution's export worker",
+    defaultMessage: "Register institution worker",
   },
   externalText: {
     id: "export.register.externalText",
-    defaultMessage:
-      "A worker your institution runs (`ygg-export-worker run`) with keys made on its own machine: this server never holds them.",
+    defaultMessage: "Run by your institution, with its own keys. This server never holds them.",
   },
-  chooseFile: { id: "export.register.chooseFile", defaultMessage: "Choose the descriptor file" },
+  chooseFile: { id: "export.register.chooseFile", defaultMessage: "Choose descriptor" },
   descriptor: { id: "export.register.descriptor", defaultMessage: "Descriptor (JSON)" },
   descriptorHelp: {
     id: "export.register.descriptorHelp",
-    defaultMessage:
-      "What `ygg-export-worker descriptor` prints. The registration commits to these exact bytes, and the worker refuses to run with a different file.",
+    defaultMessage: "Output of `ygg-export-worker descriptor`.",
   },
   keys: { id: "export.register.keys", defaultMessage: "Public keys" },
   keysHelp: {
     id: "export.register.keysHelp",
-    defaultMessage: "What `ygg-processor public-keys` prints on the worker's machine.",
+    defaultMessage: "Output of `ygg-processor public-keys`.",
   },
   signed: { id: "export.register.signed", defaultMessage: "What you sign" },
   signedText: {
     id: "export.register.signedText",
-    defaultMessage:
-      "A registration in the project's history: the worker may receive the keys of what an export grants it, never the project key.",
+    defaultMessage: "Gets only the keys an export grants, never the project key.",
   },
   recordEntry: { id: "export.register.recordEntry", defaultMessage: "Entry" },
   recordAccess: { id: "export.register.recordAccess", defaultMessage: "Access" },
@@ -148,18 +138,16 @@ const messages = defineMessages({
   notJson: { id: "export.register.notJson", defaultMessage: "Not JSON text." },
   notBundled: {
     id: "export.register.notBundled",
-    defaultMessage:
-      "This server announces a descriptor that is not one of the hosting server's export worker. Nothing was signed.",
+    defaultMessage: "Not this server's worker. Nothing signed.",
   },
   registered: {
     id: "export.register.registered",
-    defaultMessage: "Registered. Exports you start with this worker are packaged by this server.",
+    defaultMessage: "Registered.",
   },
   tokenTitle: { id: "export.token.title", defaultMessage: "Export worker settings" },
   tokenOnce: {
     id: "export.token.once",
-    defaultMessage:
-      "Shown once: the server keeps only the token's hash. Give these settings to the worker's operator through a channel you trust.",
+    defaultMessage: "Shown once. Give it to the worker's operator securely.",
   },
   settings: { id: "export.token.settings", defaultMessage: "Settings" },
   copy: { id: "export.token.copy", defaultMessage: "Copy the settings" },
@@ -168,7 +156,7 @@ const messages = defineMessages({
 
 const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
   id: "export.register.invalid",
-  defaultMessage: "Not an export-worker descriptor: {pointer} {detail}",
+  defaultMessage: "Invalid descriptor: {pointer} {detail}",
 });
 const describedMessage = defineMessage<{ name: string; version: string }>({
   id: "export.workers.described",
@@ -583,7 +571,7 @@ function ActionDialog({
  */
 const unverifiedWorker = defineMessage({
   id: "export.workers.unverifiedName",
-  defaultMessage: "Export worker (descriptor not verified)",
+  defaultMessage: "Export worker (unverified)",
 });
 
 /** A worker's name from its verified descriptor, never the server's copy alone. */
@@ -635,12 +623,12 @@ function DeploymentBadge({ project, worker }: { project: Project; worker: Export
 
 const notSeenSince = defineMessage<{ when: string }>({
   id: "export.workers.notSeenSince",
-  defaultMessage: "Not running: last seen {when}",
+  defaultMessage: "Last seen {when}",
 });
 
 const neverSeen = defineMessage({
   id: "export.workers.neverSeen",
-  defaultMessage: "Not running: never seen asking for work",
+  defaultMessage: "Never seen",
 });
 
 function WorkerCheck({ project, worker }: { project: Project; worker: ExportWorker }) {
@@ -661,7 +649,7 @@ function WorkerCheck({ project, worker }: { project: Project; worker: ExportWork
 function Row({ children }: { children: ReactNode }) {
   return (
     <li
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line px-3 py-2 text-sm"
       data-guide="export-worker-row"
     >
       {children}
@@ -669,7 +657,7 @@ function Row({ children }: { children: ReactNode }) {
   );
 }
 
-export function WorkersPanel({ project }: { project: Project }) {
+export function WorkersPanel({ project, className }: { project: Project; className?: string }) {
   const intl = useIntl();
   const workers = useQuery(exportWorkersQuery(project.id));
   const bundled = useQuery(bundledWorkerQuery);
@@ -684,9 +672,15 @@ export function WorkersPanel({ project }: { project: Project }) {
     (w) => w.status === "active" && w.deployment === "bundled" && !w.stale,
   );
   return (
-    <section className="flex flex-col gap-3" data-guide="export-workers">
+    <section
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col gap-2 rounded-panel border border-line bg-surface p-4",
+        className,
+      )}
+      data-guide="export-workers"
+    >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex-1 text-lg font-semibold">
+        <h2 className="me-auto text-sm font-semibold">
           <FormattedMessage {...messages.title} />
         </h2>
         {canManage && bundled.data && !hasBundled && (
@@ -700,14 +694,16 @@ export function WorkersPanel({ project }: { project: Project }) {
         )}
         {canManage && (
           <Button
+            variant="ghost"
             onPress={() => setRegistering("external")}
             data-guide="export-register-external-open"
           >
+            <Plus aria-hidden />
             <FormattedMessage {...messages.registerExternal} />
           </Button>
         )}
       </div>
-      <p className="text-sm text-fg-muted">
+      <p className="text-xs text-fg-muted">
         <FormattedMessage {...messages.intro} />
       </p>
       {workers.isError && (
@@ -720,7 +716,7 @@ export function WorkersPanel({ project }: { project: Project }) {
           <FormattedMessage {...messages.loading} />
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="-me-2 flex min-h-0 flex-col gap-2 overflow-y-auto pe-2">
           {list.length === 0 && (
             <li>
               <EmptyState
@@ -735,9 +731,8 @@ export function WorkersPanel({ project }: { project: Project }) {
             const active = worker.status === "active";
             return (
               <Row key={worker.id}>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5" title={worker.id}>
                   <WorkerName project={project} worker={worker} />
-                  <span className="font-mono text-xs text-fg-muted">{worker.id}</span>
                 </div>
                 <DeploymentBadge project={project} worker={worker} />
                 <Badge tone={active ? "ok" : "neutral"} data-guide="export-worker-status">

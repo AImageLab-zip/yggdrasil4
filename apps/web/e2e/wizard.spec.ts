@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { parse, stringify } from "yaml";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import { setUpKeys, signInWithOtp, uniqueEmail, unlockWithDeviceKey } from "./helpers.ts";
@@ -30,13 +31,29 @@ async function goToStep(page: Page, step: string, heading: string): Promise<void
   await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
 }
 
+/** Switches the manifest view to its exact JSON. */
+async function showJson(page: Page): Promise<void> {
+  await page
+    .locator('[data-guide="manifest-format"]')
+    .getByRole("radio", { name: "JSON", exact: true })
+    .click();
+}
+
+/** Downloads the draft from the header's export menu. */
+async function exportAs(page: Page, format: "YAML" | "JSON (exact)"): Promise<Buffer> {
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export template" }).click();
+  await page.getByRole("menuitem", { name: format }).click();
+  return readFileSync(await (await download).path());
+}
+
 const memberRow = (page: Page, email: string) =>
   page.getByRole("grid", { name: "Project members" }).getByRole("row").filter({ hasText: email });
 
 test("a shell becomes an active project with a signed first manifest", async ({ browser }) => {
   const project = await FreshProject.createShell("wizard");
   const page = await openWizard(browser, project);
-  await expect(page.locator('[data-guide="project-status"]')).toHaveText("Shell");
+  await expect(page.locator('[data-guide="project-status"]')).toHaveText("New");
 
   // Basics: a starter template, then the settings and a site.
   await page.getByRole("button", { name: "Start from a template" }).click();
@@ -57,7 +74,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expect(preview).toHaveText("First pseudonym at Bologna: STUDY-BOLOGNA-001");
   // The protocol is encrypted: it waits for the project key.
   await expect(page.locator('[data-guide="wizard-private"]')).toContainText(
-    "Available once the project key exists",
+    "Needs the project key",
   );
   await expectNoViolations(page);
 
@@ -76,10 +93,8 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
     "Declarations recorded by you",
   );
   await create.click();
-  await expect(page.locator('[data-guide="project-keyed"]')).toHaveText(
-    "The project key exists (epoch 1).",
-  );
-  await expect(page.locator('[data-guide="project-status"]')).toHaveText("Keyed");
+  await expect(page.locator('[data-guide="project-keyed"]')).toHaveText("The project key exists.");
+  await expect(page.locator('[data-guide="project-status"]')).toHaveText("Setting up");
 
   // Now the protocol can be written, encrypted under epoch 1.
   await goToStep(page, "basics", "Basics");
@@ -113,15 +128,13 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   ).toContainText("Awaiting key");
 
   await page.reload();
-  await expect(memberRow(page, email)).toContainText("Active");
+  await expect(memberRow(page, email)).toContainText("Has access");
   await expect(page.locator('[data-guide="wizard-active"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-status"]')).toHaveText("Active");
 
   // Review and publish: the draft's exact bytes become version 1.
   await goToStep(page, "review", "Review and publish");
-  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText(
-    "The draft passes the checks",
-  );
+  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText("No problems found");
   const forms = JSON.parse(templateText("forms-only")) as Record<string, unknown>;
   const expected = `${JSON.stringify(
     {
@@ -138,6 +151,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
     null,
     2,
   )}\n`;
+  await showJson(page);
   await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(expected);
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Publish version 1" }).click();
@@ -151,8 +165,8 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   // The declarations are in the audit chain.
   await page.getByRole("link", { name: "Open the project" }).click();
   await page.locator('[data-guide="project-key-changes"]').click();
-  const events = page.getByRole("grid", { name: "Audit events" });
-  await expect(events.getByRole("row").filter({ hasText: "project.declare" })).toContainText("You");
+  const events = page.getByRole("table", { name: "Access changes, newest first" });
+  await expect(events.getByRole("row").filter({ hasText: "You started the project" })).toContainText("You");
 });
 
 test("a project made open before its key is open for good, and says so", async ({ browser }) => {
@@ -163,18 +177,19 @@ test("a project made open before its key is open for good, and says so", async (
     await page.getByText(name).click();
   }
   await page.getByRole("button", { name: "Record declarations" }).click();
-  // Off by default; the label takes the click for the visually hidden input.
-  const open = /Not end-to-end encrypted: public data only/;
-  await expect(page.getByRole("checkbox", { name: open })).not.toBeChecked();
-  await page.getByText(open).click();
-  await expect(page.getByRole("checkbox", { name: open })).toBeChecked();
+  // End-to-end encrypted by default; the card takes the click for the visually hidden input.
+  const open = /Server encrypted/;
+  await expect(page.getByRole("radio", { name: /End-to-end encrypted/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: open })).not.toBeChecked();
+  await page.getByText(/Public data only: the server holds the key/).click();
+  await expect(page.getByRole("radio", { name: open })).toBeChecked();
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Create the project key" }).click();
   await expect(page.locator('[data-guide="project-keyed"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-open"]')).toContainText(
-    "not end-to-end encrypted",
+    "Not end-to-end encrypted",
   );
-  await expect(page.getByRole("checkbox", { name: open })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: open })).toHaveCount(0);
   await expect(page.locator('[data-guide="project-encryption"]')).toHaveText("Server encrypted");
   await expectNoViolations(page);
   // The choice is the signed log's: an escrow record before epoch 1, and the server's signing
@@ -193,7 +208,7 @@ test("a project made open before its key is open for good, and says so", async (
   // The server's escrow keeps the key, so its one admin is enough: active once keyed.
   expect(read.status).toBe("active");
   // An open project may become a demo project (spec §9), applied as it is ticked.
-  const demo = /Demo project: anyone with a demo account/;
+  const demo = /Demo: anyone with a demo account/;
   await expect(page.getByRole("checkbox", { name: demo })).not.toBeChecked();
   await page.getByText(demo).click();
   await expect(page.getByRole("checkbox", { name: demo })).toBeChecked();
@@ -233,7 +248,13 @@ test("the first version needs a site; ethics and tasks are warnings; upload expl
   await expect(page.getByRole("button", { name: "Publish version 1" })).toBeDisabled();
   await expectNoViolations(page);
   await page.locator('[data-guide="wizard-site-needed"]').getByRole("link").click();
-  await expect(page.locator('[data-guide="wizard-sites"]')).toContainText("need no new manifest");
+  // The section's longer explanation is behind its "?" button.
+  await page
+    .locator('[data-guide="wizard-sites"]')
+    .getByRole("button", { name: "About Sites" })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Sites" })).toContainText("need no new manifest");
+  await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "New site" }).fill("Modena");
   await page.getByRole("button", { name: "Add site" }).click();
   await expect(page.locator('[data-guide="wizard-site"]')).toHaveText("Modena");
@@ -257,9 +278,7 @@ test("the first version needs a site; ethics and tasks are warnings; upload expl
   await signInWithOtp(admin, active.admin.email);
   await unlockWithDeviceKey(admin, active.admin.device);
   await admin.goto(`/projects/${active.id}/upload`);
-  await expect(admin.locator('[data-guide="upload-no-sites"]')).toContainText(
-    "The project has no site yet",
-  );
+  await expect(admin.locator('[data-guide="upload-no-sites"]')).toContainText("No sites yet");
   await admin.getByRole("link", { name: "Add a site in Basics" }).click();
   await expect(admin.locator('[data-guide="wizard-sites"]')).toBeVisible();
 });
@@ -421,19 +440,30 @@ test("an imported manifest validates and exports byte for byte", async ({ browse
   });
   await expect(page.getByText("Manifest imported into the draft")).toBeVisible();
 
-  const exported = async () => {
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export template" }).click();
-    return readFileSync(await (await download).path());
-  };
+  const exported = () => exportAs(page, "JSON (exact)");
   expect((await exported()).equals(Buffer.from(text))).toBe(true);
 
   // The draft is resumable: after a reload it is still there, unchanged.
   await page.reload();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
   await goToStep(page, "review", "Review and publish");
+  await showJson(page);
   await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
   expect((await exported()).equals(Buffer.from(text))).toBe(true);
+
+  // YAML imports as well, and exports as YAML holding the same manifest.
+  const forms = JSON.parse(templateText("forms-only")) as unknown;
+  await fileInput.setInputFiles({
+    name: "forms.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from(stringify(forms)),
+  });
+  await expect
+    .poll(async () =>
+      JSON.parse((await page.locator('[data-guide="manifest-json"]').textContent()) ?? "null"),
+    )
+    .toEqual(forms);
+  expect(parse((await exportAs(page, "YAML")).toString("utf8"))).toEqual(forms);
 });
 
 test("a shell shows its setup and members only; other pages say to finish setup first", async ({

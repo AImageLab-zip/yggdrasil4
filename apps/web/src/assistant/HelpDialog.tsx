@@ -35,8 +35,7 @@ const messages = defineMessages({
   title: { id: "assistant.help.title", defaultMessage: "Ask about Yggdrasil" },
   intro: {
     id: "assistant.help.intro",
-    defaultMessage:
-      "Ask how to do something in the app. The assistant answers from the documentation; it cannot see your projects.",
+    defaultMessage: "Ask how to use the app. It can't see your projects.",
   },
   question: { id: "assistant.help.question", defaultMessage: "Question" },
   ask: { id: "assistant.help.ask", defaultMessage: "Ask" },
@@ -46,7 +45,7 @@ const messages = defineMessages({
   you: { id: "assistant.help.you", defaultMessage: "You" },
   answer: { id: "assistant.help.answer", defaultMessage: "Assistant" },
   pages: { id: "assistant.help.pages", defaultMessage: "Pages it read" },
-  reading: { id: "assistant.help.reading", defaultMessage: "Reading the documentation" },
+  reading: { id: "assistant.help.reading", defaultMessage: "Reading docs" },
 });
 
 interface Exchange {

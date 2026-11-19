@@ -15,19 +15,19 @@ import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
 
 const messages = defineMessages({
   button: { id: "admin.terms.button", defaultMessage: "Announce a terms change" },
-  title: { id: "admin.terms.title", defaultMessage: "Announce a change to the terms of use" },
+  title: { id: "admin.terms.title", defaultMessage: "Announce terms change" },
   text: {
     id: "admin.terms.text",
     defaultMessage:
-      "Emails the admins of every project the day the new terms apply and what changes, as the terms promise: at least 30 days ahead. Publish the new terms on the site first; the email links them.",
+      "Emails all project admins the new terms and date, at least 30 days ahead. Publish the terms first.",
   },
   date: { id: "admin.terms.date", defaultMessage: "The new terms apply on" },
   summary: { id: "admin.terms.summary", defaultMessage: "What changes" },
   law: {
     id: "admin.terms.law",
-    defaultMessage: "The law requires this change sooner than 30 days",
+    defaultMessage: "Required by law sooner than 30 days",
   },
-  send: { id: "admin.terms.send", defaultMessage: "Email every project's admins" },
+  send: { id: "admin.terms.send", defaultMessage: "Email all admins" },
 });
 
 const sent = defineMessage<{ count: number }>({

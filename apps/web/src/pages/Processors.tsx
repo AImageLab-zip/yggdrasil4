@@ -33,7 +33,7 @@ const messages = defineMessages({
   connections: { id: "processorsPage.connections", defaultMessage: "Connections" },
   notFound: {
     id: "processorsPage.notFound",
-    defaultMessage: "No such project, or you are not an active member of it.",
+    defaultMessage: "Project not found or no access.",
   },
 });
 

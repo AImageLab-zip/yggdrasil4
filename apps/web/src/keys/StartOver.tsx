@@ -14,15 +14,14 @@ const messages = defineMessages({
   title: { id: "startOver.title", defaultMessage: "Lost your keys?" },
   text: {
     id: "startOver.text",
-    defaultMessage:
-      "If no device of yours unlocks them and you have no passkey, start over with new keys.",
+    defaultMessage: "No device or passkey left? Start over with new keys.",
   },
   button: { id: "startOver.button", defaultMessage: "I lost my keys: start over" },
   confirmTitle: { id: "startOver.confirmTitle", defaultMessage: "Start over with new keys?" },
   confirmText: {
     id: "startOver.confirmText",
     defaultMessage:
-      "Your old keys stop working on every device. Your projects show “Awaiting key” until an admin of each compares a safety code with you and shares its key again. Your other sessions and your email address are told.",
+      "Old keys stop working everywhere. Projects show “Awaiting key” until an admin re-shares it.",
   },
   confirm: { id: "startOver.confirm", defaultMessage: "Start over" },
   cancel: { id: "startOver.cancel", defaultMessage: "Cancel" },

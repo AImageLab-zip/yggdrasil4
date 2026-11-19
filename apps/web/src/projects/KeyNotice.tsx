@@ -19,83 +19,74 @@ import { adminsQuery, resetTrust } from "./trust.ts";
 const messages = defineMessages({
   awaitingWrap: {
     id: "project.awaitingWrap",
-    defaultMessage:
-      "Your key for this project has not been shared yet. Only a project admin's app can share it: it does as soon as an admin opens Yggdrasil, and the admins have been emailed that you are waiting.",
+    defaultMessage: "Waiting for an admin to share your key. Admins were emailed.",
   },
   alertAdvice: {
     id: "project.alertAdvice",
-    defaultMessage:
-      "Key operations for this project are blocked in this browser. Tell a project admin, and compare safety codes with them before trusting the project again.",
+    defaultMessage: "Key operations are blocked here. Tell an admin and compare safety codes.",
   },
-  reset: { id: "project.reset.open", defaultMessage: "Reset trust for this project" },
-  resetTitle: { id: "project.reset.title", defaultMessage: "Reset trust for this project" },
+  reset: { id: "project.reset.open", defaultMessage: "Reset trust" },
+  resetTitle: { id: "project.reset.title", defaultMessage: "Reset trust" },
   resetText: {
     id: "project.reset.text",
-    defaultMessage:
-      "This browser stopped trusting the project's signed history because of the change above. Resetting reads the whole history again from its first record. A history that still holds everything this browser verified clears the block; one with another first record is pinned anew, as on a first visit. Do it only after checking with an admin you know.",
+    defaultMessage: "Re-verifies the whole history. Only after checking with an admin you know.",
   },
   resetHow: {
     id: "project.reset.how",
     defaultMessage:
-      "Call or meet the admin; do not rely on a message sent through this site. Ask them to open the project's Members page, choose Safety code in your row's actions and read you the code. Type it below: the reset goes ahead only if it matches the code of your keys, that admin's keys and the project's first record. The code does not cover the records after it, so a history that ends early or departs from what this browser verified stays blocked, whatever the code.",
+      "Call or meet the admin; ask them to read your Safety code from People. Never trust a code sent through this site.",
   },
   admin: { id: "project.reset.admin", defaultMessage: "Admin" },
   noAdmins: {
     id: "project.reset.noAdmins",
-    defaultMessage: "The server lists no admin with keys for this project.",
+    defaultMessage: "No admin with keys listed.",
   },
-  code: { id: "project.reset.code", defaultMessage: "Safety code the admin reads you" },
+  code: { id: "project.reset.code", defaultMessage: "Safety code (read by admin)" },
   codeDescription: {
     id: "project.reset.codeDescription",
-    defaultMessage: "30 digits in six groups; spaces do not matter.",
+    defaultMessage: "30 digits; spaces ignored",
   },
   cancel: { id: "project.reset.cancel", defaultMessage: "Cancel" },
   confirm: { id: "project.reset.confirm", defaultMessage: "Reset trust" },
   mismatch: {
     id: "project.reset.mismatch",
-    defaultMessage:
-      "The codes differ, so nothing was reset and the project stays blocked. Check the digits with the admin; if they still differ, the server may be showing one of you keys that are not the other's.",
+    defaultMessage: "Codes differ: nothing reset. Recheck with the admin.",
   },
   rollback: {
     id: "project.reset.rollback",
     defaultMessage:
-      "The server's history starts with this project's first record but lacks the last record this browser verified, or has another one in its place. No safety code clears that, so nothing was reset. Tell the admin: the block clears once the server serves the whole history again.",
+      "The server's history lacks records this browser verified. Not fixable by code; tell the admin.",
   },
   refused: {
     id: "project.reset.refused",
-    defaultMessage:
-      "The project's signed history does not check from its first record, or does not name this admin: nothing was reset.",
+    defaultMessage: "History doesn't verify for this admin: nothing reset.",
   },
   done: {
     id: "project.reset.done",
-    defaultMessage: "Trust reset; the signed history is pinned again",
+    defaultMessage: "Trust reset",
   },
 });
 
 export const alertMessages = defineMessages({
   "root-changed": {
     id: "project.alert.rootChanged",
-    defaultMessage:
-      "The server now shows this project with a different origin than the one this browser pinned.",
+    defaultMessage: "The project's origin changed.",
   },
   fork: {
     id: "project.alert.fork",
-    defaultMessage: "The server rewrote part of this project's signed history.",
+    defaultMessage: "The server rewrote the project's history.",
   },
   rollback: {
     id: "project.alert.rollback",
-    defaultMessage:
-      "The server's copy of this project's signed history ends before what this browser verified.",
+    defaultMessage: "The server's history is shorter than verified.",
   },
   invalid: {
     id: "project.alert.invalid",
-    defaultMessage:
-      "New records in this project's signed history have bad signatures or break its rules.",
+    defaultMessage: "New history records are invalid.",
   },
   unreadable: {
     id: "project.alert.unreadable",
-    defaultMessage:
-      "This browser's record of what it verified for this project cannot be read: it is damaged or was replaced.",
+    defaultMessage: "Local verification record is damaged.",
   },
 }) satisfies Record<LogAlert, MessageDescriptor>;
 

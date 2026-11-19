@@ -177,7 +177,7 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     const inspector = page.locator('[data-guide="pipeline-inspector"]');
     await expect(inspector.locator("h3")).toHaveText("Segmentation burden");
     await expect(inspector.locator('[data-guide="pipeline-inspector-trigger"]')).toContainText(
-      "Starts by itself on each item once it has submitted annotations of Teeth.",
+      "Starts once an item has submitted annotations of Teeth.",
     );
     await expect(inspector.locator('[data-guide="pipeline-inspector-bindings"]')).toContainText(
       "Teeth, submitted",
@@ -201,7 +201,7 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
       "Burden (Segmentation burden)",
     ]);
     await expect(row.locator('[data-guide="processor-waits"]')).toHaveText(
-      "Starts by itself on each target once it has submitted annotations of Teeth.",
+      "Starts once a target has submitted annotations of Teeth.",
     );
     await page.screenshot({ path: testInfo.outputPath("processors-page.png"), fullPage: true });
     await expectNoViolations(page);
@@ -212,8 +212,8 @@ test("stacked processors: a confirmed segmentation starts the classifier that re
     await unlockHere(page);
     await uploadPhantom(page, project, testInfo, "STK-001");
     await expect(page.locator('[data-guide="upload-jobs"] li')).toHaveText([
-      "Threshold segmentation: 1 job started on the new data.",
-      "Segmentation burden: waiting for submitted annotations of Teeth. It starts by itself once they are there.",
+      "Threshold segmentation: 1 job started.",
+      "Segmentation burden: waiting for submitted annotations of Teeth.",
     ]);
     await page.screenshot({ path: testInfo.outputPath("upload-waiting.png"), fullPage: true });
     expect(await jobsOf(classifier.id)).toEqual([]);

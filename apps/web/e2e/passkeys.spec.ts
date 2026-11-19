@@ -53,7 +53,7 @@ test("delete a passkey", async ({ page }) => {
   // Review finding G2-L5: an email-code session cannot delete passkeys.
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
   await expect(
-    page.getByText("A session from an email code cannot delete passkeys.", { exact: false }),
+    page.getByText("Sign in with an unlocking passkey to delete passkeys.", { exact: false }),
   ).toBeVisible();
 
   await accountMenu(page, email, "Sign out");
@@ -76,17 +76,17 @@ test("a superadmin must register a passkey before anything else", async ({ page 
   const email = createUser(uniqueEmail("root"), { superadmin: true });
   await signInWithOtp(page, email);
 
-  await expect(page).toHaveURL("/passkeys");
-  await expect(page.getByRole("heading", { name: "Register a passkey to continue" })).toBeVisible();
+  await expect(page).toHaveURL("/account/passkeys");
+  await expect(page.getByRole("heading", { name: "Register a passkey" })).toBeVisible();
   await page.goto("/devices");
-  await expect(page).toHaveURL("/passkeys");
+  await expect(page).toHaveURL("/account/passkeys");
 
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
 
   // A superadmin's start page is the console.
-  await expect(page).toHaveURL("/admin/projects");
+  await expect(page).toHaveURL("/admin");
   // Then the welcome form, as for every account (spec §9).
   await completeWelcome(page);
   await page.goto("/devices");
@@ -107,7 +107,7 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
   await expect(page.locator('[data-guide="passkeys-locked"]')).toHaveCount(0);
   await page.getByLabel("Name (optional)").fill("Laptop");
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.getByText("Passkey added. It signs in and unlocks your keys.")).toBeVisible();
+  await expect(page.getByText("Passkey added. It signs in and unlocks.")).toBeVisible();
   await accountMenu(page, email, "Security");
   await expect(passkeySlots(page)).toHaveCount(1);
   await expect(passkeySlots(page)).toContainText("Passkey · Laptop");
@@ -133,11 +133,7 @@ test("a passkey without PRF added on the Passkeys page says it does not unlock",
 
   await accountMenu(page, email, "Passkeys");
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(
-    page.getByText(
-      "Passkey added. It signs in, but it does not unlock your keys: the authenticator has no PRF support.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("Passkey added for sign-in only (no PRF support).")).toBeVisible();
   await expect(page.locator('[data-guide="passkey"]')).not.toContainText("Unlocks keys");
   await accountMenu(page, email, "Security");
   await expect(page.locator('[data-guide="key-slot"]').first()).toBeVisible();
@@ -156,9 +152,9 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   await accountMenu(page, email, "Lock");
   await accountMenu(page, email, "Passkeys");
   const notice = page.locator('[data-guide="passkeys-locked"]');
-  await expect(notice).toContainText("does not unlock your keys");
+  await expect(notice).toContainText("will only sign in");
   await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.getByText("they were locked", { exact: false })).toBeVisible();
+  await expect(page.getByText("keys were locked", { exact: false })).toBeVisible();
   await notice.getByRole("link", { name: "Unlock your keys" }).click();
   await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
 
@@ -168,7 +164,7 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   const passkey = page.locator('[data-guide="passkey"]');
   await expect(passkey).toContainText("Supports unlocking");
   await passkey.getByRole("button", { name: "Unlock keys with it" }).click();
-  await expect(page.getByText("This passkey now unlocks your keys.")).toBeVisible();
+  await expect(page.getByText("This passkey now unlocks.")).toBeVisible();
   await expect(passkey).toContainText("Unlocks keys");
   await accountMenu(page, email, "Security");
   await expect(passkeySlots(page)).toHaveCount(1);
