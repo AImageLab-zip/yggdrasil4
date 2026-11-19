@@ -83,3 +83,43 @@ export function filterProjects<T extends Pick<Project, "title" | "slug" | "summa
 function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 }
+
+/** A column the projects table sorts by, and the direction. */
+export interface ProjectSort {
+  readonly column: "title" | "status" | "role";
+  readonly direction: "ascending" | "descending";
+}
+
+/** Statuses in the order of a project's life. */
+const STATUS_ORDER: readonly Project["status"][] = [
+  "shell",
+  "keyed",
+  "active",
+  "read-only",
+  "archived",
+  "suspended",
+];
+
+/** The projects sorted by `sort`, ties by title; a new array. */
+export function sortProjects<T extends Pick<Project, "title" | "status" | "membership">>(
+  projects: readonly T[],
+  sort: ProjectSort,
+  locale: string,
+): T[] {
+  const collator = new Intl.Collator(locale, { sensitivity: "base", numeric: true });
+  const key = (project: T): string | number => {
+    if (sort.column === "status") return STATUS_ORDER.indexOf(project.status);
+    if (sort.column === "role") return project.membership?.role ?? "";
+    return project.title;
+  };
+  const sign = sort.direction === "ascending" ? 1 : -1;
+  return [...projects].sort((a, b) => {
+    const left = key(a);
+    const right = key(b);
+    const order =
+      typeof left === "number" && typeof right === "number"
+        ? left - right
+        : collator.compare(String(left), String(right));
+    return sign * order || collator.compare(a.title, b.title);
+  });
+}

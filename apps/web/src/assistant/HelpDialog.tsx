@@ -93,6 +93,18 @@ function useQuestionAutosave(userId: string, question: string, ready: boolean) {
 }
 
 /**
+ * The instance's assistant model, when the account may ask it (standard accounts of an instance
+ * with an assistant); null otherwise.
+ */
+export function useHelpAssistant(
+  me: { id: string; tier: string } | null | undefined,
+): { model: string } | null {
+  const assistant = useQuery(assistantQuery);
+  if (!me || me.tier === "demo" || !assistant.data?.enabled) return null;
+  return { model: assistant.data.model ?? "" };
+}
+
+/**
  * The header button, for standard accounts of an instance with an assistant. `compact` (the
  * workspace's top bar, which has no pixel to spare) names it for assistive technology only.
  */
@@ -128,7 +140,8 @@ export function HelpButton({
   );
 }
 
-function HelpDialog({
+/** The question dialog; the Help menu opens it. */
+export function HelpDialog({
   userId,
   model,
   onClose,

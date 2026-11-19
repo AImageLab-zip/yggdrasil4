@@ -3,7 +3,8 @@
  * stands, saved on the server, being saved, kept on this device while offline, or a problem.
  * Pressing it opens the details: the drafts not on the server, each with why and what to do.
  */
-import { IconButton, Popover, PopoverTrigger } from "@yggdrasil/ui";
+import { cn, Popover, PopoverTrigger } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
 import { CloudAlert, CloudCheck, CloudOff, CloudUpload, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -41,8 +42,22 @@ const icons: Record<SyncKind, LucideIcon> = {
   problem: CloudAlert,
 };
 
+const shortMessages = defineMessages({
+  synced: { id: "syncState.short.synced", defaultMessage: "All changes saved" },
+  syncing: { id: "syncState.short.syncing", defaultMessage: "Saving…" },
+  offline: { id: "syncState.short.offline", defaultMessage: "Offline, kept on this device" },
+  problem: { id: "syncState.short.problem", defaultMessage: "Some changes not saved" },
+});
+
+const dots: Record<SyncKind, string> = {
+  synced: "bg-ash-600",
+  syncing: "bg-fg-muted motion-safe:animate-pulse",
+  offline: "bg-warn",
+  problem: "bg-error",
+};
+
 const tones: Record<SyncKind, string> = {
-  synced: "text-fg-muted",
+  synced: "text-ash-600",
   syncing: "text-fg-muted motion-safe:animate-pulse",
   offline: "text-warn-fg",
   problem: "text-error-fg",
@@ -92,8 +107,8 @@ export interface SyncIndicatorProps {
   unsaved: UnsavedBoard;
 }
 
-export function SyncIndicator({ session, masks, sync, unsaved }: SyncIndicatorProps) {
-  const intl = useIntl();
+/** Where the reader's work stands, kept current. */
+function useSyncSummary({ session, masks, sync, unsaved }: SyncIndicatorProps) {
   const [subscribeSlots, slotsSnapshot] = useMemo(
     () => [session.subscribe.bind(session), session.getSnapshot.bind(session)] as const,
     [session],
@@ -114,12 +129,36 @@ export function SyncIndicator({ session, masks, sync, unsaved }: SyncIndicatorPr
       }),
     [slots, maskVersion, masks, entries, online, syncState.running],
   );
+  return { summary, entries };
+}
+
+/** The same, as one line at the foot of the task panel: a dot and a word. */
+export function SyncLine(props: SyncIndicatorProps) {
+  const intl = useIntl();
+  const { summary } = useSyncSummary(props);
+  const { kind } = summary;
+  return (
+    <span
+      className="flex min-w-0 items-center gap-2"
+      title={intl.formatMessage(messages[kind])}
+      data-guide="sync-line"
+      data-state={kind}
+    >
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dots[kind])} />
+      <span className="truncate">{intl.formatMessage(shortMessages[kind])}</span>
+    </span>
+  );
+}
+
+export function SyncIndicator(props: SyncIndicatorProps) {
+  const intl = useIntl();
+  const { summary, entries } = useSyncSummary(props);
   const { kind } = summary;
   const label = intl.formatMessage(messages[kind]);
   return (
     <>
       <PopoverTrigger>
-        <IconButton
+        <ToolAction
           icon={icons[kind]}
           label={label}
           className={tones[kind]}

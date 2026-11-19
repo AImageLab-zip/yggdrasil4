@@ -6,12 +6,12 @@ import type { ShapeLabel, TextLookup } from "@yggdrasil/plugin-api";
 import {
   Button,
   ColorPicker,
-  IconButton,
   Popover,
   PopoverTrigger,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
 import { Palette } from "lucide-react";
 import { useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -102,9 +102,10 @@ export function LabelColoursButton(props: ColoursProps) {
   if (!first) return null;
   return (
     <PopoverTrigger>
-      <IconButton
+      <ToolAction
         icon={Palette}
         label={intl.formatMessage(messages.colours)}
+        className="size-6.5 [&_svg]:size-3.5"
         data-guide="label-colours"
       />
       <Popover title={intl.formatMessage(messages.colours)} placement="bottom end">

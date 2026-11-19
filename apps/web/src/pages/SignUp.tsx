@@ -6,7 +6,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Button, Lockup, TextField } from "@yggdrasil/ui";
+import { Button, TextField } from "@yggdrasil/ui";
 import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -15,13 +15,10 @@ import { instanceQuery } from "../api/instance.ts";
 import { solveProof } from "../auth/proofOfWork.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
-import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
+import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { currentLocale } from "../i18n/index.ts";
-import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
-import { AboutButton } from "../shell/AboutDialog.tsx";
-import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
-import { LegalLinks } from "../shell/LegalLinks.tsx";
+import { PublicFrame } from "../shell/PublicFrame.tsx";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -138,116 +135,95 @@ export function SignUpPage() {
     (requestCode.error instanceof ApiError && requestCode.error.slug === "sign-up-closed");
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-fg">
-      <main className="flex flex-1 items-start justify-center px-4 pt-[12vh]">
-        <div className="flex w-full max-w-sm flex-col gap-6">
-          <div className="flex flex-col gap-1">
-            <Lockup size="lg" />
-            <InstitutionName />
-          </div>
-          <section className="flex flex-col gap-4 rounded-panel border border-line bg-surface p-6">
-            <h1 className="text-xl font-semibold">
-              <FormattedMessage {...messages.title} />
-            </h1>
-            {closed ? (
-              <p className="text-sm text-fg-muted" data-guide="sign-up-closed">
-                <FormattedMessage {...messages.closed} />
-              </p>
-            ) : step === "email" ? (
-              <Form onSubmit={onEmail} className="flex flex-col gap-3">
-                <p className="text-sm text-fg-muted">
-                  <FormattedMessage {...messages.intro} />
-                </p>
-                <TextField
-                  label={intl.formatMessage(messages.emailLabel)}
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  isRequired
-                  autoFocus
-                  value={email}
-                  onChange={setEmail}
-                  isInvalid={requestCode.isError}
-                  errorMessage={
-                    requestCode.isError ? errorMessage(intl, requestCode.error) : undefined
-                  }
-                  data-guide="sign-up-email"
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isPending={requestCode.isPending}
-                  isDisabled={!instance.isSuccess}
-                >
-                  <FormattedMessage {...messages.sendCode} />
-                </Button>
-                <p role="status" className="text-xs text-fg-muted empty:hidden">
-                  {requestCode.isPending ? intl.formatMessage(messages.checking) : null}
-                </p>
-              </Form>
-            ) : (
-              <Form onSubmit={onCode} className="flex flex-col gap-3">
-                <p className="text-sm text-fg-muted">
-                  <FormattedMessage {...codeSentMessage} values={{ email }} />
-                </p>
-                <TextField
-                  label={intl.formatMessage(messages.codeLabel)}
-                  name="code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  mono
-                  value={code}
-                  onChange={onCodeChange}
-                  isInvalid={verifyCode.isError}
-                  errorMessage={
-                    verifyCode.isError ? errorMessage(intl, verifyCode.error) : undefined
-                  }
-                  data-guide="sign-up-code"
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isDisabled={code.length !== CODE_LENGTH}
-                  isPending={verifyCode.isPending || verifyCode.isSuccess}
-                >
-                  <FormattedMessage {...messages.submitCode} />
-                </Button>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <Button variant="ghost" onPress={resend} isPending={requestCode.isPending}>
-                    <FormattedMessage {...messages.resend} />
-                  </Button>
-                  <Button variant="ghost" onPress={() => setStep("email")}>
-                    <FormattedMessage {...messages.otherEmail} />
-                  </Button>
-                </div>
-                <p role="alert" className="text-xs text-error-fg empty:hidden">
-                  {requestCode.isError ? errorMessage(intl, requestCode.error) : null}
-                </p>
-              </Form>
-            )}
-          </section>
-          <p className="text-center text-sm text-fg-muted">
-            <FormattedMessage {...messages.haveAccount} />{" "}
-            <Link
-              to="/sign-in"
-              className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
-              data-guide="sign-up-sign-in"
-            >
-              <FormattedMessage {...messages.signIn} />
-            </Link>
+    <PublicFrame guide="sign-up-language">
+      <section className="flex flex-col gap-4">
+        <h1 className="text-2xl font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h1>
+        {closed ? (
+          <p className="text-sm text-fg-muted" data-guide="sign-up-closed">
+            <FormattedMessage {...messages.closed} />
           </p>
-        </div>
-      </main>
-      <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2">
-        <LegalLinks />
-        <DevelopedBy />
-        <div className="flex gap-2">
-          <LanguageButton guide="sign-up-language" />
-          <GuideButton />
-          <AboutButton />
-        </div>
-      </footer>
-    </div>
+        ) : step === "email" ? (
+          <Form onSubmit={onEmail} className="flex flex-col gap-3">
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.intro} />
+            </p>
+            <TextField
+              label={intl.formatMessage(messages.emailLabel)}
+              type="email"
+              name="email"
+              autoComplete="email"
+              isRequired
+              autoFocus
+              value={email}
+              onChange={setEmail}
+              isInvalid={requestCode.isError}
+              errorMessage={requestCode.isError ? errorMessage(intl, requestCode.error) : undefined}
+              data-guide="sign-up-email"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              isPending={requestCode.isPending}
+              isDisabled={!instance.isSuccess}
+            >
+              <FormattedMessage {...messages.sendCode} />
+            </Button>
+            <p role="status" className="text-xs text-fg-muted empty:hidden">
+              {requestCode.isPending ? intl.formatMessage(messages.checking) : null}
+            </p>
+          </Form>
+        ) : (
+          <Form onSubmit={onCode} className="flex flex-col gap-3">
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...codeSentMessage} values={{ email }} />
+            </p>
+            <TextField
+              label={intl.formatMessage(messages.codeLabel)}
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              mono
+              value={code}
+              onChange={onCodeChange}
+              isInvalid={verifyCode.isError}
+              errorMessage={verifyCode.isError ? errorMessage(intl, verifyCode.error) : undefined}
+              data-guide="sign-up-code"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              isDisabled={code.length !== CODE_LENGTH}
+              isPending={verifyCode.isPending || verifyCode.isSuccess}
+            >
+              <FormattedMessage {...messages.submitCode} />
+            </Button>
+            <div className="flex flex-wrap justify-between gap-2">
+              <Button variant="ghost" onPress={resend} isPending={requestCode.isPending}>
+                <FormattedMessage {...messages.resend} />
+              </Button>
+              <Button variant="ghost" onPress={() => setStep("email")}>
+                <FormattedMessage {...messages.otherEmail} />
+              </Button>
+            </div>
+            <p role="alert" className="text-xs text-error-fg empty:hidden">
+              {requestCode.isError ? errorMessage(intl, requestCode.error) : null}
+            </p>
+          </Form>
+        )}
+      </section>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.haveAccount} />{" "}
+        <Link
+          to="/sign-in"
+          className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+          data-guide="sign-up-sign-in"
+        >
+          <FormattedMessage {...messages.signIn} />
+        </Link>
+      </p>
+    </PublicFrame>
   );
 }

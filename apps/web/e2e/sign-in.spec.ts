@@ -15,8 +15,12 @@ test("email code sign-in and sign-out", async ({ page }) => {
   await signInWithOtp(page, email);
   await setUpKeys(page);
   await expect(page).toHaveURL("/");
-  // The signed-in app's footer links the terms of use and the privacy notice.
-  await expectLegalLinks(page.locator("footer"));
+  // The signed-in app's About dialog (in the Help menu) links the terms of use and the privacy
+  // notice.
+  await page.getByRole("button", { name: "Help" }).click();
+  await page.getByRole("menuitem", { name: "About Yggdrasil" }).click();
+  await expectLegalLinks(page.getByRole("dialog", { name: "About Yggdrasil" }));
+  await page.getByRole("button", { name: "Close" }).click();
 
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

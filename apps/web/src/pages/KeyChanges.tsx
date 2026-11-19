@@ -7,8 +7,7 @@
  * the project, in the server's hash chain.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { getRouteApi } from "@tanstack/react-router";
 import { defineMessages, FormattedMessage } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -22,7 +21,6 @@ import { adminsQuery } from "../projects/trust.ts";
 const route = getRouteApi("/app/keys/projects/$projectId/key-changes");
 
 const messages = defineMessages({
-  back: { id: "keyChanges.back", defaultMessage: "Back to the project" },
   title: { id: "keyChanges.title", defaultMessage: "Key changes" },
   intro: {
     id: "keyChanges.intro",
@@ -51,14 +49,6 @@ export function KeyChangesPage() {
   if (me.data) names.set(me.data.id, me.data.email);
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <div className="flex flex-col gap-1" data-guide="key-changes-page">
         <h1 className="text-2xl font-semibold">
           <FormattedMessage {...messages.title} />

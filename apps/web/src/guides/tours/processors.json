@@ -2,6 +2,46 @@
   "id": "processors",
   "steps": [
     {
+      "anchor": "processors-views",
+      "body": [
+        {
+          "message": "guide.processors.views"
+        }
+      ]
+    },
+    {
+      "anchor": "pipeline-canvas",
+      "body": [
+        {
+          "message": "guide.processors.pipeline"
+        }
+      ]
+    },
+    {
+      "anchor": "pipeline-inspector",
+      "body": [
+        {
+          "message": "guide.processors.inspector"
+        }
+      ]
+    },
+    {
+      "anchor": "pipeline-live",
+      "body": [
+        {
+          "message": "guide.processors.live"
+        }
+      ]
+    },
+    {
+      "anchor": "pipeline-empty",
+      "body": [
+        {
+          "message": "guide.processors.pipelineEmpty"
+        }
+      ]
+    },
+    {
       "anchor": "processors-panel",
       "body": [
         {

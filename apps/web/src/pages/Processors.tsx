@@ -1,18 +1,23 @@
 /**
- * A project's processors and jobs (spec §10): registrations and their tokens for admins, and the
- * jobs with their decrypted logs for every member.
+ * A project's processors and jobs (spec §10), in three views kept in the URL (`view`): the
+ * pipeline (what starts each processor, what it writes, what reads that; the default), the jobs
+ * with their decrypted logs for every member, and the connections: registrations, tokens,
+ * revoking and removing for admins, and the installation's catalog.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
-import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { getRouteApi } from "@tanstack/react-router";
+import { Badge, Tab, TabList, TabPanel, Tabs } from "@yggdrasil/ui";
+import { ListChecks, Plug, Workflow } from "lucide-react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { JobsPanel } from "../processors/JobsPanel.tsx";
+import { PipelineView, useJobCounts } from "../processors/PipelineView.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
+import { PROCESSOR_VIEWS, type ProcessorView } from "../processors/search.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
@@ -21,19 +26,50 @@ import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 const route = getRouteApi("/app/keys/projects/$projectId/processors");
 
 const messages = defineMessages({
-  back: { id: "processorsPage.back", defaultMessage: "Back to the project" },
   loading: { id: "processorsPage.loading", defaultMessage: "Loading the project…" },
+  views: { id: "processorsPage.views", defaultMessage: "Processor views" },
+  pipeline: { id: "processorsPage.pipeline", defaultMessage: "Pipeline" },
+  jobs: { id: "processorsPage.jobs", defaultMessage: "Jobs" },
+  connections: { id: "processorsPage.connections", defaultMessage: "Connections" },
   notFound: {
     id: "processorsPage.notFound",
     defaultMessage: "No such project, or you are not an active member of it.",
   },
 });
 
+const failedMessage = defineMessage<{ count: number }>({
+  id: "processorsPage.failed",
+  defaultMessage: "{count} failed in 7 days",
+});
+
+/** The jobs tab's mark: the last week's failures, when there are any. */
+function FailedBadge({ projectId }: { projectId: string }) {
+  const { counts } = useJobCounts(projectId);
+  const failed = [...counts.values()].reduce((sum, c) => sum + c.failed, 0);
+  if (failed === 0) return null;
+  return (
+    <Badge tone="error" data-guide="processors-jobs-failed">
+      <FormattedMessage {...failedMessage} values={{ count: failed }} />
+    </Badge>
+  );
+}
+
 function Page({ projectId }: { projectId: string }) {
   const project = useQuery(projectQuery(projectId));
   const me = useQuery(meQuery);
   const intl = useIntl();
   const manifest = usePublishedManifest(project.data);
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const view: ProcessorView = search.view ?? "pipeline";
+  const show = (next: ProcessorView, filters: { processor?: string; status?: string } = {}) =>
+    void navigate({
+      search: (previous) => ({
+        ...previous,
+        ...filters,
+        view: next === "pipeline" ? undefined : next,
+      }),
+    });
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
       <div className="mx-auto flex max-w-4xl flex-col gap-2">
@@ -64,8 +100,45 @@ function Page({ projectId }: { projectId: string }) {
         <h1 className="text-2xl font-semibold">{project.data.title}</h1>
         <ProjectBadges project={project.data} />
       </header>
-      <ProcessorsPanel project={project.data} manifest={manifest} />
-      <JobsPanel project={project.data} userId={me.data.id} />
+      <Tabs
+        selectedKey={view}
+        onSelectionChange={(key) => {
+          const next = PROCESSOR_VIEWS.find((v) => v === key);
+          if (next) show(next);
+        }}
+      >
+        <TabList aria-label={intl.formatMessage(messages.views)} data-guide="processors-views">
+          <Tab id="pipeline" data-guide="processors-view-pipeline">
+            <Workflow aria-hidden />
+            <FormattedMessage {...messages.pipeline} />
+          </Tab>
+          <Tab id="jobs" data-guide="processors-view-jobs">
+            <ListChecks aria-hidden />
+            <FormattedMessage {...messages.jobs} />
+            <FailedBadge projectId={projectId} />
+          </Tab>
+          <Tab id="connections" data-guide="processors-view-connections">
+            <Plug aria-hidden />
+            <FormattedMessage {...messages.connections} />
+          </Tab>
+        </TabList>
+        <TabPanel id="pipeline" className="pt-4">
+          <PipelineView
+            project={project.data}
+            manifest={manifest}
+            onShowJobs={(processor, failed) =>
+              show("jobs", { processor, ...(failed && { status: "failed" }) })
+            }
+            onShowConnections={() => show("connections")}
+          />
+        </TabPanel>
+        <TabPanel id="jobs" className="max-w-4xl pt-4">
+          <JobsPanel project={project.data} userId={me.data.id} />
+        </TabPanel>
+        <TabPanel id="connections" className="max-w-4xl pt-4">
+          <ProcessorsPanel project={project.data} manifest={manifest} />
+        </TabPanel>
+      </Tabs>
     </>
   );
 }
@@ -74,15 +147,7 @@ export function ProcessorsPage() {
   usePageGuide(TOURS.processors);
   const { projectId } = route.useParams();
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
+    <div className="mx-auto flex w-full max-w-[110rem] flex-col gap-4">
       <Page projectId={projectId} />
     </div>
   );

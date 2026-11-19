@@ -241,7 +241,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
   await test.step("the requester sets the project up in the wizard", async () => {
     await signInWithOtp(requester, requesterEmail);
     await setUpKeys(requester);
-    const card = requester.locator("li").filter({ hasText: title });
+    const card = requester.locator('[data-guide="project-card"]').filter({ hasText: title });
     await card.locator('[data-guide="project-setup"]').click();
     await expect(requester.getByRole("heading", { name: `Set up ${title}` })).toBeVisible();
     projectId = new URL(requester.url()).pathname.split("/")[2] ?? "";
@@ -392,8 +392,8 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     await showTask(requester, "Tumour");
     const tumour = series.locator('[data-guide="task-tumour"]');
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("10");
-    await tumour.getByRole("slider", { name: "Brush diameter" }).press("Tab");
+    await tumour.getByRole("slider", { name: "Diameter" }).fill("10");
+    await tumour.getByRole("slider", { name: "Diameter" }).press("Tab");
     const [mx, my] = await ct.clientPoint("axial", MARKER);
     await requester.mouse.move(mx, my);
     await requester.mouse.down();
@@ -411,7 +411,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process",
     yggProcessor(["keygen", "--keys", keysFile]);
     const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).trim();
 
-    await requester.goto(`/projects/${projectId}/processors`);
+    await requester.goto(`/projects/${projectId}/processors?view=connections`);
     const entry = requester.locator('[data-guide="processor-entry"]');
     await entry.locator('[data-guide="processor-entry-register"]').click();
     const dialog = requester.locator('[data-guide="register-dialog"]');

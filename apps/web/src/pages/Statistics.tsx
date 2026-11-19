@@ -5,8 +5,7 @@
  * computed here is stored.
  */
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { getRouteApi } from "@tanstack/react-router";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
@@ -23,7 +22,6 @@ import { StatisticsView } from "../stats/StatisticsView.tsx";
 const route = getRouteApi("/app/keys/projects/$projectId/statistics");
 
 const messages = defineMessages({
-  back: { id: "statsPage.back", defaultMessage: "Back to the project" },
   title: { id: "statsPage.title", defaultMessage: "Statistics" },
   intro: {
     id: "statsPage.intro",
@@ -85,14 +83,6 @@ export function StatisticsPage() {
   const { projectId } = route.useParams();
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId }}
-        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        <FormattedMessage {...messages.back} />
-      </Link>
       <Page projectId={projectId} />
     </div>
   );

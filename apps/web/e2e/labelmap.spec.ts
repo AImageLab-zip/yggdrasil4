@@ -193,13 +193,11 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await axialThroughCentre(page, seriesId);
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
     await brushWithin(page, tumour, true);
-    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
+    await tumour.getByRole("slider", { name: "Diameter" }).fill("40");
     const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
     // The value under the pointer, in Hounsfield units.
     await page.mouse.move(x, y);
-    await expect(tumour.locator('[data-guide="labelmap-pointer-value"]')).toHaveText(
-      "Value under the pointer: 400 HU",
-    );
+    await expect(tumour.locator('[data-guide="labelmap-pointer-value"]')).toHaveText("400 HU");
     // From value picked on the marker: that click paints nothing.
     await tumour.locator('[data-guide="labelmap-pick-from"]').click();
     await expect(tumour.locator('[data-guide="labelmap-picking"]')).toBeVisible();
@@ -251,7 +249,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     // The labels painted follow the slice of the view pressed last (the axial one): the core's
     // area on it (4 × 4 pixels of 4 mm), none a few slices on, its volume under All.
     const painted = tumour.locator('[data-guide="labelmap-painted"]');
-    const core = painted.locator('li[data-label="core"]');
+    const core = painted.locator('[data-painted][data-label="core"]');
     await expect(core).toContainText("256 mm²");
     await page.mouse.move(x, y);
     const z = (await hook.focalPoint("axial"))[2];
@@ -554,7 +552,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
   await test.step("the brush within a range paints the marker; its voxels are the marker's", async () => {
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
     await brushWithin(page, tumour, true);
-    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
+    await tumour.getByRole("slider", { name: "Diameter" }).fill("40");
     // Hounsfield units: the shared rescale of the functional groups applies.
     await tumour.getByRole("textbox", { name: "From value" }).fill("350");
     await tumour.getByRole("textbox", { name: "To value" }).fill("450");
@@ -593,7 +591,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
     const edema = tumour.locator('[data-guide="labelmap-label-edema"]');
     if ((await edema.getAttribute("aria-checked")) !== "true") await edema.click();
     await brushWithin(page, tumour, false);
-    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("12");
+    await tumour.getByRole("slider", { name: "Diameter" }).fill("12");
     const hook = volumeHook(page, seriesId);
     const sagittalX = async () => (await hook.focalPoint("sagittal"))[0];
     const paintAt = async (x: number) => {

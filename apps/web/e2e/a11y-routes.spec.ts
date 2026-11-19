@@ -183,7 +183,13 @@ for (const language of LANGUAGES) {
           .getByRole("row")
           .nth(1),
       );
-      await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
+      await visit(page, `${base}/processors`, page.locator('[data-guide="pipeline"]'));
+      await visit(page, `${base}/processors?view=jobs`, page.locator('[data-guide="jobs-panel"]'));
+      await visit(
+        page,
+        `${base}/processors?view=connections`,
+        page.locator('[data-guide="processors-panel"]'),
+      );
       await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
       await visit(page, `${base}/snapshots`, page.locator('[data-guide="snapshots-new"]'));
       await visit(page, `${base}/statistics`, page.locator('[data-guide="stats-dataset"]'));

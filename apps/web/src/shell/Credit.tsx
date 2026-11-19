@@ -16,14 +16,14 @@ const messages = defineMessages({
 });
 
 /** The footer's credit, linking AImageLab's page in a new tab. */
-export function DevelopedBy() {
+export function DevelopedBy({ className = "" }: { className?: string }) {
   const intl = useIntl();
   return (
     <a
       href={AIMAGELAB_URL}
       target="_blank"
       rel="noreferrer noopener"
-      className="rounded-control text-sm text-fg-muted underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+      className={`rounded-control text-fg-muted underline-offset-2 outline-none hover:underline focus-visible:focus-ring ${className || "text-sm"}`}
       data-guide="developed-by"
     >
       <FormattedMessage {...messages.developedBy} />
@@ -38,7 +38,7 @@ export function InstitutionName({ className = "" }: { className?: string }) {
   if (!institution) return null;
   return (
     <span
-      className={`min-w-0 truncate text-sm text-fg-muted ${className}`}
+      className={`min-w-0 truncate text-fg-muted ${/\btext-(xs|sm|base)\b/.test(className) ? "" : "text-sm"} ${className}`}
       title={institution}
       data-guide="institution"
     >

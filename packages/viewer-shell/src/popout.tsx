@@ -218,14 +218,17 @@ export function ZoneSlot({
 export function Zone({
   node,
   popOut,
+  host,
   children,
 }: {
   node: HTMLElement;
   popOut: Window | null;
+  /** Where the page's overlays go (the workspace's dark theme), else the page's body. */
+  host?: HTMLElement | null;
   children: ReactNode;
 }) {
   return createPortal(
-    <UNSAFE_PortalProvider getContainer={() => popOut?.document.body ?? document.body}>
+    <UNSAFE_PortalProvider getContainer={() => popOut?.document.body ?? host ?? document.body}>
       {children}
     </UNSAFE_PortalProvider>,
     node,
@@ -251,13 +254,18 @@ export function PopOutWindow({
   label: string;
 }) {
   const Content = kind === "viewer" ? "main" : "section";
+  // The window is the workspace's reading room too: dark, its overlays included.
+  useEffect(() => {
+    popOut.document.body.setAttribute("data-theme", "dark");
+  }, [popOut]);
   return createPortal(
     <div
-      className="flex h-dvh flex-col bg-surface text-fg"
+      data-theme="dark"
+      className="flex h-dvh flex-col bg-canvas text-fg"
       data-guide="pop-out-window"
       data-pop-out={kind}
     >
-      <div data-theme="dark" className="shrink-0 bg-bark-950">
+      <div className="shrink-0 bg-surface">
         <ZoneSlot node={toolbar} />
       </div>
       <Content

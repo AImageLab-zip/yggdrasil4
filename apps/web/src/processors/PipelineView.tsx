@@ -1,0 +1,774 @@
+/**
+ * The processor pipeline (spec §10): the project's processors as a graph read in the inline
+ * direction, When → Processor → Writes into → Then, built by `buildPipeline` from the manifest's
+ * entries and bindings, the registrations and their verified descriptors. Selecting a card (a
+ * listbox option: arrow keys move between cards by where they sit) highlights its edges and opens
+ * the inspector beside the graph, which says in words what the card does and offers its actions;
+ * the listbox and the inspector are the graph's text alternative.
+ *
+ * Live shows each processor's open jobs and its failures of the last seven days, from the jobs
+ * list the server answers; nothing is estimated.
+ *
+ * RTL: cards are placed with `inset-inline-start`, and the edges' SVG mirrors with them.
+ */
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
+import { Button, cn, EmptyState, ToggleButton } from "@yggdrasil/ui";
+import {
+  Activity,
+  AlertTriangle,
+  Cpu,
+  Hand,
+  Layers,
+  type LucideIcon,
+  Plus,
+  Sparkles,
+  Tag,
+  Upload,
+  Workflow,
+} from "lucide-react";
+import { type CSSProperties, useCallback, useMemo, useState } from "react";
+import { ListBox, ListBoxItem, useLocale } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type IntlShape,
+  useIntl,
+} from "react-intl";
+import { isVisitor, type Project } from "../projects/data.ts";
+import { descriptorCheckQuery, type Job, jobsQuery, OPEN_JOBS, processorsQuery } from "./api.ts";
+import { PipelineInspector } from "./PipelineInspector.tsx";
+import { CatalogList } from "./ProcessorsPanel.tsx";
+import {
+  buildPipeline,
+  type CheckStatus,
+  type ColumnRole,
+  countJobs,
+  type JobCounts,
+  neighbourhood,
+  type PipelineEdge,
+  type PipelineNode,
+  type PlacedNode,
+  type ProcessorState,
+  sideways,
+} from "./pipeline.ts";
+import { type CardText, cardText, entryName, type Naming } from "./pipelineText.ts";
+
+const route = getRouteApi("/app/keys/projects/$projectId/processors");
+
+/** Card and grid sizes, in CSS pixels. */
+/** Card width and column gap at their widest, and their least before the canvas scrolls. */
+const CARD_W = 224;
+const CARD_W_MIN = 168;
+const CARD_H = 104;
+const COL_GAP = 88;
+const COL_GAP_MIN = 52;
+const ROW_GAP = 20;
+const PAD = 20;
+const HEAD = 44;
+const PITCH = CARD_H + ROW_GAP;
+
+const messages = defineMessages({
+  label: { id: "processors.pipeline.label", defaultMessage: "Pipeline" },
+  intro: {
+    id: "processors.pipeline.intro",
+    defaultMessage:
+      "What starts each processor, what it writes, and the processors that read it. Select a card to see what it does.",
+  },
+  live: { id: "processors.pipeline.live", defaultMessage: "Live" },
+  loading: { id: "processors.pipeline.loading", defaultMessage: "Loading the pipeline…" },
+  empty: { id: "processors.pipeline.empty", defaultMessage: "No processors yet" },
+  emptyNext: {
+    id: "processors.pipeline.emptyNext",
+    defaultMessage:
+      "A processor joins the pipeline once the manifest has an entry for it: add one in the setup wizard, from this installation's catalog or from a descriptor file. Then register it with its operator's keys.",
+  },
+  emptyMember: {
+    id: "processors.pipeline.emptyMember",
+    defaultMessage: "An admin adds processors in the project's setup.",
+  },
+  addInSetup: { id: "processors.pipeline.addInSetup", defaultMessage: "Add in the setup" },
+  attention: { id: "processors.pipeline.attention", defaultMessage: "Needs attention" },
+  legendWrites: { id: "processors.pipeline.legendWrites", defaultMessage: "Starts or writes" },
+  legendWaits: { id: "processors.pipeline.legendWaits", defaultMessage: "Waits for, reads" },
+  legendTool: { id: "processors.pipeline.legendTool", defaultMessage: "Tool while annotating" },
+  legend: { id: "processors.pipeline.legend", defaultMessage: "Edges" },
+});
+
+const columnMessages = defineMessages({
+  when: { id: "processors.pipeline.column.when", defaultMessage: "When" },
+  processor: { id: "processors.pipeline.column.processor", defaultMessage: "Processor" },
+  writes: { id: "processors.pipeline.column.writes", defaultMessage: "Writes into" },
+  chained: { id: "processors.pipeline.column.chained", defaultMessage: "Then" },
+});
+
+const liveMessages = {
+  running: defineMessage<{ count: number }>({
+    id: "processors.pipeline.card.running",
+    defaultMessage: "{count} running",
+  }),
+  queued: defineMessage<{ count: number }>({
+    id: "processors.pipeline.card.queued",
+    defaultMessage: "{count} queued",
+  }),
+  failed: defineMessage<{ count: number }>({
+    id: "processors.pipeline.card.failed",
+    defaultMessage: "{count} failed",
+  }),
+};
+const idleMessage = defineMessage({
+  id: "processors.pipeline.card.idle",
+  defaultMessage: "No open jobs, no failures",
+});
+
+/** "1 running · 4 queued · 2 failed", the parts that are not zero. */
+function liveText(intl: IntlShape, counts: JobCounts): string {
+  const parts = (["running", "queued", "failed"] as const)
+    .filter((key) => counts[key] > 0)
+    .map((key) => intl.formatMessage(liveMessages[key], { count: counts[key] }));
+  return parts.length === 0 ? intl.formatMessage(idleMessage) : parts.join(" · ");
+}
+const optionMessage = defineMessage<{ kind: string; name: string; line: string; links: string }>({
+  id: "processors.pipeline.option",
+  defaultMessage: "{kind}: {name}. {line}. {links}",
+});
+const fromMessage = defineMessage<{ names: string }>({
+  id: "processors.pipeline.from",
+  defaultMessage: "From {names}.",
+});
+const toMessage = defineMessage<{ names: string }>({
+  id: "processors.pipeline.to",
+  defaultMessage: "To {names}.",
+});
+const unregisteredAttention = defineMessage<{ name: string }>({
+  id: "processors.pipeline.attention.unregistered",
+  defaultMessage: "{name} is in the manifest but not registered: it never runs.",
+});
+const revokedAttention = defineMessage<{ name: string }>({
+  id: "processors.pipeline.attention.revoked",
+  defaultMessage: "{name} is revoked: register it again to run it.",
+});
+const untrustedAttention = defineMessage<{ name: string }>({
+  id: "processors.pipeline.attention.untrusted",
+  defaultMessage:
+    "{name}: its descriptor does not check against the signed record, so it cannot run.",
+});
+const needsKeyAttention = defineMessage<{ name: string }>({
+  id: "processors.pipeline.attention.needsKey",
+  defaultMessage: "{name} holds no key of the current epoch, so its jobs are refused.",
+});
+const attentionMessages: Partial<Record<ProcessorState, typeof needsKeyAttention>> = {
+  unregistered: unregisteredAttention,
+  revoked: revokedAttention,
+  untrusted: untrustedAttention,
+  "needs-key": needsKeyAttention,
+};
+const failedAttention = defineMessage<{ name: string; count: number }>({
+  id: "processors.pipeline.attention.failed",
+  defaultMessage:
+    "{name}: {count, plural, one {# job failed} other {# jobs failed}} in the last 7 days.",
+});
+const showMessage = defineMessage({ id: "processors.pipeline.show", defaultMessage: "Show" });
+
+/** The descriptor checks of a project's registrations: verified descriptors and each status. */
+export function useDescriptorChecks(projectId: string): {
+  verified: ReadonlyMap<string, ProcessorDescriptor>;
+  checks: ReadonlyMap<string, CheckStatus>;
+} {
+  const processors = useQuery(processorsQuery(projectId));
+  const results = useQueries({
+    queries: (processors.data ?? []).map((processor) => descriptorCheckQuery(projectId, processor)),
+  });
+  const verified = new Map<string, ProcessorDescriptor>();
+  const checks = new Map<string, CheckStatus>();
+  (processors.data ?? []).forEach((processor, i) => {
+    const check = results[i]?.data;
+    if (!check) return;
+    checks.set(processor.id, check.status);
+    if (check.status === "verified") verified.set(processor.id, check.descriptor);
+  });
+  return { verified, checks };
+}
+
+/** A callback ref and the width of the element it holds, followed as it resizes. */
+function useWidth(): [(element: HTMLElement | null) => void, number] {
+  const [width, setWidth] = useState(0);
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    setWidth(element.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+/** Midnight seven days ago, stable through a day so the query key holds. */
+function weekAgo(): string {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).toISOString();
+}
+
+/** The open jobs and the last week's failures, counted by registration. */
+export function useJobCounts(projectId: string): {
+  counts: ReadonlyMap<string, JobCounts>;
+  ready: boolean;
+} {
+  const since = useMemo(weekAgo, []);
+  const open = useInfiniteQuery(jobsQuery(projectId, { status: [...OPEN_JOBS] }, 1000));
+  const failed = useInfiniteQuery(
+    jobsQuery(projectId, { status: ["failed"], createdFrom: since }, 1000),
+  );
+  const jobs: Job[] = [
+    ...(open.data?.pages[0]?.items ?? []),
+    ...(failed.data?.pages[0]?.items ?? []),
+  ];
+  return {
+    counts: countJobs(jobs),
+    ready: open.isSuccess && failed.isSuccess,
+  };
+}
+
+const ICONS: Record<PipelineNode["kind"], LucideIcon> = {
+  upload: Upload,
+  manual: Hand,
+  interactive: Sparkles,
+  task: Tag,
+  series: Layers,
+  processor: Cpu,
+};
+
+const STATE_DOT: Record<ProcessorState, string> = {
+  ready: "bg-ok",
+  checking: "bg-line-strong",
+  unregistered: "bg-warn",
+  revoked: "bg-line-strong",
+  untrusted: "bg-error",
+  "needs-key": "bg-warn",
+};
+
+/** Card width and column gap: as wide as fits the canvas's width, within their bounds. */
+export interface Geometry {
+  readonly card: number;
+  readonly gap: number;
+}
+
+export function geometry(columns: number, available: number): Geometry {
+  const room = available - PAD * 2;
+  const wide = columns * CARD_W + (columns - 1) * COL_GAP;
+  if (columns <= 1 || room >= wide) return { card: CARD_W, gap: COL_GAP };
+  // Shrink the gaps and the cards together, the cards no narrower than their least.
+  const share = room / wide;
+  const card = Math.max(CARD_W_MIN, Math.floor(CARD_W * share));
+  const gap = Math.max(COL_GAP_MIN, Math.floor((room - columns * card) / (columns - 1)));
+  return { card, gap: Math.min(gap, COL_GAP) };
+}
+
+const columnStart = (geo: Geometry, column: number) => PAD + column * (geo.card + geo.gap);
+
+function edgePath(geo: Geometry, from: PlacedNode, to: PlacedNode): string {
+  const sx = columnStart(geo, from.column) + geo.card;
+  const sy = HEAD + from.slot * PITCH + CARD_H / 2;
+  const tx = columnStart(geo, to.column);
+  const ty = HEAD + to.slot * PITCH + CARD_H / 2;
+  const bend = tx > sx ? Math.max(32, (tx - sx) / 2) : 72;
+  return `M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}`;
+}
+
+const DASH: Record<PipelineEdge["kind"], string | undefined> = {
+  trigger: undefined,
+  writes: undefined,
+  ready: "2 4",
+  reads: "2 4",
+  tool: "6 4",
+};
+
+function Edges({
+  busy,
+  geo,
+  placed,
+  edges,
+  lit,
+  selected,
+  live,
+  width,
+  height,
+}: {
+  /** Processor cards with open jobs. */
+  busy: ReadonlySet<string>;
+  geo: Geometry;
+  placed: ReadonlyMap<string, PlacedNode>;
+  edges: readonly PipelineEdge[];
+  lit: ReadonlySet<string>;
+  selected: boolean;
+  live: boolean;
+  width: number;
+  height: number;
+}) {
+  // Lit edges draw last, over the others.
+  const ordered = [...edges].sort((a, b) => Number(lit.has(a.id)) - Number(lit.has(b.id)));
+  return (
+    <svg
+      aria-hidden
+      width={width}
+      height={height}
+      className="pointer-events-none absolute top-0 start-0 rtl:-scale-x-100"
+    >
+      <defs>
+        <marker
+          id="pipeline-arrow"
+          viewBox="0 0 8 8"
+          refX="7"
+          refY="4"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 8 4 L 0 8 z" className="fill-line-strong" />
+        </marker>
+        <marker
+          id="pipeline-arrow-lit"
+          viewBox="0 0 8 8"
+          refX="7"
+          refY="4"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 8 4 L 0 8 z" className="fill-ash-600" />
+        </marker>
+      </defs>
+      {ordered.map((edge) => {
+        const from = placed.get(edge.from);
+        const to = placed.get(edge.to);
+        if (!from || !to) return null;
+        const on = lit.has(edge.id);
+        // Live: the edges of processors with open jobs flow.
+        const flowing =
+          live &&
+          (edge.kind === "trigger" || edge.kind === "writes") &&
+          (busy.has(edge.from) || busy.has(edge.to));
+        return (
+          <path
+            key={edge.id}
+            d={edgePath(geo, from, to)}
+            fill="none"
+            strokeWidth={on ? 2.25 : 1.5}
+            strokeDasharray={DASH[edge.kind] ?? (flowing ? "6 6" : undefined)}
+            markerEnd={`url(#${on ? "pipeline-arrow-lit" : "pipeline-arrow"})`}
+            className={cn(
+              on ? "stroke-ash-600" : "stroke-line-strong",
+              selected && !on && "opacity-40",
+              flowing &&
+                DASH[edge.kind] === undefined &&
+                "motion-safe:animate-[pipeline-flow_1s_linear_infinite]",
+            )}
+            data-edge={edge.kind}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function Card({
+  node,
+  text,
+  counts,
+  live,
+  states,
+}: {
+  node: PipelineNode;
+  text: CardText;
+  counts: JobCounts | undefined;
+  live: boolean;
+  /** Whether the registrations' states are known (`Naming.states`). */
+  states: boolean;
+}) {
+  const intl = useIntl();
+  const Icon = ICONS[node.kind];
+  const isProcessor = node.kind === "processor";
+  const state: ProcessorState = isProcessor && states ? node.state : "ready";
+  return (
+    <div className={"flex h-full min-w-0 flex-col justify-center gap-1"}>
+      <span className="flex min-w-0 items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wide text-fg-muted uppercase">
+        {isProcessor ? (
+          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATE_DOT[state])} />
+        ) : (
+          <Icon aria-hidden className="size-3.5 shrink-0" />
+        )}
+        <span className="truncate">{text.kind}</span>
+      </span>
+      <span className="line-clamp-2 text-sm leading-5 font-semibold break-words" title={text.name}>
+        {text.name}
+      </span>
+      {isProcessor && live && counts !== undefined ? (
+        <span
+          className={cn("truncate text-xs", counts.failed > 0 ? "text-error-fg" : "text-fg-muted")}
+          data-guide="pipeline-live-counts"
+        >
+          {liveText(intl, counts)}
+        </span>
+      ) : (
+        <span
+          className={cn(
+            "truncate text-xs",
+            state !== "ready" && state !== "checking" ? "text-warn-fg" : "text-fg-muted",
+          )}
+          title={text.line}
+        >
+          {text.line}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const CARD_LOOKS: Record<PipelineNode["kind"], string> = {
+  upload: "bg-subtle",
+  manual: "bg-subtle",
+  interactive: "bg-subtle",
+  task: "bg-surface border-dashed",
+  series: "bg-surface border-dashed",
+  processor: "bg-surface",
+};
+
+export interface PipelineViewProps {
+  project: Project;
+  manifest: Manifest | undefined;
+  /** Opens the jobs list on one registration's jobs, failed ones only when `failed`. */
+  onShowJobs: (registration: string, failed?: boolean) => void;
+  /** Opens the registrations, where tokens, revoking and removing live. */
+  onShowConnections: () => void;
+}
+
+export function PipelineView({
+  project,
+  manifest,
+  onShowJobs,
+  onShowConnections,
+}: PipelineViewProps) {
+  const intl = useIntl();
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const processors = useQuery(processorsQuery(project.id));
+  const { verified, checks } = useDescriptorChecks(project.id);
+  const jobs = useJobCounts(project.id);
+  const [live, setLive] = useState(false);
+  const [canvas, available] = useWidth();
+  const { direction } = useLocale();
+  const canManage =
+    project.status === "active" && !!project.membership?.permissions.includes("processors.manage");
+
+  const pipeline = buildPipeline({ manifest, processors: processors.data ?? [], verified, checks });
+  const placed = new Map(pipeline.nodes.map((placed) => [placed.node.id, placed]));
+  const naming: Naming = { manifest, verified, states: !isVisitor(project) };
+
+  const firstProcessor = pipeline.nodes.find((n) => n.node.kind === "processor")?.node.id;
+  const selected =
+    search.node !== undefined && placed.has(search.node) ? search.node : (firstProcessor ?? null);
+  const select = (id: string) =>
+    void navigate({ search: (previous) => ({ ...previous, node: id }), replace: true });
+  const around = neighbourhood(pipeline, selected);
+
+  if (processors.isPending) {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.loading} />
+      </p>
+    );
+  }
+
+  if (pipeline.nodes.length === 0) {
+    return (
+      <section className="flex flex-col gap-6" data-guide="pipeline">
+        <EmptyState
+          icon={Workflow}
+          title={<FormattedMessage {...messages.empty} />}
+          description={
+            <FormattedMessage {...(canManage ? messages.emptyNext : messages.emptyMember)} />
+          }
+          action={
+            canManage && (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Link
+                  to="/projects/$projectId/setup"
+                  params={{ projectId: project.id }}
+                  search={{ step: "processors" }}
+                  className={cn(
+                    "inline-flex h-control items-center gap-1.5 rounded-control border border-ash-600 bg-ash-600 px-control-x text-sm font-medium text-on-fill outline-none focus-visible:focus-ring",
+                  )}
+                  data-guide="pipeline-add-in-setup"
+                >
+                  <Plus aria-hidden className="size-4" />
+                  <FormattedMessage {...messages.addInSetup} />
+                </Link>
+              </div>
+            )
+          }
+          data-guide="pipeline-empty"
+        />
+        <CatalogList project={project} canManage={canManage} />
+      </section>
+    );
+  }
+
+  const busy = new Set(
+    pipeline.nodes.flatMap(({ node }) => {
+      const counts =
+        node.kind === "processor" && node.registration && jobs.counts.get(node.registration);
+      return counts && counts.queued + counts.running > 0 ? [node.id] : [];
+    }),
+  );
+  const columns = pipeline.columns.length;
+  const geo = geometry(columns, available);
+  const width = PAD * 2 + columns * geo.card + (columns - 1) * geo.gap;
+  const height = HEAD + pipeline.slots * PITCH - ROW_GAP + PAD;
+  const selectedNode = selected === null ? undefined : placed.get(selected)?.node;
+
+  // What needs an admin's or an operator's attention, worst first.
+  const attention = pipeline.nodes.flatMap(({ node }) => {
+    if (node.kind !== "processor" || !naming.states) return [];
+    const name = entryName(naming, node);
+    const items: { id: string; text: string }[] = [];
+    const message = attentionMessages[node.state];
+    if (message) {
+      items.push({ id: node.id, text: intl.formatMessage(message, { name }) });
+    }
+    const failed = node.registration ? (jobs.counts.get(node.registration)?.failed ?? 0) : 0;
+    if (failed > 0) {
+      items.push({
+        id: node.id,
+        text: intl.formatMessage(failedAttention, { name, count: failed }),
+      });
+    }
+    return items;
+  });
+
+  const nameOfNode = (id: string) => {
+    const node = placed.get(id)?.node;
+    return node ? cardText(intl, naming, node).name : id;
+  };
+  const optionLabel = (node: PipelineNode, text: CardText) => {
+    const from = pipeline.edges.filter((e) => e.to === node.id).map((e) => nameOfNode(e.from));
+    const to = pipeline.edges.filter((e) => e.from === node.id).map((e) => nameOfNode(e.to));
+    return intl.formatMessage(optionMessage, {
+      kind: text.kind,
+      name: text.name,
+      line: text.line,
+      links: [
+        from.length > 0 &&
+          intl.formatMessage(fromMessage, {
+            names: intl.formatList(from, { type: "conjunction" }),
+          }),
+        to.length > 0 &&
+          intl.formatMessage(toMessage, { names: intl.formatList(to, { type: "conjunction" }) }),
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+  };
+
+  return (
+    <section className="flex min-w-0 flex-col gap-3" data-guide="pipeline">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="min-w-0 flex-1 text-sm text-fg-muted">
+          <FormattedMessage {...messages.intro} />
+        </p>
+        <ul
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted"
+          aria-label={intl.formatMessage(messages.legend)}
+          data-guide="pipeline-legend"
+        >
+          {(
+            [
+              [messages.legendWrites, undefined],
+              [messages.legendWaits, DASH.ready],
+              [messages.legendTool, DASH.tool],
+            ] as const
+          ).map(([message, dash]) => (
+            <li key={message.id} className="flex items-center gap-1.5">
+              <svg aria-hidden width="22" height="6" className="shrink-0">
+                <path
+                  d="M 1 3 L 21 3"
+                  className="stroke-fg-muted"
+                  strokeWidth="1.5"
+                  strokeDasharray={dash}
+                />
+              </svg>
+              <FormattedMessage {...message} />
+            </li>
+          ))}
+        </ul>
+        {jobs.ready && (
+          <ToggleButton
+            isSelected={live}
+            onChange={setLive}
+            data-guide="pipeline-live"
+            className="shrink-0"
+          >
+            <Activity aria-hidden />
+            <FormattedMessage {...messages.live} />
+          </ToggleButton>
+        )}
+      </div>
+
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_23rem]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div
+            className="relative min-h-80 max-h-[calc(100dvh-18rem)] overflow-auto rounded-panel border border-line bg-canvas"
+            style={{
+              backgroundImage: "radial-gradient(var(--ygg-line) 1px, transparent 1px)",
+              backgroundSize: "18px 18px",
+            }}
+            ref={canvas}
+            data-guide="pipeline-canvas"
+          >
+            {/* Up and down follow the reading order (the listbox's); left and right move to the
+                card beside, along the edges first (`sideways`). */}
+            <div
+              className="relative"
+              style={{ width, height }}
+              onKeyDownCapture={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                const option = (event.target as HTMLElement).closest("[data-node]");
+                const id = option?.getAttribute("data-node");
+                if (!id) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const forward = (event.key === "ArrowRight") === (direction === "ltr");
+                const next = sideways(pipeline, id, forward ? 1 : -1);
+                if (!next) return;
+                select(next);
+                const element = event.currentTarget.querySelector<HTMLElement>(
+                  `[data-node="${CSS.escape(next)}"]`,
+                );
+                element?.focus();
+                element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }}
+            >
+              {pipeline.columns.map((role: ColumnRole, col) => (
+                <span
+                  key={col}
+                  aria-hidden
+                  className="absolute top-3.5 text-[0.6875rem] font-semibold tracking-wider text-fg-muted uppercase"
+                  style={{ insetInlineStart: columnStart(geo, col) }}
+                >
+                  {intl.formatMessage(columnMessages[role])}
+                </span>
+              ))}
+              <Edges
+                busy={busy}
+                geo={geo}
+                placed={placed}
+                edges={pipeline.edges}
+                lit={around.edges}
+                selected={selected !== null}
+                live={live}
+                width={width}
+                height={height}
+              />
+              <ListBox
+                aria-label={intl.formatMessage(messages.label)}
+                selectionMode="single"
+                selectionBehavior="replace"
+                disallowEmptySelection
+                selectedKeys={selected === null ? [] : [selected]}
+                onSelectionChange={(keys) => {
+                  if (keys === "all") return;
+                  const [key] = keys;
+                  if (typeof key === "string") select(key);
+                }}
+                className="absolute inset-0 outline-none"
+                data-guide="pipeline-nodes"
+              >
+                {pipeline.nodes.map(({ node, column, slot }) => {
+                  const text = cardText(intl, naming, node);
+                  const style: CSSProperties = {
+                    insetInlineStart: columnStart(geo, column),
+                    top: HEAD + slot * PITCH,
+                    width: geo.card,
+                    height: CARD_H,
+                  };
+                  // The selected card's neighbours keep a marked border; text keeps its contrast.
+                  const related = around.nodes.has(node.id);
+                  return (
+                    <ListBoxItem
+                      key={node.id}
+                      id={node.id}
+                      textValue={text.name}
+                      aria-label={optionLabel(node, text)}
+                      style={style}
+                      className={cn(
+                        "absolute rounded-panel border border-line-strong px-3 py-2 outline-none transition-[border-color,box-shadow] cursor-default data-hovered:border-ash-600 data-focus-visible:focus-ring data-selected:border-2 data-selected:border-ash-600 data-selected:px-[0.6875rem] data-selected:py-[0.4375rem] data-selected:shadow-[0_0_0_4px_color-mix(in_oklab,var(--ygg-ash-600)_18%,transparent)]",
+                        CARD_LOOKS[node.kind],
+                        related && "border-ash-600",
+                      )}
+                      data-guide="pipeline-node"
+                      data-kind={node.kind}
+                      data-node={node.id}
+                    >
+                      <Card
+                        states={naming.states}
+                        node={node}
+                        text={text}
+                        counts={
+                          node.kind === "processor" && node.registration
+                            ? (jobs.counts.get(node.registration) ?? {
+                                queued: 0,
+                                running: 0,
+                                failed: 0,
+                              })
+                            : undefined
+                        }
+                        live={live}
+                      />
+                    </ListBoxItem>
+                  );
+                })}
+              </ListBox>
+            </div>
+          </div>
+          {attention.length > 0 && (
+            <section
+              className="flex flex-col gap-1 rounded-panel border border-line bg-surface px-3 py-2"
+              aria-labelledby="pipeline-attention"
+              data-guide="pipeline-attention"
+            >
+              <h3 id="pipeline-attention" className="text-xs font-semibold text-fg-muted uppercase">
+                <FormattedMessage {...messages.attention} />
+              </h3>
+              <ul className="flex flex-col">
+                {attention.map((item) => (
+                  <li key={item.text} className="flex items-center gap-2 py-0.5 text-sm">
+                    <AlertTriangle aria-hidden className="size-4 shrink-0 text-warn-fg" />
+                    <span className="min-w-0 flex-1">{item.text}</span>
+                    <Button variant="ghost" onPress={() => select(item.id)}>
+                      {intl.formatMessage(showMessage)}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+        {selectedNode && (
+          <PipelineInspector
+            project={project}
+            manifest={manifest}
+            pipeline={pipeline}
+            node={selectedNode}
+            naming={naming}
+            checks={checks}
+            counts={jobs.counts}
+            onSelect={select}
+            onShowJobs={onShowJobs}
+            onShowConnections={onShowConnections}
+          />
+        )}
+      </div>
+    </section>
+  );
+}

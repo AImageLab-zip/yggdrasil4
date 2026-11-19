@@ -260,10 +260,12 @@ test("a member asks how to use the app and gets an answer from the documentation
   const question = dialog.getByRole("textbox", { name: "Question" });
 
   await test.step("the question autosaves on the device", async () => {
+    await page.locator('[data-guide="guide-button"]').click();
     await page.locator('[data-guide="nav-help"]').click();
     await question.fill(QUESTION);
     await page.waitForTimeout(600);
     await dialog.getByRole("button", { name: "Close" }).click();
+    await page.locator('[data-guide="guide-button"]').click();
     await page.locator('[data-guide="nav-help"]').click();
     await expect(question).toHaveValue(QUESTION);
     await expectNoViolations(page);

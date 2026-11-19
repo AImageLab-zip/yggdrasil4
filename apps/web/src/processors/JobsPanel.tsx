@@ -357,7 +357,7 @@ function TargetName({ index, target }: { index: ProjectIndex | undefined; target
   );
 }
 
-function JobTargets({ job, index }: { job: Job; index: ProjectIndex | undefined }) {
+export function JobTargets({ job, index }: { job: Job; index: ProjectIndex | undefined }) {
   const intl = useIntl();
   const shown = job.targets.slice(0, SHOWN_TARGETS);
   const more = job.targets.length - shown.length;

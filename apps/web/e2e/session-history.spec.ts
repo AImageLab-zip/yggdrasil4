@@ -93,7 +93,9 @@ test("history: delete a session, restore an earlier one", async ({ page }) => {
   await expect(newest.locator('[data-guide="history-delete"]')).toBeVisible({ timeout: 30_000 });
   await expect(sessions(page).nth(1).locator('[data-guide="history-delete"]')).toHaveCount(0);
   await newest.locator('[data-guide="history-preview"]').click();
-  await expect(newest.locator('[data-guide="history-preview"]')).toHaveText("Hide preview");
+  await expect(newest.locator('[data-guide="history-preview"]')).toHaveAccessibleName(
+    "Hide preview",
+  );
   // The previewed session's answers show as text, as it left them.
   await expect(
     newest.locator('[data-guide="history-answers"] [data-guide="field-answer"]'),
@@ -251,7 +253,9 @@ test("history: a mask over two sessions previewed, a deleted shape brought back"
   // The first session's preview: its mask without the later stroke, and its line.
   const older = sessions(page).nth(1);
   await older.locator('[data-guide="history-preview"]').click();
-  await expect(older.locator('[data-guide="history-preview"]')).toHaveText("Hide preview");
+  await expect(older.locator('[data-guide="history-preview"]')).toHaveAccessibleName(
+    "Hide preview",
+  );
   await expect.poll(() => painted(second)).toBe(false);
   // The previewed mask is read from the server: it shows once read.
   await expect.poll(() => painted(first), { timeout: 15_000 }).toBe(true);

@@ -218,10 +218,10 @@ describe("Worklist", () => {
     expect(study.textContent).toBe("Baseline2019-03-02");
     await userEvent.click(within(study).getByRole("button"));
     expect(within(tree).getByRole("row", { name: /CT chest/ }).textContent).toBe(
-      "CT chestct12 images",
+      "CT chestct · 1212 images",
     );
     const empty = within(tree).getByRole("row", { name: /MR T1/ });
-    expect(empty.textContent).toBe("MR T1mriNo images");
+    expect(empty.textContent).toBe("MR T1mri · 0No images");
     await userEvent.click(empty);
     expect(onSelect).toHaveBeenCalledWith("se2");
     await expectNoAxeViolations();

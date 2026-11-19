@@ -188,6 +188,7 @@ async function open(page: Page, item: string, guide: string): Promise<void> {
 /** Presses Pop out the viewer and returns the window it opened. */
 async function popOutViewer(page: Page): Promise<Page> {
   const opened = page.context().waitForEvent("page");
+  await page.locator('[data-guide="pop-out-menu"]').click();
   await page.locator('[data-guide="pop-out-viewer"]').click();
   const pip = await opened;
   await expect(pip.locator('[data-guide="pop-out-window"][data-pop-out="viewer"]')).toBeVisible();

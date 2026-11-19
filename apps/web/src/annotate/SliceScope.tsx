@@ -5,7 +5,6 @@
  * the reader scrolls; "All" lists everything. 2D images have no switch: the list is all there is.
  */
 import type { Target } from "@yggdrasil/specs";
-import { ToggleButton } from "@yggdrasil/ui";
 import {
   type Labelmap,
   maskSlice,
@@ -15,8 +14,8 @@ import {
   type ViewSlices,
 } from "@yggdrasil/viewer-shell";
 import { useEffect, useMemo, useState } from "react";
-import { ToggleButtonGroup } from "react-aria-components";
 import { defineMessages, useIntl } from "react-intl";
+import { Segmented } from "./PanelSection.tsx";
 
 const messages = defineMessages({
   scope: { id: "sliceScope.label", defaultMessage: "Show" },
@@ -60,25 +59,20 @@ export function SliceScope({
 }) {
   const intl = useIntl();
   return (
-    <ToggleButtonGroup
-      aria-label={intl.formatMessage(messages.scope)}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[scope]}
-      onSelectionChange={(keys) => {
-        const [key] = [...keys];
-        if (key === "slice" || key === "all") onChange(key);
-      }}
-      className="ms-auto flex"
+    <Segmented
+      label={intl.formatMessage(messages.scope)}
+      value={scope}
+      onChange={onChange}
+      options={[
+        {
+          id: "slice",
+          label: intl.formatMessage(messages.slice),
+          "data-guide": "slice-scope-slice",
+        },
+        { id: "all", label: intl.formatMessage(messages.all), "data-guide": "slice-scope-all" },
+      ]}
       data-guide="slice-scope"
-    >
-      <ToggleButton id="slice" className="h-6 px-2 text-xs" data-guide="slice-scope-slice">
-        {intl.formatMessage(messages.slice)}
-      </ToggleButton>
-      <ToggleButton id="all" className="h-6 px-2 text-xs" data-guide="slice-scope-all">
-        {intl.formatMessage(messages.all)}
-      </ToggleButton>
-    </ToggleButtonGroup>
+    />
   );
 }
 
@@ -86,7 +80,7 @@ export function SliceScope({
 export function NothingOnSlice() {
   const intl = useIntl();
   return (
-    <p className="px-2 text-xs text-fg-muted" data-guide="slice-scope-empty">
+    <p className="truncate px-3 py-1 text-xs text-fg-muted" data-guide="slice-scope-empty">
       {intl.formatMessage(messages.empty)}
     </p>
   );

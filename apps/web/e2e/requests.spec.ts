@@ -127,7 +127,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
   expect(invitation).toContain(title);
   await signInWithOtp(requester, email);
   await setUpKeys(requester);
-  const card = requester.locator("li").filter({ hasText: title });
+  const card = requester.locator('[data-guide="project-card"]').filter({ hasText: title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(requester.getByRole("heading", { name: `Set up ${title}` })).toBeVisible();
   await requester.context().close();

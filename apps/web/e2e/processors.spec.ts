@@ -156,9 +156,16 @@ async function uploadPhantom(page: Page, project: FreshProject, paths: string[])
   await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
 }
 
+/** The Processors page's Connections view: registrations, tokens and the catalog. */
 async function openProcessors(page: Page, project: FreshProject) {
-  await visit(page, project, `/projects/${project.id}/processors`);
+  await visit(page, project, `/projects/${project.id}/processors?view=connections`);
   await expect(page.locator('[data-guide="processors-panel"]')).toBeVisible();
+}
+
+/** The Processors page's Jobs view. */
+async function openJobs(page: Page, project: FreshProject) {
+  await visit(page, project, `/projects/${project.id}/processors?view=jobs`);
+  await expect(page.locator('[data-guide="jobs-panel"]')).toBeVisible();
 }
 
 /**
@@ -262,7 +269,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
     expect(detail?.inputs).toHaveLength(files.length + 1);
     expect(detail?.inputs.every((input) => input.granted)).toBe(true);
 
-    await openProcessors(page, project);
+    await openJobs(page, project);
     const jobRow = page.locator('[data-guide="job-row"]');
     await expect(jobRow.locator('[data-guide="job-status"]')).toHaveText("Queued");
     await jobRow.locator('[data-guide="job-toggle"]').click();
@@ -306,7 +313,7 @@ test("processors: register, run on upload and by hand, see the proposal", async 
   await test.step("the processor runs the job; its log decrypts in the jobs list", async () => {
     const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
     await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
-    await openProcessors(page, project);
+    await openJobs(page, project);
     const done = page
       .locator('[data-guide="job-row"]')
       .filter({ has: page.locator('[data-status="succeeded"]') });
@@ -369,6 +376,7 @@ test("full-project access: every member sees the badge; removing it rotates the 
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-processors"]').click();
+  await page.locator('[data-guide="processors-view-connections"]').click();
   await page.locator('[data-guide="processor-entry-register"]').click();
   const dialog = page.locator('[data-guide="register-dialog"]');
   const chooser = page.waitForEvent("filechooser");
@@ -570,7 +578,7 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
     );
     const { stderr } = runThreshold(testInfo, keysFile, registration);
     await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
-    await openProcessors(page, project);
+    await openJobs(page, project);
     const done = page
       .locator('[data-guide="job-row"]')
       .filter({ has: page.locator('[data-status="succeeded"]') });

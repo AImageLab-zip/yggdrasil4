@@ -3,7 +3,6 @@ import type { Name } from "@yggdrasil/specs";
 import {
   Button,
   EmptyState,
-  IconButton,
   NumberField,
   Select,
   SelectItem,
@@ -11,10 +10,10 @@ import {
   Tree,
   TreeItem,
 } from "@yggdrasil/ui";
-import { useShell } from "@yggdrasil/viewer-shell";
-import { Filter, RefreshCw } from "lucide-react";
+import { ToolAction, useShell } from "@yggdrasil/viewer-shell";
+import { Filter, RefreshCw, Search } from "lucide-react";
 import { type ReactNode, useId, useMemo } from "react";
-import { Collection, type Key } from "react-aria-components";
+import { Collection, Input, type Key, SearchField } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
@@ -167,6 +166,7 @@ export function Worklist({
   );
   const activeFilters = Object.keys(predicates).length;
   const filtersOpen = current.filtersOpen ?? activeFilters > 0;
+  const filtersId = useId();
   const nodes = useMemo(
     () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }),
     [index, text, siteId, predicates],
@@ -178,12 +178,18 @@ export function Worklist({
         <TreeItem
           id={node.id}
           textValue={node.entry.meta.pseudonym}
+          className="pe-2"
           data-guide="worklist-patient"
           content={
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="truncate font-medium">{node.entry.meta.pseudonym}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap">
+              <span
+                className="truncate font-mono text-[0.8125rem] font-semibold"
+                title={node.entry.meta.pseudonym}
+              >
+                {node.entry.meta.pseudonym}
+              </span>
               {filterable && (
-                <span className="ms-auto truncate text-xs text-fg-muted">
+                <span className="ms-auto min-w-0 truncate text-xs text-fg-muted">
                   {siteNames.get(node.entry.siteId)}
                 </span>
               )}
@@ -201,12 +207,17 @@ export function Worklist({
         <TreeItem
           id={node.id}
           textValue={name}
+          className="pe-2"
           data-guide="worklist-study"
           content={
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="truncate">{name}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-[0.8125rem] text-fg-muted">
+              <span className="truncate" title={name}>
+                {name}
+              </span>
               {meta.date && meta.date !== name && (
-                <span className="ms-auto font-mono text-xs text-fg-muted">{meta.date}</span>
+                <span className="ms-auto shrink-0 font-mono text-[0.6875rem] tabular-nums">
+                  {meta.date}
+                </span>
               )}
             </span>
           }
@@ -217,27 +228,33 @@ export function Worklist({
     }
     const { entry } = node;
     const name = entry.meta.description ?? entry.modality;
+    const images =
+      entry.assetCount === 0
+        ? intl.formatMessage(messages.noImages)
+        : intl.formatMessage(imagesMessage, { count: entry.assetCount });
     return (
       <TreeItem
         id={node.id}
         textValue={name}
+        className="pe-2"
         data-guide="worklist-series"
         content={
-          <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap">
             {thumbnail?.(node.id)}
-            <span className="truncate">{name}</span>
+            <span className="min-w-0 truncate text-[0.8125rem] font-medium" title={name}>
+              {name}
+            </span>
             {processorName && (
               <DerivedBadge index={index} entry={entry} processorName={processorName} />
             )}
-            <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
+            <span
+              className="ms-auto shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums"
+              title={images}
+            >
               {entry.modality}
-            </span>
-            <span className="shrink-0 text-xs text-fg-muted">
-              {entry.assetCount === 0 ? (
-                <FormattedMessage {...messages.noImages} />
-              ) : (
-                <FormattedMessage {...imagesMessage} values={{ count: entry.assetCount }} />
-              )}
+              <span aria-hidden> · {intl.formatNumber(entry.assetCount)}</span>
+              {/* The count in words, for assistive technology and the row's text. */}
+              <span className="sr-only">{images}</span>
             </span>
           </span>
         }
@@ -246,74 +263,92 @@ export function Worklist({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-      <div className="flex items-end gap-1">
-        <TextField
-          label={intl.formatMessage(messages.search)}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line ps-2 pe-1.5">
+        <SearchField
+          aria-label={intl.formatMessage(messages.search)}
           value={text}
           onChange={(next) => update({ text: next })}
-          type="search"
-          className="min-w-0 flex-1"
+          className="relative min-w-0 flex-1"
           data-guide="worklist-search"
-        />
-        <IconButton
+        >
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-fg-muted"
+          />
+          <Input
+            placeholder={intl.formatMessage(messages.search)}
+            className="h-7.5 w-full min-w-0 rounded-control border border-line-strong/50 bg-bark-950/50 ps-8 pe-2 text-[0.8125rem] text-fg outline-none placeholder:text-fg-muted data-focused:border-ash-600 [&::-webkit-search-cancel-button]:hidden"
+          />
+        </SearchField>
+        {controls.length > 0 && form && (
+          <span className="relative flex shrink-0">
+            <ToolAction
+              icon={Filter}
+              label={intl.formatMessage(filtersMessage, { count: activeFilters })}
+              aria-expanded={filtersOpen}
+              aria-controls={filtersId}
+              className={filtersOpen ? "bg-bark-200 text-fg" : undefined}
+              onPress={() => update({ filtersOpen: !filtersOpen })}
+              data-guide="worklist-filters-toggle"
+            />
+            {activeFilters > 0 && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -end-0.5 -top-0.5 flex size-3.5 items-center justify-center rounded-full bg-ash-600 font-mono text-[0.625rem] text-on-fill"
+              >
+                {activeFilters}
+              </span>
+            )}
+          </span>
+        )}
+        <ToolAction
           icon={RefreshCw}
           label={intl.formatMessage(messages.refresh)}
           isDisabled={syncing}
           onPress={onRefresh}
-          className={syncing ? "[&_svg]:animate-spin motion-reduce:[&_svg]:animate-none" : ""}
+          className={
+            syncing ? "[&_svg]:animate-spin motion-reduce:[&_svg]:animate-none" : undefined
+          }
           data-guide="worklist-refresh"
         />
       </div>
       {filterable && (
-        <Select
-          label={intl.formatMessage(messages.site)}
-          selectedKey={siteId}
-          onSelectionChange={(key) => update({ siteId: typeof key === "string" ? key : "" })}
-          data-guide="worklist-site"
-        >
-          <SelectItem id="">{intl.formatMessage(messages.allSites)}</SelectItem>
-          {sites.map((site) => (
-            <SelectItem key={site.id} id={site.id}>
-              {site.name}
-            </SelectItem>
-          ))}
-        </Select>
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+          <Select
+            label={intl.formatMessage(messages.site)}
+            selectedKey={siteId}
+            onSelectionChange={(key) => update({ siteId: typeof key === "string" ? key : "" })}
+            className="min-w-0 flex-1 flex-row items-center gap-2 [&>button]:h-7.5 [&>button]:min-w-0 [&>button]:flex-1"
+            data-guide="worklist-site"
+          >
+            <SelectItem id="">{intl.formatMessage(messages.allSites)}</SelectItem>
+            {sites.map((site) => (
+              <SelectItem key={site.id} id={site.id}>
+                {site.name}
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
       )}
       {controls.length > 0 && form && (
         <FormFilters
+          id={filtersId}
           controls={controls}
           filters={urlFilters}
           onFiltersChange={form.onFiltersChange}
           texts={formText}
           onTextsChange={(next) => update({ formText: next })}
           open={filtersOpen}
-          onOpenChange={(open) => update({ filtersOpen: open })}
           active={activeFilters}
         />
       )}
-      <div className="flex items-center justify-between gap-2 text-xs text-fg-muted">
-        <span data-guide="worklist-count">
-          {nodes.length === index.patients.size ? (
-            <FormattedMessage {...countMessage} values={{ total: index.patients.size }} />
-          ) : (
-            <FormattedMessage
-              {...matchMessage}
-              values={{ shown: nodes.length, total: index.patients.size }}
-            />
-          )}
-        </span>
-        {scopedSiteId !== null && (
-          <span data-guide="worklist-scope">
-            <FormattedMessage
-              {...scopeMessage}
-              values={{ site: siteNames.get(scopedSiteId) ?? scopedSiteId.slice(0, 8) }}
-            />
-          </span>
-        )}
-      </div>
       {index.unreadable.size > 0 && (
-        <p className="text-xs text-warn-fg" data-guide="worklist-unreadable">
+        <p
+          className="truncate border-b border-line px-3 py-1.5 text-xs text-warn-fg"
+          title={intl.formatMessage(unreadableMessage, { count: index.unreadable.size })}
+          data-guide="worklist-unreadable"
+        >
           <FormattedMessage {...unreadableMessage} values={{ count: index.unreadable.size }} />
         </p>
       )}
@@ -347,11 +382,31 @@ export function Worklist({
             intl.formatMessage(messages.noMatch)
           )
         }
-        className="min-h-0 flex-1"
+        className="min-h-0 flex-1 py-1"
         data-guide="worklist-tree"
       >
         {renderNode}
       </Tree>
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-line px-3 text-xs whitespace-nowrap text-fg-muted">
+        <span className="truncate font-mono tabular-nums" data-guide="worklist-count">
+          {nodes.length === index.patients.size ? (
+            <FormattedMessage {...countMessage} values={{ total: index.patients.size }} />
+          ) : (
+            <FormattedMessage
+              {...matchMessage}
+              values={{ shown: nodes.length, total: index.patients.size }}
+            />
+          )}
+        </span>
+        {scopedSiteId !== null && (
+          <span className="min-w-0 truncate" data-guide="worklist-scope">
+            <FormattedMessage
+              {...scopeMessage}
+              values={{ site: siteNames.get(scopedSiteId) ?? scopedSiteId.slice(0, 8) }}
+            />
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -363,58 +418,37 @@ function plain(name: Name, fallback: string): string {
 
 /** The clinical form filters: a toggle with the count, and a control per field. */
 function FormFilters({
+  id,
   controls,
   filters,
   onFiltersChange,
   texts,
   onTextsChange,
   open,
-  onOpenChange,
   active,
 }: {
+  /** The panel's ID, which the header's Filters button controls. */
+  id: string;
   controls: readonly FormFilterControl[];
   filters: UrlFormFilters | undefined;
   onFiltersChange: (filters: UrlFormFilters | undefined) => void;
   texts: Readonly<Record<string, string>>;
   onTextsChange: (texts: Readonly<Record<string, string>>) => void;
   open: boolean;
-  onOpenChange: (open: boolean) => void;
   active: number;
 }) {
   const intl = useIntl();
-  const panelId = useId();
   const set = (field: string, filter: Parameters<typeof withUrlFilter>[2]) =>
     onFiltersChange(withUrlFilter(filters, field, filter));
   return (
-    <div className="flex flex-col gap-2" data-guide="worklist-filters">
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          variant="ghost"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onPress={() => onOpenChange(!open)}
-          data-guide="worklist-filters-toggle"
-        >
-          <Filter aria-hidden />
-          <FormattedMessage {...filtersMessage} values={{ count: active }} />
-        </Button>
-        {active > 0 && (
-          <Button
-            variant="ghost"
-            onPress={() => {
-              onFiltersChange(undefined);
-              onTextsChange({});
-            }}
-            data-guide="worklist-filters-clear"
-          >
-            <FormattedMessage {...messages.clearFilters} />
-          </Button>
-        )}
-      </div>
+    <div
+      hidden={!open}
+      className="flex shrink-0 flex-col gap-2 border-b border-line p-3"
+      data-guide="worklist-filters"
+    >
       <fieldset
-        id={panelId}
+        id={id}
         aria-label={intl.formatMessage(messages.filtersTitle)}
-        hidden={!open}
         className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
       >
         {controls.map((control) => {
@@ -485,6 +519,19 @@ function FormFilters({
           );
         })}
       </fieldset>
+      {active > 0 && (
+        <Button
+          variant="ghost"
+          className="self-end"
+          onPress={() => {
+            onFiltersChange(undefined);
+            onTextsChange({});
+          }}
+          data-guide="worklist-filters-clear"
+        >
+          <FormattedMessage {...messages.clearFilters} />
+        </Button>
+      )}
     </div>
   );
 }

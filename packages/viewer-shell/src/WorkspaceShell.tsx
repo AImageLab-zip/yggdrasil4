@@ -9,7 +9,7 @@
  * own (`popout.tsx`). The shell never assumes a rendering library: viewers come from modality
  * plugins (`ViewerSlot`).
  */
-import { Button, cn, Dialog, IconButton, Sheet } from "@yggdrasil/ui";
+import { Button, cn, Dialog, IconButton, Menu, MenuItem, MenuTrigger, Sheet } from "@yggdrasil/ui";
 import {
   CircleHelp,
   Keyboard,
@@ -25,6 +25,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { UNSAFE_PortalProvider } from "react-aria";
 import { Group, Toolbar } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { CheatSheet } from "./CheatSheet.tsx";
@@ -50,6 +51,7 @@ import {
 } from "./popout.tsx";
 import { Rail, type RailProps } from "./rail.tsx";
 import { ShortcutRegistry } from "./shortcuts.ts";
+import { TOOLBAR_GROUP_CLASSES } from "./slots.tsx";
 import { ToolAction } from "./ToolButton.tsx";
 import { UndoStack } from "./undo.ts";
 
@@ -64,6 +66,7 @@ const messages = defineMessages({
   hideTasks: { id: "viewerShell.hideTasks", defaultMessage: "Hide the task panel" },
   resizeWorklist: { id: "viewerShell.resizeWorklist", defaultMessage: "Worklist width" },
   popOutGroup: { id: "viewerShell.popOutGroup", defaultMessage: "Pop out" },
+  popOutMenu: { id: "viewerShell.popOutMenu", defaultMessage: "Pop out" },
   resizeTasks: { id: "viewerShell.resizeTasks", defaultMessage: "Task panel width" },
   focusMode: { id: "viewerShell.focusMode", defaultMessage: "Focus mode" },
   exitFocusMode: { id: "viewerShell.exitFocusMode", defaultMessage: "Exit focus mode" },
@@ -150,62 +153,32 @@ export interface WorkspaceShellProps {
 function History() {
   const intl = useIntl();
   const { stack, state } = useUndo();
-  const { focusMode } = useShell();
-  const label = intl.formatMessage(messages.history);
   return (
-    <Group aria-label={label} className="flex flex-col items-center px-1">
-      <div className="flex h-9 items-center gap-0.5">
-        <ToolAction
-          icon={Undo2}
-          label={
-            state.undoLabel === undefined
-              ? intl.formatMessage(messages.undo)
-              : intl.formatMessage(undoThis, { label: state.undoLabel })
-          }
-          keys="Ctrl+Z"
-          isDisabled={!state.canUndo}
-          onPress={() => stack.undo()}
-          data-guide="undo"
-        />
-        <ToolAction
-          icon={Redo2}
-          label={
-            state.redoLabel === undefined
-              ? intl.formatMessage(messages.redo)
-              : intl.formatMessage(redoThis, { label: state.redoLabel })
-          }
-          keys="Ctrl+Shift+Z"
-          isDisabled={!state.canRedo}
-          onPress={() => stack.redo()}
-          data-guide="redo"
-        />
-      </div>
-      {!focusMode && (
-        <span
-          aria-hidden
-          className="text-[0.625rem] leading-3 tracking-wide text-fg-muted uppercase"
-        >
-          {label}
-        </span>
-      )}
-    </Group>
-  );
-}
-
-/** A captioned group at the toolbar's end, laid out as `ToolbarGroup`s are. */
-function ShellGroup({ label, children }: { label: string; children: ReactNode }) {
-  const { focusMode } = useShell();
-  return (
-    <Group aria-label={label} className="flex flex-col items-center border-s border-line px-2">
-      <div className="flex h-9 items-center gap-0.5">{children}</div>
-      {!focusMode && (
-        <span
-          aria-hidden
-          className="max-w-full truncate text-[0.625rem] leading-3 tracking-wide text-fg-muted uppercase"
-        >
-          {label}
-        </span>
-      )}
+    <Group aria-label={intl.formatMessage(messages.history)} className={TOOLBAR_GROUP_CLASSES}>
+      <ToolAction
+        icon={Undo2}
+        label={
+          state.undoLabel === undefined
+            ? intl.formatMessage(messages.undo)
+            : intl.formatMessage(undoThis, { label: state.undoLabel })
+        }
+        shortcut="shell.undo"
+        isDisabled={!state.canUndo}
+        onPress={() => stack.undo()}
+        data-guide="undo"
+      />
+      <ToolAction
+        icon={Redo2}
+        label={
+          state.redoLabel === undefined
+            ? intl.formatMessage(messages.redo)
+            : intl.formatMessage(redoThis, { label: state.redoLabel })
+        }
+        shortcut="shell.redo"
+        isDisabled={!state.canRedo}
+        onPress={() => stack.redo()}
+        data-guide="redo"
+      />
     </Group>
   );
 }
@@ -358,6 +331,7 @@ export function WorkspaceShell({
   const worklistId = useId();
   const tasksId = useId();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null);
   const [poppable] = useState(canPopOut);
   const popOut = usePopOut();
   // What went to the pop-out window with the tools: the task panel, or the viewer.
@@ -440,7 +414,7 @@ export function WorkspaceShell({
   // Plugins' side panels (layers, presets, measurements): in the task sheet on a phone, else
   // under the side bar's first panel; hidden while annotating.
   const sidePanelSlot = <div ref={setSidePanels} hidden={annotating} className="flex flex-col" />;
-  const taskZone = <div className="flex flex-1 flex-col gap-3 p-3">{taskPanel}</div>;
+  const taskZone = <div className="flex min-h-0 flex-1 flex-col">{taskPanel}</div>;
 
   const tasksAside = (
     <div
@@ -454,7 +428,7 @@ export function WorkspaceShell({
         aria-label={intl.formatMessage(messages.tasks)}
         hidden={!tasksShown}
         className={cn(
-          "flex h-full flex-col overflow-y-auto border-line bg-surface",
+          "flex h-full flex-col overflow-y-auto border-line bg-canvas",
           tasksAtStart ? "border-e" : "border-s",
         )}
         data-guide="workspace-task-panel"
@@ -475,288 +449,322 @@ export function WorkspaceShell({
     </div>
   );
 
+  /** Moves the task panel and the tools to a window of their own. */
+  const popOutTasks = () => {
+    setPoppedKind("tasks");
+    void popOut.open(
+      { width: annotateWidth, height: Math.min(window.innerHeight, 900) },
+      intl.formatMessage(messages.popOutTitle),
+    );
+  };
+  /** Moves the viewer and the tools to a small window, like a video's picture-in-picture. */
+  const popOutViewer = () => {
+    const box = viewerNode.getBoundingClientRect();
+    const width = VIEWER_POP_OUT_WIDTH;
+    const ratio = box.width > 0 ? box.height / box.width : 0.75;
+    setPoppedKind("viewer");
+    void popOut.open(
+      { width, height: Math.round(width * Math.min(1.5, Math.max(0.5, ratio))) + 44 },
+      intl.formatMessage(messages.viewer),
+    );
+  };
+  const offersPopOut = poppable && !compact && !embedded;
+  // The top bar's way to put back what went to the window (the window's toolbar has one too).
+  const popIn = popped && (
+    <ToolAction
+      icon={viewerAway ? PictureInPicture : PictureInPicture2}
+      label={intl.formatMessage(viewerAway ? messages.popInViewer : messages.popIn)}
+      onPress={() => popOut.close()}
+      data-guide="pop-in"
+    />
+  );
+  // Pop out: the viewer, and in annotation mode the task panel and tools, from one menu.
+  const popOutMenu = !popped && (
+    <MenuTrigger>
+      <ToolAction
+        icon={PictureInPicture2}
+        label={intl.formatMessage(messages.popOutMenu)}
+        data-guide="pop-out-menu"
+      />
+      <Menu
+        placement="bottom end"
+        onAction={(key) => (key === "tasks" ? popOutTasks() : popOutViewer())}
+      >
+        {annotating && (
+          <MenuItem id="tasks" data-guide="pop-out">
+            <PictureInPicture2 aria-hidden />
+            {intl.formatMessage(messages.popOut)}
+          </MenuItem>
+        )}
+        <MenuItem id="viewer" data-guide="pop-out-viewer">
+          <PictureInPicture aria-hidden />
+          {intl.formatMessage(messages.popOutViewer)}
+        </MenuItem>
+      </Menu>
+    </MenuTrigger>
+  );
+
   return (
     <ShellContext.Provider value={value}>
-      <ShellShortcuts
-        onCheatSheet={() => setCheatSheet(true)}
-        annotate={annotate}
-        popOut={popOut.window}
-      />
-      <div
-        ref={setRoot}
-        className={cn(
-          "flex flex-col overflow-hidden bg-canvas text-fg",
-          // The viewport less the web app's maintenance banner, when one shows above.
-          embedded ? "h-full" : "h-[calc(100dvh-var(--ygg-banner-height,0px))]",
-        )}
-        data-guide="workspace"
-        data-focus-mode={focusMode || undefined}
-        data-annotating={annotating || undefined}
-        data-layout={compact ? "phone" : "desktop"}
-      >
-        <header
-          hidden={focusMode}
-          className="flex h-11 shrink-0 items-center gap-1 border-b border-line bg-surface px-2"
-          data-guide="workspace-top-bar"
-        >
-          {/* The panel at the start: the worklist, or the task panel in annotation mode. */}
-          {compact ? (
-            annotating ? null : (
-              <IconButton
-                icon={ListTree}
-                label={intl.formatMessage(messages.worklist)}
-                onPress={() => setSheet("worklist")}
-                data-guide="open-worklist"
-              />
-            )
-          ) : annotating ? (
-            !tasksAway && (
-              <IconButton
-                icon={tasksOpen ? PanelLeftClose : PanelLeftOpen}
-                label={intl.formatMessage(tasksOpen ? messages.hideTasks : messages.showTasks)}
-                aria-expanded={tasksOpen}
-                aria-controls={tasksId}
-                onPress={() => setTasksOpen((open) => !open)}
-                data-guide="toggle-tasks"
-              />
-            )
-          ) : (
-            <IconButton
-              icon={worklistOpen ? PanelLeftClose : PanelLeftOpen}
-              label={intl.formatMessage(
-                worklistOpen ? messages.hideWorklist : messages.showWorklist,
-              )}
-              aria-expanded={worklistOpen}
-              aria-controls={worklistId}
-              onPress={() => setWorklistOpen((open) => !open)}
-              data-guide="toggle-worklist"
-            />
-          )}
-          {/* What does not fit scrolls (a phone): a swipe brings a control into view, focus too. */}
-          <div
-            ref={revealFocused}
-            className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:thin] max-md:[scrollbar-width:none]"
-          >
-            {header}
-          </div>
-          <IconButton
-            icon={Maximize2}
-            label={intl.formatMessage(messages.focusMode)}
-            onPress={() => setFocusMode(true)}
-            data-guide="focus-mode"
-          />
-          {!compact && (
-            <IconButton
-              icon={Keyboard}
-              label={intl.formatMessage(messages.shortcuts)}
-              onPress={() => setCheatSheet(true)}
-              data-guide="open-shortcuts"
-            />
-          )}
-          {!embedded && (
-            <Button
-              variant="ghost"
-              onPress={onGuide ?? (() => setCheatSheet(true))}
-              data-guide="guide-button"
-            >
-              <CircleHelp aria-hidden />
-              <span className="max-sm:sr-only">
-                <FormattedMessage {...messages.guide} />
-              </span>
-            </Button>
-          )}
-          {compact && (
-            <IconButton
-              icon={SquareCheckBig}
-              label={intl.formatMessage(messages.tasks)}
-              onPress={() => setSheet("tasks")}
-              data-guide="open-tasks"
-            />
-          )}
-        </header>
-        {notice && !focusMode && <div className="shrink-0">{notice}</div>}
-        <div className="flex min-h-0 flex-1">
-          {!compact && (
-            <div
-              hidden={!worklistShown}
-              className="relative shrink-0"
-              style={{ width: worklistWidth }}
-              data-guide="worklist-place"
-            >
-              <Aside
-                id={worklistId}
-                aria-label={intl.formatMessage(messages.worklist)}
-                hidden={!worklistShown}
-                className="flex h-full flex-col border-e border-line bg-surface"
-                data-guide="workspace-worklist"
-              >
-                {worklist}
-              </Aside>
-              {worklistShown && (
-                <PanelHandle
-                  side="start"
-                  label={intl.formatMessage(messages.resizeWorklist)}
-                  controls={worklistId}
-                  bounds={WORKLIST_WIDTH}
-                  width={worklistWidth}
-                  onWidth={setWorklistWidth}
-                  data-guide="resize-worklist"
-                />
-              )}
-            </div>
-          )}
-          {/* Mounted at the start (hidden outside annotation mode) where there is a side bar. */}
-          {!compact && (tasksAtStart || rail) && tasksAside}
-          <Main
-            aria-label={intl.formatMessage(messages.viewer)}
-            data-theme="dark"
-            className="relative flex min-w-0 flex-1 flex-col bg-bark-950"
-            data-guide="workspace-viewer"
-          >
-            {!popped && <ZoneSlot node={toolbarNode} className="contents" />}
-            {viewerAway ? (
-              <div
-                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-fg-muted"
-                data-guide="viewer-away"
-              >
-                <p role="status">
-                  <FormattedMessage {...messages.viewerAway} />
-                </p>
-                <Button onPress={() => popOut.close()}>
-                  <PictureInPicture aria-hidden />
-                  <FormattedMessage {...messages.popInViewer} />
-                </Button>
-              </div>
-            ) : (
-              <ZoneSlot node={viewerNode} className="contents" />
-            )}
-          </Main>
-          {!compact && !tasksAtStart && !rail && tasksAside}
-          {railShown && rail && (
-            <Rail
-              {...rail}
-              onBody={setRailBody}
-              sidePanels={annotating ? undefined : sidePanelSlot}
-            />
-          )}
-        </div>
-      </div>
-      {compact && (
-        <>
-          <Sheet
-            isOpen={sheet === "worklist" && !annotating}
-            onOpenChange={(open) => !open && setSheet(null)}
-            data-guide="worklist-sheet"
-          >
-            <Dialog title={intl.formatMessage(messages.worklist)} className="h-[70dvh]">
-              <div className="flex min-h-0 flex-1 flex-col">{worklist}</div>
-            </Dialog>
-          </Sheet>
-          <Sheet
-            isOpen={sheet === "tasks"}
-            onOpenChange={(open) => !open && setSheet(null)}
-            data-guide="task-sheet"
-          >
-            <Dialog title={intl.formatMessage(messages.tasks)}>
-              {taskZone}
-              {sidePanelSlot}
-            </Dialog>
-          </Sheet>
-        </>
-      )}
-      <Zone node={toolbarNode} popOut={popOut.window}>
-        <Toolbar
-          aria-label={intl.formatMessage(messages.toolbar)}
-          // What does not fit goes on another row, never out of sight behind a scroll.
-          className={cn(
-            "flex flex-wrap items-center gap-y-1",
-            focusMode && !popped
-              ? "absolute start-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
-              : "shrink-0 border-b border-line bg-surface px-1 py-1",
-          )}
-          data-guide={focusMode && !popped ? "tool-palette" : "viewer-toolbar"}
-        >
-          <History />
-          {/* Plugins' groups go here, by section, before the shell's last buttons, so Tab enters
-              the toolbar on the first tool. */}
-          {TOOLBAR_SECTIONS.map((section) => (
-            <div key={section} ref={sectionRefs[section]} className="contents" />
-          ))}
-          {focusMode && !popped && (
-            <IconButton
-              icon={Minimize2}
-              label={intl.formatMessage(messages.exitFocusMode)}
-              onPress={() => setFocusMode(false)}
-              data-guide="exit-focus-mode"
-            />
-          )}
-          {poppable && !compact && !embedded && (
-            <ShellGroup label={intl.formatMessage(messages.popOutGroup)}>
-              {annotating && !viewerAway && (
-                <ToolAction
-                  icon={PictureInPicture2}
-                  label={intl.formatMessage(popped ? messages.popIn : messages.popOut)}
-                  onPress={() => {
-                    if (popped) popOut.close();
-                    else {
-                      setPoppedKind("tasks");
-                      void popOut.open(
-                        { width: annotateWidth, height: Math.min(window.innerHeight, 900) },
-                        intl.formatMessage(messages.popOutTitle),
-                      );
-                    }
-                  }}
-                  data-guide="pop-out"
-                />
-              )}
-              {!tasksAway && (
-                <ToolAction
-                  icon={PictureInPicture}
-                  label={intl.formatMessage(
-                    viewerAway ? messages.popInViewer : messages.popOutViewer,
-                  )}
-                  onPress={() => {
-                    if (viewerAway) popOut.close();
-                    else {
-                      // A small window, like a video's picture-in-picture, with the viewer's shape.
-                      const box = viewerNode.getBoundingClientRect();
-                      const width = VIEWER_POP_OUT_WIDTH;
-                      const ratio = box.width > 0 ? box.height / box.width : 0.75;
-                      setPoppedKind("viewer");
-                      void popOut.open(
-                        {
-                          width,
-                          height: Math.round(width * Math.min(1.5, Math.max(0.5, ratio))) + 44,
-                        },
-                        intl.formatMessage(messages.viewer),
-                      );
-                    }
-                  }}
-                  data-guide="pop-out-viewer"
-                />
-              )}
-            </ShellGroup>
-          )}
-        </Toolbar>
-      </Zone>
-      {!compact && (
-        <Zone node={tasksNode} popOut={tasksAway ? popOut.window : null}>
-          {taskZone}
-        </Zone>
-      )}
-      <Zone node={viewerNode} popOut={viewerAway ? popOut.window : null}>
-        {children}
-      </Zone>
-      {popOut.window && (
-        <PopOutWindow
+      <UNSAFE_PortalProvider getContainer={() => portalHost ?? document.body}>
+        <ShellShortcuts
+          onCheatSheet={() => setCheatSheet(true)}
+          annotate={annotate}
           popOut={popOut.window}
-          toolbar={toolbarNode}
-          content={viewerAway ? viewerNode : tasksNode}
-          kind={poppedKind}
-          label={intl.formatMessage(viewerAway ? messages.viewer : messages.tasks)}
         />
-      )}
-      <CheatSheet isOpen={cheatSheet} onOpenChange={setCheatSheet} />
+        <div
+          ref={setRoot}
+          className={cn(
+            "flex flex-col overflow-hidden bg-canvas text-fg",
+            // The viewport less the web app's maintenance banner, when one shows above.
+            embedded ? "h-full" : "h-[calc(100dvh-var(--ygg-banner-height,0px))]",
+          )}
+          // The reading room: the whole workspace is dark, whatever the app's theme.
+          data-theme="dark"
+          data-guide="workspace"
+          data-focus-mode={focusMode || undefined}
+          data-annotating={annotating || undefined}
+          data-layout={compact ? "phone" : "desktop"}
+        >
+          <header
+            hidden={focusMode}
+            className="flex h-11 shrink-0 items-center gap-1 border-b border-line bg-surface ps-1.5 pe-2"
+            data-guide="workspace-top-bar"
+          >
+            {/* The panel at the start: the worklist, or the task panel in annotation mode. */}
+            {compact ? (
+              annotating ? null : (
+                <IconButton
+                  icon={ListTree}
+                  label={intl.formatMessage(messages.worklist)}
+                  onPress={() => setSheet("worklist")}
+                  data-guide="open-worklist"
+                />
+              )
+            ) : annotating ? (
+              !tasksAway && (
+                <ToolAction
+                  icon={tasksOpen ? PanelLeftClose : PanelLeftOpen}
+                  label={intl.formatMessage(tasksOpen ? messages.hideTasks : messages.showTasks)}
+                  aria-expanded={tasksOpen}
+                  aria-controls={tasksId}
+                  onPress={() => setTasksOpen((open) => !open)}
+                  data-guide="toggle-tasks"
+                />
+              )
+            ) : (
+              <ToolAction
+                icon={worklistOpen ? PanelLeftClose : PanelLeftOpen}
+                label={intl.formatMessage(
+                  worklistOpen ? messages.hideWorklist : messages.showWorklist,
+                )}
+                aria-expanded={worklistOpen}
+                aria-controls={worklistId}
+                onPress={() => setWorklistOpen((open) => !open)}
+                data-guide="toggle-worklist"
+              />
+            )}
+            {/* What does not fit scrolls (a phone): a swipe brings a control into view, focus too. */}
+            <div
+              ref={revealFocused}
+              className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:none]"
+              data-guide="workspace-top-bar-content"
+            >
+              {header}
+            </div>
+            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
+            {!compact && (
+              <ToolAction
+                icon={Keyboard}
+                label={intl.formatMessage(messages.shortcuts)}
+                shortcut="shell.shortcuts"
+                onPress={() => setCheatSheet(true)}
+                data-guide="open-shortcuts"
+              />
+            )}
+            <ToolAction
+              icon={Maximize2}
+              label={intl.formatMessage(messages.focusMode)}
+              shortcut="shell.focus-mode"
+              onPress={() => setFocusMode(true)}
+              data-guide="focus-mode"
+            />
+            {offersPopOut && (popIn || popOutMenu)}
+            {!embedded && (
+              <ToolAction
+                icon={CircleHelp}
+                label={intl.formatMessage(messages.guide)}
+                onPress={onGuide ?? (() => setCheatSheet(true))}
+                data-guide="guide-button"
+              />
+            )}
+            {compact && (
+              <IconButton
+                icon={SquareCheckBig}
+                label={intl.formatMessage(messages.tasks)}
+                onPress={() => setSheet("tasks")}
+                data-guide="open-tasks"
+              />
+            )}
+          </header>
+          {notice && !focusMode && <div className="shrink-0">{notice}</div>}
+          <div className="flex min-h-0 flex-1">
+            {!compact && (
+              <div
+                hidden={!worklistShown}
+                className="relative shrink-0"
+                style={{ width: worklistWidth }}
+                data-guide="worklist-place"
+              >
+                <Aside
+                  id={worklistId}
+                  aria-label={intl.formatMessage(messages.worklist)}
+                  hidden={!worklistShown}
+                  className="flex h-full flex-col border-e border-line bg-canvas"
+                  data-guide="workspace-worklist"
+                >
+                  {worklist}
+                </Aside>
+                {worklistShown && (
+                  <PanelHandle
+                    side="start"
+                    label={intl.formatMessage(messages.resizeWorklist)}
+                    controls={worklistId}
+                    bounds={WORKLIST_WIDTH}
+                    width={worklistWidth}
+                    onWidth={setWorklistWidth}
+                    data-guide="resize-worklist"
+                  />
+                )}
+              </div>
+            )}
+            {/* Mounted at the start (hidden outside annotation mode) where there is a side bar. */}
+            {!compact && (tasksAtStart || rail) && tasksAside}
+            <Main
+              aria-label={intl.formatMessage(messages.viewer)}
+              className="relative flex min-w-0 flex-1 flex-col bg-bark-950"
+              data-guide="workspace-viewer"
+            >
+              {!popped && <ZoneSlot node={toolbarNode} className="contents" />}
+              {viewerAway ? (
+                <div
+                  className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-fg-muted"
+                  data-guide="viewer-away"
+                >
+                  <p role="status">
+                    <FormattedMessage {...messages.viewerAway} />
+                  </p>
+                  <Button onPress={() => popOut.close()}>
+                    <PictureInPicture aria-hidden />
+                    <FormattedMessage {...messages.popInViewer} />
+                  </Button>
+                </div>
+              ) : (
+                <ZoneSlot node={viewerNode} className="contents" />
+              )}
+            </Main>
+            {!compact && !tasksAtStart && !rail && tasksAside}
+            {railShown && rail && (
+              <Rail
+                {...rail}
+                onBody={setRailBody}
+                sidePanels={annotating ? undefined : sidePanelSlot}
+              />
+            )}
+          </div>
+        </div>
+        {compact && (
+          <>
+            <Sheet
+              isOpen={sheet === "worklist" && !annotating}
+              onOpenChange={(open) => !open && setSheet(null)}
+              data-guide="worklist-sheet"
+            >
+              <Dialog title={intl.formatMessage(messages.worklist)} className="h-[70dvh]">
+                <div className="flex min-h-0 flex-1 flex-col">{worklist}</div>
+              </Dialog>
+            </Sheet>
+            <Sheet
+              isOpen={sheet === "tasks"}
+              onOpenChange={(open) => !open && setSheet(null)}
+              data-guide="task-sheet"
+            >
+              <Dialog title={intl.formatMessage(messages.tasks)}>
+                {taskZone}
+                {sidePanelSlot}
+              </Dialog>
+            </Sheet>
+          </>
+        )}
+        <Zone node={toolbarNode} popOut={popOut.window} host={portalHost}>
+          <Toolbar
+            aria-label={intl.formatMessage(messages.toolbar)}
+            // What does not fit goes on another row, never out of sight behind a scroll.
+            className={cn(
+              "flex flex-wrap items-center gap-y-1",
+              focusMode && !popped
+                ? "absolute start-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
+                : "min-h-11 shrink-0 border-b border-line bg-surface px-1.5 py-1.5",
+            )}
+            data-guide={focusMode && !popped ? "tool-palette" : "viewer-toolbar"}
+          >
+            <History />
+            {/* Plugins' groups go here, by section, before the shell's last buttons, so Tab enters
+                the toolbar on the first tool. */}
+            {TOOLBAR_SECTIONS.map((section) => (
+              <div key={section} ref={sectionRefs[section]} className="contents" />
+            ))}
+            {focusMode && !popped && (
+              <Group
+                aria-label={intl.formatMessage(messages.focusMode)}
+                className={TOOLBAR_GROUP_CLASSES}
+              >
+                <ToolAction
+                  icon={Minimize2}
+                  label={intl.formatMessage(messages.exitFocusMode)}
+                  shortcut="shell.focus-mode"
+                  onPress={() => setFocusMode(false)}
+                  data-guide="exit-focus-mode"
+                />
+              </Group>
+            )}
+            {/* In the pop-out window: the way back, with the tools that went there. */}
+            {popped && (
+              <Group
+                aria-label={intl.formatMessage(messages.popOutGroup)}
+                className={TOOLBAR_GROUP_CLASSES}
+              >
+                <ToolAction
+                  icon={viewerAway ? PictureInPicture : PictureInPicture2}
+                  label={intl.formatMessage(viewerAway ? messages.popInViewer : messages.popIn)}
+                  onPress={() => popOut.close()}
+                  data-guide={viewerAway ? "pop-out-viewer" : "pop-out"}
+                />
+              </Group>
+            )}
+          </Toolbar>
+        </Zone>
+        {!compact && (
+          <Zone node={tasksNode} popOut={tasksAway ? popOut.window : null} host={portalHost}>
+            {taskZone}
+          </Zone>
+        )}
+        <Zone node={viewerNode} popOut={viewerAway ? popOut.window : null} host={portalHost}>
+          {children}
+        </Zone>
+        {popOut.window && (
+          <PopOutWindow
+            popOut={popOut.window}
+            toolbar={toolbarNode}
+            content={viewerAway ? viewerNode : tasksNode}
+            kind={poppedKind}
+            label={intl.formatMessage(viewerAway ? messages.viewer : messages.tasks)}
+          />
+        )}
+        <CheatSheet isOpen={cheatSheet} onOpenChange={setCheatSheet} />
+      </UNSAFE_PortalProvider>
+      {/* Overlays of the workspace (popovers, menus, dialogs) open here: in its dark theme. */}
+      <div ref={setPortalHost} data-theme="dark" className="contents text-fg" />
     </ShellContext.Provider>
   );
 }

@@ -4,15 +4,15 @@
  * View | Annotate switch. The page names the side bar's items (`WorkspaceShellProps.rail`) and
  * renders each panel's content with `RailPanel`, from wherever that content lives.
  */
-import { IconButton, ToggleButton } from "@yggdrasil/ui";
+import { Tooltip } from "@yggdrasil/ui";
 import { Eye, type LucideIcon, PenLine, X } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useState } from "react";
-import { ToggleButtonGroup } from "react-aria-components";
+import { ToggleButton as RACToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { useShell } from "./context.ts";
 import { PanelHandle, RAIL_PANEL_WIDTH, usePanelWidth } from "./panels.tsx";
-import { ToolButton } from "./ToolButton.tsx";
+import { ToolAction, ToolButton, ToolTip, useShortcutKeys } from "./ToolButton.tsx";
 
 const messages = defineMessages({
   bar: { id: "viewerShell.rail", defaultMessage: "Side bar" },
@@ -102,24 +102,27 @@ export function Rail({
           <section
             id={panelId}
             aria-labelledby={headingId}
-            className="flex h-full flex-col border-s border-line bg-surface"
+            className="flex h-full flex-col border-s border-line bg-canvas"
             data-guide="rail-panel"
             data-panel={current.id}
           >
-            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line ps-3 pe-1">
-              <h2 id={headingId} className="min-w-0 flex-1 truncate text-sm font-semibold">
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line ps-3 pe-1.5">
+              <h2
+                id={headingId}
+                className="min-w-0 flex-1 truncate text-xs font-semibold tracking-wider text-fg-muted uppercase"
+              >
                 {current.label}
               </h2>
-              <IconButton
+              <ToolAction
                 icon={X}
-                variant="ghost"
                 label={intl.formatMessage(messages.close)}
+                placement="start"
                 onPress={() => onOpenChange(null)}
                 data-guide="rail-close"
               />
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <div ref={onBody} className="flex flex-col gap-3 p-3" />
+              <div ref={onBody} className="flex flex-col" />
               {current === items[0] && sidePanels}
             </div>
           </section>
@@ -164,7 +167,11 @@ export function Rail({
 export function ModeSwitch() {
   const intl = useIntl();
   const { mode, annotating } = useShell();
+  const annotateKeys = useShortcutKeys("shell.annotate");
+  const viewKeys = useShortcutKeys("shell.exit-annotate");
   if (!mode) return null;
+  const segment =
+    "inline-flex h-6.5 cursor-default items-center gap-1.5 rounded-[5px] px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-fg-muted outline-none data-focus-visible:focus-ring data-hovered:text-fg data-selected:bg-ash-600 data-selected:text-on-fill [&_svg]:size-[0.9375rem]";
   return (
     <ToggleButtonGroup
       aria-label={intl.formatMessage(messages.mode)}
@@ -175,17 +182,41 @@ export function ModeSwitch() {
         const [key] = [...keys];
         if (key !== undefined) mode.onChange(key === "annotate");
       }}
-      className="flex shrink-0"
+      className="flex shrink-0 gap-0.5 rounded-[7px] border border-line-strong/60 bg-canvas p-0.5"
       data-guide="mode-switch"
     >
-      <ToggleButton id="view" aria-keyshortcuts="Escape" data-guide="view-mode">
-        <Eye aria-hidden />
-        <FormattedMessage {...messages.view} />
-      </ToggleButton>
-      <ToggleButton id="annotate" aria-keyshortcuts="Shift+A" data-guide="annotate-mode">
-        <PenLine aria-hidden />
-        <FormattedMessage {...messages.annotate} />
-      </ToggleButton>
+      <Tooltip
+        content={<ToolTip label={intl.formatMessage(messages.view)} keys={viewKeys} />}
+        placement="bottom"
+        delay={300}
+      >
+        <RACToggleButton
+          id="view"
+          aria-keyshortcuts="Escape"
+          className={segment}
+          data-guide="view-mode"
+        >
+          <Eye aria-hidden />
+          <FormattedMessage {...messages.view} />
+        </RACToggleButton>
+      </Tooltip>
+      <Tooltip
+        content={
+          <ToolTip label={intl.formatMessage(messages.annotate)} keys={annotateKeys ?? "Shift+A"} />
+        }
+        placement="bottom"
+        delay={300}
+      >
+        <RACToggleButton
+          id="annotate"
+          aria-keyshortcuts="Shift+A"
+          className={segment}
+          data-guide="annotate-mode"
+        >
+          <PenLine aria-hidden />
+          <FormattedMessage {...messages.annotate} />
+        </RACToggleButton>
+      </Tooltip>
     </ToggleButtonGroup>
   );
 }

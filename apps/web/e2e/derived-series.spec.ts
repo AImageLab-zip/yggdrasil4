@@ -92,7 +92,9 @@ async function expectRoomInTopBar(page: Page, phone = false) {
   const patient = page.locator('[data-guide="workspace-patient"]');
   await expect(patient).toHaveText("DER-001");
   const room = await patient.evaluate((element) => {
-    const bar = (element.parentElement as HTMLElement).getBoundingClientRect();
+    // The top bar's content, which scrolls on a phone: what is outside it is out of sight.
+    const content = element.closest('[data-guide="workspace-top-bar-content"]') as HTMLElement;
+    const bar = content.getBoundingClientRect();
     const inside = (selector: string) => {
       const box = document.querySelector(selector)?.getBoundingClientRect();
       return box !== undefined && box.left >= bar.left - 0.5 && box.right <= bar.right + 0.5;
@@ -153,7 +155,7 @@ test("derived series: a processor writes a picture series next to a CT", async (
 
   let configured = { processorId: "", token: "", root: "" };
   await test.step("register the projection processor", async () => {
-    await visit(page, `/projects/${project.id}/processors`);
+    await visit(page, `/projects/${project.id}/processors?view=connections`);
     const entry = page.locator('[data-guide="processor-entry"]');
     await expect(entry).toContainText("Entry projection");
     await entry.locator('[data-guide="processor-entry-register"]').click();

@@ -4,9 +4,18 @@
  * the panel. The footer shows how many are done and moves to the next task, then, after the last,
  * to the next item.
  */
-import { Button, ProgressBar, Select, SelectItem } from "@yggdrasil/ui";
-import { ArrowRight, Check } from "lucide-react";
+import { Button, cn } from "@yggdrasil/ui";
+import { ToolAction } from "@yggdrasil/viewer-shell";
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import {
+  ListBox,
+  ListBoxItem,
+  ProgressBar,
+  Button as RACButton,
+  Popover as RACPopover,
+  Select as RACSelect,
+} from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { TaskStatus } from "./AnnotateSection.tsx";
 import { giveKeysBack } from "./focus.ts";
@@ -17,6 +26,12 @@ const messages = defineMessages({
   nextTask: { id: "tasks.page.next", defaultMessage: "Next task" },
   done: { id: "tasks.page.done", defaultMessage: "Tasks done" },
   required: { id: "tasks.page.required", defaultMessage: "required" },
+  previousTask: { id: "tasks.page.previous", defaultMessage: "Previous task" },
+  doneOne: { id: "tasks.page.doneOne", defaultMessage: "done" },
+});
+const doneCount = defineMessage<{ done: number; total: number }>({
+  id: "tasks.page.doneCount",
+  defaultMessage: "{done} / {total} done",
 });
 const pageOf = defineMessage<{ n: number; total: number }>({
   id: "tasks.page.of",
@@ -114,88 +129,165 @@ export function TaskSwitcher({
   onChange: (id: string) => void;
 }) {
   const intl = useIntl();
-  const n = pages.indexOf(current) + 1;
+  const index = pages.indexOf(current);
+  const n = index + 1;
+  const before = pages[index - 1];
+  const after = pages[index + 1];
+  const turn = (id: string) => {
+    onChange(id);
+    // Give the workspace its keys back (the slices' arrows, the tools', the number keys), once
+    // the list has closed and put the focus back on its button.
+    giveKeysBack();
+  };
   return (
-    <Select
-      label={intl.formatMessage(pageOf, { n, total: pages.length })}
-      selectedKey={current.id}
-      onSelectionChange={(key) => {
-        if (key === null) return;
-        onChange(String(key));
-        // Give the workspace its keys back (the slices' arrows, the tools', the number keys), once
-        // the list has closed and put the focus back on its button.
-        giveKeysBack();
-      }}
-      isDisabled={pages.length < 2}
-      data-guide="task-switcher"
-    >
-      {pages.map((page) => (
-        // One tick per row, the done one: the list leaves out its own selection tick.
-        <SelectItem
-          key={page.id}
-          id={page.id}
-          textValue={page.name}
-          hideCheck
-          data-guide="task-page"
+    <div className="shrink-0 border-b border-line">
+      <div className="flex h-11 items-center gap-1 ps-2.5 pe-1.5">
+        <RACSelect
+          aria-label={intl.formatMessage(pageOf, { n, total: pages.length })}
+          selectedKey={current.id}
+          onSelectionChange={(key) => key !== null && turn(String(key))}
+          isDisabled={pages.length < 2}
+          className="min-w-0 flex-1"
+          data-guide="task-switcher"
         >
-          <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="truncate">{page.name}</span>
-            {page.required && (
-              <span className="text-error-fg">
+          <RACButton className="flex h-7.5 w-full min-w-0 cursor-default items-center gap-2 rounded-control border border-line-strong/50 bg-bark-950/50 px-2 text-start outline-none data-disabled:opacity-100 data-focus-visible:focus-ring data-hovered:border-line-strong">
+            <span className="shrink-0 font-mono text-[0.6875rem] whitespace-nowrap text-fg-muted tabular-nums">
+              {n} / {pages.length}
+            </span>
+            <span
+              className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold"
+              title={current.name}
+            >
+              {current.name}
+            </span>
+            {current.required && (
+              <span className="shrink-0 text-error-fg">
                 <span aria-hidden>*</span>
                 <span className="sr-only">{intl.formatMessage(messages.required)}</span>
               </span>
             )}
-            {page.done && <Check aria-hidden className="ms-auto size-4 text-ok-fg" />}
-          </span>
-        </SelectItem>
-      ))}
-    </Select>
+            {pages.length > 1 && (
+              <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+            )}
+          </RACButton>
+          <RACPopover className="min-w-(--trigger-width) rounded-panel border border-line bg-surface text-fg shadow-overlay outline-none">
+            <ListBox className="max-h-80 overflow-auto p-1 outline-none">
+              {pages.map((page, i) => (
+                <ListBoxItem
+                  key={page.id}
+                  id={page.id}
+                  textValue={page.name}
+                  className="flex h-8.5 cursor-default items-center gap-2.5 rounded-control px-2 text-[0.8125rem] whitespace-nowrap text-fg outline-none data-focused:bg-subtle data-selected:bg-ash-600/12"
+                  data-guide="task-page"
+                >
+                  <span
+                    aria-hidden
+                    className="w-4 shrink-0 font-mono text-[0.6875rem] text-fg-muted tabular-nums"
+                  >
+                    {i + 1}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{page.name}</span>
+                  {page.required && (
+                    <span className="shrink-0 text-error-fg">
+                      <span aria-hidden>*</span>
+                      <span className="sr-only">{intl.formatMessage(messages.required)}</span>
+                    </span>
+                  )}
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      page.done ? "bg-ash-600" : "shadow-[inset_0_0_0_1.5px_var(--ygg-bark-500)]",
+                    )}
+                  />
+                  {page.done && (
+                    <span className="sr-only">{intl.formatMessage(messages.doneOne)}</span>
+                  )}
+                </ListBoxItem>
+              ))}
+            </ListBox>
+          </RACPopover>
+        </RACSelect>
+        <ToolAction
+          icon={ChevronLeft}
+          label={intl.formatMessage(messages.previousTask)}
+          className="size-6.5 rtl:[&_svg]:rotate-180"
+          isDisabled={!before}
+          onPress={() => before && turn(before.id)}
+          data-guide="task-previous"
+        />
+        <ToolAction
+          icon={ChevronRight}
+          label={intl.formatMessage(messages.nextTask)}
+          className="size-6.5 rtl:[&_svg]:rotate-180"
+          isDisabled={!after}
+          onPress={() => after && turn(after.id)}
+          data-guide="task-next"
+        />
+      </div>
+      {pages.length > 1 && (
+        <div aria-hidden className="flex gap-0.75 px-2.5 pb-2.5" data-guide="task-steps">
+          {pages.map((page) => (
+            <i
+              key={page.id}
+              className={cn(
+                "h-0.75 flex-1 rounded-full",
+                page === current ? "bg-fg-muted" : page.done ? "bg-ash-600" : "bg-bark-200",
+              )}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
 /**
- * The panel's last row: the tasks done, and the way on: the next task, or, on the last one, the
- * next item (`nextItem`, mounted throughout for its key).
+ * The panel's foot: where the work stands (`status`), how many tasks are done, and the way on: the
+ * next task, or, on the last one, the next item (`nextItem`, mounted throughout for its key).
  */
 export function TaskFooter({
   pages,
   current,
   onNext,
   nextItem,
+  status,
 }: {
   pages: readonly TaskPage[];
   current: TaskPage | undefined;
   onNext: (id: string) => void;
   nextItem: (hidden: boolean) => ReactNode;
+  /** One line on the work's state (saved, kept on this device…), if any. */
+  status?: ReactNode;
 }) {
   const intl = useIntl();
   const done = pages.filter((page) => page.done).length;
   const after = current ? pages[pages.indexOf(current) + 1] : undefined;
   return (
     <footer
-      className="sticky bottom-0 -mx-3 mt-auto -mb-3 flex items-center gap-3 border-t border-line bg-surface p-3"
+      className="sticky bottom-0 mt-auto flex shrink-0 flex-col gap-2.5 border-t border-line bg-canvas px-3 pt-2.5 pb-3"
       data-guide="task-footer"
     >
-      {pages.length > 0 && (
-        <div className="flex min-w-0 items-center gap-2" data-guide="task-progress">
+      <div className="flex h-5 min-w-0 items-center gap-2 text-xs whitespace-nowrap text-fg-muted">
+        <span className="flex min-w-0 flex-1 items-center gap-2">{status}</span>
+        {pages.length > 0 && (
           <ProgressBar
             aria-label={intl.formatMessage(messages.done)}
             value={done}
             maxValue={pages.length}
             valueLabel={intl.formatMessage(doneOf, { done, total: pages.length })}
-            className="w-20"
-          />
-          <span className="font-mono text-xs text-fg-muted" aria-hidden>
-            {done}/{pages.length}
-          </span>
-        </div>
-      )}
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            className="shrink-0 font-mono tabular-nums"
+            data-guide="task-progress"
+          >
+            {intl.formatMessage(doneCount, { done, total: pages.length })}
+          </ProgressBar>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-1.5 [&>button]:h-9 [&>button]:w-full">
         {after && (
           <Button variant="primary" onPress={() => onNext(after.id)} data-guide="next-task">
             <FormattedMessage {...messages.nextTask} />
-            <ArrowRight aria-hidden />
+            <ArrowRight aria-hidden className="rtl:rotate-180" />
           </Button>
         )}
         {nextItem(after !== undefined)}

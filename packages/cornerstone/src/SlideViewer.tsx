@@ -17,10 +17,11 @@
 import { Enums, getWebWorkerManager, type Types } from "@cornerstonejs/core";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import type { Selector, SlideAssetStructure, Target } from "@yggdrasil/specs";
-import { IconButton, Spinner } from "@yggdrasil/ui";
+import { Spinner } from "@yggdrasil/ui";
 import {
   type ShapeLayer,
   ShapeLayerContext,
+  ToolAction,
   ToolbarGroup,
   useShapeLayer,
   useShortcut,
@@ -684,19 +685,19 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
     <div className="absolute inset-0" data-guide="slide-viewer" data-state={status.kind}>
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="slide-tools">
-          <IconButton
+          <ToolAction
             icon={ZoomIn}
             label={intl.formatMessage(messages.zoomIn)}
             onPress={() => view?.zoomBy(STEP)}
             data-guide="slide-zoom-in"
           />
-          <IconButton
+          <ToolAction
             icon={ZoomOut}
             label={intl.formatMessage(messages.zoomOut)}
             onPress={() => view?.zoomBy(1 / STEP)}
             data-guide="slide-zoom-out"
           />
-          <IconButton
+          <ToolAction
             icon={Maximize}
             label={intl.formatMessage(messages.fit)}
             onPress={() => view?.fit()}
@@ -706,7 +707,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
       )}
       {controls && planes > 1 && (
         <ToolbarGroup label={intl.formatMessage(messages.planes)} data-guide="slide-planes">
-          <IconButton
+          <ToolAction
             icon={ChevronUp}
             label={intl.formatMessage(messages.previousPlane)}
             onPress={() => stepPlane(-1)}
@@ -716,7 +717,7 @@ export default function SlideViewer({ target, assets, read }: ViewerProps) {
           <span className="px-1 font-mono text-xs tabular-nums" data-guide="slide-plane">
             {intl.formatMessage(planeMessage, { plane: readout.plane + 1, planes })}
           </span>
-          <IconButton
+          <ToolAction
             icon={ChevronDown}
             label={intl.formatMessage(messages.nextPlane)}
             onPress={() => stepPlane(1)}

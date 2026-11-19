@@ -1,12 +1,21 @@
 /**
- * Window presets as tools of the viewer's Image group (spec §12): one button per preset, the
- * image's own window first, the one applied selected. With a single choice (the image's own
- * window: no presets for the modality) there are no buttons.
+ * Window presets of the viewer's Image group (spec §12): one dropdown, the image's own window
+ * first, the one applied ticked, and Invert beside it.
  */
+import { Menu, MenuItem, MenuTrigger, Tooltip } from "@yggdrasil/ui";
 import { ToolButton } from "@yggdrasil/viewer-shell";
-import { Bone, Brain, HeartPulse, type LucideIcon, SunMedium, Wind } from "lucide-react";
-import { ToggleButtonGroup } from "react-aria-components";
-import { defineMessages, type IntlShape, useIntl } from "react-intl";
+import {
+  Bone,
+  Brain,
+  ChevronDown,
+  Contrast,
+  HeartPulse,
+  type LucideIcon,
+  SunMedium,
+  Wind,
+} from "lucide-react";
+import { Button as RACButton } from "react-aria-components";
+import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import type { WindowPreset } from "./stack.ts";
 
 const names = defineMessages({
@@ -16,6 +25,11 @@ const names = defineMessages({
   lung: { id: "windowPresets.lung", defaultMessage: "Lung" },
   bone: { id: "windowPresets.bone", defaultMessage: "Bone" },
   brain: { id: "windowPresets.brain", defaultMessage: "Brain" },
+  invert: { id: "windowPresets.invert", defaultMessage: "Invert" },
+});
+const windowValues = defineMessage<{ width: number; center: number }>({
+  id: "windowPresets.values",
+  defaultMessage: "W {width} L {center}",
 });
 
 const ICONS: Record<string, LucideIcon> = {
@@ -57,15 +71,23 @@ export function appliedPreset(
   return presets.find((preset) => same(preset))?.id ?? null;
 }
 
+/**
+ * The window presets as one dropdown of the Image group: its button shows the window on screen
+ * (`W 400 L 40`), its menu the presets with their values, the one applied ticked. With no presets
+ * for the modality there is no dropdown.
+ */
 export function WindowPresetButtons({
   presets,
   selected,
+  shown,
   onApply,
   guide,
 }: {
   readonly presets: readonly WindowPreset[];
   /** The preset applied (`IMAGE_WINDOW` for the image's own window), if any. */
   readonly selected: string | null;
+  /** The window on screen, rounded, when known. */
+  readonly shown?: ShownWindow | undefined;
   /** Applies a preset; null is the image's own window. */
   readonly onApply: (preset: WindowPreset | null) => void;
   /** The viewer's `data-guide` prefix (`volume`, `stack`). */
@@ -73,29 +95,83 @@ export function WindowPresetButtons({
 }) {
   const intl = useIntl();
   if (presets.length === 0) return null;
-  const ids = [IMAGE_WINDOW, ...presets.map(({ id }) => id)];
+  const label = intl.formatMessage(names.group);
+  const values = (window: ShownWindow) =>
+    intl.formatMessage(windowValues, { width: window.width, center: window.center });
   return (
-    <ToggleButtonGroup
-      aria-label={intl.formatMessage(names.group)}
-      selectionMode="single"
-      selectedKeys={selected === null ? [] : [selected]}
-      onSelectionChange={(keys) => {
-        const [next] = keys;
-        if (typeof next !== "string") return;
-        onApply(presets.find(({ id }) => id === next) ?? null);
-      }}
-      className="flex"
-      data-guide={`${guide}-window`}
-    >
-      {ids.map((id) => (
-        <ToolButton
-          key={id}
-          id={id}
-          icon={ICONS[id] ?? SunMedium}
-          label={presetName(intl, id)}
-          data-guide={`${guide}-window-${id}`}
-        />
-      ))}
-    </ToggleButtonGroup>
+    <MenuTrigger>
+      <Tooltip content={label} placement="bottom" delay={300}>
+        <RACButton
+          aria-label={shown ? `${label}: ${values(shown)}` : label}
+          className="inline-flex h-7.5 shrink-0 cursor-default items-center gap-1.5 rounded-control border border-line-strong/50 bg-bark-950/50 ps-2 pe-1.5 text-fg outline-none data-focus-visible:focus-ring data-hovered:border-line-strong data-pressed:bg-bark-200"
+          data-guide={`${guide}-window`}
+        >
+          <SunMedium aria-hidden className="size-3.75 shrink-0 text-fg-muted" />
+          <span className="font-mono text-xs whitespace-nowrap tabular-nums">
+            {shown ? values(shown) : presetName(intl, selected ?? IMAGE_WINDOW)}
+          </span>
+          <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
+        </RACButton>
+      </Tooltip>
+      <Menu
+        aria-label={label}
+        placement="bottom end"
+        selectionMode="single"
+        selectedKeys={selected === null ? [] : [selected]}
+        onAction={(key) => {
+          if (typeof key !== "string") return;
+          onApply(presets.find(({ id }) => id === key) ?? null);
+        }}
+      >
+        <MenuItem
+          id={IMAGE_WINDOW}
+          textValue={presetName(intl, IMAGE_WINDOW)}
+          data-guide={`${guide}-window-${IMAGE_WINDOW}`}
+        >
+          <SunMedium aria-hidden className="text-fg-muted" />
+          <span className="flex-1 whitespace-nowrap">{presetName(intl, IMAGE_WINDOW)}</span>
+        </MenuItem>
+        {presets.map((preset) => {
+          const Icon = ICONS[preset.id] ?? SunMedium;
+          return (
+            <MenuItem
+              key={preset.id}
+              id={preset.id}
+              textValue={presetName(intl, preset.id)}
+              data-guide={`${guide}-window-${preset.id}`}
+            >
+              <Icon aria-hidden className="text-fg-muted" />
+              <span className="flex-1 whitespace-nowrap">{presetName(intl, preset.id)}</span>
+              <span className="ms-4 font-mono text-xs whitespace-nowrap text-fg-muted tabular-nums">
+                {values({ width: preset.width, center: preset.center })}
+              </span>
+            </MenuItem>
+          );
+        })}
+      </Menu>
+    </MenuTrigger>
+  );
+}
+
+/** Invert (spec §12): shows the image's grey scale the other way round, in every view of it. */
+export function InvertButton({
+  inverted,
+  onChange,
+  guide,
+}: {
+  readonly inverted: boolean;
+  readonly onChange: (inverted: boolean) => void;
+  /** The viewer's `data-guide` prefix (`volume`, `stack`). */
+  readonly guide: string;
+}) {
+  const intl = useIntl();
+  return (
+    <ToolButton
+      icon={Contrast}
+      label={intl.formatMessage(names.invert)}
+      isSelected={inverted}
+      onChange={onChange}
+      data-guide={`${guide}-invert`}
+    />
   );
 }

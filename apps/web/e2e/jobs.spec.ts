@@ -81,6 +81,7 @@ test("jobs list: pages of older jobs, filters, and targets by pseudonym", async 
   await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-processors"]').click();
+  await page.locator('[data-guide="processors-view-jobs"]').click();
   const rows = page.locator('[data-guide="job-row"]');
 
   await test.step("the newest page first, then older jobs on request", async () => {

@@ -15,10 +15,11 @@
  */
 import { openSignal, type SignalSource, type SignalWindow } from "@yggdrasil/deid/signal";
 import { timecode, type ViewerProps } from "@yggdrasil/plugin-api";
-import { IconButton, Menu, MenuItem, MenuTrigger, Spinner } from "@yggdrasil/ui";
+import { Menu, MenuItem, MenuTrigger, Spinner } from "@yggdrasil/ui";
 import {
   type SignalMark,
   type SignalTaskLayer,
+  ToolAction,
   ToolbarGroup,
   useShortcut,
   useSignalLayer,
@@ -832,7 +833,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
               <MenuItem id="notch60">{intl.formatMessage(messages.notch60)}</MenuItem>
             </Menu>
           </MenuTrigger>
-          <IconButton
+          <ToolAction
             icon={Grid3x3}
             label={intl.formatMessage(messages.grid)}
             onPress={() => setGrid((on) => !on)}
@@ -887,7 +888,7 @@ export default function SignalViewer({ target, assets, read }: ViewerProps) {
             </Menu>
           </MenuTrigger>
           {selectedTask?.editable && (
-            <IconButton
+            <ToolAction
               icon={Trash2}
               label={intl.formatMessage(messages.remove)}
               onPress={removeSelected}

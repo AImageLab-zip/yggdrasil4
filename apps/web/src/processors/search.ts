@@ -1,5 +1,15 @@
-/** The jobs list's filters, kept in the URL so a filtered list can be reloaded or linked. */
+/** The Processors page's views: the pipeline graph, the jobs list, the registrations. */
+export const PROCESSOR_VIEWS = ["pipeline", "jobs", "connections"] as const;
+export type ProcessorView = (typeof PROCESSOR_VIEWS)[number];
+
+/**
+ * The Processors page's place, kept in the URL so it can be reloaded or linked: the view, the
+ * pipeline's selected node, and the jobs list's filters.
+ */
 export interface JobsSearch {
+  readonly view?: ProcessorView;
+  /** The pipeline's selected node (`pipeline.ts`'s node IDs). */
+  readonly node?: string;
   readonly status?: string;
   readonly processor?: string;
   readonly from?: string;
@@ -13,11 +23,18 @@ const day = (value: unknown) =>
 
 /** The route's search parameters: anything else, or malformed, is dropped. */
 export function parseJobsSearch(search: Record<string, unknown>): JobsSearch {
+  const view = PROCESSOR_VIEWS.find((v) => v === search.view);
+  const node =
+    typeof search.node === "string" && search.node.length > 0 && search.node.length <= 160
+      ? search.node
+      : undefined;
   const status = text(search.status);
   const processor = text(search.processor);
   const from = day(search.from);
   const to = day(search.to);
   return {
+    ...(view && { view }),
+    ...(node && { node }),
     ...(status && { status }),
     ...(processor && { processor }),
     ...(from && { from }),

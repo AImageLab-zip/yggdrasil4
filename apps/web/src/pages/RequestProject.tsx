@@ -8,16 +8,18 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Button,
+  buttonClasses,
   Checkbox,
   CheckboxGroup,
   Lockup,
+  Logo,
   NumberField,
   Radio,
   RadioGroup,
   TextArea,
   TextField,
 } from "@yggdrasil/ui";
-import { CircleCheck } from "lucide-react";
+import { Check, CircleCheck } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import {
@@ -47,10 +49,62 @@ const messages = defineMessages({
   title: { id: "request.title", defaultMessage: "Request a project" },
   intro: {
     id: "request.intro",
-    defaultMessage:
-      "Ask for a project space on this instance. Describe the project only: never include patient data.",
+    defaultMessage: "Describe the project only: never include patient data.",
   },
   you: { id: "request.you", defaultMessage: "About you" },
+  approval: { id: "request.approval", defaultMessage: "Approval and hosting" },
+  heroTitle: { id: "request.hero.title", defaultMessage: "Run your imaging study on Yggdrasil" },
+  heroText: {
+    id: "request.hero.text",
+    defaultMessage:
+      "For research groups that collect, annotate and release medical images, with the data encrypted in the browser.",
+  },
+  heroDeid: {
+    id: "request.hero.deid",
+    defaultMessage: "De-identification and encryption on the uploader's own computer",
+  },
+  heroTasks: {
+    id: "request.hero.tasks",
+    defaultMessage:
+      "Segmentation, measurement, form and classification tasks, with processor proposals",
+  },
+  heroReaders: {
+    id: "request.hero.readers",
+    defaultMessage: "Several sites and readers, consensus and agreement statistics",
+  },
+  heroRelease: {
+    id: "request.hero.release",
+    defaultMessage: "Exports and frozen dataset snapshots",
+  },
+  nextTitle: { id: "request.next.title", defaultMessage: "What happens next" },
+  nextVerify: { id: "request.next.verify", defaultMessage: "Confirm your email" },
+  nextVerifyText: {
+    id: "request.next.verifyText",
+    defaultMessage: "A code sent to your address confirms it when you send the request.",
+  },
+  nextReply: { id: "request.next.reply", defaultMessage: "The operators reply" },
+  nextReplyText: {
+    id: "request.next.replyText",
+    defaultMessage: "By email, to agree on quotas and duration. Answer by replying.",
+  },
+  nextInvite: { id: "request.next.invite", defaultMessage: "You are invited" },
+  nextInviteText: {
+    id: "request.next.inviteText",
+    defaultMessage:
+      "Once approved, an invitation to the project as its admin reaches the same address.",
+  },
+  nextSetUp: { id: "request.next.setUp", defaultMessage: "You set it up" },
+  nextSetUpText: {
+    id: "request.next.setUpText",
+    defaultMessage: "Tasks, sites, structure and who takes part, in the project's setup.",
+  },
+  member: { id: "request.member", defaultMessage: "Joining an existing project?" },
+  memberText: {
+    id: "request.memberText",
+    defaultMessage: "Ask its admin to invite you: you need no request.",
+  },
+  tryDemo: { id: "request.tryDemo", defaultMessage: "Try the demo first" },
+  tryDemoWait: { id: "request.tryDemoWait", defaultMessage: "Try the demo meanwhile" },
   name: { id: "request.name", defaultMessage: "Your name" },
   institution: { id: "request.institution", defaultMessage: "Institution" },
   email: { id: "request.email", defaultMessage: "Email" },
@@ -109,7 +163,6 @@ const messages = defineMessages({
   edit: { id: "request.edit", defaultMessage: "Edit the request" },
   sentTitle: { id: "request.sentTitle", defaultMessage: "Request sent" },
   signIn: { id: "request.signIn", defaultMessage: "Sign in" },
-  haveAccount: { id: "request.haveAccount", defaultMessage: "Already have an account?" },
   closedTitle: { id: "request.closedTitle", defaultMessage: "No project requests here" },
   closed: {
     id: "request.closed",
@@ -214,28 +267,174 @@ const EMPTY: Fields = {
   support: null,
 };
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  number,
+  title,
+  children,
+}: {
+  number: number;
+  title: string;
+  children: ReactNode;
+}) {
   return (
-    <fieldset className="flex flex-col gap-3">
-      <legend className="mb-1 text-base font-semibold">{title}</legend>
+    <fieldset className="grid gap-x-4 gap-y-3 md:grid-cols-2">
+      <legend className="mb-3 flex items-center gap-2 text-base font-semibold">
+        <span
+          aria-hidden
+          className="grid size-6 place-items-center rounded-full bg-ash-100 text-xs text-ash-800"
+        >
+          {number}
+        </span>
+        {title}
+      </legend>
       {children}
     </fieldset>
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+/** A check-marked line of the hero's list. */
+function Point({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-fg">
-      <main className="flex flex-1 items-start justify-center px-4 py-[6vh]">
-        <div className="flex w-full max-w-2xl flex-col gap-6">
-          <div className="flex flex-col gap-1">
-            <Lockup size="lg" />
-            <InstitutionName />
-          </div>
-          {children}
+    <li className="flex gap-2">
+      <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-ash-600" />
+      <span>{children}</span>
+    </li>
+  );
+}
+
+/** What a project here gives: the dark panel at the start of the page. */
+function Hero() {
+  return (
+    <section
+      data-theme="dark"
+      className="flex flex-col gap-5 rounded-panel bg-ash-50 p-6 text-fg xl:justify-between xl:p-8"
+      data-guide="request-hero"
+    >
+      <div className="flex flex-col gap-4">
+        <h2 className="text-2xl font-semibold tracking-tight">
+          <FormattedMessage {...messages.heroTitle} />
+        </h2>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.heroText} />
+        </p>
+        <ul className="flex flex-col gap-2 text-sm">
+          <Point>
+            <FormattedMessage {...messages.heroDeid} />
+          </Point>
+          <Point>
+            <FormattedMessage {...messages.heroTasks} />
+          </Point>
+          <Point>
+            <FormattedMessage {...messages.heroReaders} />
+          </Point>
+          <Point>
+            <FormattedMessage {...messages.heroRelease} />
+          </Point>
+        </ul>
+      </div>
+      <InstitutionName />
+    </section>
+  );
+}
+
+const STEPS = [
+  [messages.nextVerify, messages.nextVerifyText],
+  [messages.nextReply, messages.nextReplyText],
+  [messages.nextInvite, messages.nextInviteText],
+  [messages.nextSetUp, messages.nextSetUpText],
+] as const;
+
+/** The steps from request to project, and a word for people who only want to join one. */
+function Next() {
+  return (
+    <section
+      aria-labelledby="request-next"
+      className="flex flex-col gap-4 rounded-panel border border-line bg-surface p-6"
+      data-guide="request-next"
+    >
+      <h2 id="request-next" className="text-base font-semibold">
+        <FormattedMessage {...messages.nextTitle} />
+      </h2>
+      <ol className="flex flex-col gap-3">
+        {STEPS.map(([title, text], index) => (
+          <li key={title.id} className="flex gap-3">
+            <span
+              aria-hidden
+              className="grid size-6 shrink-0 place-items-center rounded-full bg-ash-100 text-xs font-semibold text-ash-800"
+            >
+              {index + 1}
+            </span>
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-medium">
+                <FormattedMessage {...title} />
+              </span>
+              <span className="text-xs text-fg-muted">
+                <FormattedMessage {...text} />
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-auto flex flex-col gap-0.5 rounded-control bg-subtle p-3 text-sm">
+        <span className="font-medium">
+          <FormattedMessage {...messages.member} />
+        </span>
+        <span className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.memberText} />
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The page: a top bar (back to sign-in, the demo), the hero, the form (or its outcome) in the
+ * middle and what happens next; above 1280px the three columns fill the window and the form
+ * scrolls in its own.
+ */
+function Shell({ children }: { children: ReactNode }) {
+  const signUp = useQuery(instanceQuery).data?.publicSignUp ?? false;
+  return (
+    <div className="flex min-h-[calc(100dvh-var(--ygg-banner-height,0px))] flex-col bg-canvas text-fg xl:h-[calc(100dvh-var(--ygg-banner-height,0px))]">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 xl:px-6">
+        <Link
+          to="/sign-in"
+          className="rounded-control outline-none focus-visible:focus-ring"
+          data-guide="request-home"
+        >
+          <Lockup size="sm" className="max-sm:hidden" />
+          <Logo size={20} className="sm:hidden" />
+        </Link>
+        <div className="flex-1" />
+        {signUp && (
+          <Link
+            to="/sign-up"
+            className={`${buttonClasses("ghost")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="request-demo"
+          >
+            <FormattedMessage {...messages.tryDemo} />
+          </Link>
+        )}
+        <Link
+          to="/sign-in"
+          className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+          data-guide="request-sign-in"
+        >
+          <FormattedMessage {...messages.signIn} />
+        </Link>
+      </header>
+      <div className="grid flex-1 gap-4 p-4 xl:min-h-0 xl:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)_minmax(16rem,20rem)] xl:p-6">
+        <div className="max-xl:order-2 xl:min-h-0">
+          <Hero />
         </div>
-      </main>
-      <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2">
+        <section className="rounded-panel border border-line bg-surface p-4 max-xl:order-1 sm:p-6 xl:min-h-0 xl:overflow-y-auto">
+          <div className="mx-auto flex h-full max-w-3xl flex-col gap-5">{children}</div>
+        </section>
+        <div className="max-xl:order-3 xl:min-h-0">
+          <Next />
+        </div>
+      </div>
+      <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-2 text-sm">
         <LegalLinks />
         <DevelopedBy />
         <div className="flex gap-2">
@@ -251,21 +450,20 @@ function Shell({ children }: { children: ReactNode }) {
 function Sent({ receipt }: { receipt: Receipt }) {
   const intl = useIntl();
   const heading = useRef<HTMLHeadingElement>(null);
+  const signUp = useQuery(instanceQuery).data?.publicSignUp ?? false;
   useEffect(() => heading.current?.focus(), []);
   return (
-    <section
-      className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-6"
+    <div
+      className="flex flex-1 flex-col items-start justify-center gap-4 py-6"
       data-guide="request-sent"
     >
-      <h1
-        ref={heading}
-        tabIndex={-1}
-        className="flex items-center gap-2 text-xl font-semibold outline-none"
-      >
-        <CircleCheck aria-hidden className="size-5 text-ok-fg" />
+      <span className="grid size-12 place-items-center rounded-full bg-ok/15 text-ok-fg">
+        <CircleCheck aria-hidden className="size-7" />
+      </span>
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">
         <FormattedMessage {...messages.sentTitle} />
       </h1>
-      <p className="text-sm">
+      <p className="max-w-prose text-sm">
         <FormattedMessage {...sentText} values={{ email: receipt.email }} />
       </p>
       <p className="text-xs text-fg-muted">
@@ -273,7 +471,16 @@ function Sent({ receipt }: { receipt: Receipt }) {
           when: intl.formatDate(receipt.createdAt, { dateStyle: "medium", timeStyle: "short" }),
         })}
       </p>
-    </section>
+      {signUp && (
+        <Link
+          to="/sign-up"
+          className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+          data-guide="request-sent-demo"
+        >
+          <FormattedMessage {...messages.tryDemoWait} />
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -398,10 +605,7 @@ export function RequestProjectPage() {
   if (instance.data?.projectRequests === false) {
     return (
       <Shell>
-        <section
-          className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-6"
-          data-guide="request-closed"
-        >
+        <div className="flex flex-col gap-3" data-guide="request-closed">
           <h1 className="text-xl font-semibold">
             <FormattedMessage {...messages.closedTitle} />
           </h1>
@@ -416,7 +620,7 @@ export function RequestProjectPage() {
               <FormattedMessage {...messages.signIn} />
             </Link>
           </p>
-        </section>
+        </div>
       </Shell>
     );
   }
@@ -424,231 +628,222 @@ export function RequestProjectPage() {
   const formError = requestCode.error ?? (step === "form" ? submit.error : null);
   return (
     <Shell>
-      <section className="flex flex-col gap-5 rounded-panel border border-line bg-surface p-6">
-        <header className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">
-            <FormattedMessage {...messages.title} />
-          </h1>
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.intro} />
-          </p>
-        </header>
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h1>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.intro} />
+        </p>
+      </header>
 
-        {step === "form" ? (
-          <Form onSubmit={onForm} className="flex flex-col gap-6" data-guide="request-form">
-            <Section title={intl.formatMessage(messages.you)}>
-              <TextField
-                label={intl.formatMessage(messages.name)}
-                name="name"
-                autoComplete="name"
-                isRequired
-                maxLength={200}
-                value={fields.requesterName}
-                onChange={set("requesterName")}
-              />
-              <TextField
-                label={intl.formatMessage(messages.institution)}
-                name="organization"
-                autoComplete="organization"
-                isRequired
-                maxLength={200}
-                value={fields.institution}
-                onChange={set("institution")}
-              />
-              <TextField
-                label={intl.formatMessage(messages.email)}
-                description={intl.formatMessage(messages.emailHelp)}
-                type="email"
-                name="email"
-                autoComplete="email"
-                isRequired
-                maxLength={254}
-                value={fields.email}
-                onChange={set("email")}
-                data-guide="request-email"
-              />
-            </Section>
-
-            <Section title={intl.formatMessage(messages.project)}>
-              <TextField
-                label={intl.formatMessage(messages.projectTitle)}
-                isRequired
-                maxLength={200}
-                value={fields.projectTitle}
-                onChange={set("projectTitle")}
-              />
-              <TextArea
-                label={intl.formatMessage(messages.summary)}
-                description={intl.formatMessage(messages.summaryHelp)}
-                isRequired
-                maxLength={5000}
-                rows={5}
-                value={fields.summary}
-                onChange={set("summary")}
-              />
-              <CheckboxGroup
-                label={intl.formatMessage(messages.modalities)}
-                description={intl.formatMessage(messages.modalitiesHelp)}
-                value={fields.modalities}
-                onChange={set("modalities")}
-                data-guide="request-modalities"
-              >
-                {Object.entries(MODALITIES).map(([value, label]) => (
-                  <Checkbox key={value} value={value}>
-                    {intl.formatMessage(label)}
-                  </Checkbox>
-                ))}
-              </CheckboxGroup>
-              <TextField
-                label={intl.formatMessage(messages.otherModalities)}
-                description={intl.formatMessage(messages.otherModalitiesHelp)}
-                value={fields.otherModalities}
-                onChange={set("otherModalities")}
-              />
-              <TextField
-                label={intl.formatMessage(messages.dataVolume)}
-                description={intl.formatMessage(messages.dataVolumeHelp)}
-                isRequired
-                maxLength={200}
-                value={fields.dataVolume}
-                onChange={set("dataVolume")}
-              />
-              <NumberField
-                label={intl.formatMessage(messages.annotators)}
-                isRequired
-                minValue={1}
-                maxValue={100_000}
-                step={1}
-                value={fields.annotators}
-                onChange={set("annotators")}
-                className="max-w-48"
-              />
-              <RadioGroup
-                label={intl.formatMessage(messages.ethics)}
-                isRequired
-                value={fields.ethics}
-                onChange={(value) => set("ethics")(value as Ethics)}
-                data-guide="request-ethics"
-              >
-                <Radio value="approved">{intl.formatMessage(messages.ethicsApproved)}</Radio>
-                <Radio value="pending">{intl.formatMessage(messages.ethicsPending)}</Radio>
-                <Radio value="not-required">{intl.formatMessage(messages.ethicsNotRequired)}</Radio>
-              </RadioGroup>
-              <TextField
-                label={intl.formatMessage(messages.duration)}
-                description={intl.formatMessage(messages.durationHelp)}
-                isRequired
-                maxLength={200}
-                value={fields.duration}
-                onChange={set("duration")}
-              />
-              <RadioGroup
-                label={intl.formatMessage(messages.support)}
-                isRequired
-                value={fields.support}
-                onChange={(value) => set("support")(value as Support)}
-                data-guide="request-support"
-              >
-                <Radio value="hosted">{intl.formatMessage(messages.supportHosted)}</Radio>
-                <Radio value="on-prem">{intl.formatMessage(messages.supportOnPrem)}</Radio>
-              </RadioGroup>
-            </Section>
-
-            <div
-              className="flex flex-col gap-2 rounded-control border border-line bg-subtle p-3 text-sm"
-              data-guide="request-responsibility"
-            >
-              <p>
-                <FormattedMessage {...messages.responsibility} />
-              </p>
-              {legal && (
-                <p data-guide="request-terms">
-                  <FormattedMessage
-                    {...acceptTerms}
-                    values={{
-                      terms: (text) => (
-                        <LegalLink href={legal.termsUrl} guide="legal-terms">
-                          {text}
-                        </LegalLink>
-                      ),
-                      privacy: (text) => (
-                        <LegalLink href={legal.privacyUrl} guide="legal-privacy">
-                          {text}
-                        </LegalLink>
-                      ),
-                    }}
-                  />
-                </p>
-              )}
-            </div>
-            <p role="alert" className="text-sm text-error-fg empty:hidden">
-              {formError ? errorMessage(intl, formError) : null}
-            </p>
-            <Button
-              type="submit"
-              variant="primary"
-              className="self-start"
-              isPending={requestCode.isPending || submit.isPending}
-            >
-              <FormattedMessage {...(token?.email === email ? messages.send : messages.verify)} />
-            </Button>
-          </Form>
-        ) : (
-          <Form
-            onSubmit={onCode}
-            className="flex max-w-sm flex-col gap-3"
-            data-guide="request-code"
-          >
-            <p className="text-sm text-fg-muted">
-              <FormattedMessage {...codeSent} values={{ email }} />
-            </p>
+      {step === "form" ? (
+        <Form onSubmit={onForm} className="flex flex-col gap-6" data-guide="request-form">
+          <Section number={1} title={intl.formatMessage(messages.you)}>
             <TextField
-              label={intl.formatMessage(messages.codeLabel)}
-              name="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              autoFocus
-              mono
-              value={code}
-              onChange={onCodeChange}
-              isInvalid={verifyCode.isError}
-              errorMessage={verifyCode.isError ? errorMessage(intl, verifyCode.error) : undefined}
+              label={intl.formatMessage(messages.name)}
+              name="name"
+              autoComplete="name"
+              isRequired
+              maxLength={200}
+              value={fields.requesterName}
+              onChange={set("requesterName")}
             />
-            <Button
-              type="submit"
-              variant="primary"
-              isDisabled={code.length !== CODE_LENGTH}
-              isPending={verifyCode.isPending || submit.isPending}
+            <TextField
+              label={intl.formatMessage(messages.institution)}
+              name="organization"
+              autoComplete="organization"
+              isRequired
+              maxLength={200}
+              value={fields.institution}
+              onChange={set("institution")}
+            />
+            <TextField
+              label={intl.formatMessage(messages.email)}
+              description={intl.formatMessage(messages.emailHelp)}
+              type="email"
+              name="email"
+              autoComplete="email"
+              isRequired
+              maxLength={254}
+              className="md:col-span-2"
+              value={fields.email}
+              onChange={set("email")}
+              data-guide="request-email"
+            />
+          </Section>
+
+          <Section number={2} title={intl.formatMessage(messages.project)}>
+            <TextField
+              label={intl.formatMessage(messages.projectTitle)}
+              className="md:col-span-2"
+              isRequired
+              maxLength={200}
+              value={fields.projectTitle}
+              onChange={set("projectTitle")}
+            />
+            <TextArea
+              label={intl.formatMessage(messages.summary)}
+              description={intl.formatMessage(messages.summaryHelp)}
+              isRequired
+              maxLength={5000}
+              rows={4}
+              className="md:col-span-2"
+              value={fields.summary}
+              onChange={set("summary")}
+            />
+            <CheckboxGroup
+              label={intl.formatMessage(messages.modalities)}
+              description={intl.formatMessage(messages.modalitiesHelp)}
+              value={fields.modalities}
+              onChange={set("modalities")}
+              className="md:col-span-2 sm:[&>div]:grid sm:[&>div]:grid-cols-2 sm:[&>div]:gap-x-4"
+              data-guide="request-modalities"
             >
-              <FormattedMessage {...messages.send} />
-            </Button>
-            <div className="flex flex-wrap justify-between gap-2">
-              <Button variant="ghost" onPress={resend} isPending={requestCode.isPending}>
-                <FormattedMessage {...messages.resend} />
-              </Button>
-              <Button variant="ghost" onPress={() => setStep("form")}>
-                <FormattedMessage {...messages.edit} />
-              </Button>
-            </div>
-            <p role="alert" className="text-sm text-error-fg empty:hidden">
-              {requestCode.error
-                ? errorMessage(intl, requestCode.error)
-                : submit.error
-                  ? errorMessage(intl, submit.error)
-                  : null}
+              {Object.entries(MODALITIES).map(([value, label]) => (
+                <Checkbox key={value} value={value}>
+                  {intl.formatMessage(label)}
+                </Checkbox>
+              ))}
+            </CheckboxGroup>
+            <TextField
+              label={intl.formatMessage(messages.otherModalities)}
+              description={intl.formatMessage(messages.otherModalitiesHelp)}
+              value={fields.otherModalities}
+              onChange={set("otherModalities")}
+            />
+            <TextField
+              label={intl.formatMessage(messages.dataVolume)}
+              description={intl.formatMessage(messages.dataVolumeHelp)}
+              isRequired
+              maxLength={200}
+              value={fields.dataVolume}
+              onChange={set("dataVolume")}
+            />
+            <NumberField
+              label={intl.formatMessage(messages.annotators)}
+              isRequired
+              minValue={1}
+              maxValue={100_000}
+              step={1}
+              value={fields.annotators}
+              onChange={set("annotators")}
+            />
+            <TextField
+              label={intl.formatMessage(messages.duration)}
+              description={intl.formatMessage(messages.durationHelp)}
+              isRequired
+              maxLength={200}
+              value={fields.duration}
+              onChange={set("duration")}
+            />
+          </Section>
+
+          <Section number={3} title={intl.formatMessage(messages.approval)}>
+            <RadioGroup
+              label={intl.formatMessage(messages.ethics)}
+              isRequired
+              value={fields.ethics}
+              onChange={(value) => set("ethics")(value as Ethics)}
+              data-guide="request-ethics"
+            >
+              <Radio value="approved">{intl.formatMessage(messages.ethicsApproved)}</Radio>
+              <Radio value="pending">{intl.formatMessage(messages.ethicsPending)}</Radio>
+              <Radio value="not-required">{intl.formatMessage(messages.ethicsNotRequired)}</Radio>
+            </RadioGroup>
+            <RadioGroup
+              label={intl.formatMessage(messages.support)}
+              isRequired
+              value={fields.support}
+              onChange={(value) => set("support")(value as Support)}
+              data-guide="request-support"
+            >
+              <Radio value="hosted">{intl.formatMessage(messages.supportHosted)}</Radio>
+              <Radio value="on-prem">{intl.formatMessage(messages.supportOnPrem)}</Radio>
+            </RadioGroup>
+          </Section>
+
+          <div
+            className="flex flex-col gap-2 rounded-control border border-line bg-subtle p-3 text-sm"
+            data-guide="request-responsibility"
+          >
+            <p>
+              <FormattedMessage {...messages.responsibility} />
             </p>
-          </Form>
-        )}
-      </section>
-      <p className="text-center text-sm text-fg-muted">
-        <FormattedMessage {...messages.haveAccount} />{" "}
-        <Link
-          to="/sign-in"
-          className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
-        >
-          <FormattedMessage {...messages.signIn} />
-        </Link>
-      </p>
+            {legal && (
+              <p data-guide="request-terms">
+                <FormattedMessage
+                  {...acceptTerms}
+                  values={{
+                    terms: (text) => (
+                      <LegalLink href={legal.termsUrl} guide="legal-terms">
+                        {text}
+                      </LegalLink>
+                    ),
+                    privacy: (text) => (
+                      <LegalLink href={legal.privacyUrl} guide="legal-privacy">
+                        {text}
+                      </LegalLink>
+                    ),
+                  }}
+                />
+              </p>
+            )}
+          </div>
+          <p role="alert" className="text-sm text-error-fg empty:hidden">
+            {formError ? errorMessage(intl, formError) : null}
+          </p>
+          <Button
+            type="submit"
+            variant="primary"
+            className="self-start"
+            isPending={requestCode.isPending || submit.isPending}
+          >
+            <FormattedMessage {...(token?.email === email ? messages.send : messages.verify)} />
+          </Button>
+        </Form>
+      ) : (
+        <Form onSubmit={onCode} className="flex max-w-sm flex-col gap-3" data-guide="request-code">
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...codeSent} values={{ email }} />
+          </p>
+          <TextField
+            label={intl.formatMessage(messages.codeLabel)}
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            mono
+            value={code}
+            onChange={onCodeChange}
+            isInvalid={verifyCode.isError}
+            errorMessage={verifyCode.isError ? errorMessage(intl, verifyCode.error) : undefined}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            isDisabled={code.length !== CODE_LENGTH}
+            isPending={verifyCode.isPending || submit.isPending}
+          >
+            <FormattedMessage {...messages.send} />
+          </Button>
+          <div className="flex flex-wrap justify-between gap-2">
+            <Button variant="ghost" onPress={resend} isPending={requestCode.isPending}>
+              <FormattedMessage {...messages.resend} />
+            </Button>
+            <Button variant="ghost" onPress={() => setStep("form")}>
+              <FormattedMessage {...messages.edit} />
+            </Button>
+          </div>
+          <p role="alert" className="text-sm text-error-fg empty:hidden">
+            {requestCode.error
+              ? errorMessage(intl, requestCode.error)
+              : submit.error
+                ? errorMessage(intl, submit.error)
+                : null}
+          </p>
+        </Form>
+      )}
     </Shell>
   );
 }
