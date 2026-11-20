@@ -1,15 +1,31 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   browserLocale,
   chooseLocale,
   currentLocale,
   followAccountLocale,
+  loadCatalog,
+  localeReady,
   messagesOf,
   resetLocaleForTests,
   selectKey,
 } from "./index.ts";
 
 afterEach(() => resetLocaleForTests("en"));
+
+describe("the Italian catalog", () => {
+  it("switches the interface once it is in", async () => {
+    resetLocaleForTests("en");
+    chooseLocale("it", true);
+    expect(currentLocale()).toBe("it");
+    await localeReady();
+    expect(document.documentElement.lang).toBe("it");
+    expect(messagesOf("it")["shell.nav.overview"]).toBe("Panoramica");
+  });
+});
+
+// The rest switch synchronously: the catalog is in.
+beforeAll(() => loadCatalog("it"));
 
 describe("the interface language", () => {
   it("follows the browser's first language the app speaks", () => {
