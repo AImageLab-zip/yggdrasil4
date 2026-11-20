@@ -4186,7 +4186,8 @@ export interface paths {
         };
         /**
          * List Splits
-         * @description How the current manifest's split tasks share their items among annotators.
+         * @description How the current manifest's split tasks share their items among annotators: for a member
+         *     limited to a site, that site's items only (audit SEC-08).
          */
         get: operations["annotations_list_splits"];
         put?: never;
@@ -7273,7 +7274,10 @@ export interface components {
              * @default
              */
             path: string;
-            /** @description On a project's pages: its slug and title. */
+            /**
+             * @description On a project's pages: its slug and title. The server keeps it only for a project the
+             *     sender belongs to or visits, with the project's own title.
+             */
             project?: components["schemas"]["FeedbackProject"] | null;
             /**
              * Route
@@ -10869,7 +10873,10 @@ export interface components {
         SignUpProof: {
             /** Number */
             number: number;
-            /** Salt */
+            /**
+             * Salt
+             * @description As issued: 24 hex digits, a dot and the expiry in epoch seconds (10 digits).
+             */
             salt: string;
             /** Signature */
             signature: string;
