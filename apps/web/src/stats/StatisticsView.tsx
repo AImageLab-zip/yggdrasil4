@@ -123,6 +123,20 @@ const messages = defineMessages({
     id: "stats.noEffort",
     defaultMessage: "No reading times yet.",
   },
+  noEffortNext: {
+    id: "stats.noEffortNext",
+    defaultMessage:
+      "Effort is measured from the process log: annotation sessions appear here once readers work on tasks that record it.",
+  },
+  noEffortOwn: {
+    id: "stats.noEffortOwn",
+    defaultMessage: "Your own reading times appear here once you annotate.",
+  },
+  effortRestricted: {
+    id: "stats.effortRestricted",
+    defaultMessage:
+      "Reading times are shown to the project's admins and to each annotator for their own work.",
+  },
   filters: { id: "stats.filters", defaultMessage: "Filters" },
   source: { id: "stats.source", defaultMessage: "Data" },
   sourceCurrent: { id: "stats.sourceCurrent", defaultMessage: "Annotations as they stand" },
@@ -1166,6 +1180,28 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
               <p role="alert" className="text-sm text-error-fg">
                 {errorMessage(intl, log.error)}
               </p>
+            )}
+            {!canSnapshot && !ownEffort ? (
+              <EmptyState
+                size="compact"
+                icon={BarChart3}
+                title={intl.formatMessage(messages.noEffort)}
+                description={intl.formatMessage(messages.effortRestricted)}
+                data-guide="stats-effort-restricted"
+              />
+            ) : (
+              log.isSuccess &&
+              !effort && (
+                <EmptyState
+                  size="compact"
+                  icon={BarChart3}
+                  title={intl.formatMessage(messages.noEffort)}
+                  description={intl.formatMessage(
+                    ownEffort ? messages.noEffortOwn : messages.noEffortNext,
+                  )}
+                  data-guide="stats-effort-empty"
+                />
+              )
             )}
             {effort && log.data && (
               <EffortSection
