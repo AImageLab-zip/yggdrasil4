@@ -132,6 +132,17 @@ async def test_rescheduling_to_the_past_starts_now(superadmin: httpx2.AsyncClien
     assert longer.json()["startsAt"] == moved.json()["startsAt"]
 
 
+async def test_console_refuses_a_past_start(superadmin: httpx2.AsyncClient) -> None:
+    refused = await superadmin.post(
+        "/v1/admin/maintenance", json={"startsAt": ahead(-60), "durationMinutes": 10}
+    )
+    assert (refused.status_code, problem_type(refused)) == (422, "start-in-past")
+    assert (await status(superadmin))["window"] is None
+    # A few seconds of clock skew is not a past start.
+    window = await schedule(superadmin, startsAt=ahead(-0.2))
+    assert window["state"] == "scheduled"
+
+
 async def test_bodies_are_checked(superadmin: httpx2.AsyncClient) -> None:
     for body in (
         {"startsAt": ahead(5), "durationMinutes": 0},
