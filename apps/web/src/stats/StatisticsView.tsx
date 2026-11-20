@@ -1081,7 +1081,11 @@ export function StatisticsView({ project, manifest, userId, tab, onTab }: ViewPr
                         label: label(c.key),
                         values: order.map((i) => values(c)[i] as number),
                       }))
-                      .sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
+                      .sort(
+                        key === "bySpacing" || key === "byThickness"
+                          ? byValue
+                          : (a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0),
+                      );
                     return (
                       <BarChart
                         key={key}
@@ -1238,6 +1242,15 @@ function missingFigure(stats: TaskStats): MessageDescriptor | undefined {
 }
 
 /** Every task's main agreement figure, or what it needs, in one table. */
+/**
+ * Numeric categories (millimetres) in the order of their values, "Not recorded" (`none`) last: a
+ * scale read by count jumps about.
+ */
+export function byValue(a: { key: string }, b: { key: string }): number {
+  if (a.key === "none" || b.key === "none") return a.key === "none" ? 1 : b.key === "none" ? -1 : 0;
+  return Number.parseFloat(a.key) - Number.parseFloat(b.key) || a.key.localeCompare(b.key);
+}
+
 function AgreementSummary({
   tasks,
   taskName,
