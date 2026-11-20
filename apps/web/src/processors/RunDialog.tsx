@@ -25,10 +25,12 @@ import type { Project } from "../projects/data.ts";
 import { toasts } from "../toasts.ts";
 import type { Located } from "../workspace/worklist.ts";
 import { descriptorCheckQuery, jobScope, type Processor, processorsQuery, runJob } from "./api.ts";
+import { contactText } from "./Contact.tsx";
 import type { JobTarget } from "./inputs.ts";
 import { MissingAnnotation } from "./inputs.ts";
 import { ParametersForm } from "./ParametersForm.tsx";
 import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+import { isSilent } from "./pipeline.ts";
 import { inputText } from "./stacking.tsx";
 
 const messages = defineMessages({
@@ -60,6 +62,10 @@ const messages = defineMessages({
   },
 });
 
+const silentMessage = defineMessage<{ contact: string }>({
+  id: "processors.run.silent",
+  defaultMessage: "Not picking up jobs ({contact}): the job waits until it runs again.",
+});
 const targetMessage = defineMessage<{ kind: string; name: string }>({
   id: "processors.run.target",
   defaultMessage: "On the {kind, select, patient {patient} study {study} other {series}} {name}",
@@ -291,6 +297,11 @@ function RunDialog({
               <FormattedMessage
                 {...(processor.access === "per-job" ? messages.grants : messages.fullAccess)}
               />
+            </p>
+          )}
+          {processor && isSilent(processor) && (
+            <p className="text-sm text-warn-fg" data-guide="run-silent">
+              {intl.formatMessage(silentMessage, { contact: contactText(intl, processor) })}
             </p>
           )}
           {target && (

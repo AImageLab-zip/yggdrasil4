@@ -185,6 +185,7 @@ const STATE_TONES: Record<ProcessorState, BadgeTone> = {
   revoked: "neutral",
   untrusted: "error",
   "needs-key": "warn",
+  silent: "warn",
 };
 
 function Section({

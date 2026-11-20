@@ -38,6 +38,7 @@ import {
   shareKey,
 } from "./api.ts";
 import { DescriptorDetails, DetailsDisclosure } from "./CatalogDetails.tsx";
+import { ContactBadge } from "./Contact.tsx";
 import { offeredProcessorsQuery } from "./catalog.ts";
 import { entryProblems, requiredInputs } from "./descriptor.ts";
 import { registeredName, useRegisteredNames, useVerifiedDescriptors } from "./names.tsx";
@@ -551,6 +552,7 @@ export function ProcessorsPanel({
                 <Badge tone={isActive ? "ok" : "neutral"} data-guide="processor-status">
                   {intl.formatMessage(isActive ? messages.active : messages.revoked)}
                 </Badge>
+                <ContactBadge processor={processor} />
                 {canRun &&
                   isActive &&
                   entry &&

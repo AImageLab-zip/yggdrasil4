@@ -42,7 +42,9 @@ import {
   OPEN_JOBS,
   processorsQuery,
 } from "./api.ts";
+import { contactText } from "./Contact.tsx";
 import { useRegisteredNames } from "./names.tsx";
+import { isSilent } from "./pipeline.ts";
 import type { JobsSearch } from "./search.ts";
 import { targetParts } from "./targets.ts";
 
@@ -165,6 +167,11 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
   );
 }
 
+const silentMessage = defineMessage<{ contact: string }>({
+  id: "processors.jobs.silent",
+  defaultMessage: "Waiting: its processor is not picking up jobs ({contact}).",
+});
+
 function JobDetails({ project, job, userId }: { project: Project; job: Job; userId: string }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -197,8 +204,15 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
     OPEN_JOBS.has(job.status) &&
     ((mine && permissions.includes("jobs.run")) || permissions.includes("processors.manage"));
   const data = detail.data;
+  const processors = useQuery({ ...processorsQuery(project.id), enabled: job.status === "queued" });
+  const runner = processors.data?.find((p) => p.id === job.processor);
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-3" data-guide="job-details">
+      {job.status === "queued" && runner && runner.status === "active" && isSilent(runner) && (
+        <p className="text-sm text-warn-fg" data-guide="job-silent">
+          {intl.formatMessage(silentMessage, { contact: contactText(intl, runner) })}
+        </p>
+      )}
       {data && (
         <p className="text-sm text-fg-muted">
           {intl.formatMessage(inputsMessage, {
