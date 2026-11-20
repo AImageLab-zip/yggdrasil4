@@ -197,7 +197,12 @@ function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<s
         <ShieldCheck aria-hidden className="size-4 shrink-0" />
         <FormattedMessage {...messages.checked} />
       </p>
-      <div className="-mx-4 -mb-4 min-h-0 overflow-auto border-t border-line">
+      <section
+        className="-mx-4 -mb-4 min-h-0 overflow-auto border-t border-line outline-none focus-visible:focus-ring"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the table scrolls, so it scrolls by keyboard too
+        tabIndex={0}
+        aria-label={intl.formatMessage(messages.changesLabel)}
+      >
         <table className="w-full text-sm" aria-label={intl.formatMessage(messages.changesLabel)}>
           <thead className="sticky top-0 z-10 border-b border-line-strong bg-surface text-xs text-fg-muted">
             <tr>
@@ -244,7 +249,7 @@ function Changes({ projectId, names }: { projectId: string; names: ReadonlyMap<s
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
     </>
   );
 }
