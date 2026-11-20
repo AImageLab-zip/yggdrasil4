@@ -1520,7 +1520,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                           onPreview={(id, states) => setPreview(id ? { id, states } : null)}
                           {...(canWrite && !visitor && manifest !== undefined
                             ? {
-                                nextItem: (hidden: boolean, submits: boolean) => (
+                                nextItem: (hidden: boolean, submits: boolean, missing: number) => (
                                   <NextItemButton
                                     projectId={project.id}
                                     session={session}
@@ -1534,6 +1534,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
                                     primary
                                     hidden={hidden}
                                     submits={submits}
+                                    missing={missing}
+                                    {...(item !== undefined && { current: item })}
+                                    onReturn={(id) => void navigate({ search: { item: id } })}
                                   />
                                 ),
                                 footerStatus: (

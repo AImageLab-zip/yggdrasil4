@@ -762,7 +762,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expectNoViolations(page);
   // Nothing else in her scope needs the finding.
   await page.locator('[data-guide="next-item"]').click();
-  await expect(page.locator('[data-guide="queue-empty"]')).toContainText("Queue empty");
+  await expect(page.locator('[data-guide="queue-empty"]')).toContainText("Nothing left in your queue.");
   await context.close();
 
   // Bruno, an admin, sees her answers in opinions mode, read-only: nobody accepts or rejects.

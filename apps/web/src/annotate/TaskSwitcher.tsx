@@ -256,7 +256,8 @@ export function TaskFooter({
   pages: readonly TaskPage[];
   current: TaskPage | undefined;
   onNext: (id: string) => void;
-  nextItem: (hidden: boolean) => ReactNode;
+  /** `missing`: the required tasks on screen not done yet. */
+  nextItem: (hidden: boolean, missing: number) => ReactNode;
   /** One line on the work's state (saved, kept on this device…), if any. */
   status?: ReactNode;
 }) {
@@ -290,7 +291,7 @@ export function TaskFooter({
             <ArrowRight aria-hidden className="rtl:rotate-180" />
           </Button>
         )}
-        {nextItem(after !== undefined)}
+        {nextItem(after !== undefined, pages.filter((page) => page.required && !page.done).length)}
       </div>
     </footer>
   );

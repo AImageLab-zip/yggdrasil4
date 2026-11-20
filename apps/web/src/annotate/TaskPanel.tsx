@@ -247,7 +247,7 @@ export interface TaskPanelProps {
    * "Next item" at the foot of the panel in annotation mode, hidden while a next task comes first
    * (`TaskFooter`).
    */
-  nextItem?: (hidden: boolean, submits: boolean) => ReactNode;
+  nextItem?: (hidden: boolean, submits: boolean, missing: number) => ReactNode;
   /** One line at the foot of the panel in annotation mode: where the reader's work stands. */
   footerStatus?: ReactNode;
 }
@@ -1493,7 +1493,9 @@ export function TaskPanel({
             current={page}
             onNext={turnTo}
             nextItem={
-              nextItem ? (hidden) => nextItem(hidden, submission === "explicit") : () => null
+              nextItem
+                ? (hidden, missing) => nextItem(hidden, submission === "explicit", missing)
+                : () => null
             }
             status={footerStatus}
           />
