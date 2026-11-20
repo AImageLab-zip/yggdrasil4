@@ -16,13 +16,21 @@ import { Button, Lockup, TextField } from "@yggdrasil/ui";
 import { Download } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageTag,
+  useIntl,
+} from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import type { Schemas } from "../api/client.ts";
+import { instanceQuery } from "../api/instance.ts";
 import { CODE_HEADER } from "../export/api.ts";
 import { LinkFields } from "../export/LinkFields.tsx";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { LanguageButton } from "../i18n/LocaleSwitch.tsx";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
 import { LegalLinks } from "../shell/LegalLinks.tsx";
@@ -90,11 +98,15 @@ const messages = defineMessages({
   sha256: { id: "download.sha256", defaultMessage: "SHA-256" },
   verify: { id: "download.verify", defaultMessage: "Verify the file" },
   download: { id: "download.download", defaultMessage: "Download" },
-  checksums: {
-    id: "download.checksums",
-    defaultMessage: "Verify with `sha256sum`.",
+  askAgain: {
+    id: "download.askAgain",
+    defaultMessage: "Ask the person who sent it for a new link.",
   },
+  home: { id: "download.home", defaultMessage: "About Yggdrasil" },
 });
+
+/** The states after which only a new link helps. */
+const DEAD_ENDS = new Set(["unknown", "revoked", "expired", "gone"]);
 
 const summaryMessage = defineMessage<{ size: string; parts: number; date: string }>({
   id: "download.summary",
@@ -152,12 +164,25 @@ async function readLink(token: string, code: string | null): Promise<Outcome> {
 }
 
 function Shell({ children }: { children: ReactNode }) {
+  const intl = useIntl();
+  const site = useQuery(instanceQuery).data?.siteUrl;
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-fg">
       <main className="flex flex-1 items-start justify-center px-4 py-[6vh]">
         <div className="flex w-full max-w-3xl flex-col gap-6">
           <div className="flex flex-col gap-1">
-            <Lockup size="lg" />
+            {site ? (
+              <a
+                href={site}
+                aria-label={intl.formatMessage(messages.home)}
+                className="self-start rounded-control outline-none focus-visible:focus-ring"
+                data-guide="download-home"
+              >
+                <Lockup size="lg" />
+              </a>
+            ) : (
+              <Lockup size="lg" />
+            )}
             <InstitutionName />
           </div>
           {children}
@@ -167,6 +192,7 @@ function Shell({ children }: { children: ReactNode }) {
         <LegalLinks />
         <DevelopedBy />
         <div className="flex gap-2">
+          <LanguageButton guide="download-language" />
           <GuideButton />
           <AboutButton />
         </div>
@@ -373,14 +399,20 @@ export function DownloadPage() {
           />
         )}
         {result && result.kind !== "index" && !asking && (
-          <p
-            role="alert"
-            className="text-sm font-medium"
-            data-guide="download-state"
-            data-state={result.kind}
-          >
-            <FormattedMessage {...messages[result.kind]} />
-          </p>
+          <div role="alert" className="flex flex-col gap-1 text-sm">
+            <p
+              className="font-medium text-error-fg"
+              data-guide="download-state"
+              data-state={result.kind}
+            >
+              <FormattedMessage {...messages[result.kind]} />
+            </p>
+            {DEAD_ENDS.has(result.kind) && (
+              <p className="text-fg-muted">
+                <FormattedMessage {...messages.askAgain} />
+              </p>
+            )}
+          </div>
         )}
       </section>
     </Shell>
