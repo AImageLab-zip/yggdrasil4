@@ -79,7 +79,7 @@ const pageTours = defineMessages({
   "guide.project.figures": {
     id: "guide.project.figures",
     defaultMessage:
-      "A figure per page at a glance: patients, active members, processors, exports, sealed snapshots and the manifest version. Each opens its page.",
+      "A figure per page at a glance: patients, active members, active processors, releases ready (and failed), sealed snapshots and the manifest version. Each opens its page.",
   },
   "guide.project.about": {
     id: "guide.project.about",

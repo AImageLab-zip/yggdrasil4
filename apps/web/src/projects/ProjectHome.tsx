@@ -16,6 +16,7 @@ import { exportsQuery } from "../export/api.ts";
 import { DateTime } from "../i18n/DateTime.tsx";
 import { processorsQuery } from "../processors/api.ts";
 import { snapshotsQuery } from "../snapshots/api.ts";
+import { nameOf } from "../upload/StudyAssignment.tsx";
 import type { Project } from "./data.ts";
 import { type ProjectPageKey, primaryAction } from "./home.ts";
 import { usePublishedManifest } from "./manifest.ts";
@@ -35,12 +36,16 @@ const messages = defineMessages({
   progressLoading: { id: "project.home.progressCounting", defaultMessage: "Counting annotations…" },
   noTasks: { id: "project.home.noTasks", defaultMessage: "The manifest has no tasks." },
   figures: { id: "project.home.pages", defaultMessage: "Project pages" },
-  upload: { id: "project.upload", defaultMessage: "Upload data" },
-  members: { id: "project.members", defaultMessage: "People" },
-  processors: { id: "project.processors", defaultMessage: "Processors" },
-  export: { id: "project.export", defaultMessage: "Releases" },
-  snapshots: { id: "project.snapshots", defaultMessage: "Snapshots" },
-  manifest: { id: "project.manifest", defaultMessage: "Manifest" },
+  patients: { id: "project.home.figurePatients", defaultMessage: "Patients" },
+  members: { id: "project.home.figureMembers", defaultMessage: "Active members" },
+  processors: { id: "project.home.figureProcessors", defaultMessage: "Active processors" },
+  export: { id: "project.home.figureReleases", defaultMessage: "Releases ready" },
+  snapshots: { id: "project.home.figureSnapshots", defaultMessage: "Sealed snapshots" },
+  manifest: { id: "project.home.figureManifest", defaultMessage: "Manifest version" },
+  noTargets: {
+    id: "project.home.noTargets",
+    defaultMessage: "No items to annotate in your sites yet.",
+  },
   statistics: { id: "project.statistics", defaultMessage: "Statistics" },
   readers: { id: "project.home.readers", defaultMessage: "Progress by reader" },
   readersLoading: {
@@ -77,36 +82,15 @@ const doneOnly = defineMessage<{ done: number }>({
   defaultMessage: "{done, number} done",
 });
 
-const figures = {
-  patients: defineMessage<{ count: number }>({
-    id: "project.home.patients",
-    defaultMessage: "{count, plural, one {# patient} other {# patients}}",
-  }),
-  members: defineMessage<{ count: number }>({
-    id: "project.home.activeMembers",
-    defaultMessage: "{count, plural, one {# active member} other {# active members}}",
-  }),
-  processors: defineMessage<{ count: number }>({
-    id: "project.home.activeProcessors",
-    defaultMessage: "{count, number} active",
-  }),
-  exports: defineMessage<{ count: number }>({
-    id: "project.home.exports",
-    defaultMessage: "{count, plural, one {# export} other {# exports}}",
-  }),
-  moreExports: defineMessage<{ count: number }>({
-    id: "project.home.moreExports",
-    defaultMessage: "More than {count, number} exports",
-  }),
-  snapshots: defineMessage<{ count: number }>({
-    id: "project.home.sealed",
-    defaultMessage: "{count, number} sealed",
-  }),
-  version: defineMessage<{ version: number }>({
-    id: "project.home.version",
-    defaultMessage: "Version {version, number}",
-  }),
-};
+const failedReleases = defineMessage<{ count: number }>({
+  id: "project.home.failedReleases",
+  defaultMessage: "{count, number} failed",
+});
+
+const moreReleases = defineMessage<{ count: number }>({
+  id: "project.home.moreReleases",
+  defaultMessage: "{count, number}+",
+});
 
 const bigAction = cn(
   buttonClasses("primary"),
@@ -196,11 +180,13 @@ export function ProgressCard({ project, className }: { project: Project; classNa
       </p>
     );
   } else {
-    const rows = progressRows(progress.data.tasks, manifest);
+    const all = progressRows(progress.data.tasks, manifest);
+    // A task with no targets in the reader's sites says nothing ("0 of 0 done").
+    const rows = all.filter((row) => row.total !== 0);
     body =
       rows.length === 0 ? (
         <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.noTasks} />
+          <FormattedMessage {...(all.length === 0 ? messages.noTasks : messages.noTargets)} />
         </p>
       ) : (
         <ul className="-me-2 grid min-h-0 gap-x-8 gap-y-3 overflow-y-auto pe-2 xl:grid-cols-2">
@@ -313,6 +299,7 @@ function Figure({
 }
 
 function PatientsFigure({ project }: { project: Project }) {
+  const intl = useIntl();
   const index = useQuery({
     ...projectIndexQuery(project.id),
     enabled: !!project.membership?.permissions.includes("data.read"),
@@ -321,18 +308,15 @@ function PatientsFigure({ project }: { project: Project }) {
     <Figure
       to="/projects/$projectId/upload"
       projectId={project.id}
-      title={<FormattedMessage {...messages.upload} />}
-      value={
-        index.data && (
-          <FormattedMessage {...figures.patients} values={{ count: index.data.patients.size }} />
-        )
-      }
+      title={<FormattedMessage {...messages.patients} />}
+      value={index.data && intl.formatNumber(index.data.patients.size)}
       guide="project-figure-upload"
     />
   );
 }
 
 function MembersFigure({ project }: { project: Project }) {
+  const intl = useIntl();
   // The member list is admins' (usage.read); without it the figure stays empty.
   const members = useQuery({
     ...membersQuery(project.id),
@@ -344,13 +328,14 @@ function MembersFigure({ project }: { project: Project }) {
       to="/projects/$projectId/people"
       projectId={project.id}
       title={<FormattedMessage {...messages.members} />}
-      value={count !== undefined && <FormattedMessage {...figures.members} values={{ count }} />}
+      value={count !== undefined && intl.formatNumber(count)}
       guide="project-figure-members"
     />
   );
 }
 
 function ProcessorsFigure({ projectId }: { projectId: string }) {
+  const intl = useIntl();
   const processors = useQuery(processorsQuery(projectId));
   const count = processors.data?.filter((processor) => processor.status === "active").length;
   return (
@@ -358,15 +343,19 @@ function ProcessorsFigure({ projectId }: { projectId: string }) {
       to="/projects/$projectId/processors"
       projectId={projectId}
       title={<FormattedMessage {...messages.processors} />}
-      value={count !== undefined && <FormattedMessage {...figures.processors} values={{ count }} />}
+      value={count !== undefined && intl.formatNumber(count)}
       guide="project-figure-processors"
     />
   );
 }
 
+/** Releases ready to download, and the failed ones beside them (a failed one is no release). */
 function ExportsFigure({ projectId }: { projectId: string }) {
+  const intl = useIntl();
   const exports = useQuery(exportsQuery(projectId));
-  const count = exports.data?.items.length ?? 0;
+  const items = exports.data?.items ?? [];
+  const ready = items.filter((row) => row.status === "ready").length;
+  const failed = items.filter((row) => row.status === "failed").length;
   return (
     <Figure
       to="/projects/$projectId/releases"
@@ -374,10 +363,16 @@ function ExportsFigure({ projectId }: { projectId: string }) {
       title={<FormattedMessage {...messages.export} />}
       value={
         exports.data && (
-          <FormattedMessage
-            {...(exports.data.next ? figures.moreExports : figures.exports)}
-            values={{ count }}
-          />
+          <>
+            {exports.data.next
+              ? intl.formatMessage(moreReleases, { count: ready })
+              : intl.formatNumber(ready)}
+            {failed > 0 && (
+              <span className="ms-2 text-xs font-normal text-error-fg">
+                {intl.formatMessage(failedReleases, { count: failed })}
+              </span>
+            )}
+          </>
         )
       }
       guide="project-figure-export"
@@ -386,6 +381,7 @@ function ExportsFigure({ projectId }: { projectId: string }) {
 }
 
 function SnapshotsFigure({ projectId }: { projectId: string }) {
+  const intl = useIntl();
   const snapshots = useQuery(snapshotsQuery(projectId));
   const count = snapshots.data?.filter((row) => row.sealed !== null).length;
   return (
@@ -394,7 +390,7 @@ function SnapshotsFigure({ projectId }: { projectId: string }) {
       projectId={projectId}
       search={{ view: "snapshots" }}
       title={<FormattedMessage {...messages.snapshots} />}
-      value={count !== undefined && <FormattedMessage {...figures.snapshots} values={{ count }} />}
+      value={count !== undefined && intl.formatNumber(count)}
       guide="project-figure-snapshots"
     />
   );
@@ -431,12 +427,7 @@ export function ProjectFigures({
           projectId={project.id}
           search={{ step: "review" }}
           title={<FormattedMessage {...messages.manifest} />}
-          value={
-            <FormattedMessage
-              {...figures.version}
-              values={{ version: project.manifestVersion ?? 0 }}
-            />
-          }
+          value={intl.formatNumber(project.manifestVersion ?? 0)}
           guide="project-figure-manifest"
         />
       )}
@@ -456,14 +447,16 @@ function TaskCell({ reader, task }: { reader: ReaderProgress; task: string }) {
   }
   if (reader.kind === "processor")
     return <>{intl.formatNumber(counts.proposal + counts.submitted)}</>;
+  const text = intl.formatMessage(taskCell, { submitted: counts.submitted, drafts: counts.draft });
   return (
-    <span
-      title={intl.formatMessage(taskCell, { submitted: counts.submitted, drafts: counts.draft })}
-    >
-      {intl.formatNumber(counts.submitted)}
-      {counts.draft > 0 && (
-        <span className="text-fg-muted"> +{intl.formatNumber(counts.draft)}</span>
-      )}
+    <span title={text}>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden>
+        {intl.formatNumber(counts.submitted)}
+        {counts.draft > 0 && (
+          <span className="text-fg-muted"> +{intl.formatNumber(counts.draft)}</span>
+        )}
+      </span>
     </span>
   );
 }
@@ -477,13 +470,17 @@ export function ReadersCard({ project, className }: { project: Project; classNam
   const intl = useIntl();
   const readers = useQuery(readerProgressQuery(project.id));
   const members = useQuery(membersQuery(project.id));
-  const processors = useQuery(processorsQuery(project.id));
   const progress = useQuery(progressQuery(project.id));
   const me = useQuery(meQuery);
   const manifest = usePublishedManifest(project);
   const tasks = progress.data ? progressRows(progress.data.tasks, manifest) : [];
   const byUser = new Map(members.data?.map((member) => [member.userId, member]));
-  const byProcessor = new Map(processors.data?.map((p) => [p.id, p.processor]));
+  // A processor's annotations name its manifest entry (`provenance.actor.id`), not its
+  // registration: show the entry's name, else its ID.
+  const processorName = (entry: string) => {
+    const found = manifest?.processors?.find((e) => e.id === entry);
+    return found?.name !== undefined ? nameOf(found.name, entry) : entry;
+  };
   const canManage = !!project.membership?.permissions.includes("members.manage");
   let body: ReactNode;
   if (readers.isError) {
@@ -549,7 +546,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
               const member = reader.kind === "user" ? byUser.get(reader.id) : undefined;
               const name =
                 reader.kind === "processor"
-                  ? (byProcessor.get(reader.id) ?? intl.formatMessage(messages.processor))
+                  ? processorName(reader.id)
                   : reader.id === me.data?.id
                     ? intl.formatMessage(messages.you)
                     : (member?.email ?? intl.formatMessage(messages.formerMember));
@@ -599,7 +596,7 @@ export function ReadersCard({ project, className }: { project: Project; classNam
       action={
         canManage && (
           <Link
-            to="/projects/$projectId/members"
+            to="/projects/$projectId/people"
             params={{ projectId: project.id }}
             className="rounded-control text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline focus-visible:focus-ring"
             data-guide="project-readers-people"
