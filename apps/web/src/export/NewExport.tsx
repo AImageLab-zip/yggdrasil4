@@ -477,7 +477,8 @@ function SelectionTree({
   const intl = useIntl();
   const [expanded, setExpanded] = useState<Set<Key>>(new Set());
   const render = (node: SelectionNode): ReactNode => {
-    const box = <Checkbox slot="selection" />;
+    // Space on the row toggles it: the box is no Tab stop of its own (one stop for the tree).
+    const box = <Checkbox slot="selection" excludeFromTabOrder />;
     if (node.kind === "patient") {
       return (
         <TreeItem
