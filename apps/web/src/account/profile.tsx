@@ -26,6 +26,7 @@ const messages = defineMessages({
     defaultMessage: "University, hospital or company.",
   },
   fullTerms: { id: "profile.fullTerms", defaultMessage: "The full terms of use" },
+  required: { id: "profile.required", defaultMessage: "Required." },
 });
 
 export const affiliationNames = defineMessages({
@@ -91,15 +92,24 @@ export async function acceptTerms(queryClient: QueryClient): Promise<void> {
   );
 }
 
-/** The profile's fields. */
+/**
+ * The profile's fields. `showErrors`: mark each missing field "Required." (after a press, or
+ * once a stored field was emptied); a name of spaces counts as missing.
+ */
 export function ProfileFields({
   draft,
   onChange,
+  showErrors = false,
+  autoFocus = false,
 }: {
   draft: ProfileDraft;
   onChange: (draft: ProfileDraft) => void;
+  showErrors?: boolean;
+  autoFocus?: boolean;
 }) {
   const intl = useIntl();
+  const required = intl.formatMessage(messages.required);
+  const missing = (value: string) => showErrors && !value.trim();
   const set =
     <K extends keyof ProfileDraft>(key: K) =>
     (value: ProfileDraft[K]) =>
@@ -114,6 +124,9 @@ export function ProfileFields({
           autoComplete="given-name"
           maxLength={100}
           isRequired
+          autoFocus={autoFocus}
+          isInvalid={missing(draft.givenName)}
+          errorMessage={required}
         />
         <TextField
           label={intl.formatMessage(messages.familyName)}
@@ -122,6 +135,8 @@ export function ProfileFields({
           autoComplete="family-name"
           maxLength={100}
           isRequired
+          isInvalid={missing(draft.familyName)}
+          errorMessage={required}
         />
       </div>
       <RadioGroup
@@ -129,6 +144,8 @@ export function ProfileFields({
         value={draft.affiliation}
         onChange={(value) => set("affiliation")(value as Affiliation)}
         isRequired
+        isInvalid={showErrors && !draft.affiliation}
+        errorMessage={required}
         data-guide="profile-affiliation"
       >
         {AFFILIATIONS.map((id) => (
@@ -145,6 +162,8 @@ export function ProfileFields({
         autoComplete="organization"
         maxLength={200}
         isRequired
+        isInvalid={missing(draft.institution)}
+        errorMessage={required}
       />
     </div>
   );

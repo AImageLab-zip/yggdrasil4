@@ -39,8 +39,11 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   await form.getByRole("textbox", { name: "Family name" }).fill("Hopper");
   await form.getByText("Clinical", { exact: true }).click();
   await form.getByRole("textbox", { name: "Institution" }).fill("Policlinico di Modena");
-  // Nothing goes without the terms accepted.
-  await expect(accept).toBeDisabled();
+  // Nothing goes without the terms accepted, and the form says so.
+  await accept.click();
+  await expect(form.locator('[data-guide="terms-accept-required"]')).toHaveText(
+    "Accept the terms to continue.",
+  );
   await form.getByText("I accept the terms", { exact: true }).click();
   await accept.click();
 
@@ -60,10 +63,12 @@ test("a new account gives its profile and accepts the terms first", async ({ pag
   await expect(page.locator('[data-guide="profile-state"]')).toHaveText("Up to date");
   await page.getByRole("textbox", { name: "Institution" }).fill("");
   await expect(page.locator('[data-guide="profile-state"]')).toHaveText("All fields required.");
+  await expect(page.getByText("Required.", { exact: true })).toBeVisible();
+  // The incomplete edit is not sent, and this tab keeps it across a reload.
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Institution" })).toHaveValue(
-    "University of Modena",
-  );
+  await expect(page.getByRole("textbox", { name: "Institution" })).toHaveValue("");
+  await page.getByRole("textbox", { name: "Institution" }).fill("University of Modena");
+  await expect(page.locator('[data-guide="profile-state"]')).toHaveText("Up to date");
   await expect(page.getByRole("radio", { name: "Clinical" })).toBeChecked();
   await expectNoViolations(page);
 });
