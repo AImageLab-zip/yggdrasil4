@@ -85,13 +85,17 @@ test("a request is approved and its requester sets the project up", async ({ bro
   await expectNoViolations(requester);
 
   const asked = new Date(Date.now() - 1000);
-  await requester.getByRole("button", { name: "Verify and continue" }).click();
+  await requester.getByRole("button", { name: "Verify email and send" }).click();
   await expect(requester.getByText(`Code sent to ${email}`)).toBeVisible();
   await expectNoViolations(requester);
   await requester.getByRole("textbox", { name: "Code" }).fill(await readOtp(email, asked));
   await expect(requester.getByRole("heading", { name: "Request sent" })).toBeVisible();
   await expect(requester.locator('[data-guide="request-sent"]')).toContainText(email);
   await expectNoViolations(requester);
+  // The receipt survives a reload; the requester also gets a copy by email.
+  await requester.reload();
+  await expect(requester.getByRole("heading", { name: "Request sent" })).toBeVisible();
+  expect(await readMail(email, /^Request received: /, asked)).toContain(title);
 
   // The superadmin finds it in the inbox and approves it.
   await signInAsSuperadmin(page);

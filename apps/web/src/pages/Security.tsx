@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
 import { KeyRound, MonitorSmartphone, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
 import { meQuery, passkeysQuery } from "../auth/session.ts";
@@ -23,20 +24,25 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { ApproveDevice } from "../keys/ApproveDevice.tsx";
+import { useSoleAdminOf } from "../keys/soleAdmin.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
   intro: {
     id: "security.intro",
-    defaultMessage: "Each method unlocks your keys on a browser.",
+    defaultMessage: "Each of these opens your data on a browser.",
   },
   details: { id: "security.details", defaultMessage: "Details" },
   identityTitle: { id: "security.identityTitle", defaultMessage: "Identity fingerprint" },
   identityText: {
     id: "security.identityText",
-    defaultMessage: "Safety codes derive from this. Changes only on key reset.",
+    defaultMessage: "Admins' safety codes come from this. It changes only if you start over.",
   },
   slotsTitle: { id: "security.slotsTitle", defaultMessage: "Ways to unlock" },
+  oneWay: {
+    id: "security.oneWay",
+    defaultMessage: "Only one way to unlock. Add a passkey or a second device.",
+  },
   passkey: { id: "security.passkey", defaultMessage: "Passkey" },
   device: { id: "security.device", defaultMessage: "Device key" },
   thisDevice: { id: "security.thisDevice", defaultMessage: "This device" },
@@ -55,11 +61,18 @@ const messages = defineMessages({
   },
   passkeyUnsupported: {
     id: "security.passkeyUnsupported",
-    defaultMessage: "Added for sign-in only (no PRF support).",
+    defaultMessage:
+      "Passkey added. It can sign in but cannot open data (its authenticator lacks the feature).",
   },
   trustDevice: { id: "security.trustDevice", defaultMessage: "Trust this device" },
   trusted: { id: "security.trusted", defaultMessage: "This device now unlocks your keys" },
   removeDevice: { id: "security.removeDevice", defaultMessage: "Remove this device" },
+});
+
+const soleAdminMessage = defineMessage<{ projects: string }>({
+  id: "security.soleAdmin",
+  defaultMessage:
+    "You are the only admin of {projects}. If you lose your ways to unlock, nobody can manage it: add a second admin.",
 });
 
 const addedMessage = defineMessage<{ date: string }>({
@@ -86,6 +99,7 @@ export function SecurityPage() {
     queryFn: () => (status?.unlocked ? fingerprint(status.x25519, status.ed25519) : null),
     enabled: !!status?.unlocked,
   });
+  const soleAdmin = useSoleAdminOf(userId, !!me);
   const { approve } = useSearch({ from: "/app/account/account-keys/security" });
 
   const done = (message: { id: string; defaultMessage: string }) => () => {
@@ -103,7 +117,10 @@ export function SecurityPage() {
     onSuccess: (canUnlock) =>
       canUnlock
         ? done(messages.passkeyAdded)()
-        : toasts.add({ title: intl.formatMessage(messages.passkeyUnsupported), tone: "warn" }),
+        : toasts.add(
+            { title: intl.formatMessage(messages.passkeyUnsupported), tone: "warn" },
+            { timeout: 10_000 },
+          ),
     onError: fail,
   });
   const trustDevice = useMutation({
@@ -163,14 +180,17 @@ export function SecurityPage() {
             </Button>
             {hasDevice ? (
               bundle.slots.length > 1 && (
-                <Button
-                  onPress={() => deviceSlot.data && removeSlot.mutate(deviceSlot.data)}
-                  isPending={removeSlot.isPending}
-                  className="h-7 px-2 text-xs"
-                  data-guide="security-remove-device"
+                <ConfirmRemove
+                  label={intl.formatMessage(messages.device)}
+                  pending={removeSlot.isPending}
+                  onRemove={(close) =>
+                    deviceSlot.data && removeSlot.mutate(deviceSlot.data, { onSettled: close })
+                  }
                 >
-                  <FormattedMessage {...messages.removeDevice} />
-                </Button>
+                  <Button className="h-7 px-2 text-xs" data-guide="security-remove-device">
+                    <FormattedMessage {...messages.removeDevice} />
+                  </Button>
+                </ConfirmRemove>
               )
             ) : (
               <Button
@@ -190,6 +210,24 @@ export function SecurityPage() {
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.intro} />
         </p>
+        {bundle.slots.length === 1 && (
+          <p role="note" className="text-xs text-warn-fg" data-guide="security-one-way">
+            <FormattedMessage {...messages.oneWay} />
+          </p>
+        )}
+        {soleAdmin.length > 0 && (
+          <p role="note" className="text-xs text-warn-fg" data-guide="security-sole-admin">
+            <FormattedMessage
+              {...soleAdminMessage}
+              values={{
+                projects: intl.formatList(
+                  soleAdmin.map((project) => project.title),
+                  { type: "conjunction" },
+                ),
+              }}
+            />
+          </p>
+        )}
         <ul
           aria-label={intl.formatMessage(messages.slotsTitle)}
           className="-mx-4 flex min-h-0 flex-col divide-y divide-line overflow-y-auto border-y border-line"
@@ -220,7 +258,11 @@ export function SecurityPage() {
                 </span>
               </div>
               {bundle.slots.length > 1 && (
-                <DialogTrigger>
+                <ConfirmRemove
+                  label={label(slot)}
+                  pending={removeSlot.isPending}
+                  onRemove={(close) => removeSlot.mutate(slot.id, { onSettled: close })}
+                >
                   <Button
                     variant="secondary"
                     className="h-7 px-2 text-xs"
@@ -228,30 +270,7 @@ export function SecurityPage() {
                   >
                     <FormattedMessage {...messages.remove} />
                   </Button>
-                  <Modal>
-                    <Dialog title={intl.formatMessage(messages.removeTitle)} role="alertdialog">
-                      {({ close }) => (
-                        <>
-                          <p className="text-sm">
-                            {label(slot)}. <FormattedMessage {...messages.removeText} />
-                          </p>
-                          <div className="flex justify-end gap-2">
-                            <Button onPress={close} autoFocus>
-                              <FormattedMessage {...messages.cancel} />
-                            </Button>
-                            <Button
-                              variant="danger"
-                              onPress={() => removeSlot.mutate(slot.id, { onSettled: close })}
-                              isPending={removeSlot.isPending}
-                            >
-                              <FormattedMessage {...messages.remove} />
-                            </Button>
-                          </div>
-                        </>
-                      )}
-                    </Dialog>
-                  </Modal>
-                </DialogTrigger>
+                </ConfirmRemove>
               )}
             </li>
           ))}
@@ -265,7 +284,7 @@ export function SecurityPage() {
               <FormattedMessage {...messages.identityTitle} />
             </span>
             <p
-              className="font-mono text-xs break-all"
+              className="font-mono text-xs break-words"
               data-guide="identity-fingerprint"
               translate="no"
             >
@@ -279,5 +298,49 @@ export function SecurityPage() {
       </Card>
       <ApproveDevice userId={userId} {...(approve ? { initialCode: approve } : {})} />
     </div>
+  );
+}
+
+/** Asks before a way to unlock is removed, from the row or from the card's header alike. */
+function ConfirmRemove({
+  label,
+  pending,
+  onRemove,
+  children,
+}: {
+  label: string;
+  pending: boolean;
+  onRemove: (close: () => void) => void;
+  children: ReactNode;
+}) {
+  const intl = useIntl();
+  return (
+    <DialogTrigger>
+      {children}
+      <Modal>
+        <Dialog title={intl.formatMessage(messages.removeTitle)} role="alertdialog">
+          {({ close }) => (
+            <>
+              <p className="text-sm">
+                {label}. <FormattedMessage {...messages.removeText} />
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button onPress={close} autoFocus>
+                  <FormattedMessage {...messages.cancel} />
+                </Button>
+                <Button
+                  variant="danger"
+                  onPress={() => onRemove(close)}
+                  isPending={pending}
+                  data-guide="key-slot-remove-confirm"
+                >
+                  <FormattedMessage {...messages.remove} />
+                </Button>
+              </div>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </DialogTrigger>
   );
 }

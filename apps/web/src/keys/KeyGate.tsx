@@ -32,9 +32,10 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * Pages below this route need the user's keys: they show first-time setup until the account
- * has a key bundle, and the unlock screen until this tab's worker holds the identity.
+ * has a key bundle, and the unlock screen until this tab's worker holds the identity. `nested`:
+ * inside a page that has its own h1, so the key screens' titles are h2.
  */
-export function KeyGate() {
+export function KeyGate({ nested = false }: { nested?: boolean } = {}) {
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
   const userId = me?.id ?? "";
@@ -60,7 +61,7 @@ export function KeyGate() {
     return (
       <>
         {wayOut}
-        <KeySetup userId={userId} />
+        <KeySetup userId={userId} nested={nested} />
       </>
     );
   }
@@ -73,7 +74,7 @@ export function KeyGate() {
     return (
       <>
         {wayOut}
-        <Unlock bundle={keys.data} />
+        <Unlock bundle={keys.data} nested={nested} />
       </>
     );
   }

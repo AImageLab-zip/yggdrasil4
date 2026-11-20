@@ -27,13 +27,13 @@ const messages = defineMessages({
   asking: { id: "askApproval.asking", defaultMessage: "Asking…" },
   scan: {
     id: "askApproval.scan",
-    defaultMessage: "Scan on an unlocked device, or enter the code in Security.",
+    defaultMessage: "On that browser open Account › Security (or scan this) and type the code.",
   },
   qrLabel: { id: "askApproval.qrLabel", defaultMessage: "QR code of the approval link" },
   codeLabel: { id: "askApproval.codeLabel", defaultMessage: "Code to type" },
   compare: {
     id: "askApproval.compare",
-    defaultMessage: "Check the codes match, then confirm there.",
+    defaultMessage: "Same number there? Confirm there.",
   },
   verificationLabel: { id: "askApproval.verificationLabel", defaultMessage: "Verification code" },
   finishing: { id: "askApproval.finishing", defaultMessage: "Unlocking…" },

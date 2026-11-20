@@ -41,10 +41,17 @@ test("the first sign-in needs only the email code; a reload unlocks with the dev
 }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  // No prompt: the keys are made and this browser trusted.
-  await setUpKeys(page);
+  // No prompt: the keys are made and this browser trusted; a toast says it is the only way in
+  // and leads to Security, which says so too.
+  await expect(projects(page)).toBeVisible();
+  const oneWay = page
+    .getByRole("alertdialog")
+    .filter({ hasText: "Only this browser opens your data" });
+  await expect(oneWay).toBeVisible();
+  await oneWay.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(page).toHaveURL("/account/security");
+  await expect(page.locator('[data-guide="security-one-way"]')).toBeVisible();
 
-  await accountMenu(page, email, "Security");
   const slots = page.locator('[data-guide="key-slot"]');
   await expect(slots).toHaveCount(1);
   await expect(slots).toHaveAttribute("data-kind", "device");
@@ -138,6 +145,7 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   await expect(page.getByText("The passkey now unlocks your keys")).toBeVisible();
   // This browser stops being a trusted device: only the passkey unlocks here.
   await page.locator('[data-guide="security-remove-device"]').click();
+  await page.locator('[data-guide="key-slot-remove-confirm"]').click();
   await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
 
   // The sign-in ceremony also evaluates PRF: no second prompt.
@@ -238,7 +246,9 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   // This browser no longer unlocks by itself; it says why and offers to forget its key.
   await page.reload();
   await expect(unlockScreen(page)).toBeVisible();
-  await expect(page.getByText("This device was removed. Forget it.")).toBeVisible();
+  await expect(
+    page.getByText("This browser's old key no longer opens your keys", { exact: false }),
+  ).toBeVisible();
   await page.locator('[data-guide="unlock-forget-device"]').click();
   await expect(page.locator('[data-guide="unlock-forget-device"]')).toHaveCount(0);
   // Without a device key, this browser asks another device again.

@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { I18nProvider } from "react-aria-components";
 import { IntlProvider } from "react-intl";
 import { sessionEvents } from "./api/client.ts";
-import { meQuery } from "./auth/session.ts";
-import { followLocks, lockKeys } from "./crypto/keys.ts";
+import { meQuery, noteSessionEnded } from "./auth/session.ts";
+import { followLocks, keepsWorkBeforeLock, lockKeys } from "./crypto/keys.ts";
 import { messagesOf, useLocale } from "./i18n/index.ts";
 import { LocaleSync } from "./i18n/LocaleSwitch.tsx";
 import { createAppRouter } from "./router.tsx";
@@ -30,8 +30,11 @@ export function App() {
     // the user to sign-in. On a cold start nobody is signed in yet and the guard handles it.
     // Locking first keeps the work on screen in its device drafts.
     const onEnded = async () => {
+      const keptWork = keepsWorkBeforeLock();
       await lockKeys(queryClient, "sign-out").catch(() => {});
       if (!queryClient.getQueryData(meQuery.queryKey)) return;
+      // The sign-in page then says why it appeared.
+      noteSessionEnded(keptWork);
       queryClient.clear();
       queryClient.setQueryData(meQuery.queryKey, null);
       void router.invalidate();

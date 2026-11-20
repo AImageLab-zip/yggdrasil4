@@ -18,6 +18,7 @@ import {
 import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { meQuery, signOut } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
+import { useAutoUnlock } from "../keys/autoUnlock.ts";
 import { displayName } from "../shell/AccountMenu.tsx";
 
 const messages = defineMessages({
@@ -70,6 +71,9 @@ export function AccountLayout() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const { data: keyStatus } = useQuery(keyStatusQuery);
+  // Profile, Passkeys and Devices sit outside the key gate: unlock with this browser's key here
+  // too, so a reload on them does not leave a trusted browser locked.
+  useAutoUnlock();
   if (!me) return null;
   const name = displayName(me);
   const tabs = me.passkeyRequired ? TABS.filter((tab) => tab.restricted) : TABS;
@@ -91,7 +95,7 @@ export function AccountLayout() {
       </header>
       <nav
         aria-label={intl.formatMessage(messages.sections)}
-        className="col-span-2 row-start-2 flex shrink-0 gap-1 overflow-x-auto border-b border-line"
+        className="col-span-2 row-start-2 flex shrink-0 flex-wrap gap-x-1 border-b border-line"
         data-guide="account-tabs"
       >
         {tabs.map(({ to, icon: Icon, label, guide }) => (

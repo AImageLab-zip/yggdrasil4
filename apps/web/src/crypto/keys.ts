@@ -193,6 +193,11 @@ export function beforeLock(listener: (reason: LockReason) => Promise<unknown>): 
   return () => beforeLockListeners.delete(listener);
 }
 
+/** Whether work held in page memory waits for a lock (it then reaches its device draft). */
+export function keepsWorkBeforeLock(): boolean {
+  return beforeLockListeners.size > 0;
+}
+
 /**
  * Runs `listener` whenever this tab locks, for plaintext kept outside TanStack Query (the asset
  * loaders' caches, a running upload). Returns the unsubscribe function.

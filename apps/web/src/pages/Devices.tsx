@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { Badge, Button, Cell, Column, Row, Table, TableBody, TableHeader } from "@yggdrasil/ui";
 import { LogOut } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { browserName } from "../account/browser.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
-import { sessionsQuery, signOut } from "../auth/session.ts";
+import { sessionsQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -24,7 +23,6 @@ const messages = defineMessages({
   unknownNetwork: { id: "devices.unknownNetwork", defaultMessage: "unknown" },
   revoke: { id: "devices.revoke", defaultMessage: "Revoke" },
   revoked: { id: "devices.revoked", defaultMessage: "Device signed out" },
-  signOut: { id: "devices.signOut", defaultMessage: "Sign out" },
   loading: { id: "devices.loading", defaultMessage: "Loading devices…" },
   device: { id: "devices.device", defaultMessage: "Device" },
   method: { id: "devices.method", defaultMessage: "Signed in with" },
@@ -54,7 +52,6 @@ type DeviceSession = Schemas["DeviceSession"];
 export function DevicesPage() {
   usePageGuide(TOURS.devices);
   const intl = useIntl();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const sessions = useQuery(sessionsQuery);
 
@@ -80,10 +77,6 @@ export function DevicesPage() {
     },
     onError: (error) => toasts.add({ title: errorMessage(intl, error), tone: "error" }),
   });
-  const leave = async () => {
-    await signOut(queryClient);
-    await navigate({ to: "/sign-in" });
-  };
 
   const when = (value: string) =>
     intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
@@ -137,9 +130,9 @@ export function DevicesPage() {
               <Column isRowHeader className="ps-4">
                 {intl.formatMessage(messages.device)}
               </Column>
-              <Column>{intl.formatMessage(messages.method)}</Column>
+              <Column className="max-sm:hidden">{intl.formatMessage(messages.method)}</Column>
               <Column className="max-lg:hidden">{intl.formatMessage(messages.signedIn)}</Column>
-              <Column>{intl.formatMessage(messages.lastActive)}</Column>
+              <Column className="max-sm:hidden">{intl.formatMessage(messages.lastActive)}</Column>
               <Column className="max-xl:hidden">{intl.formatMessage(messages.network)}</Column>
               <Column>
                 <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
@@ -159,8 +152,19 @@ export function DevicesPage() {
                         </Badge>
                       )}
                     </span>
+                    {/* At phone width the method and last activity move under the name, so
+                        the row's action stays on screen. */}
+                    <span className="block text-xs text-fg-muted sm:hidden">
+                      <FormattedMessage
+                        {...(session.method === "passkey"
+                          ? messages.methodPasskey
+                          : messages.methodOtp)}
+                      />
+                      {" · "}
+                      {when(session.lastSeenAt)}
+                    </span>
                   </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap">
+                  <Cell className="py-2 align-middle whitespace-nowrap max-sm:hidden">
                     <FormattedMessage
                       {...(session.method === "passkey"
                         ? messages.methodPasskey
@@ -170,18 +174,15 @@ export function DevicesPage() {
                   <Cell className="py-2 align-middle whitespace-nowrap max-lg:hidden">
                     {when(session.createdAt)}
                   </Cell>
-                  <Cell className="py-2 align-middle whitespace-nowrap">
+                  <Cell className="py-2 align-middle whitespace-nowrap max-sm:hidden">
                     {when(session.lastSeenAt)}
                   </Cell>
                   <Cell className="py-2 align-middle font-mono text-xs max-xl:hidden">
                     {session.ipPrefix ?? intl.formatMessage(messages.unknownNetwork)}
                   </Cell>
                   <Cell className="py-2 pe-3 text-end align-middle">
-                    {session.current ? (
-                      <Button onPress={() => void leave()} className="h-7 px-2 text-xs">
-                        <FormattedMessage {...messages.signOut} />
-                      </Button>
-                    ) : (
+                    {/* This browser signs out from the account's header. */}
+                    {session.current ? null : (
                       <Button
                         variant="danger"
                         onPress={() => revoke.mutate(session.id)}

@@ -65,3 +65,18 @@ export async function signOut(queryClient: QueryClient): Promise<void> {
     queryClient.setQueryData(meQuery.queryKey, null);
   }
 }
+
+/** Set when the session ended under a signed-in page; the sign-in page says so once. */
+let endedNotice: { keptWork: boolean } | undefined;
+
+/** The session ended (revoked elsewhere, expired): `keptWork` when drafts went to the device. */
+export function noteSessionEnded(keptWork: boolean): void {
+  endedNotice = { keptWork };
+}
+
+/** What the sign-in page tells about an ended session, and forgets it. */
+export function takeSessionEnded(): { keptWork: boolean } | undefined {
+  const notice = endedNotice;
+  endedNotice = undefined;
+  return notice;
+}

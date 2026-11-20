@@ -252,6 +252,8 @@ async def test_invite_keys_wrap_active(
             ),
             {"to": email},
         )
+    # The admin who sent it, by name when they have a profile, else by address.
+    assert str(queued.pop("inviter")).endswith("@example.org")
     assert queued == {
         "to": email,
         "project_title": "Glioma follow-up",
@@ -361,6 +363,14 @@ async def test_first_admin_and_invitee_are_emailed(
             assert "http://localhost:5173" in message["Text"]
             role = "annotator" if to == email else "admin"
             assert f"as {role}." in message["Text"]
+            # The link opens the project; an invitee learns who invited them and that an admin
+            # lets their browser in; the first admin is told to set it up.
+            assert f"/projects/{ring.setup.id}" in message["Text"]
+            if to == email:
+                assert " invited you to " in message["Text"]
+                assert "lets your browser in" in message["Text"]
+            else:
+                assert "to set the project up" in message["Text"]
 
 
 async def test_two_admins_make_a_project_active(keyed: Keyring, sign_in: SignIn) -> None:

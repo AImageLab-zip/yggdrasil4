@@ -397,7 +397,8 @@ const devicesRoute = createRoute({
 const accountKeysRoute = createRoute({
   getParentRoute: () => accountRoute,
   id: "account-keys",
-  component: KeyGate,
+  // Inside the account's frame, whose h1 is "Account": the key screens' titles are h2 there.
+  component: () => <KeyGate nested />,
 });
 
 /** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */

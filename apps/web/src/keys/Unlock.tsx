@@ -18,6 +18,7 @@ import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AskApproval } from "./AskApproval.tsx";
+import { tryAutoUnlock } from "./autoUnlock.ts";
 import { StartOver } from "./StartOver.tsx";
 
 const messages = defineMessages({
@@ -26,13 +27,21 @@ const messages = defineMessages({
     id: "unlock.intro",
     defaultMessage: "Unlock to open project data.",
   },
+  introNew: {
+    id: "unlock.introNew",
+    defaultMessage:
+      "Your keys stay on your devices, so this browser needs the OK of one that has them.",
+  },
   unlocking: { id: "unlock.unlocking", defaultMessage: "Unlocking…" },
   withDevice: { id: "unlock.withDevice", defaultMessage: "Unlock with this device" },
   withPasskey: { id: "unlock.withPasskey", defaultMessage: "Unlock with passkey" },
-  otherDeviceTitle: { id: "unlock.otherDeviceTitle", defaultMessage: "Use another device" },
+  otherDeviceTitle: {
+    id: "unlock.otherDeviceTitle",
+    defaultMessage: "On a browser where you are already in",
+  },
   otherDeviceText: {
     id: "unlock.otherDeviceText",
-    defaultMessage: "Approve from an unlocked device; codes must match.",
+    defaultMessage: "It shows a code here; you approve this browser there.",
   },
   withOtherDevice: {
     id: "unlock.withOtherDevice",
@@ -48,9 +57,11 @@ const messages = defineMessages({
   },
   deviceStale: {
     id: "unlock.deviceStale",
-    defaultMessage: "This device was removed. Forget it.",
+    defaultMessage:
+      "This browser's old key no longer opens your keys: they were replaced, or it was removed.",
   },
-  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget this device" },
+  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget the old key" },
+  more: { id: "unlock.more", defaultMessage: "More options" },
   trustTitle: { id: "unlock.trustTitle", defaultMessage: "Trust this device?" },
   trustText: {
     id: "unlock.trustText",
@@ -64,7 +75,7 @@ const messages = defineMessages({
  * Unlocks the key bundle: this device's key, a passkey, or another device's approval
  * (specs/ygg1 §11.6); a person who has none of them starts over.
  */
-export function Unlock({ bundle }: { bundle: StoredBundle }) {
+export function Unlock({ bundle, nested = false }: { bundle: StoredBundle; nested?: boolean }) {
   usePageGuide(TOURS.unlock);
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -121,17 +132,10 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
     if (!auto || deviceSlot.isPending || autoStarted.current) return;
     autoStarted.current = true;
     void (async () => {
-      const worker = keyWorker();
-      for (const method of ["device", "passkey"] as const) {
-        const available =
-          method === "device" ? hasDevice : (await worker.stashedPasskey()) !== null;
-        if (!available) continue;
-        try {
-          unlocked(await worker.unlock(bundle, { kind: method }), method);
-          return;
-        } catch {
-          // Fall through to the next method, then to the choices.
-        }
+      const result = await tryAutoUnlock(bundle);
+      if (result) {
+        unlocked(result.status, result.method);
+        return;
       }
       setAuto(false);
     })();
@@ -151,7 +155,7 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
 
   if (trustOffer) {
     return (
-      <Panel title={intl.formatMessage(messages.trustTitle)}>
+      <Panel title={intl.formatMessage(messages.trustTitle)} nested={nested}>
         <p className="text-sm">
           <FormattedMessage {...messages.trustText} />
         </p>
@@ -188,11 +192,13 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
   }
 
   return (
-    <Panel title={intl.formatMessage(messages.title)} guide="unlock">
+    <Panel title={intl.formatMessage(messages.title)} guide="unlock" nested={nested}>
       <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.intro} />
+        <FormattedMessage
+          {...(hasDevice || passkeySlots.length > 0 ? messages.intro : messages.introNew)}
+        />
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 empty:hidden">
         {hasDevice && (
           <Button
             variant="primary"
@@ -261,18 +267,41 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
           </p>
         </div>
       )}
-      {!asking && <StartOver bundle={bundle} />}
+      {/* After a replacement, approval from the browser that has the new keys is the way in;
+          starting over again would lock that one too, so it waits behind a disclosure. */}
+      {!asking &&
+        (staleDevice ? (
+          <details className="group text-sm" data-guide="unlock-more">
+            <summary className="cursor-default rounded-control text-xs text-fg-muted outline-none hover:text-fg focus-visible:focus-ring">
+              <FormattedMessage {...messages.more} />
+            </summary>
+            <StartOver bundle={bundle} />
+          </details>
+        ) : (
+          <StartOver bundle={bundle} />
+        ))}
     </Panel>
   );
 }
 
-function Panel({ title, guide, children }: { title: string; guide?: string; children: ReactNode }) {
+function Panel({
+  title,
+  guide,
+  nested = false,
+  children,
+}: {
+  title: string;
+  guide?: string;
+  nested?: boolean | undefined;
+  children: ReactNode;
+}) {
+  const Heading = nested ? "h2" : "h1";
   return (
     <section
       className="mx-auto flex max-w-2xl flex-col gap-4 rounded-panel border border-line bg-surface p-6"
       data-guide={guide}
     >
-      <h1 className="text-xl font-semibold">{title}</h1>
+      <Heading className="text-xl font-semibold">{title}</Heading>
       {children}
     </section>
   );

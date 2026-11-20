@@ -3,8 +3,8 @@
 Anyone may ask for a hosted project (or for on-prem support) from the SPA's public request
 route (architecture §15, deviation 6). The address is proved first: ``POST /v1/auth/otp`` with
 purpose `verify-email`, then ``…/verify`` yields a single-use token that
-``POST /v1/project-requests`` redeems. Submissions are rate-limited per client IP and per
-address.
+``POST /v1/project-requests`` redeems; the requester gets a copy of what they sent by email.
+Submissions are rate-limited per client IP and per address.
 
 Superadmins handle them in the inbox (``/v1/admin/project-requests``): approving creates the
 project shell with the requester as its first admin (``projects.routes.create_shell``, which
@@ -163,6 +163,7 @@ async def submit_request(
     db.add(row)
     await db.flush()
     await jobs.defer(db, notices.notify_request, request_id=str(row.id))
+    await jobs.defer(db, send_request_receipt, request_id=str(row.id))
     await db.commit()
     await db.refresh(row)
     return ProjectRequestReceipt(id=row.id, email=row.email, created_at=row.created_at)
@@ -181,6 +182,18 @@ TEXTS = catalog(
             "decline.opening": "Thank you for requesting the Yggdrasil project “{title}”. We "
             "cannot offer it.",
             "reply": "Reply to this email to answer.",
+            "receipt.subject": "Request received: {title}",
+            "receipt.opening": "We received your request for the Yggdrasil project “{title}”. "
+            "The operators reply to this address about quotas and duration; once it is approved, "
+            "an invitation follows.",
+            "receipt.copy": "What you sent:",
+            "field.institution": "Institution",
+            "field.summary": "Summary",
+            "field.modalities": "Imaging modalities",
+            "field.volume": "Estimated data volume",
+            "field.annotators": "Number of annotators",
+            "field.duration": "Expected duration",
+            "none": "none",
         },
         "it": {
             "ask.subject": "Servono altri dettagli: {title}",
@@ -190,6 +203,18 @@ TEXTS = catalog(
             "decline.opening": "Grazie per aver richiesto il progetto Yggdrasil “{title}”. Non "
             "possiamo offrirlo.",
             "reply": "Rispondi a questa email per dare seguito.",
+            "receipt.subject": "Richiesta ricevuta: {title}",
+            "receipt.opening": "Abbiamo ricevuto la tua richiesta per il progetto Yggdrasil "
+            "“{title}”. I gestori rispondono a questo indirizzo per quote e durata; una volta "
+            "approvata, segue un invito.",
+            "receipt.copy": "Cosa hai inviato:",
+            "field.institution": "Istituzione",
+            "field.summary": "Sintesi",
+            "field.modalities": "Modalità di imaging",
+            "field.volume": "Volume di dati stimato",
+            "field.annotators": "Numero di annotatori",
+            "field.duration": "Durata prevista",
+            "none": "nessuna",
         },
     },
 )
@@ -232,6 +257,47 @@ async def send_request_email(
     msg = mail.message(settings, to=to, subject=subject, text=text, html=page, locale=chosen)
     await mail.send(settings, msg)
     logger.info("Project request email sent", extra={"kind": kind})
+
+
+@jobs.app.task(
+    name="instance.send_request_receipt",
+    retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
+)
+async def send_request_receipt(request_id: str) -> None:
+    """Email the requester a copy of the request they sent, in the language of their form, so
+    they know it arrived (the address was verified by the code), unless the request is gone."""
+    async with jobs.session() as db:
+        row = await db.get(ProjectRequest, uuid.UUID(request_id))
+    if row is None:
+        logger.info("Project request receipt dropped: the request no longer exists")
+        return
+    settings = get_settings()
+    chosen = pick(row.locale, settings.default_locale)
+    texts = TEXTS[chosen]
+    title = " ".join(row.project_title.split())  # No line breaks in headers.
+    opening = texts["receipt.opening"].format(title=title)
+    fields = [
+        (texts["field.institution"], row.institution),
+        (texts["field.summary"], row.summary),
+        (texts["field.modalities"], ", ".join(row.modalities) or texts["none"]),
+        (texts["field.volume"], row.data_volume),
+        (texts["field.annotators"], str(row.annotators)),
+        (texts["field.duration"], row.duration),
+    ]
+    listed = "\n".join(f"{label}: {value}" for label, value in fields)
+    text = f"{opening}\n\n{texts['receipt.copy']}\n{title}\n{listed}\n"
+    items = "".join(
+        f"<li>{html.escape(label)}: {html.escape(value).replace(chr(10), '<br>')}</li>"
+        for label, value in fields
+    )
+    page = (
+        f"<p>{html.escape(opening)}</p><p>{html.escape(texts['receipt.copy'])}</p>"
+        f"<p><strong>{html.escape(title)}</strong></p><ul>{items}</ul>"
+    )
+    subject = texts["receipt.subject"].format(title=title)
+    msg = mail.message(settings, to=row.email, subject=subject, text=text, html=page, locale=chosen)
+    await mail.send(settings, msg)
+    logger.info("Project request receipt sent")
 
 
 # --- Inbox ------------------------------------------------------------------------------------

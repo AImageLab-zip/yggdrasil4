@@ -74,7 +74,7 @@ async def send_keys_notice(user_id: str, replaced_at: str, started_over: bool) -
     when = format_datetime(datetime.fromisoformat(replaced_at), locale)
     how = texts["started-over" if started_over else "reset"]
     replaced = texts["replaced"].format(when=when, how=how)
-    url = f"{settings.web_origins[0]}/security"
+    url = f"{settings.web_origins[0]}/account/devices"
     text = f"{replaced}\n\n{texts['you']}\n\n{texts['not-you']} {url}\n"
     page = (
         f"<p>{html.escape(replaced)}</p><p>{html.escape(texts['you'])}</p>"

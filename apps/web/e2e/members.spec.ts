@@ -223,9 +223,11 @@ test("a member who starts over waits for the safety code; the other session and 
   const asked = new Date(Date.now() - 1000);
   await phone.getByRole("button", { name: "I lost my keys: start over" }).click();
   const confirm = phone.getByRole("alertdialog", { name: "Start over with new keys?" });
-  await expect(confirm).toContainText("Awaiting key");
+  await expect(confirm).toContainText("until one of its admins lets you back in");
   await confirm.getByRole("button", { name: "Start over" }).click();
   await expect(phone.getByRole("heading", { name: "Projects" })).toBeVisible();
+  // A receipt says what happened and what follows.
+  await expect(phone.getByRole("alertdialog").filter({ hasText: "New keys made" })).toBeVisible();
   const invitation = phone.locator('[data-guide="invitation"]').filter({ hasText: project.title });
   await expect(invitation).toContainText("Awaiting key");
   const shown = invitation.locator('[data-guide="invitation-safety-code"] .font-mono');

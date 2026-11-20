@@ -208,6 +208,11 @@ async def test_the_instance_names_its_institution(
     text_part, html_part = (part.get_content() for part in msg.iter_parts())
     assert text_part.endswith("Body\n\n-- \nYggdrasil at AImageLab, University of Modena\n")
     assert "Yggdrasil at AImageLab, University of Modena</p>" in html_part
+    # In the email's language.
+    italian = mail.message(
+        named, to="a@example.org", subject="S", text="Corpo\n", html="<p>C</p>", locale="it"
+    )
+    assert "Yggdrasil presso AImageLab, University of Modena" in italian.as_string()
     plain = mail.message(settings, to="a@example.org", subject="S", text="Body\n", html="<p>B</p>")
     assert next(part.get_content() for part in plain.iter_parts()) == "Body\n"
     assert "AImageLab" not in plain.as_string()

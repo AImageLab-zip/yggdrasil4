@@ -5,9 +5,10 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { Card } from "../account/Card.tsx";
+import { forgetProfileDraft, useProfileDraft } from "../account/draft.ts";
 import {
   completeProfile,
   draftOf,
@@ -53,8 +54,16 @@ export function ProfilePage() {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const [draft, setDraft] = useState<ProfileDraft>(() => draftOf(me?.profile));
-  const send = useMutation({ mutationFn: (profile: Profile) => sendProfile(queryClient, profile) });
+  // An incomplete edit is kept in this tab (not sent), so leaving and coming back keeps it.
+  const [draft, setDraft] = useProfileDraft(me?.id ?? "", () => draftOf(me?.profile));
+  const send = useMutation({
+    mutationFn: (profile: Profile) => sendProfile(queryClient, profile),
+    onSuccess: (sent) => {
+      if (sameProfile(sent, completeProfile(latestDraft.current))) forgetProfileDraft();
+    },
+  });
+  const latestDraft = useRef<ProfileDraft>(draft);
+  latestDraft.current = draft;
   const profile = completeProfile(draft);
   const changed = !!profile && !sameProfile(profile, me?.profile);
   const latest = useRef<Profile | null>(null);
@@ -69,6 +78,12 @@ export function ProfilePage() {
     }, PAUSE_MS);
     return () => window.clearTimeout(timer);
   }, [waiting, mutate]);
+
+  // A complete draft the server already has needs keeping no more.
+  const settled = !!profile && !changed;
+  useEffect(() => {
+    if (settled) forgetProfileDraft();
+  }, [settled]);
 
   // Leaving the page sends what is still waiting.
   useEffect(
@@ -93,7 +108,7 @@ export function ProfilePage() {
       <Card title={<FormattedMessage {...messages.title} />} guide="profile-card">
         {/* biome-ignore lint/a11y/noStaticElementInteractions: blur bubbles from the fields. */}
         <div onBlur={flush}>
-          <ProfileFields draft={draft} onChange={setDraft} />
+          <ProfileFields draft={draft} onChange={setDraft} showErrors={!profile} />
         </div>
         <p role="status" className="text-xs text-fg-muted" data-guide="profile-state">
           {state}
