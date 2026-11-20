@@ -529,10 +529,7 @@ describe("AnnotateSection", () => {
     renderSection(session, { annotations: [injected] });
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
     expect(within(item).getByText(/Cannot be verified: not usable/)).toBeTruthy();
-    expect(within(item).getByRole("button", { name: "Use" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(within(item).getByRole("button", { name: "Use" })).toHaveProperty("disabled", true);
     await expectNoAxeViolations();
     session.dispose();
   });
