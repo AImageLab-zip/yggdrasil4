@@ -142,7 +142,7 @@ test("published manifests are edited as the next version and checked for orphans
   await expect(page.locator('[data-guide="changes-tasks"]')).toContainText("Unsure (unsure)");
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live, published and signed.",
   );
   const published = await project.admin.session.api.GET(
     "/v1/projects/{project_id}/manifests/{version}",
@@ -184,7 +184,7 @@ test("published manifests are edited as the next version and checked for orphans
   );
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 3 of the manifest is published and signed.",
+    "Version 3 is live, published and signed.",
   );
   const archived = await project.admin.session.api.GET("/v1/projects/{project_id}/annotations", {
     params: { path: { project_id: project.id }, query: { archived: true } },
@@ -298,7 +298,7 @@ test("form answers are mapped; code displays and unused task types are editable"
   await expectNoViolations(page);
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 2 of the manifest is published and signed.",
+    "Version 2 is live, published and signed.",
   );
 
   // A code's display, and the type of a task no annotation uses, publish as version 3; the
@@ -316,7 +316,7 @@ test("form answers are mapped; code displays and unused task types are editable"
   await goToStep(page, "review", "Review and publish");
   await page.locator('[data-guide="manifest-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 3 of the manifest is published and signed.",
+    "Version 3 is live, published and signed.",
   );
   const v2 = await publishedVersion(project, 3);
   expect(v2.tasks[0]?.config.options?.[0]?.code?.display).toBe("Finding present");
@@ -343,6 +343,6 @@ test("form answers are mapped; code displays and unused task types are editable"
   );
   await dialog.locator('[data-guide="migration-publish"]').click();
   await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
-    "Version 4 of the manifest is published and signed.",
+    "Version 4 is live, published and signed.",
   );
 });

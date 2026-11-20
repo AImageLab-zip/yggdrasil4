@@ -203,6 +203,18 @@ export const twoAdminsMessage = defineMessage<{ holding: number }>({
     "Activates when two admins hold the key ({holding, plural, =0 {none yet} one {# now} other {# now}}). Invite a second admin.",
 });
 
+export const waitingForMessage = defineMessage<{ email: string }>({
+  id: "members.waitingFor",
+  defaultMessage:
+    "Activates when two admins hold the key: waiting for {email} to sign in and set up their keys.",
+});
+
+export const shareWithMessage = defineMessage<{ email: string }>({
+  id: "members.shareWith",
+  defaultMessage:
+    "Activates when two admins hold the key: share it with {email} (their row below; compare the safety code if asked).",
+});
+
 export const removeMessage = defineMessage<{ email: string }>({
   id: "members.removeText",
   defaultMessage:

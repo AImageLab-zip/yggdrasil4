@@ -108,7 +108,7 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
 
   // Members: a second admin, admitted by this admin's app once they have keys.
   await goToStep(page, "members", "Members");
-  await expect(page.locator('[data-guide="wizard-admin-count"]')).toContainText("1 admin");
+  await expect(page.locator('[data-guide="two-admins"]')).toContainText("(1 now)");
   const email = uniqueEmail("second-admin");
   await page.getByRole("button", { name: "Invite", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Invite a member" });
@@ -156,9 +156,9 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await expectNoViolations(page);
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await expect(page.locator('[data-guide="manifest-published"]')).toHaveText(
-    "Version 1 of the manifest is published and signed.",
+    "Version 1 is live, published and signed.",
   );
-  await expect(page.locator('[data-guide="project-active"]')).toBeVisible();
+  await expect(page.locator('[data-guide="manifest-next"]')).toBeVisible();
   const published = await page.request.get(`/v1/projects/${project.id}/manifests/1`);
   expect(((await published.json()) as { manifest: string }).manifest).toBe(expected);
 

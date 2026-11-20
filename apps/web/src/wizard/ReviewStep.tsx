@@ -11,8 +11,8 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, type BadgeTone, Button } from "@yggdrasil/ui";
-import { Send } from "lucide-react";
+import { Badge, type BadgeTone, Button, buttonClasses } from "@yggdrasil/ui";
+import { PanelsTopLeft, Send, Upload, UserPlus } from "lucide-react";
 import { useState } from "react";
 import {
   defineMessage,
@@ -57,6 +57,13 @@ const messages = defineMessages({
     id: "wizard.review.noProblems",
     defaultMessage: "No problems found. The server checks again.",
   },
+  noBlocking: {
+    id: "wizard.review.noBlocking",
+    defaultMessage: "No blocking problems. The server checks again.",
+  },
+  upload: { id: "wizard.review.upload", defaultMessage: "Upload data" },
+  invite: { id: "wizard.review.invite", defaultMessage: "Invite people" },
+  workspace: { id: "wizard.review.workspace", defaultMessage: "Open the workspace" },
   jsonText: {
     id: "wizard.review.jsonText",
     defaultMessage: "Published as plaintext JSON: the server and processors read it to route work.",
@@ -74,10 +81,6 @@ const messages = defineMessages({
   fixFirst: {
     id: "wizard.review.fixFirst",
     defaultMessage: "Fix the problems below first.",
-  },
-  activeNow: {
-    id: "wizard.review.activeNow",
-    defaultMessage: "The project is active: members with the key can use it.",
   },
   waiting: {
     id: "wizard.review.waiting",
@@ -115,7 +118,6 @@ const messages = defineMessages({
   tasks: { id: "wizard.review.tasks", defaultMessage: "Tasks" },
   settings: { id: "wizard.review.settings", defaultMessage: "Settings" },
   alsoChanged: { id: "wizard.review.alsoChanged", defaultMessage: "Also changed" },
-  toProject: { id: "wizard.review.toProject", defaultMessage: "Open the project" },
 });
 
 const publishMessage = defineMessage<{ version: number }>({
@@ -130,8 +132,8 @@ const unregisteredMessage = defineMessage<{ count: number }>({
 });
 
 const publishedMessage = defineMessage<{ version: number }>({
-  id: "wizard.review.published",
-  defaultMessage: "Version {version} of the manifest is published and signed.",
+  id: "wizard.review.live",
+  defaultMessage: "Version {version} is live, published and signed.",
 });
 
 const changesTitleMessage = defineMessage<{ version: number }>({
@@ -352,15 +354,19 @@ function useSiteNeeded(wizard: WizardState): boolean {
   return !wizard.published && sites.data?.length === 0;
 }
 
-/** Things worth a second look that do not block publishing. */
-function Warnings({ wizard }: { wizard: WizardState }) {
-  const manifest = parseManifest(wizard.text);
+/** Things worth a second look that do not block publishing, each with the step that fixes it. */
+function warningsOf(text: string) {
+  const manifest = parseManifest(text);
   const settings = (manifest?.settings ?? {}) as Record<string, unknown>;
   const tasks = Array.isArray(manifest?.tasks) ? manifest.tasks.length : 0;
-  const warnings = [
+  return [
     ...(settings.ethicsReference === undefined ? [["noEthics", "basics"] as const] : []),
     ...(tasks === 0 ? [["noTasks", "tasks"] as const] : []),
   ];
+}
+
+function Warnings({ wizard }: { wizard: WizardState }) {
+  const warnings = warningsOf(wizard.text);
   if (warnings.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1 text-sm" data-guide="wizard-warnings">
@@ -407,9 +413,17 @@ function Problems({ wizard }: { wizard: WizardState }) {
       )}
       <Warnings wizard={wizard} />
       {problems.length === 0 ? (
-        <Notice tone="ok">
-          <FormattedMessage {...messages.noProblems} />
-        </Notice>
+        // The green notice only when nothing at all is listed above.
+        !siteNeeded &&
+        (warningsOf(wizard.text).length === 0 ? (
+          <Notice tone="ok">
+            <FormattedMessage {...messages.noProblems} />
+          </Notice>
+        ) : (
+          <p className="text-sm text-fg-muted" data-guide="wizard-no-blocking">
+            <FormattedMessage {...messages.noBlocking} />
+          </p>
+        ))
       ) : (
         <>
           {byStep.length > 0 && (
@@ -494,12 +508,15 @@ function Publish({ wizard }: { wizard: WizardState }) {
   return (
     <Section title={intl.formatMessage(messages.publishTitle)} guide="wizard-publish">
       {wizard.readOnly ? (
-        <Notice tone="ok" guide="manifest-published">
-          <FormattedMessage
-            {...publishedMessage}
-            values={{ version: project.manifestVersion ?? 0 }}
-          />
-        </Notice>
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-sm font-medium" data-guide="manifest-published">
+            <FormattedMessage
+              {...publishedMessage}
+              values={{ version: project.manifestVersion ?? 0 }}
+            />
+          </p>
+          {project.status === "active" && <NextActions project={project} />}
+        </div>
       ) : (
         <div className="flex flex-col items-start gap-2">
           {!ready && (
@@ -570,36 +587,54 @@ function Publish({ wizard }: { wizard: WizardState }) {
           </Link>
         </div>
       )}
-      {wizard.readOnly &&
-        (project.status === "active" ? (
-          <div className="flex flex-col items-start gap-2">
-            <Notice tone="ok" guide="project-active">
-              <FormattedMessage {...messages.activeNow} />
-            </Notice>
-            <Link
-              to="/projects/$projectId"
-              params={{ projectId: project.id }}
-              className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
-            >
-              <FormattedMessage {...messages.toProject} />
-            </Link>
-          </div>
-        ) : (
-          <div className="flex flex-col items-start gap-2">
-            <Notice tone="warn" guide="project-waiting">
-              <FormattedMessage {...(project.open ? messages.waitingOpen : messages.waiting)} />
-            </Notice>
-            <Link
-              to="/projects/$projectId/setup"
-              params={{ projectId: project.id }}
-              search={{ step: "members" }}
-              className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
-            >
-              <FormattedMessage {...messages.toMembers} />
-            </Link>
-          </div>
-        ))}
+      {wizard.readOnly && (project.status === "shell" || project.status === "keyed") && (
+        <div className="flex flex-col items-start gap-2">
+          <Notice tone="warn" guide="project-waiting">
+            <FormattedMessage {...(project.open ? messages.waitingOpen : messages.waiting)} />
+          </Notice>
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId: project.id }}
+            search={{ step: "members" }}
+            className="rounded-control text-sm underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...messages.toMembers} />
+          </Link>
+        </div>
+      )}
     </Section>
+  );
+}
+
+/** What comes after publishing: upload (the project has no data yet), invite, the workspace. */
+function NextActions({ project }: { project: WizardState["project"] }) {
+  const permissions = project.membership?.permissions ?? [];
+  const params = { projectId: project.id };
+  const link = `${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`;
+  return (
+    <div className="flex flex-wrap gap-2" data-guide="manifest-next">
+      {permissions.includes("data.upload") && (
+        <Link
+          to="/projects/$projectId/upload"
+          params={params}
+          className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+          data-guide="manifest-next-upload"
+        >
+          <Upload aria-hidden />
+          <FormattedMessage {...messages.upload} />
+        </Link>
+      )}
+      {permissions.includes("members.manage") && (
+        <Link to="/projects/$projectId/members" params={params} className={link}>
+          <UserPlus aria-hidden />
+          <FormattedMessage {...messages.invite} />
+        </Link>
+      )}
+      <Link to="/projects/$projectId/workspace" params={params} className={link}>
+        <PanelsTopLeft aria-hidden />
+        <FormattedMessage {...messages.workspace} />
+      </Link>
+    </div>
   );
 }
 

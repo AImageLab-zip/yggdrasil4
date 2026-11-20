@@ -70,6 +70,13 @@ export const stepMessages = defineMessages({
   review: { id: "wizard.step.review", defaultMessage: "Review and publish" },
 }) satisfies Record<StepId, MessageDescriptor>;
 
+const summaryMessage = defineMessage({ id: "wizard.step.summary", defaultMessage: "Summary" });
+
+/** A step's name: in Settings with nothing being edited, the last one is the version's summary. */
+export function stepLabel(step: StepId, readOnly: boolean): MessageDescriptor {
+  return readOnly && step === "review" ? summaryMessage : stepMessages[step];
+}
+
 export function Failure({ error }: { error: unknown }) {
   const intl = useIntl();
   if (!error) return null;

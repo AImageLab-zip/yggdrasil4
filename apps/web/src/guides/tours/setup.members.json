@@ -10,7 +10,7 @@
       ]
     },
     {
-      "anchor": "wizard-admin-count",
+      "anchor": "two-admins",
       "body": [
         {
           "message": "guide.setup.members.admins"

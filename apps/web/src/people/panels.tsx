@@ -4,7 +4,13 @@
  * dialogs, the roles legend, requests to join a demo project, the readers of assigned and split
  * tasks, and the project's access history (its key changes).
  */
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsFetching,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Badge,
   Button,
@@ -62,7 +68,9 @@ import {
   messages,
   needsKeyMessage,
   roleTexts,
+  shareWithMessage,
   twoAdminsMessage,
+  waitingForMessage,
 } from "./messages.ts";
 
 /** The people who are still members or invited: removed ones stay in the access history. */
@@ -113,6 +121,8 @@ function MemberState({
   const intl = useIntl();
   const waiting = member.state === "awaiting_key" && !!member.keys;
   const review = useQuery({ ...keyReviewQuery(projectId, member), enabled: waiting });
+  // A log being read again may not hold the invitation yet: no verdict until it is read.
+  const reading = useIsFetching({ queryKey: projectKeysQuery(projectId).queryKey }) > 0;
   if (member.state === "active") {
     return (
       <Badge tone="ok">
@@ -150,7 +160,7 @@ function MemberState({
       </span>
     );
   }
-  if (verdict?.kind === "unknown") {
+  if (verdict?.kind === "unknown" && !reading && !review.isFetching) {
     return (
       <Badge tone="error">
         <FormattedMessage {...messages.stateUnknown} />
@@ -269,14 +279,27 @@ export function ActivationNotice({ project, members }: { project: Project; membe
     );
   }
   if (project.status !== "keyed" || project.open) return null;
-  const holding = members.filter((m) => m.role === "admin" && m.state === "active").length;
+  // One line from where the second admin really stands.
+  const admins = members.filter((m) => m.role === "admin");
+  const holding = admins.filter((m) => m.state === "active").length;
+  const sharing = admins.find((m) => m.state === "awaiting_key" && !!m.keys);
+  const signingIn = admins.find((m) => m.state === "invited" || m.state === "awaiting_key");
+  const line =
+    holding >= 2 ? null : sharing ? (
+      <FormattedMessage {...shareWithMessage} values={{ email: sharing.email }} />
+    ) : signingIn ? (
+      <FormattedMessage {...waitingForMessage} values={{ email: signingIn.email }} />
+    ) : (
+      <FormattedMessage {...twoAdminsMessage} values={{ holding }} />
+    );
+  if (!line) return null;
   return (
     <p
       role="status"
       className="rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn-fg"
       data-guide="two-admins"
     >
-      <FormattedMessage {...twoAdminsMessage} values={{ holding }} />
+      {line}
     </p>
   );
 }

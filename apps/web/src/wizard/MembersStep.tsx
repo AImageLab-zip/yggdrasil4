@@ -4,11 +4,9 @@
  * an open one is active once its key exists, the server's escrow keeping the key. Split tasks
  * show how their items would be shared among the annotators.
  */
-import { useQuery } from "@tanstack/react-query";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { InviteDialog } from "../people/dialogs.tsx";
 import { MembersPanel } from "../people/panels.tsx";
-import { membersQuery } from "../projects/members.ts";
 import { HelpTip, Notice, type WizardState } from "./parts.tsx";
 import { SplitPreview } from "./SplitPreview.tsx";
 
@@ -38,18 +36,9 @@ const messages = defineMessages({
   },
 });
 
-const adminsMessage = defineMessage<{ admins: number }>({
-  id: "wizard.members.admins",
-  defaultMessage: "{admins, plural, one {# admin} other {# admins}} of the 2 required",
-});
-
 export function MembersStep({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const { project } = wizard;
-  const members = useQuery(membersQuery(project.id));
-  const admins = (members.data ?? []).filter(
-    (member) => member.role === "admin" && member.state !== "removed",
-  ).length;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -66,14 +55,7 @@ export function MembersStep({ wizard }: { wizard: WizardState }) {
         <Notice tone="ok" guide="wizard-active">
           <FormattedMessage {...(project.open ? messages.activeOpen : messages.active)} />
         </Notice>
-      ) : (
-        members.data &&
-        !project.open && (
-          <Notice tone={admins >= 2 ? "info" : "warn"} guide="wizard-admin-count">
-            <FormattedMessage {...adminsMessage} values={{ admins }} />
-          </Notice>
-        )
-      )}
+      ) : null}
       <MembersPanel project={project} />
       <SplitPreview wizard={wizard} />
     </div>
